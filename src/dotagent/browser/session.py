@@ -161,7 +161,6 @@ from dotagent.browser.snapshot import (
     squeeze_text,
     viewport_filter,
 )
-from dotagent.browser.teach import TEACH_BINDING, TEACH_SCRIPT, Recording
 from dotagent.browser.types import (
     PAGE_UNCHANGED,
     ActOutcome,
@@ -347,8 +346,6 @@ def _require_asked_page(url: str, asked_page: Callable[[str], bool]) -> None:
         )
 
 
-# Where a task shown on a blank tab starts (item 510): a page to search from, rather than an empty one.
-_TEACH_START_PAGE: str = "https://www.google.com/"
 _TAB_MARK_BYTES: int = 6
 # How long Chrome is given to list its tabs for the error of a new tab it did not hand over (item 1002).
 _ASK_TABS_S: float = 2.0
@@ -1441,10 +1438,6 @@ class BrowserSession:
         # tellings under way: the connection does not wait for them.
         self._on_reconnect: Callable[[], Awaitable[None]] | None = None
         self._telling: set[asyncio.Task[None]] = set()
-        # The task the owner is showing Dot now (item 423): the one recording of the tab they work in, and the pages
-        # whose recorder's binding and script are already there (a page keeps them across the documents it loads).
-        self._teaching: Recording | None = None
-        self._teach_armed: set[Page] = set()
         # The browser contexts the payment guard of page scripts reports through and is an init script of (item
         # 2976), each marked once done, and how many presses on a control that pays it stopped in each page: a
         # script's call fails when its pages stopped one while it ran.
@@ -1454,7 +1447,6 @@ class BrowserSession:
         self._guard_bound: BrowserContext | None = None
         self._guarded_context: BrowserContext | None = None
         self._stopped_presses: dict[Page, int] = {}
-        self._teach_lock: asyncio.Lock = asyncio.Lock()
         # Chrome's ids of the tabs this session has open in the Chrome of the user, kept in the ledger (item 703) so
         # that a Dot that did not end cleanly has them closed by the next; the writes go one at a time.
         self._dot_targets: set[str] = set()
@@ -2119,7 +2111,7 @@ class BrowserSession:
     def _unused(self) -> bool:
         """Whether Dot's own Chrome, or the driver left from one the owner quit, has been unused for ``idle_close_s``:
         no chat's step is under way in it, no run at work holds tabs in it, no use that no chat holds is under way
-        (:meth:`_in_use`), no task is being taught in it, and nothing used it for that long since it started."""
+        (:meth:`_in_use`), and nothing used it for that long since it started."""
         config: BrowserConfig = self._config
         if config.mode != "own" or config.idle_close_s == 0 or self._playwright is None or self._closed:
             return False
@@ -2130,8 +2122,8 @@ class BrowserSession:
 
     def _free_now(self) -> bool:
         """Whether no work uses Dot's own Chrome at this moment: no chat's step is under way in it, no run at work holds
-        tabs in it, no use that no chat holds is under way (:meth:`_in_use`) and no task is being taught in it."""
-        return self._uses == 0 and self._teaching is None and not threads_in_use(self._threads, self._kept())
+        tabs in it, and no use that no chat holds is under way (:meth:`_in_use`)."""
+        return self._uses == 0 and not threads_in_use(self._threads, self._kept())
 
     async def _hand_over_when_asked(self) -> None:
         """Let go of Dot's own Chrome when another Dot process asks for its profile (item 1198,
@@ -2269,20 +2261,9 @@ class BrowserSession:
             async with thread.lock:
                 if self._threads.get(thread_id) is not thread or thread_id in self._kept():
                     return
-                teaching: object = None if self._teaching is None else self._teaching.page
-                if all(tab.page is not teaching for tab in thread.tabs):
-                    await self.release_thread(thread_id)
-                    _log.info("browser_run_tabs_released", thread_id=thread_id)
-                    return
-                # The owner is showing a task in one of the chat's tabs: that tab, and the recording with it, stays for
-                # the owner to finish; the run's others close.
-                others: list[Tab] = [tab for tab in thread.tabs if tab.page is not teaching]
-                for tab in others:
-                    url: str = tab.page.url
-                    await self._close_tab_object(thread, tab)
-                    note_closed(thread, url, "Dot closed it when the run that used it ended")
-            _log.info("browser_run_tabs_closed_but_the_taught_one", thread_id=thread_id, tabs=len(others))
-            return
+                await self.release_thread(thread_id)
+                _log.info("browser_run_tabs_released", thread_id=thread_id)
+                return
         async with thread.lock:
             if self._threads.get(thread_id) is not thread or thread_id in self._kept() or not thread.tabs:
                 return
@@ -2296,12 +2277,11 @@ class BrowserSession:
         _log.info("browser_run_current_tab_kept", thread_id=thread_id, keep_s=keep_s)
 
     async def _close_background(self, thread: ThreadTabs, tabs: Sequence[Tab], why: str) -> list[Tab]:
-        """Close ``tabs`` of ``thread``, but not its current one nor the tab a task is being shown in, note on the
-        current tab what closed and keep it with ``why`` for a run that asks for one of them (item 1209); return the
+        """Close ``tabs`` of ``thread``, but not its current one, note on the current
+        tab what closed and keep it with ``why`` for a run that asks for one of them (item 1209); return the
         tabs closed."""
         current: Tab | None = thread.tabs[thread.active] if thread.tabs else None
-        teaching: object = None if self._teaching is None else self._teaching.page
-        closing: list[Tab] = [tab for tab in tabs if tab is not current and tab.page is not teaching]
+        closing: list[Tab] = [tab for tab in tabs if tab is not current]
         for tab in closing:
             url: str = tab.page.url
             await self._close_tab_object(thread, tab)
@@ -2487,11 +2467,7 @@ class BrowserSession:
         self._refusals.pop(tab.page, None)
         # What was kept out of addresses for this tab goes with it: another tab at the same origin is held to nothing.
         self._kept_out.pop(tab.page, None)
-        self._teach_armed.discard(tab.page)
         self._stopped_presses.pop(tab.page, None)
-        if self._teaching is not None and self._teaching.page is tab.page:
-            # The tab the owner showed the task in is gone: there is nothing more to record.
-            self._teaching = None
         for thread in self._threads.values():
             if tab in thread.tabs:
                 # A tab Dot closes has left its thread by now: one still in it was closed by its page or in Chrome.
@@ -3985,97 +3961,6 @@ class BrowserSession:
                 except BrowserError as error:
                     add_note(tab, f"the page could not be opened again: {error.message}")
             return True
-
-    @property
-    def teaching(self) -> Recording | None:
-        """The task the owner is showing Dot now, or ``None`` when nothing is being recorded."""
-        return self._teaching
-
-    async def start_teaching(self, thread_id: str) -> Recording:
-        """Start recording the steps the owner takes in the thread's current tab (item 423): the recorder's script goes
-        into the page, the tab comes to the front, and every step they take there is kept until :meth:`stop_teaching`
-        or the tab closes. A browser without a window refuses: there is nothing for the owner to work in."""
-        if self._config.headless:
-            raise BrowserError(
-                "a task cannot be shown in a browser without a window: [browser] headless is on, so Dot's Chrome has "
-                "none; turn it off in the config file and start the daemon again",
-                {"headless": True},
-            )
-        if thread_id in self._kept():
-            raise RunConflict(
-                "a run is working in this chat now: show the task while none is, so that the steps recorded are "
-                "yours alone",
-                {"thread_id": thread_id},
-            )
-        async with self._teach_lock:
-            if self._teaching is not None:
-                raise RunConflict("a task is being recorded already", {"thread_id": self._teaching.thread_id})
-            # Chrome is not connected to, no tab opened, no page touched and no window raised while the owner holds the
-            # Mac from the phone. Connecting may wait for the owner's Allow, and a hold asked for meanwhile does not.
-            self._owner_hold.refuse_while_held()
-            async with self._locked(thread_id, opens=True) as thread:
-                with self._owner_hold.unless_held():
-                    tab: Tab = await self._current_tab(thread)
-                    if tab.page.url in _BLANK_URLS or tab.page.url.startswith("about:blank"):
-                        try:
-                            await tab.page.goto(_TEACH_START_PAGE, wait_until="commit")
-                        except PlaywrightError as error:
-                            raise BrowserError(
-                                "the blank tab could not open the page a task starts from: open the page yourself, "
-                                "then start again",
-                                {"url": _TEACH_START_PAGE, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
-                            ) from error
-                    recording: Recording = Recording(thread_id=thread_id, page=tab.page, tab_index=thread.active + 1)
-                    # In place before the script goes in: the page it is put into reports itself at once, and a step
-                    # that comes before the recording would be dropped.
-                    self._teaching = recording
-                    try:
-                        await self._arm_teaching(tab.page)
-                    except Exception:
-                        # Nothing is recorded, and the next start must not meet a recording that was never one.
-                        self._teaching = None
-                        raise
-                    recording.opened(tab.page.url)
-                    await bring_to_front(tab.page)
-                    return recording
-
-    def stop_teaching(self) -> Recording | None:
-        """End the recording and return it: its steps are what the owner showed. The page keeps the script that reported
-        them, which reports nothing while no recording is on."""
-        recording, self._teaching = self._teaching, None
-        return recording
-
-    async def _arm_teaching(self, page: Page) -> None:
-        """Put the recorder's binding and its script into ``page``, once: the script runs again in every document the
-        tab loads, and the binding outlives them."""
-        if page in self._teach_armed:
-            return
-        await page.expose_binding(TEACH_BINDING, self._taught)
-        # Marked before the script goes in: the binding is in the page now, and a second one would be refused.
-        self._teach_armed.add(page)
-        await page.add_init_script(TEACH_SCRIPT)
-        try:
-            await page.evaluate(TEACH_SCRIPT)
-        except PlaywrightError as error:
-            # The document may still be loading: the script is among the page's init scripts now and runs at its next
-            # load. Steps of this document alone are lost, and the panel shows the first one it gets.
-            _log.warning("teach_script_not_put", url=page.url, error=str(error))
-
-    def _taught(self, source: dict[str, object], payload: str) -> None:
-        """What the recorder in a page reports: a step of the recording, when it is the recorded page and no run works
-        in that chat. A run's own clicks are real ones, and they are not the owner's steps, and neither is anything an
-        iframe says: the binding is in every frame of the page, and a reCAPTCHA's or an advert's words are not the task
-        the owner showed (item 423)."""
-        recording: Recording | None = self._teaching
-        if recording is None:
-            return
-        frame: object | None = source.get("frame")
-        if frame is not None and frame is not recording.page.main_frame:  # type: ignore[attr-defined]
-            return
-        if recording.thread_id in self._kept():
-            _log.warning("teach_step_dropped_run_at_work", thread_id=recording.thread_id)
-            return
-        recording.take(source, payload)
 
     def has_cast_tab(self, thread_id: str) -> bool:
         """Whether the current tab has a page to cast, without opening a browser or waiting for the chat's lock."""

@@ -2,8 +2,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// The order and the choice of what shows of This chat's sections (item 2174), the phone's side of the web's side panel
-/// (item 2173): the same rules as `panelorder.js` (tests/js/panelorder.test.js).
+/// The order and the choice of what shows of This chat's sections (item 2174).
 final class SectionOrderTests: XCTestCase {
     private let defaults: [SectionDefault] = [
         SectionDefault(id: "run", shownAtFirst: true),

@@ -3,9 +3,10 @@
 [Start here: a plain guide to Dot](docs/guide.md) · [Türkçe](docs/guide.tr.md)
 
 Dot is an always-on, open-source autonomous agent for macOS. Give it a goal in plain words and it uses your Mac's
-apps, files and browser to work toward it, with a record of what it did.
+apps, files and browser to work toward it, with a record of what it did. You use it from its iPhone app, Dot Next, or
+from the command line.
 
-<img src="docs/images/mac.png" width="460" alt="A completed Dot task on macOS, with its steps and answer">
+<img src="docs/images/phone.png" width="260" alt="A completed Dot task on an iPhone, with its steps and answer">
 
 - **Written safety contract.** Dot tracks untrusted input with taint and uses a macOS sandbox for shell commands
   by default. [Safety and privacy](docs/safety.md#safety)

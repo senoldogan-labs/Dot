@@ -50,7 +50,7 @@ def test_a_native_pull_request_is_selected_by_the_script_and_no_pull_request_tar
         "ios/README.md",
         "ios/Next/README.md",
         "docs/development.md",
-        "src/dotagent/server/static/js/main.js",
+        "src/dotagent/server/app.py",
     ):
         assert not ui_ci.ios_build([other]), other
 

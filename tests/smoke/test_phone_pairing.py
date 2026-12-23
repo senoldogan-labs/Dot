@@ -1,16 +1,8 @@
-"""Pairing a phone (item 267), on a served daemon: Settings › Devices gives a code, and an app on a phone's home screen,
-whose storage is its own, trades it for a key of the phone's own (item 670), which Settings › Devices lists and
-removes. Through the API a code needs the token to be given and none to be traded, is traded once, in the case and
-the dashes a person types it, a newer code takes its place and wrong tries leave it good; the guard still turns away
-another site's page, and the phone's address comes from ``[server] reach``. In Chrome, a page signed in on the Mac
-gets a code from Settings › Devices, and a phone with no token types it on the sign-in screen and is let in; a wrong
-code is told, and a token typed where the code goes is not sent. Wide and on a phone, light and dark. Before, the
-sign-in screen took the token only. A phone's key cannot make a code nor see or remove the phones; once removed, it is
-refused and its open stream ends; the daemon keeps the key's hash, never the key. Before item 670 the phone got the
-installation's one token.
-
-No network and no model service is used.
-"""
+"""Pairing a phone (item 267) through the API of a served daemon: a code needs the token to be given and none to be
+traded, is traded once, in the case and the dashes a person types it, for a key of the phone's own (item 670); a newer
+code takes its place and wrong tries leave it good; the guard still turns away another site's page, and the phone's
+address comes from ``[server] reach``. A phone's key cannot make a code nor see or remove the phones; once removed, it
+is refused and its open stream ends; the daemon keeps the key's hash, never the key. No model is called."""
 
 import asyncio
 import hashlib
@@ -21,11 +13,9 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -35,20 +25,13 @@ from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.guard import daemon_proof
-from dotagent.server.links import ui_url
 
-pytestmark = [pytest.mark.browser, pytest.mark.asyncio]
+pytestmark = pytest.mark.asyncio
 
 TOKEN: str = "phone-pairing-test-token"
 TAILNET_NAME: str = "dot-mac.tailnet-test.ts.net"
 CODE: re.Pattern[str] = re.compile(r"^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")
 PHONE_KEY: re.Pattern[str] = re.compile(r"^phone\.[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$")
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
 
 
 @pytest.fixture
@@ -202,87 +185,3 @@ async def test_a_phone_key_is_its_own_and_ends_when_the_phone_is_removed(own_hom
         first: str = (await client.get("/phone/phones", headers=signed)).json()["phones"][0]["id"]
         assert (await client.delete(f"/phone/phones/{first}", headers=signed)).status_code == 204
         assert (await client.post("/phone/pair", json={"code": kept}, headers=phone)).status_code == 200
-
-
-async def _one_size(browser: Browser, address: str, size: tuple[int, Literal["light", "dark"]], shots: Path) -> None:
-    width, scheme = size
-    port: int = int(address.rpartition(":")[2])
-    mac: Page = await browser.new_page(
-        viewport={"width": width, "height": 900}, color_scheme=scheme, reduced_motion="reduce"
-    )
-    await mac.goto(ui_url("127.0.0.1", port, TOKEN))
-    await mac.goto(f"{address}/#/settings/phone")
-    # The address is the QR code's own once Dot answers to a name (item 565); the code is hidden until it is shown.
-    await expect(mac.locator(".phone-address-text")).to_have_text(f"https://{TAILNET_NAME}/")
-    await expect(mac.locator("output.pair-code")).to_be_hidden()
-    # No phone holds a key yet on this size's first page (the one before is removed by the end of its turn), and the
-    # note on a phone paired before the list stands under the card (item 672).
-    await expect(mac.get_by_role("heading", name="Devices", exact=True)).to_be_visible()
-    await expect(mac.get_by_text("Dot runs on this Mac")).to_be_visible()
-    await expect(mac.get_by_text("Manages pairing and device access.")).to_be_visible()
-    await expect(mac.get_by_text("No phone paired yet")).to_be_visible()
-    await expect(mac.locator(".phone-paired-note")).to_be_visible()
-    await mac.get_by_role("button", name="Show code").click()
-    shown: Locator = mac.locator("output.pair-code")
-    await expect(shown).to_have_text(CODE)
-    code: str = await shown.inner_text()
-    # The guide of Settings › Devices has hints of its own (item 421): the code's is the one that says when it ends.
-    await expect(mac.locator(".phone-code-lead", has_text="Type it in Dot")).to_contain_text("It works once")
-    # Shown, the code is the last step's (the steps before it are ticked), and the button asks for another.
-    await expect(mac.locator(".phone-step.current")).to_contain_text("Sign in with a code")
-    await expect(mac.get_by_role("button", name="New code")).to_be_visible()
-    await mac.screenshot(path=str(shots / f"settings-{width}-{scheme}.png"))
-
-    # A phone with no token: a wrong code is told, the right one lets it in.
-    phone: Page = await browser.new_page(
-        viewport={"width": 390, "height": 844}, color_scheme=scheme, reduced_motion="reduce"
-    )
-    await phone.goto(f"{address}/")
-    # It names the button Settings › Devices has (item 565), which shows the code.
-    await expect(phone.locator(".signin")).to_contain_text("go to Settings › Devices and choose Show code")
-    field: Locator = phone.get_by_role("textbox", name="Sign-in code")
-    # A token typed where the code goes is never sent: the daemon is not proven before a code goes.
-    tried: list[str] = []
-    phone.on("request", lambda request: tried.append(request.url) if request.url.endswith("/phone/pair") else None)
-    await field.fill(TOKEN)
-    await phone.get_by_role("button", name="Sign in", exact=True).click()
-    await expect(phone.locator(".signin .note.bad")).to_contain_text("That does not look like a sign-in code")
-    assert tried == []
-    await field.fill("0000-0000")
-    await phone.get_by_role("button", name="Sign in", exact=True).click()
-    await expect(phone.locator(".signin .note.bad")).to_contain_text("That sign-in code is wrong, used or out of date")
-    await phone.screenshot(path=str(shots / f"signin-{width}-{scheme}.png"))
-    await phone.get_by_role("textbox", name="Sign-in code").fill(code.lower())
-    await phone.get_by_role("textbox", name="Sign-in code").press("Enter")
-    await expect(phone.get_by_role("textbox", name="Goal")).to_be_visible()
-    held: str = await phone.evaluate("localStorage.getItem('dot.token')")
-    assert PHONE_KEY.match(held)
-    # The phone's Settings › Devices neither makes a code nor lists the phones; the Mac's lists it, with Remove.
-    await phone.goto(f"{address}/#/settings/phone")
-    await expect(phone.get_by_text("Pair phones on your Mac")).to_be_visible()
-    await expect(phone.locator(".phone-paired-note")).to_be_hidden()
-    await expect(phone.get_by_role("button", name="Show code")).to_be_hidden()
-    await mac.reload()
-    row: Locator = mac.locator(f'[data-phone="{held.split(".")[1]}"]')
-    await expect(row).to_contain_text("Paired")
-    await expect(row).to_contain_text("last used")
-    await expect(mac.get_by_text("Last used is not a live check.", exact=False)).to_be_visible()
-    await mac.screenshot(path=str(shots / f"phones-{width}-{scheme}.png"), full_page=True)
-    await row.get_by_role("button", name=re.compile("^Remove ")).click()
-    await mac.get_by_role("button", name="Remove", exact=True).click()
-    await expect(row).to_have_count(0)
-    # Removed, the phone's next request is refused and it is back at the sign-in screen.
-    await phone.reload()
-    await expect(phone.get_by_role("textbox", name="Sign-in code")).to_be_visible()
-    await phone.close()
-    await mac.close()
-
-
-async def test_a_phone_signs_in_with_the_code_settings_gives(own_home: Path, tmp_path: Path) -> None:
-    async with _served(own_home) as address, async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for size in _SHOTS:
-                await _one_size(browser, address, size, tmp_path)
-        finally:
-            await browser.close()

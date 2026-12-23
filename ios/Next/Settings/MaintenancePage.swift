@@ -157,7 +157,7 @@ struct MaintenancePage: View {
             if let problem { FailureBanner(failure: problem, retry: nil) }
             LoadedPage(state: state, retry: { Task { await load() } }) { picture in
                 // Off, developer mode (item 3020) leaves out the versions, Diagnostics, Speed and this phone's
-                // performance; the updates, Snapshots and the licences stay.
+                // performance; the updates and the licences stay.
                 if model.developerMode {
                     GroupedSection(header: String(localized: "Your Mac", comment: "Maintenance section: the paired Mac"), footer: nil) {
                         NavigationRow(
@@ -183,7 +183,6 @@ struct MaintenancePage: View {
                         NavigationRow(systemImage: "stethoscope", title: String(localized: "Diagnostics", comment: "Maintenance: diagnose Dot on the Mac"),
                                       description: nil, detail: nil) { DiagnosticsPage() }
                     }
-                    PageRow(page: .snapshots, systemImage: "camera.viewfinder", title: String(localized: "Snapshots", comment: "Settings: capturing a Mac window for a message (item 2213)"), description: nil, detail: nil)
                     if model.developerMode {
                         PageRow(page: .speed, systemImage: "timer", title: String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), description: nil, detail: nil)
                     }

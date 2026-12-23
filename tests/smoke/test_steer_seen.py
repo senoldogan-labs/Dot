@@ -1,8 +1,7 @@
 """A message the owner sends while a run works is marked seen when the run reads it (item 2945): the run emits a
-``steer_seen`` event right after the message's ``steer`` event, once for each such message and for no note of Dot's, and
-the page draws it as Dot's 👋 chip on that message, live and on an earlier turn. The mark is no ``react`` of the
-model (that one stays once a run), so it never uses it up. A scripted run waits in a shell command, served by a real
-server."""
+``steer_seen`` event right after the message's ``steer`` event, once for each such message and for no note of Dot's. The
+mark is no ``react`` of the model (that one stays once a run), so it never uses it up. A scripted run waits in a shell
+command, served by a real server."""
 
 import asyncio
 import time
@@ -12,7 +11,6 @@ from typing import Final
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, async_playwright, expect
 
 from dotagent.agent.attachments import SEEN_REACTION, STEER_SEEN_EVENT
 from dotagent.agent.manager import RunManager
@@ -26,7 +24,6 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -144,45 +141,3 @@ async def test_a_note_about_the_owners_reaction_is_no_message_and_is_not_marked_
         await manager.wait(run.id)
     kinds: list[str] = await _kinds(runtime, run)
     assert "steer" in kinds and STEER_SEEN_EVENT not in kinds, kinds
-
-
-@pytest.mark.browser
-async def test_the_page_draws_the_seen_mark_on_the_message_once_the_run_reads_it_and_on_the_earlier_turn(
-    served: tuple[Runtime, RunManager, str],
-) -> None:
-    runtime, manager, address = served
-    host, port = "127.0.0.1", int(address.rpartition(":")[2])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            run: RunRecord = await _start(manager, "Wait in the shell, then finish.")
-            page: Page = await browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
-            await page.goto(ui_url(host, port, TOKEN))
-            await page.goto(f"{address}/#/runs/{run.id}")
-            await _working(runtime, run)
-            box = page.locator(".dock textarea")
-            await box.fill("Also look at the other file.")
-            async with page.expect_response(
-                lambda response: (
-                    response.request.method == "POST" and response.url.endswith(f"/threads/{run.thread_id}/queue")
-                )
-            ) as sent:
-                await page.locator(".dock .btn.send").click()
-            # Keep the shell held until the daemon has accepted the message; it is still pending on the page.
-            response = await sent.value
-            assert response.status == 201
-            assert (await response.json())["steered_run_id"] == run.id
-            await expect(page.get_by_text("Sending to Dot: “Also look at the other file.”", exact=True)).to_be_visible()
-            await expect(page.locator(".dot-reaction")).to_have_count(0)
-            _let_the_run_read(runtime)
-            # Read at the run's next step: Dot's 👋 stands on the owner's bubble, live, with its name.
-            chip = page.locator(".user-message", has_text="Also look at the other file.").locator(".dot-reaction")
-            await expect(chip).to_have_text(SEEN_REACTION, timeout=_RUN_WAIT_S * 1000)
-            await expect(chip).to_have_attribute("aria-label", "Reacted 👋: seen, the task read your message")
-            async with asyncio.timeout(_RUN_WAIT_S):
-                await manager.wait(run.id)
-            await page.reload()
-            await expect(chip).to_have_text(SEEN_REACTION)
-            await page.close()
-        finally:
-            await browser.close()

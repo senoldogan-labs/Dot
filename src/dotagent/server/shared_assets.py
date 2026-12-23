@@ -1,48 +1,27 @@
-"""Packaged sign-in resources that still have their web addresses when the interface is absent."""
+"""The files a sign-in's page (:mod:`dotagent.server.callback_page`) shows: the icon and the services' logos, which it
+carries in itself, and the two faces, which it asks the daemon for. Nothing else is served from the package."""
 
+import functools
 from pathlib import Path
 
-from starlette.routing import Match, Route
-from starlette.types import Scope
-
-from dotagent.server.kept_pages import KeptPage, KeptPages, ServedPages, read_page
+from starlette.requests import Request
+from starlette.responses import FileResponse
+from starlette.routing import Route
 
 ASSET_DIR: Path = Path(__file__).resolve().with_name("assets")
 FAVICON: str = "icons/favicon-64.png"
 MARKS: str = "icons/plugins"
 _FACES: tuple[str, ...] = ("fonts/InterVariable.woff2", "fonts/GeistMono-Variable.woff2")
+_FACE_TYPE: str = "font/woff2"
 
 
-def keep_assets() -> dict[str, KeptPage]:
-    """Take a snapshot of the named files and direct SVGs only, without following symbolic links."""
-    fixed: tuple[Path, ...] = tuple(ASSET_DIR / name for name in (FAVICON, *_FACES))
-    logos: list[Path] = sorted((ASSET_DIR / MARKS).glob("*.svg"))
-    return {
-        path.relative_to(ASSET_DIR).as_posix(): read_page(path)
-        for path in (*fixed, *logos)
-        if not path.name.startswith(".") and path.resolve() == path and path.is_file()
-    }
+def _face(path: Path, request: Request) -> FileResponse:
+    return FileResponse(path, media_type=_FACE_TYPE)
 
 
-class _LogoRoute(Route):
-    """Match only the names in the immutable SVG snapshot, not an entire public directory."""
-
-    def __init__(self, served: ServedPages, names: frozenset[str]) -> None:
-        super().__init__(f"/{MARKS}/{{name}}.svg", served, methods=["GET"], include_in_schema=False)
-        self._names: frozenset[str] = names
-
-    def matches(self, scope: Scope) -> tuple[Match, Scope]:
-        match, child = super().matches(scope)
-        if child.get("path_params", {}).get("name") not in self._names:
-            return Match.NONE, {}
-        return match, child
-
-
-def asset_routes(pages: KeptPages) -> list[Route]:
-    """The existing public reads, backed by only the shared snapshot under the app's usual guard."""
-    served: ServedPages = ServedPages(pages)
-    names: frozenset[str] = frozenset(Path(place).stem for place in pages.files if place.startswith(f"{MARKS}/"))
+def face_routes() -> list[Route]:
+    """The public reads of the two faces, under the app's usual guard."""
     return [
-        *(Route(f"/{place}", served, methods=["GET"], include_in_schema=False) for place in (FAVICON, *_FACES)),
-        _LogoRoute(served, names),
+        Route(f"/{face}", functools.partial(_face, ASSET_DIR / face), methods=["GET"], include_in_schema=False)
+        for face in _FACES
     ]

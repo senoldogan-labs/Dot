@@ -20,8 +20,8 @@ name: gate
 
 # A change to prose alone (the Markdown at the root, docs/ and the issue and pull request templates) runs nothing heavy,
 # as no command below reads it; but the Markdown a test or a script of the gate reads does run it, listed once in
-# scripts/prose_ci.py (CLAUDE.md, REVIEW.md, the pages the sheets, the interface map and
-# the scorecard are checked against, docs/freedom.md), and a skill's SKILL.md under src/, which Dot reads, does too
+# scripts/prose_ci.py (CLAUDE.md, REVIEW.md, the pages the sheets and the scorecard are
+# checked against, docs/freedom.md), and a skill's SKILL.md under src/, which Dot reads, does too
 # (item 2553). Only Markdown is prose: a schema under docs/ that a test reads runs the gate. A pull request that changes
 # this workflow or the classifier runs it whatever the answer, so a branch cannot loosen the check that decides its own
 # gate. zizmor's audit of the workflows (zizmor.yml) runs from here for a pull request that changes what it reads (item
@@ -48,11 +48,8 @@ on:
       - "!.github/pull_request_template.md"
       - "CLAUDE.md"
       - "REVIEW.md"
-      - "docs/daemon.md"
-      - "docs/dot-ui.md"
       - "docs/freedom.md"
       - "docs/maturity.md"
-      - "docs/phone.md"
       # An agent's instruction file at the root and at any depth (scripts/prose_ci.py's AGENT_GUIDES, item 2597).
       - "AGENTS.md"
       - "CONTRIBUTING.md"
@@ -280,8 +277,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: $/.github/actions/prepare
-        with:
-          node: true
       # The release is one version. This fails in seconds, on Linux, before the macOS tests.
       - name: Versions
         run: uv run python scripts/check_versions.py
@@ -322,15 +317,13 @@ jobs:
         with:
           path: .mypy_cache
           key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
-      # The checks of the web interface (package.json): Biome, tsc over the JSDoc, the unit tests of its pure modules.
-      # Node is a development requirement only; nothing of Dot needs it to run.
-      - name: Interface checks
-        run: npm run check
-      - name: Build and verify the packaged web interface
-        run: |
-          npm run build:web
-          uv build --wheel --out-dir "$RUNNER_TEMP/web-wheel"
-          python3 scripts/check_web_wheel.py --manifest src/dotagent/server/static/bundle/assets.json "$RUNNER_TEMP"/web-wheel/*.whl
+      # The phone's palettes are generated from its own seed colours: the checked-in Swift is what the script writes.
+      # The runner's own Node is enough; nothing of Dot needs it to run.
+      - name: Phone palettes
+        run: node --test ios/Next/scripts/theme_palettes.test.mjs
+      # What the phone's Swift must keep and no run of the app sees at once: the header, the glass, the pushed pages.
+      - name: Phone sources
+        run: node --test ios/Next/scripts/phonechrome.test.mjs ios/Next/scripts/phonerootclearance.test.mjs
   # Which test files run, dealt to shards of the `tests` matrix (item 2740, scripts/test_impact.py). A pull request
   # runs the test files its change can reach, read from the map main's last full run left in the Actions cache
   # (`impact-map` below): a test file whose tests ran code of, or read, a changed file, and every test file it changes.

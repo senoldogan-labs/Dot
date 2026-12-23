@@ -7,15 +7,13 @@ fed something real, such as a file that changed, which its How says. A row with 
 what is known.
 
 **Experimental (Deneysel).** Every feature whose row says unproven is experimental and labelled so on its row, its page
-and the screens that offer it: the web's `experimentalBadge()` (`tests/unit/test_maturity_experimental.py` checks the
-row, the page and the web together) and Dot Next's `ExperimentalBadge` in the same place, which no test checks yet. A part
-with no screen of its own (Dot Next's cards, push alerts, Live Activities) is covered by the badge on the pairing line of
-Settings › Devices. None is removed or hidden.
+and the screens that offer it, with Dot Next's `ExperimentalBadge`, which no test checks yet
+(`tests/unit/test_maturity_experimental.py` checks the row and the page together). None is removed or hidden.
 
 ## What is proven
 
-Proven by a real run on the owner's Mac, each with its date and evidence in the table below: chats and tasks from the
-web UI, schedules, watcher checks, the watchers of mail and calendar, Dot's own initiative, helpers
+Proven by a real run on the owner's Mac, each with its date and evidence in the table below: chats and tasks, schedules,
+watcher checks, the watchers of mail and calendar, Dot's own initiative, helpers
 and teams of agents, the pre-push review, runs on the Claude plan, OpenCode Go, the Anthropic API and Antigravity, shell
 and files, terminal sessions, Dot's Chrome and its vault logins, web search, mail and calendar, memory, the Mac's
 desktop, `code_run`, `watch_video`, notices over iMessage, dollar estimates, and the iPhone's calendar read through Dot
@@ -39,7 +37,7 @@ content of a run is copied here, only counts and dates.
 <!-- maturity:start -->
 | Feature | Last proven | How | Known gaps |
 | --- | --- | --- | --- |
-| Chats and tasks from the web UI | 2026-11-25 | 95 of 118 runs from the web UI ended done since 2026-10-30 | |
+| Chats and tasks | 2026-11-25 | 95 of 118 runs, sent from the web interface of that time, ended done since 2026-10-30 | |
 | Schedules | 2026-11-25 | 83 of 92 firings' runs ended done; 12 schedules fired on 2026-11-24 or 25 | Several of the owner's schedules end failed on their own tasks |
 | Helpers (delegate) | 2026-11-25 | 60 of 76 delegated runs ended done | |
 | Teams of agents | 2026-11-24 | 16 of 16 team runs ended done | |
@@ -65,7 +63,7 @@ content of a run is copied here, only counts and dates.
 | Dot's own initiative | 2026-12-03 | 11 initiative runs, 2026-12-01 to 03: 9 finished their work (`run_mx43rgxd_8f740b` the first, `run_mx774b5k_132e02` the newest search for work) and 2 ended waiting for the owner's word (`run_mx50rrqm_e52e2f`, `run_mx78as9z_495cec`); none failed | |
 | The iPhone app (DotNext) | unproven | Being rewritten; not yet passed its parity list on the real phone, though paired and used daily | **Experimental** |
 | Pages and chart cards shown in a DotNext chat | unproven | Fixture coverage for the inline card, the full-screen viewer and the chart cards; a simulator measure of the scroll | **Experimental**, as Dot Next is. The owner has yet to see them on the real iPhone |
-| Products row, product sheet and Dot's bubble in a DotNext chat (items 2122 to 2124) | unproven | New: a fixture UI test of the row, the sheet and a question sent from it; the web's measured in a browser | **Experimental**, as Dot Next is. The owner has yet to see them on the real iPhone |
+| Products row, product sheet and Dot's bubble in a DotNext chat (items 2122 to 2124) | unproven | New: a fixture UI test of the row, the sheet and a question sent from it | **Experimental**, as Dot Next is. The owner has yet to see them on the real iPhone |
 | The iPhone's calendars and location (`phone_calendar_events`, `phone_location`, item 2051) | 2026-12-03 | 1 successful `phone_calendar_events` call on the owner's iPhone (`run_mx7b078t_6c81e3`, done) | One call is thin proof; the location is not on record |
 | The iPhone's contacts (`phone_contacts_search`, item 2621) | unproven | A throwaway daemon's search answered by the simulator's contacts | **Experimental**, as Dot Next is. Not yet used on the owner's iPhone |
 | DotNext APNs and lock-screen Live Activity | unproven | The owner's phone is registered, and Apple accepted 17 Live Activity starts on 2026-12-03 (`apns_live_started` in the owner's log) | **Experimental.** That the lock screen shows them, their progress and end, and the Turkish alerts are not on record |

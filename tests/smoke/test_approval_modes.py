@@ -98,8 +98,8 @@ OWN_FILE: ActionInfo = ActionInfo(
     tool="edit_file",
     kind="write",
     risk="high",
-    summary=f"Edit /Dot/src/dotagent/server/static/css/app.css ({CHANGES_DOT})",
-    target="/Dot/src/dotagent/server/static/css/app.css",
+    summary=f"Edit /Dot/src/dotagent/server/callback.css ({CHANGES_DOT})",
+    target="/Dot/src/dotagent/server/callback.css",
     flags=("self_change",),
 )
 COMMAND: ActionInfo = ActionInfo(

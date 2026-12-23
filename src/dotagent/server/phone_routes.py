@@ -27,17 +27,10 @@ GET /api/health
 GET /api/proof
 GET /fonts/GeistMono-Variable.woff2
 GET /fonts/InterVariable.woff2
-GET /icons/favicon-64.png
-GET /icons/plugins/{name}.svg
-GET /looks/{drawing}/{name}
 GET /oauth/callback
 GET /pages/{page_id}
 HEAD /fonts/GeistMono-Variable.woff2
 HEAD /fonts/InterVariable.woff2
-HEAD /icons/favicon-64.png
-HEAD /icons/plugins/{name}.svg
-MOUNT / ui
-MOUNT /voice/static voice
 POST /api/phone/pair
 """,
     PhoneAccess.MAC_AT_GUARD: """
@@ -50,18 +43,13 @@ POST /api/channels/imessage/switch
 POST /api/phone/pairing
 """,
     PhoneAccess.MAC_IN_HANDLER: """
-DELETE /api/providers/custom/{name}
 GET /api/phone/pair-qr
 POST /api/accounts/{provider}/start
 POST /api/accounts/{provider}/{address}/drafts
-POST /api/providers/custom/docs
-POST /api/providers/custom/test
-POST /api/rules/{rule_id}/move
 POST /api/vault/connect
 POST /api/vault/items/{item_id}/reveal
 POST /api/vault/shown
 POST /api/vault/token
-PUT /api/providers/custom/{name}
 PUT /api/voice/talk
 """,
     PhoneAccess.CONDITIONAL: """
@@ -93,16 +81,13 @@ DELETE /api/phone/apns/activity
 DELETE /api/phone/live-start-token
 DELETE /api/phone/self
 DELETE /api/prompt/sections/{key}
-DELETE /api/push/subscriptions
 DELETE /api/queue/{message_id}
 DELETE /api/runs/{run_id}/messages/{message}/reactions/{reaction}
 DELETE /api/saved/{output_id}
 DELETE /api/schedules/{schedule_id}
 DELETE /api/skills/learned/{name}
 DELETE /api/skills/learned/{name}/retired
-DELETE /api/teach/{thread_id}
 DELETE /api/teams/{team_id}
-DELETE /api/themes/{theme_id}
 DELETE /api/threads
 DELETE /api/threads/{thread_id}/terminals/{session_id}
 DELETE /api/vault
@@ -113,7 +98,6 @@ DELETE /api/web/search/keys/{engine}
 GET /api/access
 GET /api/accounts
 GET /api/activity
-GET /api/activity/count
 GET /api/agent-teams
 GET /api/agent-templates
 GET /api/agent-templates/catalogue
@@ -126,7 +110,6 @@ GET /api/assistant
 GET /api/assistant/first-steps
 GET /api/attachments/{attachment_id}/download
 GET /api/attachments/{attachment_id}/image
-GET /api/attachments/{attachment_id}/look
 GET /api/attachments/{attachment_id}/media
 GET /api/attachments/{attachment_id}/preview
 GET /api/attachments/{attachment_id}/thumbnail
@@ -134,7 +117,6 @@ GET /api/away
 GET /api/away/read
 GET /api/brief
 GET /api/browser
-GET /api/browser/chrome-import
 GET /api/browser/sign-in/screencast
 GET /api/capabilities
 GET /api/channels
@@ -159,12 +141,10 @@ GET /api/drafts/{draft_id}
 GET /api/failsafe
 GET /api/files/download # Download an item proven to belong to the requested chat.
 GET /api/files/image # Show a file preview, or an image checked against this chat's Gallery.
-GET /api/files/look
 GET /api/files/media
 GET /api/files/page
 GET /api/files/preview
 GET /api/files/thumbnail # Read the cached thumbnail of a verified Gallery item.
-GET /api/files/web-page
 GET /api/images/{name}
 GET /api/initiative
 GET /api/judge
@@ -177,7 +157,6 @@ GET /api/memories
 GET /api/memories/about-you
 GET /api/memories/embeddings
 GET /api/memories/owner
-GET /api/memories/proposals
 GET /api/memories/proposed
 GET /api/memories/search
 GET /api/memories/trash
@@ -192,14 +171,11 @@ GET /api/phone
 GET /api/phone/asks/next
 GET /api/phone/metrics
 GET /api/phone/push-settings
-GET /api/phone/qr/{code}
 GET /api/plugin-gallery
 GET /api/plugin-scout
 GET /api/plugins
 GET /api/policy/free
 GET /api/prompt
-GET /api/providers/custom
-GET /api/push/key
 GET /api/reactions/settings
 GET /api/recon/runs-add-scopes
 GET /api/repair
@@ -209,8 +185,6 @@ GET /api/runs
 GET /api/runs/{run_id}
 GET /api/runs/{run_id}/actions
 GET /api/runs/{run_id}/changes
-GET /api/runs/{run_id}/chat-context
-GET /api/runs/{run_id}/coding-work
 GET /api/runs/{run_id}/events
 GET /api/runs/{run_id}/messages/{message}/reactions
 GET /api/runs/{run_id}/recap
@@ -234,9 +208,7 @@ GET /api/skills/elsewhere
 GET /api/skills/learned
 GET /api/skills/learned/{name}/versions
 GET /api/skills/left-out
-GET /api/snapshots
 GET /api/standing-orders
-GET /api/standing-orders/agenda
 GET /api/standing-orders/unscheduled
 GET /api/status
 GET /api/stream
@@ -244,26 +216,19 @@ GET /api/system/backups
 GET /api/system/restart/when-idle
 GET /api/system/service
 GET /api/system/stats
-GET /api/teach/{thread_id}
-GET /api/teach/{thread_id}/screencast
 GET /api/team
 GET /api/team-review
 GET /api/teams
 GET /api/teams/{team_id}
-GET /api/tells
-GET /api/themes
 GET /api/threads
 GET /api/threads/mentions
 GET /api/threads/search
 GET /api/threads/search/files
 GET /api/threads/stream
 GET /api/threads/view
-GET /api/threads/{thread_id}/automations
 GET /api/threads/{thread_id}/branched-from
 GET /api/threads/{thread_id}/gallery # List this chat's attachments and tool-produced files.
-GET /api/threads/{thread_id}/helpers
 GET /api/threads/{thread_id}/queue
-GET /api/threads/{thread_id}/reactions
 GET /api/threads/{thread_id}/stream
 GET /api/threads/{thread_id}/tasks
 GET /api/threads/{thread_id}/terminals
@@ -291,7 +256,6 @@ POST /api/agent-templates/import
 POST /api/agent-templates/match
 POST /api/agent-templates/{template_id}/use
 POST /api/agents
-POST /api/agents/import
 POST /api/agents/instructions
 POST /api/agents/{agent_id}/fresh
 POST /api/agents/{agent_id}/hide
@@ -303,7 +267,6 @@ POST /api/approvals/{approval_id}/decision
 POST /api/approvals/{approval_id}/secret
 POST /api/attachments
 POST /api/away/read
-POST /api/browser/chrome-import
 POST /api/browser/debug-port
 POST /api/browser/enabled
 POST /api/browser/look
@@ -342,14 +305,11 @@ POST /api/mcp/prompts/expand
 POST /api/mcp/servers/challenge
 POST /api/mcp/servers/{name}/connect
 POST /api/memories
-POST /api/memories/proposals/forget
-POST /api/memories/proposals/keep
 POST /api/memories/trash/{memory_id}/restore
 POST /api/memories/waiting/{run_id}/{index}/dismiss
 POST /api/memories/waiting/{run_id}/{index}/save
 POST /api/memories/{memory_id}/proposal/drop
 POST /api/memories/{memory_id}/proposal/take
-POST /api/memories/{memory_id}/unmerge
 POST /api/memories/{memory_id}/vouch
 POST /api/models/main
 POST /api/models/ollama/pull
@@ -367,10 +327,8 @@ POST /api/phone/tailnet
 POST /api/phone/tailscale
 POST /api/plugin-gallery/{plugin_id}
 POST /api/plugin-gallery/{plugin_id}/revert
-POST /api/plugin-scout/look
 POST /api/plugin-scout/{plugin_id}/install
 POST /api/plugin-scout/{plugin_id}/skip
-POST /api/push/subscriptions
 POST /api/queue/{message_id}/move
 POST /api/queue/{message_id}/now
 POST /api/queue/{message_id}/steer
@@ -410,15 +368,8 @@ POST /api/schedules/{schedule_id}/run
 POST /api/skills/learned/{name}/rest
 POST /api/skills/learned/{name}/restore
 POST /api/skills/learned/{name}/wake
-POST /api/snapshots/claim
-POST /api/snapshots/settings
 POST /api/system/restart
 POST /api/system/restart/when-idle
-POST /api/teach
-POST /api/teach/{thread_id}/draft
-POST /api/teach/{thread_id}/repeat
-POST /api/teach/{thread_id}/save
-POST /api/teach/{thread_id}/stop
 POST /api/team-review/proposals/{proposal_id}/accept
 POST /api/team-review/proposals/{proposal_id}/skip
 POST /api/team-review/run
@@ -426,7 +377,6 @@ POST /api/teams
 POST /api/teams/{team_id}/fresh
 POST /api/teams/{team_id}/hide
 POST /api/teams/{team_id}/unhide
-POST /api/tells/dismissed
 POST /api/threads/{thread_id}/branch
 POST /api/threads/{thread_id}/gallery/save # Save a verified item from an open chat message.
 POST /api/threads/{thread_id}/gallery/{item_id}/save # Keep a verified Gallery item in Saved.
@@ -435,23 +385,19 @@ POST /api/threads/{thread_id}/queue/resume
 POST /api/threads/{thread_id}/send-result
 POST /api/threads/{thread_id}/stop
 POST /api/updates/check
-POST /api/vault/card-photo
 POST /api/vault/items
 POST /api/vault/items/import
-POST /api/vault/items/remove
 POST /api/voice/report
 POST /api/voice/sessions
 POST /api/voice/streams
 POST /api/voice/streams/{stream_id}/audio
 POST /api/voice/streams/{stream_id}/end
 POST /api/watchers
-POST /api/watchers/{watcher_id}/try
 POST /api/web/search/keys/{engine}
 POST /api/web/search/try/{engine}
 POST /api/work-orders/{order_id}/answer
 PUT /api/agent/resume
 PUT /api/agents/{agent_id}
-PUT /api/agents/{agent_id}/look
 PUT /api/assistant
 PUT /api/attachments/stream
 PUT /api/brief
@@ -471,7 +417,6 @@ PUT /api/skills/learned/{name}
 PUT /api/skills/learned/{name}/pin
 PUT /api/team-review
 PUT /api/teams/{team_id}
-PUT /api/themes/{theme_id}
 PUT /api/threads/{thread_id}/queue
 PUT /api/vault/items/{item_id}
 PUT /api/web/search/order
@@ -563,11 +508,12 @@ def route_keys(route: RouteContext) -> Iterator[str]:
             yield f"{method} {path}"
 
 
-def matched_phone_access(routes: Sequence[BaseRoute], scope: Scope) -> PhoneAccess | None:
+def matched_phone_route(routes: Sequence[BaseRoute], scope: Scope) -> str | None:
+    """The key in :data:`PHONE_ROUTES` of the route that answers the request, or ``None`` when none does: the app then
+    says 404 or 405 itself."""
     method: str = "WS" if scope["type"] == "websocket" else scope["method"]
     for route in iter_route_contexts(routes):
         match, _ = route.matches(scope)
         if match is Match.FULL:
-            key: str = next(route_keys(route)) if isinstance(route.original_route, Mount) else f"{method} {route.path}"
-            return PHONE_ROUTES.get(key)
+            return next(route_keys(route)) if isinstance(route.original_route, Mount) else f"{method} {route.path}"
     return None

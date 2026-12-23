@@ -1,19 +1,16 @@
-"""Activity end to end (item 47): a run waiting for an answer, and a run working with a helper in flight, read as ``GET
-/activity`` and shown in the sidebar's sections, and what ended on the home's Today strip (item 364: the Activity page
-is gone), in a headless Chrome at a wide and at a phone width, in light and in dark. The runs are played by the scripted
-model, each from a script of its own matched on its goal, so runs at work at once never take each other's turns."""
+"""``GET /api/activity`` end to end (item 47): a run that waits for an answer, a run at work with a helper in flight,
+and what ended; and what a run cost, as ``GET /api/runs/{id}/stats`` says it (item 53). The runs are played by the
+scripted model, each from a script of its own matched on its goal, so runs at work at once never take each other's
+turns."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -25,11 +22,10 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL
 
-pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
+pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 _PROVIDER: str = "ollama"
 TOKEN: str = "activity-test-token"
@@ -113,7 +109,7 @@ async def manager(runtime: Runtime) -> AsyncIterator[RunManager]:
 
 @pytest_asyncio.fixture(loop_scope="module")
 async def client(runtime: Runtime, manager: RunManager) -> AsyncIterator[httpx.AsyncClient]:
-    """A client of a real uvicorn server on a free port, so the browser can open the UI."""
+    """A client of a real uvicorn server on a free port."""
     stopping: asyncio.Event = asyncio.Event()
     listener = bind_listener("127.0.0.1", 0)
     port: int = listener.getsockname()[1]
@@ -182,7 +178,7 @@ async def _pending_question(runtime: Runtime, run_id: str) -> ApprovalRecord:
     raise AssertionError(f"run {run_id} asked nothing in {_STEP_WAIT_S} s")
 
 
-async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
+async def test_the_list_holds_what_waits_what_works_and_what_ended(
     runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
     gate: Path = tmp_path / "work-gate"
@@ -226,94 +222,14 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
     }
     assert activity["waiting"][0]["thread_id"] == asking.thread_id
     assert activity["recent"] == []
-    count: httpx.Response = await client.get("/api/activity/count")
-    assert count.status_code == 200, count.text
-    assert count.json() == {"waiting": 1, "working": 2, "state": "waiting"}
-
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    schemes: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-        (1280, "light"),
-        (1280, "dark"),
-        (390, "light"),
-        (390, "dark"),
-    )
-    try:
-        async with async_playwright() as playwright:
-            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-            try:
-                for width, scheme in schemes:
-                    page: Page = await browser.new_page(viewport={"width": width, "height": 900}, color_scheme=scheme)
-                    await page.goto(ui_url(host, port, TOKEN))
-                    if width < 860:
-                        await page.get_by_role("button", name="Show sidebar").click()
-                    sidebar = page.locator("#sidebar")
-                    # What waits stands as its chat's row (item 836) in a section named for it, the row's own name
-                    # saying so; then Working, DotNext's section, holds the chat at work (item 202).
-                    needs: Locator = sidebar.locator("[data-section=waiting]")
-                    works: Locator = sidebar.locator("[data-section=working]")
-                    waiting_row: Locator = needs.locator(f"a[href='#/runs/{asking.id}']")
-                    await expect(needs.get_by_role("link")).to_have_count(1)
-                    await expect(waiting_row).to_have_count(1)
-                    section_name: str | None = await needs.get_attribute("aria-label")
-                    assert section_name, "the section that holds what waits has no name"
-                    await expect(waiting_row).to_have_attribute("aria-label", re.compile(re.escape(section_name), re.I))
-                    # Working holds the one chat at work, wearing its agent's living face in its badge's place (item
-                    # 2031), and counts chats, not the helper that works under it (item 2010): that helper has no row
-                    # of its own and nothing hangs under its chat. The row says in its name that its run waits on it.
-                    working_row: Locator = works.locator(f"a[href='#/runs/{working.id}']")
-                    await expect(works.get_by_role("link")).to_have_count(1)
-                    await expect(working_row).to_have_count(1)
-                    await expect(works.get_by_role("heading")).to_contain_text("1")
-                    await expect(working_row.locator("[data-living]")).to_have_count(1)
-                    await expect(sidebar.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
-                    await expect(working_row).to_have_attribute("aria-label", re.compile("helper", re.I))
-                    await page.screenshot(path=str(tmp_path / f"sidebar-{width}-{scheme}.png"))
-                    await waiting_row.click()
-                    await expect(page).to_have_url(f"http://{host}:{port}/#/runs/{asking.id}")
-                    # In the parent's chat, the delegated run's card shows its progress and opens its own page.
-                    await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
-                    # The working parent's composer stops over an empty draft and sends a typed follow-up (item 2982).
-                    stop = page.get_by_role("button", name="Stop", exact=True)
-                    await expect(stop).to_be_visible()
-                    await expect(stop).to_be_enabled()
-                    draft = page.get_by_role("textbox")
-                    await draft.fill("One more thing")
-                    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_visible()
-                    await draft.clear()
-                    await expect(stop).to_be_enabled()
-                    # The delegated run's card, found by its link to the run's own page, shows its progress: the shell
-                    # call it waits in (item 310), read from its events.
-                    child_open = page.locator(f"a[href='#/runs/{delegated.id}']")
-                    await expect(child_open).to_have_count(1)
-                    child_card = page.locator("details", has=child_open)
-                    await expect(child_card).to_have_count(1)
-                    await expect(child_card).to_contain_text("while [")
-                    await page.screenshot(path=str(tmp_path / f"delegated-{width}-{scheme}.png"))
-                    # The delegated run's own page: the parent's goal in the bar as a link, and under the conversation
-                    # the pill with the way back to the parent.
-                    await page.goto(f"http://{host}:{port}/#/runs/{delegated.id}")
-                    crumb = page.get_by_role("banner").locator(f"a[href='#/runs/{working.id}']")
-                    await expect(crumb).to_contain_text(working.goal[:24])
-                    await expect(page.get_by_role("main").locator(f"a[href='#/runs/{working.id}']")).to_be_visible()
-                    # A delegated run has no composer: its Stop is the last word of its pill while it works.
-                    child_stop = page.get_by_role("button", name="Stop", exact=True)
-                    await expect(child_stop).to_be_visible()
-                    await expect(child_stop).to_be_enabled()
-                    await page.screenshot(path=str(tmp_path / f"child-{width}-{scheme}.png"))
-                    await page.close()
-            finally:
-                await browser.close()
-    finally:
-        await asyncio.to_thread(gate.write_text, "go", encoding="utf-8")
-        MODEL.script = ScriptedProvider(_PROVIDER, [_FINISH] * 8)
-        await manager.decide(question.id, True, "test", "blue", None)
-        async with asyncio.timeout(_RUN_WAIT_S):
-            for run_id in (asking.id, working.id, delegated.id):
-                ended: RunRecord = await manager.wait(run_id)
-                assert ended.status == "done", ended
-            assert (await delegation).run.status == "done"
+    await asyncio.to_thread(gate.write_text, "go", encoding="utf-8")
+    MODEL.script = ScriptedProvider(_PROVIDER, [_FINISH] * 8)
+    await manager.decide(question.id, True, "test", "blue", None)
+    async with asyncio.timeout(_RUN_WAIT_S):
+        for run_id in (asking.id, working.id, delegated.id):
+            ended: RunRecord = await manager.wait(run_id)
+            assert ended.status == "done", ended
+        assert (await delegation).run.status == "done"
     after = (await client.get("/api/activity")).json()
     assert after["waiting"] == [] and after["working"] == []
     assert sorted(row["run_id"] for row in after["recent"]) == sorted([asking.id, working.id, delegated.id])
@@ -324,42 +240,3 @@ async def test_the_sections_show_what_waits_and_what_works_wide_and_on_a_phone(
     assert costs.status_code == 200, costs.text
     assert costs.json()["status"] == "done" and costs.json()["stats"]["steps"] >= 2 and costs.json()["minutes"] > 0
     assert (await client.get("/api/runs/run_none/stats")).status_code == 404
-    # The bill of the run on its page: the head line of the Cost card, the grid once opened, and the Ended today rows.
-    # The More section that holds Cost is only shown in developer mode (item 3020).
-    developer = await client.put("/api/assistant", json={"developer_mode": True})
-    assert developer.status_code == 200 and developer.json()["developer_mode"] is True, developer.text
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, scheme in schemes:
-                page = await browser.new_page(viewport={"width": width, "height": 900}, color_scheme=scheme)
-                # A new chat shows the day under its composer only when asked to (Settings › General › Chat).
-                await page.add_init_script("localStorage.setItem('dot.homeDay', 'shown')")
-                await page.goto(ui_url(host, port, TOKEN))
-                # The Cost section lives in the side panel's Run tab (items 96, 203): the panel on, and opened as a
-                # drawer on a phone.
-                await page.evaluate("localStorage.setItem('dot.inspector', 'on')")
-                await page.goto(f"http://{host}:{port}/#/runs/{working.id}")
-                if width < 960:
-                    await page.get_by_role("button", name="Task details").click()
-                # Under the Run tab's More (item 452), which this browser opens once and keeps open.
-                more = page.get_by_role("complementary", name="Task details").get_by_role("button", name="More")
-                if await more.get_attribute("aria-expanded") == "false":
-                    await more.click()
-                # The bill: the Cost card shows the steps the run took, as the daemon counts them.
-                card = page.locator(".cost-card")
-                await expect(card).to_be_visible()
-                await expect(card).to_contain_text(str(costs.json()["stats"]["steps"]))
-                await page.screenshot(path=str(tmp_path / f"run-cost-{width}-{scheme}.png"))
-                # What ended, on the home's Today strip: the two runs, each as the way into its chat (the delegated
-                # run stands under its parent), with no press needed for more, and the strip's count says two.
-                await page.goto(f"http://{host}:{port}/#/runs")
-                today = page.get_by_role("main").locator("[data-section=recent]")
-                for finished in (asking, working):
-                    await expect(today.locator(f"a[href='#/runs/{finished.id}']")).to_be_visible()
-                await expect(today.locator(f"a[href='#/runs/{delegated.id}']")).to_have_count(0)
-                await expect(today.get_by_role("link")).to_have_count(2)
-                await expect(today.get_by_text("2", exact=True)).to_have_count(1)
-                await page.close()
-        finally:
-            await browser.close()

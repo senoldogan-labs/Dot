@@ -1,5 +1,5 @@
-"""Every provider id Dot knows draws a mark of its own or the generic one, on the web and on the phone, and OpenCode's
-providers wear OpenCode's mark (item 2121)."""
+"""Every provider id Dot knows draws a mark of its own on the phone, and OpenCode's providers wear OpenCode's mark (item
+2121)."""
 
 from __future__ import annotations
 
@@ -11,21 +11,9 @@ import pytest
 from dotagent.llm.types import KNOWN_PROVIDERS
 
 _ROOT: Path = Path(__file__).resolve().parents[2]
-_WEB_ICONS: Path = _ROOT / "src/dotagent/server/static/icons/providers"
-_WEB_JS: str = (_ROOT / "src/dotagent/server/static/js/providers.js").read_text(encoding="utf-8")
 _SWIFT: str = (_ROOT / "ios/Next/App/ChatSettingsRules.swift").read_text(encoding="utf-8")
 _CATALOG: Path = _ROOT / "ios/Next/Resources/Assets.xcassets"
 _OPENCODE: tuple[str, ...] = ("opencode", "opencode_go")
-
-
-def _web_marked() -> set[str]:
-    body: str = re.search(r"const MARKED = new Set\(\[(.*?)\]\)", _WEB_JS, re.DOTALL).group(1)  # type: ignore[union-attr]  # the pattern is in the file
-    return set(re.findall(r'"([a-z_]+)"', body))
-
-
-def _web_files() -> dict[str, str]:
-    body: str = re.search(r"const FILES = \{(.*?)\};", _WEB_JS, re.DOTALL).group(1)  # type: ignore[union-attr]  # the pattern is in the file
-    return dict(re.findall(r'([a-z_]+): "([a-z_]+)"', body))
 
 
 def _swift_asset(provider: str) -> str:
@@ -38,12 +26,6 @@ def _swift_asset(provider: str) -> str:
 
 
 @pytest.mark.parametrize("provider", KNOWN_PROVIDERS)
-def test_a_known_provider_has_a_web_mark_file(provider: str) -> None:
-    assert provider in _web_marked(), f"{provider} wears the generic mark on the web; add it to MARKED in providers.js"
-    assert (_WEB_ICONS / f"{_web_files().get(provider, provider)}.svg").is_file()
-
-
-@pytest.mark.parametrize("provider", KNOWN_PROVIDERS)
 def test_a_known_provider_has_a_phone_mark_asset(provider: str) -> None:
     asset: str = _swift_asset(provider)
     assert asset != "provider-generic", f"{provider} wears the generic mark on the phone; add it to providerMarkAsset"
@@ -51,6 +33,5 @@ def test_a_known_provider_has_a_phone_mark_asset(provider: str) -> None:
 
 
 @pytest.mark.parametrize("provider", _OPENCODE)
-def test_opencode_providers_wear_opencodes_mark_on_both(provider: str) -> None:
-    assert _web_files().get(provider, provider) == "opencode_go"
+def test_opencode_providers_wear_opencodes_mark(provider: str) -> None:
     assert _swift_asset(provider) == "provider-opencode_go"

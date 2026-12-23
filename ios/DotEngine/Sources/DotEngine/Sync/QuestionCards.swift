@@ -1,5 +1,5 @@
-// The life of a question card on the phone (item 2689), as the daemon keeps it (`agent/question_cards.py`) and the page
-// mirrors it (`static/js/cardstate.js`): open while it waits; then answered (an option tapped, an answer written on it,
+// The life of a question card on the phone (item 2689), as the daemon keeps it (`agent/question_cards.py`):
+// open while it waits; then answered (an option tapped, an answer written on it,
 // or a message written in the chat instead of pressing it), skipped (dismissed), replaced (the run asked the same
 // question again), closed (the run closed it, as it needs no answer now, with its reason) or expired (anything else
 // that ended it unanswered). The status says whether the card ended; who decided tells replaced, closed and expired

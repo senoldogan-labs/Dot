@@ -166,7 +166,7 @@ def test_setup_stores_the_key_and_writes_a_model_its_provider_serves(tmp_path: P
         )
         assert done.returncode == 0, (done.stdout, done.stderr)
         assert f"{KEY_NAME} is set and kept" in done.stdout
-        assert "dotx open" in done.stdout
+        assert "Dot Pair" in done.stdout
         assert f"Models\n  main      {MODEL}\n" in done.stdout
         seen: list[tuple[str, str]] = list(_OpenAI.seen)
     models: ModelsConfig = load_config(config_file).models

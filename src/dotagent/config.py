@@ -320,7 +320,7 @@ _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1", "[
 # The name of a variable a key is kept under, as a shell names one (``dotagent.secrets``).
 _KEY_VARIABLE: re.Pattern[str] = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 # A header name as HTTP takes one (a token); a header whose name speaks of a secret is refused, so that no key goes in
-# the config file in plain text, where the web UI and the logs would show it.
+# the config file in plain text, where the phone and the logs would show it.
 _HEADER_NAME: re.Pattern[str] = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}")
 _SECRET_HEADER: re.Pattern[str] = re.compile(
     r"auth|key|token|secret|cookie|password|passwd|passphrase|signature|session|bearer|credential", re.IGNORECASE
@@ -739,38 +739,18 @@ class DesktopConfig(FrozenModel):
     osascript_timeout_s: float = Field(gt=0, allow_inf_nan=False)
 
 
-type SnapshotSound = Literal["click", "pop", "glass", "off"]
-
-
 # A name a person reads and the prompt says: no control character, so that it stays one line (item 420).
 SHOWN_NAME: str = r"^[^\x00-\x1f\x7f]*$"
 
 
 class AssistantConfig(FrozenModel):
     """Who Dot is to its owner (item 420): the name the owner calls it by and the owner's own name (empty: the first
-    name of their account on this Mac); and whether the web and the phone show the technical controls too
+    name of their account on this Mac); and whether the phone shows the technical controls too
     (``developer_mode``, item 3020)."""
 
     name: str = Field(min_length=1, max_length=24, pattern=SHOWN_NAME)
     owner: str = Field(max_length=40, pattern=SHOWN_NAME)
     developer_mode: bool
-
-
-class SnapshotsConfig(FrozenModel):
-    """Snapshots (item 405): whether both Command keys together capture the window in front into the open chat's
-    composer, and whether a double tap of one does too (``double_tap``, off: item 814), whether the window's text comes
-    with it, the sound that says it was taken, whether the capture animates into the box (its card flies to Dot's
-    window, item 414), whether the window flashes as it is captured, whether Dot's window comes to the front with it,
-    and how close the two taps must be."""
-
-    enabled: bool
-    app_text: bool
-    sound: SnapshotSound
-    animations: bool
-    flash: bool
-    open_dot: bool
-    double_tap: bool = False
-    double_tap_ms: int = Field(gt=0)
 
 
 # Whether a run started from a channel tells what it does while it works (item 618): ``steps`` sends a few messages of
@@ -1190,36 +1170,13 @@ class SkillsConfig(FrozenModel):
 class ApnsConfig(FrozenModel):
     """Dot's iPhone app (item 997, docs/phone.md): the APNs key Dot signs its pushes with, from Apple Developer › Keys,
     and whose app they are for. ``key_path`` is the .p8 file, kept outside Dot's home, which no run reads; empty,
-    the app gets no pushes (the web app's Web Push is apart). ``key_id`` and ``team_id`` are Apple's ids of the key and
+    the app gets no pushes. ``key_id`` and ``team_id`` are Apple's ids of the key and
     the team, ``topic`` the app's bundle id."""
 
     key_path: str
     key_id: str = Field(pattern=r"^([A-Z0-9]{10})?$")
     team_id: str = Field(pattern=r"^([A-Z0-9]{10})?$")
     topic: str = Field(min_length=1)
-
-
-class NotifyConfig(FrozenModel):
-    """Where Dot sends a web push (``[notify]``, item 1311): ``push_hosts`` are the push services a browser's
-    subscription may name, each a host (``web.push.apple.com``), ``*.`` and a domain for every host under it, with a
-    path the address must begin with. Never ``*.`` on a domain that also serves what anyone may host
-    (``googleapis.com``).
-    A subscription at any other host is refused, and a stored one is not sent to. The list replaces the packaged one: a
-    new push service is one more line beside these."""
-
-    push_hosts: list[str]
-
-    @field_validator("push_hosts")
-    @classmethod
-    def _hosts(cls, hosts: list[str]) -> list[str]:
-        for entry in hosts:
-            host: str = entry.split("/", 1)[0].removeprefix("*.")
-            if host == "" or "*" in host or ":" in host or "@" in host or any(char.isspace() for char in entry):
-                raise ValueError(
-                    "[notify] push_hosts are host names, as web.push.apple.com or *.push.apple.com, with a path "
-                    f"after a domain that also serves what anyone hosts: {entry!r}"
-                )
-        return hosts
 
 
 class ScoutConfig(FrozenModel):
@@ -1542,7 +1499,7 @@ class EvalConfig(FrozenModel):
 
 
 class VoiceConfig(FrozenModel):
-    """Talk to Dot (item 2652, docs/dot-ui.md): a conversation by voice through Gemini Live, whose requests become runs
+    """Talk to Dot (item 2652, docs/voice.md): a conversation by voice through Gemini Live, whose requests become runs
     of the chat. ``live`` is the owner's switch (off until they turn it on: while Talk is on, the microphone's audio
     goes to Google); ``language`` the voice's (``tr`` or ``en``); ``model`` the Gemini Live model; a session ends after
     ``idle_minutes`` with nobody speaking and no task at work, and at ``most_minutes`` whatever happens."""
@@ -1577,7 +1534,6 @@ class AppConfig(FrozenModel):
     web: WebConfig
     browser: BrowserConfig
     desktop: DesktopConfig
-    snapshots: SnapshotsConfig
     channels: ChannelsConfig
     reactions: ReactionsConfig
     recap: RecapConfig
@@ -1591,7 +1547,6 @@ class AppConfig(FrozenModel):
     plugins: PluginsConfig
     scout: ScoutConfig
     apns: ApnsConfig
-    notify: NotifyConfig
     repair: RepairConfig
     health: HealthConfig
     recon: ReconConfig
@@ -1746,9 +1701,19 @@ _REMOVED_KEYS: tuple[tuple[str, str], ...] = (
 
 # Tables an older Dot had that this one removed whole (item 2732: ``[budget]``, the caps of what the runs spend, and
 # ``[posts]``, the shares of post cards; item 2726: ``[harness]``, the self-improvement loop; item 2712: ``[meetings]``,
-# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link; item 3851: ``[desktop_app]``, the Mac app). A file
-# that still has one loads: the table is dropped before validation and named with the removed keys.
-_IGNORED_TABLES: tuple[str, ...] = ("budget", "posts", "harness", "meetings", "phone", "desktop_app")
+# the Meet feature; item 3331: ``[phone]``, the WebDriverAgent link; item 3851: ``[desktop_app]``, the Mac app;
+# item 3853: ``[snapshots]``, the captures for the web interface's composer, and ``[notify]``, the push services of
+# browsers). A file that still has one loads: the table is dropped before validation and named with the removed keys.
+_IGNORED_TABLES: tuple[str, ...] = (
+    "budget",
+    "posts",
+    "harness",
+    "meetings",
+    "phone",
+    "desktop_app",
+    "snapshots",
+    "notify",
+)
 
 
 def _without_custom_model_windows(custom: JsonObject) -> tuple[JsonObject, list[str]]:

@@ -335,7 +335,7 @@ async def test_invalid_timezone_refuses_start_before_key_work(home: Path, monkey
 
     async def checked[T, **P](read: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
         # Count submission, not whether cancellation happened to reach a worker before the job started.
-        if read in (boot.optional_secret, boot._startup_keys, boot.read_or_create_keys):
+        if read in (boot.optional_secret, boot._startup_keys):
             raise AssertionError("key work was submitted before the time zone was validated")
         return await to_thread(read, *args, **kwargs)
 

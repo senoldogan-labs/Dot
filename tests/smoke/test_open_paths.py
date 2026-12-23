@@ -1,6 +1,6 @@
 """The paths the daemon answers without its token (item 490): only the ones the guard means to leave open. A router
-built without the `/api` prefix serves its routes outside the token check, and the UI, which calls `/api/...`, gets
-the pages' 405 instead (the Teach a task panel did, until item 490)."""
+built without the `/api` prefix serves its routes outside the token check, and the phone, which calls `/api/...`, gets
+no answer from it."""
 
 import asyncio
 import time
@@ -23,9 +23,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 TOKEN: str = "open-paths-test-token"
 # What the guard leaves open on purpose: the health check, the proof and the pairing of a phone (PUBLIC_PATHS), the
-# pages and drawings it sandboxes, and the end of an OAuth sign-in, which a browser reaches without the token.
+# pages it sandboxes, and the end of an OAuth sign-in, which a browser reaches without the token.
 _OPEN: frozenset[str] = frozenset(
-    {"/api/health", "/api/proof", "/api/phone/pair", "/pages/{page_id}", "/looks/{drawing}/{name}", "/oauth/callback"}
+    {"/api/health", "/api/proof", "/api/phone/pair", "/pages/{page_id}", "/oauth/callback"}
 )
 
 
@@ -61,19 +61,6 @@ async def test_every_path_but_the_open_ones_needs_the_token(app: FastAPI) -> Non
     assert {path for path in paths if not needs_token(path)} == _OPEN
 
 
-async def test_the_teach_panel_reaches_its_routes(app: FastAPI) -> None:
-    """Closing the panel with nothing recorded is a 404 the panel reads as nothing to throw away, not a 405; without the
-    token it is refused."""
-    transport: httpx.ASGITransport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8765") as http:
-        refused: httpx.Response = await http.delete("/api/teach/thr_none")
-        answered: httpx.Response = await http.delete(
-            "/api/teach/thr_none", headers={"Authorization": f"Bearer {TOKEN}"}
-        )
-    assert refused.status_code == 401
-    assert answered.status_code == 404, answered.text
-
-
 async def test_a_body_past_its_limit_is_refused_before_it_is_read_whole(app: FastAPI) -> None:
     """Item 942 (the review of 2026-11-02): the pairing route, open without the token, read a body of any size into
     memory before its model refused it. A body past its limit is refused with 413, declared or streamed; one within it
@@ -96,7 +83,7 @@ async def test_a_body_past_its_limit_is_refused_before_it_is_read_whole(app: Fas
         # A page served without a token reads no more than an open route (the review of item 942).
         page: httpx.Response = await http.post("/", content=b"x" * (64 * 1024))
         assert page.status_code == 413, page.text
-        guarded: httpx.Response = await http.post("/api/teach/thr_none", content=b"x" * (64 * 1024))
+        guarded: httpx.Response = await http.post("/api/threads/thr_none/queue", content=b"x" * (64 * 1024))
         assert guarded.status_code == 401
         big: httpx.Response = await http.post(
             "/api/runs", content=b" " * (33 * 1024 * 1024), headers={"Authorization": f"Bearer {TOKEN}"}

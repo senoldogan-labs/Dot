@@ -51,13 +51,8 @@ def test_an_ordinary_test_workflow_bump_stays_eligible() -> None:
         assert dependabot.eligible(path), path
 
 
-def test_the_locks_and_manifests_a_bump_writes_stay_eligible() -> None:
-    for path in (
-        "uv.lock",
-        "package.json",
-        "package-lock.json",
-    ):
-        assert dependabot.eligible(path), path
+def test_the_lock_a_bump_writes_stays_eligible() -> None:
+    assert dependabot.eligible("uv.lock")
 
 
 def test_anything_else_waits_for_a_person() -> None:
@@ -66,7 +61,7 @@ def test_anything_else_waits_for_a_person() -> None:
 
 
 def test_the_list_names_only_the_changes_that_wait() -> None:
-    paths = ["uv.lock", ".github/workflows/release.yml", "package-lock.json", "pyproject.toml"]
+    paths = ["uv.lock", ".github/workflows/release.yml", ".github/workflows/gate.yml", "pyproject.toml"]
     assert dependabot.ineligible(paths) == [".github/workflows/release.yml", "pyproject.toml"]
 
 

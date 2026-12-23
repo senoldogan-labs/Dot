@@ -28,7 +28,7 @@ from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.stream import LIFECYCLE_KINDS
-from dotagent.store.models import RunRecord
+from dotagent.store.models import ReactionRecord, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -97,8 +97,8 @@ async def test_a_reaction_is_put_listed_put_again_and_taken_back(login_env: dict
         await client.post(_message(run), json={"reaction": "remember"})
         listed: httpx.Response = await client.get(_message(run))
         assert [row["reaction"] for row in listed.json()] == ["good", "remember"]
-        chat: httpx.Response = await client.get(f"/api/threads/{run.thread_id}/reactions")
-        assert [(row["message"], row["reaction"], row["thread_id"]) for row in chat.json()] == [
+        chat: list[ReactionRecord] = await session.runtime.store.thread_reactions(run.thread_id)
+        assert [(row.message, row.reaction, row.thread_id) for row in chat] == [
             ("answer", "good", run.thread_id),
             ("answer", "remember", run.thread_id),
         ]
@@ -118,9 +118,7 @@ async def test_a_reaction_on_a_step_of_a_run_is_kept_by_the_run_and_its_step(log
         put: httpx.Response = await client.post(_message(run, "step-1"), json={"reaction": "good"})
         assert (put.status_code, put.json()["effect"]) == (201, "told")
         assert (await client.get(_message(run, "answer"))).json() == []
-        assert [row["message"] for row in (await client.get(f"/api/threads/{run.thread_id}/reactions")).json()] == [
-            "step-1"
-        ]
+        assert [row.message for row in await session.runtime.store.thread_reactions(run.thread_id)] == ["step-1"]
         session.model.open(2)
         await session.ended(run.id)
 
@@ -147,7 +145,6 @@ async def test_what_cannot_be_reacted_to_is_refused_with_the_reason(login_env: d
             refused = await client.post(_message(run, "step-1"), json=body)
             assert refused.status_code == 422, body
         assert (await client.delete(f"{_message(run, 'step-1')}/angry")).status_code == 422
-        assert (await client.get("/api/threads/thr_nope/reactions")).status_code == 404
         assert (await client.get("/api/runs/run_nope/messages/answer/reactions")).status_code == 404
         session.model.open(2)
         await session.ended(run.id)
@@ -172,10 +169,8 @@ async def test_a_step_has_one_key_so_one_reaction_on_it_starts_one_follow_up(log
         await session.ended(follow)
         # One follow-up in the chat, and one key on the chat's reactions: the one the page writes.
         assert [one.id for one in await session.runtime.store.list_runs(10, run.thread_id)] == [follow, run.id]
-        listed: httpx.Response = await client.get(f"/api/threads/{run.thread_id}/reactions")
-        assert [(row["message"], row["reaction"], row["follow_up_run_id"]) for row in listed.json()] == [
-            ("step-1", "wrong", follow)
-        ]
+        listed: list[ReactionRecord] = await session.runtime.store.thread_reactions(run.thread_id)
+        assert [(row.message, row.reaction, row.follow_up_run_id) for row in listed] == [("step-1", "wrong", follow)]
 
 
 async def test_the_routes_answer_only_with_the_token(login_env: dict[str, str]) -> None:

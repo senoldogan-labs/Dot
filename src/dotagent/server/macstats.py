@@ -1,5 +1,5 @@
 """The Mac at a glance (item 2834, libSystem direct calls in item 2980): its processor load, memory and the disk Dot's
-home stands on, for the three rows at the foot of the details panel (the web page and the iPhone app's This chat sheet).
+home stands on, for the three rows at the foot of the iPhone app's This chat sheet.
 Read only, directly from macOS ``libSystem.B.dylib`` via ``ctypes`` (``host_statistics``, ``host_statistics64``,
 ``host_page_size`` and ``sysctlbyname``) plus ``shutil.disk_usage``: no subprocesses, and the answer is kept for two
 seconds, so that several viewers cost one reading.

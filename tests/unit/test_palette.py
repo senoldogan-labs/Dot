@@ -17,7 +17,7 @@ def _skill(name: str, description: str) -> Skill:
 
 
 def _skill_at(root: Path, name: str, description: str, source: str) -> Skill:
-    return Skill(name=name, description=description, root=root, body="# Steps", source=source, icon="sparkle")
+    return Skill(name=name, description=description, root=root, body="# Steps", source=source)
 
 
 def _tool(server: str, name: str, description: str) -> McpTool:

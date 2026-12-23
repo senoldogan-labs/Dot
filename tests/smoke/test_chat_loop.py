@@ -1,23 +1,14 @@
 """A chat's loop (item 281): "/loop 30m <message>" makes a schedule of the chat that starts its runs as the chat's
-follow-ups do, the message goes at once, the side panel's Automations list the loop, and their Stop repeating deletes
-it. Nothing stands over the composer for it (item 2782). In a new chat's box (item 400) the message starts the chat
-with its loop.
-
-The scripted model plays the runs; the daemon is served on this Mac in a throw-away home.
-"""
+follow-ups do, and the message goes at once. In a new chat (item 400) the message starts the chat with its loop. The
+scripted model plays the runs."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
-from dock_scenario import is_phone
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
@@ -30,7 +21,6 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -44,7 +34,6 @@ _RUN_WAIT_S: float = 60.0
 # firings at least, so that a five-minute loop, a rhythm a loop keeps, is one the scheduler refuses.
 _MAX_SCHEDULES: int = 2
 _MIN_INTERVAL_S: int = 600
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = ((1280, "light"), (390, "dark"))
 
 
 def _finish(answer: str) -> ScriptedTurn:
@@ -204,191 +193,3 @@ async def test_the_loop_of_a_new_chat_with_an_agent_runs_as_that_agent() -> None
         ]
         async with asyncio.timeout(_RUN_WAIT_S):
             await manager.wait(str(started.json()["id"]))
-
-
-async def _page(browser: Browser, address: str, width: int, scheme: Literal["light", "dark"]) -> Page:
-    page: Page = await browser.new_page(
-        viewport={"width": width, "height": 900}, color_scheme=scheme, reduced_motion="reduce"
-    )
-    await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-    await page.evaluate("localStorage.setItem('dot.inspector', 'on')")
-    return page
-
-
-async def _details(page: Page) -> Locator:
-    """The Automations of the chat in the side panel, which a window too narrow to keep it beside the chat opens."""
-    if not await page.locator(".inspector").is_visible():
-        await page.get_by_role("button", name="Task details").click()
-    section: Locator = page.locator(".inspector-list .automations")
-    await expect(section).to_be_visible()
-    return section
-
-
-async def _nothing_over_the_composer(page: Page) -> None:
-    """The chat's loops are no tray over the composer and no segment of a phone's capsule (item 2782)."""
-    await expect(page.locator(".chat-loops")).to_have_count(0)
-    await expect(page.get_by_role("region", name="Loops of this chat", exact=True)).to_have_count(0)
-    await expect(page.locator('[data-segment="loops"]')).to_have_count(0)
-    await expect(page.locator(".dock")).not_to_contain_text("Repeats")
-
-
-async def _stop_repeating(page: Page, section: Locator, name: str) -> None:
-    """Stop the loop ``name`` from its row in the side panel, which asks first."""
-    await section.get_by_role("button", name=f"Stop repeating: {name}").click()
-    await page.locator("dialog.modal").get_by_role("button", name="Stop repeating").click()
-
-
-@pytest.mark.browser
-async def test_slash_loop_lists_the_loop_in_the_side_panel_and_its_stop_ends_it(tmp_path: Path) -> None:
-    turns: tuple[ScriptedTurn, ...] = tuple(_finish(f"Answer {number}.") for number in range(1, 6))
-    async with _daemon(turns) as (manager, address), async_playwright() as playwright:
-        run: RunRecord = await _first_run(manager)
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for width, scheme in _SHOTS:
-                page: Page = await _page(browser, address, width, scheme)
-                await page.goto(f"{address}/#/runs/{run.id}")
-                box: Locator = page.locator(".dock textarea")
-                await box.fill("/loop 30m check the build")
-                await box.press("Enter")
-                if is_phone(page):
-                    # The loop's message goes at once as the chat's next run and the page goes on to it; the panel is
-                    # opened once the page has gone on, since a page that goes on takes its sheet away.
-                    await expect(page.get_by_role("heading", name="check the build", level=1)).to_have_count(1)
-                section: Locator = await _details(page)
-                await expect(section).to_contain_text("check the build")
-                await expect(section).to_contain_text("Loops every 30 minutes")
-                # The message itself went at once, as the chat's next run.
-                await expect(page.locator(".run-thread")).to_contain_text("check the build")
-                await _nothing_over_the_composer(page)
-                await page.screenshot(path=tmp_path / f"loop-{width}-{scheme}.png")
-                await _stop_repeating(page, section, "check the build")
-                await expect(section).to_be_hidden()
-                # A loop with no rhythm is said how to write it, and nothing is sent.
-                await box.fill("/loop check the build")
-                await box.press("Enter")
-                await expect(page.get_by_text("Ask again every so often: /loop 30m <message>")).to_be_visible()
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_slash_loop_in_a_new_chat_starts_it_with_its_loop(tmp_path: Path) -> None:
-    turns: tuple[ScriptedTurn, ...] = tuple(_finish(f"Answer {number}.") for number in range(1, len(_SHOTS) + 1))
-    async with _daemon(turns) as (_manager, address), async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for width, scheme in _SHOTS:
-                page: Page = await _page(browser, address, width, scheme)
-                box: Locator = page.locator("textarea[aria-label='Goal']")
-                # A loop with no rhythm is said how to write it, and no chat starts.
-                await box.fill("/loop check the build")
-                await box.press("Enter")
-                await expect(page.get_by_text("Ask again every so often: /loop 30m <message>")).to_be_visible()
-                await expect(page).to_have_url(f"{address}/#/runs")
-                # The slash menu offers /loop beside the modes; picked, it is written for the rhythm and the message.
-                await box.fill("")
-                await box.type("/lo")
-                menu: Locator = page.locator(".composer .slash-menu")
-                await expect(menu.locator("[role=option]")).to_have_count(1)
-                await expect(menu.locator("[role=option]")).to_contain_text("/loop")
-                await box.press("Tab")
-                await expect(box).to_have_value("/loop ")
-                await box.type("30m check the build")
-                await box.press("Enter")
-                # The message starts the chat, whose loop shows in its side panel.
-                await expect(page).to_have_url(re.compile(r"#/runs/run_"))
-                await expect(page.locator(".run-thread")).to_contain_text("check the build")
-                section: Locator = await _details(page)
-                await expect(section).to_contain_text("check the build")
-                await expect(section).to_contain_text("Loops every 30 minutes")
-                await _nothing_over_the_composer(page)
-                await page.screenshot(path=tmp_path / f"new-chat-loop-{width}-{scheme}.png")
-                # Stopped, the loop leaves room for the next width's.
-                await _stop_repeating(page, section, "check the build")
-                await expect(section).to_be_hidden()
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_a_looping_chat_says_its_loop_in_its_rows_name_until_its_loop_stops(tmp_path: Path) -> None:
-    """Item 580: a chat with a loop said so in the sidebar with a small still line icon on its row (item 1327). The
-    owner's ask of 2026-12-08 (item 2872) left a row its face, its names and an unread dot: the loop is in the row's
-    name for a screen reader, how often and when next, and the loop stopped, it goes without the page being read
-    again. A chat without a loop says none."""
-    turns: tuple[ScriptedTurn, ...] = tuple(_finish(f"Answer {number}.") for number in range(1, 6))
-    async with _daemon(turns) as (manager, address), async_playwright() as playwright:
-        run: RunRecord = await _first_run(manager)
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for scheme, motion in (("light", "no-preference"), ("dark", "reduce")):
-                page: Page = await browser.new_page(
-                    viewport={"width": 1280, "height": 900}, color_scheme=scheme, reduced_motion=motion
-                )
-                await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-                await page.goto(f"{address}/#/runs/{run.id}")
-                sidebar: Locator = page.get_by_role("complementary", name="Sidebar")
-                # The chat's row, which leads to its latest run: the first run's, or the one the last loop sent.
-                row: Locator = sidebar.locator(".side-run", has_text="Say hello")
-                await expect(row).to_be_visible()
-                looping: Locator = sidebar.locator(".side-run[aria-label*='oops every']")
-                await expect(looping).to_have_count(0)
-                box: Locator = page.locator(".dock textarea")
-                await box.fill("/loop 30m check the build")
-                await box.press("Enter")
-                section: Locator = await _details(page)
-                await expect(section.locator(".automation-row")).to_have_count(1)
-                # The loop's message went at once as the chat's next run, which is the row's now.
-                await expect(looping).to_have_count(1)
-                await expect(looping).to_have_attribute(
-                    "aria-label", re.compile(r"loops every 30 minutes, next (\w{3} )?\d")
-                )
-                # The row draws no mark of it, and nothing on it moves.
-                await expect(sidebar.locator(".side-loop, .side-chat-last")).to_have_count(0)
-                await sidebar.screenshot(path=tmp_path / f"loop-row-{scheme}.png")
-                await _stop_repeating(page, section, "check the build")
-                await expect(looping).to_have_count(0)
-                await page.close()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_every_loop_of_a_chat_is_a_row_of_the_side_panel_with_its_own_stop(tmp_path: Path) -> None:
-    """Item 2782: the loops of a chat are listed once, in the side panel's Automations, each with its Stop repeating
-    (before, a folding tray over the composer listed them a second time, headed "Repeats 2")."""
-    turns: tuple[ScriptedTurn, ...] = tuple(_finish(f"Answer {number}.") for number in range(1, 8))
-    async with _daemon(turns) as (manager, address), async_playwright() as playwright:
-        run: RunRecord = await _first_run(manager)
-        browser: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            for index, (width, scheme) in enumerate(_SHOTS):
-                page: Page = await _page(browser, address, width, scheme)
-                await page.goto(f"{address}/#/runs/{run.id}")
-                box: Locator = page.locator(".dock textarea")
-                if index == 0:
-                    # Each loop's message goes at once as the chat's next run; the next loop waits for its answer.
-                    lines: tuple[str, ...] = (
-                        "/loop 30m check the build",
-                        "/loop 2h water the plants in the greenhouse",
-                    )
-                    for answer, line in enumerate(lines, 2):
-                        await box.fill(line)
-                        await box.press("Enter")
-                        await expect(page.locator(".run-thread")).to_contain_text(f"Answer {answer}.")
-                section: Locator = await _details(page)
-                rows: Locator = section.locator(".automation-row")
-                await expect(rows).to_have_count(2)
-                await expect(rows.locator(".automation-title")).to_have_text(
-                    ["check the build", "water the plants in the greenhouse"]
-                )
-                for name in ("check the build", "water the plants in the greenhouse"):
-                    await expect(section.get_by_role("button", name=f"Stop repeating: {name}")).to_be_visible()
-                await _nothing_over_the_composer(page)
-                await page.screenshot(path=tmp_path / f"loops-{width}-{scheme}.png")
-                await page.close()
-        finally:
-            await browser.close()

@@ -21,12 +21,13 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import SYSTEM_RUN_ID
 from dotagent.llm.router import parse_model_ref
-from dotagent.notify.push import PushMessage, notice_message, run_message
+from dotagent.notify.push import PushMessage, followed_end, notice_message, push_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_FOLLOWS_EVENT, SCHEDULE_RUN_ENDED_EVENT, SCHEDULE_SOURCE
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server import UI_SOURCE
+from dotagent.store.db import Store
 from dotagent.store.endings import RESULT_SHUTDOWN
 from dotagent.store.models import EventRecord, NotifyLevel, RunRecord, ScheduleOptions, ScheduleRecord, ThreadRecord
 from dotagent.tools.shell import read_login_env
@@ -48,6 +49,12 @@ _FINISH: ScriptedTurn = ScriptedTurn(
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
+
+
+async def _told(store: Store, event: EventRecord) -> PushMessage | None:
+    """The message of ``event``, an event of a run, as the phone's alerts make it."""
+    run: RunRecord = await store.get_run(event.run_id)
+    return None if await followed_end(store, event, run) else push_message(event, run)
 
 
 @asynccontextmanager
@@ -160,7 +167,7 @@ async def test_a_resumed_run_that_ends_as_its_schedule_takes_it_is_told_once(
                 await scheduler.drain()
             events: list[EventRecord] = [feed.queue.get_nowait() for _ in range(feed.queue.qsize())]
         assert [(event.kind, event.run_id) for event in events] == [("run_finished", resumed.id)]
-        assert await run_message(store, events[0]) is not None
+        assert await _told(store, events[0]) is not None
         assert (await store.get_schedule(schedule.id)).last_status == "done"
 
 
@@ -184,8 +191,7 @@ async def test_the_end_of_a_resumed_firing_is_told_once_at_its_schedules_level(
             events: list[EventRecord] = [feed.queue.get_nowait() for _ in range(feed.queue.qsize())]
         assert [event.run_id for event in events if event.kind == "run_finished"] == [resumed.id]
         told: list[PushMessage | None] = [
-            notice_message(event) if event.run_id == SYSTEM_RUN_ID else await run_message(store, event)
-            for event in events
+            notice_message(event) if event.run_id == SYSTEM_RUN_ID else await _told(store, event) for event in events
         ]
         assert len([message for message in told if message is not None]) == tells, events
         assert (await store.get_schedule(schedule.id)).last_status == "done"

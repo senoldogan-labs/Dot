@@ -24,7 +24,8 @@ affected = _load()
 impact = affected.test_impact
 
 _NOW: datetime = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
-_STATIC: str = "src/dotagent/server/static/"
+# Data files of the package that a test reads.
+_PAGES: str = "src/dotagent/server/assets/pages/"
 _SETTINGS: str = "tests/smoke/test_settings_page.py"
 _VAULT: str = "tests/smoke/test_vault_page.py"
 _TOOLS: str = "tests/smoke/test_browser_tool.py"
@@ -39,8 +40,8 @@ _SOURCES: dict[str, str] = {
     "src/dotagent/server/routes_orphan.py": "ORPHAN = 1\n",
     "src/dotagent/vault/seal.py": "from dotagent.store.models import Row\n",
     "tests/smoke/phone_stand_ins.py": "MAC = {}\n",
-    _SETTINGS: "from dotagent.server.links import ui_url\nfrom phone_stand_ins import MAC\nURL = ui_url('h', 1, 't')\n",
-    _VAULT: "from dotagent.vault.seal import Row\nasync def t(page):\n    await page.goto(ui_url('h', 1, 't'))\n",
+    _SETTINGS: "from phone_stand_ins import MAC\nURL = MAC['url']\n",
+    _VAULT: "from dotagent.vault.seal import Row\nasync def t(page):\n    await page.goto('http://127.0.0.1:1/pages/x')\n",
     _TOOLS: "from dotagent.runtime import build\nasync def t(page):\n    await page.goto('http://fixture.test/')\n",
     _CLI: "import subprocess\nsubprocess.run(['dotx', 'doctor'])\n",
     _PLAIN: "from dotagent.store.models import Row\n",
@@ -50,15 +51,13 @@ _SOURCES: dict[str, str] = {
 _TREE: frozenset[str] = frozenset(
     [
         *_SOURCES,
-        f"{_STATIC}js/main.js",
-        f"{_STATIC}js/views/vault.js",
-        f"{_STATIC}css/app.css",
+        f"{_PAGES}all.json",
+        f"{_PAGES}vault.json",
+        f"{_PAGES}look.json",
         "docs/development.md",
         "roadmap/1.md",
         "ios/App/Chat.swift",
         "tests/fixtures/reply.json",
-        "package.json",
-        "scripts/build-web.mjs",
         "uv.lock",
     ]
 )
@@ -91,10 +90,10 @@ def _map(made_at: datetime = _NOW - timedelta(hours=6)) -> object:
         tree=_TREE,
         global_reads=frozenset(),
         tests={
-            _SETTINGS: _record([_SETTINGS], [f"{_STATIC}js/main.js", f"{_STATIC}css/app.css"]),
+            _SETTINGS: _record([_SETTINGS], [f"{_PAGES}all.json", f"{_PAGES}look.json"]),
             _VAULT: _record(
                 [_VAULT, "src/dotagent/server/routes_vault.py"],
-                [f"{_STATIC}js/main.js", f"{_STATIC}js/views/vault.js", f"{_STATIC}css/app.css"],
+                [f"{_PAGES}all.json", f"{_PAGES}vault.json", f"{_PAGES}look.json"],
             ),
             _TOOLS: _record([_TOOLS], []),
             _CLI: _record([_CLI], []),
@@ -174,19 +173,7 @@ def test_what_every_test_sees_selects_the_full_suite(path: str) -> None:
     assert path in selection.reason
 
 
-def test_the_files_that_build_the_web_bundle_select_the_test_that_builds_one() -> None:
-    sources = {**_SOURCES, _TOOLS: "subprocess.run(['npm', 'run', 'build:web'])\n"}
-    for path in ("package.json", "package-lock.json", "scripts/build-web.mjs"):
-        selection = affected.select([path], browser_tests=_BROWSER, head_tree=_TREE, sources=sources, now=_NOW)
-        assert _files(selection) == [_TOOLS], path
-
-
 # With no map: the static rules, which err toward running more.
-
-
-def test_a_web_file_runs_every_browser_test_that_opens_the_app() -> None:
-    for path in (f"{_STATIC}js/views/vault.js", f"{_STATIC}css/app.css", f"{_STATIC}index.html"):
-        assert _files(_pick([path])) == sorted([_SETTINGS, _VAULT, _TOOLS]), path
 
 
 def test_a_python_module_runs_the_browser_tests_that_reach_it_through_any_chain_of_imports() -> None:
@@ -212,13 +199,13 @@ def test_one_change_no_rule_places_makes_the_whole_pull_request_run_everything()
     assert selection.full
 
 
-# With the recorded map: the modules that loaded a web file, the routes' modules.
+# With the recorded map: the modules that read a file, the routes' modules.
 
 
-def test_a_web_file_runs_the_test_files_that_read_it_when_the_map_knows_them() -> None:
+def test_a_data_file_runs_the_test_files_that_read_it_when_the_map_knows_them() -> None:
     recorded = _map()
-    assert _files(_pick([f"{_STATIC}js/views/vault.js"], recorded)) == [_VAULT]
-    assert _files(_pick([f"{_STATIC}js/main.js"], recorded)) == sorted([_SETTINGS, _VAULT])
+    assert _files(_pick([f"{_PAGES}vault.json"], recorded)) == [_VAULT]
+    assert _files(_pick([f"{_PAGES}all.json"], recorded)) == sorted([_SETTINGS, _VAULT])
 
 
 def test_a_server_route_runs_the_test_files_that_ran_its_code() -> None:
@@ -235,7 +222,7 @@ def test_a_browser_test_file_added_since_the_map_was_made_runs() -> None:
     fresh = "tests/smoke/test_new_page.py"
     recorded = _map()
     selection = affected.select(
-        [f"{_STATIC}js/views/vault.js"],
+        [f"{_PAGES}vault.json"],
         browser_tests=frozenset({*_BROWSER, fresh}),
         head_tree=frozenset({*_TREE, fresh}),
         sources=_SOURCES,
@@ -247,7 +234,10 @@ def test_a_browser_test_file_added_since_the_map_was_made_runs() -> None:
 
 def test_a_map_older_than_the_gates_limit_is_not_trusted_and_the_static_rules_take_over() -> None:
     old = _map(_NOW - impact.MAX_AGE - timedelta(hours=1))
-    assert _files(_pick([f"{_STATIC}js/views/vault.js"], old)) == sorted([_SETTINGS, _VAULT, _TOOLS])
+    # The map names the vault's test alone for this route; the static rules reach the ones that start `dotx` too.
+    assert _files(_pick(["src/dotagent/vault/seal.py"], old)) == sorted([_VAULT, _CLI])
+    selection = _pick([f"{_PAGES}vault.json"], old)
+    assert selection.full and "under no rule" in selection.reason
 
 
 def test_a_new_module_with_no_importer_selects_the_full_suite_with_a_map_too() -> None:

@@ -103,9 +103,9 @@ def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:
     assert ui_ci.ios_parts(["ios/Next/Tests/SettingsWordsTests.swift"]) == ["settings"]
     assert ui_ci.ios_parts(["ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI.swift"]) == ["settings", "chat1"]
     assert ui_ci.ios_parts(["ios/Next/scripts/translations_tr.py", "ios/Next/UITests/WatchLiveUITests.swift"]) == []
-    # The compile runs for any native file; the READMEs and the web are not.
+    # The compile runs for any native file; the READMEs and the daemon are not.
     assert ui_ci.ios_build(["ios/Next/scripts/translations_tr.py"])
-    assert not ui_ci.ios_build(["ios/README.md", "docs/phone.md", "src/dotagent/server/static/js/main.js"])
+    assert not ui_ci.ios_build(["ios/README.md", "docs/phone.md", "src/dotagent/server/app.py"])
     assert ui_ci.ios_parts(["docs/phone.md", "roadmap/3039.md"]) == []
 
 
@@ -276,9 +276,9 @@ def test_the_merge_waits_wherever_the_selection_can_choose_something() -> None:
     assert ui_ci.touches("smoke-macos.yml", ["src/dotagent/agent/loop.py"])
     with pytest.raises(ValueError, match="not one of"):
         ui_ci.touches("gate.yml", ["src/dotagent/x.py"])
-    # The browser tests are not GitHub's for a pull request: no web file makes the merge wait for browser.yml.
+    # The browser tests are not GitHub's for a pull request: no file makes the merge wait for browser.yml.
     with pytest.raises(ValueError, match="not one of"):
-        ui_ci.touches("browser.yml", ["src/dotagent/server/static/js/main.js"])
+        ui_ci.touches("browser.yml", ["src/dotagent/browser/session.py"])
     assert ui_ci.UI_WORKFLOWS == ("ios.yml", "smoke-macos.yml")
 
 

@@ -76,8 +76,7 @@ async def test_a_cut_skill_read_keeps_the_skill_that_had_been_read(monkeypatch: 
     monkeypatch.setattr(loop, "list_playbooks", lambda root: ())
     monkeypatch.setattr(loop, "same_goal_playbooks", lambda goal, entries, goals, offered: ("first", "second"))
     offered = tuple(
-        Skill(name=name, description=name, root=Path(name), body=name, source="home", icon="")
-        for name in ("first", "second")
+        Skill(name=name, description=name, root=Path(name), body=name, source="home") for name in ("first", "second")
     )
     with pytest.raises(asyncio.CancelledError):
         await loop._read_same_goal_skills(

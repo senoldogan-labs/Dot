@@ -1,6 +1,6 @@
 """The repository names no other product (item 369): Dot's code, tests, docs and roadmap describe Dot in its own words.
-Such a name stays only in a licence notice the law asks to keep with code derived from another project
-(``static/js/appearance/LICENSE``), and what ``integrations/`` vendors keeps the words of its upstream."""
+Such a name stays only in a licence notice the law asks to keep with code derived from another project,
+and what ``integrations/`` vendors keeps the words of its upstream."""
 
 import re
 import subprocess

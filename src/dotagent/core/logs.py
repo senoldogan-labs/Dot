@@ -181,7 +181,7 @@ class QueuedLog:
     """The log file of a process as a structlog logger whose lines a thread of its own writes (item 4 of the review of
     2026-11-26): a call puts its line on a queue and returns at once, and the thread writes the lines in the order they
     were logged, through ``file``. A flush of the file took 2-3 s on the daemon's event loop when the disk was slow,
-    and every run, the web UI and the phone waited for it.
+    and every run and the phone waited for it.
 
     :meth:`close`, run when the process exits, writes every line still on the queue before it returns; a line logged
     after it is written by the caller, so none is lost on the way out. A line that finds ``limit_lines`` lines waiting

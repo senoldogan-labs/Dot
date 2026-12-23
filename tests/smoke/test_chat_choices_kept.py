@@ -133,7 +133,7 @@ async def test_a_message_to_a_chat_keeps_the_chats_model_and_its_own_model_over_
         async with asyncio.timeout(_TIME_LIMIT_S):
             on_chats: RunRecord = await manager.wait(named_none.json()["id"])
         assert on_chats.model == CHOSEN, on_chats
-        # The web composer names the daemon's default as null: that stays the message's.
+        # A message may name the daemon's default as null: that stays the message's.
         named_default: httpx.Response = await client.post(
             "/api/runs", json={"goal": "Read the notes.", "thread_id": thread.id, "model": None}
         )
@@ -191,3 +191,11 @@ async def test_a_level_the_chat_kept_is_left_out_for_a_model_that_offers_none() 
             "/api/runs", json={"goal": "Read the notes.", "thread_id": thread.id, "effort": "high"}
         )
         assert named.status_code == 422 and "does not offer that reasoning effort" in named.text, named.text
+
+
+async def test_a_run_moved_to_a_standby_model_leaves_the_chats_model() -> None:
+    async with _daemon() as (runtime, _, _client):
+        thread, first = await _chat(runtime, _kept(CHOSEN, "low"), None, "done")
+        # As the loop records a move to a standby model.
+        await runtime.store.set_run_model(first.id, MAIN, None)
+        assert await runtime.store.chat_choices(thread.id) == _kept(CHOSEN, "low")

@@ -1,12 +1,13 @@
 """Count missed schedule times exactly, without reading hundreds of unused firings."""
 
 from datetime import UTC, datetime
+from itertools import takewhile
 from zoneinfo import ZoneInfo
 
 import pytest
 from croniter import croniter
 
-from dotagent.scheduler.timing import MissedFirings, firings_until, newest_missed
+from dotagent.scheduler.timing import MissedFirings, _stream, newest_missed
 
 
 def _limit_steps(patch: pytest.MonkeyPatch, maximum: int) -> list[int]:
@@ -47,7 +48,7 @@ def test_missed_firings_match_the_forward_clock_rules(zone: str, cron: str, date
     clock = ZoneInfo(zone)
     due = datetime.fromisoformat(date).replace(tzinfo=clock).timestamp() + 0.125
     now = due + 2 * 86400
-    slots = firings_until(cron, due, now, clock)
+    slots = list(takewhile(lambda moment: moment <= now, _stream(cron, due, clock)))
     assert newest_missed(cron, due, now, clock) == MissedFirings(newest=slots[-1], older=len(slots))
 
 

@@ -23,9 +23,9 @@ from dotagent.connections.directory import (
 )
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
 
-_STATIC: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "static"
 _LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
 _LOGO_LICENCE: Path = _LOGOS / "LICENSE"
+_PHONE_SHEET: Path = Path(__file__).parents[2] / "ios" / "Next" / "Settings" / "ConnectAppsSheet.swift"
 _SVG: str = "{http://www.w3.org/2000/svg}"
 _SECTIONS: tuple[str, ...] = (
     "popular",
@@ -42,10 +42,10 @@ _SECTIONS: tuple[str, ...] = (
 )
 
 
-def _icon_names() -> set[str]:
-    """The names of the interface's icons, as icons.js's SHAPES has them."""
-    text: str = (_STATIC / "js" / "icons.js").read_text(encoding="utf-8")
-    return set(re.findall(r"^  \"?([A-Za-z][A-Za-z0-9]*)\"?: \[", text, re.MULTILINE))
+def _phone_icons() -> set[str]:
+    """The names of a listing's icon the phone has a drawing for (``glyphSymbol``)."""
+    text: str = _PHONE_SHEET.read_text(encoding="utf-8").split("func glyphSymbol", 1)[1].split("default: nil", 1)[0]
+    return set(re.findall(r'case "([A-Za-z.]+)":', text))
 
 
 def test_the_directory_lists_25_services_or_more_each_once_and_says_what_each_does() -> None:
@@ -84,7 +84,6 @@ def test_a_way_no_catalogue_holds_is_refused() -> None:
 
 # What an SVG that is shown as a picture must not hold: it would run something or load something.
 _FORBIDDEN_TAGS: frozenset[str] = frozenset({"script", "foreignObject", "image", "use", "style", "a", "animate", "set"})
-_LOGO_REFERENCE: re.Pattern[str] = re.compile(r"\"([a-z0-9-]+\.svg)\"")
 
 
 def _licence_paragraph(licence: str, start: str) -> str:
@@ -95,18 +94,17 @@ def _logo_names(paragraph: str) -> set[str]:
     return set(re.findall(r"[a-z0-9-]+\.svg", paragraph))
 
 
-def test_each_mark_is_a_logo_file_an_icon_of_the_interface_or_the_plug() -> None:
-    icons: set[str] = _icon_names()
+def test_each_mark_is_a_logo_file_an_icon_the_phone_draws_or_the_plug() -> None:
+    icons: set[str] = _phone_icons()
     logos: set[str] = set()
     for listing in PLUGINS:
         if listing.logo is not None:
             logos.add(listing.logo)
-            # A listing with a logo names no icon of the interface besides it.
+            # A listing with a logo names no icon besides it.
             assert listing.glyph is None, listing.id
         elif listing.glyph is not None:
             assert listing.glyph in icons, listing.glyph
-    # A listing with neither wears the plug (item 542), which the page draws.
-    assert "plug" in icons
+    # A listing with neither wears the plug (item 542), which the phone draws.
     # Every file of the folder is a mark some listing shows, and every listing's file is there.
     assert {file.name for file in _LOGOS.glob("*.svg")} == logos
 
@@ -133,15 +131,6 @@ def test_the_logo_files_are_svg_pictures_that_run_nothing_and_reach_nothing_each
         if name in simple:
             # A Simple Icons symbol is one path; the page draws its shape in the theme's ink (item 946).
             assert [child.tag for child in root] == [f"{_SVG}path"], name
-
-
-def test_the_pages_script_names_only_logo_files_that_are_there() -> None:
-    """The Accounts card and the first chat's card draw Google's and Microsoft's marks by file name."""
-    named: set[str] = set()
-    for script in sorted((_STATIC / "js").rglob("*.js")):
-        named |= set(_LOGO_REFERENCE.findall(script.read_text(encoding="utf-8")))
-    assert {"google-icon.svg", "microsoft-icon.svg"} <= named
-    assert all((_LOGOS / name).is_file() for name in named), named
 
 
 def test_unknown_refs_for_mac_folder_and_web_catalogues_are_refused() -> None:

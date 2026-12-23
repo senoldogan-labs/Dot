@@ -11,7 +11,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-import pywebpush
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
@@ -75,7 +74,6 @@ from dotagent.notify.live_now import LiveNow, tool_now
 from dotagent.notify.live_start import keep_live_start_token, live_start_token_of
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.notify.private_preview import PreviewKeys, keep_opt_in, opted_in
-from dotagent.notify.push import push_event, read_or_create_keys
 from dotagent.notify.settings import PushSettings, keep_push_settings
 from dotagent.phone.asks import PhoneLink
 from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, UNWATCHED_SOURCES
@@ -1503,19 +1501,10 @@ async def test_dotnext_sends_the_generic_task_alert_when_its_preview_receipt_rea
     ],
 )
 async def test_only_a_routine_look_without_new_work_ends_without_telling_the_owner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, title: str | None
+    tmp_path: Path, case: str, title: str | None
 ) -> None:
-    web_alerts: list[JsonObject] = []
-
-    def webpush(subscription_info: dict[str, str], data: str, **signing: object) -> None:
-        web_alerts.append(json.loads(data))
-
-    monkeypatch.setattr(pywebpush, "webpush", webpush)
     store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
     try:
-        keys = read_or_create_keys(tmp_path / "test-vapid.pem")
-        auth: str = base64.urlsafe_b64encode(b"0123456789abcdef").decode("ascii")
-        await store.add_push_subscription("https://push.example/phone", keys.public_key, auth)
         apple = _Apple({})
         config = _CONFIG.model_copy(update={"topic": DOT_NEXT_TOPIC})
         watch = ApnsWatch(store, ApnsSender(config, ec.generate_private_key(ec.SECP256R1()), apple))
@@ -1550,12 +1539,9 @@ async def test_only_a_routine_look_without_new_work_ends_without_telling_the_own
 
         if case == "needs_owner":
             ask = _event(run.id, QUESTION_LEFT_EVENT, {"severity": "question"})
-            assert (await push_event(store, keys, ask, ["push.example"])).sent == 1
             await watch.on_event(ask, _NOW)
-            assert web_alerts[0]["title"] == "Dot has a question"
             assert len(apple.posted) == 1
             assert apple.posted[0][2]["route"] == f"#/runs/{run.id}"
-            web_alerts.clear()
             apple.posted.clear()
 
         status: RunStatus = "failed" if case == "marked_failure" else "done"
@@ -1576,12 +1562,10 @@ async def test_only_a_routine_look_without_new_work_ends_without_telling_the_own
         assert (kept.status, kept.result) == (status, result)
 
         await watch.on_event(ended, _NOW + 1)
-        totals = await push_event(store, keys, ended, ["push.example"])
         if title is None:
-            assert web_alerts == [] and apple.posted == [] and totals.sent == 0
+            assert apple.posted == []
         else:
-            assert totals.sent == 1 and len(web_alerts) == len(apple.posted) == 1
-            assert web_alerts[0]["title"] == title
+            assert len(apple.posted) == 1
             assert apple.posted[0][2] == addressed(localized_alert_payload(title, f"#/runs/{run.id}"), "p1")
     finally:
         await store.close()

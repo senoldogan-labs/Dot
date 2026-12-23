@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 from pathlib import Path
 from types import ModuleType
-
-import pytest
 
 _SCRIPTS: Path = Path(__file__).resolve().parents[2] / "scripts"
 
@@ -77,61 +74,14 @@ class TestRatchet:
     def test_the_baseline_is_written_and_read_back(self, tmp_path: Path) -> None:
         path = tmp_path / "baseline.json"
         functions = ratchet.measure(_tree(tmp_path, _long(ratchet.MAX_LINES + 1)))
-        ratchet.write_baseline(path, functions, [])
-        python, javascript = ratchet.read_baseline(path)
-        (entry,) = python
+        ratchet.write_baseline(path, functions)
+        (entry,) = ratchet.read_baseline(path)
         assert entry.name == "big"
         assert entry.lines == ratchet.MAX_LINES + 1
-        assert javascript == []
 
     def test_dot_itself_is_at_or_under_the_limits(self) -> None:
-        # The Python half only: the JavaScript half needs Biome, which the gate's `checks` job runs with Node.
-        failures, _ = ratchet.compare(ratchet.measure(ratchet.REPO), ratchet.read_baseline(ratchet.BASELINE)[0])
+        failures, _ = ratchet.compare(ratchet.measure(ratchet.REPO), ratchet.read_baseline(ratchet.BASELINE))
         assert failures == []
-
-
-class TestJavascript:
-    def test_a_new_function_over_the_bar_fails(self) -> None:
-        found = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=ratchet.JS_MAX_COMPLEXITY + 1)]
-        failures, _ = ratchet.compare_javascript(found, [])
-        assert "src/a.js: draw" in failures[0]
-
-    def test_a_baselined_function_may_shrink_but_not_grow(self) -> None:
-        baseline = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)]
-        assert (
-            ratchet.compare_javascript([ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)], baseline)[0]
-            == []
-        )
-        assert (
-            ratchet.compare_javascript([ratchet.JsFunction(file="src/a.js", name="draw", complexity=70)], baseline)[0]
-            == []
-        )
-        failures, _ = ratchet.compare_javascript(
-            [ratchet.JsFunction(file="src/a.js", name="draw", complexity=81)], baseline
-        )
-        assert "grew more complex" in failures[0]
-
-    def test_a_baselined_function_under_the_bar_is_a_note(self) -> None:
-        baseline = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)]
-        failures, notes = ratchet.compare_javascript([], baseline)
-        assert failures == []
-        assert "delete its entry" in notes[0]
-
-    def test_functions_of_one_name_in_a_file_are_numbered(self) -> None:
-        found = ratchet.numbered([("src/a.js", "=>", 60), ("src/a.js", "=>", 70), ("src/b.js", "=>", 55)])
-        assert [function.key for function in found] == [("src/a.js", "=>"), ("src/a.js", "=>#2"), ("src/b.js", "=>")]
-
-    def test_a_new_function_of_a_baselined_name_fails(self) -> None:
-        baseline = [ratchet.JsFunction(file="src/a.js", name="=>", complexity=202)]
-        found = ratchet.numbered([("src/a.js", "=>", 202), ("src/a.js", "=>", 60)])
-        failures, _ = ratchet.compare_javascript(found, baseline)
-        assert len(failures) == 1
-        assert failures[0].startswith(f"src/a.js: =>#2 has a complexity of 60, over {ratchet.JS_MAX_COMPLEXITY}")
-
-    def test_a_name_twice_on_the_baseline_fails(self) -> None:
-        baseline = [ratchet.JsFunction(file="src/a.js", name="draw", complexity=80)] * 2
-        failures, _ = ratchet.compare_javascript([], baseline)
-        assert "more than once" in failures[0]
 
 
 def test_a_second_function_of_one_name_is_measured_on_its_own(tmp_path: Path) -> None:
@@ -142,12 +92,3 @@ def test_a_second_function_of_one_name_is_measured_on_its_own(tmp_path: Path) ->
     )
     names = sorted(function.name for function in ratchet.measure(tmp_path))
     assert names == ["A.x", "A.x#2"]
-
-
-def test_the_bar_of_biome_json_must_be_the_scripts(tmp_path: Path) -> None:
-    rule = {"level": "warn", "options": {"maxAllowedComplexity": ratchet.JS_MAX_COMPLEXITY - 1}}
-    (tmp_path / "biome.json").write_text(
-        json.dumps({"linter": {"rules": {"complexity": {"noExcessiveCognitiveComplexity": rule}}}})
-    )
-    with pytest.raises(SystemExit):
-        ratchet.biome_bar(tmp_path)

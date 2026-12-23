@@ -2,7 +2,7 @@
 
 Binding to a loopback address keeps other machines out. The Host check defeats DNS rebinding, the Origin check keeps
 the pages of other sites from using the API through the browser, the Fetch Metadata check keeps them from sending a
-browser to the UI (:func:`navigation_is_foreign`), and the token keeps other programs of this Mac out.
+browser to it (:func:`navigation_is_foreign`), and the token keeps other programs of this Mac out.
 The clients send the token only to a server that first proves it holds it (:func:`daemon_proof`), so a program that took
 the port while the daemon was down is sent nothing. A phone's app trades a pairing code for the token without it
 (``/api/phone/pair``, item 267; :mod:`dotagent.server.pairing`), and since item 670 the phone gets a key of its own,
@@ -33,7 +33,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
 from dotagent.mcp.signin import CALLBACK_PATH
 from dotagent.server.callback_page import page_style
-from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess, main_token_path, matched_phone_access
+from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess, main_token_path, matched_phone_route
 from dotagent.server.phones import PairedPhones
 
 API_ROOT: str = "/api"
@@ -41,7 +41,6 @@ API_PREFIX: str = f"{API_ROOT}/"
 PROOF_PATH: str = f"{API_ROOT}/proof"
 PAIR_PATH: str = f"{API_ROOT}/phone/pair"
 PUBLIC_PATHS: frozenset[str] = frozenset({f"{API_ROOT}/health", PROOF_PATH, PAIR_PATH})
-LOOKS_PREFIX: str = "/looks/"
 # Where the guard leaves, in the state of a request a phone's key let in, the id of that phone (item 678): what a route
 # reads to know the request came from a phone, whatever its Host header says, which any client may write.
 PHONE_STATE: str = "dot_phone"
@@ -65,19 +64,10 @@ _PROOF_LABEL: bytes = b"dot daemon proof\n"
 
 log = get_logger(__name__)
 
-# The files a launcher asks for outside any page of the UI, to draw the app it adds to a home screen or a dock (item
-# 410): a phone's own process fetches them, and reads them only when their headers let another origin do so.
-LAUNCHER_PATHS: tuple[str, ...] = ("/apple-touch-icon", "/icons/", "/manifest.webmanifest")
-# The pages of the UI load only their own scripts and styles, frame only pages of the server itself (the pages runs
-# showed), and nothing can frame them.
+# What is no page of its own (an answer of the API, a file) loads nothing and runs nothing where a browser opens it, and
+# nothing can frame it.
 SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
-    (
-        "Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; "
-        "media-src blob:; manifest-src 'self'; frame-src 'self'; "
-        "connect-src 'self'; "
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    ),
+    ("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
     ("X-Frame-Options", "DENY"),
@@ -85,7 +75,7 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
 )
 _LIBRARIES: str = " ".join(f"https://{host}" for host in LIBRARY_HOSTS)
 # A page that a run showed runs the run's scripts. Sandboxed, framed or opened full size, its origin is opaque, so it
-# reads no storage of the UI and reaches neither the API nor the pages that frame it; it loads libraries from the
+# reaches neither the API nor the pages that frame it; it loads libraries from the
 # CDNs of LIBRARY_HOSTS and nothing else, submits no form and asks for no camera, microphone or position. Only the
 # pages of the server itself may frame it.
 PAGE_HEADERS: tuple[tuple[str, str], ...] = (
@@ -102,26 +92,10 @@ PAGE_HEADERS: tuple[tuple[str, str], ...] = (
     ("Cross-Origin-Resource-Policy", "same-origin"),
     ("X-DNS-Prefetch-Control", "off"),
 )
-# The drawing Quick Look made of an Office file (item 268) runs Quick Look's scripts (a workbook's tabs). Sandboxed, its
-# origin is opaque wherever it opens: it reads no storage of the UI, reaches neither the API nor the pages that frame
-# it, and loads nothing but its own parts. Its parts are loaded by that opaque origin, so they are not kept to this
-# server's own (no ``Cross-Origin-Resource-Policy``).
-LOOK_HEADERS: tuple[tuple[str, str], ...] = (
-    (
-        "Content-Security-Policy",
-        "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self'; "
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
-    ),
-    ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
-    ("X-Content-Type-Options", "nosniff"),
-    ("Referrer-Policy", "no-referrer"),
-    ("X-DNS-Prefetch-Control", "off"),
-)
 
 
 def callback_headers() -> tuple[tuple[str, str], ...]:
-    """The headers of the page a sign-in comes back to (:mod:`dotagent.server.callback_page`): those of the UI, but for
+    """The headers of the page a sign-in comes back to (:mod:`dotagent.server.callback_page`): the usual ones, but for
     a policy that lets its one style apply by its hash, its pictures as ``data:`` addresses and its faces from this
     server, and nothing else."""
     policy: str = (
@@ -171,7 +145,10 @@ def _main_token_refusal(path: str) -> Refusal:
 
 
 def _declared_phone_refusal(routes: Sequence[BaseRoute], scope: Scope) -> Refusal | None:
-    access: PhoneAccess | None = matched_phone_access(routes, scope)
+    route: str | None = matched_phone_route(routes, scope)
+    if route is None:
+        return None
+    access: PhoneAccess | None = PHONE_ROUTES.get(route)
     if access is None:
         return Refusal(
             status=_HTTP_FORBIDDEN,
@@ -240,9 +217,9 @@ def origin_is_local(origin: str | None, port: int, reach: frozenset[str]) -> boo
 def navigation_is_foreign(fetch_site: str | None, fetch_mode: str | None) -> bool:
     """Whether a request is a navigation that a page of another site started: a link or a script of that page, or a
     redirect it sent the browser through (Chrome reads the whole redirect chain into ``Sec-Fetch-Site``). The address
-    bar, a bookmark, the desktop shell and a program send ``none``; the UI's own links and the pages it frames
-    ``same-origin``; a browser that sends no Fetch Metadata is not refused on it. A run's browser that is sent to the
-    interface through such a page is stopped here even where its own rules were not asked (item 135)."""
+    bar, a bookmark and a program send ``none``; a browser that sends no Fetch Metadata is not refused on it. A run's
+    browser that is sent to the daemon through such a page is stopped here even where its own rules were not asked
+    (item 135)."""
     if fetch_site is None or fetch_mode is None:
         return False
     return fetch_mode.lower() == _NAVIGATE_MODE and fetch_site.lower() == _CROSS_SITE
@@ -250,11 +227,10 @@ def navigation_is_foreign(fetch_site: str | None, fetch_mode: str | None) -> boo
 
 def reached_from_other_sites(path: str) -> bool:
     """The paths that other sites send a browser to by design, which a foreign navigation reaches: the page a sign-in
-    comes back to (an authorization server redirects the browser there, item 279), and the pages runs showed and the
-    drawings of Office files, whose origin is opaque wherever they open (:data:`PAGE_HEADERS`, :data:`LOOK_HEADERS`),
-    so a page of another site gains nothing by opening one; a drawing's own frames are such navigations. The UI and the
-    API, where the token is, are reached from this server's own pages alone."""
-    return path == CALLBACK_PATH or is_page_path(path) or is_look_path(path)
+    comes back to (an authorization server redirects the browser there, item 279), and the pages runs showed,
+    whose origin is opaque wherever they open (:data:`PAGE_HEADERS`), so a page of another site gains nothing by
+    opening one. The API is reached from no page of another site."""
+    return path == CALLBACK_PATH or is_page_path(path)
 
 
 def bearer_token(authorization: str | None) -> str | None:
@@ -281,10 +257,6 @@ def is_api_path(path: str) -> bool:
     return path == API_ROOT or path.startswith(API_PREFIX)
 
 
-def is_launcher_path(path: str) -> bool:
-    return path.startswith(LAUNCHER_PATHS)
-
-
 def needs_token(path: str) -> bool:
     return is_api_path(path) and path not in PUBLIC_PATHS
 
@@ -293,33 +265,20 @@ def is_page_path(path: str) -> bool:
     return path.startswith(PAGES_PREFIX)
 
 
-def is_look_path(path: str) -> bool:
-    return path.startswith(LOOKS_PREFIX)
-
-
 def response_headers(path: str) -> tuple[tuple[str, str], ...]:
     """The security headers of the response to ``path``, with how long it may be cached: the API's answers, the pages
-    runs showed and the page a sign-in comes back to never, the files of the UI once checked again."""
+    runs showed and the page a sign-in comes back to never, that page's faces once checked again."""
     if is_page_path(path):
         return (*PAGE_HEADERS, ("Cache-Control", "no-store"))
-    if is_look_path(path):
-        return (*LOOK_HEADERS, ("Cache-Control", "no-store"))
     if path == CALLBACK_PATH:
         return (*callback_headers(), ("Cache-Control", "no-store"))
-    if is_launcher_path(path):
-        # Public files that hold nothing of the owner's: a launcher's process may read them from any origin.
-        return (
-            *(header for header in SECURITY_HEADERS if header[0] != "Cross-Origin-Resource-Policy"),
-            ("Cross-Origin-Resource-Policy", "cross-origin"),
-            ("Cache-Control", "no-cache"),
-        )
     return (*SECURITY_HEADERS, ("Cache-Control", "no-store" if is_api_path(path) else "no-cache"))
 
 
 def has_dot_segment(path: str) -> bool:
-    """Whether the decoded ``path`` has a ``.`` or ``..`` segment. No page of the server has one, and the files behind
-    a prefix the guard knows (the launcher's, a run's page, a preview) would resolve it to a file of another prefix
-    (``/icons/..%2Findex.html``)."""
+    """Whether the decoded ``path`` has a ``.`` or ``..`` segment. No page of the server has one, and what is behind
+    a prefix the guard knows (a run's page, a preview) would resolve it to a path of another prefix
+    (``/pages/..%2Fapi/status``)."""
     return any(segment in (".", "..") for segment in path.split("/"))
 
 

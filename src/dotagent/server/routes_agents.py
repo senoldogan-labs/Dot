@@ -72,11 +72,9 @@ from dotagent.store.db import Store
 from dotagent.store.models import (
     DOT_AGENT,
     DOT_AGENT_ID,
-    FILE_IMPORT_SOURCE,
     NO_PICKS,
     OPEN_WORK_ORDERS,
     TEMPLATE_SOURCE,
-    AgentLook,
     AgentRecord,
     AgentToolUse,
     BotLoadRow,
@@ -686,24 +684,6 @@ def agents_router(ctx: ServerContext) -> APIRouter:
 
     _add_grouped_routes(router, ctx)
 
-    @router.post("/agents/import", status_code=201)
-    async def import_agent(file: AgentFile) -> AgentRecord:
-        """An agent from its file (item 315): the same agent, whose tools must be at hand in this home."""
-        return await _created_agent(
-            ctx,
-            AgentRequest(
-                name=file.name,
-                role=file.role,
-                instructions=file.instructions,
-                effort=file.effort,
-                approvals=file.approvals,
-                tools=list(file.tools) or None,
-                look=file.look,
-                refuses=file.refuses,
-                source=FILE_IMPORT_SOURCE,
-            ),
-        )
-
     @router.get("/agents/{agent_id}/export")
     async def export_agent(agent_id: str) -> AgentFile:
         """An agent as a file (item 315): its name, role, instructions, bounds and face; not its memory, its
@@ -764,14 +744,6 @@ def agents_router(ctx: ServerContext) -> APIRouter:
             checked.look,
             checked.refuses,
         )
-
-    @router.put("/agents/{agent_id}/look")
-    async def set_look(agent_id: str, look: AgentLook) -> AgentRecord:
-        """Give an agent, or Dot, a look (item 102); the record as it is now."""
-        if agent_id == DOT_AGENT_ID:
-            await store.set_dot_look(look)
-            return await dot_record(store)
-        return await store.set_agent_look(agent_id, look)
 
     @router.post("/agents/{agent_id}/pause")
     async def pause_agent(agent_id: str) -> AgentRecord:

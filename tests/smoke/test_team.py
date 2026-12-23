@@ -1,10 +1,8 @@
-"""The team (item 87) through the real loop and the API: a run of Dot's sends an agent a message with message_agent,
-the agent answers in a run of its own (its voice, its tools, the team source), the reply comes back as the tool's
-result, the Handoffs page and the agent's API show the exchange (its page has no messages since item 1266), and the
-delegated row in Dot's chat wears the agent's face. An agent answers in the stricter of its own approvals and the
-sender's (item 135). Dot builds a team of its own within bounds, and a run in another chat uses it (item 307). No
-network and no model service: the scripted model plays every run.
-"""
+"""The team (item 87) through the real loop and the API: a run of Dot's sends an agent a message with message_agent, the
+agent answers in a run of its own (its voice, its tools, the team source), the reply comes back as the tool's result,
+and the API shows the exchange. An agent answers in the stricter of its own approvals and the sender's (item 135). Dot
+builds a team of its own within bounds, and a run in another chat uses it (item 307). No network and no model service:
+the scripted model plays every run."""
 
 import asyncio
 import secrets
@@ -15,7 +13,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
 
 from dotagent.agent.bounds import AGENT_CORE_TOOLS
 from dotagent.agent.manager import RunManager
@@ -29,7 +26,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.endings import classify_ending
 from dotagent.store.models import RunRecord
 from dotagent.tools.meta import FINISH_TOOL
@@ -138,9 +134,8 @@ def _system(request: ChatRequest) -> str:
     return next(message.content for message in request.messages if message.role == "system")
 
 
-@pytest.mark.browser
-async def test_a_run_messages_an_agent_and_reads_its_reply_and_the_team_page_shows_the_exchange(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, tmp_path: Path
+async def test_a_run_messages_an_agent_and_reads_its_reply_and_the_api_shows_the_exchange(
+    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
 ) -> None:
     made = await client.post(
         "/api/agents",
@@ -202,42 +197,6 @@ async def test_a_run_messages_an_agent_and_reads_its_reply_and_the_team_page_sho
     ] == [("dot", agent_id, "Find two sources on the matter and name them.", "Two sources: A and B.", child.id, run_id)]
     page = await client.get(f"/api/agents/{agent_id}")
     assert [m["run_id"] for m in page.json()["messages"]] == [child.id]
-
-    host: str = client.base_url.host
-    port: int | None = client.base_url.port
-    assert port is not None
-    out: Path = tmp_path / "team"
-    await asyncio.to_thread(out.mkdir)
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            context: BrowserContext = await browser.new_context(
-                viewport={"width": 1280, "height": 860}, device_scale_factor=1
-            )
-            page_ui: Page = await context.new_page()
-            await page_ui.goto(ui_url(host, port, TOKEN))
-            await page_ui.goto(f"http://{host}:{port}/#/team")
-            await expect(page_ui.locator(".team-row")).to_have_count(1)
-            rows: list[str] = await page_ui.locator(".team-row").all_inner_texts()
-            assert len(rows) == 1 and "Dot" in rows[0] and "Scout" in rows[0] and "Two sources: A and B." in rows[0], (
-                rows
-            )
-            # The arrow between the names is the word "to" in text a screen reader reads: a label on a plain span it
-            # does not read (item 559).
-            assert await page_ui.locator(".team-row .team-arrow").text_content() == "to"
-            await page_ui.screenshot(path=str(out / "team.png"))
-            # Dot's chat shows the message as a delegated row wearing Scout's face.
-            await page_ui.goto(f"http://{host}:{port}/#/runs/{run_id}")
-            await expect(page_ui.locator(".run-main .avatar[data-hue]").first).to_be_attached()
-            hues: list[str | None] = [
-                await face.get_attribute("data-hue")
-                for face in await page_ui.locator(".run-main .avatar[data-hue]").all()
-            ]
-            assert hues and all(hue is not None for hue in hues), hues
-            await page_ui.screenshot(path=str(out / "run.png"))
-            await context.close()
-        finally:
-            await browser.close()
 
 
 async def test_an_agent_that_runs_yolo_answers_a_run_that_asks_by_asking(

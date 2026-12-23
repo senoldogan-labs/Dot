@@ -21,7 +21,6 @@ from playwright.async_api import Page
 from dotagent.browser.pages import Tab
 from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession
-from dotagent.browser.teach import Recording
 from dotagent.browser.types import PageView, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError
@@ -185,32 +184,6 @@ async def test_two_runs_on_the_same_site_work_in_tabs_of_their_own_and_one_closi
     assert browser.current_url("task-one") is None
     assert titles(after) == ["shop"] and after.title == "shop"
     assert owners_open
-
-
-async def test_the_end_of_a_run_leaves_the_tab_the_owner_is_showing_a_task_in(
-    browser: BrowserSession, site: str
-) -> None:
-    """Item 2152's review: a run's end closed every tab of its chat, the one the owner was recording a task in too,
-    which ended the recording and lost the steps shown so far. That tab stays; the run's others close."""
-    await browser.open_url("taught", f"{site}/shown", True)
-    await browser.new_tab("taught", f"{site}/used", True)
-    shown: Page = browser._threads["taught"].tabs[0].page
-    used: Page = browser._threads["taught"].tabs[1].page
-    # A headless Chrome refuses to start a recording (it has no window to show a task in): one is put in place.
-    recording: Recording = Recording(thread_id="taught", page=shown, tab_index=1)
-    browser._teaching = recording
-    try:
-        await browser.end_of_run("taught", 0.0)
-        still: Recording | None = browser.teaching
-        shown_open: bool = not shown.is_closed()
-        view: PageView = await browser.snapshot("taught", True)
-    finally:
-        browser._teaching = None
-        await browser.release_thread("taught")
-    assert still is recording
-    assert shown_open
-    assert used.is_closed()
-    assert titles(view) == ["shown"]
 
 
 async def test_a_helpers_chat_closes_all_its_tabs_and_a_chat_at_work_keeps_them(

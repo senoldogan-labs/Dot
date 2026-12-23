@@ -1,18 +1,15 @@
-"""Dot's names (item 420), the first steps (item 811) and the chat that is gone (item 810), against a daemon in a
-throw-away home whose default model is a stand-in that only finishes: the names are kept in the config file and said to
-the model; Settings lists the first steps, which the home does not (item 2733); a chat that is gone opens New chat. No
-model is called."""
+"""Dot's names (item 420), and the first steps (item 811), against a daemon in a throw-away home whose default model is
+a stand-in that only finishes: the names are kept in the config file and said to the model; the API says which first
+steps are done. No model is called."""
 
 import asyncio
-import re
 import time
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 import pytest
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -25,7 +22,6 @@ from dotagent.server import routes_assistant
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -35,11 +31,6 @@ _MODEL: str = "anthropic:claude-opus-5-5"
 # How the instructions of a run's step begin; a title or a review is asked otherwise.
 _RUN_PROMPT: str = "You are Dot, an autonomous agent"
 _RUN_TIMEOUT_S: float = 60.0
-_OWNERS_PHONE: str = "iPhone 17 Pro Max"
-# What the toast of a chat that is gone says, in key words: the chat that was open last (a page opened at it, item 810)
-# and any other (a link to a chat that is not here); the two must not be taken for one another.
-_OPEN_LAST: re.Pattern[str] = re.compile(r"open last", re.IGNORECASE)
-_NO_LONGER: re.Pattern[str] = re.compile(r"no longer", re.IGNORECASE)
 
 
 class _Finisher:
@@ -200,19 +191,6 @@ async def test_developer_mode_is_off_at_first_and_a_change_is_kept_in_the_config
         assert load_config(config_path()).assistant.developer_mode is False
 
 
-async def _home(browser: Browser, address: str, phone: bool, playwright_devices: dict[str, object]) -> Page:
-    context: BrowserContext = await browser.new_context(
-        **(
-            {**playwright_devices[_OWNERS_PHONE], "reduced_motion": "reduce"}  # type: ignore[dict-item]
-            if phone
-            else {"viewport": {"width": 1280, "height": 900}, "reduced_motion": "reduce"}
-        )
-    )
-    page: Page = await context.new_page()
-    await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-    return page
-
-
 # ----- the first steps (item 811) and the chat that is gone (item 810) -------------------------------------------
 
 
@@ -243,127 +221,3 @@ async def test_the_first_steps_say_what_is_done_and_a_dot_used_for_long_is_not_f
         # A first run older than the days a Dot is fresh: Settings shows no steps.
         monkeypatch.setattr(routes_assistant, "FRESH_DAYS", -1)
         assert (await client.get("/assistant/first-steps")).json()["fresh"] is False
-
-
-def _fits(page: Page) -> Awaitable[bool]:
-    return page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-@pytest.mark.browser
-async def test_a_fresh_settings_lists_the_first_steps_and_hide_puts_them_away_and_the_home_has_none(
-    tmp_path: Path,
-) -> None:
-    async with (
-        _daemon(tmp_path, "", 'name = "Dot"\nowner = "Ada"\n') as (_runtime, _manager, _f, address),
-        _client(address) as client,
-        async_playwright() as playwright,
-    ):
-        chromium: Browser = await playwright.chromium.launch(headless=True)
-        webkit: Browser = await playwright.webkit.launch(headless=True)
-        try:
-            listed: list[dict[str, object]] = (await client.get("/assistant/first-steps")).json()["steps"]
-            page: Page = await _home(chromium, address, False, playwright.devices)
-            # The home is the composer alone (item 2733): the card of first steps stands on Settings.
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await expect(page.locator("[data-step]")).to_have_count(0)
-            await page.goto(f"{address}/#/settings")
-            # The card is the region that holds the steps: each step the daemon lists has its row, in whatever words.
-            card = page.get_by_role("region").filter(has=page.locator("[data-step]"))
-            await expect(card).to_be_visible()
-            await expect(card.locator("[data-step]")).to_have_count(len(listed))
-            # The card says how many steps are done of how many there are.
-            await expect(card).to_contain_text(re.compile(rf"(?<!\d)1(?!\d)\D+{len(listed)}(?!\d)"))
-            await expect(card.locator("[data-step='name']")).to_have_attribute("data-done", "true")
-            await expect(card.locator("[data-step='passwords']")).to_have_attribute("data-done", "false")
-            await expect(card.locator("a[href='#/settings/vault']")).to_have_count(1)
-            await expect(card.locator("a[href='#/settings/phone']")).to_have_count(1)
-            # The step done and the first chat lead nowhere: the one is done, the other is a message to Dot.
-            await expect(card.locator("[data-step='name'] a")).to_have_count(0)
-            await expect(card.locator("[data-step='chat'] a")).to_have_count(0)
-            assert await _fits(page)
-            phone: Page = await _home(webkit, address, True, playwright.devices)
-            await phone.goto(f"{address}/#/settings")
-            phone_card = phone.get_by_role("region").filter(has=phone.locator("[data-step]"))
-            await expect(phone_card).to_be_visible()
-            await phone_card.scroll_into_view_if_needed()
-            assert await _fits(phone)
-            # Hide is the card's one button: it puts the steps away for good.
-            await card.get_by_role("button").click()
-            await expect(page.locator("[data-step]")).to_have_count(0)
-            await page.reload()
-            # In a wider window Settings opens on General, where the card stood.
-            await expect(page.locator("[data-page='general']")).to_be_visible()
-            await expect(page.locator("[data-step]")).to_have_count(0)
-        finally:
-            await chromium.close()
-            await webkit.close()
-
-
-@pytest.mark.browser
-async def test_a_chat_dot_opens_at_that_is_gone_opens_new_chat_and_so_does_any_other_missing_chat(
-    tmp_path: Path,
-) -> None:
-    async with (
-        _daemon(tmp_path, "", 'name = "Dot"\nowner = "Ada"\n') as (_runtime, _manager, _f, address),
-        async_playwright() as playwright,
-    ):
-        chromium: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            page: Page = await _home(chromium, address, False, playwright.devices)
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            # The chat that was open last, which Dot opens at, is gone (a store started afresh).
-            await page.evaluate("localStorage.setItem('dot.lastChat', '/runs/run_mvgone00_000000')")
-            # Opened at no page, as a bookmark opens it: a load of its own, with the token kept before.
-            await page.goto(f"{address}/")
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await expect(page.locator(".toast")).to_contain_text(_OPEN_LAST)
-            assert page.url.endswith("#/runs"), page.url
-            assert await page.evaluate("localStorage.getItem('dot.lastChat')") in (None, "/runs")
-            # Opened at the token alone, as Dot.app and `dotx open` open it (item 2183: Dot.app stood at "not found").
-            await page.evaluate("localStorage.setItem('dot.lastChat', '/runs/run_mvgone22_222222')")
-            # A load of its own: from the same page an address that differs in the fragment alone only moves the hash.
-            await page.goto("about:blank")
-            await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await expect(page.locator(".toast").last).to_contain_text(_OPEN_LAST)
-            await page.wait_for_url("**/#/runs")
-            # Any other chat that is not here opens New chat too, and says so.
-            await page.goto(f"{address}/#/runs/run_mvgone11_111111")
-            await page.wait_for_url("**/#/runs")
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await expect(page.locator(".toast").last).to_contain_text(_NO_LONGER)
-            await expect(page.get_by_text(re.compile("not found", re.IGNORECASE))).to_have_count(0)
-        finally:
-            await chromium.close()
-
-
-@pytest.mark.browser
-async def test_a_chat_dot_opened_at_and_deleted_since_opens_new_chat_saying_that_chat_is_gone(tmp_path: Path) -> None:
-    """The review of item 810: the mark of the chat a page opened at stayed once that chat loaded, and a later "not
-    found" of it said the chat open last was gone, as if it had been gone at the opening."""
-    async with (
-        _daemon(tmp_path, "", 'name = "Dot"\nowner = "Ada"\n') as (runtime, manager, _f, address),
-        async_playwright() as playwright,
-    ):
-        run: RunRecord = await manager.start(
-            "Say hello.", "task", None, None, "ui", None, None, "standard", None, None, False, ()
-        )
-        await asyncio.wait_for(manager.wait(run.id), _RUN_TIMEOUT_S)
-        chromium: Browser = await playwright.chromium.launch(headless=True)
-        try:
-            page: Page = await _home(chromium, address, False, playwright.devices)
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await page.evaluate(f"localStorage.setItem('dot.lastChat', '/runs/{run.id}')")
-            await page.goto(f"{address}/")
-            await page.wait_for_url(f"**/#/runs/{run.id}")
-            await expect(page.get_by_text("Done.").first).to_be_visible()
-            await runtime.store.delete_threads([run.thread_id])
-            await page.goto(f"{address}/#/runs")
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await page.goto(f"{address}/#/runs/{run.id}")
-            await page.wait_for_url("**/#/runs")
-            await expect(page.get_by_role("textbox", name="Goal")).to_be_visible()
-            await expect(page.locator(".toast").last).to_contain_text(_NO_LONGER)
-            await expect(page.locator(".toast")).not_to_contain_text(_OPEN_LAST)
-        finally:
-            await chromium.close()

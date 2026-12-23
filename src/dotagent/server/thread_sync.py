@@ -113,11 +113,9 @@ DELTA_BATCH_S: float = 0.08
 # The most runs a view holds, and the most events of its newest run.
 MOST_RUNS: int = 50
 NEWEST_EVENTS: int = 200
-# The most helper runs a view lists, the newest first. Fewer than the web's earlier turns read (``HELPER_RUNS`` in
-# static/js/history.js, the route's ``MOST_HELPER_RUNS``), on purpose: a view is built again on every sync of the chat,
-# reads each working helper's newest step, and keeps one helper per helper's chat (:func:`one_per_chat`), so it needs
-# the newest runs alone, where the web reads every attempt once per page. tests/unit/test_helper_limits.py holds it
-# below the route's limit.
+# The most helper runs a view lists, the newest first: a view is built again on every sync of the chat, reads each
+# working helper's newest step, and keeps one helper per helper's chat (:func:`one_per_chat`), so it needs the newest
+# runs alone.
 MOST_HELPERS: int = 50
 # A helper of a chat is at work while its status is one of these.
 _WORKING: frozenset[str] = frozenset(WORKING_STATUSES)
@@ -126,7 +124,6 @@ _WORKING: frozenset[str] = frozenset(WORKING_STATUSES)
 class ThreadViewQuery(FrozenModel):
     tail: int = Field(default=20, ge=1, le=MOST_RUNS)
     before: str | None = Field(default=None, max_length=100)
-    dock: bool = False
 
 
 class ThreadsViewQuery(FrozenModel):
@@ -232,15 +229,6 @@ class ThreadView(FrozenModel):
     terminals: list[TerminalView]
     # The tasks of the chat (item 2013): of the chat this thread is, or is a lane of; none while it has no lane.
     tasks: TasksView
-
-
-class ThreadDockView(FrozenModel):
-    """What the web chat needs beside its transcript when opened, without repeating the transcript's reads."""
-
-    queue: QueueView
-    tasks: TasksView
-    reactions: list[ReactionRecord]
-    branched_from: BranchOrigin | None
 
 
 class AskPreview(FrozenModel):
@@ -422,25 +410,10 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
     )
 
 
-async def requested_thread_view(
-    ctx: ServerContext, thread_id: str, query: ThreadViewQuery
-) -> ThreadView | ThreadDockView:
+async def requested_thread_view(ctx: ServerContext, thread_id: str, query: ThreadViewQuery) -> ThreadView:
     """The view asked for, of what is committed alone (:meth:`Store.read_committed`)."""
     store: Store = ctx.runtime.store
-    if query.dock:
-        return await store.read_committed(lambda: _thread_dock_view(ctx, thread_id))
     return await store.read_committed(lambda: _thread_view(ctx, thread_id, query.tail, query.before))
-
-
-async def _thread_dock_view(ctx: ServerContext, thread_id: str) -> ThreadDockView:
-    """The web chat's opening read: the same values the individual dock routes return."""
-    tasks: TasksView = await tasks_view(ctx, thread_id)  # checks the chat exists
-    return ThreadDockView(
-        queue=await queue_view(ctx, thread_id),
-        tasks=tasks,
-        reactions=await ctx.runtime.store.thread_reactions(thread_id),
-        branched_from=await ctx.runtime.store.branch_origin(thread_id),
-    )
 
 
 async def tasks_view(ctx: ServerContext, thread_id: str) -> TasksView:

@@ -2099,7 +2099,7 @@ def restating_at_finish(
     newest text the run said when the answer holds it whole, however the run came to say it (a reply that ended a chat
     run and was sent back, a text beside the finish itself). In another language (item 3950) it may restate the ones
     told to finish and ``beside``, the words of the step that called it; ``asked`` is what the owner wrote. One rule of
-    the daemon, which the web and the phone read as the ``restated`` steps of the run's end."""
+    the daemon, which the phone reads as the ``restated`` steps of the run's end."""
     held: tuple[tuple[int, str], ...] = tuple(noted)
     translatable: tuple[tuple[int, str], ...] = held if beside is None or beside in held else (*held, beside)
     if said is not None and said not in held and said_again(said[1], answer):

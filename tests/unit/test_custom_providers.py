@@ -1,8 +1,7 @@
-"""Custom providers (item 1949): the configuration's rules, the config file's edit, a model ``<name>:<model>``
-routed through each of the three protocols to a recorded answer (no live call), and Fill from docs on saved pages."""
+"""Custom providers (item 1949): the configuration's rules, and a model ``<name>:<model>`` routed through each of
+the three protocols to a recorded answer (no live call)."""
 
 import json
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,28 +10,15 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from dotagent.agent.helpers import keyed_providers
-from dotagent.config import AppConfig, CustomProviderConfig, load_config, load_default_config
-from dotagent.config_edit import set_custom_provider
-from dotagent.core.errors import ConfigError, ProviderQuotaError
+from dotagent.config import AppConfig, CustomProviderConfig, load_default_config
+from dotagent.core.errors import ConfigError
 from dotagent.core.types import JsonObject
 from dotagent.llm import custom as custom_module
-from dotagent.llm import custom_docs as custom_docs_module
 from dotagent.llm.calls import CallOrigin, ModelCall
 from dotagent.llm.custom import CustomProvider, check_call
-from dotagent.llm.custom_docs import (
-    DocsProposal,
-    found_base,
-    found_models,
-    merged_proposal,
-    needs_model,
-    propose_from_text,
-    propose_with_model,
-)
 from dotagent.llm.router import ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, ModelReply, StreamDelta, system_message, user_message
 from dotagent.server.routes_system import _provider_models
-from dotagent.web.extract import ExtractedField, Extraction
-from dotagent.web.text import html_to_text
 
 FIXTURES: Path = Path(__file__).parent.parent / "fixtures" / "custom_providers"
 
@@ -105,23 +91,6 @@ def test_a_model_of_a_custom_provider_that_is_not_configured_is_refused() -> Non
     models["main"] = "groq:llama-4-scout"
     with pytest.raises(ValidationError, match=r"models\.main names groq:llama-4-scout"):
         AppConfig.model_validate(merged)
-
-
-def test_the_table_settings_writes_reads_back_and_goes_whole(tmp_path: Path) -> None:
-    path: Path = tmp_path / "config.toml"
-    path.write_text('# mine\n[models]\neffort = "high"\n\n[judge]\nprovider = "none"\n', encoding="utf-8")
-    groq: CustomProviderConfig = CustomProviderConfig.model_validate(
-        _provider(headers={"X-Title": "Dot"}, models=[{"id": "llama-4-scout", "vision": True, "efforts": ["low"]}])
-    )
-    set_custom_provider(path, "groq", groq)
-    assert load_config(path).providers.custom["groq"] == groq
-    changed: CustomProviderConfig = groq.model_copy(update={"list_models": True})
-    set_custom_provider(path, "groq", changed)
-    assert load_config(path).providers.custom["groq"] == changed
-    set_custom_provider(path, "groq", None)
-    text: str = path.read_text(encoding="utf-8")
-    assert "custom" not in text and text.startswith("# mine\n")
-    assert tomllib.loads(text) == {"models": {"effort": "high"}, "judge": {"provider": "none"}}
 
 
 # --------------------------------------------------------------------------------------------- routing
@@ -236,18 +205,11 @@ async def test_a_model_the_provider_does_not_name_is_refused_before_any_call() -
         await provider.aclose()
 
 
-async def test_an_unknown_provider_is_refused_by_the_router_and_one_added_is_served_at_once() -> None:
+async def test_an_unknown_provider_is_refused_by_the_router() -> None:
     router: ModelRouter = ModelRouter(load_default_config(), _record, {})
     try:
         with pytest.raises(ConfigError, match="unknown provider"):
             await router.provider("acme")
-        await router.set_custom("acme", CustomProviderConfig.model_validate(_provider(api_key_env="")))
-        assert (await router.provider("acme")).name == "acme"
-        await router.set_custom("acme", None)
-        with pytest.raises(ConfigError, match="unknown provider"):
-            await router.provider("acme")
-        with pytest.raises(ConfigError, match="built-in"):
-            await router.set_custom("openai", None)
     finally:
         await router.aclose()
 
@@ -322,123 +284,6 @@ async def test_the_configured_models_stay_listed_when_the_provider_lists_none(mo
     assert [option.ref for option in view.models] == ["acme:llama-4-scout"]
     assert view.problem == "key_refused"
     assert view.error is not None and "bad key" in view.error
-
-
-# --------------------------------------------------------------------------------------------- fill from docs
-
-
-@pytest.mark.parametrize(
-    ("text", "base", "protocol"),
-    [
-        ("Call https://api.x.example/v1/messages/batches for many.", "https://api.x.example/v1", "messages"),
-        ("Call https://api.x.example/v1/models/x-large to read one.", "https://api.x.example/v1", None),
-        # An endpoint is a whole part of the path; what follows ? or # is no part of the address.
-        ("See https://api.x.example/v1/messages-guide first.", "https://api.x.example/v1/messages-guide", None),
-        ("Log in at https://api.x.example/v1?next=/messages now.", "https://api.x.example/v1", None),
-        ("Post to https://api.x.example/v1/responses?beta=1#top.", "https://api.x.example/v1", "responses"),
-    ],
-)
-def test_an_address_gives_its_base_without_query_and_only_a_whole_endpoint_is_taken_off(
-    text: str, base: str, protocol: str | None
-) -> None:
-    found, protocols = found_base(text, "https://docs.x.example/start")
-    assert found == base
-    assert list(protocols) == ([] if protocol is None else [protocol])
-
-
-def test_a_service_linked_often_does_not_outscore_the_address_named_as_the_base() -> None:
-    links: str = "\n".join(f"{'word ' * 40}https://api.other.example/v1 compared" for _ in range(8))
-    text: str = f"The base URL is https://api.own.example/v1 for every call.\n{links}"
-    assert found_base(text, "https://docs.own.example/start")[0] == "https://api.own.example/v1"
-    # Examples that call the own address stand against one mention of the service it is compatible with.
-    calls: str = "\n".join(f"{'word ' * 40}curl https://api.own.example/v1/chat/completions" for _ in range(4))
-    text = f"Change the base URL from https://api.other.example/v1 to ours.\n{calls}"
-    assert found_base(text, "https://docs.own.example/start")[0] == "https://api.own.example/v1"
-
-
-def test_only_a_chat_models_own_name_is_proposed() -> None:
-    text: str = (
-        '"model": "your-model-id", "model": "MODEL_NAME", "model": "text-embedding-3", --model own-large. '
-        '"model": "own-model-2", "model": "own-large"'
-    )
-    assert found_models(text) == ["own-large", "own-model-2"]
-
-
-async def test_what_the_page_states_is_proposed_when_the_main_model_cannot_be_asked(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def spent(*_: object) -> Extraction:
-        raise ProviderQuotaError("the plan's window is used up", 429, None, {})
-
-    monkeypatch.setattr(custom_docs_module, "extract", spent)
-    config: AppConfig = _config({})
-    router: ModelRouter = ModelRouter(config, _record, {})
-    try:
-        proposal: DocsProposal = await propose_with_model(
-            router,
-            "openai:gpt",
-            1.0,
-            "https://docs.x.example/start",
-            'The base URL is https://api.x.example/v1. "model": "x-1"',
-        )
-    finally:
-        await router.aclose()
-    assert (proposal.base_url, proposal.protocol, proposal.models) == ("https://api.x.example/v1", None, ["x-1"])
-    assert proposal.source == "page"
-    assert "the plan's window is used up" in proposal.notes[-1]
-
-
-def _page(name: str) -> str:
-    html: str = (FIXTURES / name).read_text(encoding="utf-8")
-    page = html_to_text(html, "https://docs.example-cloud.dev/openai")
-    return f"{page.title}\n{page.text}"
-
-
-def test_an_openai_compatible_page_gives_its_base_protocol_and_models_without_a_model() -> None:
-    proposal: DocsProposal = propose_from_text(
-        "https://docs.example-cloud.dev/openai", _page("docs_openai_compatible.html")
-    )
-    assert proposal.base_url == "https://api.example-cloud.dev/openai/v1"
-    assert proposal.protocol == "chat"
-    assert proposal.models == ["llama-4-scout-17b", "qwen3-32b"]
-    assert not needs_model(proposal)
-
-
-def test_an_anthropic_compatible_page_gives_the_messages_base() -> None:
-    proposal: DocsProposal = propose_from_text(
-        "https://docs.sample-ai.example/anthropic", _page("docs_anthropic_compatible.html")
-    )
-    assert proposal.base_url == "https://api.sample-ai.example/anthropic/v1"
-    assert proposal.protocol == "messages"
-    assert proposal.models == ["sample-m2"]
-
-
-def test_a_vague_page_asks_the_model_and_keeps_only_what_the_page_holds() -> None:
-    text: str = _page("docs_vague.html")
-    plain: DocsProposal = propose_from_text("https://docs.vague-labs.example/start", text)
-    assert needs_model(plain)
-    assert plain.base_url is None and plain.protocol is None
-
-    def field(value: str) -> ExtractedField:
-        return ExtractedField(value=value, quote="", verified=False)
-
-    said: Extraction = Extraction(
-        source="https://docs.vague-labs.example/start",
-        fields={
-            "base_url": field("https://inference.vague-labs.example"),
-            "protocol": field("Chat"),
-            "models": field("vague-large, vague-imagined"),
-        },
-    )
-    merged: DocsProposal = merged_proposal(plain, said, text)
-    assert merged.base_url == "https://inference.vague-labs.example"
-    assert merged.protocol == "chat"
-    assert merged.models == ["vague-large"]
-    assert merged.source == "model"
-    invented: Extraction = said.model_copy(
-        update={"fields": {**said.fields, "base_url": field("https://evil.example/v1")}}
-    )
-    assert merged_proposal(plain, invented, text).base_url is None
 
 
 async def test_a_custom_model_stands_in_the_standby_and_helper_roster_by_its_own_key() -> None:

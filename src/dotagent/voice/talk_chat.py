@@ -3,7 +3,7 @@
 A call's words used to reach only the call screen: the owner's spoken line was in the chat only as the model's rewording
 of it, when the voice handed a request over (:mod:`dotagent.voice.talk_bridge`), and what Dot said in answer was never
 in it. Now each exchange is a run of the chat, as a typed message and its answer are, which the chat view already draws
-and streams, on the phone and on the web, live and after a reload. The run is made by :meth:`RunManager.open_spoken`:
+and streams, live and after a reload. The run is made by :meth:`RunManager.open_spoken`:
 source ``voice``, chat mode, no model work. Its ``goal`` is the owner's line, as the speech was written down, and
 ``heard`` events carry the line while it grows (id 0, live only, ``{"text", "final"}``, the whole line so far); the
 words Dot says stream as the ``delta`` events of a model's answer (``kind`` ``text``, ``step`` 1, ``says``

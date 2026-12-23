@@ -1,22 +1,15 @@
-"""The choices for one message (item 251): the Reasoning menu offers Ultrathink where the model has Max and Ultracode
-where it has Extra high, under This message only. The next message's run asks the model for that level, an Ultracode
-run is told to split its work across helpers, and the pill reads the choice until the message goes; the chat keeps the
-level chosen before, which the next message goes with. A run that goes on keeps the choice; a queued message carries it,
-and a model without the level refuses it. A real server over a stand-in of Anthropic's provider in a browser, wide and
-on a phone, light and dark."""
+"""The choices for one message (item 251): a choice for one message sets the level of its run alone, and the chat keeps
+the level chosen before. A run that goes on keeps the choice; a queued message carries it, and a model without the level
+refuses it. A stand-in of Anthropic's provider answers."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Literal
 
 import httpx
 import pytest
 import pytest_asyncio
-from chat_settings import close_settings, menu, open_for
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -27,7 +20,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.endings import RESULT_RESTARTED
 from dotagent.store.models import ChatChoices, RunRecord, ThreadRecord
 
@@ -47,13 +39,6 @@ _SPLIT: str = "Split: the user asked for the independent parts of this goal to b
 # How the instructions of a run's step begin; a title or a review is asked otherwise.
 _RUN_PROMPT: str = "You are Dot, an autonomous agent"
 _RUN_WAIT_S: float = 30.0
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
-_HOME_GOAL: str = "textarea[aria-label='Goal']"
 # A chat's run ends with a reply, a task's with finish.
 _REPLY: ScriptedTurn = ScriptedTurn(text="Hi.", calls=())
 _FINISH: ScriptedTurn = ScriptedTurn(
@@ -252,93 +237,3 @@ async def test_a_choice_for_one_message_sets_the_level_of_its_run_alone(
         ("claude-opus-5-5", "high", False),
         *[("claude-opus-5-5", "xhigh", True)] * 3,
     ]
-
-
-def _menu(page: Page) -> Locator:
-    """The Reasoning row of the chat's settings, which the model's pill opens on every width (item 2015)."""
-    return menu(page, "Reasoning")
-
-
-@pytest.mark.browser
-async def test_the_reasoning_menu_offers_ultrathink_and_ultracode_for_the_next_message(
-    runtime: Runtime, served: tuple[RunManager, str], claude: Claude, tmp_path: Path
-) -> None:
-    manager, address = served
-    host, port = "127.0.0.1", int(address.rpartition(":")[2])
-    claude.asked.clear()
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for index, (width, scheme) in enumerate(_SHOTS):
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 800}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.goto(f"{address}/#/runs")
-                # The model's pill opens the chat's settings on every width, whose Reasoning row holds the choices for
-                # one message (items 1202 and 2015).
-                pill: Locator = page.locator(".composer-pill[data-pill='model']")
-                await expect(pill).to_contain_text("Medium")
-                await open_for(page, page, "reasoning")
-                menu: Locator = _menu(page)
-                single: Locator = menu.get_by_role("listbox", name="This message only")
-                await expect(single.get_by_role("option")).to_have_count(2)
-                thinking: Locator = single.get_by_role("option", name="Ultrathink")
-                await expect(thinking).to_contain_text("Max reasoning for this message only")
-                await expect(single.get_by_role("option", name="Ultracode")).to_contain_text(
-                    "Extra high for this message only, its independent parts given to helpers that work at the same "
-                    "time"
-                )
-                await expect(thinking).to_have_attribute("aria-selected", "false")
-                await single.get_by_role("option", name="Ultracode").scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"menu-{width}-{scheme}.png"), animations="disabled")
-                if index > 0:
-                    await page.close()
-                    continue
-                await thinking.click()
-                await expect(pill).to_contain_text("Ultrathink")
-                await expect(page.locator(".composer-pill[data-pill='reasoning'] [data-icon='sparkle']")).to_have_count(
-                    1
-                )
-                await close_settings(page)
-                await page.screenshot(path=str(tmp_path / "pill-ultrathink.png"), animations="disabled")
-                await page.locator(_HOME_GOAL).fill("Say hi.")
-                await page.locator(_HOME_GOAL).press("Enter")
-                await expect(page).to_have_url(re.compile(r"#/runs/run_"))
-                dock: Locator = page.locator(".dock .composer-pill[data-pill='reasoning']")
-                # The chat keeps the level chosen before, and its box shows it.
-                await expect(dock).to_contain_text("Medium")
-                first: RunRecord = await _ended(manager, page.url.rpartition("/")[2])
-                assert (first.effort, first.once) == ("max", "ultrathink")
-                await open_for(page.locator(".dock"), page, "reasoning")
-                await _menu(page).get_by_role("option", name="Ultracode").click()
-                await close_settings(page)
-                await expect(dock).to_contain_text("Ultracode")
-                await expect(dock.locator("[data-icon='branch']")).to_have_count(1)
-                await page.get_by_role("textbox", name="Message for Dot").fill("Compare the three reports.")
-                await page.get_by_role("textbox", name="Message for Dot").press("Enter")
-                second: RunRecord = await _ended(manager, (await _next_run(runtime, first)).id)
-                assert (second.effort, second.once) == ("xhigh", "ultracode")
-                # The next message goes with the chat's level again.
-                await expect(dock).to_contain_text("Medium")
-                await page.close()
-            assert claude.asked == [("claude-opus-5-5", "max", False), ("claude-opus-5-5", "xhigh", True)]
-            # A chat of each other model, for its menu: made after the home's own, which goes on in Dot's one
-            # conversation (item 1279: the home has no New chat).
-            async with httpx.AsyncClient(base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}) as http:
-                sonnet: RunRecord = await _started(http, manager, {"goal": "Say hi.", "mode": "chat", "model": SONNET})
-                haiku: RunRecord = await _started(http, manager, {"goal": "Say hi.", "mode": "chat", "model": HAIKU})
-            # Sonnet offers Max alone, so Ultrathink alone; Haiku offers neither, so the menu has no such choice.
-            for run, offered in ((sonnet, ["Ultrathink"]), (haiku, [])):
-                page = await browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.goto(f"{address}/#/runs/{run.id}")
-                await open_for(page.locator(".dock"), page, "reasoning")
-                menu = _menu(page)
-                await expect(menu.get_by_role("listbox", name="Reasoning")).to_be_visible()
-                await expect(
-                    menu.get_by_role("listbox", name="This message only").locator(".pop-option-text > span:first-child")
-                ).to_have_text(offered)
-                await page.close()
-        finally:
-            await browser.close()

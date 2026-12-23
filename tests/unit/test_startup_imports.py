@@ -1,13 +1,13 @@
 """What the daemon loads when it starts (item 729): the libraries only some tools need are loaded by their first use.
-python-docx, openpyxl and python-pptx (with numpy, which openpyxl loads) weighed about 60 MB, Vision and pywebpush
-(with aiohttp) about 25 MB more, at every start of the daemon."""
+python-docx, openpyxl and python-pptx (with numpy, which openpyxl loads) weighed about 60 MB more at every start of the
+daemon, and Vision more on top."""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-LAZY: tuple[str, ...] = ("docx", "openpyxl", "pptx", "numpy", "Vision", "pywebpush", "aiohttp")
+LAZY: tuple[str, ...] = ("docx", "openpyxl", "pptx", "numpy", "Vision", "aiohttp")
 
 
 def test_the_daemon_module_loads_none_of_the_libraries_of_single_tools(tmp_path: Path) -> None:

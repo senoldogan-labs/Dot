@@ -1,12 +1,10 @@
 """Dot's own vault's routes (item 621), through a real in-process server and a stand-in for the Keychain: what a
 ``GET`` answers holds no secret, a ``POST`` and a ``PUT`` take the values and keep them in the Keychain and not in the
 database, a ``DELETE`` removes both, the eye answers one part to this Mac's own address alone, an error names what
-failed and never a value, an import counts what it did, and a card's photo is read on this Mac."""
+failed and never a value, and an import counts what it did."""
 
 import asyncio
-import base64
 import dataclasses
-import io
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -14,7 +12,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from PIL import Image, ImageDraw, ImageFont
 from vault_stand_ins import MemorySecretStore
 
 from dotagent.agent.manager import RunManager
@@ -184,24 +181,6 @@ async def test_a_delete_removes_the_keychain_item_and_the_record_and_a_second_de
     assert again.status_code == 404 and "no such item" in again.text
 
 
-async def test_a_removal_of_several_takes_their_keychain_items_and_records_and_passes_over_an_unknown_id(
-    parts: tuple[httpx.AsyncClient, MemorySecretStore, Path],
-) -> None:
-    """The Delete of the ticked rows (item 768); a list with no id is refused."""
-    client, keychain, _ = parts
-    made: list[str] = []
-    for site in ("one.example", "two.example", "three.example"):
-        answer = await client.post("/api/vault/items", json={"kind": "login", "website": site, "password": PASSWORD})
-        made.append(answer.json()["id"])
-    gone = await client.post("/api/vault/items/remove", json={"ids": [*made[:2], "vlt_never_was"]})
-    assert gone.status_code == 200 and gone.json() == {"removed": 2, "stopped": None}
-    assert made[0] not in keychain.kept and made[1] not in keychain.kept and made[2] in keychain.kept
-    listed: list[str] = [item["id"] for item in (await client.get("/api/vault/items")).json()["items"]]
-    assert made[2] in listed and made[0] not in listed and made[1] not in listed
-    assert (await client.post("/api/vault/items/remove", json={"ids": []})).status_code == 422
-    await client.delete(f"/api/vault/items/{made[2]}")
-
-
 async def test_the_eye_answers_one_part_to_this_macs_own_address_alone_and_the_list_to_a_phone(
     parts: tuple[httpx.AsyncClient, MemorySecretStore, Path],
 ) -> None:
@@ -369,39 +348,3 @@ async def test_an_import_counts_what_it_did_and_a_file_that_is_no_list_is_refuse
     refused = await client.post("/api/vault/items/import", json={"csv": "just,some\nwords,here\n"})
     assert refused.status_code == 422 and "not a list of logins" in refused.text and "words" not in refused.text
     await _remove_all(client)
-
-
-def _card_picture() -> str:
-    """A card as a picture, in base64: its number, its expiry and its name in capitals."""
-    image: Image.Image = Image.new("RGB", (860, 540), (20, 40, 90))
-    draw: ImageDraw.ImageDraw = ImageDraw.Draw(image)
-    big = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 54)
-    small = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 32)
-    draw.text((50, 90), "VISA", fill=(255, 255, 255), font=big)
-    draw.text((50, 250), NUMBER, fill=(255, 255, 255), font=big)
-    draw.text((50, 360), "VALID THRU 12/39", fill=(255, 255, 255), font=small)
-    draw.text((50, 440), "ADA LOVELACE", fill=(255, 255, 255), font=small)
-    buffer: io.BytesIO = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return base64.b64encode(buffer.getvalue()).decode("ascii")
-
-
-async def test_a_cards_photo_is_read_on_this_mac_and_gives_the_dialog_what_it_found(
-    parts: tuple[httpx.AsyncClient, MemorySecretStore, Path],
-) -> None:
-    client, keychain, _ = parts
-    read = await client.post("/api/vault/card-photo", json={"image": _card_picture()})
-    assert read.status_code == 200, read.text
-    assert read.json() == {"number": "4242424242424242", "expiry": "12/39", "name": "ADA LOVELACE"}
-    # The photo is read and dropped: nothing was kept.
-    assert keychain.kept == {} and (await client.get("/api/vault/items")).json()["items"] == []
-    blank = Image.new("RGB", (200, 100), (255, 255, 255))
-    buffer: io.BytesIO = io.BytesIO()
-    blank.save(buffer, format="PNG")
-    nothing = await client.post("/api/vault/card-photo", json={"image": base64.b64encode(buffer.getvalue()).decode()})
-    assert nothing.json() == {"number": None, "expiry": None, "name": None}
-    not_a_picture = await client.post(
-        "/api/vault/card-photo", json={"image": base64.b64encode(b"not a picture").decode()}
-    )
-    assert not_a_picture.status_code == 422, not_a_picture.text
-    assert (await client.post("/api/vault/card-photo", json={"image": "***"})).status_code == 422

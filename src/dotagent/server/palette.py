@@ -1,6 +1,6 @@
 """The palette of the composer's menus (item 64): the skills a run can use and the MCP servers with their tools, as
-the web UI lists them when the owner types ``/``, and the accounts signed in, which the at menu offers beside the
-servers (item 496). The commands of the menu are the web UI's own: they act on the composer, not on the daemon."""
+Dot Next lists them when the owner types ``/``, and the accounts signed in, which the at menu offers beside the
+servers (item 496). The commands of the menu are the phone's own: they act on the composer, not on the daemon."""
 
 from collections.abc import Mapping, Sequence
 
@@ -36,7 +36,6 @@ def palette_view(
                 name=skill.name,
                 description=skill.description,
                 source=skill.source,
-                icon=skill.icon,
                 imported=skill.name in imported,
                 example=skill.example,
             )

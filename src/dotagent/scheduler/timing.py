@@ -127,17 +127,6 @@ def firings(cron: str, after: float, zone: ZoneInfo, count: int) -> list[float]:
     return found
 
 
-def firings_until(cron: str, after: float, end: float, zone: ZoneInfo) -> list[float]:
-    """Every firing of ``cron`` in (``after``, ``end``], earliest first, counted as :func:`firings` counts them; the
-    walk stops at the first firing past ``end``, so a sparse expression costs a few steps."""
-    found: list[float] = []
-    for moment in _stream(cron, after, zone):
-        if moment > end:
-            break
-        found.append(moment)
-    return found
-
-
 def next_firing(cron: str, after: float, zone: ZoneInfo) -> float | None:
     """The first firing of ``cron`` strictly after ``after``; ``None`` when the expression has no more."""
     found: list[float] = firings(cron, after, zone, 1)

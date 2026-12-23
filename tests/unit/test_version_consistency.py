@@ -1,11 +1,9 @@
 """The files a release is built from state one version.
 
 ``scripts/check_versions.py`` reads a checkout and fails when ``pyproject.toml`` and
-``src/dotagent/__init__.py`` disagree. The root ``package.json`` is the private package of the interface
-checks, not a release. The gate's checks job runs the script.
+``src/dotagent/__init__.py`` disagree. The gate's checks job runs the script.
 """
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -16,17 +14,13 @@ _ROOT: Path = Path(__file__).resolve().parents[2]
 _SCRIPT: Path = _ROOT / "scripts" / "check_versions.py"
 
 
-def _write(root: Path, pyproject: str, init: str, interface: str | None) -> None:
+def _write(root: Path, pyproject: str, init: str) -> None:
     (root / "pyproject.toml").write_text(
         f'[project]\nname = "dotagent-macos"\nversion = "{pyproject}"\n', encoding="utf-8"
     )
     package_dir = root / "src" / "dotagent"
     package_dir.mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text(f'__version__ = "{init}"\n', encoding="utf-8")
-    if interface is not None:
-        (root / "package.json").write_text(
-            json.dumps({"name": "dot-interface-checks", "private": True, "version": interface}), encoding="utf-8"
-        )
 
 
 def _run(root: Path) -> subprocess.CompletedProcess[str]:
@@ -39,23 +33,22 @@ def _run(root: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_fixture_whose_versions_disagree_fails(tmp_path: Path) -> None:
-    _write(tmp_path, "0.2.0", "0.1.0", None)
+    _write(tmp_path, "0.2.0", "0.1.0")
     result = _run(tmp_path)
     assert result.returncode != 0
     assert "pyproject.toml" in result.stderr and "0.2.0" in result.stderr
     assert "__init__.py" in result.stderr and "0.1.0" in result.stderr
 
 
-def test_versions_that_agree_pass_and_the_interface_package_is_not_a_release(tmp_path: Path) -> None:
-    _write(tmp_path, "0.1.0", "0.1.0", "9.9.9")
+def test_versions_that_agree_pass(tmp_path: Path) -> None:
+    _write(tmp_path, "0.1.0", "0.1.0")
     result = _run(tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "0.1.0"
-    assert "9.9.9" not in result.stdout and "9.9.9" not in result.stderr
 
 
 def test_a_missing_release_version_fails(tmp_path: Path) -> None:
-    _write(tmp_path, "0.1.0", "0.1.0", None)
+    _write(tmp_path, "0.1.0", "0.1.0")
     (tmp_path / "src" / "dotagent" / "__init__.py").unlink()
     result = _run(tmp_path)
     assert result.returncode != 0

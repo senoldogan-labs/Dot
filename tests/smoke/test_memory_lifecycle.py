@@ -1,6 +1,6 @@
 """The life of the notes (item 584), in the real runtime: the store's upkeep empties the trash of what stayed in it for
 its days and of nothing else, a note the owner saved or pinned and a merge made earlier are left alone. The API then
-lists the proposals, forgets and keeps by the ids the page names, restores from the trash and takes the merge back.
+forgets a note, restores one from the trash and deletes one for good.
 
 No model service is used; a stub is the embedding service."""
 
@@ -180,28 +180,14 @@ async def test_the_upkeep_empties_the_trash_of_what_stayed_its_days_and_the_api_
             assert REST_TAG not in held.tags and held.merged_into is None
 
         async with _client(home) as client:
-            proposed = await client.get("/api/memories/proposals")
-            assert proposed.status_code == 200, proposed.text
-            body = proposed.json()
-            assert (body["forget_after_days"], body["trash_days"]) == (90, 30)
-            assert [item["record"]["id"] for item in body["items"]] == [long_rested.id]
-            # The press names the ids the page showed: this one, and one that is not proposed.
-            forgot = await client.post("/api/memories/proposals/forget", json={"ids": [long_rested.id, recent_rest.id]})
+            forgot = await client.delete(f"/api/memories/{long_rested.id}")
             assert forgot.status_code == 200, forgot.text
-            assert [note["id"] for note in forgot.json()["done"]] == [long_rested.id]
-            assert forgot.json()["skipped"] == [recent_rest.id]
             trash = await client.get("/api/memories/trash")
             assert {item["record"]["id"] for item in trash.json()["items"]} == {long_rested.id, forgotten_lately.id}
             # The trash says how many notes it holds in all, as it lists the newest 200 at most.
             assert trash.json()["total"] == 2 and trash.json()["trash_days"] == 30
             restored = await client.post(f"/api/memories/trash/{long_rested.id}/restore")
             assert restored.status_code == 200 and REST_TAG not in restored.json()["tags"]
-            # The merge is taken back: its sources wake apart, the merged note waits in the trash.
-            undone = await client.post(f"/api/memories/{merged.id}/unmerge")
-            assert undone.status_code == 200, undone.text
-            assert {note["id"] for note in undone.json()["woken"]} == {first.id, second.id}
-            missing = await client.get(f"/api/memories/{merged.id}")
-            assert missing.status_code == 404
             # Delete for good is the owner's press too, and only for a note in the trash.
             deleted = await client.delete(f"/api/memories/trash/{forgotten_lately.id}")
             assert deleted.status_code == 200 and forgotten_lately.id not in {

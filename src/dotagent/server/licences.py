@@ -13,9 +13,6 @@ from dotagent.core.types import FrozenModel
 from dotagent.server.diagnostics import shown_path
 from dotagent.server.shared_assets import ASSET_DIR
 
-# Where notices stand beside what they cover: the fonts and logos the daemon serves by itself, and the web interface,
-# which may be gone.
-_NOTICED: tuple[Path, ...] = (ASSET_DIR, Path(__file__).resolve().parent / "static")
 # The labels of a Project-URL that name the page a package is known by.
 _HOME_LABELS: frozenset[str] = frozenset({"homepage", "home", "source", "source code", "repository", "github"})
 # A licence field that holds the whole text gives its first line, cut to this many characters.
@@ -172,15 +169,14 @@ def notice_name(relative: Path) -> str:
     return relative.parent.as_posix()
 
 
-def bundled_notices(folders: Sequence[Path]) -> tuple[BundledNotice, ...]:
-    """The notices under ``folders``, folder by folder, each by where it is; a folder that is gone has none."""
+def bundled_notices(folder: Path) -> tuple[BundledNotice, ...]:
+    """The notices under ``folder``, each by where it is."""
     return tuple(
         BundledNotice(
             name=notice_name(path.relative_to(folder)),
             path=path.relative_to(folder).as_posix(),
             text=path.read_text(encoding="utf-8"),
         )
-        for folder in folders
         for path in sorted(folder.rglob("LICENSE*"))
         if path.is_file()
     )
@@ -201,7 +197,7 @@ def read_licences(search_path: str) -> LicencesView:
     looked for."""
     return LicencesView(
         packages=installed_packages(),
-        bundled=bundled_notices(_NOTICED),
+        bundled=bundled_notices(ASSET_DIR),
         tools=tuple(
             ToolLicence(
                 name=tool.name, does=tool.does, where=_where(tool, search_path), licence=tool.licence, url=tool.url

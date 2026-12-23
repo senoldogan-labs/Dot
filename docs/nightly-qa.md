@@ -1,7 +1,7 @@
 # Nightly QA
 
-What the day's merges may have broken in the browser, the phone and the whole product is looked for at night, by two
-things together:
+What the day's merges may have broken in Dot's browser tools, the phone and the whole product is looked for at night, by
+two things together:
 
 - the night's suites: `browser.yml` (every browser test) and `ios.yml` (the iPhone's engine, build and UI tests). A red
   run keeps its fix item ("<workflow> is red on main").
@@ -33,13 +33,13 @@ Each entry is one thing to try and what makes it pass.
 
 **Chat and runs**
 
-- [ ] 1. A message makes a run; the answer streams and ends; the chat shows it once after a reload.
+- [ ] 1. A message makes a run; the answer streams and ends; the chat shows it once after the app is opened again.
 - [ ] 2. A second message sent while a run works is queued, shown as queued, and is answered after the first ends.
-- [ ] 3. Stop ends the run, the page says it was stopped, and **Continue** resumes it.
+- [ ] 3. Stop ends the run, the chat says it was stopped, and **Continue** resumes it.
 - [ ] 4. A daemon restart during a run leaves the run resumable or ended with a reason, never "running".
 - [ ] 5. A question card is answered while the run works; the run reads the answer.
 - [ ] 6. A question card left open when the run ends: the run ends as waiting, and the answer, given later, starts a run that continues from it.
-- [ ] 7. A long answer, a code block, a table and a chart render on the web and in a phone-width window.
+- [ ] 7. A long answer, a code block, a table and a chart render in Dot Next.
 - [ ] 8. Two chats work at once and neither shows the other's steps.
 
 **Tools and safety**
@@ -78,15 +78,16 @@ Each entry is one thing to try and what makes it pass.
 
 - [ ] 29. A message through each configured channel (Telegram, iMessage) reaches a run and the answer returns.
 - [ ] 30. The phone pairs with the daemon, lists the chats, opens one, sends a message and shows the answer.
-- [ ] 31. The phone's capsule, helpers sheet and Chats sheet show the same state as the web.
+- [ ] 31. The phone's capsule, helpers sheet and Chats sheet show the same state as the daemon's API.
 - [ ] 32. Talk starts, hears, answers aloud and stops; a silent session says where it stopped.
 
-**Web pages**
+**The phone's screens**
 
-- [ ] 33. Every Settings page opens without a console error and saves one change that survives a reload.
-- [ ] 34. The Access, Rules, Schedules and Agents pages load with data and with none.
-- [ ] 35. The sidebar search, Pinned, Needs you and Working sections follow a chat through its states.
-- [ ] 36. Turkish and English: a page switched to Turkish shows no English string that has a catalogue entry.
+- [ ] 33. Every Settings page of Dot Next opens without an error and saves one change that is still there after the app
+  is opened again.
+- [ ] 34. The Access, Permissions, Scheduled tasks and Agents pages load with data and with none.
+- [ ] 35. The chat list's search, Pinned and Needs you heads and Working rows follow a chat through its states.
+- [ ] 36. Turkish and English: Dot Next switched to Turkish shows no English string that has a catalogue entry.
 
 **Install, update and recovery**
 

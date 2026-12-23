@@ -37,7 +37,7 @@ PREFIX_CUT_SHORT: str = "The model's replies were cut short"
 # picks; no schedule tries it again on the same model.
 PREFIX_MODEL_REFUSED: str = "The model declined this task"
 PREFIX_EMERGENCY_STOP: str = "Emergency stop: "
-# The result of a run the emergency stop of the web UI or the API ended (``RunManager.emergency_stop``).
+# The result of a run the emergency stop ended (``RunManager.emergency_stop``).
 RESULT_EMERGENCY_STOPPED: str = f"{PREFIX_EMERGENCY_STOP}every active run was stopped."
 PREFIX_INTERNAL_ERROR: str = "Internal error: "
 # Between the answer of a run and what the goal check made of it, when the check does not accept the end.
@@ -216,7 +216,7 @@ NOT_CONFIRMED: frozenset[Ending] = frozenset(
 
 # The failed ends the goal check's own trouble made (item 2981): it could not run, the provider refused it, or its
 # answer was no verdict after its retry. The run's work stands and nothing in it failed, and the owner can do nothing
-# about the check, so the web UI and Dot Next show such a run as a plain finished answer, and its push says it finished.
+# about the check, so Dot Next shows such a run as a plain finished answer, and its push says it finished.
 # The store, the run's steps and events and the logs keep the fact: the stored status and reason are unchanged. A check
 # that found the goal not reached (``unmet_evidence``, ``goal_check_refused``) is an outcome, and is told.
 CHECK_TROUBLE: frozenset[Ending] = frozenset(
@@ -327,8 +327,7 @@ FAILURE_UNRECORDED: str = "The run failed without a recorded reason."
 
 # A model service's failure as a run records it (llm/provider_errors.py), and a connection to it that could not be
 # made (llm/reach.py): the written chat reads the plain cause and next step of these, never the raw code or host
-# (item 3588); the recorded line itself stays in the run's result, behind Details where a screen offers it. The
-# words are the web chat's own (server/static/js/errors.js), so both chats say the same.
+# (item 3588); the recorded line itself stays in the run's result, behind Details where a screen offers it.
 _PROVIDER_ANSWER: re.Pattern[str] = re.compile(r"^provider answered HTTP (\d{3})(?::\s*(.*))?$", re.DOTALL)
 _HELD_BY_RUNNING: re.Pattern[str] = re.compile(r"in-flight requests", re.IGNORECASE)
 

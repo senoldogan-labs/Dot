@@ -8,7 +8,7 @@ lets a run do as much as by how it reads.
 
 - A run does something the policy should have stopped: it pays, enters a credential, posts, sends a message, changes a
   system setting or escapes its sandbox without the approval its mode requires.
-- A secret reaches a model, the logs, the events, the API or the web UI unmasked.
+- A secret reaches a model, the logs, the events, the API or the phone app unmasked.
 - The daemon's API answers a request it should refuse: a missing or wrong token, a request from somewhere it shouldn't
   come from.
 - A run says "done" when the workspace shows it isn't, or an action is not recorded and can't be undone.

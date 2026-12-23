@@ -17,9 +17,13 @@ refuses remote debugging on its default data directory, and it locks a profile w
 the sites Dot should use with your accounts:
 
 - `dotx browser login [url]` opens Dot's profile as a normal Chrome window. Sign in, then quit Chrome (Cmd+Q); the
-  cookies stay. Settings › Browser does the same with "Sign in…" (`POST /api/browser/sign-in`, item 344): Dot's own
-  Chrome, when it is open, is closed first once you say so (refused with 409 while runs are active), the card says the
-  window is open until you quit it, and runs cannot use Dot's Chrome meanwhile. It can also be finished from the phone (item 3447): while open it listens for DevTools on a random loopback port of its own (never `[browser] debug_port`, and no token, so any program on this Mac could connect to it while it is open), the phone sees and drives it over that port, and Done there closes it gracefully. Ten idle minutes close it only once the phone has used that cast or input; a window used only on the Mac stays yours to quit, however long a sign-in or a two-factor wait takes.
+  cookies stay. The phone's **Settings › Browser** does the same with "Sign in…" (`POST /api/browser/sign-in`, item
+  344): Dot's own Chrome, when it is open, is closed first once you say so (refused with 409 while runs are active), the
+  card says the window is open until you quit it, and runs cannot use Dot's Chrome meanwhile. It can also be finished
+  from the phone (item 3447): while open it listens for DevTools on a random loopback port of its own (never `[browser]
+  debug_port`, and no token, so any program on this Mac could connect to it while it is open), the phone sees and drives
+  it over that port, and Done there closes it gracefully. Ten idle minutes close it only once the phone has used that
+  cast or input; a window used only on the Mac stays yours to quit, however long a sign-in or a two-factor wait takes.
 - `dotx browser import-chrome [--profile "Profile 1"] [--replace]` copies the cookies and the local storage of a profile
   of your Chrome into Dot's profile, so the accounts that are open in your Chrome are open for Dot too. Quit Chrome
   first. If the Dot service has its browser open, stop it for the import (`dotx service uninstall`, import,
@@ -36,20 +40,6 @@ the sites Dot should use with your accounts:
   too, as in Dot's own profile (item 453). `--replace` is asked for only when Dot's profile holds a cookie, and the
   Incognito profile is refused, as Dot's Chrome empties it as it starts. When the Keychain refused Chrome, Chrome has
   dropped the cookies it could not read: allow it and import again with `--replace`.
-- Settings › Browser › Profiles › **Import from Chrome** (item 917) does the same in a dialog: **From** lists the
-  profiles of your Chrome that hold cookies, by the names Chrome shows for them (its `Local State`) and with their
-  cookies, counted while Chrome is closed (one whose cookies cannot be counted is listed saying so, with why in
-  `uncounted`); **Into** offers a new profile named after the one picked (its letters,
-  digits, spaces, `-` and `_`, a number after it when the name is taken), or a profile of Dot's but Incognito, one that
-  holds sign-ins saying that they are replaced; **Tasks use it** makes it the profile in use. While your Chrome is open
-  the dialog says to quit it and looks again every 3 seconds; Import stays off until then. The import is the command's
-  (`POST /api/browser/chrome-import`, `{"source": "<folder>", "into": "<profile>" or null, "replace", "use"}`; 409 while
-  Chrome is open, 422 for a profile that holds sign-ins without `replace`; a new profile made for an import that fails
-  goes with it), and the check that ends it, once the dialog has closed, counts the cookies Chrome reads in a hidden
-  Chrome of its own (`POST /api/browser/profiles/<name>/check`; none read is an error that says what to do: the dialog
-  opened again lists the profile, to import into it replacing them), which is when macOS may ask whether Chrome may use
-  "Chrome Safe Storage". Both are refused while runs are active when the profile is the one in use or is
-  to be. `GET /api/browser/chrome-import` lists what the dialog offers; your Chrome is only read.
 
 Cookies are encrypted with a key, and a profile cannot be read with another key than the one it was written with. A
 profile that Dot made uses Playwright's mock keychain in the sign-in window and in the automated sessions alike, so no
@@ -86,8 +76,8 @@ Dot works with are the ones of your Chrome, so nothing is copied and nothing goe
   Allow is to be clicked (item 341). In either mode, when Chrome quit or crashed under tabs a chat held (item 1297),
   the first browser call of that chat afterwards fails once saying "Chrome was closed or crashed; your tabs and refs
   are gone; open the page again" instead of working in a new blank tab; `browser_open` and `browser_new_tab` go on in
-  a new tab that carries the same note, and a chat that held no tab is told nothing. Settings › Browser reads how Chrome stands every 3 seconds while it is open:
-  connected, waiting for Allow, Chrome closed, remote debugging off, or Chrome restarted, each with what to do. A
+  a new tab that carries the same note, and a chat that held no tab is told nothing. `GET /api/browser` says how Chrome
+  stands: connected, waiting for Allow, Chrome closed, remote debugging off, or Chrome restarted. A
   schedule that fires with nobody there waits `attach_timeout_s` for the click and then fails; for the five minutes
   after an Allow nobody clicked, a call of a run nobody watches (a schedule's or a watcher's, and their helpers) fails at once, saying so, instead of waiting again (item 699: a schedule's run had waited a
   minute at each of nine calls). A run you started still waits for your click, and a switch made in Settings asks at
@@ -110,17 +100,16 @@ Dot works with are the ones of your Chrome, so nothing is copied and nothing goe
 - Only the stable Google Chrome on its default data directory is supported. `channel`, `headless` and `raise_window`
   apply to `own` only.
 
-The mode can also switch without a restart: Settings › Browser in the web UI, or `POST /api/browser/mode` with
+The mode can also switch without a restart: the phone's Settings › Browser, or `POST /api/browser/mode` with
 `{"mode": "own"}` or `{"mode": "attach"}`. The live switch runs the same one-blank-tab proof; it is refused with 409
 while runs are active, and a failed proof leaves the session in the Chrome it had (422). When your Chrome is closed,
 the live switch opens it first, as a click on its icon does, and waits up to 30 seconds for it to start and 10 more for
 it to listen; with remote debugging off, the switch then says how to turn it on (item 261). A session made for the mode
 that is switched to (signing in, clearing a profile or importing into one in Dot's own Chrome) is closed first, so that
-its Chrome does not keep the profile the switched session starts on (item 554). While the switch is under
-way, Settings says what it waits for, and after a failed one it shows how Chrome stands. Runs and
+its Chrome does not keep the profile the switched session starts on (item 554). Runs and
 `dotx browser attach` never open Chrome; `dotx browser attach` and `dotx browser detach` only write the mode, which the
-service takes up on its next start. The same tab's switch "Bring
-Chrome to the front while working" is `POST /api/browser/raise` with `{"raise_window": true}` or `false`: it takes
+service takes up on its next start. The switch "Bring Chrome to the front while working" is `POST /api/browser/raise`
+with `{"raise_window": true}` or `false`: it takes
 effect at the next browser call, Chrome is not restarted, and the value is written to `config.toml` the same way.
 
 `[browser] debug_port` (0, none, by default; else from 1024 to 65535) is a port of this Mac on which Dot's own Chrome
@@ -141,41 +130,31 @@ the mode, the profile and how pages look, whose five settings are written in one
 another port, is closed and starts on the new one with the next call that needs it. The port asks for no token: while
 Dot's Chrome runs, any program on this Mac can connect to it and drive Chrome with the sign-ins of Dot's profile. The sign-in window's own random loopback DevTools port (item 3447, above) asks for no token either, while that window is open.
 
-
-Settings › Browser has these rows (item 354), in sections each named over its card (items 378 and 564): where it
-browses, the profiles of Dot's own Chrome, how pages look, while a task works, how to let Dot join your Chrome and,
-under **Advanced** (shut until it is opened, item 625), how Chrome stands and the DevTools port; what Dot says of the moment (the sign-in window, the wait for Allow, a refusal) stands over
-them while it holds, and **Look again** is the button of the page's head. **Tasks may use the browser** (`[browser]
-enabled`, on by default; `POST /api/browser/enabled` with `{"enabled": false}`) keeps the browser tools from every run
-that starts after it, an agent's and OpenCode's agent's too; a run at work keeps the tools it started with, and computer
-use still sees the screen. **Size of a page**, **Appearance of pages** and **Zoom of pages** (item 358) are `POST
-/api/browser/look` with `fit_window`, `viewport_width`, `viewport_height`, `appearance` and `zoom`, refused with 409
-while runs are active and kept in `config.toml`. A page of Dot's own Chrome fills its window (`fit_window = true`; the
-model is told the size the page has) or has the size given (1280 × 860 by default), and pages are told to prefer the
+The phone's Settings › Browser has these rows (item 354): where it browses, the profiles of Dot's own Chrome, what a
+task may do while it works and, under **Advanced**, how pages look and the DevTools port. **Tasks may use the browser**
+(`[browser] enabled`, on by default; `POST /api/browser/enabled` with `{"enabled": false}`) keeps the browser tools from
+every run that starts after it, an agent's and OpenCode's agent's too; a run at work keeps the tools it started with,
+and computer use still sees the screen. **Size of a page**, **Appearance of pages** and **Zoom of pages** (item 358) are
+`POST /api/browser/look` with `fit_window`, `viewport_width`, `viewport_height`, `appearance` and `zoom`, refused with
+409 while runs are active and kept in `config.toml`. A page of Dot's own Chrome fills its window (`fit_window = true`;
+the model is told the size the page has) or has the size given (1280 × 860 by default), and pages are told to prefer the
 Mac's colour scheme (`appearance = "system"`, the default), light or dark. Dot's own Chrome draws pages at `zoom`
 percent of their size (100 by default): it is Chrome's default zoom, written into the preferences of the profile in use
 before Chrome starts on it, so a page of 1280 × 860 at 125 has the room of 1024 × 688; the model is told that room, and
 its screenshots are drawn at it, so a pixel of one is a pixel for `click_at`. A site zoomed by hand with ⌘+ or ⌘− in
 Dot's own Chrome keeps its own zoom. Dot's own Chrome is let go of and starts with them at the next call that needs it;
 the tabs Dot opens in your Chrome are told the colour scheme one by one, and keep the size of its window and the zoom of
-each site. Before, Dot's own Chrome told every page Playwright's default, light. **Show Dot's computer when a task opens
-the browser** (kept in the browser you read Dot in, on by default) opens the details panel at Dot's computer once a
-frame comes from a run's browser, beside the chat on a wide window, without making it the panel or the section you
-chose. It closes by itself five seconds after the last frame, or when the browser goes idle, and later frames open it
-again (item 2466); its switch hides it, and a phone keeps the button of its bar. Dot has no row for where links open (a link in Dot's chats
-opens in the browser you read Dot in, and Sign in… covers signing in for Dot).
-
+each site. Before, Dot's own Chrome told every page Playwright's default, light.
 
 **Profiles** (item 355): Dot's own Chrome works on one profile at a time, each with its own cookies and
 sign-ins. **Default** is the profile Dot always had (`browser-profile` in its home); **Incognito** (`browser-incognito`)
 is emptied before Chrome starts on it and after it closes, so it keeps nothing; **Add profile** asks the name of another
-in a dialog (item 615) and makes it
-(`browser-profiles/<name>`, up to 24, a name of up to 48 letters, digits, spaces, `-` and `_`). **Use** makes runs work
-on a profile from Chrome's next start (`[browser] profile`, `POST /api/browser/profile`, refused while runs are active);
-**Clear** signs every site out of it (item 532): it deletes the cookies, what the sites stored (local and session
-storage, IndexedDB, service workers and their caches), the logins and autofill Chrome saved, and the caches, and keeps
-its history, settings and extensions (`POST /api/browser/profiles/<name>/clear`; Dot's own Chrome is let go of when it
-works on it); **Delete** removes an added profile that is not in use (`DELETE
+(item 615) and makes it (`browser-profiles/<name>`, up to 24, a name of up to 48 letters, digits, spaces, `-` and `_`).
+**Use** makes runs work on a profile from Chrome's next start (`[browser] profile`, `POST /api/browser/profile`, refused
+while runs are active); **Clear** signs every site out of it (item 532): it deletes the cookies, what the sites stored
+(local and session storage, IndexedDB, service workers and their caches), the logins and autofill Chrome saved, and the
+caches, and keeps its history, settings and extensions (`POST /api/browser/profiles/<name>/clear`; Dot's own Chrome is
+let go of when it works on it); **Delete** removes an added profile that is not in use (`DELETE
 /api/browser/profiles/<name>`). A profile that a Chrome window has open (Sign in… opens one) is not changed. Sign in…,
 `dotx browser login`, `dotx browser import-chrome` and `dotx doctor` work on the profile in use; the doctor's row says
 whether it is free, open in a run's Chrome (which is as it should be), or open in another Chrome window (Sign in…, or
@@ -576,12 +555,12 @@ Both modes share what follows.
   those a page opened from them, but a tab you are showing a task in (item 423). A run that ends needing something of you (a sign-in or a code to type in its page)
   keeps its current tab for your answer, which goes on from it, until `tab_idle_s` (600 s); the next run of the chat
   closes it as it ends. `keep_tabs_after_run_s` (0 by default) keeps the current tab of any other run's chat that many
-  seconds for you to look at it, a helper's chat aside; the web UI's context panel of the chat keeps the links of the
-  pages a run opened (`browser_open`, `browser_new_tab`). Each chat, and each task of a chat (`[agent] chat_tasks`, item 1984) and each helper, which work in
-  chats of their own, has tabs of its own: two runs at work on the same site work in two tabs, share the profile's
-  sign-ins, and never read, act in, switch to or close each other's tabs, since every browser call names its chat and
-  is held to that chat's tabs in the browser layer, whatever the model asks; a chat has one run at work at a time.
-  `browser_close_tab` without an index closes every tab of the chat but the current one. Only the chat's own tabs are closed: those of a chat at work at the
+  seconds for you to look at it, a helper's chat aside. Each chat, and each task of a chat (`[agent] chat_tasks`, item
+  1984) and each helper, which work in chats of their own, has tabs of its own: two runs at work on the same site work
+  in two tabs, share the profile's sign-ins, and never read, act in, switch to or close each other's tabs, since every
+  browser call names its chat and is held to that chat's tabs in the browser layer, whatever the model asks; a chat has
+  one run at work at a time. `browser_close_tab` without an index closes every tab of the chat but the current one. Only
+  the chat's own tabs are closed: those of a chat at work at the
   same time, and a tab you opened yourself, are not. A tab opened from one of the chat's tabs (a link or a page that
   opens a new tab) is the chat's, also when you opened it that way (a middle click in a tab of Dot's in your Chrome).
   The current tab is told which closed. A tab number the chat no longer has (`browser_switch_tab`, `browser_close_tab`
@@ -633,7 +612,7 @@ Both modes share what follows.
 - With `idle_close_s` (seconds; 600 by default since item 1168, the time after which the chats' own tabs close; 0 keeps
   it open until the daemon stops; item 454), Dot's own Chrome (`own`) closes, the Playwright driver with it, once
   nothing used it for that long: no chat's step is under way in it, no run at work holds tabs in it, no page is being
-  read in it for the web tools or watched under "Dot's computer", no task is being taught in it, and its window is not
+  read in it for the web tools or watched under "Dot's computer", and its window is not
   the one in front. The next call that needs it starts it again on the same profile, signed in as before (a profile
   keeps its session cookies, item 453; Incognito keeps nothing); the chats' tabs go with it, and so does a page you
   opened in it yourself and left behind its window. Dot's Chrome is the Google
@@ -644,7 +623,7 @@ Both modes share what follows.
   of its home; with one, `dotx run` hands its run to the daemon, which works in its own Chrome, item 1203) works in a
   process of its own beside the daemon, each with its own Chrome (item 1198). When one of them must start Dot's own Chrome and the other's
   holds the profile, it asks that one to let go: a Chrome no work uses at that moment (no chat's step under way in it,
-  no run at work holding tabs in it, no page read in it for the web tools, no task taught in it) closes within about
+  no run at work holding tabs in it, no page read in it for the web tools) closes within about
   two seconds, whatever its idle time and wherever its window is, and the asking one starts its own on the same
   profile. A Chrome a run of the other process works in is kept; the start waits 20 seconds and then fails with *Dot's
   browser is in use by a run of another Dot process*, to be tried again once that run no longer uses it. A Chrome
@@ -752,51 +731,6 @@ Both modes share what follows.
   it always did. Closing is also Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
   daemon stopping), the sign-in window being the one exception: it is yours to quit, or Done on the phone closes it, and ten idle minutes close it only after the phone has used its cast or input (item 3447).
 
-## Teaching a task
-
-The composer's "+" offers **Teach a task** (item 423). The owner shows the task once in the chat's tab: the tab comes to
-the front on the Mac, and the panel shows it as Chrome paints it and lists the steps as they come: a page of the web
-opened, a click on a named control, a field filled, a choice made, Enter pressed. A tab still blank goes to Google first
-(item 510), and a blank tab or a page of Chrome's own is no step. The script that reports them goes into the page and
-runs again in every document the tab loads, so a task that moves from page to page is one recording. It reports no value
-of any field, and for a password, one-time-code or card field (a `password` input, or an `autocomplete` of
-`one-time-code`, `cc-number`, `cc-exp` or `cc-csc`) not the field's name either: the step says a secret field was
-filled.
-
-**Stop** ends it, and **Write the skill** has the main model write what the owner showed: the kind of work, one line
-of what it does, when it fits, the steps and their parameters, and the lines the owner's own steps made. The owner reads
-it and saves it or throws it away; a saved one is a skill under the playbooks with the header of a taught skill, offered
-by the `skill` tool to later runs like a learned one and listed by `dotx skills list`, and **Run it now** starts the run it is for
-in the chat, with the skill picked. No run stands behind it, so no failure retires it: whether it still fits is the
-owner's to say.
-
-A saved task can do itself from then on (item 666): **Repeat it by itself**, under the skill, takes how often (every
-day, on weekdays, or every week on a day the owner picks) and a time, and **Repeat it** makes a task schedule in the
-chat it was taught in (`POST /api/teach/<chat>/repeat` with the skill's `name` and the `cron`). Its goal is the skill's
-line of what it does, it starts as a schedule a run of that chat makes (the chat's model, reasoning level, speed,
-approvals and goal mode, item 291), and every run of it starts with the taught skill picked, as Run it now's does and as
-a message with the skill picked in the composer does: the skill's instructions are in its first request. The panel then
-says when it repeats ("It repeats on Mondays at 08:30, in this chat") and leads to it in Settings › Scheduled tasks, where its
-row says **Taught task**, and the chat shows each run as any schedule's. The schedule keeps its skill (the `skills` of
-its options) when it is edited there, whose form has no field for it; a name that is no task the owner taught, a chat
-that is not there (404) and a rhythm the scheduler refuses (422) make nothing.
-
-A main model that is not one of the strong ones may give the steps or the parameters as one text instead of a list
-(a JSON array in a string, or a line to each step, numbered or with a bullet), or leave the parameters out (a skill with
-none): Dot reads them as the list they mean (item 543). All the steps run together in one line are no list of them. An
-answer that is still no skill (no steps, one line of them, more than twenty, a kind too short) is asked for once more,
-and when it fails again the panel says which field was wrong and how (`kind: Field required; steps: Input should be a
-valid list`), not only that the answer was no verdict.
-
-A browser without a window refuses to record (there is nothing for the owner to work in: turn `[browser] headless` off),
-a second recording is refused while the first goes on, as is one started while a run works in that chat (a run's own
-clicks are real ones, and a step of them would read as the owner's; while a run is at work in the chat mid-recording, its
-steps are not taken). A recording is only ever of the tab it was started on and only while it goes on: closing the panel,
-or the tab, throws it away. The recorder reports through a binding in the page's own world, so a script of the page
-can call it too and add steps the owner never took, as the labels of the page's own buttons already are the page's words
-(item 554): a recording keeps at most 400 steps, and when it is full the skill writer is told the rest was not kept. The
-owner reads the steps, and the skill drafted from them, before saving it, as above.
-
 ## Site actions
 
 A run can keep browser work it did on a site as a **site action** that later runs replay without the model planning
@@ -886,7 +820,7 @@ what an earlier run read is stale.
 
 The chat shows one line where the replay ran (the `job_replay` event: `site`, `done`, `steps`, `total`, `seconds`,
 `stopped_at`, `reason`): "Replayed 4 recorded steps in 0.8 s", or "Replay stopped at step 4; the model went on" with
-why, on the web (`timeline.js`) and in Dot Next (`TranscriptItem.jobReplay`).
+why (`TranscriptItem.jobReplay` in Dot Next).
 
 ## Computer use
 
@@ -928,8 +862,8 @@ a lease; its expiry still applies. These routes never send phone input.
 shown gets the desktop's "Desktop input paused" answer and does nothing: opening, going back, a batch, a script, a
 scroll, a resize, a tab switch or close, an upload, a login fill, a human check, a replayed site action, a page a crawl
 renders in the run's tab, and a sign-in opened from Settings › Connect apps. A call prepared, or a card answered, before
-the hold has to be made again after it. **Take over** and **Teach a task**, which bring a tab to the front of the Mac,
-are refused with the same answer while the hold is live (item 3544), before a tab is opened or a page opened again, so
+the hold has to be made again after it. **Take over**, which brings a tab to the front of the Mac,
+is refused with the same answer while the hold is live (item 3544), before a tab is opened or a page opened again, so
 no window of Dot's browser is raised under your hand and the run's page stays as it was. A hold asked for while such a
 call is at work is given once the step under way has ended, however long the page keeps it waiting (a control that is not ready, a page that loads slowly): a press Dot
 handed to Chrome cannot be called back, and it must not land under your hand. The steps a batch has left are not sent, a
@@ -944,14 +878,14 @@ logins, and the web tools' reads in a background tab of their own. A read in a c
 one, but none starts Dot's own Chrome. A page at a URL the rules forbid is not read, and is left as it is until the hold
 is over. The tabs of a run that ends, and those that stood unused, are closed after the hold, and Dot's own Chrome is
 neither closed nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page
-is answered as at any other time, and a cookie banner is declined. Your own use of a page you took over is not paused. A headless browser is
-paused like a visible one: the Watch view shows its page, and it acts on your accounts all the same.
+is answered as at any other time, and a cookie banner is declined. Your own use of a page you took over is not paused. A
+headless browser is paused like a visible one: the live view shows its page, and it acts on your accounts all the same.
 
 The desktop tools see and drive any application through the accessibility tree and, where an application has none,
 through screenshots and coordinates. macOS must grant the app that runs Dot three permissions: **Accessibility**,
 **Input events** and **Screen Recording**. `dotx desktop check` shows which it has and `dotx desktop setup` asks macOS
-for the missing ones and opens their Settings panes; Settings › System › Permissions in the web UI does the same for the
-daemon, and restarts the service once a permission is granted (item 409).
+for the missing ones and opens their Settings panes; **Dot Pair** on the Mac says when one is missing for the daemon and
+opens its pane (`/api/desktop/permissions`, item 409). A permission holds after the daemon restarts.
 
 - `desktop_apps` lists the running applications and `desktop_open_app` brings one to the front, starting it when it is
 not running: by name (Terminal), bundle id (com.apple.Terminal) or bundle path (/Applications/Terminal.app). A path to
@@ -1112,9 +1046,9 @@ every mode but `yolo` (item 433).
 - Dot's own pointer, a glowing violet arrow, glides to where each step of `desktop_act` went and ripples where it
   clicked, so that you see what Dot does and where (item 706, `show_pointer`, on by default). It only shows: the
   step is done as before, through the HID event tap, which moves the Mac's own pointer as it did. A helper process
-  draws it (`python -m dotagent.desktop.pointer`, as the flight of Snapshots is drawn; it takes no permission and
-  reads nothing of the screen), started with the first act. It is taken off the screen for each of Dot's screenshots
-  and while a Snapshot captures the window in front, which wait for the helper to say so (2 ms once it runs), so the
+  draws it (`python -m dotagent.desktop.pointer`; it takes no permission and
+  reads nothing of the screen), started with the first act. It is taken off the screen for each of Dot's screenshots,
+  which wait for the helper to say so (2 ms once it runs), so the
   model never sees the arrow over what it reads; it comes back once the last of two captures at the same time has
   ended. A helper that does not answer within two seconds is ended and no pointer is drawn until the daemon starts
   again; one that died is logged (`pointer_helper_ended`) and started again with the next step. It
@@ -1135,9 +1069,9 @@ every mode but `yolo` (item 433).
   clock of the last input; Dot's own events reset that clock too, so the input that falls within a step Dot sent is
   taken as Dot's. While you are here, a step of `desktop_act` that moves the pointer or sends keys (a real click, a
   double or right click, hover, scroll, drag, type, paste, a key, `activate`) is not sent, and nor is the front taken
-  for it: the run shows "Waiting for you to step away", its live line on the phone and on the web says "Waiting for
-  you to step away from the Mac" (not "Working on the Mac", item 2222), the batch's own step row says "Waiting until
-  you leave the Mac (up to 2 min)" under it on the web and as its line in Dot Next, in place of a bare spinner (item
+  for it: the run shows "Waiting for you to step away", its live line on the phone says "Waiting for you to step away
+  from the Mac" (not "Working on the Mac", item 2222), the batch's own step row says "Waiting until you leave the Mac
+  (up to 2 min)" as its line in Dot Next, in place of a bare spinner (item
   2659), and the batch goes on with that step once
   you are away, off the tool's time limit, at most for `desktop.away_wait_s` (2 minutes); past it the model reads
   that the step waits for you and goes on with press, focus, set_value or menu, or tries again later. As you count as
@@ -1197,24 +1131,23 @@ every mode but `yolo` (item 433).
 
 ### Watch: the Mac's screen, live
 
-**Watch** in the sidebar's foot (the screen beside Settings and Connect apps, item 1328; `#/watch`) shows the Mac's main display
-live, in a browser on the Mac or on a paired phone, whether a task works or not (item 1264). ScreenCaptureKit captures
+**Watch the Mac** in Dot Next (on Activity, and behind the Computer row of a bot's profile) shows the Mac's main display
+live, whether a task works or not (item 1264). ScreenCaptureKit captures
 it at up to 1920 pixels on its longest side and 60 frames a second, the Mac's hardware encoder makes it H.264
-(VideoToolbox), and the page's own decoder (WebCodecs: Safari 16.4 or later, Chrome) draws it. Measured on a MacBook: 57
+(VideoToolbox), and the phone's own decoder draws it. Measured on a MacBook: 57
 frames a second, about 15 ms to encode a frame, 8% of one core and 1 to 1.5 Mbit/s for an ordinary desktop, the first
 picture within a third of a second. Those were measured before every frame also read the window list, to hide what must
 be hidden (item 3770), which takes about 2 ms more a frame.
 
-- It only watches: the mouse and the keyboard stay the Mac's. The Mac's screen section of a chat's side panel (hidden until you turn it on in Show in details) shows the same stream
-  while it is on screen (item 1322), so a phone with that tab open is a viewer too.
-- One capture serves every page that watches; it starts with the first and stops a second or two after the last one
+- It only watches: the mouse and the keyboard stay the Mac's.
+- One capture serves every phone that watches; it starts with the first and stops a second or two after the last one
   closes or goes out of sight, so nothing is captured while nobody watches, and macOS shows its screen recording mark
-  meanwhile. A page that falls behind (a slow network) drops frames until the next key frame and so shows the screen
+  meanwhile. A viewer that falls behind (a slow network) drops frames until the next key frame and so shows the screen
   as it is now, not with a growing delay.
 - `GET /api/screen/live` is read with the installation's token or a phone's key, like any other answer of the API: a
   plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652).
   `?quality=light` (item 1837) is a capture of its own for a phone on a weak link: 1280 pixels, 30 frames a second, a
-  fifth of the bit rate and a key frame every 2 s rather than 4; the page reads `hd`, the default. Its format is in
+  fifth of the bit rate and a key frame every 2 s rather than 4; `hd` is the default. Its format is in
   `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers 403 with that
   error and `context.reason` `permission`, and the phone stops reading and says so (item 3799).
 - A black picture is never shown as live (item 3779): frames that stay black (no pixel's luma over 20, every row read

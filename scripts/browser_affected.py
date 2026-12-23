@@ -7,12 +7,10 @@ this reuses rather than repeats:
 
 1. A *recorded map*. A full local run (``scripts/browser_local.py full``) records what each browser test file ran and
    read, with the gate's own recorder (tests/impact_plugin.py), and keeps the map in the repository's git directory. A
-   test file that read a web file the daemon served it (``src/dotagent/server/static/``) is the module that loads that
-   file; one that ran a server route's code is that route's module. :func:`test_impact.select_tests` reads the map as
+   test file that ran a server route's code is that route's module. :func:`test_impact.select_tests` reads the map as
    the gate does, and what it picks is cut to the browser files.
 2. With no map, or one older than :data:`test_impact.MAX_AGE` (a Mac that was off), a *static guess* that errs toward
-   running more: a test file the change names, a Python module's importers through the whole import graph, every
-   browser test that opens the web app for a change under the web's static folder.
+   running more: a test file the change names, and a Python module's importers through the whole import graph.
 
 A change nothing can place selects the full suite: a file under no rule, a Python module with no importer at all, a
 change to what every test sees (a conftest, the lock, ``pyproject.toml``, the recorder) or to the map's own rules.
@@ -52,7 +50,6 @@ test_impact: ModuleType = _sibling("test_impact")
 
 # The marks of the tests the browser suite runs (as browser.yml says them).
 MARKS: str = "browser and not live and not internet and not hosted and not desktop"
-STATIC: str = "src/dotagent/server/static/"
 # Where the repository's git directory keeps the recorded map, beside the item reservations: shared by every worktree of
 # the clone, never committed.
 MAP_NAME: str = "browser-impact-map.json"
@@ -84,21 +81,12 @@ INERT_FOLDERS: tuple[str, ...] = (
     "ios/",
     "roadmap/",
     "scripts/",
-    "tests/js/",
     "tests/unit/",
-    "types/",
 )
-INERT_FILES: frozenset[str] = frozenset(
-    {".gitignore", "biome.json", "LICENSE", "mkdocs.yml", "tsconfig.json", "tsconfig.sw.json"}
-)
+INERT_FILES: frozenset[str] = frozenset({".gitignore", "LICENSE", "mkdocs.yml"})
 INERT_SUFFIXES: tuple[str, ...] = (".md",)
-# What builds the web bundle: the browser test that builds one names `build:web`.
-BUNDLE_FILES: frozenset[str] = frozenset({"package.json", "package-lock.json", "scripts/build-web.mjs"})
-BUNDLE_TOKEN: str = "build:web"
 # A test that starts a Python process or `dotx` runs code this process cannot follow from its imports.
 _CHILD: re.Pattern[str] = re.compile(r"\bdotx\b|\"-m\", \"dotagent|sys\.executable")
-# A test that opens the web app.
-_OPENS_APP: re.Pattern[str] = re.compile(r"\bui_url\(|\.goto\(|#/")
 
 
 ImportIndex = dict[str, dict[str, frozenset[str]]]
@@ -126,7 +114,7 @@ class Selection:
 def is_inert(path: str) -> bool:
     """Whether a change to ``path`` can reach no browser test, unless one names it."""
     # A file the daemon loads (a built-in skill's SKILL.md, a page under src/) is no prose, whatever its suffix.
-    if path in BUNDLE_FILES or path.startswith("src/"):
+    if path.startswith("src/"):
         return False
     return path in INERT_FILES or path.startswith(INERT_FOLDERS) or path.endswith(INERT_SUFFIXES)
 
@@ -183,10 +171,6 @@ def _guess(
 ) -> tuple[frozenset[str], str | None]:
     """The browser test files a change to ``path`` reaches by static rules (a change no test names), or the reason
     that nothing places it."""
-    if path.startswith(STATIC):
-        return frozenset(test for test in browser_tests if _OPENS_APP.search(sources.get(test, "")) is not None), None
-    if path in BUNDLE_FILES:
-        return frozenset(test for test in browser_tests if BUNDLE_TOKEN in sources.get(test, "")), None
     if path.endswith(".py") and path.startswith(("src/", "tests/smoke/")):
         if not test_impact.importers_of(path, index):
             return frozenset(), f"the module {path} has no importer to follow"
@@ -225,7 +209,7 @@ def select(
         chosen |= named
         if is_inert(path) or test_impact.suite_of(path) is not None:
             continue  # no browser test can see it, or a test file that is not a browser test: the gate's
-        if named and not path.endswith(".py") and not path.startswith(STATIC) and path not in BUNDLE_FILES:
+        if named and not path.endswith(".py"):
             continue  # a data file or a record that a browser test names: it is that test's
         pending.append(path)
     if pending and impact is not None and when - impact.made_at <= test_impact.MAX_AGE:

@@ -117,8 +117,8 @@ class LimitPayload(Payload):
 
 # What the terminal says when the owner types yes on a payment (item 2339): the proof is given elsewhere.
 PAYMENT_ELSEWHERE: str = (
-    "a payment is approved with your Face ID in Dot Next or a passkey in the web UI, never here: the card stays open "
-    "there and the task waits for it"
+    "a payment is approved with your Face ID in Dot Next, never here: the card stays open there and the task waits "
+    "for it"
 )
 
 
@@ -400,7 +400,7 @@ class RuntimeDesk:
 
     async def resolve(self, approval_id: str, approve: bool, note: str) -> None:
         # A payment's yes needs the owner's own proof (item 2339), which the terminal cannot give: it is refused, and
-        # the card stays open for Dot Next or the web UI.
+        # the card stays open for Dot Next.
         await self._runtime.approvals.resolve(approval_id, approve, CLI_DECIDER, note, None)
 
 
@@ -594,8 +594,7 @@ class TerminalUi:
         if questions:
             self._line(
                 self._paint(
-                    "    answer in Dot Next, in the run's chat (or on the run's page in the web UI); "
-                    "the answer carries the work on",
+                    "    answer in Dot Next, in the run's chat; the answer carries the work on",
                     "2",
                 )
             )
@@ -845,10 +844,10 @@ class TerminalUi:
             await self._resolve(request, approve=False, note="no interactive terminal was available")
             return
         if request.severity == SECRET_SEVERITY:
-            # A secret is given on the card of Dot's page alone (item 857): typed here it would stand in the terminal,
+            # A secret is given on its card in Dot alone (item 857): typed here it would stand in the terminal,
             # and a yes with no value would tell the run it was given.
             asked: PromptReply = await self._read_unless_decided(
-                request.approval_id, "    give it on the card of Dot's page; press Enter to decline> "
+                request.approval_id, "    give it on its card in Dot; press Enter to decline> "
             )
             if asked.decided is not None:
                 self._say_decided(asked.decided)

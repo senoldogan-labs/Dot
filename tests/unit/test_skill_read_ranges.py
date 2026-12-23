@@ -14,9 +14,7 @@ BODY: str = ("Opening words. " * 200) + STEP + (" Closing words." * 200)
 
 
 def _skill(body: str = BODY) -> Skill:
-    return Skill(
-        name="learned-check", description="x", root=Path("/skills/learned-check"), body=body, source="learned", icon="x"
-    )
+    return Skill(name="learned-check", description="x", root=Path("/skills/learned-check"), body=body, source="learned")
 
 
 def _complete(contents: list[str], skill: Skill, room: int = 3000) -> list[str]:

@@ -1,6 +1,6 @@
 import Foundation
 
-// The services Dot knows by their address (the owner's look of 2026-11-28), as the web's `static/js/services.js`: a step
+// The services Dot knows by their address (the owner's look of 2026-11-28): a step
 // on one of their pages is asked as "Allow Dot to post on X?" under the service's mark, and a link an agent wrote to an
 // account's page shows inline as the service's mark and the account's handle. Only the services whose logo the app
 // carries (PluginLogos) are known; a service is read from the address alone, never guessed from words.

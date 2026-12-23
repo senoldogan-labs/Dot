@@ -12,50 +12,36 @@ and a research run may save and search notes only. A change or a forget is for t
 3711): one whose words or tags changed while the call waited, for your approval or otherwise, is neither rewritten
 nor forgotten, and the bot is told to read it again and ask again. An agent's saved list that names one of the three old write tools
 keeps it as a grant of that action: the agent is offered `memory`, with the actions it named and no others (a list that named `memory_save` alone saves notes and
-neither rewrites nor forgets one); an older run's steps keep their own names and words on the web and on the phone. You manage the same notes with
-`dotx memory` and in **Settings › Memory** on the web or in Dot Next. Memory reads like a document: facts, preferences
+neither rewrites nor forgets one); an older run's steps keep their own names and words on the phone. You manage the same
+notes with `dotx memory` and in **Settings › Memory** on the phone. Memory reads like a document: facts, preferences
 and notes tagged as commitments have headings. Dot looks up the relevant notes when a conversation starts; it does not
-read every note into every conversation. You can open a note to edit or forget it. Add new notes with **Remember**
-on the web or **New note** on iPhone. The search, owner lines, proposed changes and recoverable trash are still there.
+read every note into every conversation. You can open a note to edit or forget it. Add a note with **New note**. Search,
+your own lines, proposed changes and the recoverable trash are there too.
 Read more with **Show more notes**. A note changed since you opened it must be read again before it can be edited or
-forgotten. In a run's conversation, a note the run saves, corrects (memory update) or forgets leaves
-a quiet line where it happened, what changed and the first words of the note: "Saved to memory", "Updated memory" or
-"Removed from memory" (item 313, after Grok's "Updated memory"); with Settings › Interface › *Work in a chat* on **What
-it is doing**, the default, the line stands with the steps, out of the conversation until they are shown (item 830). The
-line of a saved or corrected note opens Settings ›
-Memory with that note first, to read, correct or forget (`#/settings/memory?note=ID`, `GET /api/memories/{id}`); a note
-forgotten since is said to be gone. A note saved again, or a call that failed, changed nothing and leaves no line. The
-line names no bot: a note a run saves is Dot's, for every run (item 94). The notes a run is handed at its start leave
-a line too, "Recalled 3 memories", not in the conversation but under Set up in the side panel (item 365), and
-only when its chat had not been handed one of them before: a follow-up handed the same notes says nothing, and one
-handed a new note says how many are new, "(1 new)" (item 335). The notes themselves go under the message that recalled
-them, in the note that gives the time ("[system note] It is now…", item 404), not into the instructions: the
-instructions stay the same bytes from one message of a chat to the next, so the provider serves them and the history
+forgotten. A note a run saves, corrects (memory update) or forgets is a step of the run; a note saved again, or a call
+that failed, changed nothing. `GET /api/memories/{id}` reads one note. A note a run saves is Dot's, for every run (item
+94). A run's start records the notes it was handed (its `memories` event). The notes themselves go under the message
+that recalled them, in the note that gives the time ("[system note] It is now…", item 404), not into the instructions:
+the instructions stay the same bytes from one message of a chat to the next, so the provider serves them and the history
 from its prompt cache (the first word of an answer came after 30 to 50 seconds of a 200,000-token chat before;
 `first_token_seconds` on each `model_call` event measures it from now on); a note an earlier message of the chat was
-handed is not repeated while its text stands, comes again when it changed (a correction on the Memory page, a run's
-update), and is named as forgotten when it was, since the old text stays in the chat; a note folded into a summary, in
+handed is not repeated while its text stands, comes again when it changed (a correction of yours, a run's update), and
+is named as forgotten when it was, since the old text stays in the chat; a note folded into a summary, in
 the run or since, is handed again after the summary, as it stands then, and a note named as forgotten is named again
 when the summary folded that line away (item 3795).
 
-The notes can be put in order, pinned and forgotten with your yes (item 584). **Sort by**, over the notes'
-card and outside the choices and the search, lists them by when they were changed, when a run was last handed them,
-how often, or the least used first (the notes no run was handed come first); a search lists by how well a note
-matches, and the choice is off while it runs. A note's row keeps its actions in its **…** (item 848): **Pin it** (or
-**Take the pin off**), **Edit**, **Undo the merge** for a merged note, and **Forget**. The pin keeps a note awake: a
-pinned note never rests, and
-pinning one that rests wakes it. A note that rests says since when ("Resting since 13 Oct"). A note that was
-merged into another says "Merged into another note", and the note that merged them says "Merged from 2
-notes" and has **Undo the merge** in its **…**: the notes it took in wake apart and the merged note goes to the trash.
-**Proposed to forget** is a card above the notes, there while a note has rested for `[memory] forget_after_days`
-(90): each note with **Keep** and **Forget**. Keep wakes an ordinary resting note, or restarts the rest period of a
-note that was merged or replaced, leaving it retired. The card also offers
-**Forget all N**, which asks first and forgets the notes the card lists, all in sight in a box that scrolls. Nothing
-is forgotten before you press one of them. A note you forget (there, in the list, with `dotx memory forget`, or by
-the bot's memory forget) is not deleted: it waits in the trash for `[memory] trash_days` (30), listed as
-**Forgotten notes** under the notes with when each is deleted for good, **Restore** (it comes back awake, with its
-vector when it is of the embedding model in use, else embedded again: item 796) and
-**Delete for good**; the store's hourly maintenance deletes the notes that stayed longer, and no others.
+The notes can be put in order, pinned and forgotten with your yes (item 584). On the phone an open note has **Edit**,
+**Pin** (or **Unpin**) and **Forget**, and the notes that rest stand under **Resting**. The pin keeps a note awake: a
+pinned note never rests, and pinning one that rests wakes it. `dotx memory list --order` sorts the notes by when they
+were changed, when a run was last handed them, how often, or the least used first (the notes no run was handed come
+first). `dotx memory unmerge` takes a merge back: the notes it took in wake apart and the merged note goes to the trash.
+`dotx memory proposals` lists the notes that have rested for `[memory] forget_after_days` (90), for you to keep or
+forget: `keep` wakes an ordinary resting note, or restarts the rest period of a note that was merged or replaced,
+leaving it retired, and nothing is forgotten before you say so. A note you forget (on the phone, with `dotx memory
+forget`, or by the bot's memory forget) is not deleted: it waits in the trash for `[memory] trash_days` (30), where
+**Trash** on the phone brings it back with **Restore** (awake, with its vector when it is of the embedding model in use,
+else embedded again: item 796) and `dotx memory purge` deletes it for good; the store's hourly maintenance deletes the
+notes that stayed longer, and no others.
 
 ```bash
 dotx memory add --tag core "I prefer answers in Turkish, with code and commands in English"
@@ -79,10 +65,9 @@ dotx memory reindex      # embed every note again, for example after changing [m
   average (the owner's business notes, Dot's character notes), none of them tagged so. `memory_search` still finds
   every note.
 - A run starts with the standing notes (newest first): tagged `core` and yours, a note you wrote or one you pinned. A
-  run may tag a note `core` to ask that it stand; it stands once you pin it on the Memory page, which marks such a note
-  **Always, once pinned** until you do, and until then it is handed when it fits the goal, rests and may be proposed to be
-  forgotten as any of a run's (item 613: notes runs had marked core, of a thesis and a job search, went to every run of
-  a week). Then the notes you wrote yourself (the ones
+  run may tag a note `core` to ask that it stand; it stands once you pin it, and until then it is handed when it fits
+  the goal, rests and may be proposed to be forgotten as any of a run's (item 613: notes runs had marked core, of a
+  thesis and a job search, went to every run of a week). Then the notes you wrote yourself (the ones
   closest to the goal first), then the bot's notes close enough to the goal and the earlier goals of the conversation
   (`inject_min_similarity`; by fit and score), as many as fit a budget of tokens, `inject_tokens` (1500). Each of
   these groups first gets its own share, a quarter of the budget, and what is left then goes to them in the same order,
@@ -104,7 +89,7 @@ dotx memory reindex      # embed every note again, for example after changing [m
   work holds them and says in its brief what matters (on 2026-11-26 your three business notes and two character
   notes went to every helper, code reviews among them), and its notes put rules and workflows first. Your chats, a
   `dotx` command, a watcher's or a reply's run start with the same notes as before kinds. A note whose kind is not
-  told yet comes after every kind and stands as before; the side panel's "memories" event says the plan and how many
+  told yet comes after every kind and stands as before; the run's `memories` event says the plan and how many
   had no kind. A note keeps its kind and who told it when its words change, by a run's rewrite too. The emergency stop
   stops the main model's pass.
 - What a run did with its notes is traced for later audits, with no model asked (item 1715): the `memories` event of
@@ -117,22 +102,21 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - Use decides what is recalled: a note handed to a run counts as used, and a search lifts the bot's notes a run was
   handed lately (a use a moment ago is worth a second place in one ranking; the lift halves every `use_half_life_days`,
   30), so the notes that help overtake the ones first written. A bot's note that no run was handed for `rest_days`
-  (90), counted from when it was last handed or written, rests: the Memory page lists it under "Resting", a search
+  (90), counted from when it was last handed or written, rests: it is listed under **Resting**, a search
   still finds it, but runs no longer start with it on its own. Your notes and the ones you pinned (the standing ones
   among them) never rest that way.
 - A note can hold for a while (item 306): memory save takes `valid_days` for a fact that is true only so long (a
   trip, a deadline, an offer). The model is told until when it holds ("holds until 2026-10-20"); once that day passes
-  the note rests, whoever wrote it, and neither a run nor a search is handed it; the Memory page says "Holds until …",
-  then "Ran out …". Saving the same note again wakes it with the new time.
-  memory update takes `valid_days` too, counted from the correction
-  (item 1143); without it a corrected note keeps the time it had, and your notes and pinned ones always keep theirs. Under each note the page says how the runs it was handed to
-  ended ("Handed to 5 runs, 4 done"); every use is recorded with the run's end, which `dotx stats` reads.
+  the note rests, whoever wrote it, and neither a run nor a search is handed it; `dotx memory list` says until when it
+  holds. Saving the same note again wakes it with the new time. memory update takes `valid_days`
+  too, counted from the correction (item 1143); without it a corrected note keeps the time it had, and your notes and
+  pinned ones always keep theirs. Every use of a note is recorded with the run's end, which `dotx stats` reads.
 - What you tell Dot about yourself opens the memory part of every prompt: a short section of your own lines (your
   language, hours, the tools and sites you use, the ways you ask, the limits you set). The Memory page shows it after
   the notes by heading (item 2996) as **What Dot knows about you** (**Tell Dot something about you**, one line each, adds yours); the lines are yours,
   kept as you wrote them, marked "(you said)" in the prompt, and Dot never rewrites them (`GET`/`PUT
   /api/memories/owner`). Your own lines are never checked, so a site you write by its domain there stands as you wrote
-  it. Before them the section names you, as you gave your name in Settings › General ("(you said)") or as your
+  it. Before them the section names you, as you gave your name in your profile on the phone ("(you said)") or as your
   account on this Mac has it, and, in Dot's own runs, the name you call Dot by, once it is not Dot (item 420); those
   lines come from Settings, not from the Memory page.
 - The score decides too: over the last `score_days` (30), a note's balance is the runs handed it that ended done less
@@ -162,8 +146,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
   to you, never deleted: **Proposed to forget** and `dotx memory proposals` list them, the longest resting first,
   and your notes and the pinned ones (the standing ones among them) are never among them.
   **Forget** and **Forget all** (`POST /api/memories/proposals/forget`, `dotx memory forget --proposed`) name the
-  notes by the ids the page showed, so a note that became a proposal after the page was drawn is not forgotten
-  unseen. **Keep** (`POST /api/memories/proposals/keep`, `dotx memory keep`) also acts only on current proposals
+  notes by the ids that were listed, so a note that became a proposal afterwards is not forgotten unseen. **Keep**
+  (`POST /api/memories/proposals/keep`, `dotx memory keep`) also acts only on current proposals
   and reports the skipped IDs. It wakes an ordinary note or gives a merged or replaced note another rest period
   while leaving it retired. A note you forget, from there or from any other Forget, goes to the trash for `trash_days` (30),
   whole with its embedding: `GET /api/memories/trash` and `dotx memory trash` list it (the newest 200, and say how
@@ -173,18 +157,17 @@ dotx memory reindex      # embed every note again, for example after changing [m
 - memory update lets the bot correct a note in place, and the note is then the bot's: the prompt no longer shows
   the model's words as yours. A note that is yours, one you wrote, pinned or corrected on the Memory page, is not
   rewritten by a run (item 1711): it keeps your words, its author, its time and its mark, every run is still handed
-  it as it stands, and the run's words wait beside it, the newest of a run's in place of an older, under **Changes
-  tasks proposed** at the head of the Memory page (`GET /api/memories/proposed`), each with the note as runs are handed
-  it, the words proposed, the task that proposed them and "Task read outside content" when that task had read some. **Use
-  it** (`POST /api/memories/{id}/proposal/take`) makes them your note's words, as your own edit would, which vouches for
+  it as it stands, and the run's words wait beside it, the newest of a run's in place of an older, under **Proposed
+  changes** on the Memory page (`GET /api/memories/proposed`), each with the note as runs are handed it, the words
+  proposed, the task that proposed them and whether that task had read outside content. **Use** (`POST
+  /api/memories/{id}/proposal/take`) makes them your note's words, as your own edit would, which vouches for
   them; **Drop** (`…/proposal/drop`) leaves the note as it is. Both name when the change was proposed, so a newer one
   is never taken unseen (409). The run is told that its change waits for you, and nothing asks: the tool works as
   before in every mode. Before, a run that had read a page rewrote two pinned notes of the owner's; they took its mark
   and no run was handed them again, and a run's rewrite of the owner's `core` note made the run its author, so it no
-  longer went to every run. The note list marks a pinned note that a task wrote while reading outside content "Not
-  handed to tasks": pinning does not vouch for words, Edit and save does. You edit a note on the Memory page, in a
-  dialog its Edit opens (item 615), or with `PATCH /api/memories/{id}`, and it keeps its author. The page also shows who
-  wrote each note and how often runs used it.
+  longer went to every run. A pinned note that a task wrote while reading outside content is still not handed to tasks:
+  pinning does not vouch for words, Edit and save does. You edit a note with **Edit** on the Memory page, or with `PATCH
+  /api/memories/{id}`, and it keeps its author.
 - Search combines SQLite full-text search (BM25) with cosine similarity of embeddings and fuses both rankings, each
   cut to the best `candidate_pool` (30) notes among the ones that may be found: resting and expired notes, and the
   notes of a bot in the search of another run, take none of those places (item 557). A `memory_search` that may have
@@ -192,8 +175,8 @@ dotx memory reindex      # embed every note again, for example after changing [m
   says "Meaning search is down; words only", also when nothing matched (item 3718).
   `embed_enabled = false` searches by words only. An answer of Ollama that says its model runner broke off is asked
   again, as a broken connection is; when the embedding service still fails at the start of a run, the run recalls its
-  notes and lists its skills by their words alone and goes on, and the terminal and the side panel, under Set
-  up, say so in a warning line (`embedding_failed`, items 256 and 365). The start waits for its notes by meaning
+  notes and lists its skills by their words alone and goes on, records a warning (`embedding_failed`, items 256 and 365)
+  and the terminal says so. The start waits for its notes by meaning
   `[memory] start_recall_s` (15 s) at most (item 2004), and as long again for its skills, then takes them by their
   words the same way: a local
   Ollama that serves a chat model at the same time held a start for 304 s. A save, a rewrite and a search go on the same
@@ -230,10 +213,10 @@ dotx memory reindex      # embed every note again, for example after changing [m
   note is about when the fact has one current value (`user-city`, `standup-time`, `nordic-pines-status`; the store keeps
   it as lowercase words joined by hyphens, 48 characters at most), and a note recalled with one shows it ("about
   user-city"), so a run saving the fact again gives the same one. A newer note of the same subject puts the older notes
-  of the subject aside: each rests, names the note that replaced it (`replaced_by`, "Replaced by another note" on the
-  Memory page) and keeps its words and the day it began to rest (`rested_at`, "Resting since"), which is the day it
-  stopped being true. Nothing is deleted: the page lists it among the notes that rest, pinning it or taking its `rest`
-  tag off wakes it, and after `forget_after_days` it is only ever proposed to be forgotten. A search and the notes a run starts with
+  of the subject aside: each rests, names the note that replaced it (`replaced_by`) and keeps its words and the day it
+  began to rest (`rested_at`), which is the day it stopped being true. Nothing is deleted: it is listed among the notes
+  that rest, pinning it or taking its `rest` tag off wakes it, and after `forget_after_days` it is only ever proposed to
+  be forgotten. A search and the notes a run starts with
   pass over it, so the run reads the fact as it stands; the answer to the save lists what it replaced. A note that
   expires sooner than an older note leaves the older note in place. A note saved
   again with the words of one that rests is said now: it wakes, takes the subject when it has none (a note keeps the
@@ -261,15 +244,14 @@ dotx memory reindex      # embed every note again, for example after changing [m
   scheduled task, a watcher's task (a watched mail or event, a reply to a mail), a helper task another task started, Dot
   on its own initiative. The store sets it (`origin`) from the run that saved the note, as
   the run's source says it, and no argument of a tool reaches it, so no model writes it; a note's rewrite by another
-  task takes that task's origin, your correction keeps the one it had. The Memory page says it in the note's line
-  ("Saved 2 hours ago by a scheduled task") and the notes' API carries it. A note stored before item 1864 got its
-  origin from its run where the run is still stored; where it is gone (the runs are kept for a time and notes for
-  longer: 1,083 of the owner's 1,272 notes on 2026-11-25), it has none and says "a task".
+  task takes that task's origin, your correction keeps the one it had. The notes' API carries it. A note stored before
+  item 1864 got its origin from its run where the run is still stored; where it is gone (the runs are kept for a time
+  and notes for longer: 1,083 of the owner's 1,272 notes on 2026-11-25), it has none.
 - A scheduled task, a watcher's task (a watched item, a reply to a mail) and a helper task another task started write no
   lasting note on their own (item 1865): nobody watches them as they work. Their memory save keeps the note on the
   task, with its tags, subject and time, and answers that it waits for you; their memory update waits beside the note
-  as the change proposed, as a task's change of your own note does. **Notes tasks proposed** on the Memory page
-  (`GET /api/memories/waiting`) lists what waits from the last 30 days, each with Save (`POST
+  as the change proposed, as a task's change of your own note does. **Proposed notes** on the Memory page (`GET
+  /api/memories/waiting`) lists what waits from the last 30 days, each with Save (`POST
   /api/memories/waiting/<run>/<index>/save`) and Dismiss; a saved note is written as the task
   would have written it, unmarked, since you read it. A timed note keeps its original duration starting when
   you approve it, not when the task proposed it. No other task is handed it before. Nothing is asked or refused
@@ -295,14 +277,14 @@ dotx memory reindex      # embed every note again, for example after changing [m
   tags of a run that read outside content are not added to a note that is not marked (item 979); nor does such a run's save
   wake that note when it rests or a newer note replaced it, or change how long it holds (item 2375). Your own rewrite of a note, on the Memory page, takes
   the mark off: you vouch for its text. So does **Right** under **Notes about you** (item 2297): What Dot knows about
-  you, at the head of the Memory page on the Mac and on the phone, lists after its lines the notes about you (kind
+  you, on the phone's Memory page, lists after its lines the notes about you (kind
   `profile`, then `fact`, each the one changed last first; at most 100; `GET /api/memories/about-you`), each with
   **Edit** and **Forget**, and one saved while reading outside content says "Saved from a page Dot read — is it
   right?" with **Right**, which does in one tap what saving it unchanged does (`POST /api/memories/{id}/vouch`): the
   mark comes off, the note is your correction, changed now, so runs are handed it again at their start and while they
-  work, and its words, tags and vector stay. The page sends the note's `updated_at` as it showed it, and a note changed
-  since is refused (409), so words you did not read are never vouched for. Settings › Memory's row counts these notes
-  while any waits (`to_check` of `GET /api/memories`). A note that holds an API key or one of the
+  work, and its words, tags and vector stay. The app sends the note's `updated_at` as it showed it, and a note changed
+  since is refused (409), so words you did not read are never vouched for. The Memory row counts these notes while any
+  waits (`to_check` of `GET /api/memories`). A note that holds an API key or one of the
   keys Dot holds is refused, and the model is told to record where the key lives, not the key; a password that a login
   filled into a page is masked in a note, never a reason to refuse it (see [Safety](safety.md#safety)); the notes you
   write yourself are not refused.
@@ -391,7 +373,7 @@ hundred characters). A goal the chat repeats word for word is kept as its last c
 chat (a command's end, a helper's report) and the opening of an earlier firing are left out. Either way it reads earlier runs' words without a message of yours,
 so it starts tainted (asking before outward-facing actions) when one of the runs it reads ended so. The digest counts
 the firings since item 257: a firing from before names no schedule. The bot can create schedules too
-(`schedule_create`): such a schedule goes on in the chat it was made in, with that chat's choices as its composer shows
+(`schedule_create`): such a schedule goes on in the chat it was made in, with that chat's choices as its settings show
 them (the ones its first run started with until you picked others: its mode, model, reasoning level, speed, approval
 mode and goal mode; item 291). The tool tells the bot that a repeating schedule's goal runs with the same words every
 time: what to do each time, never today's date or what happened today, and what changes between firings in a file the
@@ -401,16 +383,9 @@ it does, the lower of two as near, the cheaper (`medium` on a model of low, high
 does; on a model with only a thinking switch, `medium` is on and `minimal` is off): the schedule keeps that level from then on, the run's timeline
 says so once ("This schedule asked for medium reasoning, which its model does not offer; it now runs at low."), and the log has
 `schedule_effort_corrected` that once and nothing at the firings after (items 882 and 1307: a chat's `medium` kept in its schedules, which
-DeepSeek does not offer, failed every firing of them to start; a model with no choice leaves the schedule as it is and runs at none); a level chosen for a chat's run is still refused at once. The conversation says so where it happened, in a quiet line of its own (items 665, 1178 and
-1179): the calendar, the schedule's name (cut with an ellipsis on a short line) and when it runs in the words the
-Scheduled tasks page uses ("on Mondays at 09:00"; a form the page cannot say in words is "on a repeating schedule", and a
-schedule that runs once says its time in few words in the page's language, "today at 18:53", "tomorrow at 10:00",
-"Saturday at 09:00", "17 Nov at 10:00"); its tooltip says "Schedule made",
-in sight when the chat shows only what Dot is doing too, and kept by the turn once the chat goes on. The line leads to
-Scheduled tasks (`#/settings/schedules?schedule=ID`), whose row of that schedule is marked in the accent's light, fading, and
-scrolled into sight. `/loop 30m <message>` in the box of a run or of a new chat makes such a schedule from the
-composer (items 281 and 400; see [Runs](runs.md)); a chat with such a schedule wears its mark in the sidebar
-(item 580).
+DeepSeek does not offer, failed every firing of them to start; a model with no choice leaves the schedule as it is and
+runs at none); a level chosen for a chat's run is still refused at once. `/loop 30m <message>` in the message box of a
+run or of a new chat makes such a schedule (items 281 and 400; see [Runs](runs.md)).
 
 **A check first, no model** (item 1855). A repeating schedule may name a **check**: the file name of an executable
 script you put in Dot's `checks` folder (`~/Library/Application Support/Dot/checks/`, made at the daemon's start). Each
@@ -432,13 +407,14 @@ skipped with *skipped: its check failed:* and the reason (with the end of what i
 it fails the same way). While your phone [holds the Mac](phone.md#live-mac-control-routes-item-3501) a check is a
 command like a run's (item 3774): none starts, one at work is killed when the hold is asked for, and the firing stays due
 and runs its check once you let go; **Run now** is refused meanwhile. As for a run's command, a check that ends while a
-program it started still holds its output answers with its own exit, and Dot stops that program. **Run now** runs the check too, for its output, and starts the task whatever it says; a check
-that fails there is the error the page shows. A one-time schedule takes no check, and the name must be a plain file
+program it started still holds its output answers with its own exit, and Dot stops that program. **Run now** runs the
+check too, for its output, and starts the task whatever it says; a check that fails there is the error you are shown. A
+one-time schedule takes no check, and the name must be a plain file
 name (letters, digits, `.`, `-`, `_`), checked to be an executable file when the schedule is saved. You set it in the
-schedule's form (**When › Check first**, marked Experimental) or the API (`precheck`); a run sets one with `schedule_create`'s `precheck`
-and changes it with `schedule_watch` (item 2657), and it may only name a file that is already an executable in that
-folder, so it cannot make Dot run code that is not there already. The checks folder is among what Dot loads and runs,
-so a run changes a check only as it changes Dot's other code.
+schedule's edit sheet on the phone (**Check first**) or the API (`precheck`); a run sets one with `schedule_create`'s
+`precheck` and changes it with `schedule_watch` (item 2657), and it may only name a file that is already an executable
+in that folder, so it cannot make Dot run code that is not there already. The checks folder is among what Dot loads and
+runs, so a run changes a check only as it changes Dot's other code.
 The scheduler's tick waits for a check, so a slow one holds the next firings back by up to its 30 seconds, and
 the checks of several schedules due in the same tick run one after another: a third one's firing can start up to a
 minute and a half late.
@@ -451,8 +427,8 @@ echo "price is $price"
 if [ "$price" -lt 90 ]; then echo '{"wake": true}'; else echo '{"wake": false}'; fi
 ```
 
-**Run only when something changed** (item 2138). A repeating schedule may name up to five sources to watch, one per
-line in its form (**When › Run only when something changed**, on the phone's edit sheet too, or `watch` in the API; a
+**Run only when something changed** (item 2138). A repeating schedule may name up to five sources to watch, one per line
+in its edit sheet on the phone (**Run only when something changed**, or `watch` in the API; a
 run gives it with `schedule_create`'s `watch` and sets an existing one's with `schedule_watch`, item 2361): a
 page's `http`/`https` address (a job board, a price page, a feed, an API's answer), `mail` (the newest Gmail Primary or Outlook Focused inbox
 messages of every account signed in under Settings › Connect apps) or `github` (your unread GitHub notifications). Each
@@ -487,7 +463,7 @@ the store's key/value table (`scheduler.watch.<id>`) and go with the schedule. A
 by another build, or damaged) is moved aside to `scheduler.watch.<id>.unreadable` and logged, and the next firing reads
 the sources for the first time. A page behind a sign-in cannot be read
 this way: such a source fails every time, and the schedule runs as before. Each schedule's quiet runs, and the tokens
-they saved at its runs' mean, are counted in Usage (Settings › Agents, item 2139).
+they saved at its runs' mean, are counted in Usage (Settings › Usage, item 2139).
 
 **The offer to watch instead** (item 2362). As each run a firing started ends, the scheduler writes to that schedule
 (not to its chat, which several schedules may share), the newest six kept in the key/value table
@@ -499,7 +475,7 @@ chat, a connected server's tool, a helper or a bot it handed work to, a tool add
 or a script in a page (a page worked that way is often one the run is signed in to, which a watched source reads without
 the session, as a form that never changes). A call counts as it was made, one the policy refused too. A run started by
 hand is not written, nor one whose schedule was deleted while it worked. Once at least four of the last six
-found nothing new, Settings › Scheduled tasks shows, above the list, on the web and on the phone alike: "This routine
+found nothing new, Settings › Scheduled tasks shows, above the list: "This routine
 found nothing new in 5 of its last 6 tasks; run it only when something changes?", with what it would watch and two
 buttons. It watches `mail` when every one of the six read mail and nothing else outside, or the pages they opened when
 every one opened pages and nothing else outside and they are five at most; a mix, a run that read nothing outside or
@@ -510,7 +486,7 @@ its row of ends starts again. **Dismiss** (`POST /api/schedule-offers/{id}/dismi
 that schedule again. Nothing changes a schedule without one of the two. What a run fetched with a command in the shell,
 in code or in a terminal is not seen: such a run may be offered the pages it opened, or mail, and the owner's tap
 decides. `GET /api/schedule-offers` lists the offers there are (a row of ends that cannot be read fails it, naming its
-key); the finder reads the six ends each schedule keeps and nothing else, so it runs when the page asks, with no nightly
+key); the finder reads the six ends each schedule keeps and nothing else, so it runs when the app asks, with no nightly
 pass. A "nothing new" counts here even from a run that read a mail or a page (item 880 does not believe such a run to
 keep its end quiet): the most it does is an offer the owner decides on.
 
@@ -521,11 +497,11 @@ keep its end quiet): the most it does is an offer the owner decides on.
 default_timeout_s` and is held to `max_timeout_s`) in place of `goal`, for a script that does the whole job, such as a
 daily `~/reports/run-daily.sh`. Daily automation belongs here: the system prompt and the tool tell the bot never to
 put it in launchd, cron or another scheduler outside Dot, which Dot could not show, stop or record (a run of
-2026-12-01 wrote a launchd job for a daily script, which no page showed). Each firing starts a run that asks no model
-(its model reads `command:shell`): its one step is the run's own `shell` tool with the command, so the run's gate
+2026-12-01 wrote a launchd job for a daily script, which Dot showed nowhere). Each firing starts a run that asks no
+model (its model reads `command:shell`): its one step is the run's own `shell` tool with the command, so the run's gate
 weighs it with your rules, preset and the schedule's approvals, the shell guard reads it, it runs in the sandbox (a
-schedule's run keeps it in every mode) with the environment a run's commands get, and the run's page shows it as a
-step. The run ends done when the command exits 0 and failed otherwise or past its time limit; its answer is the exit
+schedule's run keeps it in every mode) with the environment a run's commands get, and the run's chat shows it as a step.
+The run ends done when the command exits 0 and failed otherwise or past its time limit; its answer is the exit
 line (`[exit 3 in 0.4s]`) and the last 2,000 characters of the output, so the schedule's history, the end it tells you
 (as any failed scheduled task is told, at its notification level), its row of failed runs that switches it off and
 **Stop** and its switch work as for a model's run; a stop kills the command's processes. The schedule's goal is written
@@ -534,12 +510,10 @@ and no watched sources. Making one is weighed as running its command: the shell 
 of medium risk and marked `persistence`, its tool `schedule_create`, so that a rule or a "don't ask again" given for the
 command alone does not cover it (yolo and free mode ask nothing new). The owner's message in the chat of such a
 schedule starts a run of a model, not the command, and so does your **Allow once** or **I did it** to a step a firing
-kept for you: it goes on on the main model, with your yes for that step (item 2377). Scheduled tasks shows a **Command** badge on its row, the command
-and its folder in **Details** with **Last result**, the newest firing's answer, red when it failed (`last_result` in
-`GET /api/schedules`); its editor has **Command**, **Folder** and **Time limit** where a goal and the model's choices
-stand, and the phone's edit sheet shows the command, its folder and time limit and the last result (the command is
-changed on the Mac; an edit there keeps it). `command` in `POST` and `PATCH /api/schedules` makes or changes
-one; left out of a `PATCH` it stays, `null` makes the schedule a goal's again (send that goal too).
+kept for you: it goes on on the main model, with your yes for that step (item 2377). The phone's edit sheet shows the
+command, its folder and time limit and **Last result**, the newest firing's answer (`last_result` in `GET
+/api/schedules`); an edit there keeps the command. `command` in `POST` and `PATCH /api/schedules` makes or changes one;
+left out of a `PATCH` it stays, `null` makes the schedule a goal's again (send that goal too).
 A schedule held by an agent whose tools do not include `shell` cannot hold a command: `schedule_create` refuses it, and
 a firing of one made before ends failed without running it ("this schedule's agent may not run commands"), by the
 same bound that keeps the shell from that agent's own runs. A command the store cannot read switches its schedule off
@@ -568,28 +542,18 @@ that a reply handed twice, or a run that broke off, sends nothing twice (item 12
 your mail (webmail.zone.fi) is read by that schedule, every two hours, so a reply starts its work within two hours of
 being read, not the moment it arrives.
 
-The **Morning brief** (item 570) is a schedule too, set on a card under your schedules (its **Settings** open in a
-dialog, item 615) and labelled **Brief** in the list: a read-only run (`research`) at the time you set whose goal Dot
-builds each time it fires, from what it knows of
+The **Morning brief** (item 570) is a schedule too, whose time and days you set on the phone's Activity screen: a
+read-only run (`research`) at the time you set whose goal Dot builds each time it fires, from what it knows of
 itself, and whose first line goes to your phone. It counts against `max_schedules` while it is on, switches off in the
-list and fires, skips and fails as any schedule does (see [Dot comes to you](proactive.md)). The **Watchers** panel
-under it (item 571) is not a schedule: it looks at mail, calendar events and GitHub notifications and tells you of what
-you care about.
+list and fires, skips and fails as any schedule does (see [Dot comes to you](proactive.md)). **Watchers** (item 571, on
+the phone's Activity screen) are not schedules: each looks at mail, calendar events or GitHub notifications and tells
+you of what you care about.
 
-**Scheduled tasks** (Settings › Scheduled tasks, `#/settings/schedules`; item 1337: it was the Schedules page of the
-sidebar, `#/schedules`, which leads there) is a list of rows in a card: a schedule's name with its badges (Brief, Loop,
-Taught task, its bot), one line of when it runs, when next and how the last went, and at the right **Run now**,
-**Edit**, its switch (it is active, or paused) and a **…** that holds **Delete**; **Details** under a row hold how its tasks
-start, its goal and its history. The loops of chats (item 281) are a section of their own (**Loops**), and
-`#/settings/schedules?thread=<chat>` shows the loops of that one chat alone. The rows are the page's own, however many (item
-634's box that scrolled inside past the third is gone); painted again, as a switch or the end of a run paints it, the page
-keeps where it was scrolled to. **New routine** and a schedule's **Edit** open a page of their own, `#/settings/schedules/new`
-and `#/settings/schedules/<id>` (item 615 had a dialog), in the settings' rows and cards (Task, When, How its tasks run,
-What its tasks leave), with the schedule's name in the breadcrumb, **Run now** and **Delete** at the head of an existing one
-and **Cancel** and **Add routine** or **Save changes** at the foot; saved, it goes back to the list. A schedule is
-created and edited
-whole: its name, goal, repetition (cron or one moment), time zone, kind of run (task or research: a chat that only talks
-schedules tasks), model, reasoning
+**Scheduled tasks** (Settings › Scheduled tasks; item 1337) lists the schedules: each with its name, when it runs, when
+next and how the last went, its switch, and a menu with **Run now**, **History**, **Edit** and **Delete**. **New
+scheduled task** asks for its name, what Dot does, when, the approvals and goal mode; **Edit** holds the rest. A
+schedule is created and edited whole: its name, goal, repetition (cron or one moment), time zone, kind of run (task or
+research: a chat that only talks schedules tasks), model, reasoning
 level, approval mode, goal mode, the earlier runs it knows, whether it keeps its chat, when its failures switch it
 off, how the end of its runs is told, the bot it runs as and whether it is on (`history_runs`, `same_chat`,
 `stop_after_failures`, `notify`, `agent_id` and `speed` in `POST` and `PATCH /api/schedules`, left out for the
@@ -597,28 +561,13 @@ configured ones and the standard speed; a `PATCH` that leaves `agent_id` out kee
 makes it Dot's; `precheck`, its check, likewise: left out of a `PATCH` it stays, `null` removes it, item 1855).
 Options left on "default" take the configured value when the schedule fires. A schedule the bot creates takes its
 chat's choices, which are yours: the model of a run cannot pick another approval mode for it, nor a bot; one made
-in a chat with one of your bots runs as that bot (item 463), and one made in Dot's chat as Dot. The editor's page asks
-first (*Discard your changes?*, with **Keep editing**) when you changed a field and then leave it by any change of the
-address inside Dot: a link (**Cancel**, the settings' nav, the breadcrumb), **Back** in a phone's bar, Enter in the
-settings' search, **Connect apps**, the New chat and Appearance shortcuts, the browser's own Back and Forward, and **Run
-now**, which starts the schedule as it is saved (asked before it starts, and not again on the way to the run). The page
-asks through the router, which hears of an address when it has changed already: it puts the change back at once, so that
-the page and its address stay while the question is open, and makes it again when you choose **Discard**. Where the
-browser tells the position in its history (Chrome and a recent Safari), the change is undone and redone as a
-walk in the history, so that no entry is added or lost and a second Back after **Keep editing** goes where it would have
-gone; where it does not, or for an entry that was replaced, the page's address is written over the entry the change made
-(no new entry), and a held browser Back then leaves the page's address in the entry it walked to, so that the next Back
-goes one entry further than it should. The browser asks before the tab closes or reloads; a form you did not change, once
-the models and bots it lists are read, leaves without a question, and so does one that was saved or whose schedule was
-deleted. Not held: an address typed in the bar that loads the page again (the browser's own question for a reload is the
-only one), and a redirect of an old address, which asks nothing because the page it leaves has gone already. A
-schedule the daemon refuses (a cron that fires every minute) is said on the page, above its foot, with what you typed still
-there; a form made anew for each schedule starts from the defaults, not from the last one's choices. On a phone the page is
-the window's width, and **Back** in the bar leads to the list.
+in a chat with one of your bots runs as that bot (item 463), and one made in Dot's chat as Dot. Leaving an edit with a
+changed field asks first (**Discard your changes?**). A schedule the daemon refuses (a cron that
+fires every minute) is said with why, with what you typed still there.
 
-**Run now** (a button of a schedule's row and at the head of its editor, `POST /api/schedules/<id>/run`, item 455) starts one of its runs at
-once, switched on or off, due or not; the row's button says, where the pointer rests on it, that it does real work, as at its time, with the approvals its run
-takes, and the run's page opens, where Stop is. The run goes as a firing goes: unattended, with the schedule's own
+**Run now** (in a schedule's menu, `POST /api/schedules/<id>/run`, item 455) starts one of its runs at
+once, switched on or off, due or not; it does real work, as at its time, with the approvals its run takes, and its chat
+shows it, where Stop is. The run goes as a firing goes: unattended, with the schedule's own
 choices (a yolo schedule's run asks nothing but a payment, which is handed to you in every chat, items 2069 and 2140; one a run started by voice made also waits for your tap before a message, a post, a release or a deletion, item 2652), the digest of its earlier runs, in a
 chat of its own titled `<name> · <time> · by hand` (or in the schedule's chat, with "the same chat"), and its first
 message says it was started by hand.
@@ -627,17 +576,15 @@ its moment. It does not start while the emergency stop is engaged, nor while a r
 started (409), in a daemon that runs no scheduler either, and so it is refused while a due firing is being started (item
 3660). A firing that comes due while a start by hand is under way stays due; with that run at work, a repeating
 schedule's is then skipped as for a run still going, and a one-time schedule waits, still due, and fires once that run
-has ended. A start the daemon refuses leaves no chat behind and is no missed firing. A schedule's row is its name and one line of when it
-runs, when next and last, and how it last went (item 1136); **Details** at the end of that line opens how its tasks
-start (its mode, bot, approvals, model, reasoning and the rest), its goal and its **History**, which lists its last runs, at
-its time and by hand, newest first, one at work among them, each with how it went, when, its chat and the first line of
-its answer (`GET /api/schedules/<id>/firings?limit=`, up to 50); a later firing's digest counts a run by hand among its
-earlier runs.
+has ended. A start the daemon refuses leaves no chat behind and is no missed firing. **History** in a schedule's menu
+which lists its last runs, at its time and by hand, newest first, one at work among them, each with how it went, when,
+its chat and the first line of its answer (`GET /api/schedules/<id>/firings?limit=`, up to 50); a later firing's digest
+counts a run by hand among its earlier runs.
 
 - Schedules fire only while the daemon runs and the Mac is awake; `dotx service install` keeps the daemon running.
-- A run of a schedule that the daemon's end cut off and you resumed (Resume on its page) counts as the schedule's run
-  at work (item 553): a repeating schedule that comes due beside it is skipped, as for any run still going, and the end
-  of that run is written to the schedule, also when it ends before the schedule is due again and for a one-time
+- A run of a schedule that the daemon's end cut off and you resumed (**Continue** in its chat) counts as the schedule's
+  run at work (item 553): a repeating schedule that comes due beside it is skipped, as for any run still going, and the
+  end of that run is written to the schedule, also when it ends before the schedule is due again and for a one-time
   schedule (item 3846). One that ends within seconds of being resumed, before the scheduler next looks
   (`[scheduler] tick_s`), writes nothing to it.
 - A firing that is skipped moves the schedule on only while it is still due at the time it was read (item 1047): an
@@ -656,8 +603,8 @@ earlier runs.
   they did not run (item 3252) — as it does the slots one skip drops after a long absence (the emergency stop, a
   paused bot, a task still going), a check that failed, and a firing whose run could not start, so no missed slot
   is silent. A firing later than `catch_up_s` is skipped and waits for the next; you are told, as you are when a firing's
-  run cannot start, or a firing fails before it gets that far (`failed to fire: …`, item 3720; see the notifications
-  under the web UI). A one-time schedule has no next time and is never
+  run cannot start, or a firing fails before it gets that far (`failed to fire: …`, item 3720; see the notifications in
+  [The daemon](daemon.md)). A one-time schedule has no next time and is never
   dropped: overdue, it fires late, however late, and its run
   reads first when it was due and when it starts. One whose run could not start stays due and is tried again a minute
   later, then after twice as long each time, an hour at the most, unless you switched it off while it was starting. One whose firing a crash cut before its run was under
@@ -675,8 +622,8 @@ earlier runs.
   restart there does not lose it (item 3685). At a start Dot finds the task a crash or restart cut by the run the
   schedule kept of it, so runs made in its chat since do not hide it; one you resumed by hand goes on as that run, which
   the schedule counts as its own, and is not tried as well (item 3731). The try is a new task of the schedule, started as a firing is, with its own choices, in
-  the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message
-  says what it tries again and why, and its page shows a line that leads to that task. It starts from the beginning
+  the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message says
+  what it tries again and why. It starts from the beginning
   rather than going on from the cut task's last step, which a half-done call would invite it to repeat.
   A task is never tried again when it, or a helper it delegated, already sent something out or handed work on: a step
   whose action the policy flagged as a message or mail, a post, an upload, a payment or a release (whether or
@@ -718,9 +665,9 @@ earlier runs.
   off: its last 3 tasks failed") and tells you once, naming it and how to switch it back on (items 458 and 3522), in
   place of the notice of the task that made the row, and not at the level "never"; its **History** keeps it (item
   3732):
-  **Switch off after** in its form (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0 is
-  never, in the configuration or as the schedule's own choice). Its row says how many failed in a row. A run done sets
-  the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
+  **Switch off after** in its edit sheet (3, 5, 10, 20, never), else `[scheduler] stop_after_failures` (5 by default; 0
+  is never, in the configuration or as the schedule's own choice). Its row says how many failed in a row. A run done
+  sets the row to 0, a run cancelled (stopped by you or the emergency stop) counts neither way, a run that was under way
   when the daemon stopped (a crash, the Mac shut down; Dot's own restarts wait for no run to work) counts as a failure
   once the daemon starts again (item 1105; a run that had ended by itself before the daemon stopped, though the end
   was not yet written to its schedule, counts as it ended, done or failed, and only once: item 3074; its end is told
@@ -734,15 +681,13 @@ earlier runs.
   command) counts too: the firing stays due and starts at a later tick as the schedule then reads. A pause of its bot
   made meanwhile holds it as one made before (item 3731). A one-time schedule is never
   switched off by it. Switching a schedule on again, or changing it, starts its row afresh.
-- A one-time schedule that fired has no run left: its row says **ran once**, in grey beside how its run ended, and has
-  no switch to press (item 723); it read "switched off", as one you had switched off, and switching it on was refused.
+- A one-time schedule that fired has no run left: its row says **Ran once** and has no switch to press (item 723).
   **Edit** gives it a new time. One you switched off before its time still says "switched off". A one-time schedule due
   and still waiting (its bot paused, the emergency stop, a start tried again) can have its goal or name edited, and
   keeps waiting. So does a repeating one that is on: an edit that leaves its cron and time zone keeps the next run it
   waits for, one already due among them (item 3660); another cron or time zone counts from now.
-- Saving a schedule's form keeps it switched on or off as it is then, unless you moved the form's own switch (item
-  723): the form sent the switch as it was when it opened, so a schedule switched on in the list meanwhile went off
-  again (`PATCH /api/schedules/{id}` without `enabled` keeps it as it is).
+- Saving a schedule's edit keeps it switched on or off as it is then (item 723; `PATCH /api/schedules/{id}` without
+  `enabled` keeps it as it is).
 - A schedule whose chat has a run at work when it comes due (with "the same chat": your message in it still being worked
   on, or another schedule's task in the same chat) does not skip that firing: it waits, due, saying "waiting: a run is
   working in its chat", and starts at the first tick after that run ended (item 1951; item 723 had it skipped, 66 times in
@@ -754,15 +699,14 @@ earlier runs.
   going, a paused bot's, the emergency stop's and a late one (a firing that waits for its chat is none), as the loop
   that merges pull requests was skipped 27 times in a day with no trace but its last status. The first task that starts (a firing's, or one you start
   with Run now) or firing that fails to start ends the count, and switching the schedule on again or changing it starts
-  it afresh. From two on, and while the last status is a skip, its row on the Routines page and its line in a chat's
-  Automations say "Skipped 5 in a row" beside the last status, and `dotx schedule list` and the model's `schedule_list`
-  add "(5 skipped in a row)" to its last result; one skip is the last status's to say. Each skip is kept in the
+  it afresh. From two on, and while the last status is a skip, `dotx schedule list` and the model's `schedule_list` add
+  "(5 skipped in a row)" to its last result; one skip is the last status's to say. Each skip is kept in the
   schedule's **History** (the newest 20 of its skips, switch-offs and tasks not tried again), and you are told of it as
   of a missed firing, once while it goes on skipping for the same reason, but not at the level "never". While a run of
   the schedule works, its status stays `running`, by which a start of Dot finds a run it cut off; the count shows
   beside that too (item 3732), and in `dotx schedule list` a single skip as "(1 skipped meanwhile)", which the status
   cannot say then (item 3855).
-- How the end of a schedule's run is told on your phone and desktop (item 461): **Notifications** in its form, else
+- How the end of a schedule's run is told on your phone (item 461): **Notifications** in its edit sheet, else
   `[scheduler] notify` (`always`, every end, by default, but one that found nothing new: a run told it is a schedule's
   says so when nothing changed for you since its last run, with `nothing_new` in its finish, and that end, done and
   needing nothing of you, is not pushed; item 880, after a client mail check every two hours told its owner seven
@@ -771,19 +715,17 @@ earlier runs.
   or needs me** (`problems`) tells a run that ends with something it needs from you, failed or not, one that ends
   partly done, and of the other failed runs the first of a row, not the ones after it: the level for a check of your
   mail that should tell you only what needs you; **Never** (`never`) sends nothing about the schedule: no end of its
-  runs, no missed or skipped firing, no switch-off and no task not tried again, which its row, its **History** and the
-  run's page still show (item 3732). A run started with **Run now** is told at every level, whatever it found, as are a
+  runs, no missed or skipped firing, no switch-off and no task not tried again, which its row, its **History** and its
+  chat still show (item 3732). A run started with **Run now** is told at every level, whatever it found, as are a
   question, an approval and a draft; a schedule deleted while its run works tells that run's end at the level it had.
   A run the daemon's end cut and you resumed is the schedule's too: your phone tells its end once, at the schedule's
-  level, not as the end of a task of yours as well (item 3855). It is told as any task of yours when the scheduler
-  could not take it before it ended, as while the schedule works on another run, and the notification an open browser
-  shows goes by the old rule.
-- A schedule runs as Dot or as one of your bots (item 462): **Bot** in its form, Dot by default. Its runs carry the
-  bot, as a chat with it does (see [Bots](agents-and-campaigns.md)): its instructions, its tools only,
-  its face on the row and an "As <name>" chip under its Details. Its model is the schedule's own, else the configured one (a bot has no model of its own, item 2734); its reasoning level and approvals are the schedule's own where it
-  chose them, else the bot's, else the configured ones: a yolo schedule of a bot that asks runs yolo, and one left
-  on Default takes the bot's mode, which the form's Default names ("Default (the bot's: …)") and the row's Details
-  show. A
+  level, not as the end of a task of yours as well (item 3855). It is told as any task of yours when the scheduler could
+  not take it before it ended, as while the schedule works on another run.
+- A schedule runs as Dot or as one of your bots (item 462): **Bot** in its edit sheet, Dot by default. Its runs carry
+  the bot, as a chat with it does (see [Bots](agents-and-campaigns.md)): its instructions, its tools only. Its model is
+  the schedule's own, else the configured one (a bot has no model of its own, item 2734); its reasoning level and
+  approvals are the schedule's own where it chose them, else the bot's, else the configured ones: a yolo schedule of a
+  bot that asks runs yolo, and one left on Default takes the bot's mode, which the edit sheet's Default names. A
   bot that does not exist is refused (404), and Dot is named by no bot (422). Deleting the bot switches its
   schedules off, as Dot's ("switched off: its agent was deleted"). While you have paused the bot (item 465), its
   schedules fire nothing by themselves: a repeating one is skipped to its next time ("skipped: <name> is paused") and a

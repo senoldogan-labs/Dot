@@ -37,8 +37,8 @@ REVIEW_ASKS_NOBODY: str = (
     "line"
 )
 _UNPROVEN: str = (
-    "a payment is approved only with your own proof: Face ID in Dot Next, or a passkey in the web UI; a tap, a click, "
-    "a key or a token alone never approves one"
+    "a payment is approved only with your own proof, Face ID in Dot Next; a tap, a click, a key or a token alone never "
+    "approves one"
 )
 
 

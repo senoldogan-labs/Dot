@@ -28,17 +28,14 @@ from dotagent.proactive.todos import (
 )
 from dotagent.proactive.watchers import (
     DEFAULT_MINUTES,
-    WatcherRecord,
     WatcherRequest,
     WatcherView,
     add_watcher,
     change_watcher,
-    get_watcher,
     list_watchers,
     remove_watcher,
     watcher_view,
 )
-from dotagent.proactive.watching import LookOutcome, try_now
 from dotagent.secrets import optional_secret
 from dotagent.server.context import ServerContext
 
@@ -61,13 +58,6 @@ class WatcherOptions(FrozenModel):
     tells_per_hour: int
     runs_per_hour: int
     looking: bool
-
-
-class TryResult(FrozenModel):
-    """What Check now came to: the look's own account of itself and the watcher as its row shows it now."""
-
-    outcome: LookOutcome
-    watcher: WatcherView
 
 
 def _moded(ctx: ServerContext, view: InitiativeView) -> InitiativeView:
@@ -105,16 +95,6 @@ async def _watcher_options(ctx: ServerContext) -> WatcherOptions:
         runs_per_hour=ctx.runtime.config.watchers.runs_per_hour,
         looking=ctx.runtime.config.watchers.enabled,
     )
-
-
-async def _check_watcher_now(ctx: ServerContext, watcher_id: str) -> TryResult:
-    """Check now: one look at once, whatever the watcher's own time, which tells what is new as any look does (the
-    first look of a watcher tells nothing). A look that fails is not an error of this call: it answers with the
-    failure in ``outcome.error``, which the row says too. 404 for no watcher; 409 for one switched off, while the
-    watchers are off in the configuration and while the emergency stop is engaged."""
-    outcome: LookOutcome = await try_now(ctx.runtime, ctx.manager, watcher_id)
-    record: WatcherRecord = await get_watcher(ctx.runtime.store, watcher_id)
-    return TryResult(outcome=outcome, watcher=watcher_view(record, time.time()))
 
 
 def _register_initiative(router: APIRouter, ctx: ServerContext) -> None:
@@ -202,11 +182,6 @@ def _register_watchers(router: APIRouter, ctx: ServerContext) -> None:
     async def delete_a_watcher(watcher_id: str) -> WatcherView:
         """Delete a watcher; answers what was deleted. The chats of the runs it started stay. 404 for none."""
         return watcher_view(await remove_watcher(ctx.runtime.store, watcher_id), time.time())
-
-    @router.post("/watchers/{watcher_id}/try")
-    async def check_a_watcher_now(watcher_id: str) -> TryResult:
-        """Check now: one look at once, answering with the outcome and the watcher's row."""
-        return await _check_watcher_now(ctx, watcher_id)
 
 
 def proactive_router(ctx: ServerContext) -> APIRouter:

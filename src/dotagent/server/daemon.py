@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import stat
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
@@ -22,15 +22,12 @@ from dotagent import STARTED_AT
 from dotagent.agent.loop import warm_help_vectors
 from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
-from dotagent.agent.snapshots import stored_taker
 from dotagent.awake import keep_awake_while_working
 from dotagent.channels.service import Channels
 from dotagent.config import ApnsConfig, AppConfig
 from dotagent.core.errors import ConfigError, DotError, RunConflict
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import db_path, dot_home, phones_path, pid_path, running_mark_path, token_path
-from dotagent.desktop.flight import FlightOverlay
-from dotagent.desktop.show_dot import dot_shower
 from dotagent.doctor import run_quick_checks
 from dotagent.events import (
     DAEMON_READY_EVENT,
@@ -50,9 +47,7 @@ from dotagent.notify.health import NotifyHealth
 from dotagent.notify.needs_you import needs_you_count
 from dotagent.notify.owner import tell_owner
 from dotagent.notify.private_preview import PreviewKeys
-from dotagent.notify.push import PUSH_KINDS, watch_pushes
 from dotagent.notify.sleeping import GIVE_UP_S, SEND_S, on_loop, tell_sleeping
-from dotagent.notify.tell_ledger import TELL_SOURCE_KINDS, watch_tells
 from dotagent.oauth.accounts import keep_revoking
 from dotagent.platform.capabilities import detect_capabilities
 from dotagent.platform.sleep import SleepListener
@@ -64,7 +59,7 @@ from dotagent.server.activity import live_runs
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import read_or_create_token, require_loopback
-from dotagent.server.links import base_url, ui_url
+from dotagent.server.links import base_url
 from dotagent.server.phones import PairedPhones
 from dotagent.server.plugin_servers import tell_waiting
 from dotagent.server.thread_sync import watch_revisions
@@ -236,16 +231,13 @@ async def _waiting_on_owner(store: Store, manager: RunManager) -> int:
     return await needs_you_count(store, await live_runs(store, manager), time.time())
 
 
-def _log_push_end(health: NotifyHealth, channel: str, pusher: asyncio.Task[None]) -> None:
+def _log_push_end(health: NotifyHealth, pusher: asyncio.Task[None]) -> None:
     """Pushes that stop before the daemon does are logged, and the health check says the phone is down, so a process
     that still answers HTTP is not taken for a phone that can hear."""
     if pusher.cancelled() or pusher.exception() is None:
         return
-    if channel == "apns":
-        health.mark_down("apns")
-    else:
-        health.mark_down("push")
-    log.error("push_watch_ended", channel=channel, error=repr(pusher.exception()))
+    health.mark_down()
+    log.error("push_watch_ended", error=repr(pusher.exception()))
 
 
 def _log_watch_end(watcher: asyncio.Task[None]) -> None:
@@ -398,15 +390,6 @@ class _DaemonStop:
         self.event.set()
 
 
-def _snapshot_addresses(host: str, port: int, reach: Sequence[str]) -> list[str]:
-    """The addresses where Dot's own pages may be open: this Mac's and the names it is reached by (item 414)."""
-    return [
-        base_url(host, port),
-        f"http://localhost:{port}",
-        *(f"https://{name}" for name in reach),
-    ]
-
-
 def _daemon_exit_code(restart_wanted: bool) -> int:
     """``RESTART_CODE`` when a restart was asked so launchd starts the daemon again (item 409); 0 otherwise."""
     return RESTART_CODE if restart_wanted else 0
@@ -457,8 +440,8 @@ async def _start_apns(
     runtime.phone_link.wake_with(
         functools.partial(wake_phones, runtime.store, sender, runtime.phone_link.present_within)
     )
-    phone.mark_live("apns")
-    _keep_task(cleanup, apns, functools.partial(_log_push_end, phone, "apns"))
+    phone.mark_live()
+    _keep_task(cleanup, apns, functools.partial(_log_push_end, phone))
 
 
 async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bool, unclean: bool) -> int:
@@ -593,23 +576,7 @@ async def run_daemon(config: AppConfig) -> int:
             cleanup.push_async_callback(manager.shutdown)
             cleanup.push_async_callback(scheduler.stop)
             stopping: asyncio.Event = asyncio.Event()
-            # The phone hears what the desktop notifications say, from before the start's own work (the restart below,
-            # the firings the scheduler's first tick finds missed) until the runs are stopped on the way out.
             phone: NotifyHealth = NotifyHealth()
-            feed: Subscription = await cleanup.enter_async_context(runtime.bus.subscribe_kinds(PUSH_KINDS))
-            pusher: asyncio.Task[None] = asyncio.create_task(
-                watch_pushes(runtime.store, feed, runtime.push_keys, stopping, runtime.config.notify.push_hosts),
-                name="push",
-            )
-            phone.mark_live("push")
-            pusher.add_done_callback(functools.partial(_log_push_end, phone, "push"))
-            cleanup.push_async_callback(_cancelled, pusher)
-            # What the owner is told is kept, to count what they do with it (item 1743).
-            told_feed: Subscription = await cleanup.enter_async_context(runtime.bus.subscribe_kinds(TELL_SOURCE_KINDS))
-            teller: asyncio.Task[None] = asyncio.create_task(
-                watch_tells(runtime.store, told_feed, stopping), name="tell-ledger"
-            )
-            cleanup.push_async_callback(_cancelled, teller)
             # A sign-out the provider did not take is asked again now and every hour for a week (item 1312).
             revoking: asyncio.Task[None] = asyncio.create_task(
                 keep_revoking(runtime.accounts, stopping), name="sign-out-revokes"
@@ -620,15 +587,6 @@ async def run_daemon(config: AppConfig) -> int:
             warming: asyncio.Task[None] = asyncio.create_task(warm_help_vectors(runtime), name="help-vectors")
             warming.add_done_callback(_log_warm_end)
             cleanup.push_async_callback(_cancelled, warming)
-            # The Command key is watched for Snapshots while they are on (item 405); the watch ends with the daemon.
-            addresses: list[str] = _snapshot_addresses(host, port, config.server.reach)
-            await runtime.snapshots.start(
-                stored_taker(config.desktop, runtime.workspace),
-                dot_shower(addresses, ui_url(host, port, token)),
-                FlightOverlay(),
-                runtime.desktop.pointer,
-            )
-            cleanup.push_async_callback(runtime.snapshots.stop)
             # A restart fence left by the waiter that restarted Dot (item 3439) lifts now, at this daemon's own
             # start: it would otherwise still close admissions while the runs below resume and the queues drain.
             await runtime.store.clear_restart_fence()

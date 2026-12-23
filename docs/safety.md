@@ -82,16 +82,8 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   button's words, the page's address without its query, its title and visible text). `[judge] provider` is `"none"` by
   default. With `[agent] step_router = true` every step sends the goal and up to 1,500 characters of what the last step
   brought back, with the secrets Dot holds and keys of a known form masked (item 551).
-- **To a phone, once you turn its notifications on: a line.** A title, up to 140 characters of the question, of a
-  draft's recipients and subject (a message's words, item 314) or of the result, and the page to open, encrypted for
-  that phone's browser and carried by its maker's push service (see [Dot on the phone](phone.md#dot-on-the-phone)): a
-  subscription is taken only at the push services of `[notify] push_hosts` (Apple, Google, Firefox, Windows; item 1311),
-  so that no address a caller names receives a push, only the key that registered it changes it (a phone's key its
-  own, the Mac's token those of no phone; item 3727), and it goes with the phone whose key registered it. The
-  first line of the morning brief goes the same way (item 570): the model wrote it from what the run read, mail of
-  others among it, so it may repeat what a sender wrote.
 - **To Dot's iPhone app through Apple's push service (APNs), once you set `[apns]`: titles.** Apple reads what APNs
-  carries, unlike Web Push: an alert carries one of Dot's fixed titles ("A task is done", "Dot has a message for you"),
+  carries: an alert carries one of Dot's fixed titles ("A task is done", "Dot has a message for you"),
   "Open Dot to see it." and the id of the phone's pairing; the phone's one Live Activity carries, for each of up to four runs (those at work, and
   those that ended in the last 15 minutes), up to 40 characters of its chat's title, its agent's name, its state and a
   fixed line of what it does now ("Browsing the web", "Using Gmail": a connected app by its server's name alone; items
@@ -118,38 +110,24 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   918), the names of files it read or wrote, the host of pages it read, a tool's name and the first sentence of its
   newest thought, masked of the secrets Dot holds, never what a tool answered. What you send there is read from Messages' database on
   this Mac (see [Channels](channels.md), item 572).
-- **To the browser's makers, if you use the microphone where the Mac cannot write down: your voice, from your
-  browser; and, when the Mac has no voice of the language, the text read aloud.** Where the Mac can write
-  down what you say, the microphone records and your voice goes to your own Mac alone (items 626, 969, the next entry).
-  Where it cannot (older than macOS 26, or without Apple's developer tools), the composer's microphone is the browser's
-  own speech recognition: Safari and Chrome may send what you say to Apple's or Google's servers to recognize it (the
-  browser's own settings say whether they do). The reading of answers aloud (item 574) is the browser's own speech synthesis: an answer is read with a voice
-  the browser keeps on this Mac when it has one for the language (`localService`: Dot picks it, and macOS's own voices
-  send nothing). A network voice, such as Chrome's "Google …" voices, sends the text it reads to its servers; the
-  browser speaks with one only when the Mac has no voice of that language, and Settings › General › Voice says so. Dot
-  sends nothing itself: it only gets the words the browser hands back, into the box, and sends nothing until you press
-  send.
-- **To your own Mac, from the page, if you use the microphone where the Mac can write down: your voice as you speak,
-  which stays on your devices.** On every device whose Mac can write down (a Mac's browser, an iPhone,
-  an iPad, a browser with no speech recognition; items 626, 969), and in the iPhone app Dot Next when its Settings ›
-  Voice says to write down on the Mac (item 1802; else Dot Next writes down on the iPhone and the sound leaves nothing),
-  the page (or the app) records the microphone itself
-  (`getUserMedia`) and streams the sound to the daemon on this Mac while you speak, in pieces, at the address the page
-  reaches Dot at (this Mac's own, or over your tailnet, as the rest of the page), behind the access token like every
-  request. The Mac writes it down as it comes with macOS 26's own dictation, on the device, with a small program the
+
+- **To your own Mac, from the phone, if you have it write down there: your voice as you speak, which stays on your
+  devices.** When Dot Next's Settings › Voice says to write down on the Mac (item 1802; else Dot Next writes down on the
+  iPhone and the sound leaves nothing), the app records the microphone and streams the sound to the daemon on this Mac
+  while you speak, in pieces, over your tailnet, behind the phone's key like every request. The Mac writes it down as it
+  comes with macOS 26's own dictation, on the device, with a small program the
   daemon builds with Apple's developer tools, and answers with the words at the tick, which go into the box and are sent
   nowhere until you press send. The sound goes to that program through a pipe and is never written to a file; it and
   the words are never logged and never kept, and no one else gets them: not Apple, not Google, not Dot's makers. What
   does leave this Mac is macOS's own request, once for each language you use: it downloads the language's dictation
   model from Apple (the model that System Settings › Keyboard › Dictation offers) and keeps it; the request has none of
-  your voice or words in it. Settings › General › Voice says which way the page listens and, where the Mac cannot
-  write down, what it lacks.
+  your voice or words in it.
 - **To nobody, in a call on the iPhone with its own voice** (item 3952, how a call goes until you pick another): the
   iPhone's recognizer writes down your words on the device and its own voice reads the answer; the words go to the chat
   as your message, marked as spoken: what they set off waits for your tap where a Talk session's would (below).
-- **To Google, while you Talk to Dot with Gemini Live: what the microphone hears, and Dot's short lines to say.** Talk to Dot (item
-  2652, [Dot's UI](dot-ui.md#talk-to-dot-item-2652)) is off until you switch it on in Settings › General › Voice. While a
-  session is open, the page streams the microphone to the daemon, and the daemon to Google's Gemini Live with your Google
+- **To Google, while you Talk to Dot with Gemini Live: what the microphone hears, and Dot's short lines to say.** Talk
+  to Dot (item 2652, [Voice](voice.md#talk-to-dot)) is off until you switch it on in Dot Pair. While a session is open,
+  the app streams the microphone to the daemon, and the daemon to Google's Gemini Live with your Google
   AI Studio key (`[providers.google]`), which hears it and speaks back; on the free tier Google may use what it gets to
   improve its products. Besides the audio, Dot sends it as text the request's progress as fixed phrases ("Dot is reading
   a page", nothing of a step's arguments or output), that a task waits for your yes (nothing of what the approval is
@@ -571,36 +549,29 @@ yolo and free mode are what keep runs off those files.
    that a pattern that backtracks for long cannot hold the daemon (item 387); the step is judged off the daemon's
    event loop, so several slow rules that do not fit hold neither its pages nor its streams while they are read
    (item 3498). A rule
-   reads as a sentence in Settings › Rules, "When Dot wants to run a command that mentions “git push”, it asks you
-   first", and is managed there or through `/api/rules`. The page (item 622) is one line that adds a rule, "When Dot
-   wants to … It should … Add rule", over the rules in the order they are checked. The choice of the line is *Allow on
-   its own* (`allow`), *Ask me first* (`ask`) or *Leave it to me* (`handoff`), and it starts at *Ask me first*, which
-   cannot make Dot do more than it does now. No answer of a rule refuses outright, so there is no "never" (the nearest
-   is the one that leaves the step to you), and *Allow, whatever it has read* (`preapproved`) is set under Details. A
-   rule is a sentence that ends in its answer as a badge, read from its tool and its pattern and from nothing else, not
-   from its why, which may say anything, and saying neither less nor more than its pattern fits. A pattern of whole
-   words (a word boundary, `\b`, at each end of a word that is a word character to the engine: a letter, a mark, a
-   decimal digit, a connector such as `_` or `‿`, a joiner) reads as "mentions “git push”", one
+   reads as a sentence in the phone's **Settings › Access › How Dot asks**, under **Rules**, "When Dot wants to run a
+   command that mentions “git push”, it asks you first", and is managed there or through `/api/rules`. The rules are
+   listed in the order they are checked, and **Add rule** there takes a sentence, "When Dot wants to …", and what it
+   should do: *Ask me first* (`ask`), where it starts, or *Leave it to me* (`handoff`), neither of which makes Dot do
+   more than it does now. A rule that lets Dot act on its own (`allow`, or `preapproved`) is added through the API, not
+   from a phone. No answer of a rule refuses outright, so there is no "never" (the nearest is the one that leaves the
+   step to you). A rule is a sentence that ends in its answer as a badge, read from its tool and its pattern and from
+   nothing else, not from its why, which may say anything, and saying neither less nor more than its pattern fits. A
+   pattern of whole words (a word boundary, `\b`, at each end of a word that is a word character to the engine: a
+   letter, a mark, a decimal digit, a connector such as `_` or `‿`, a joiner) reads as "mentions “git push”", one
    of the letters of a word anywhere (no boundary at all) as "contains “ls”", and the drafter's pattern for a command a
    rule lets Dot run as "run “git push” (with plain arguments, after changing folder at most)", the arguments plain
    when they hold none of `;` `&` `|` `$` `<` `>` `(` `)` or a backtick, which chain a command to it, substitute one
    into it or send it on. Any other pattern is shown as it is, whole where the rule lets Dot act, for it is more or
    less than words: a boundary at one end of a word only (it fits "git pushes" and not "digit push"), whole words in
    one alternative and the letters anywhere in another, a boundary beside a sign, a character that is not printed, a
-   space that is not the plain one. A rule has its switch, its delete, its arrows, which move it one place up or down
-   that order and show when the pointer is on the row (always on a touch screen, and only while there is more than one
-   rule), and its **Details**: the tool, the pattern, why, and how it was used. With no rule yet, the page offers three
-   sentences to start from, each putting its words and its choice in the line. Under the rules it says how two that fit
-   are told apart and that the checks above come first; the sandbox switch and the list of what is always on are in
-   one fold, **Advanced**, shut until it is opened. In the web interface, use the Free mode and sandbox switch buttons.
-   You can click or select the explanations without toggling either switch. A rule that an earlier enabled rule fits
-   wherever it fits (no
+   space that is not the plain one. A rule has its switch, its delete and its **Details**: the tool, the pattern, why,
+   and how it was used. A rule that an earlier enabled rule fits wherever it fits (no
    expression, or the same one, on a tool pattern that takes in its own: `*`, the same pattern, or one that matches its
    plain tool name) never decides, nor does a rule that one handing the step
    to you fits wherever it fits, wherever that one stands, while a hand-off is kept from deciding only by an earlier
-   hand-off; the page says so under the rule, in words, with the number of the rule that decides in its place and what
-   helps, and marks it *Never used* (items 449 and 481); whether two different expressions overlap it does not tell.
-   Under each enabled rule's Details, the page says how it was used on the steps of the last 30 days, with today's
+   hand-off; the phone marks it *Never used* (items 449 and 481); whether two different expressions overlap it does not
+   tell. Under a rule's Details, the phone says how it was used on the steps of the last 30 days, with today's
    rules (`GET /api/rules/usage`, item 473): how many steps it fits, how many it decides (as the first rule to fit, or
    as a hand-off wherever it stands), how many of those ran in yolo runs or were settled before any rule, and which
    rules decide the others. Before a rule is added it is tried on the steps of past runs (`POST /api/rules/preview`,
@@ -626,8 +597,8 @@ yolo and free mode are what keep runs off those files.
    pattern that takes too long on a past step stops it, with that said, as the daemon would refuse the step. Only steps
    still in the database count, and a batch of browser or desktop steps is one step, as its record keeps it. A rule is
    said in your own words, in the box "When Dot wants to" ("run git status and git diff") and the choice "It should":
-   the page makes them one sentence ("When Dot wants to run git status and git diff, it should do it without asking
-   me.") for the main model, which drafts the rule's parts, the tool, the answer and the commands or words the
+   the two are one sentence ("When Dot wants to run git status and git diff, it should do it without asking me.") for
+   the main model, which drafts the rule's parts, the tool, the answer and the commands or words the
    action must mention, and Dot writes the expression from them, so that a rule that lets Dot run a command fits it
    run alone with plain arguments (after a `cd` at most; nothing chained to it, substituted into it or sent on with
    `|` or `>`), and only while the command does its own work: when an argument makes it delete, write or run
@@ -651,18 +622,13 @@ yolo and free mode are what keep runs off those files.
    (its answer is the choice you made until another part is changed, since the drafter writes the expression for that
    answer); it applies once you say **Add it**, and **Change the words** goes back to the box. A draft whose answer is
    not the one you chose (you chose *Ask me first* and the model drafted a rule that lets Dot act) is not offered, and
-   nothing is added: the page says what it understood and what you chose. Words that cover every action ("Dot can run
+   nothing is added: the answer says what it understood and what you chose. Words that cover every action ("Dot can run
    everything without asking me") draft a rule for every tool ("For every use of any tool: Dot does it without
    asking."), which the protections that are always on still bound; words that make no rule are answered with the
-   reason, in English, and the words stay in the box, with **Fill in the details yourself**, which opens the parts of
-   the rule to fill in under the choice you made. The words and the choice stay as they were while a draft is read or
-   waits to be added.
-   An approval card offers *Make a rule of this*, which opens the tab with what Dot wanted to do in the box and *Allow
-   on its own* as the choice (`#/settings/rules?wants=…&should=allow`); the card of what no rule decides (money,
-   credentials, a message or a post in your name, a login from your password manager, a change of Dot's own files, and
-   a message, a post or a release in a chat Dot opened on its own initiative) offers none and says so (items 429, 559
-   and 850).
-   A card of a question open now also offers **Always allow in this chat** under the arrow beside Allow (item 866):
+   reason, in English, and the words stay in the box, The words and the choice stay as they were while a draft is read
+   or waits to be added.
+   
+   A card of a question open now also offers **Always allow** (item 866):
    with it, your yes holds for the step's kind in that chat, its later runs and their delegated runs, and the steps
    of the kind go without asking, each recorded as answered from that yes (`chat-permit`). The kind is the tool, its
    flags and where it reaches: a page's site (its host, ASCII only; another address holds for itself), an MCP tool's
@@ -765,7 +731,7 @@ refusal of the first step, the questions of the third step, of your `ask` rules,
 content, the hand-offs of the fourth step and the questions of the fifth, and it records each with the reason it would
 have asked for; a run marked untrusted keeps two checks of its own (item 525, *Outside content in yolo* below). Without
 the first step, a `yolo` run can also
-read Dot's own key (`api-token` in Dot's home) and with it do what the web UI does, answer a question of the policy
+read Dot's own key (`api-token` in Dot's home) and with it do what your own client does, answer a question of the policy
 among it: in `yolo` the guard stops the steps of the work, not a run set on getting around it.
 
 **Untrusted content.** Web pages, screens, MCP tool results and resource contents, the mail and calendars of the
@@ -875,13 +841,13 @@ as does one it saved after your message cleared its mark, since your words clear
 words a note may quote (item 899; a thing for later, `todo_add`, the same):
 it is never among the notes a run starts with, nor handed while it works, nor
 handed to a clean run at all ([Memory and schedules](memory-and-schedules.md)); a
-`memory_search` that returns one marks the run that read it, so its next save asks again, and Settings › Memory and
-`dotx memory list` say of such a note that it was saved while reading outside content. A run never rewrites a note that is
+`memory_search` that returns one marks the run that read it, so its next save asks again, and `dotx memory list` says of
+such a note that it was saved while reading outside content. A run never rewrites a note that is
 yours (written, pinned or corrected by you, item 1711): its words wait beside the note, marked when the run was, for
 your Use it or Drop on the Memory page, and every run is handed your words meanwhile, so what a marked run writes
 reaches every run only through you. A learned skill whose steps may
 come from outside content (its record says so, or is older than the mark) marks the run that reads it with the `skill`
-tool, and a run that starts with one picked in the composer starts marked (item 585), a message that goes on from a
+tool, and a run that starts with one picked in the message box starts marked (item 585), a message that goes on from a
 run that failed, was blocked or was cut off among them (item 2521). A link in an answer whose words
 name an address it does not go to ("https://accounts.example.com" leading to another site) shows the host it goes to
 beside its words (item 899), so an answer a page steered cannot show one site and open another. A call of an MCP
@@ -1021,7 +987,7 @@ checks hold for such a run, and neither asks you:
     on the card and in the run's tool result, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
     refused.
-  - The terminal of `dotx run` takes no secret: it says to give it on the card of Dot's page, and Enter declines.
+  - The terminal of `dotx run` takes no secret: it says to give it on its card in Dot, and Enter declines.
   - A run nobody watches leaves the card for you; once saved, the chat's later runs read it.
   - A delegated run asks for none, and its commands, in a chat of their own, do not get the chat's.
   - What a command does with the variable is the command's, judged as any command is (the guard reads `$NAME`, not
@@ -1062,10 +1028,10 @@ checks hold for such a run, and neither asks you:
   read, or a password you gave it, is its own. In the same way `terminal_send` types nothing, outside `yolo`, while
   the program's last line asks for a password, a passphrase or a PIN: there that step is yours, in a terminal of your
   own. The desktop tools never control a
-  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: one of an
-  application (a browser, an installed web app) that shows the web UI, known at each step by the title the UI
-  gives its page (its approvals, rules and settings decide what a run may do; a page of another site that takes such a
-  title is refused as well). An `apple_script` that names a password manager (its name, its bundle id, a process of
+  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: Dot Pair's, or a window of any
+  other application that carries a title of Dot's ("Dot", "<page> · Dot"), known at each step by that title (approvals,
+  rules and settings decide what a run may do; a page that only takes such a title is refused as well). An
+  `apple_script` that names a password manager (its name, its bundle id, a process of
   System Events, in one string, its escapes read as JavaScript reads them, or in strings it joins: `"1Pass" & "word"`,
   `"1Pass" + "word"`, `.concat(`, `.join(`) or computes its target (a variable, the frontmost application, or in
   JavaScript an `Application(`, `processes.byName(` or `processes[` whose argument is anything but one string, item
@@ -1074,36 +1040,34 @@ checks hold for such a run, and neither asks you:
   Desktop screenshots black out the password managers' windows, each known by its
   application's bundle id as well as its name, so on a Mac in any language (item 555), the windows read again right after
   the capture as well as before it, so that one opened while the picture was taken is covered (item 1299), and Dot's own
-  windows while this Mac's page or Dot Pair may show a secret of Dot's vault (items 621, 3772 and 3881), which
+  windows while Dot Pair may show a secret of Dot's vault (items 621, 3772 and 3881), which
   `desktop_snapshot` and `desktop_read` read no more than a password manager's then, a look already under way included;
   their secure fields are not masked.
-  A secret may show from the press of an eye of Settings › Vault, and for as long as a form there takes one you type (a
-  card's number, expiry and name, a new login's notes): the page tells the daemon before it draws the value and goes on
-  telling it while it does (`POST /api/vault/shown`, which carries no value), a box that cannot tell it stays hidden,
-  and the windows are left out until thirty seconds after the last word, and for as long after Dot starts, as a page
-  may have shown a value when it stopped. A capture or a look during which the mark came and lapsed counts as marked,
-  also when the tab was closed or left meanwhile, and no step of `desktop_act` goes to such a window either, each step
-  of a batch asked for itself. Whatever holds the installation's token on this Mac, a run's own command included, can
-  send that word and so keep Dot from seeing its own windows; it can take no mark back. Not noted: the boxes of API
-  keys, of a chat's secret cards and of 1Password's token, a page its browser suspends without saying so, and a phone's
-  screen shown on this Mac (iPhone Mirroring, AirPlay). Watch's live screen (`GET /api/screen/live`, on the Mac and the
-  phone) hides the same windows twice. Every frame has their places painted black before it is encoded, from a window
-  list read for that frame (item 3770). And they are left out of the capture (item 3798): a watcher thread reads the
-  window list four times a second and changes the running stream's filter in place, so that an animation that draws a
-  window outside its bounds shows none of it. A frame whose window list cannot be read is not sent, and a filter that
-  cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
-- A connected app's key or OAuth client is typed on the Mac, in Settings › Connect apps or in Dot Pair (**Set up on
-  this Mac** › **Connected apps**, item 3881): a phone types none (item 678). Dot Pair empties the field as you press,
+  A secret may show from the press of **Show** on a saved password in Dot Pair: Dot Pair tells the daemon before it
+  shows the value and goes on telling it while it does (`POST /api/vault/shown`, which carries no value), a value it
+  cannot tell of stays hidden, and the windows are left out until thirty seconds after the last word, and for as long
+  after Dot starts, as a page may have shown a value when it stopped. A capture or a look during which the mark came and
+  lapsed counts as marked, also when the tab was closed or left meanwhile, and no step of `desktop_act` goes to such a
+  window either, each step of a batch asked for itself. Whatever holds the installation's token on this Mac, a run's own
+  command included, can send that word and so keep Dot from seeing its own windows; it can take no mark back. Not noted:
+  a key or a token typed into Dot Pair, and a phone's screen shown on this Mac (iPhone Mirroring, AirPlay). Watch's live
+  screen (`GET /api/screen/live`) hides the same windows twice. Every frame has their places painted black before it is
+  encoded, from a window list read for that frame (item 3770). And they are left out of the capture (item 3798): a
+  watcher thread reads the window list four times a second and changes the running stream's filter in place, so that an
+  animation that draws a window outside its bounds shows none of it. A frame whose window list cannot be read is not
+  sent, and a filter that cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
+- A connected app's key or OAuth client is typed on the Mac, in Dot Pair (**Set up on this Mac** › **Connected apps**,
+  item 3881): a phone types none (item 678). Dot Pair empties the field as you press,
   sends the value once to the engine on this Mac with the installation's token, after the engine proved it holds that
   token, and writes it to no file, preference or log; a refusal it shows has the value cut out. The engine keeps it in
   Dot's `.env` (mode 0600) and takes it out when the app is removed. A server that prints its own key writes it into
   that server's log on the Mac (`mcp-<name>.log` in Dot's log folder); Dot's own log hides it. A command you add is
   shown whole before **Add**: it runs on the Mac as you, outside the sandbox of a run's commands.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password
-  (Settings › Connect apps › 1Password: a vault "Shared with Dot" and a service account that only reads it, or a service
-  account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one with the refs
-  of its fields (`browser_fill_login`); the daemon reads the values with `op`, 1Password's command line, and types them
-  itself:
+  (Dot Pair › **Set up on this Mac** › **1Password**: a vault "Shared with Dot" and a service account that only reads
+  it, or a service account token of yours), a run sees the logins' titles and websites (`browser_logins`) and names one
+  with the refs of its fields (`browser_fill_login`); the daemon reads the values with `op`, 1Password's command line,
+  and types them itself:
   - The values are in no argument of the model. Every result of the browser and web tools of the chat masks them
     from then on, for as long as Dot runs, as typed and as an address or a JSON string writes them: an error's words
     and context, a script's value, and the step's summary and target, which the approvals, the policy's events and
@@ -1151,13 +1115,15 @@ checks hold for such a run, and neither asks you:
 
   As every refusal of the review, that one is waived in `yolo`, which may read any file: the fill itself still shows
   the model no value.
-- **Dot's own vault** (item 621, Settings › Vault) keeps the logins, cards and contact details you give it. A run can
-  have a login typed into a page and can read contact details; a run that makes an account on a site keeps its login
-  there with `browser_create_login` (item 740), whose password Dot makes, fills and keeps without a model ever reading
-  it, asking you first as a fill does in every mode but `yolo`; it keeps one login per account (item 1290): a second call is refused, found by the site's host and port however you wrote the website (item 1294), and only a login Dot made can be replaced after a failed sign-up, its old passwords kept in the notes, never one you saved; a card is kept, shown to you by the eye, and filled into
-  no page (that is another item's, and what it needs is in roadmap 621). Dot's tools never show a run a password, a card
-  number, an expiry or a security code; what a program that the run writes and starts can reach is under **What keeps a
-  value from a run, and what does not**.
+- **Dot's own vault** (item 621, the phone's Settings › Access › Passwords) keeps the logins, cards and contact details
+  you give it. A run can have a login typed into a page and can read contact details; a run that makes an account on a
+  site keeps its login there with `browser_create_login` (item 740), whose password Dot makes, fills and keeps without a
+  model ever reading it, asking you first as a fill does in every mode but `yolo`; it keeps one login per account (item
+  1290): a second call is refused, found by the site's host and port however you wrote the website (item 1294), and only
+  a login Dot made can be replaced after a failed sign-up, its old passwords kept in the notes, never one you saved; a
+  card is kept and filled into no page (that is another item's, and what it needs is in roadmap 621). Dot's tools never
+  show a run a password, a card number, an expiry or a security code; what a program that the run writes and starts can
+  reach is under **What keeps a value from a run, and what does not**.
   - **Where they are kept.** A login's password and notes and a card's number, expiry, security code and name are in
     your macOS login Keychain and nowhere else: one generic password item for each, of the service `dot-vault`, named
     by the item's id. They are written through `security -i`, whose commands come from its standard input, so that no
@@ -1165,9 +1131,9 @@ checks hold for such a run, and neither asks you:
     database keeps what a list shows and no more: a login's site and username, a card's brand, last four digits and
     nickname, a contact's details (a card's billing address is an address like them), and the dates. No log line,
     event, record of a run, note, config file or `.env` holds a value, and an error says what failed and never one.
-    What the vault's routes answer to a `GET` holds none; the page shows a password or a card number only when you
-    press the eye, which asks Dot for that one part, from this Mac's own address alone (a phone saves and lists
-    items, and is told to show a value on the Mac). Deleting an item removes its Keychain item and its record, and a
+    What the vault's routes answer to a `GET` holds none; a password or a card number is given only when that one part
+    is asked for, from this Mac's own address alone (**Show** in Dot Pair; a phone saves and lists items, and is told to
+    show a value on the Mac). Deleting an item removes its Keychain item and its record, and a
     run that holds its id is told there is no such item.
   - **What a run is told.** `browser_logins` lists the logins of 1Password and of the vault by id, label and site;
     `vault_contacts` lists the contacts and the billing address of each card, in your own words, for the run to type
@@ -1278,26 +1244,18 @@ checks hold for such a run, and neither asks you:
     guesses. Not held: a site whose own scripts share what its tabs hold (a `BroadcastChannel`, the `storage` event)
     and have the filled tab fetch an address built from it would let a script of the run in another tab of that site
     steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not seen.
-  - **The eye and the screen.** A saved secret the eye shows is hidden again by the page after twenty seconds. Each time
-    the eye shows one it asks Dot, which for the thirty seconds after leaves Dot's own windows (a
-    window of any application that shows the web UI, known by the title the UI gives its page) out of a screenshot of
+  - **The eye and the screen.** While Dot Pair shows a saved secret, and for thirty seconds after, Dot leaves its own
+    windows (Dot Pair's, and a window of any application that carries a title of Dot's) out of a screenshot of
     the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
     them: `desktop_snapshot`, `desktop_read` and the view that follows a step or an opening are refused for an
     application that has such a window, wherever the window is (a minimized one, or one on another Space, counts), since
-    the accessibility tree of an application lists its windows and gives the text of what they show. The twenty seconds
-    are the page's own timer and the thirty are the daemon's: a window that the system throttles (hidden, behind others,
-    in the background) may run the page's timer late, which the ten seconds of slack cover, and a page the system
-    freezes can keep the secret in its text past them (not tested). A
-    number or a password you are typing into a new item is on the screen as you type it, which this does not see. A
-    hidden secret is not in the page's text either: when the eye hides a secret (or the twenty seconds do) the text
-    leaves the box, and the next show asks again, because the accessibility tree of the page gives the text a box holds
-    however a style draws it. A text drawn as dots is a password input; the notes, which cannot be one, hold no text
-    while hidden and take none until shown. What you changed stays as you wrote it.
+    the accessibility tree of an application lists its windows and gives the text of what they show.
+
   - **A saved password in Dot Pair** (item 3881). **Show** asks macOS for Touch ID or the Mac's password first, and
     reads that one password only after it, with the installation's token, over this Mac's own address. The question is
     Dot Pair's own: the engine does not check it, so whatever holds the token can ask for a password without it. The
     value is held only while it is on the screen, hidden after 30 seconds or when the window loses focus, and written to
-    no file, preference or log. While it is shown Dot Pair tells the engine every ten seconds, as the page does, so that
+    no file, preference or log. While it is shown Dot Pair tells the engine every ten seconds, so that
     Dot's own windows, Dot Pair's among them by its bundle id, stay out of a run's screenshots. **Copy** puts it on this
     Mac's clipboard alone, marked concealed (`org.nspasteboard.ConcealedType`, which a clipboard manager that knows the
     mark does not keep), and takes it off after 60 seconds or as Dot Pair quits. A second mark, Dot's own, keeps
@@ -1324,14 +1282,14 @@ checks hold for such a run, and neither asks you:
     fill, on the Mac, where a fill you are away from cannot be answered: it is not made (roadmap 621).
   - **A login** is filled only on a page of its own site, as 1Password's is (above), and asks you first in every mode
     but `yolo`; the vault keeps no one-time codes.
-  - **A card is kept, not filled.** Its number, expiry, security code and name are in the Keychain and the eye shows
-    them to you; no tool of a run lists it or fills it into a page, and the guards of this section are a login's. Its
+  - **A card is kept, not filled.** Its number, expiry, security code and name are in the Keychain; no tool of a run
+    lists it or fills it into a page, and the guards of this section are a login's. Its
     billing address is listed with the contacts. Filling a card is money: it needs its own item, and roadmap 621 says
     what that item must hold.
   - **An import and a photo.** The logins of a CSV export of Chrome, Edge, Safari, Firefox, 1Password or Bitwarden are
-    read in memory from the upload and dropped: never written to a file, never logged. The page says how many went
-    in, how many were left out and why, and to delete the CSV file, which holds your passwords in plain text; Dot Pair
-    says the same and offers to move the file to the Trash (item 3881). A card's photo is
+    read in memory from the upload and dropped: never written to a file, never logged. Dot Pair says how many went in,
+    how many were left out and why, and to delete the CSV file, which holds your passwords in plain text, and offers to
+    move the file to the Trash (item 3881). A card's photo is
     read on this Mac by Vision, the text recognition of macOS, from memory: it is kept nowhere and sent to no model and
     no service.
 - What a run reads of a web page never carries the value of a password, one-time-code or card field, outside `yolo`
@@ -1505,8 +1463,8 @@ checks hold for such a run, and neither asks you:
   is refused, never followed (item 556). A plugin's MCP server starts only once you approved it on your iPhone, and
   is given the secrets that approval names and no others ([what the approval covers](extending.md#plugin-server-approval),
   item 3735); the servers you added start with the daemon and are given keys from the key store. Put a plugin or a
-  skill in place yourself, or install one from Settings › Plugins, which takes a gallery plugin's skills alone, as its
-  commit pins them (item 542).
+  skill in place yourself, or install one from Settings › Access › Plugins, which takes a gallery plugin's skills alone,
+  as its commit pins them (item 542).
 - A file git runs as code is asked about like Dot's own files when a file tool writes it (item 1301): the `config` of a
   git directory (`.git/config`, `.git/modules/<name>/config`, a bare repository's `config`, `config.worktree`: it can
   name a program for `core.fsmonitor`, `core.sshCommand`, an alias or a filter) and what lies under its `hooks` run the
@@ -1550,7 +1508,7 @@ checks hold for such a run, and neither asks you:
   your keychains and `security` with them. A program it starts that needs your login Keychain (a Chrome
   started without `--use-mock-keychain`, git's `osxkeychain` helper) fails there; what that program then shows is
   not measured. What no run asks
-  (connecting a server, listing its tools, a prompt you fill in, `dotx mcp list`, a search from the web search page)
+  (connecting a server, listing its tools, a prompt you fill in, `dotx mcp list`, a search from the Web search settings)
   takes that profile while `[shell] sandbox` is on. Each sandbox has a session of the server of its own, so a `yolo`
   run and an `ask` run never restart or cut each other's calls; a server whose program is not found does not start.
   A skill whose steps may come from outside content is offered with the lines that name an address, run a command or
@@ -1568,8 +1526,8 @@ checks hold for such a run, and neither asks you:
   paths: a hard link to one of those files that a process outside the sandbox made earlier (a `yolo` run, a run while
   `[shell] sandbox = false`) is another path to the same file, and a command reads it. So the daemon refuses to start
   while `[shell] sandbox` or `sandbox_unattended` is on and a sealed file, or a file in a sealed folder, has another
-  name outside the sealed places, and names it; switching the sandbox on in Settings › Rules checks again and is
-  refused the same way (items 561 and 3466). A file whose names all lie in the sealed places is closed by every one
+  name outside the sealed places, and names it; switching the sandbox on from the phone checks again and is refused the
+  same way (items 561 and 3466). A file whose names all lie in the sealed places is closed by every one
   of them and passes. The check runs at the start and on switching on, not before every run, as it reads every file
   name in the sealed folders; a link made while the daemon runs is caught at the next start or switch-on. While both
   settings are off the daemon only logs it (`sealed_file_has_other_names`). The search
@@ -1598,8 +1556,9 @@ checks hold for such a run, and neither asks you:
   are. An application that is open is still driven (Mail, Calendar), with its own powers; `desktop_open_app`
   opens one from Dot's own process, and asks first for one whose bundle is not on the sealed system volume, however it
   names it: by the bundle's path, or by a name or a bundle id Launch Services resolves to one, which a run that
-  registered a bundle it made can give it too. Settings › Rules switches it while the daemon runs (under Advanced, "Keep
-  Dot's commands in a safe box", `PUT /api/shell/sandbox`): from the next command on, with no restart, and the config
+  registered a bundle it made can give it too. The phone switches it on while the daemon runs (**Settings › Access › How
+  Dot asks › Keep Dot's commands in a safe box**, `PUT /api/shell/sandbox`; switching it off is done in `config.toml`):
+  from the next command on, with no restart, and the config
   file keeps it. The profile applies from the next process on: a shell already running keeps the profile it started
   in, and a terminal session takes no line from a run whose own commands start in a more closed profile, so a session
   opened in free mode takes none from a later run with free mode off or from a run nobody started (item 3479); a yolo
@@ -1611,7 +1570,7 @@ checks hold for such a run, and neither asks you:
   initiative, a mail's reply handed on, a notice, and what goes on from one of them (its helpers, a run
   that resumes it, a run that goes on in a chat one of them opened without a message of yours: a command's end in the
   background, an agent's answer to a work order, a helper's report), starts its processes in the sandbox above in
-  `yolo` and in free mode too, and whatever `[shell] sandbox` and the switch in Settings › Rules say; so do the commands
+  `yolo` and in free mode too, and whatever `[shell] sandbox` and the phone's switch say; so do the commands
   of a schedule's and a watcher's check (item 1855). Dot decides which run that is as the run starts, from where it
   came from, never from what a model or a caller says; a run whose origin it cannot read keeps the sandbox. What it seals
   is the list above and nothing else: Dot's own files, `[policy] sealed_paths`, what Dot loads and runs, Dot's home and
@@ -1725,7 +1684,7 @@ the main model's, so a sound answer the judge scores low is sent back once at mo
 what the last step brought back, the failures so far and the failures in a row: a hard step goes to the first available helper of `[models] helpers`,
 and the run's own model takes a step unless the helper's probability reaches `step_router_threshold` (0.6). A model that cannot take the run's tools or its
 images is not offered; a routed model that cannot answer has the step asked again on the run's model. Each step another
-model takes is a `step_routed` line under Set up in the side panel (item 365). It stays off until a comparison
+model takes is a `step_routed` event in the run's record (item 365). It stays off until a comparison
 on your runs shows less time per task at the same success: a change of model loses the prompt cache the hosted providers
 keep, and a weaker model can add steps.
 
@@ -1758,13 +1717,13 @@ shell is not. X publishes limits of its own (an
 unverified account: 50 posts and 200 replies a day, 400 follows, 500 messages), and its automation rules forbid
 automated likes and bulk or aggressive following, and warn that scripting its website can get an account suspended.
 
-**Approvals.** An action that needs a yes becomes an approval: `allow? [y/N]` in the terminal, a card in the web UI. The
-run waits (its status is `blocked`) for up to `[policy] approval_timeout_s`; an approval nobody answers expires and
-counts as a refusal, but a message, a post or a release, which is kept as a card with its draft until you say yes, in
-every chat (item 922, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); a run of Dot's own
-initiative, which nobody watches, keeps such a step at once, and past the caps of kept steps (20 in a chat, 50 in all)
-it is refused, its draft kept ([Proactive](proactive.md)). A public action's question is asked outside its site's pace,
-which other runs keep meanwhile. With `[policy] unanswered = "park"` a hand-off nobody answers is kept
+**Approvals.** An action that needs a yes becomes an approval: `allow? [y/N]` in the terminal, a card in the chat on the
+phone. The run waits (its status is `blocked`) for up to `[policy] approval_timeout_s`; an approval nobody answers
+expires and counts as a refusal, but a message, a post or a release, which is kept as a card with its draft until you
+say yes, in every chat (item 922, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); a run of
+Dot's own initiative, which nobody watches, keeps such a step at once, and past the caps of kept steps (20 in a chat, 50
+in all) it is refused, its draft kept ([Proactive](proactive.md)). A public action's question is asked outside its
+site's pace, which other runs keep meanwhile. With `[policy] unanswered = "park"` a hand-off nobody answers is kept
 for you instead and the run goes on without it (item 482, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); your **I did
 it** on it gives the run no authority, and the words it sends restore no trust. A question whose card shows all of a
 step that reaches nobody (a command, a file read or a folder listing, a page read or a web search; never one the run's
@@ -1777,7 +1736,7 @@ without asking you again, unless the run read content others write since (a page
 Your no stands for the rest of the run (item 456): the same action, as its
 card showed it, is refused at once, with no new card, nor a question to the main model in `auto`, until you write to
 the run again (a steer, the answer to its question); the policy's event records the refusal, as it does the first. Only
-your no is kept, given in the web UI or the terminal: a refusal of the main model, of the eval harness and an approval
+your no is kept, given on the phone or in the terminal: a refusal of the main model, of the eval harness and an approval
 nobody answered are not; and an action whose card shows less than all of it is asked again: a kind whose card says not
 what it writes or types (a file's text, a field's), and a card that cut its text (`…`, an MCP call's long arguments
 among them), told a text by its length (`(42 chars)`) or masked a secret (`***`), since two actions such a card cannot
@@ -1794,14 +1753,14 @@ go on without waits on the chat while the run works, and one in a run nobody can
 [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). Its options are cards, each with
 what it leads to, and the one Dot recommends is marked: a tap picks an option (one, or several when several may be
 chosen; a second tap lets it go), and what you pick is sent with what you write, as one answer. Several questions page
-in one panel ("1 / 3", on the phone and on the web alike), and its one "Submit answers" sends them all once each has an
+in one panel ("1 / 3"), and its one "Submit answers" sends them all once each has an
 answer or was skipped (item 2001). In the terminal you type an option's number (several, separated by
 commas) or your own words. The run reads which option you chose, and whether it was the one it recommended. A line
 typed in the terminal before a prompt for a decision appears (the next message of a chat, typed while the run worked)
 is set aside and answers nothing, and the prompt says so; at a hand-off only Enter or a yes says that you did the step,
 and any other answer skips it (item 558).
 
-**Free mode** (item 922, `[policy] free`, Settings › Rules › How Dot asks, `GET|PUT /api/policy/free`): on, no run asks
+**Free mode** (item 922, `[policy] free`, Settings › Access › How Dot asks, `GET|PUT /api/policy/free`): on, no run asks
 anything but a payment (item 2140: every payment waits for your yes, free mode too), in every chat and every approval
 mode, from its next step: a message or mail sent for you, a public post and a release go unasked too (but in a run
 started by voice, which waits for your tap before them and before a deletion, item 2652), in your chats and in Dot's own, as a `yolo` run does; each step
@@ -1814,10 +1773,10 @@ confirmation (item 2125, [Phone](phone.md): the daemon cannot check how the phon
 
 What free mode and `yolo` guarantee, the exact exceptions and the test that keeps them: [Freedom](freedom.md).
 
-**Messages from a channel** (item 572, [Channels](channels.md)). With iMessage on (Settings › Channels), a message you
-send to yourself starts a run as one typed in the web UI does: it is yours and trusted, so the run starts untainted, in
+**Messages from a channel** (item 572, [Channels](channels.md)). With iMessage on (set up in Dot Pair), a message you
+send to yourself starts a run as one typed in the app does: it is yours and trusted, so the run starts untainted, in
 the mode and with the approvals its chat keeps (Auto and `[policy] approvals` until you choose others in the chat's
-composer). What makes it yours is where it came from: a row of Messages' database that Messages flags as sent by you
+settings). What makes it yours is where it came from: a row of Messages' database that Messages flags as sent by you
 over iMessage, in a one-to-one conversation named for a number or an address you paired with a code typed back; or, when
 your iPhone has another Apple ID than this Mac (item 595), a row received over iMessage from that very number or
 address, in the conversation named for it. A message from anyone else, in a group, by text message or as a reaction is
@@ -1853,22 +1812,22 @@ with the same words and the same files' names, dated at most ten seconds apart, 
 is let go. Pairing someone
 else's number or address gives them Dot: the code you type back shows only that it reached whoever holds the number, so
 with someone else's every message they send you, and every message you send them, would be read as your command.
-Settings › Channels shows, under **Advanced**, what the channel sees of Messages' database (the newest row, the cursor, the two files, the
-last command and error) and warns when its log changed and nothing Dot reads did; it informs and decides nothing.
-Approvals and questions are never answered on a channel: a line says one waits and where to answer, in Dot's UI or the
-phone app, so that a channel's account, if taken, could not approve anything. While the emergency stop is engaged a
+`GET /api/channels` says what the channel sees of Messages' database (the newest row, the cursor, the two files, the
+last command and error) and when its log changed and nothing Dot reads did; it informs and decides nothing.
+Approvals and questions are never answered on a channel: a line says one waits and where to answer, in Dot, so that a
+channel's account, if taken, could not approve anything. While the emergency stop is engaged a
 message on a channel starts no run (see Emergency stop, below). A message is read up to 4,000 characters
 and 30 a minute, and one that came more than 15 minutes before Dot read it is not run: Dot says so. The pictures, PDFs and
 documents a message brings are read (item 806), only from Messages' folder of attachments beside its database, as
 regular files reached with no link and of at most 20 MB (200 MB for a video or a voice message, which are kept as they
-came for `watch_video`, item 1213; 300 MB for all the files of a message, past which a file is not read), and handed to the run as the composer's uploads, fenced as data; a message of
-files and no words runs too. A sticker or a file of no kind Dot reads is not read: the words run, the run is told part
-of the message was not read, and the answer starts by saying so to you. A row that is not
-words (a sticker, an app's message, a payment: rich content, which Messages marks with a bundle of its own) is never
-run, and neither is a row that is only a link that Dot wrote, one into its own pages or one in a message it sent a
-minute before: Messages may split the link at the end of a message of Dot's into a row of its own, which has no mark and
-is flagged as yours, and it would else start a run whose answer might end with a link as well. A link of yours that
-Messages splits off your words, less than 3 seconds after them, is joined to them as one command.
+came for `watch_video`, item 1213; 300 MB for all the files of a message, past which a file is not read), and handed to
+the run as uploads, fenced as data; a message of files and no words runs too. A sticker or a file of no kind Dot reads
+is not read: the words run, the run is told part of the message was not read, and the answer starts by saying so to you.
+A row that is not words (a sticker, an app's message, a payment: rich content, which Messages marks with a bundle of its
+own) is never run, and neither is a row that is only a link that Dot wrote, one into its own pages or one in a message
+it sent a minute before: Messages may split the link at the end of a message of Dot's into a row of its own, which has
+no mark and is flagged as yours, and it would else start a run whose answer might end with a link as well. A link of
+yours that Messages splits off your words, less than 3 seconds after them, is joined to them as one command.
 
 **The record of each step.** Every step that the policy let through keeps, with its result, what decided it (item 468):
 the verdict, where it came from (one of your rules, named, the preset, the guard, the taint, supervised...), the reason,
@@ -1881,30 +1840,27 @@ event and approval.
 
 **Emergency stop.** Any of these stops Dot from controlling the desktop:
 
-- **Stop everything** on the phone's Tasks page (item 3905), **Stop all** in Dot Pair, or the **Emergency stop** button
-  of the web UI (Settings › System; or `POST /api/failsafe`; a chat's own run stops with
-  the stop button of its composer) creates the `STOP` file in the home
+- **Stop everything** on the phone's Tasks page (item 3905), **Stop all** in Dot Pair, or `POST /api/failsafe` (a chat's
+  own run stops with the stop button of its message box) creates the `STOP` file in the home
   directory and ends every run as an emergency stop, a run that was starting at that moment too, and the run of a `dotx` command that works in its own terminal: the command asks its
   process to end it so, which it does within a second (item 553); it closes every terminal session of a run too, so
   that what a run sent a program that has not read it yet is not typed after the stop, and what it left running there
-  ends (item 683); the page shows a banner with a button that releases it
+  ends (item 683); **Release the stop** on the phone releases it
 - `touch ~/Library/Application\ Support/Dot/STOP` blocks desktop control the same way, without ending a run; delete the
   file to allow it again
 - while the `STOP` file exists, no schedule fires (a firing due then is skipped to its next time, saying why; a one-time
   schedule, which has no next time, waits and fires once the stop is released); a run that a schedule was starting
   when the file appeared ends as an
-  emergency stop as soon as it exists; the scheduled look for plugins (one under way ends at its next plugin and stores nothing, and Look now answers 409, items
-  711 and 712), nor the daily look at Dot's own record (one under way is cancelled; [Problems](repair.md), item 921), nor the hourly pass over the
+  emergency stop as soon as it exists; the scheduled look for plugins (one under way ends at its next plugin and stores nothing, items 711 and 712), nor the daily look at Dot's own record (one under way is cancelled; [Problems](repair.md), item 921), nor the hourly pass over the
   notes without a kind (one under way is cancelled, and what it recorded stays; item 1975)
 - while the `STOP` file exists, no watcher looks (a stop engaged while one looks keeps the next from looking and the
   one at work from starting a run, item 683), and **a message on a channel** (iMessage, [Channels](channels.md),
   item 611) starts no run and is not queued either: a message queued starts its run when the one at work ends, stop or
   no stop. A channel is a way to start a run from away, so the same check holds it as holds the schedules and the
-  watchers. Dot answers the message, once, that it is stopped and where to release it (the banner at the top of any
-  page of Dot has the button), and you send it again. What stays open on purpose, so that you can still
-  reach Dot and stop it: `/stop` and the plain words `stop`, `dur` and `durdur` stop the run at work (read through the
-  channel's limit of thirty messages a minute too, which a run that floods the chat would else keep it behind, item
-  683), pairing a number
+  watchers. Dot answers the message, once, that it is stopped and where to release it, and you send it again. What stays
+  open on purpose, so that you can still reach Dot and stop it: `/stop` and the plain words `stop`, `dur` and `durdur`
+  stop the run at work (read through the channel's limit of thirty messages a minute too, which a run that floods the
+  chat would else keep it behind, item 683), pairing a number
   and its code go on, and what Dot tells you of a run that ended still comes
 - with `[desktop] failsafe_corner = true` (the default), moving the pointer into the top-left corner of the main
   screen, the one with the menu bar, aborts the desktop step in progress, and Dot never clicks that corner (the top of

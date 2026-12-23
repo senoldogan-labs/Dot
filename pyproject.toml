@@ -38,7 +38,6 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pillow>=12.3.0",
     "playwright>=1.62.0",
-    "py-vapid>=1.9.4",
     "pydantic>=2.14.1",
     "pydantic-core>=2.50.4",
     # PyObjC exists on macOS only. The marker lets the format, lint and type checks and the unit tests install on
@@ -55,7 +54,6 @@ dependencies = [
     "pyobjc-framework-vision>=12.2.2; sys_platform == 'darwin'",
     "python-docx>=1.2.0",
     "python-pptx>=1.0.2",
-    "pywebpush>=2.5.0",
     "pyyaml>=6.0.3",
     "regex>=2024.11.6",
     "starlette>=1.7.0",
@@ -186,8 +184,6 @@ module = [
     "PyObjCTools",
     "PyObjCTools.*",
     "croniter.*",
-    "py_vapid.*",
-    "pywebpush.*",
 ]
 ignore_missing_imports = true
 

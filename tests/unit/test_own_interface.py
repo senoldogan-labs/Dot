@@ -208,7 +208,7 @@ def test_a_file_of_this_mac_is_refused_with_what_to_do_instead(tmp_path: Path, m
     """Item 596: the owner's Dot tried to open the page it built in its workspace as a file address and was told only
     that the scheme is not allowed. The refusal stays (a page opened from disk could lead the browser to any other
     file) and says what to do: read the file with read_file; a page of the workspace is shown by its path with
-    show_page, which draws it in the conversation and opens it full size in the owner's browser (item 598), and any
+    show_page, which draws it in the conversation and opens it full screen (item 598), and any
     other file of the workspace reaches the owner by its path in the answer. Nothing names a server of this Mac: a
     folder a page names would bring the files around it, the home's keys among them, within the browser's reach (item
     596's review)."""
@@ -221,7 +221,7 @@ def test_a_file_of_this_mac_is_refused_with_what_to_do_instead(tmp_path: Path, m
     assert "A file of this Mac is read with read_file." in made
     # The page itself, drawn, rather than its text in the panel (item 598).
     assert "give its path to show_page (use_tools with the group pages turns it on)" in made
-    assert "its Open shows it full size in the owner's browser" in made
+    assert "it opens full screen there" in made
     # The files beside it are written in (item 600); a script's own loads are not, but for the libraries.
     assert "with the files beside it that it names written in" in made
     assert "but for libraries from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, esm.sh" in made
@@ -235,7 +235,7 @@ def test_a_file_of_this_mac_is_refused_with_what_to_do_instead(tmp_path: Path, m
     # Another file of the workspace: its path in code, which makes it the answer's button to the file in the panel.
     report: Path = workspace / "report.pdf"
     kept: str = _refusal(report.as_uri(), config)
-    assert f"write its path in code in the answer (`{report}`): the panel beside the conversation shows it." in kept
+    assert f"write its path in code in the answer (`{report}`): the conversation opens it." in kept
     assert "show_page" not in kept
     # A file elsewhere, a key among them, gets the refusal and read_file, which the rules on files judge, and no way to
     # a server; so does a path that climbs out of the workspace (item 596's review).

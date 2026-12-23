@@ -103,7 +103,7 @@ DecisionSource = Literal[
 ]
 
 # Who answers a question the policy raised, strictest first: ``supervised`` the user, who is also asked before every
-# change the policy lets through (item 398); ``ask`` the user (the web UI calls it Auto-accept edits: edits and routine
+# change the policy lets through (item 398); ``ask`` the user (Dot Next calls it Auto-accept edits: edits and routine
 # work run); ``auto`` a reviewer model (which can hand the question on to the user); ``yolo`` nobody: it asks nothing
 # (item 443), the action is allowed and recorded with the reason it would have asked for. Money and credentials, a
 # message or a post in the user's name (the guard, item 429), a pre-approved spend, a change of Dot's own files (item

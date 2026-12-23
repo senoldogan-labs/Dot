@@ -16,7 +16,6 @@ from dotagent.config import McpServerConfig
 from dotagent.mcp.catalogue import MCP_SERVICES, McpService
 from dotagent.oauth.accounts import CameBack, CameBackKind, denial_reason
 from dotagent.server import callback_page
-from dotagent.server.app import STATIC_DIR
 from dotagent.server.callback_page import (
     PROVIDER_MARKS,
     WORDMARK,
@@ -48,7 +47,7 @@ _OUTCOMES: tuple[Callback, ...] = (
 
 
 def _body(page: str) -> str:
-    """The page without its style, which names every class of the interface."""
+    """The page without its style, which names every class of its sheet."""
     return re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL)
 
 
@@ -60,7 +59,7 @@ def _data_address(relative: str, media: str) -> str:
 def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_for_nothing(
     callback: Callback, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The only pictures are the packaged assets, separate from the SPA.
+    # The only pictures are the packaged assets.
     (tmp_path / "icons").symlink_to(ASSET_DIR / "icons", target_is_directory=True)
     monkeypatch.setattr(callback_page, "ASSET_DIR", tmp_path)
     page_style.cache_clear()
@@ -76,8 +75,7 @@ def test_every_outcome_is_a_titled_page_in_dots_own_look_that_asks_the_server_fo
     assert f'<link rel="icon" href="{_data_address("icons/favicon-64.png", "image/png")}" type="image/png">' in page
     assert '<meta name="color-scheme" content="light dark">' in page
     assert WORDMARK in page
-    # Nothing it shows is fetched (Dot's own Chrome refuses every file of the interface), and nothing leads into the
-    # interface, which that Chrome never opens.
+    # Nothing it shows is fetched (Dot's own Chrome refuses every address of the daemon), and nothing leads anywhere.
     assert all(address.startswith("data:") for address in re.findall(r'\s(?:src|href)="([^"]*)"', page))
     assert not re.search(r"<a\s|<script|\sstyle=|\son[a-z]+=", page)
 
@@ -188,13 +186,6 @@ def test_an_mcp_server_is_named_as_the_catalogue_names_its_service_and_never_by_
     )
     assert own == Subject(name="mine", detail="example.com:8443", mark=None)
     assert mcp_subject("gone", None) == Subject(name="gone", detail=None, mark=None)
-
-
-def test_the_wordmark_is_the_one_of_the_page_kept_for_a_mac_out_of_reach() -> None:
-    offline: str = (STATIC_DIR / "offline.html").read_text(encoding="utf-8")
-    found: re.Match[str] | None = re.search(r'<svg class="wordmark".*?</svg>', offline, re.DOTALL)
-    assert found is not None
-    assert re.sub(r">\s+<", "><", found.group(0)) == WORDMARK
 
 
 def test_every_provider_mark_is_a_file_of_the_logos() -> None:

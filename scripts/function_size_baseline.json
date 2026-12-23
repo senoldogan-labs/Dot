@@ -2,8 +2,7 @@
   "why": "Every function the size ratchet (scripts/check_function_size.py) found over a limit when this baseline was written (item 3081). A function here may shrink but not grow. When it is under every limit, delete its object: nothing needs it any more.",
   "limits": {
     "lines": 150,
-    "statements": 100,
-    "javascript_complexity": 50
+    "statements": 100
   },
   "functions": [
     {
@@ -41,73 +40,6 @@
       "name": "_new_tasks",
       "lines": 177,
       "statements": 4
-    }
-  ],
-  "javascript": [
-    {
-      "file": "src/dotagent/server/static/js/history.js",
-      "name": "=>",
-      "complexity": 202
-    },
-    {
-      "file": "src/dotagent/server/static/js/approvals.js",
-      "name": "renderPending",
-      "complexity": 149
-    },
-    {
-      "file": "src/dotagent/server/static/js/views/run.js",
-      "name": "showRun",
-      "complexity": 111
-    },
-    {
-      "file": "src/dotagent/server/static/js/history.js",
-      "name": "drawFlow",
-      "complexity": 80
-    },
-    {
-      "file": "src/dotagent/server/static/js/approvals.js",
-      "name": "settle",
-      "complexity": 75
-    },
-    {
-      "file": "src/dotagent/server/static/js/workstatus.js",
-      "name": "push",
-      "complexity": 73
-    },
-    {
-      "file": "src/dotagent/server/static/js/diffview.js",
-      "name": "codeLine",
-      "complexity": 69
-    },
-    {
-      "file": "src/dotagent/server/static/js/dockwords.js",
-      "name": "dockSegments",
-      "complexity": 66
-    },
-    {
-      "file": "src/dotagent/server/static/js/capsule.js",
-      "name": "paint",
-      "complexity": 59
-    },
-    {
-      "file": "src/dotagent/server/static/js/views/schedules.js",
-      "name": "submit",
-      "complexity": 57
-    },
-    {
-      "file": "src/dotagent/server/static/js/tools.js",
-      "name": "finish",
-      "complexity": 56
-    },
-    {
-      "file": "src/dotagent/server/static/js/catalogue.js",
-      "name": "firstStep",
-      "complexity": 52
-    },
-    {
-      "file": "src/dotagent/server/static/js/views/schedules.js",
-      "name": "scheduleForm",
-      "complexity": 51
     }
   ]
 }

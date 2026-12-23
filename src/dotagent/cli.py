@@ -133,8 +133,6 @@ _FAMILIES: dict[str, str] = {
     "perf": "dotagent.cli_perf",
     "bench": "dotagent.cli_bench",
     "daemon": "dotagent.cli_daemon",
-    "open": "dotagent.cli_daemon",
-    "url": "dotagent.cli_daemon",
     "service-install": "dotagent.cli_daemon",
     "service-uninstall": "dotagent.cli_daemon",
     "service-status": "dotagent.cli_daemon",
@@ -853,10 +851,8 @@ def _add_bench_command(commands: argparse._SubParsersAction[argparse.ArgumentPar
 
 
 def _add_daemon_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """``daemon``, ``open`` and ``url``: run the daemon, open its web UI or print its address."""
-    commands.add_parser("daemon", help="run Dot in this terminal: the API, the web UI, the agent and the schedules")
-    commands.add_parser("open", help="open the web UI of the running daemon in your default browser, signed in")
-    commands.add_parser("url", help="print the address of the web UI, with the sign-in token in it")
+    """``daemon``: run the daemon in the terminal."""
+    commands.add_parser("daemon", help="run Dot in this terminal: the API, the agent and the schedules")
 
 
 def _add_service_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

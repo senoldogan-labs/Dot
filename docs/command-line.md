@@ -21,8 +21,8 @@ log only.
 It warns, without failing, when an MCP server's command or secret is missing (Dot starts without that server's tools), when a single tool of a
 connected server was left out because its schema cannot be used (item 1001: `dotx doctor` starts no server, so it asks
 the running daemon, once it has proven that it holds the token, and prints a row per tool with why; with no daemon
-running it tells none, and a daemon that cannot be asked is a warn row of its own with why and its fix; Settings ›
-System's checks and the service's page name them too), and when a provider's list
+running it tells none, and a daemon that cannot be asked is a warn row of its own with why and its fix; the health
+checks of the phone's Settings name them too), and when a provider's list
 of models could not be read or the Ollama server could not be reached, as the provider's own row says why (the models of
 an Ollama server out of reach are not asked, so the doctor does not wait out the retries of each). It shows too where
 each program Dot keeps up to date stands (Claude Code, OpenCode, Firecrawl Local) and which pinned packages have a newer
@@ -42,7 +42,7 @@ leaves).
 While the daemon of this Dot home runs, `run` hands its run to it (item 1203): the daemon starts the run, with the
 source that a run of the command has (`cli`, `review` with `--review`), in its own Chrome, a tab beside its chats'
 (Dot's Chrome profile is one process's at a time, so a run of the command's own process waited on the daemon's browser
-work, and theirs on it), and its screen is on the pages as any run's is, the phone's too. The command follows it over
+work, and theirs on it), and its screen shows on the phone as any run's does. The command follows it over
 the daemon's API (the address of `[server]` and the token in the Dot home, once the daemon has proven that it holds it)
 and prints what it prints for a run of its own: the steps, the answer, what the run needs from you, the questions it
 left. With no daemon of the home (it never started there, or nothing listens at its address), the run
@@ -57,9 +57,9 @@ Ctrl-C stops the run that is going on; a second Ctrl-C quits (for a run of the c
 stop is recorded and the run has tidied up after its end, its tabs and the chat's records, five seconds at most for
 each). For a run of the command's own process, closing the terminal, or SIGTERM, cuts
 the run off instead: its end is recorded, and it can be resumed like a run that a stop of the daemon cut off (`dotx
-resume RUN_ID`, or Continue on its page). A run handed to the daemon is stopped by them, as nothing follows it any more.
-A `dotx` command that dies (killed, or crashed) records nothing: the daemon closes its run within half a minute, as cut
-off by the command's death, and it can be resumed too; a run handed to the daemon goes on there, on its page.
+resume RUN_ID`, or **Continue** on the phone). A run handed to the daemon is stopped by them, as nothing follows it any
+more. A `dotx` command that dies (killed, or crashed) records nothing: the daemon closes its run within half a minute,
+as cut off by the command's death, and it can be resumed too; a run handed to the daemon goes on there, in its chat.
 
 - `--mode research` makes the run read-only
 - `--model provider:model` picks the model for this run, for example `ollama:gpt-oss:20b-cloud`
@@ -77,9 +77,9 @@ off by the command's death, and it can be resumed too; a run handed to the daemo
 - `--no-input` never prompts: every approval that would wait for you is denied and questions go unanswered. The same
   holds when standard input is not a terminal, and for a run handed to the daemon: the command answers its cards as
   the terminal (`cli`), so the caller is never kept waiting. A run of the daemon may also leave a question for you
-  and go on without it, as a chat's run does: it stays on the run's page
-- `--review` marks a code review (the pre-push hook's, item 1256): no list of chats shows its chat, neither the
-  sidebar nor the iPhone app (item 2464), and it is never Dot's home chat; a link to it and the chat search still
+  and go on without it, as a chat's run does: it stays on the run's chat
+- `--review` marks a code review (the pre-push hook's, item 1256): no list of chats shows its chat (item 2464), and it
+  is never Dot's home chat; a link to it and the chat search still
   reach it. Nothing of it reaches you (item 2761): what it asks is denied at once and it is told to end with its
   findings, and no list, count or notification names it ([The daemon](daemon.md)). It needs `--subject`, what it
   reviews (the hook passes the branch): when its answer ends `VERDICT: BLOCK` and counts an Important finding, the
@@ -99,7 +99,7 @@ off by the command's death, and it can be resumed too; a run handed to the daemo
 
 `dotx review plan --lines N --changed FILE --guide REVIEW.md` prints, for a change of N changed lines whose paths `FILE`
 lists, the models the pre-push review tries in order and why the first is first (item 1663, item 2617).
-`[code_review]` in `config.toml` chooses them (in the file only; no page of Settings sets them): `model`,
+`[code_review]` in `config.toml` chooses them (in the file only; no screen sets them): `model`,
 `fallback` and `high_risk`, the models that alone review a change to a path REVIEW.md lists under "Always needs a
 human". The hook that runs the review, `.claude/hooks/pre-push-review.sh`, says in its header how it runs.
 

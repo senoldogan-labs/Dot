@@ -1,13 +1,13 @@
 # Models and providers
 
-A model is written `provider:model`. A task runs on one model: the one chosen in the composer, the chat's or the bot's
+A model is written `provider:model`. A task runs on one model: the one chosen for the message, the chat's or the bot's
 own where one is chosen, else `main`. A helper (a delegated part, a consult) runs on its parent's model, and Dot's own
 background work that needs a model (below) runs on the main model too, so there is no page of models by role or by kind
 of task. The `[models]` table of the configuration sets these keys:
 
 | Key                 | Used for                                                                                  | Default                     |
 | ------------------- | ----------------------------------------------------------------------------------------- | --------------------------- |
-| `main`              | the model of a run with no chosen model, and of every question of Dot's own work; the composer's model picker and `POST /api/models/main` make another the default; no bot profile shows a model row (item 3505) | `ollama:glm-5.3-flash:cloud` |
+| `main`              | the model of a run with no chosen model, and of every question of Dot's own work; the model picker of the chat's settings and `POST /api/models/main` make another the default; no bot profile shows a model row (item 3505) | `ollama:glm-5.3-flash:cloud` |
 | `search`            | relaying a web search through the Anthropic API's own search tool (see [Tools](runs.md#tools))   | `anthropic:claude-haiku-5-5` |
 | `effort`            | default reasoning level of a run on `main` (see below)                                    | `medium`                    |
 | `helpers`           | models a run may ask for advice or hand a part of its work to (see below)                 | `[]`                        |
@@ -18,8 +18,8 @@ The default, [GLM-5.3-Flash on Ollama Cloud](https://ollama.com/library/glm-5.3-
 1M-token context window. Dot requests 262,144 tokens of context for cloud models by default (`[providers.ollama]
 num_ctx_cloud`). `main` has to be a model that answers a single question, as Dot's own work asks them: one of
 OpenCode's free models, which answer only as OpenCode's own agent, is refused as `main` by `dotx setup` and `POST
-/api/models/main`, but it can be chosen for a task in the composer. A `config.toml` an older Dot wrote with one as
-`main` still loads: a task runs on it, the log warns (`main_model_answers_only_as_agent`) and `dotx doctor` fails the
+/api/models/main`, but it can be chosen for a task in the chat's settings. A `config.toml` an older Dot wrote with one
+as `main` still loads: a task runs on it, the log warns (`main_model_answers_only_as_agent`) and `dotx doctor` fails the
 row of the main model with the fix.
 
 For Ollama chat, Dot reads the final record's text, tool calls and token counts, then closes the response. It does not
@@ -30,12 +30,13 @@ An older `config.toml` may still hold `[models] vision`, `fast`, `review`, `kind
 table (item 2726 removed the improvement loop): Dot loads the file and ignores them.
 
 **Dot's own work on the main model.** What Dot asks a model besides a run's steps goes to the main model: the summary of
-a compaction (the run's own model writes it when the main model gives none; see [Tools](runs.md#tools)), a run's recap (its page's side panel, item 536), the live line's few words of
-what a task is doing (item 2555, [Runs](runs.md)), a chat's title and a task's first words, the description of an image a
-tool returns when the run's model cannot see it, a new bot's instructions from its name and brief
-([Bots](agents-and-campaigns.md#bots)), the check of a run against its goal, the second opinion and the answers to the
-policy's questions in `auto` approvals ([Safety](safety.md)), a skill saved at your word, the look of Dot's
-initiative ([Dot comes to you](proactive.md)) and a meeting's notes. A choice of the default model holds from the next call of that work on, with no restart (a run
+a compaction (the run's own model writes it when the main model gives none; see [Tools](runs.md#tools)), a run's recap
+(item 536), the live line's few words of what a task is doing (item 2555, [Runs](runs.md)), a chat's title and a task's
+first words, the description of an image a tool returns when the run's model cannot see it, a new bot's instructions
+from its name and brief ([Bots](agents-and-campaigns.md#bots)), the check of a run against its goal, the second opinion
+and the answers to the policy's questions in `auto` approvals ([Safety](safety.md)), a skill saved at your word, the
+look of Dot's initiative ([Dot comes to you](proactive.md)) and a meeting's notes. A choice of the default model holds
+from the next call of that work on, with no restart (a run
 under way keeps the model it started with for its goal check, its second opinion and its approvals). The goal check,
 the second opinion and the approvals are asked of the same model that does the work when it is the main
 model, which is the weaker check; when the run's model cannot answer them the models of `standby` are asked in turn
@@ -47,36 +48,33 @@ A model chosen for the message, the chat, the schedule or the agent takes preced
 message's choice, then the chat's, then the agent's, then `main`. A helper inherits its parent's model; a model for it
 is named when its work is delegated, or listed in `helpers`.
 
-**Usage** (item 1403), in Settings › Agents below the list of agents (the phone's Settings has a **Usage** page), says what the tasks used in the last seven days: the windows of your Claude plan the tasks
-last saw (its 5-hour and 7-day windows: how much is used, when it resets, how long ago a step saw it), the week in one
-line, and a row for each day, today first, with the tasks that began on it, the tokens in and out, their time (to their
-end, or to now for one at work) and a bar of its tokens against the busiest day. It is `GET /api/usage?days=7` (`days`
+**Usage** (item 1403), a page of the phone's Settings, says what the tasks used in the last seven days: the windows of
+your Claude plan the tasks last saw (its 5-hour and 7-day windows: how much is used, when it resets, how long ago a step
+saw it), and a bar for each day with the tokens and the tasks that began on it. It is `GET /api/usage?days=7` (`days`
 from 1 to 92): a day is a local day, a task counts on the day it began, a day with none is there with zeros, and
 `windows` holds the newest window of each kind that a step of the period recorded (`assistant.plan_window`, a Claude plan
 run's step; a task that did not run on the plan records none), and `top_runs`, the five runs of the period that used the
-most tokens (each its own: a helper is a run of its own), which the page lists under **Tasks that used the most**, each
-opening its task. **Verified results**, under the week's line (item 2139; the phone's Usage page too), says what the
-week's tasks came to beside what they cost: how many of the tasks begun in the week that have ended ended done (a task
+most tokens (each its own: a helper is a run of its own). **Verified results** (item 2139) says what the week's tasks
+came to beside what they cost: how many of the tasks begun in the week that have ended ended done (a task
 counts in the week it began, as the days do), what a verified result cost (the tokens and the dollars of every task of
 the week, failed ones too, over those that ended done; a task whose acts were not seen to hold ends failed, item 2096),
 and the quiet runs of schedules that watch sources (below, item 2138) with the tokens they would have spent at their
 schedules' mean. It is `results` of `GET /api/usage` (`runs`, `verified`, `tokens`, `quiet`, `saved_tokens`, `cost`), and
-each schedule's are `GET /api/schedules/results?days=7`, a line under its chips in the schedule's Details on Scheduled
-tasks and a section of its edit sheet on the phone. Beside the tokens of each day, of the week and of each costliest
+each schedule's are `GET /api/schedules/results?days=7`, a section of its edit sheet on Scheduled tasks. Beside the
+tokens of each day, of the week and of each costliest
 task, and on a task's Cost card, stands **an estimate in dollars** (item 1856): see [What a run costs in dollars](#what-a-run-costs-in-dollars).
 
-The composer's model menu (item 1044) has the favourites and every provider on a rail, a search, and the models of the
-provider pressed, starred as in the composer's Chat settings (whose favourites are the same). A cloud model that
-Ollama's service retired stays in Ollama's own list until `ollama rm` removes it, and refuses every question with HTTP
-410: the menu leaves it out and the log names it (`ollama_model_retired`, with the command that removes it), so that it
-does not take Ollama's other models with it (item 1195: `mistral-large-3:675b-cloud`, retired on 2026-11-09, emptied the
-menu of Ollama). A retirement is remembered for 6 hours (item 1309), so neither the list's refresh nor a task asks the dead
-model again, and the words of the service are read for the model it says to try (`Try glm-5.3-flash:cloud`): `GET /models`
-gives Ollama's `retired` entries (`model`, `use`, `message`, `since`), and `dotx doctor` has a row for each, which fails
-when `main`, `helpers` or `standby` of your `config.toml` names the model and says which. Dot does not change your
-configuration: the model to use instead is yours to choose, and the row says what the service suggests. A model of your
-Claude plan (`claude_code:opus`, `claude_code:sonnet`, or any other it offers) may be `main`, as every question of Dot's
-own work is a single one the plan answers (item 1032).
+The model picker of the chat's settings (item 1044) has your favourites, a search and the models of each provider. A
+cloud model that Ollama's service retired stays in Ollama's own list until `ollama rm` removes it, and refuses every
+question with HTTP 410: the picker leaves it out and the log names it (`ollama_model_retired`, with the command that
+removes it), so that it does not take Ollama's other models with it (item 1195: `mistral-large-3:675b-cloud`, retired on
+2026-11-09, emptied the menu of Ollama). A retirement is remembered for 6 hours (item 1309), so neither the list's
+refresh nor a task asks the dead model again, and the words of the service are read for the model it says to try (`Try
+glm-5.3-flash:cloud`): `GET /models` gives Ollama's `retired` entries (`model`, `use`, `message`, `since`), and `dotx
+doctor` has a row for each, which fails when `main`, `helpers` or `standby` of your `config.toml` names the model and
+says which. Dot does not change your configuration: the model to use instead is yours to choose, and the row says what
+the service suggests. A model of your Claude plan (`claude_code:opus`, `claude_code:sonnet`, or any other it offers) may
+be `main`, as every question of Dot's own work is a single one the plan answers (item 1032).
 
 **Code review** (item 1663) is what reviews each push of Dot's own code (the pre-push hook, [Command
 line](command-line.md#code-review-before-a-push)), kept as `[code_review]` in `config.toml` and set there only: the
@@ -103,7 +101,7 @@ room for the fixed prompt and tools), remembers a provider-stated smaller ceilin
 run, and retries the same step once if it can make the prompt smaller. Dot never drops your latest message to make
 it fit. [Tools](runs.md#tools) explains what Dot keeps when it summarises.
 
-The web **Chat size** ring and the iPhone's **Chat space used** still show the usual 400,000-token budget. Older
+The iPhone's **Chat space used** still shows the usual 400,000-token budget. Older
 settings for a custom context (`[agent] context_tokens`, `[agent] context_most_tokens`, `[models.context]`,
 `[memory] inject_share` and a custom model's `context`) are still ignored.
 
@@ -123,16 +121,16 @@ under "The model declined this task" (`dotx stats` counts it as "the model decli
 again). Dot does not word the model's answer for it. A reply that ends as a refusal with no words at all ends the
 run at once the same way, failed under "The model declined this task" and saying the model declined the request
 (item 3043): it is not asked again as a reply cut short, and the run does not move to a standby model. A run that
-moved to the main model has its finish checked by that same model, as a run on a standby model may (below). The run's page offers one action over the box,
-**Restart on…**: a model menu (the composer's), without the model that declined, and the model you pick starts the same
-task in the same chat (`POST /api/runs/{id}/restart`), as a message of yours, with the old run's approvals, goal mode,
-and its reasoning level and speed as near as the new model offers them; the old run records that you chose it. A
-refused run of a schedule or a delegated part restarts so too, as your own task in its chat. A saved run of the removed
-post starts (`share`, `mention`), or one whose origin can no longer be read, restarts untrusted and without your words
-(item 2824), and a run of the retired Share mode cannot be restarted. A message the
+moved to the main model has its finish checked by that same model, as a run on a standby model may (below). The end of
+the run in the chat offers **Try another model**: the model list without the model that declined, and the model you pick
+starts the same task in the same chat (`POST /api/runs/{id}/restart`), as a message of yours, with the old run's
+approvals, goal mode, and its reasoning level and speed as near as the new model offers them; the old run records that
+you chose it. A refused run of a schedule or a delegated part restarts so too, as your own task in its chat. A saved run
+of the removed post starts (`share`, `mention`), or one whose origin can no longer be read, restarts untrusted and
+without your words (item 2824), and a run of the retired Share mode cannot be restarted. A message the
 Claude plan's safeguards flagged (item 1761) ends the same way, and is never tried again on the same model. A Claude
 plan or OpenCode run's own answer is not read for a refusal: they take no step of Dot's loop. A yolo or free-mode run
-asks nothing new: the restart is an offer on the page, not a question.
+asks nothing new: the restart is an offer, not a question.
 
 **Helpers and standby.** `helpers` lists models, best first, that a run may turn to. The `consult` tool asks one of them
 a question and returns its answer, fenced as advice; `delegate` can run a part of the work on one of them. A helper has
@@ -146,14 +144,16 @@ the run's own model is never its helper.
 after the nudges (item 1889, the owner's word of 2026-11-25), or when it declines the task (item 2201: to a model of
 another family only, above). A refused key or access and a missing key end the run on its own model, saying why, and a
 run that needs you asks you first. On a spent credit, a limit or a technical block the run goes on from the same step, with the tools
-that step had, on the first standby model that can take it over, the model is told, and the timeline shows the switch,
-which the model chip follows. The phone shows it as a note of Dot's at the step (item 2317), and the web and the phone both give the reason in the app's language. The run's reasoning level becomes the nearest one the new model offers, the lower of two as near, the cheaper: one rule (`choose_effort` in `llm/traits.py`) for a call, a standby model and a schedule's firing (item 1307). A run takes each
+that step had, on the first standby model that can take it over, the model is told, and the run's record shows the
+switch. The phone shows it as a note of Dot's at the step (item 2317), with the reason in the app's language. The run's
+reasoning level becomes the nearest one the new model offers, the lower of two as near, the cheaper: one rule
+(`choose_effort` in `llm/traits.py`) for a call, a standby model and a schedule's firing (item 1307). A run takes each
 model once at most, in the order of the list, and never goes back to one it left. Whichever way a chat moves to another model, a standby takeover or the owner picking one for the next message, the new model is sent the visible turns, tool calls and results, but not another model's thinking; and a model that cannot see is sent no picture from an earlier turn, only a note where it stood (item 3463). The goal check of a goal-mode run goes down the same list when the main model cannot answer for the same reasons
 (item 1354), or because its server is down (item 2273: on 2026-11-30 three finished runs ended failed for a check
 model's HTTP 503 with the next model unasked): a run whose work was done no longer ends failed only because the main
 model's quota was spent or its service was down; when no
 model can check, the run still ends failed and its result names each model asked and why it could not, and says the
-answer is not verified; the web UI and Dot Next show such a run as a plain finished answer, as the check's own
+answer is not verified; Dot Next shows such a run as a plain finished answer, as the check's own
 trouble is no news for the owner (item 2981, [How a run works](runs.md#how-a-run-works)). `dotx stats` counts such a run as "goal check could not run (answer not verified)" and keeps
 "refused by the goal check" for a check that judged the end and did not accept it (item 1402); a schedule does not try
 it again, as its work may be done and a try would do it twice. A model the router holds paused is left out
@@ -174,8 +174,7 @@ run's own model is the one that writes it. What these questions carry (a run's d
 
 A message for a model that cannot answer at all (no key for its provider, its program not installed, or retired by
 Ollama's service) is refused before a run or a chat is made (item 1350, `ModelUnavailableError`, HTTP 422): the error
-names the model, why, and the default model to send it on, and the pages keep the words in the box with a button that
-sends them on it. A model its provider only does not list is not refused.
+names the model, why, and the default model to send it on. A model its provider only does not list is not refused.
 
 A model is left out of both lists while its provider has no key (an Ollama model needs none), and after such an error
 for the time the provider named (at most a day) or for `helper_cooldown_s` seconds, until a call to it that began
@@ -193,7 +192,8 @@ exceed your available credits given your current in-flight requests") is no spen
 connector retries it as it retries a 429, and when it still comes back the model is paused as "rate limited", which
 sends the owner no payment notice. The run then moves to a standby model when one can take it over, else waits for
 the model as for any rate limit (below: every 10 minutes, as OpenRouter names no time, for `quota_wait_s`), and a run
-it ends reads on the page as a limit reached, not as a balance to top up (item 1267). A pause for money ("out of credits", "quota exhausted", "not in the plan") that begins, or
+it ends reads in the chat as a limit reached, not as a balance to top up (item 1267). A pause for money ("out of
+credits", "quota exhausted", "not in the plan") that begins, or
 replaces a pause for another reason, tells the owner (item 1207): a notice on their phone and desktop, titled
 "A model cannot answer: payment needed" (in the owner's language on iMessage), with the model, why, and the
 provider's own words (which say where to top up), and a tap that opens Settings. A provider is told about at most once a day while its money stays spent, and once more after the daemon restarts; a rate
@@ -207,7 +207,7 @@ alone: a local Ollama model stays available while a cloud one is paused, and a p
 models costs one failed call per model. The process that runs the run keeps the pauses in memory. Both lists are empty
 by default, and `dotx doctor` shows which of their models have a key and are served to it. `dotx stats` counts every
 call of a run for the model of the run, so after a switch the calls before it count for the standby model too. An
-answered question and a resume go on with the standby model and its level; a follow-up message on the run page starts on
+answered question and a resume go on with the standby model and its level; a follow-up message in the chat starts on
 the chat's own model (item 199), and `dotx chat` every turn on its own (`main` unless `--model`), each moving to the
 standby again when that model still cannot answer.
 
@@ -286,29 +286,28 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
 | Antigravity | `antigravity:<model>`      | Cloud Code Assist, the models of a Google Antigravity plan                      | none; the Google login Antigravity holds                   |
 | Google      | `google:<model>`           | Chat Completions, the Gemini API's OpenAI-compatible route of a Google AI Studio key | `GOOGLE_API_KEY` (aistudio.google.com; free tier)         |
 | OpenCode    | `opencode:<model>`         | OpenCode's own agent, in the `opencode serve` Dot starts (Zen's free models)    | none; the `opencode` program                                   |
-| Custom      | `<name>:<model>`           | the one its table names: Chat Completions, Responses or Messages (see [Custom providers](#custom-providers)) | its own (`DOT_CUSTOM_<NAME>_API_KEY` from Settings), or none |
+| Custom      | `<name>:<model>`           | the one its table names: Chat Completions, Responses or Messages (see [Custom providers](#custom-providers)) | the one its `api_key_env` names, or none |
 
 - **Ollama**: `[providers.ollama] base_url` is `http://localhost:11434` by default. Cloud models go through the local
   server, so nothing else is needed once you are signed in. `OLLAMA_API_KEY` is only for the hosted web search and for
   talking to ollama.com directly.
 - **Ollama on this Mac in every model list** (item 2203): while the local server answers, Ollama stays in each model
-  list (the composer's Chat settings, Settings › AI services, the restart of a refused task, and the same lists on the
-  phone), though it has no model the list can
-  take. `GET /api/models` lists only the models that can chat: an embedding model (`bge-m3`, which the notes use) is
-  left out, and a model without tools is offered only for a chat, whose run calls none (the loop refuses it for a
-  task or research). With no chat model the list says "No chat model on this Mac's Ollama — pull one"; each model
-  `config.toml` names (`[models]` and `[code_review]`) that the server no longer has is shown as **Not on this
+  list (the chat's settings, Settings › AI services, **Try another model** on a declined task), though it has no model
+  the list can take. `GET /api/models` lists only the models that can chat: an embedding model (`bge-m3`, which the
+  notes use) is left out, and a model without tools is offered only for a chat, whose run calls none (the loop refuses
+  it for a task or research). With no chat model the list says "No chat model on this Mac's Ollama — pull one"; each
+  model `config.toml` names (`[models]` and `[code_review]`) that the server no longer has is shown as **Not on this
   Mac** with a **Pull** beside it, rather than dropped (`GET /api/models` gives them as Ollama's `missing`, with
   `pull: true`). **Pull** and **Pull a model…** (a name typed, or one of a few suggested: the missing ones,
   `gemma4:cloud`, `qwen3:8b`, `gpt-oss:20b`) have the daemon ask the local Ollama to download the model (`POST
   /api/models/ollama/pull` starts it; Ollama's own `POST /api/pull`, whose progress lines the daemon keeps; `GET
-  /api/models/ollama/pulls` reads them, which the page shows until the model is there, then every list reads the
+  /api/models/ollama/pulls` reads them, which the phone shows until the model is there, then every list reads the
   models again). A model the server fails to describe is missing from the list alone, and the entry's `error` names it and
   why. It is a local install the owner starts with a click, as `ollama pull` in a terminal: no run and no
   tool can start one, it goes only to an Ollama on this Mac (`localhost` or a loopback address), never to a remote
   server, and a name Ollama cannot take (a space, a shell character) is refused. The pull runs in the daemon, so
-  closing the page or the phone does not stop it; a broken connection is tried again (Ollama goes on from what it
-  has), and the registry's own refusal (such as an HTTP 503) is shown in the dialog in its words.
+  closing the app on the phone does not stop it; a broken connection is tried again (Ollama goes on from what it
+  has), and the registry's own refusal (such as an HTTP 503) is shown in the sheet in its words.
 - **OpenAI**: on the Responses wire Dot sends the whole conversation on every call (`store: false`) and carries the
   encrypted reasoning items from step to step, so no state lives on the server.
 - **Google**: a key from [Google AI Studio](https://aistudio.google.com/api-keys) serves the Gemini and Gemma models over
@@ -417,8 +416,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   it back, so every other run writes the five minutes: on the owner's metered runs of 2026-11-28 to 12-04 the hour
   cost a chat of theirs or a review $13.83 in writes for $0.82 read back (item 2636). Only Anthropic's own API takes
   the hour and the mark on the instructions (OpenCode Go's messages route is sent neither);
-  the run's page says what was written (`dotx stats --run ID`, [Measuring the agent](operations.md#measuring-the-agent)). A request may use the model's
-  whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has
+  what was written is in `dotx stats --run ID` ([Measuring the agent](operations.md#measuring-the-agent)). A request
+  may use the model's whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has
   changed since (a run drops an old screenshot, a compaction folds the history, a new day changes the instructions) is
   dropped by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
 - **OpenCode** (Zen's free models, item 283): a free model of OpenCode Zen (Big Pickle, Nemotron, Step, Space Bunny and
@@ -457,21 +456,20 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   every file it writes (a patch of several files by the one your policy weighs most), and so is a read that names
   several. A file OpenCode names relative to the workspace is read from there, so a file outside the workspace is weighed
   where it is. Once a run is stopping, nothing more is allowed. Outside `yolo`, and in every mode for a run nobody
-  started (item 2016), the server and all it runs work in Dot's sandbox, as Dot's own commands do (Settings › Rules ›
-  Advanced › Keep Dot's commands in a safe box, item 677): from a home of their own (`opencode/sandboxed`), whose
-  data, state and cache they write and whose config they do not, and nothing it starts reaches the server's own port;
-  a `yolo` run's agent works in the other server, as before. Its web fetches reach no address of this Mac or its network
-  unless `[web] allow_private_hosts` says so. Besides its own, the agent has every tool of Dot's a run on your Claude plan has
-  (item 284, item 1720): Dot's browser with your sign-ins, the Mac's applications, memory, schedules, notify, a page
-  in the conversation, Dot's look (`theme_*`), a video watched, a draft, a wait (`wait_until`, which your message does
-  not cut short here: OpenCode does not say when it takes one in), skills and saving one, the team and helpers, your
-  mail and calendars, a question to you (`ask_user`) and the apps you connected, as the run's mode and agent allow
-  them and as Dot's own loop withholds them (no accounts, no skills, no helpers), `shell` among them. It has none of
-  Dot's for what its own tools do (files, `web_fetch` and `web_search`); `finish` and the plan's tools are its since item 1695
-  (below). It does
-  have Dot's terminal sessions (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`) and `web_fetch`'s
-  `crawl` and `fields` modes: a command of its `shell` or of a terminal session runs as Dot's own do, under Dot's gate and Dot's
-  sandbox, not in the OpenCode server above.
+  started (item 2016), the server and all it runs work in Dot's sandbox, as Dot's own commands do (Settings › Access ›
+  How Dot asks › **Keep Dot's commands in a safe box**, item 677): from a home of their own (`opencode/sandboxed`),
+  whose data, state and cache they write and whose config they do not, and nothing it starts reaches the server's own
+  port; a `yolo` run's agent works in the other server, as before. Its web fetches reach no address of this Mac or its
+  network unless `[web] allow_private_hosts` says so. Besides its own, the agent has every tool of Dot's a run on your
+  Claude plan has (item 284, item 1720): Dot's browser with your sign-ins, the Mac's applications, memory, schedules,
+  notify, a page in the conversation, a video watched, a draft, a wait (`wait_until`, which your
+  message does not cut short here: OpenCode does not say when it takes one in), skills and saving one, the team and
+  helpers, your mail and calendars, a question to you (`ask_user`) and the apps you connected, as the run's mode and
+  agent allow them and as Dot's own loop withholds them (no accounts, no skills, no helpers), `shell` among them. It has
+  none of Dot's for what its own tools do (files, `web_fetch` and `web_search`); `finish` and the plan's tools are its
+  since item 1695 (below). It does have Dot's terminal sessions (`terminal_open`, `terminal_send`, `terminal_read`,
+  `terminal_close`) and `web_fetch`'s `crawl` and `fields` modes: a command of its `shell` or of a terminal session runs
+  as Dot's own do, under Dot's gate and Dot's sandbox, not in the OpenCode server above.
   `tests/unit/test_harness_tool_parity.py` lists each tool one way lacks and why. OpenCode puts every one of a
   server's tools in its prompt, so the agent's tool definitions are about 75,000 characters (43 tools, 41,000, before). Dot serves them to the OpenCode server it started as an MCP server of its own on a loopback port, one door per
   chat (`dot_` and eight hex digits, with a secret of its own), and a chat's session sees its own door's tools only;
@@ -479,7 +477,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   under the tool's own name. OpenCode waits for a call's answer as long as its timers allow (about 24 days), so a slow
   approval does not time it out. The run's timeline shows the agent's text and thinking as they come, each tool call (`shell`,
   `opencode_edit`, `browser_open`, ...; OpenCode's own read as the Dot tool that does the same, "Command" or "Read
-  file", on the web and the phone) with its result and each step with its tokens. The summary OpenCode writes of the
+  file") with its result and each step with its tokens. The summary OpenCode writes of the
   conversation when its context fills is its agent's own note: it is not shown, is no step and never the answer, and
   its tokens count (item 2586). The end of a step told twice counts once. The run closes when OpenCode says the work is
   done and its pending tools, approvals and owner messages have settled. Your messages reach the agent
@@ -597,10 +595,11 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   program's arguments. The
   timeline shows the model's text and thinking as they come (the summary of its thinking, which Claude Code 2.1.331 and
   later is asked for with `--thinking-display summarized`; an older version passes on none) and each step with its
-  tools, its tokens and the plan's window; your messages reach it while it works, and Stop ends the program. Skills and connected apps picked in the
-  composer come with the message as on Dot's own models (item 1022): each picked skill's instructions in its first
-  message, the apps' tools through the door, and so the accounts picked, whose mail and calendars the door gives (item
-  1063); a message picked with Plan first is refused before it runs, as its plan and ask are Dot's own loop's. A chat keeps its Claude Code session from
+  tools, its tokens and the plan's window; your messages reach it while it works, and Stop ends the program. Skills and
+  connected apps picked in the message box come with the message as on Dot's own models (item 1022): each picked skill's
+  instructions in its first message, the apps' tools through the door, and so the accounts picked, whose mail and
+  calendars the door gives (item 1063); a message picked with Plan first is refused before it runs, as its plan and ask
+  are Dot's own loop's. A chat keeps its Claude Code session from
   run to run: the next message resumes it, with everything the runs before it read and did, and it hears what the chat
   said on other models since. A run you stop keeps it too (item 2434), so your next message goes on from where the work
   was, told first that the stopped task is no longer in force unless the message asks for it; so does a run cut at its
@@ -632,8 +631,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   run (item 3753). Dot writes a `claude_code_session_renewed` event with `at_step`. A
   session whose first message alone is past the ceiling does not move again. A note that cannot be written after
   three tries fails the run, saying why, and the chat keeps the session at the size it reached, as a stopped run's,
-  so your next message starts it anew from a note. `run_ceiling_tokens = 0` turns this off. The chat draws no line for
-  a renewal, on the web or on Dot Next (the owner's ask of 2026-12-08): it is Dot's own housekeeping, and the event stays
+  so your next message starts it anew from a note. `run_ceiling_tokens = 0` turns this off. The chat draws no line for a
+  renewal (the owner's ask of 2026-12-08): it is Dot's own housekeeping, and the event stays
   in the run's record. A run another run handed its work to (a
   helper, the work an agent is given) works in a Claude Code session of its own, told the chat's
   newest messages with its first message, and leaves the chat's kept session as it was (item 2475); a lane of a chat
@@ -675,10 +674,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   what it needs from you, so a run that could not do its work ends failed and one that waits on you says so (before,
   every run ended done with nothing it needed), and a call it makes after its `finish`, or your message, drops what
   that `finish` said, while a reply it writes after it without a call shows no text: it says the answer again (item
-  1125), and while the `finish` stands no words of a step stream onto the page, where the step's end took them back
+  1125), and while the `finish` stands no words of a step stream into the chat, where the step's end took them back
   (item 2574); a step that calls a tool after it shows its words as it ends; a ✋ holds it after its turn until you write or take the ✋ back, within
-  `[reactions] hold_minutes` counted from the turn's end (a tool at work is never cut by it), the pages told as for
-  Dot's own runs; the chat keeps the answer of its `finish`; the emergency stop (the pointer in a corner) that a
+  `[reactions] hold_minutes` counted from the turn's end (a tool at work is never cut by it), the chat told as for Dot's
+  own runs; the chat keeps the answer of its `finish`; the emergency stop (the pointer in a corner) that a
   tool of it meets ends it as the emergency stop, not as an error the model reads; a message sent as it ends is kept or
   marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from and is told that the steps
   of that run are not in its session; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
@@ -716,8 +715,8 @@ works](runs.md#how-a-run-works)); without a model it shows `[models] main`.
 **Reasoning level.** A model that can think offers a ladder of levels, lowest first, in the words of its provider mapped
 to one neutral scale: `off`, `on` (a plain thinking switch), `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. A model
 that offers fewer than two has no choice to make, and its picker stays hidden. `models.effort` is the default; one run
-picks another with `dotx run --effort high`, with the Reasoning row of the composer's Chat settings in the web UI, or with `effort` in
-`POST /api/runs`. The run keeps the level it was started with (the facts under the side panel's More show it). A level
+picks another with `dotx run --effort high`, with the **Reasoning** row of the chat's settings, or with `effort` in
+`POST /api/runs`. The run keeps the level it was started with. A level
 the model does not offer is refused (a 422 over HTTP); the configured default, which is not tied to one model, is
 rounded to the nearest
 level the model has (`off` to its lowest, `max` to its highest).
@@ -728,10 +727,10 @@ the Start, Build and Scale usage tiers, with a rate limit of its own and no acce
 a research preview that Anthropic lets an organization into from a waitlist. It is not for the Batch API or a Priority
 Tier commitment. The Models API does not say which models have it, so Dot names them from Anthropic's page
 (`FAST_MODE_MODELS` in `llm/anthropic.py`); the model lists mark them `fast mode` (`fast_mode` in `GET /api/models`).
-The Reasoning row of the composer's Chat settings has Speed, Standard or Fast, for such a model, off at first; the model's pill then says `High · Fast` in grey after its name. A chat keeps it with its choices, a new chat's box in this browser, and the run it starts keeps it as its
-model and level (`speed` in `POST /api/runs` and in the queue; the facts under the side panel's More say so). Each step
-of such a run on a model with fast mode asks for it (`speed: "fast"` with the beta `fast-mode-2026-02-01`, which the
-preview models need
+The chat's settings have a **Fast mode** switch for such a model, off at first. A chat keeps it with its choices, a new
+chat on this phone too, and the run it starts keeps it as its model and level (`speed` in `POST /api/runs` and in the
+queue). Each step of such a run on a model with fast mode asks for it (`speed: "fast"` with the beta
+`fast-mode-2026-02-01`, which the preview models need
 and Opus 5.5 takes without effect); a step on another model (a routed step, a standby model) runs at the standard speed,
 as do helpers on a model without it. Dot never falls back by itself: a refusal (an organization not let into a preview
 model's fast mode, fast mode's own rate limit, once retried) is the run's error, as Anthropic says it. The models
@@ -740,32 +739,30 @@ have it too, which Claude Code runs off on a plan without extra usage: there the
 run goes at the standard speed and its answer says so (item 1014, above). Fast mode for a
 model without it is refused (a 422 over HTTP). Switching the speed of a chat starts the prompt cache again.
 
-**Ultrathink and Ultracode.** The Reasoning row has two choices for one message, under This message only (item 251).
-Ultrathink, for a model that offers `max`, asks it for Max for this message. Ultracode, for a model that offers `xhigh`,
-asks it for Extra high and tells the run, in its instructions, to split the goal: each part that needs no other part's
-result goes to a helper of its own (a `delegate`, several in one turn, each with its plan step), and the run does itself
-only what joins or checks their reports; the helpers work at the run's level, or at the one their agent names. The pill
-reads the choice until the message goes, and the next message goes with the level the chat keeps, which the choice never
-changes. The run keeps it as it was started: the run that resumes it, and the one that carries on after an answered question
-(`once` in `POST /api/runs` and in the queue, `ultrathink` or
-`ultracode`; the facts under the side panel's More say `Max, Ultrathink`). A model without the level is refused (a 422
+**Ultrathink and Ultracode.** The chat's settings have two choices for one message, under **This message only** (item
+251). Ultrathink, for a model that offers `max`, asks it for Max for this message. Ultracode, for a model that offers
+`xhigh`, asks it for Extra high and tells the run, in its instructions, to split the goal: each part that needs no other
+part's result goes to a helper of its own (a `delegate`, several in one turn, each with its plan step), and the run does
+itself only what joins or checks their reports; the helpers work at the run's level, or at the one their agent names.
+The choice stands until the message goes, and the next message goes with the level the chat keeps, which the choice
+never changes. The run keeps it as it was started: the run that resumes it, and the one that carries on after an
+answered question (`once` in `POST /api/runs` and in the queue, `ultrathink` or
+`ultracode`). A model without the level is refused (a 422
 over HTTP), and a helper, which cannot delegate, is never told to split. The names are Claude Code's, where ultrathink
 is a word in a
 prompt that asks for deeper thinking on that turn and Ultracode runs a task as a workflow of many agents; in Dot they
-are these levels, the second with the split. The word `ultrathink` or `ultracode` typed in the composer (a whole word,
-any case; the first of the two when both are there) is the same choice for that message when the model offers its
-level (item 259): the pill reads it while the word is in the box, the message goes with it and the word stays in the
-text; while the choice is armed, by the word or by the menu, the composer's border is a gradient of green, orange and
-purple. A model without the level reads the word as any other word. While a run works, the word goes with a queued
-message; the box arms nothing while it edits a queued message, and a steer, which joins the run under way at its
-level, says the choice waits for a message that starts a run.
+are these levels, the second with the split. The word `ultrathink` or `ultracode` typed in the message box (a whole
+word, any case; the first of the two when both are there) is the same choice for that message when the model offers its
+level (item 259): the message goes with it and the word stays in the text. A model without the level reads the word as
+any other word. While a run works, the word goes with a queued message; a steer joins the run under way at its level, so
+the choice waits for a message that starts a run.
 
 **Keys** are read from the environment of the process, then from `<home>/.env`, then from the macOS Keychain (service
 `dot-agent`, account = the variable name); a Keychain that does not answer within 15 seconds (locked, or waiting for a
 prompt nobody answers) or that refuses the lookup (a prompt you denied, a locked one with nobody to ask) is an error
 that says so, with what `security` said, and not a key that is missing; one that holds no such item is a key that is
-missing. The page of keys shows such a key as unset and the log says why (`keychain_unreadable`, item 561). A key the
-daemon can start without is taken as no key, at its start and where a connector or the memory's embedder is made
+missing. **Settings › AI services** shows such a key as unset and the log says why (`keychain_unreadable`, item 561). A
+key the daemon can start without is taken as no key, at its start and where a connector or the memory's embedder is made
 (Ollama's, which a local Ollama needs none of; the Anthropic key of web search's relay; the judge's; the organization
 and project of an OpenAI account), so that a Keychain that is locked does not stop Dot from starting. What needs the key
 later fails for want of it (web search's hosted rungs with the Keychain's own error); a key a connector cannot be built
@@ -781,14 +778,13 @@ aistudio.google.com/api-keys — free within the tier's daily limits, which each
 Ollama models, local or `:cloud` through the signed-in local server, need no key. A running daemon picks up a key added
 later when a run first uses that provider, without a restart.
 
-Settings › AI services in the web UI does what `dotx auth set` does for the key of each provider, and more: it shows where
-the key in use comes from (the daemon's environment, Dot's `.env` file or the Keychain) and, for a key of 16 characters
-or more, its last four characters; a key never comes back from the daemon whole. **Check** asks the provider whether it
-takes the key in use: the model listing of OpenAI, Anthropic and Google, the subscription of OpenCode Go and the key's
-own page at OpenRouter (what it has spent and may spend) cost nothing, the Ollama key is tried with one search of its
-hosted web search. **Add key** or **Replace key** asks for the key in a dialog (item 615), saves it in `<home>/.env` and then runs
-**Check**; the key is hidden until you show it, a key with a space inside is refused there, and one typed and dropped
-is gone when the dialog opens again; **Remove** takes away the
+The phone's **Settings › AI services** does what `dotx auth set` does for the key of each provider, and more: the list,
+where a key that a provider refused at its last check reads so, and a provider's page with where the key in use comes
+from (the daemon's environment, Dot's `.env` file or the Keychain), its last four characters and its last check. A key
+never comes back from the daemon whole. **Check key** asks the provider whether it takes the key in use: the model
+listing of OpenAI, Anthropic and Google, the subscription of OpenCode Go and the key's own page at OpenRouter (what it
+has spent and may spend) cost nothing, the Ollama key is tried with one search of its hosted web search. **Add key** or
+**Replace key** takes the key in a secure field (item 615) and saves it in `<home>/.env`; **Remove key** takes away the
 key saved there (a key from the environment or the Keychain is left alone). The page warns when the daemon was started
 with the variable in its environment, which comes before a key saved in Dot. A saved or removed key is used from the
 next request of a run on, even in a run under way; so are the Ollama and Anthropic rungs of web search, which join the
@@ -800,21 +796,18 @@ sent the prompt again. The memory search (an OpenAI or ollama.com key) and the M
 read their keys when the daemon starts: after changing a key they use, restart the daemon (`dotx service restart`; a
 run in `yolo` asks for `dotx service restart --when-idle`, see [Daemon](daemon.md)).
 
-The daemon keeps the last check of each key since it started (item 2054, `check` in `GET /api/keys`; a change of the
-key or a restart forgets it). Dot Next's Settings › AI services manages the keys from the phone: the list, where a key
-that a provider refused at its last check reads so, and a provider's page with where its key comes from, its last
-check, **Check key**, **Add key** or **Replace key** in a secure field and **Remove key**. A key goes to the Mac and never
-comes back to the phone beyond the last four characters the web shows. The check's words are the provider's own, as the
-web shows them. Custom-provider checks mask the submitted key and secret values known to Dot before shortening an
-upstream diagnostic, a retry or transport message, or a successful sample reply. A key Dot cannot read to mask is reported without the provider's
+The daemon keeps the last check of each key since it started (item 2054, `check` in `GET /api/keys`; a change of the key
+or a restart forgets it). The check's words are the provider's own. Custom-provider checks mask the submitted key and
+secret values known to Dot before shortening an upstream diagnostic, a retry or transport message, or a successful
+sample reply. A key Dot cannot read to mask is reported without the provider's
 answer. To keep diagnostics readable, one- and two-character settings from the keys file are not treated as secrets
 solely because they occur there. A key under test, a resolved credential, or a value filled into a page is masked
 regardless of length in these diagnostics. Built-in checks can show a provider's own shortened identifier (OpenAI's refusal names a key by its own mask, its first three and last four characters). A phone may change keys at most
 5 times in 10 minutes (a removal of a key Dot does not hold changes nothing and does not count) and ask a key's check
 once in 10 seconds (429 past that); every key a phone saves or removes is
-told to you at once (the desktop notification, the push, your Messages channel), naming the provider and the phone, so
-that a phone that was taken cannot put a key of someone else's account in place of yours unseen. The web, on the
-installation's token, has none of these limits.
+told to you at once (the push, your Messages channel), naming the provider and the phone, so
+that a phone that was taken cannot put a key of someone else's account in place of yours unseen. A call on the
+installation's own token has none of these limits.
 
 ## Custom providers
 
@@ -852,11 +845,8 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
 - **Address**: `https://`, or `http://` to this Mac alone (`localhost`, `127.0.0.1`, `::1`), with no user name, query or
   fragment. Dot follows no redirect from it, so the key goes to that address and nowhere else; the error says where it pointed.
 - **Key**: `api_key_env` names the key in Dot's `.env`, the environment or the Keychain, as every provider's key is
-  found; a provider without one sends no key. It cannot be a built-in provider's key (the typed judge asks with the Google key, item 3191) or another
-  custom provider's. Settings names it `DOT_CUSTOM_<NAME>_API_KEY` (the name in capitals, `-` as `_`), which nothing
-  else of Dot uses, and keeps it as it keeps the others: written once, its last four characters shown, never sent back.
-  Settings never sends a key it did not save there to a new address: a key under that name in the environment or the
-  Keychain, or one a table names by hand, is attached by writing the table in `config.toml`.
+  found; `dotx auth set` saves it. A provider without one sends no key. It cannot be a built-in provider's key (the
+  typed judge asks with the Google key, item 3191) or another custom provider's.
   Chat Completions and Responses send it as `Authorization: Bearer`, Messages as `x-api-key` with `anthropic-version:
   2023-06-01`.
 - **Headers**: extra headers for a service that wants one (`X-Title`), up to 512 printable characters each. A header whose
@@ -878,25 +868,7 @@ embeddings, no OpenAI encrypted reasoning beyond what the Responses wire carries
 Completions, Responses) or Anthropic's (Messages): 401 a refused key, 402 and a spent quota a model's pause, 429 a rate
 limit, the others an HTTP failure with the service's own words.
 
-**Settings › AI services › Add a service** does the same without the file: the name, the base URL, the protocol, whether
-it takes a key and the key, the models (each with what it can do) or "Also list the models it offers", and extra headers.
-**Fill from docs** takes the address of the provider's API documentation: Dot reads the page with its own web reader
-(public addresses only) and proposes the base URL, the protocol and the model ids the page's examples name; only when
-the page does not state the address or the protocol plainly is Dot's main model asked once, and an address or a model it
-gives that the page does not hold is dropped. When that call fails, what the page states is still filled in, with a note
-that says why the rest is missing. The fields are filled for you to check: nothing is saved until **Save**.
-**Test** makes one small real call only when pressed, with the key typed in the form (used for that call and kept
-nowhere) or the one saved, at the address it was saved for alone: the provider's `GET /models` when it lists them, else one word asked of its first
-model (a few tokens). A list with no model and an answer with nothing in it do not pass, and a test that runs out of time
-says what the last try was answered. When the list fails later, the models you named are still offered beside the error.
-Save writes `[providers.custom.<name>]` into `config.toml` (the rest of the file as it was) and the key
-into `.env`, and the next call of one of its models goes to it as saved, without a restart; **Change** opens the form
-filled (a new address drops the key Settings saved and takes it typed again, as a key goes to the address it was
-saved for; a key from the environment, the Keychain or a name the file chose keeps its provider's address, which only
-`config.toml` changes; a table that stops taking a key drops it too), and **Remove AI service** takes the table out, and the key Settings saved for it, once no setting of the file
-names one of its models (a schedule that still does fails with "unknown provider" at its next run). A
-provider's page shows its address, protocol and models, its key like any provider's, with **Check** asking it as Test
-does. Adding, testing and removing one is done on the Mac. `dotx doctor` lists each: its key, and its `GET /models` when it lists them (else its models, not called);
+ `dotx doctor` lists each: its key, and its `GET /models` when it lists them (else its models, not called);
 `dotx models` lists their models with the others'.
 
 ## What a run costs in dollars

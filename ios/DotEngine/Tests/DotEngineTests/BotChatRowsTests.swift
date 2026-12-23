@@ -4,8 +4,7 @@ import XCTest
 @testable import DotEngine
 
 /// Item 3125: what a bot's or a group's Chats sheet lists and how each chat stands in it. The cases are in
-/// `tests/fixtures/bot_chat_rows.json`, which the web's Node test (`tests/js/botchatwords.test.js`) reads too, so that
-/// the phone and the web cannot drift apart on it again: a muted bot's or group's unread stands at rest while its asks
+/// `tests/fixtures/bot_chat_rows.json`: a muted bot's or group's unread stands at rest while its asks
 /// still wait, a group's work chats are listed and count unread where a bot's own work does not, and a chat that needs
 /// the owner (an ask, or a blocked run) is listed whatever it is, hidden and work chats among them.
 final class BotChatRowsTests: XCTestCase {

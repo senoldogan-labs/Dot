@@ -65,7 +65,7 @@ def test_every_markdown_file_a_test_or_a_script_of_the_gate_reads_is_not_prose()
 
 
 def test_one_read_file_beside_prose_runs_the_gate() -> None:
-    assert not prose_ci.prose_only(["docs/safety.md", "docs/daemon.md"])
+    assert not prose_ci.prose_only(["docs/safety.md", "docs/freedom.md"])
     assert not prose_ci.prose_only(["README.md", "REVIEW.md"])
 
 

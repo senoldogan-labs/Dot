@@ -58,7 +58,7 @@ def _skill(root: Path, written: float) -> None:
 
 
 def _listed(name: str, source: str, root: Path) -> Skill:
-    return Skill(name=name, description="d", root=root / name, body="b", source=source, icon="")
+    return Skill(name=name, description="d", root=root / name, body="b", source=source)
 
 
 def test_a_read_dates_the_skill_and_leaves_the_rest_of_its_record_as_it_was(tmp_path: Path) -> None:

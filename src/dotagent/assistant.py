@@ -1,7 +1,7 @@
 """Who Dot is to its owner (item 420): the name the owner calls it by and the owner's own name, kept in ``[assistant]``
-and changed live from the web UI. Until the owner gives a name of their own, the owner's name is the first word of the
-full name macOS keeps for their account. ``[assistant]`` also keeps developer mode (item 3020), which the web and the
-phone read to show the technical controls or leave them out."""
+and changed live from Dot Next. Until the owner gives a name of their own, the owner's name is the first word of the
+full name macOS keeps for their account. ``[assistant]`` also keeps developer mode (item 3020), which the
+phone reads to show the technical controls or leaves them out."""
 
 import os
 import pwd

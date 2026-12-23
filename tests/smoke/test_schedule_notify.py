@@ -1,20 +1,16 @@
-"""How the end of a schedule's run is told (item 461), through a real scheduler and the daemon's routes with a
-stand-in model: once per run at "always", a first failure and an end that needs the owner at "problems", nothing at
-"never" but for a run started by hand, which is always told; and a schedule deleted while its run works still tells.
-The schedules page says a schedule's own level on its row and offers the levels in its form."""
+"""How the end of a schedule's run is told (item 461), through a real scheduler and the daemon's routes with a stand-in
+model: once per run at "always", a first failure and an end that needs the owner at "problems", nothing at "never" but
+for a run started by hand, which is always told; and a schedule deleted while its run works still tells."""
 
 import asyncio
-import re
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -32,7 +28,6 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.endings import PARTIAL, Ending, classify_ending
 from dotagent.store.models import EventRecord, NotifyLevel, RunRecord, RunStatus, ScheduleRecord
 
@@ -454,66 +449,3 @@ async def test_the_waiting_try_of_a_removed_schedule_is_told_as_that_schedule_to
     await scheduler._retry_due(now + 1)
     await asyncio.sleep(0.1)
     assert len(pushes.about(name, run_id)) == told_times
-
-
-@pytest.mark.browser
-async def test_the_row_says_its_notifications_and_a_one_time_schedule_no_switch_off(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    trouble: ScheduleRecord = await _schedule(
-        client,
-        {
-            "name": "told on trouble",
-            "goal": "Look.",
-            "cron": "0 9 * * *",
-            "notify": "problems",
-            "stop_after_failures": 3,
-        },
-    )
-    moment: str = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
-    once: ScheduleRecord = await _schedule(
-        client, {"name": "just once", "goal": "Look.", "cron": None, "at": moment, "stop_after_failures": 3}
-    )
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/settings/schedules")
-                row: Locator = page.locator(f'[data-schedule="{trouble.id}"]')
-                # How its tasks start stands under the row's Details (item 1136).
-                await row.get_by_role("button", name=f"Details of {trouble.name}").click()
-                await expect(
-                    row.locator(".chip", has_text="Notifications: only when it fails or needs me")
-                ).to_be_visible()
-                await expect(row.locator(".chip", has_text="Switch off: after 3 failed tasks in a row")).to_be_visible()
-                # A one-time schedule is never switched off by its failures (item 458), so its row says no limit.
-                single: Locator = page.locator(f'[data-schedule="{once.id}"]')
-                await expect(single).to_be_visible()
-                await single.get_by_role("button", name=f"Details of {once.name}").click()
-                await expect(single.locator(".chip", has_text="Switch off")).to_have_count(0)
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"notify-{width}-{scheme}.png"), full_page=True)
-                await (
-                    page.locator("[data-schedule]", has_text="told on trouble")
-                    .first.get_by_role("link", name=re.compile("^Edit "))
-                    .click()
-                )
-                level: Locator = page.get_by_role("combobox", name="Notifications")
-                await expect(level).to_have_value("problems")
-                await expect(level.locator("option")).to_have_text(
-                    ["Default (Always)", "Always", "Only when it fails or needs me", "Never"]
-                )
-                await page.close()
-        finally:
-            await browser.close()

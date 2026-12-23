@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "How an agent's character looks (item 102): one of the shapes, rest expressions and colours of the character\nengine (``static/js/character/skins.js`` and ``expressions.js``).",
+  "description": "How an agent's character looks (item 102): one of the shapes, rest expressions and colours the phone\ndraws (``ios/Next/App/BotFace.swift``).",
   "properties": {
     "colour": {
       "enum": [

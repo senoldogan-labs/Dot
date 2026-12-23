@@ -6,8 +6,8 @@
 
 **How it was checked**
 
-<!-- `scripts/check.sh`, and what else you ran and what it gave; for the web UI, what you clicked through and on which
-screen. -->
+<!-- `scripts/check.sh`, and what else you ran and what it gave; for the iPhone app or Dot Pair, what you tapped through
+and on which screen. -->
 
 **How to revert**
 

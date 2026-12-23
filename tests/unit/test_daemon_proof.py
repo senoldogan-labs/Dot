@@ -1,6 +1,5 @@
 """The CLI sends the token only to a daemon that proves it holds it (item 143): a program on the daemon's port that
-answers the health check as the daemon does, but not the nonce of the proof, gets neither the token nor the address
-that carries it."""
+answers the health check as the daemon does, but not the nonce of the proof, does not get the token."""
 
 import asyncio
 import os
@@ -10,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.cli_commands import ServicePermissionsCommand
-from dotagent.cli_daemon import cmd_service_permissions, reachable_ui_url
+from dotagent.cli_daemon import cmd_service_permissions
 from dotagent.config import AppConfig, load_config
 from dotagent.core.errors import ServiceError
 
@@ -73,23 +72,6 @@ def _port(server: asyncio.Server) -> int:
 
 def _carries_the_token(head: str) -> bool:
     return TOKEN in head or "authorization:" in head.lower()
-
-
-@pytest.mark.parametrize("answer", [_stranger, _without_proof])
-async def test_the_signed_in_address_is_given_only_for_a_daemon_that_proves_it_holds_the_token(
-    answer: Answer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    requests: list[str] = []
-    server: asyncio.Server = await _listen(answer, requests)
-    try:
-        config: AppConfig = _home(tmp_path, _port(server), monkeypatch)
-        with pytest.raises(ServiceError) as refused:
-            await reachable_ui_url(config)
-    finally:
-        server.close()
-        await server.wait_closed()
-    assert TOKEN not in str(refused.value.context)
-    assert not any(_carries_the_token(head) for head in requests)
 
 
 @pytest.mark.parametrize("answer", [_stranger, _without_proof])

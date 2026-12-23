@@ -12,7 +12,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import async_playwright, expect
 
 from dotagent import secrets
 from dotagent.agent.manager import RunManager
@@ -26,7 +25,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import ApprovalRecord, EventRecord
 from dotagent.tools.meta import FINISH_TOOL
 
@@ -387,107 +385,6 @@ async def test_a_run_of_another_chat_cannot_read_the_folder_the_secrets_are_held
     for run in (other, loose):
         history = await manager._runtime.store.load_messages(run.json()["thread_id"], 0)
         assert all(VALUE not in message.model_dump_json() for message in history)
-
-
-@pytest.mark.browser
-async def test_the_card_takes_the_secret_in_a_box_that_shows_no_letter_and_says_where_it_goes(
-    served: tuple[RunManager, httpx.AsyncClient], tmp_path: Path
-) -> None:
-    manager, client = served
-    started = await client.post("/api/runs", json={"goal": "Read the visits of my site", "approvals": "ask"})
-    run_id: str = started.json()["id"]
-    await _card(client)
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
-        try:
-            page = await browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
-            await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            await page.goto(f"http://127.0.0.1:{port}/#/runs/{run_id}")
-            card = page.locator(".approval.secret")
-            await expect(card).to_be_visible()
-            await expect(card.locator(".secret-label")).to_have_text("Demo API token (read)")
-            await expect(card.locator(".secret-why")).to_contain_text("Make one at demo.example")
-            box = card.get_by_role("textbox", name="Demo API token (read)")
-            await expect(box).to_have_attribute("type", "password")
-            await expect(card.locator(".secret-foot")).to_contain_text("Kept out of the chat")
-            await expect(card.get_by_role("button", name="Decline")).to_be_visible()
-            await page.screenshot(path=str(tmp_path / "secret-card.png"))
-            # Too short to mask (item 1073): Save waits, and the card says why and offers to send it as a message.
-            await expect(card.get_by_role("button", name="Save securely")).to_be_disabled()
-            await box.fill("817")
-            await expect(card.get_by_role("button", name="Save securely")).to_be_disabled()
-            await expect(card.locator(".secret-short")).to_contain_text("at least 4 characters")
-            await expect(card.get_by_role("button", name="Send as a message")).to_be_visible()
-            await page.screenshot(path=str(tmp_path / "secret-short.png"))
-            await box.fill(VALUE)
-            await expect(card.locator(".secret-short")).to_be_hidden()
-            await card.get_by_role("button", name="Save securely").click()
-            # Answered, the card leaves the conversation, its box emptied, and the run goes on.
-            await expect(page.locator(".approval.secret")).to_have_count(0)
-            async with asyncio.timeout(_WAIT_S):
-                assert (await manager.wait(run_id)).status == "done"
-            # The page never shows the value, the command's output masked included.
-            assert VALUE not in await page.content()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize("served", ["fields"], indirect=True)
-@pytest.mark.parametrize("viewport", [(1440, 900), (390, 844)], ids=["desktop", "phone"])
-async def test_a_card_of_several_fields_takes_each_in_its_own_box_and_a_key_file_picked_here(
-    served: tuple[RunManager, httpx.AsyncClient], tmp_path: Path, viewport: tuple[int, int]
-) -> None:
-    """Item 2040 on the web: each field's words and the name its commands read it as; the Key ID in a box that shows no
-    letter, the Issuer ID in one that shows them, the key file picked here; Save securely once every field holds one."""
-    manager, client = served
-    started = await client.post("/api/runs", json={"goal": "Upload the build to TestFlight", "approvals": "ask"})
-    run_id: str = started.json()["id"]
-    await _card(client)
-    port: int | None = client.base_url.port
-    assert port is not None
-    key_file: Path = tmp_path / "AuthKey_MADEUPKEY2040.p8"
-    await asyncio.to_thread(key_file.write_text, _P8, "utf-8")
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
-        try:
-            width, height = viewport
-            page = await browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-            await page.add_init_script("sessionStorage.setItem('dot.opened', '1')")
-            await page.goto(ui_url("127.0.0.1", port, TOKEN))
-            await page.goto(f"http://127.0.0.1:{port}/#/runs/{run_id}")
-            card = page.locator(".approval.secret-fields")
-            await expect(card).to_be_visible()
-            await expect(card.locator(".secret-field-name")).to_have_text(["$ASC_ISSUER_ID", "$ASC_KEY_ID", "$ASC_KEY"])
-            # Every box shows no letter at first, the id's too, which Show reveals (the security review of item 2040).
-            issuer = card.get_by_label("Issuer ID")
-            await expect(issuer).to_have_attribute("type", "password")
-            await card.get_by_role("button", name="Show").click()
-            await expect(issuer).to_have_attribute("type", "text")
-            await expect(card.get_by_label("Key ID")).to_have_attribute("type", "password")
-            save = card.get_by_role("button", name="Save securely")
-            await expect(save).to_be_disabled()
-            await issuer.fill(_ISSUER)
-            await card.get_by_label("Key ID").fill(_KEY_ID)
-            # The key file is still to pick.
-            await expect(save).to_be_disabled()
-            await card.get_by_label("Key file (.p8)").set_input_files(str(key_file))
-            await expect(card.locator(".secret-file-said")).to_contain_text("AuthKey_MADEUPKEY2040.p8")
-            await expect(save).to_be_enabled()
-            box = await card.bounding_box()
-            assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= width, box
-            await page.screenshot(path=str(tmp_path / f"secret-fields-{width}.png"))
-            await save.click()
-            await expect(page.locator(".approval.secret-fields")).to_have_count(0)
-            async with asyncio.timeout(_WAIT_S):
-                assert (await manager.wait(run_id)).status == "done"
-            content: str = await page.content()
-            assert _ISSUER not in content and _KEY_ID not in content and "madeUpKeyItem2040" not in content
-        finally:
-            await browser.close()
 
 
 async def test_a_short_secret_is_masked_and_a_refused_value_can_be_filled_again(

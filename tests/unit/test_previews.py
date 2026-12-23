@@ -17,7 +17,6 @@ from dotagent.office import SheetCell, WorkbookContent
 from dotagent.previews import paths, shown
 from dotagent.previews.paths import located_file, opens_on_mac, playable_type, shown_kind
 from dotagent.previews.pdfpages import PageSize, page_png, page_sizes, pdf_text
-from dotagent.previews.quicklook import DrawnPage, drawn_pages
 from dotagent.previews.shown import AudioPreview, OtherPreview, TablePreview, TextPreview, VideoPreview, shown_file
 
 
@@ -328,22 +327,6 @@ def test_pages_drawn_at_once_on_several_threads_all_draw(tmp_path: Path) -> None
             [sys.executable, "-c", _PAGES_AT_ONCE, str(pdf)], capture_output=True, text=True, timeout=60, check=False
         )
         assert (ran.returncode, ran.stdout.strip()) == (0, "[]"), ran.stderr
-
-
-def test_a_workbooks_drawing_is_its_sheets_and_any_other_drawing_its_page() -> None:
-    # Quick Look's page of a workbook (item 268), as qlmanage wrote it on macOS: a tab per sheet that is not hidden.
-    workbook: str = (
-        '<div class="TabView" id="tabs"><div class="TabViewItem selected">'
-        '<div class="TabHeader">Budget &amp; plan</div>'
-        '<a href="Attachment7.html"></a></div><div class="TabViewItem"><div class="TabHeader">Notes</div>'
-        '<a href="Attachment3.html"></a></div><div class="TabViewItem"><div class="TabHeader">Odd</div>'
-        '<a href="../../secret.html"></a></div></div>'
-    )
-    assert drawn_pages(workbook) == (
-        DrawnPage(name="Budget & plan", file="Attachment7.html"),
-        DrawnPage(name="Notes", file="Attachment3.html"),
-    )
-    assert drawn_pages("<html><body><p>A letter</p></body></html>") == (DrawnPage(name="", file="Preview.html"),)
 
 
 def _pdf_with_text(path: Path, text: str, media_box: bytes = b"0 0 200 100") -> Path:

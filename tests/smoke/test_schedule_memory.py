@@ -1,26 +1,20 @@
 """A schedule's run knows its earlier runs (item 257). Through the real scheduler and loop over a stand-in of
-Anthropic's provider: the first firing's run is told its goal alone; the second's first message carries the dated
-final answer of the first in front of the goal, while its chat, its record and its reviewer's instructions keep the goal
+Anthropic's provider: the first firing's run is told its goal alone; the second's first message carries the dated final
+answer of the first in front of the goal, while its chat, its record and its reviewer's instructions keep the goal
 alone. With the same chat chosen, the second firing goes on in the first one's chat and reads its conversation instead.
 Either way the second run starts tainted when the first one ended tainted, since it reads the first one's words without
-a message of the owner.
-The Schedules page shows the two choices and the row says them, and the chat of the second firing shows the goal
-alone, in Chrome, wide and on a phone, light and dark. Before, each firing started a fresh chat told its goal alone.
+a message of the owner. Before, each firing started a fresh chat told its goal alone.
 
-No network and no model service is used.
-"""
+No network and no model service is used."""
 
 import asyncio
 import json
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Literal
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -31,26 +25,15 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.history import CHAT_LEAD, CHAT_OPEN, HISTORY_LEAD, HISTORY_OPEN
 from dotagent.scheduler.plans import ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
-from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord, ScheduleOptions, ScheduleRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-TOKEN: str = "schedule-memory-token"
 OPUS: str = "anthropic:claude-opus-5-5"
 GOAL: str = "Find the new listings on the three sites and list them."
 # How the instructions of a run's step begin; a title or a review is asked otherwise.
 _RUN_PROMPT: str = "You are Dot, an autonomous agent"
 _RUN_TIMEOUT_S: float = 60.0
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
 
 
 class Lister:
@@ -251,92 +234,3 @@ async def test_with_the_same_chat_the_second_firing_goes_on_in_the_first_ones_ch
     assert "Found 1 new listings." not in lister.read[0]
     # It reads the first one's words without a message of the owner, so it starts as tainted as that run ended.
     assert await _started_tainted(runtime, second)
-
-
-@pytest_asyncio.fixture(loop_scope="module")
-async def served(runtime: Runtime) -> AsyncIterator[str]:
-    manager: RunManager = RunManager(runtime)
-    try:
-        stopping: asyncio.Event = asyncio.Event()
-        listener = bind_listener("127.0.0.1", 0)
-        port: int = listener.getsockname()[1]
-        context: ServerContext = ServerContext(
-            runtime=runtime,
-            manager=manager,
-            scheduler=None,
-            token=TOKEN,
-            host="127.0.0.1",
-            port=port,
-            started_at=time.time(),
-            stopping=stopping,
-        )
-        server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-        serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-        while not server.started:
-            assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
-        try:
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            stopping.set()
-            await serving
-    finally:
-        await manager.shutdown()
-
-
-@pytest.mark.browser
-async def test_settings_show_the_two_choices_and_the_chat_shows_the_goal_alone(
-    runtime: Runtime, lister: Lister, served: str, tmp_path: Path
-) -> None:
-    if not any(record.name == "Listings" for record in await runtime.store.list_schedules()):
-        # Alone, or among the browser tests only (item 486): the two firings of the first test are made here.
-        await _two_firings(runtime, lister, "Listings", None, _as_it_ended)
-    schedules: list[ScheduleRecord] = await runtime.store.list_schedules()
-    digested: ScheduleRecord = next(record for record in schedules if record.name == "Listings")
-    assert digested.thread_id is not None
-    second: RunRecord = (await runtime.store.list_runs(1, digested.thread_id))[0]
-    host, port = "127.0.0.1", int(served.rpartition(":")[2])
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, scheme in _SHOTS:
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 900}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.goto(f"{served}/#/settings/schedules")
-                # Each schedule's line of when and how it went is drawn, its parts kept by a dot (item 379).
-                await expect(page.locator(".when-line").first).to_contain_text(" · ")
-                await expect(page.get_by_role("link", name="New routine").locator(".icon")).to_have_attribute(
-                    "data-icon", "plus"
-                )
-                # The form is a page of its own (item 1337), left by its own Cancel.
-                await page.get_by_role("link", name="New routine").click()
-                await page.get_by_role("link", name="Cancel").click()
-                await expect(page).to_have_url(re.compile(r"/#/settings/schedules$"))
-                await page.get_by_role("link", name="New routine").click()
-                form: Locator = page.locator(".settings-pane")
-                known: Locator = form.get_by_role("combobox", name="Earlier tasks it knows")
-                await expect(known).to_have_value("")
-                await expect(known.locator("option").first).to_have_text("Default (The last 5 tasks)")
-                chat: Locator = form.get_by_role("combobox", name="Chat")
-                await expect(chat.locator("option").first).to_have_text("Default (A new chat each time)")
-                await expect(page.get_by_text("The same chat", exact=True).first).to_be_attached()
-                await known.scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"settings-{width}-{scheme}.png"))
-                await page.goto(f"{served}/#/runs/{second.id}")
-                await expect(page.locator(".timeline")).to_contain_text("Found 2 new listings.")
-                # The routine's message is one compact row (item 2021), whose words, unfolded, are the owner's goal
-                # alone, never the digest the model was told.
-                routine: Locator = page.locator(".routine")
-                await expect(routine).to_have_count(1)
-                await expect(page.locator(".bubble.user")).to_have_count(0)
-                await routine.locator(".routine-head").click()
-                await expect(routine.locator(".routine-prompt")).to_have_text(GOAL)
-                await expect(page.locator(".run-layout")).not_to_contain_text(HISTORY_OPEN)
-                await expect(page.locator(".run-layout")).not_to_contain_text("Found 1 new listings.")
-                await page.screenshot(path=str(tmp_path / f"chat-{width}-{scheme}.png"))
-                await page.close()
-        finally:
-            await browser.close()

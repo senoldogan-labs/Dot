@@ -17,7 +17,6 @@ from dotagent.server.guard import (
     read_or_create_token,
     read_token,
     require_loopback,
-    response_headers,
 )
 from dotagent.server.links import base_url
 
@@ -147,33 +146,32 @@ def test_a_navigation_a_page_of_another_site_started_is_refused(
         assert (refusal is not None and refusal.status == 403) is refused, (path, refusal)
 
 
-@pytest.mark.parametrize("path", ["/oauth/callback", "/pages/abc123", f"/looks/{'a' * 32}/Attachment7.html"])
+@pytest.mark.parametrize("path", ["/oauth/callback", "/pages/abc123"])
 def test_what_other_sites_send_a_browser_to_by_design_is_served_to_a_foreign_navigation(path: str) -> None:
-    """A sign-in comes back from the authorization server's site (item 279), and a page a run showed or a drawing of an
-    Office file (item 268) opens with an opaque origin wherever it is opened from, which makes its own frames foreign
-    navigations: none is the UI, so none is refused on Fetch Metadata."""
+    """A sign-in comes back from the authorization server's site (item 279), and a page a run showed opens with an
+    opaque origin wherever it is opened from, which makes its own frames foreign navigations: neither is the API, so
+    neither is refused on Fetch Metadata."""
     assert check_request(path, LOCAL_HOST, None, "cross-site", "navigate", None, TOKEN, PORT, frozenset()) is None
 
 
 @pytest.mark.parametrize(
     "path",
     [
-        "/icons/../index.html",
-        "/icons/favicon-64.png/../js/api.js",
-        "/pages/../index.html",
-        "/looks/a/../../index.html",
+        "/fonts/../api/status",
+        "/pages/../api/status",
+        "/looks/a/../../api/status",
         "/./",
     ],
 )
 def test_a_path_with_a_dot_segment_is_refused_before_anything_else(path: str) -> None:
-    """The review of item 410: a launcher's prefix, a run's page or a preview followed by ``..`` (``..%2F`` as a browser
-    sends it, decoded) reached another file of the UI with the headers of the prefix."""
+    """The review of item 410: a run's page or a preview followed by ``..`` (``..%2F`` as a browser sends it, decoded)
+    reached another path of the daemon with the headers of the prefix."""
     refusal: Refusal | None = check_request(path, LOCAL_HOST, None, None, None, GOOD_AUTH, TOKEN, PORT, frozenset())
     assert refusal is not None and refusal.status == 400, (path, refusal)
 
 
 def test_two_dots_inside_a_name_are_no_dot_segment() -> None:
-    assert check_request("/icons/a..b.png", LOCAL_HOST, None, None, None, None, TOKEN, PORT, frozenset()) is None
+    assert check_request("/fonts/a..b.woff2", LOCAL_HOST, None, None, None, None, TOKEN, PORT, frozenset()) is None
 
 
 def test_the_proof_of_the_daemon_is_an_hmac_of_the_nonce_keyed_with_the_token() -> None:
@@ -211,27 +209,6 @@ def test_a_name_of_reach_with_https_s_own_port_written_out_is_served_too() -> No
         "/api/status", f"{name}:8443", None, None, None, GOOD_AUTH, TOKEN, PORT, REACH
     )
     assert refused is not None and refused.status == 421
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/apple-touch-icon.png",
-        "/apple-touch-icon-180x180.png",
-        "/icons/icon-192.png",
-        "/icons/touch-icon-180.png",
-        "/manifest.webmanifest",
-        "/icons/favicon-64.png",
-        "/icons/plush/touch-icon-180.png",
-    ],
-)
-def test_the_files_a_launcher_draws_an_added_app_with_may_be_read_from_any_origin(path: str) -> None:
-    """A phone's launcher fetches the icon outside the page (items 410 and 550): a resource policy of ``same-origin``
-    kept it."""
-    headers: dict[str, str] = dict(response_headers(path))
-    assert headers["Cross-Origin-Resource-Policy"] == "cross-origin"
-    assert headers["Cache-Control"] == "no-cache"
-    assert dict(response_headers("/css/app.css"))["Cross-Origin-Resource-Policy"] == "same-origin"
 
 
 def test_the_token_file_is_created_private_and_reused(tmp_path: Path) -> None:

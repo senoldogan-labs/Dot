@@ -17,24 +17,21 @@ import re
 import socket
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 import httpx
 import pytest
 import pytest_asyncio
 from PIL import Image
-from playwright.async_api import Browser, Locator, Page, Request, Route, async_playwright, expect
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from playwright.async_api import Browser, async_playwright
 from pydantic import BaseModel, TypeAdapter
 from structlog.testing import capture_logs
 from tests.smoke.bundled_chromium import bundled_chromium_program
 
-from dotagent.agent.manager import RunManager
 from dotagent.browser import ledger
 from dotagent.browser import session as session_module
 from dotagent.browser.attach import DebugEndpoint, parse_port_file
@@ -49,30 +46,16 @@ from dotagent.browser.types import ActOutcome, Attachment, PageView, Screenshot,
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError, ToolExecutionError
 from dotagent.core.paths import ensure_layout
-from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
-from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 
 pytestmark = pytest.mark.browser
 
 # Whose interface the browser never opens: the daemon's default address.
 SERVER: ServerConfig = load_default_config().server
-TOKEN: str = "open-chrome-token"
-_SHOTS: tuple[tuple[int, Literal["light", "dark"]], ...] = (
-    (1280, "light"),
-    (1280, "dark"),
-    (390, "light"),
-    (390, "dark"),
-)
 _PORT_FILE: str = "DevToolsActivePort"
 _READY_TIMEOUT_S: float = 30.0
 _EXIT_TIMEOUT_S: float = 20.0
 # The longest a Back may take on a page of this Mac: a navigation, not the navigation timeout.
 _BACK_MOST_S: float = 5.0
-# How long the browser card takes at most to show how Chrome stands now: two of its reads (item 341).
-_CARD_READS_MS: int = 7000
 _TABS_TIMEOUT_S: float = 10.0
 _POLL_S: float = 0.1
 # Events that Chrome sends when a tab opens or when it quits arrive a few milliseconds after the fact.
@@ -221,15 +204,6 @@ async def spawn_chrome_without_debugging(data_dir: Path, url: str) -> asyncio.su
     return await asyncio.create_subprocess_exec(
         *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
     )
-
-
-async def wait_for_profile(data_dir: Path) -> None:
-    """Wait until a Chrome holds the profile lock of ``data_dir``."""
-    deadline: float = time.monotonic() + _READY_TIMEOUT_S
-    while profile_holder_pid(data_dir) is None:
-        if time.monotonic() > deadline:
-            raise AssertionError(f"no Chrome took the profile at {data_dir}")
-        await asyncio.sleep(_POLL_S)
 
 
 async def start_chrome(data_dir: Path, url: str) -> ScratchChrome:
@@ -917,219 +891,6 @@ async def test_a_chrome_opened_with_its_remote_debugging_off_is_named_and_the_se
         await session.aclose()
         for process in opened:
             await stop_process(process)
-
-
-def held_until(released: asyncio.Event) -> Callable[[Route], Awaitable[None]]:
-    """A route handler that lets the request through once ``released`` is set."""
-
-    async def hold(route: Route) -> None:
-        await released.wait()
-        await route.continue_()
-
-    return hold
-
-
-@asynccontextmanager
-async def _served_attached(home: Path) -> AsyncIterator[tuple[Runtime, str]]:
-    """A daemon on the Dot home ``home`` that works in the Chrome of the user (the scratch Chrome), with its runtime."""
-    (home / "config.toml").write_text(
-        '[browser]\nmode = "attach"\nheadless = true\nattach_timeout_s = 10.0\n', encoding="utf-8"
-    )
-    runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
-    manager: RunManager = RunManager(runtime)
-    try:
-        stopping: asyncio.Event = asyncio.Event()
-        listener = bind_listener("127.0.0.1", 0)
-        port: int = listener.getsockname()[1]
-        context: ServerContext = ServerContext(
-            runtime=runtime,
-            manager=manager,
-            scheduler=None,
-            token=TOKEN,
-            host="127.0.0.1",
-            port=port,
-            started_at=time.time(),
-            stopping=stopping,
-        )
-        server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-        serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-        while not server.started:
-            assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
-        try:
-            yield runtime, f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            stopping.set()
-            await serving
-    finally:
-        await manager.shutdown()
-        await close_runtime(runtime)
-
-
-async def test_the_settings_card_follows_chrome_as_it_quits_and_comes_back(
-    data_dir: Path, own_home: Path, site: str
-) -> None:
-    """Item 341: with My Chrome the browser card reads Chrome again while it is open, so it says, with no click, that
-    Dot is connected, that Chrome is closed, that Chrome restarted and asks for Allow on the next step, and that Dot is
-    connected again; each with the one line that says what to do."""
-    first: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
-    async with _served_attached(own_home) as (runtime, address), async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(
-            channel=load_default_config().browser.channel, headless=True
-        )
-        try:
-            page: Page = await browser.new_page(viewport={"width": 1280, "height": 900}, service_workers="block")
-            await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-            await page.goto(f"{address}/#/settings/browser")
-            card: Locator = page.locator(".settings-pane")
-            connection: Locator = (
-                card.locator("dl div")
-                .filter(has=page.locator("dt", has_text=re.compile(r"^Dot's connection$")))
-                .locator("dd")
-            )
-            line: Locator = card.locator(".attach-standing")
-            await runtime.browsers.main.open_url("card", f"{site}/", True)
-            await expect(connection).to_have_text("connected", timeout=_CARD_READS_MS)
-            await expect(line).to_contain_text("later tasks connect with no click")
-            await stop_chrome(first)
-            await expect(line).to_contain_text("Chrome is closed", timeout=_CARD_READS_MS)
-            second: ScratchChrome = await start_chrome(data_dir, f"{site}/mine")
-            try:
-                await expect(connection).to_have_text("Chrome restarted", timeout=_CARD_READS_MS)
-                await expect(line).to_contain_text("Chrome asks you to Allow")
-                await runtime.browsers.main.open_url("card", f"{site}/", True)
-                await expect(connection).to_have_text("connected", timeout=_CARD_READS_MS)
-            finally:
-                await stop_chrome(second)
-        finally:
-            await browser.close()
-
-
-@asynccontextmanager
-async def _served(home: Path) -> AsyncIterator[str]:
-    """A daemon on the Dot home ``home``, its own Chrome hidden, at the address it yields."""
-    (home / "config.toml").write_text("[browser]\nheadless = true\n", encoding="utf-8")
-    runtime: Runtime = await build_runtime(load_config(home / "config.toml"))
-    manager: RunManager = RunManager(runtime)
-    try:
-        stopping: asyncio.Event = asyncio.Event()
-        listener = bind_listener("127.0.0.1", 0)
-        port: int = listener.getsockname()[1]
-        context: ServerContext = ServerContext(
-            runtime=runtime,
-            manager=manager,
-            scheduler=None,
-            token=TOKEN,
-            host="127.0.0.1",
-            port=port,
-            started_at=time.time(),
-            stopping=stopping,
-        )
-        server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-        serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-        while not server.started:
-            assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
-        try:
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            stopping.set()
-            await serving
-    finally:
-        await manager.shutdown()
-        await close_runtime(runtime)
-
-
-class _OpenRequests:
-    """The requests of a page that have not ended, in the order they went out, for what a shot that waited on the
-    page's fonts (a runner's "waiting for fonts to load", 30 s, the gate of 2026-11-25) had in flight."""
-
-    def __init__(self, page: Page) -> None:
-        self.open: dict[Request, str] = {}
-        page.on("request", self._went)
-        page.on("requestfinished", self._ended)
-        page.on("requestfailed", self._ended)
-
-    def _went(self, request: Request) -> None:
-        self.open[request] = request.url
-
-    def _ended(self, request: Request) -> None:
-        self.open.pop(request, None)
-
-
-_FONTS: str = "() => [...document.fonts].map((face) => `${face.family} ${face.style} ${face.status}`)"
-
-
-async def _shot(page: Page, path: Path, requests: _OpenRequests) -> None:
-    """A screenshot of ``page``; one that times out says what the page's fonts were doing and which requests were
-    open, so that a runner's failure names its cause."""
-    try:
-        await page.screenshot(path=path)
-    except PlaywrightTimeoutError as error:
-        fonts: list[str] = await page.evaluate(_FONTS)
-        raise AssertionError(
-            f"the shot timed out: fonts {fonts}, open requests {list(requests.open.values())}"
-        ) from error
-
-
-async def test_the_settings_card_says_what_a_switch_waits_for_and_how_chrome_stands_after_it(
-    data_dir: Path, own_home: Path, site: str, tmp_path: Path
-) -> None:
-    """Item 261: while the switch to My Chrome is under way the card says what it waits for; when the switch fails, the
-    card says why and reads Chrome again, which the switch may have opened (here a Chrome whose remote debugging is
-    off), and Own Chrome stays chosen. In Chrome, wide and on a phone, light and dark."""
-    opened: list[asyncio.subprocess.Process] = []
-    async with _served(own_home) as address, async_playwright() as playwright:
-        host, port = "127.0.0.1", int(address.rpartition(":")[2])
-        browser: Browser = await playwright.chromium.launch(
-            channel=load_default_config().browser.channel, headless=True
-        )
-        try:
-            for width, scheme in _SHOTS:
-                # Without the service worker: once it controls the page, the switch's request passes through it and
-                # not through the route that holds it.
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 900},
-                    color_scheme=scheme,
-                    reduced_motion="reduce",
-                    service_workers="block",
-                )
-                requests: _OpenRequests = _OpenRequests(page)
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.goto(f"{address}/#/settings/browser")
-                card: Locator = page.locator(".settings-pane")
-                chrome_fact: Locator = (
-                    card.locator("dl div")
-                    .filter(has=page.locator("dt", has_text=re.compile(r"^Chrome$")))
-                    .locator("dd")
-                )
-                await expect(chrome_fact).to_have_text("running" if opened else "not running")
-                released: asyncio.Event = asyncio.Event()
-                await page.route("**/api/browser/mode", held_until(released))
-                await card.get_by_role("button", name="My Chrome").click()
-                waiting: Locator = card.locator(".note[role='status']")
-                await expect(waiting).to_be_visible()
-                await expect(waiting).to_contain_text("Dot opens it when it is closed")
-                await expect(waiting).to_contain_text("choose Allow")
-                await card.scroll_into_view_if_needed()
-                await _shot(page, tmp_path / f"waiting-{width}-{scheme}.png", requests)
-                if not opened:
-                    # What the switch's click on Chrome's icon starts here: a Chrome whose remote debugging is off.
-                    opened.append(await spawn_chrome_without_debugging(data_dir, f"{site}/mine"))
-                    await wait_for_profile(data_dir)
-                released.set()
-                await expect(card.locator(".note.bad")).to_contain_text("does not allow remote debugging")
-                await expect(waiting).to_be_hidden()
-                await expect(chrome_fact).to_have_text("running")
-                await expect(card.get_by_role("button", name="Own Chrome")).to_have_attribute("aria-pressed", "true")
-                await _shot(page, tmp_path / f"after-{width}-{scheme}.png", requests)
-                await page.close()
-        finally:
-            await browser.close()
-            for process in opened:
-                await stop_process(process)
 
 
 class _Interface(BaseHTTPRequestHandler):

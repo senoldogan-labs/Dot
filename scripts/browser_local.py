@@ -3,11 +3,9 @@ Merging does not invoke this script (item 3190). The hosted browser night is sep
 
 Commands (each one runs in the repository's root; ``uv run python scripts/browser_local.py <command>``):
 
-- ``prepare``: what the browser tests need and a fresh clone lacks. ``npm ci --ignore-scripts`` when ``node_modules``
-  has no esbuild (``tests/smoke/test_web_bundle.py`` builds the web bundle with it, and errors at setup without it)
-  and ``playwright install chromium chromium-headless-shell webkit`` (``tests/smoke/test_plain_words.py`` and others
-  launch the headless shell, which ``playwright install chromium`` alone does not fetch: their setup errors). Both
-  are no-ops when present. Every other command runs it first unless given ``--no-prepare``.
+- ``prepare``: what the browser tests need and a fresh clone lacks: ``playwright install chromium
+  chromium-headless-shell webkit`` (some launch the headless shell, which ``playwright install chromium`` alone does
+  not fetch: their setup errors), a no-op when present. Every other command runs it first unless given ``--no-prepare``.
 - ``full [-n N] [--no-record]``: every browser test, the files longest first so that the longest does not start last
   (the order of the times the last run recorded, else ``.github/browser_times.json``), with throw-away DOT_HOME,
   DOT_LOG_DIR and DOT_CHROME_DIR, DOT_TAILSCALE at a path that is not there, and ``-n`` workers (default
@@ -200,11 +198,7 @@ def _step(argv: list[str], root: Path, why: str) -> None:
 
 
 def prepare(root: Path) -> None:
-    """What the browser tests need: the interface tooling (the web bundle's esbuild) and Playwright's browsers."""
-    if not (root / "node_modules" / "esbuild").is_dir():
-        _step(
-            ["npm", "ci", "--ignore-scripts"], root, "tests/smoke/test_web_bundle.py builds the web bundle with esbuild"
-        )
+    """What the browser tests need: Playwright's browsers."""
     _step(
         ["uv", "run", "playwright", "install", *PLAYWRIGHT_BROWSERS],
         root,
@@ -307,9 +301,7 @@ def _report(result: Result, label: str) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument(
-        "--no-prepare", action="store_true", help="do not look for node_modules and Playwright's browsers"
-    )
+    parser.add_argument("--no-prepare", action="store_true", help="do not look for Playwright's browsers")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare", help="install what the browser tests need")
     full = commands.add_parser("full", help="every browser test")

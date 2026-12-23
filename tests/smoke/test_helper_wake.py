@@ -13,14 +13,12 @@ other run (they are told apart by the first words a helper is given).
 
 import asyncio
 import re
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, async_playwright, expect
 
 from dotagent.agent import manager as manager_module
 from dotagent.agent.helper_reports import (
@@ -43,10 +41,6 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelInfo, ModelReply, user_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
-from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.endings import RESULT_RESTARTED, RESULT_SHUTDOWN, RESULT_STOPPED
 from dotagent.store.models import (
     WORKING_STATUSES,
@@ -61,7 +55,6 @@ from dotagent.tools.shell import read_login_env
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 GOAL: str = "Run the plan."
-TOKEN: str = "helper-wake-test-token"
 WAIT_S: float = 40.0
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 # What the goal of every helper starts with: the model told apart by it plays the helper.
@@ -652,103 +645,6 @@ async def test_a_report_the_chat_could_not_be_woken_for_is_read_by_the_next_run_
         assert (await _ended(manager, next_run.id)).status == "done"
         assert "Report of late: all good." in await _thread_text(runtime, parent.thread_id)
         assert await kept_detached(runtime.store) == [] and not manager._untold
-
-
-@asynccontextmanager
-async def _served(login_env: dict[str, str], model: _Roles) -> AsyncIterator[tuple[Runtime, RunManager, str]]:
-    """``_session``'s runtime and runs, served by a real server at the address it yields."""
-    async with _session(login_env, model) as (runtime, manager):
-        stopping: asyncio.Event = asyncio.Event()
-        listener = bind_listener("127.0.0.1", 0)
-        port: int = listener.getsockname()[1]
-        context: ServerContext = ServerContext(
-            runtime=runtime,
-            manager=manager,
-            scheduler=None,
-            token=TOKEN,
-            host="127.0.0.1",
-            port=port,
-            started_at=time.time(),
-            stopping=stopping,
-        )
-        server: DotServer = DotServer(serving_config(create_app(context)), stopping)
-        serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-        while not server.started:
-            assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
-        try:
-            yield runtime, manager, f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            stopping.set()
-            await serving
-
-
-@pytest.mark.browser
-async def test_the_line_over_the_composer_says_the_run_waits_only_while_it_is_blocked_on_its_helpers(
-    login_env: dict[str, str],
-) -> None:
-    """While the run waits, the line says "Waiting for 1 helper"; once a message released it, the same line says the
-    subagent keeps working in the background, and a page loaded again says the same."""
-    roles: _Roles = _Roles(
-        main=[ScriptedTurn(text="", calls=(_delegate("slow"),)), _turn("shell", {"command": "sleep 60"})],
-        helpers=[_turn("shell", {"command": "sleep 60"})],
-    )
-    async with _served(login_env, roles) as (runtime, manager, address), async_playwright() as playwright:
-        parent: RunRecord = await _start(manager)
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            shots: tuple[tuple[int, Literal["light", "dark"]], ...] = ((1280, "light"), (390, "dark"))
-            for width, scheme in shots:
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": 900}, color_scheme=scheme, reduced_motion="reduce"
-                )
-                await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-                await page.goto(f"{address}/#/runs/{parent.id}")
-                # How the helpers stand is the name of their part of the bar (item 2251: the line over it is gone).
-                line = page.locator(".capsule-helpers" if width == 1280 else '.dockbar [data-segment="helpers"]')
-                if width == 1280:
-                    # The bar's own part says the wait (capsule.js).
-                    await expect(page.locator(".capsule-time")).to_have_text(
-                        "Waiting for 1 helper", timeout=WAIT_S * 1000
-                    )
-                    manager.steer(parent.id, "Stop waiting.", ())
-                await expect(line).to_have_attribute(
-                    "aria-label", re.compile(r"1 helper keeps working in the background$"), timeout=WAIT_S * 1000
-                )
-                await page.close()
-            await manager.stop(parent.id)
-            assert (await _ended(manager, parent.id)).status == "cancelled"
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-async def test_a_rows_wait_on_its_helper_goes_when_a_message_lets_the_helper_go(login_env: dict[str, str]) -> None:
-    """Item 2010: the sidebar's row of a chat whose run waits on its helper says "Waiting for 1 helper…"; once a message
-    released the run from its wait (``helper_released``, with the run still at work and no run's end to reload on), the
-    open page's row says it no more."""
-    roles: _Roles = _Roles(
-        main=[ScriptedTurn(text="", calls=(_delegate("slow"),)), _turn("shell", {"command": "sleep 60"})],
-        helpers=[_turn("shell", {"command": "sleep 60"})],
-    )
-    async with _served(login_env, roles) as (runtime, manager, address), async_playwright() as playwright:
-        parent: RunRecord = await _start(manager)
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
-            await page.goto(ui_url("127.0.0.1", int(address.rpartition(":")[2]), TOKEN))
-            row = page.locator(f'.side-run[href="#/runs/{parent.id}"]').first
-            waiting = re.compile("Waiting for 1 helper…")
-            await expect(row).to_have_attribute("aria-label", waiting, timeout=WAIT_S * 1000)
-            manager.steer(parent.id, "Stop waiting.", ())
-            await expect(row).not_to_have_attribute("aria-label", waiting, timeout=WAIT_S * 1000)
-            assert (await runtime.store.get_run(parent.id)).status == "running"
-            await page.close()
-            await manager.stop(parent.id)
-            assert (await _ended(manager, parent.id)).status == "cancelled"
-        finally:
-            await browser.close()
 
 
 async def test_a_helper_whose_end_the_store_has_not_taken_is_kept_and_told_once_it_has(

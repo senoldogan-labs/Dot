@@ -1,4 +1,4 @@
-"""``dotx daemon``, ``dotx open``, ``dotx url`` and ``dotx service``: run Dot in the background and open its UI."""
+"""``dotx daemon`` and ``dotx service``: run Dot in this terminal, or keep it running in the background."""
 
 import asyncio
 import hmac
@@ -15,13 +15,11 @@ from pydantic import TypeAdapter, ValidationError
 from dotagent.cli_commands import (
     Command,
     DaemonCommand,
-    OpenCommand,
     ServiceInstallCommand,
     ServicePermissionsCommand,
     ServiceRestartCommand,
     ServiceStatusCommand,
     ServiceUninstallCommand,
-    UrlCommand,
 )
 from dotagent.config import AppConfig, load_user_config
 from dotagent.core.errors import ConfigError, InvalidValueError, ServiceError
@@ -62,11 +60,10 @@ from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool
 from dotagent.restart_flag import RestartFlag, read_flag
 from dotagent.restart_request import RestartWhenIdle, duration_words, not_installed, request_restart_when_idle
 from dotagent.server.guard import PROOF_PATH, daemon_proof, read_token
-from dotagent.server.links import base_url, health_url, ui_url
+from dotagent.server.links import base_url, health_url
 from dotagent.server.views import AwakeState, HealthView, PermissionsView, ProofView
 from dotagent.service_summary import ServiceReading, job_line, read_service_status
 
-_OPEN: str = "/usr/bin/open"
 _PBCOPY: str = "/usr/bin/pbcopy"
 _PROBE_TIMEOUT_S: float = 3.0
 # The daemon answers once macOS has been asked; the dialogs themselves wait for the user.
@@ -199,17 +196,6 @@ async def prove_daemon(client: httpx.AsyncClient, host: str, port: int, token: s
         )
 
 
-async def reachable_ui_url(config: AppConfig) -> str:
-    """The address that opens the UI already signed in, once what answers at the daemon's address has proven that it
-    holds the token (:func:`prove_daemon`): a page that another program served there would read the token in it."""
-    host: str = config.server.host
-    port: int = config.server.port
-    token: str = await asyncio.to_thread(_token_of, token_path())
-    async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT_S, trust_env=False) as client:
-        await prove_daemon(client, host, port, token)
-    return ui_url(host, port, token)
-
-
 async def daemon_left_out(config: AppConfig) -> list[LeftOutTool] | None:
     """The tools the running daemon left out of its connected servers (item 1001), once it has proven that it holds the
     token (:func:`prove_daemon`); ``None`` when no daemon answers, as ``dotx doctor`` starts no server itself."""
@@ -246,47 +232,15 @@ async def daemon_left_out(config: AppConfig) -> list[LeftOutTool] | None:
         ) from exc
 
 
-async def open_in_browser(address: str) -> None:
-    process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-        _OPEN, address, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    _, stderr = await process.communicate()
-    if process.returncode != 0:
-        raise ServiceError(
-            "the default browser could not be opened",
-            {
-                "command": _OPEN,
-                "returncode": process.returncode,
-                "stderr": _clip(stderr.decode("utf-8", "replace"), _BODY_CHARS),
-            },
-        )
-
-
 async def cmd_daemon(command: DaemonCommand) -> int:
     from dotagent.server.daemon import run_daemon
 
     config: AppConfig = load_user_config()
     sys.stderr.write(
         f"Dot daemon on {base_url(config.server.host, config.server.port)}; log: {_own_log()}. "
-        "Open the UI with 'dotx open' from another terminal; stop with Ctrl-C.\n"
+        "Pair your iPhone with Dot Pair; stop with Ctrl-C.\n"
     )
     return await run_daemon(config)
-
-
-async def cmd_open(command: OpenCommand) -> int:
-    await open_in_browser(await reachable_ui_url(load_user_config()))
-    sys.stdout.write("Opened the Dot UI in your default browser.\n")
-    return 0
-
-
-async def cmd_url(command: UrlCommand) -> int:
-    """The signed-in address on this Mac, then one per name of ``[server] reach`` for the phone on your own network."""
-    config: AppConfig = load_user_config()
-    address: str = await reachable_ui_url(config)
-    sys.stdout.write(f"{address}\n")
-    for name in config.server.reach:
-        sys.stdout.write(f"https://{name}/{address.rsplit('/', 1)[1]}\n")
-    return 0
 
 
 def _restart_line(waiting: JobState | None, flag: RestartFlag | None = None, now: float | None = None) -> str:
@@ -441,7 +395,7 @@ async def cmd_service_install(command: ServiceInstallCommand) -> int:
     sys.stdout.write(
         f"The daemon answers at {base_url(config.server.host, config.server.port)} (version {health.version}). "
         "It starts at every login and again after a crash.\n"
-        "Open the UI with 'dotx open'. Run 'dotx service restart' after changing the configuration.\n"
+        "Pair your iPhone with Dot Pair. Run 'dotx service restart' after changing the configuration.\n"
         f"macOS asks for Dot, the app {app_path(dot_home())} that runs the daemon, and grants Accessibility and "
         "Screen Recording to it: allow Dot in System Settings > Privacy & Security, or desktop actions fail. "
         "'dotx service permissions' leads you through them.\n"
@@ -612,10 +566,6 @@ async def dispatch(command: Command) -> int:
     match command:
         case DaemonCommand():
             return await cmd_daemon(command)
-        case OpenCommand():
-            return await cmd_open(command)
-        case UrlCommand():
-            return await cmd_url(command)
         case ServiceInstallCommand():
             return await cmd_service_install(command)
         case ServiceUninstallCommand():

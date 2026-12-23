@@ -198,10 +198,10 @@ def _local_file_hint(url: str) -> str:
     """What to do instead of opening ``url``, a ``file:`` address (item 596): the browser opens no file of this Mac,
     since a page opened from disk could lead it to any other (a key, a password store) past the rules on reading files.
     A file is read with read_file, which those rules judge. A page Dot made in its workspace is shown by its path with
-    show_page (item 598), sandboxed in the conversation, whose Open shows it full size in the owner's browser, and whose
+    show_page (item 598), sandboxed in the conversation, where it opens full screen, and whose
     address the run's own browser opens to look at it (item 601, said here since item 1344); any other
-    file of the workspace reaches the owner by its path, written in code in the answer, which the panel beside the
-    conversation shows. Nothing here serves a folder on this Mac's own address: a server of the Mac opens as any site,
+    file of the workspace reaches the owner by its path, written in code in the answer, which the
+    conversation opens. Nothing here serves a folder on this Mac's own address: a server of the Mac opens as any site,
     and a folder named by a page would bring the files around it within reach (item 596's review). Empty for an address
     that is no file."""
     parts = urlsplit(url)
@@ -216,14 +216,14 @@ def _local_file_hint(url: str) -> str:
         return words + (
             f" To show the owner this page, give its path to {SHOW_PAGE_TOOL} ({USE_TOOLS_TOOL} with the group"
             f" {group_of(SHOW_PAGE_TOOL)} turns it on): it is drawn in the conversation with the files beside it that"
-            " it names written in (item 600), and its Open shows it full size in the owner's browser. What its scripts"
+            " it names written in (item 600), and it opens full screen there. What its scripts"
             f" load by themselves does not load, but for libraries from {', '.join(LIBRARY_HOSTS)}. To look at it"
             f" yourself (a screenshot, a script, another width), open the address {SHOW_PAGE_TOOL} answers with in"
             f" {_OPEN_TOOL}: that page opens in the browser."
         )
     return words + (
-        f" To show the owner a file made in the workspace, write its path in code in the answer (`{path}`): the panel"
-        " beside the conversation shows it."
+        f" To show the owner a file made in the workspace, write its path in code in the answer (`{path}`): the"
+        " conversation opens it."
     )
 
 

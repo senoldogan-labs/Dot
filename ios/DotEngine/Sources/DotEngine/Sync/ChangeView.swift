@@ -2,8 +2,7 @@ import Foundation
 
 // A file a chat's runs changed, as the phone shows it (item 2017): the unified diff read into numbered rows, a
 // new file read as the file, a format chosen from its name (code by language, Markdown, JSON, an image or a PDF) and
-// code coloured by a small scanner of its language. The web reads the same way (static/js/diffview.js); the two keep
-// one set of rules. Pure.
+// code coloured by a small scanner of its language. Pure.
 
 /// What a row of a diff is: a hunk's head, a line added, removed or kept.
 public enum DiffRowKind: String, Sendable, Hashable {

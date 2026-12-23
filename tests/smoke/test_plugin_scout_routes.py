@@ -17,7 +17,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from structlog.testing import capture_logs
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -284,33 +283,13 @@ async def test_an_update_found_against_another_version_changes_nothing(
     assert (await client.post("/api/plugin-scout/nothing/install")).status_code == 404
 
 
-async def test_look_now_starts_one_night_and_the_page_sees_it_run(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+async def test_the_page_sees_a_night_run(
+    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]],
 ) -> None:
     client, runtime, _plugins, _trash, _hashes = setup
-    release: asyncio.Event = asyncio.Event()
-    nights: list[float] = []
-    lock: asyncio.Lock = scout_service._lock(runtime)
-
-    async def night(given: Runtime, now: float) -> ScoutState:
-        async with lock:
-            nights.append(now)
-            await release.wait()
-            done: ScoutState = ScoutState(last_run=now, last_summary="0 proposed")
-            await scout_service.save(given.store, done)
-            return done
-
-    monkeypatch.setattr(scout_service, "night", night)
-    started: JsonObject = (await client.post("/api/plugin-scout/look")).raise_for_status().json()
-    assert started["running"] is True
-    again: JsonObject = (await client.post("/api/plugin-scout/look")).raise_for_status().json()
-    assert again["running"] is True and len(nights) == 1
-    release.set()
-    async with asyncio.timeout(5):
-        async with lock:
-            pass
+    async with scout_service._lock(runtime):
+        assert (await client.get("/api/plugin-scout")).json()["running"] is True
     assert (await client.get("/api/plugin-scout")).json()["running"] is False
-    assert (await client.get("/api/plugin-scout")).json()["last_summary"] == "0 proposed"
 
 
 async def test_an_install_made_while_a_night_looks_is_kept_when_the_night_ends(
@@ -334,53 +313,29 @@ async def test_an_install_made_while_a_night_looks_is_kept_when_the_night_ends(
 
     monkeypatch.setattr(scout_service, "run_night", night)
     monkeypatch.setattr(scout_service, "optional_secret", lambda name: None)
-    assert (await client.post("/api/plugin-scout/look")).status_code == 200
+    looks: asyncio.Task[ScoutState] = asyncio.create_task(scout_service.night(runtime, 2000.0))
     await asyncio.wait_for(looking.wait(), 5)
     installed: httpx.Response = await client.post("/api/plugin-scout/racing/install")
     assert installed.status_code == 200, installed.text
     release.set()
-    async with asyncio.timeout(5):
-        async with scout_service._lock(runtime):
-            pass
+    await asyncio.wait_for(looks, 5)
     state: ScoutState = await scout_service.load(runtime.store)
     assert {(one.id, one.state) for one in state.candidates} == {("brand-new", "proposed"), ("racing", "installed")}
     assert (plugins / "racing" / "skills" / "weekly-report" / "SKILL.md").is_file()
 
 
-async def test_look_now_is_refused_while_the_emergency_stop_is_engaged(
+async def test_a_night_is_refused_while_the_emergency_stop_is_engaged(
     setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]],
 ) -> None:
-    client, runtime, _plugins, _trash, _hashes = setup
+    _client, runtime, _plugins, _trash, _hashes = setup
     stop: Path = failsafe_path()
     await asyncio.to_thread(stop.touch)
     try:
-        refused: httpx.Response = await client.post("/api/plugin-scout/look")
+        with pytest.raises(ScoutStopped, match="emergency stop"):
+            await scout_service.night(runtime, 2000.0)
     finally:
         await asyncio.to_thread(stop.unlink)
-    assert refused.status_code == 409 and "emergency stop" in refused.text
     assert not scout_service.running(runtime)
-
-
-async def test_look_now_twice_at_once_starts_one_night(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The review of the second push: the second Look now came before the first night took its lock, and queued a
-    second whole night."""
-    client, _runtime, _plugins, _trash, _hashes = setup
-    started: list[float] = []
-    release: asyncio.Event = asyncio.Event()
-
-    async def night(given: Runtime, now: float) -> ScoutState:
-        started.append(now)
-        await release.wait()
-        return ScoutState(last_run=now)
-
-    monkeypatch.setattr(scout_service, "night", night)
-    first, second = await asyncio.gather(client.post("/api/plugin-scout/look"), client.post("/api/plugin-scout/look"))
-    assert first.json()["running"] is True and second.json()["running"] is True
-    await asyncio.sleep(0.05)
-    assert len(started) == 1
-    release.set()
 
 
 async def test_a_proposal_being_installed_is_neither_skipped_nor_installed_twice(
@@ -502,17 +457,6 @@ async def test_revert_is_refused_for_a_version_installed_again_after_a_remove(
     refused: httpx.Response = await client.post("/api/plugin-gallery/deploy/revert")
     assert refused.status_code == 409 and "not an update Dot took" in refused.text
     assert "previews" not in (plugins / "deploy" / "skills" / "deploy" / "SKILL.md").read_text(encoding="utf-8")
-
-
-async def test_an_emergency_stop_during_look_now_is_logged_as_a_stop_not_a_failure() -> None:
-    async def stopped() -> ScoutState:
-        raise ScoutStopped("the emergency stop is engaged: the look ended where it was", {})
-
-    task: asyncio.Task[ScoutState] = asyncio.create_task(stopped())
-    await asyncio.gather(task, return_exceptions=True)
-    with capture_logs() as logs:
-        routes_gallery._looked(task)
-    assert [(one["event"], one["log_level"]) for one in logs] == [("scout_stopped", "info")]
 
 
 async def test_a_revert_fails_the_update_proposed_from_the_version_it_took_back(

@@ -1,10 +1,9 @@
-"""Pausing one of the owner's agents (item 465), through a real scheduler and the daemon's routes with a stand-in
-model: a paused agent's repeating schedule is skipped to its next time and counts nothing, a one-time one waits, still
-due, and fires once the agent is resumed; Run now and the owner's own messages still reach the agent; an agent that
-cannot be read fires nothing; the pause is kept by the editor's Save; and the agents and schedules pages say it."""
+"""Pausing one of the owner's agents (item 465), through a real scheduler and the daemon's routes with a stand-in model:
+a paused agent's repeating schedule is skipped to its next time and counts nothing, a one-time one waits, still due, and
+fires once the agent is resumed; Run now and the owner's own messages still reach the agent; an agent that cannot be
+read fires nothing; the pause is kept by the editor's Save."""
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
@@ -14,7 +13,6 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -32,7 +30,6 @@ from dotagent.scheduler.runner import FiringWindow, Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -378,55 +375,3 @@ async def test_an_agent_that_cannot_be_read_fires_nothing(
         await scheduler.tick(schedule.next_run_at + 1)
     assert schedule.id not in scheduler._in_flight
     assert (await runtime.store.get_schedule(schedule.id)).last_status.startswith("failed to fire")
-
-
-@pytest.mark.browser
-async def test_the_pages_say_an_agent_is_paused_and_pause_turns_into_resume(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    resting: AgentRecord = await _agent(client, "Rester")
-    schedule: ScheduleRecord = await _schedule(
-        client, {"name": "rests", "goal": "Look.", "cron": "0 9 * * *", "agent_id": resting.id}
-    )
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            for width, height, scheme in ((1280, 900, "light"), (390, 844, "dark")):
-                phone: bool = width < 720
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height},
-                    color_scheme=scheme,
-                    is_mobile=phone,
-                    has_touch=phone,
-                    reduced_motion="reduce",
-                )
-                await page.goto(ui_url("127.0.0.1", port, TOKEN))
-                await page.goto(f"http://127.0.0.1:{port}/#/agents/{resting.id}")
-                # Pause and Resume stand in the "…" of the agent's page (item 993).
-                more: Locator = page.locator(".stage-tools").get_by_role("button", name=re.compile(r"^More for "))
-                await more.click()
-                await page.get_by_role("menuitem", name="Pause").click()
-                await expect(page.locator(".agent-paused")).to_be_visible()
-                await expect(page.locator(".agent-paused")).to_contain_text("your messages here still go through")
-                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                await page.screenshot(path=str(tmp_path / f"paused-{width}-{scheme}.png"), full_page=True)
-                await page.goto(f"http://127.0.0.1:{port}/#/agents")
-                row: Locator = page.locator(f'[data-agent="{resting.id}"]')
-                await expect(row.locator(".badge", has_text="Paused")).to_be_visible()
-                await page.goto(f"http://127.0.0.1:{port}/#/schedules")
-                scheduled: Locator = page.locator(f'[data-schedule="{schedule.id}"]')
-                # The pause stands on the row's line, not under its Details (item 1136).
-                await expect(scheduled.locator(".when-line .badge", has_text="Rester is paused")).to_be_visible()
-                await page.goto(f"http://127.0.0.1:{port}/#/agents/{resting.id}")
-                await more.click()
-                await page.get_by_role("menuitem", name="Resume").click()
-                await expect(page.locator(".agent-paused")).to_have_count(0)
-                await more.click()
-                await expect(page.get_by_role("menuitem", name="Pause")).to_be_visible()
-                await page.keyboard.press("Escape")
-                await expect(page.locator(".agent-paused")).to_have_count(0)
-                await page.close()
-        finally:
-            await browser.close()

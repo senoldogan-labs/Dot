@@ -1,13 +1,10 @@
-"""The ASGI application: the JSON API, the live streams and the browser UI, behind the local guard."""
+"""The ASGI application: the JSON API and the live streams, behind the local guard."""
 
 import asyncio
 import functools
-import mimetypes
-import os
 import re
 import traceback
 from contextlib import suppress
-from pathlib import Path, PurePath
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -15,7 +12,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import JsonValue, TypeAdapter
 from starlette.exceptions import HTTPException
-from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dotagent import __version__
@@ -38,9 +34,7 @@ from dotagent.core.errors import (
     PhoneSetupError,
     PluginError,
     PrecheckError,
-    PreviewError,
     ProviderError,
-    PushSubscriptionHeld,
     RegistrationOutrun,
     RunConflict,
     SavedOutputConflict,
@@ -56,12 +50,11 @@ from dotagent.core.errors import (
 )
 from dotagent.core.first_word import begin_request
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import looks_dir, phone_access_path, phones_path
+from dotagent.core.paths import phone_access_path, phones_path
 from dotagent.core.text import redact_json, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.mcp.masking import masked_context
 from dotagent.phone.access import AccessReports
-from dotagent.previews.quicklook import QuickLook, open_quick_look
 from dotagent.secrets import diagnostic_mask
 from dotagent.server.bodylimit import BODY_DEADLINE_S, BODY_FLOOR_BYTES_PER_S, BodyLimit
 from dotagent.server.bodylimit import MOST as BODY_MOST
@@ -70,12 +63,10 @@ from dotagent.server.compress import GzipExceptEventStreams
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
 from dotagent.server.guard import LocalGuard, needs_token
-from dotagent.server.kept_pages import KeptPage, KeptPages, ServedPages, keep_pages
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_about import about_router
 from dotagent.server.routes_access import access_router
 from dotagent.server.routes_accounts import accounts_router
-from dotagent.server.routes_agenda import agenda_router
 from dotagent.server.routes_agents import agents_router
 from dotagent.server.routes_assistant import assistant_router
 from dotagent.server.routes_backups import backups_router
@@ -87,7 +78,7 @@ from dotagent.server.routes_data import memories_router, rules_router, schedules
 from dotagent.server.routes_desktop_hold import desktop_hold_router
 from dotagent.server.routes_doctor import doctor_router
 from dotagent.server.routes_drafts import drafts_router
-from dotagent.server.routes_files import files_router, looks_router
+from dotagent.server.routes_files import files_router
 from dotagent.server.routes_gallery import gallery_router
 from dotagent.server.routes_keys import keys_router
 from dotagent.server.routes_macstats import mac_stats_router
@@ -99,7 +90,6 @@ from dotagent.server.routes_phone_asks import phone_asks_router
 from dotagent.server.routes_phone_metrics import phone_metrics_router
 from dotagent.server.routes_proactive import proactive_router, standing_orders_router
 from dotagent.server.routes_prompt import prompt_router
-from dotagent.server.routes_providers import providers_router
 from dotagent.server.routes_queue import queue_router
 from dotagent.server.routes_reactions import reactions_router
 from dotagent.server.routes_repair import repair_router
@@ -108,7 +98,6 @@ from dotagent.server.routes_restart import restart_router
 from dotagent.server.routes_runs import rewind_router, runs_router
 from dotagent.server.routes_saved import saved_router
 from dotagent.server.routes_service import service_router
-from dotagent.server.routes_snapshots import snapshots_router
 from dotagent.server.routes_system import (
     awake_state,
     capabilities_router,
@@ -117,10 +106,7 @@ from dotagent.server.routes_system import (
     system_router,
 )
 from dotagent.server.routes_talk import talk_router
-from dotagent.server.routes_teach import teach_router
 from dotagent.server.routes_teams import team_hiding_router, teams_router
-from dotagent.server.routes_tells import tells_router
-from dotagent.server.routes_themes import themes_router
 from dotagent.server.routes_threads import threads_router
 from dotagent.server.routes_unscheduled import unscheduled_router
 from dotagent.server.routes_updates import updates_router
@@ -129,13 +115,12 @@ from dotagent.server.routes_vaultitems import vault_items_router
 from dotagent.server.routes_voice import voice_router
 from dotagent.server.routes_watch import watch_router
 from dotagent.server.routes_websearch import websearch_router
-from dotagent.server.shared_assets import asset_routes, keep_assets
+from dotagent.server.shared_assets import face_routes
 from dotagent.server.views import ErrorView
-from dotagent.voice.talk_session import cadence_importable, cadence_static, read_cadence_control
+from dotagent.voice.talk_session import cadence_importable, read_cadence_control
 
 log = get_logger(__name__)
 
-STATIC_DIR: Path = Path(__file__).parent / "static"
 _JSON_LIST: TypeAdapter[list[JsonValue]] = TypeAdapter(list[JsonValue])
 _SERVER_FAULT: int = 500
 # The words of an error that is not one of Dot's own, as a response carries them; the log keeps them whole.
@@ -159,14 +144,12 @@ _STATUS_BY_ERROR: tuple[tuple[type[DotError], int], ...] = (
     (UndoError, 409),
     (ElsewhereError, 409),
     (GalleryError, 409),
-    (PushSubscriptionHeld, 409),
     (RegistrationOutrun, 409),
     (InvalidValueError, 422),
     (ConfigError, 422),
     (ToolInputError, 422),
     (ToolExecutionError, 422),
     (BrowserError, 422),
-    (PreviewError, 422),
     (PhoneSetupError, 422),
     (ChannelError, 422),
     (SignInError, 422),
@@ -273,26 +256,6 @@ class _AnswerFaults:
             await response(scope, receive, send)
 
 
-# The files of Cadence's static folder a call with Dot loads (items 2652 and 2744): its page client and its audio
-# worklets, and its listening sounds (``acks/<voice>/<sound>.pcm``) and the list of them (``acks/<voice>/index.json``,
-# which the client reads first: without it no sound ever loads, item 2704).
-_CADENCE_CLIENT: frozenset[str] = frozenset({"cadence-voice.js", "worklets.js"})
-_ACKS_LIST: str = "index.json"
-
-
-class _CadenceFiles(StaticFiles):
-    """Cadence's page client, its audio worklets and its listening sounds (item 2652), and nothing else of its folder:
-    never its demo page (``index.html``), which a call does not use, by any spelling (APFS matches names
-    without case: the security review)."""
-
-    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
-        parts: tuple[str, ...] = PurePath(path).parts
-        sound: bool = len(parts) == 3 and parts[0] == "acks" and (parts[2].endswith(".pcm") or parts[2] == _ACKS_LIST)
-        if path not in _CADENCE_CLIENT and not sound:
-            return "", None
-        return super().lookup_path(path)
-
-
 # The routes by which a message of the owner's begins or steers a run (items 3257 and 3890).
 _MESSAGE_ROUTES: re.Pattern[str] = re.compile(
     r"/api/(runs(/[^/]+/steer)?|threads/[^/]+/queue(/resume)?|queue/[^/]+/(steer|now))"
@@ -312,17 +275,14 @@ class _FirstWordRequest:
 
 
 def create_app(ctx: ServerContext) -> FastAPI:
-    """Build the application for one running Dot; the guard wraps everything, the UI files answer last, as they were
-    when it was built (item 309, :mod:`dotagent.server.kept_pages`)."""
-    assets: dict[str, KeptPage] = keep_assets()
-    pages: KeptPages = keep_pages(STATIC_DIR, source=os.environ.get("DOT_WEB_SOURCE") == "1", assets=assets)
+    """Build the application for one running Dot; the guard wraps everything."""
     app: FastAPI = FastAPI(title="Dot", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(
         health_router(ctx.notifications, functools.partial(awake_state, ctx.runtime.config, ctx.runtime.work_awake))
     )
     phones: PairedPhones = ctx.phones if ctx.phones is not None else PairedPhones.load(phones_path())
     app.include_router(proof_router(ctx.token, phones))
-    app.include_router(system_router(ctx, pages.build, phones))
+    app.include_router(system_router(ctx, phones))
     app.include_router(restart_router())
     app.include_router(service_router())
     app.include_router(capabilities_router())
@@ -335,10 +295,8 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(rewind_router(ctx))
     app.include_router(queue_router(ctx))
     app.include_router(reactions_router(ctx))
-    app.include_router(tells_router(ctx))
     app.include_router(unscheduled_router(ctx))
     app.include_router(branch_router(ctx))
-    app.include_router(agenda_router(ctx))
     app.include_router(phone_asks_router(ctx))
     app.include_router(access_router(ctx, phones, AccessReports.load(phone_access_path())))
     app.include_router(desktop_hold_router(ctx))
@@ -353,27 +311,21 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(agents_router(ctx))
     app.include_router(teams_router(ctx))
     app.include_router(team_hiding_router(ctx))
-    app.include_router(teach_router(ctx))
     app.include_router(browser_router(ctx))
     app.include_router(connections_router(ctx))
     app.include_router(mcp_router(ctx))
     app.include_router(gallery_router(ctx))
     app.include_router(keys_router(ctx, phones))
     app.include_router(prompt_router(ctx))
-    app.include_router(providers_router(ctx))
     app.include_router(websearch_router(ctx))
-    app.include_router(themes_router())
     app.include_router(pages_router(ctx))
     app.include_router(saved_router(ctx))
     app.include_router(chat_gallery_router(ctx))
-    looks: QuickLook = open_quick_look(looks_dir())
-    app.include_router(files_router(ctx, looks))
-    app.include_router(looks_router(looks))
+    app.include_router(files_router(ctx))
     app.include_router(phone_router(ctx, phones))
     app.include_router(reports_router(ctx))
     app.include_router(phone_metrics_router(ctx, phones))
     app.include_router(channels_router(ctx))
-    app.include_router(snapshots_router(ctx))
     app.include_router(watch_router(ctx))
     app.include_router(repair_router(ctx))
     app.include_router(assistant_router(ctx))
@@ -435,16 +387,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
         phones=phones,
         routes=app.routes,
     )
-    # Added last to be the outermost layer, so that the pages' answers go through gzip as much as the API's (item 381).
+    # Added last to be the outermost layer, so that every answer goes through gzip (item 381).
     app.add_middleware(GzipExceptEventStreams)
-    # The web app manifest has a type of its own that the platform's table may not know.
-    mimetypes.add_type("application/manifest+json", ".webmanifest")
-    app.routes.extend(asset_routes(KeptPages(assets, pages.build)))
-    if cadence:
-        # Cadence's page client, its worklets and its listening sounds (item 2652), for a call with Dot (item 2744).
-        app.mount("/voice/static", _CadenceFiles(directory=cadence_static()), name="voice")
-    # The web interface is mounted only when its index is among the kept pages (item 3399): with its files gone the
-    # daemon still serves the API, shown pages and account callbacks, and `/` is a plain 404, never a 500.
-    if "index.html" in pages.files:
-        app.mount("/", ServedPages(pages), name="ui")
+    app.routes.extend(face_routes())
     return app

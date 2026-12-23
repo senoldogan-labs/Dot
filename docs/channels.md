@@ -1,42 +1,40 @@
 # Channels: reach Dot from your phone's own messaging app
 
-Dot can be reached without Tailscale and without the web UI: from the messaging app of your phone. A *channel* receives
+Dot can be reached without Tailscale and without Dot's app: from the messaging app of your phone. A *channel* receives
 your messages and sends Dot's, and what Dot tells you on its own. There is one, **iMessage**, through the conversation
 you have with yourself (item 572) or, when your iPhone uses another Apple ID than this Mac, the one between the two
-(item 595). Settings › Channels shows where it stands (what macOS has granted, which numbers and addresses are
-connected and, under **Advanced**, what Dot sees of Messages' database) and has its switch. [Dot on the
-phone](phone.md) is the other way, the web UI itself on your phone through your own tailnet.
+(item 595). It is set up in Dot Pair on the Mac ([Set up](#set-up)); **Settings › Channels** on the phone shows whether
+it is on and which numbers and addresses are connected. [Dot on the phone](phone.md) is the other way, Dot's own app on
+your phone through your own tailnet.
 
 ## How it works
 
 A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is posted into a chat of its own,
-**iMessage**, as if you had typed it in the box of the web UI (the same code that sends the box's message). The chat
-stands in a section of its own at the foot of the sidebar, under the chats, with a count, which
-folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the-daemon-the-web-ui-and-the-service)):
+**iMessage**, as if you had typed it in the app (the same code that sends the app's message):
 
 - With no run at work in that chat it starts one. With one at work the message waits in the chat's queue and starts the
   chat's next run when that one ends, as a message typed while a run works does; Dot says so, and that `/stop` stops
   the run at work (item 611).
-- It is your own message, trusted as one typed in the UI. The run starts with the choices the chat keeps for its next
-  follow-up: **Auto** for the mode (the message's words settle it, as in the composer), the approvals of `[policy]
-  approvals`, the default model. Open the chat in Dot and change the choices of its composer (its Chat settings), and the next message of the
+- It is your own message, trusted as one typed in the app. The run starts with the choices the chat keeps for its next
+  follow-up: **Auto** for the mode (the message's words settle it, as in the app), the approvals of `[policy]
+  approvals`, the default model. Open the chat on the phone and change its Chat settings, and the next message of the
   channel starts with what you chose.
-- `/stop` stops every task at work in the chat, a task that runs beside another in it too, as the chat's Stop on its
-  page does (item 2384; the approvals, questions and answers of such a task reach the channel as the chat's own do),
+- `/stop` stops every task at work in the chat, a task that runs beside another in it too, as the chat's Stop in the app
+  does (item 2384; the approvals, questions and answers of such a task reach the channel as the chat's own do),
   and so do the plain words **stop**, **dur** and
   **durdur** (item 611: the owner writes in English and in Turkish). A message that is only one of them, in any case,
   with a closing dot or exclamation mark at most, is a stop: `Stop`, `DUR`, `durdur.`. It is never queued behind the run
   it is meant to stop, it is read in any case (the window of a step that sends, below, does not hold it back), and it
   is not joined to a link that follows it. A sentence that holds one (`please stop and tell me why`) is a message like
   any other. Each run stopped keeps a `stopped_from` event with `channel: "imessage"` and nothing else (item 2619), so a
-  stop from the phone's Messages can be told from one of the pages ([Runs](runs.md)). Dot answers "Stopping the run."
+  stop from the phone's Messages can be told from one made in the app ([Runs](runs.md)). Dot answers "Stopping the run."
   first and the run's end, "The run was stopped.", after it, however slow the channel (item 2964). With no run at work,
   Dot says so and starts nothing.
-- **While the emergency stop is engaged** (the `STOP` file of Dot's home: the button of the web UI, `POST
-  /api/failsafe`, or the file made by hand), a message on the channel starts no run and is not queued either: a message
+- **While the emergency stop is engaged** (the `STOP` file of Dot's home: **Stop everything**, `POST /api/failsafe`, or
+  the file made by hand), a message on the channel starts no run and is not queued either: a message
   queued starts its run when the one at work ends, stop or no stop. Dot answers it, once for each message, that it is
-  stopped, that nothing was started, and that the banner at the top of any page of Dot has the button that releases
-  it; then you send the message again (item 611, [Safety](safety.md#safety)). It is the same check that holds
+  stopped and that nothing was started; release the stop (**Release the stop** in the phone's Settings) and send the
+  message again (item 611, [Safety](safety.md#safety)). It is the same check that holds
   schedules and watchers. A run still in its checks as the emergency stop or a stop of the chat came does not start,
   its message is not queued, and Dot says that it could not start; one being stored at that moment ends as stopped
   (item 3722).
@@ -85,7 +83,7 @@ folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the
   name the answer wrote for it, never by the name of what a link leads to (a link in the workspace to a file in
   `~/.ssh` does not tell that file's name), and the line is masked of the secrets Dot holds as the answer is. A path in
   a block of code names no picture, only a run that ended done sends any, and a picture that Messages does not take is
-  told in a line of its own after the others (the log has `channel_picture_not_sent`, and the tab's *Last error* the
+  told in a line of its own after the others (the log has `channel_picture_not_sent`, and *Last error* the
   reason).
   **Messages is handed a copy, not the file**: on a recent macOS Messages does not read every folder an AppleScript
   names (a file in `~/Documents` fails after the words of the message have gone), and `~/Pictures` is the folder
@@ -103,7 +101,7 @@ folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the
   cannot edit a message it sent, so "live" is a few messages and not a stream: a run started from the channel sends one
   message after 15 seconds of work, then at most one a minute, and four in all; a run that ends sooner sends only its
   answer, and none comes after the answer. A message tells what happened since the one before, in plain lines, the
-  newest last: the three newest things the run did, in the words the page uses for them (*ran a command*, *used the
+  newest last: the three newest things the run did, in the words the app uses for them (*ran a command*, *used the
   desktop*, *read a page: example.com*, *wrote notes.txt*, *searched the web: …*), and the first sentence of its newest
   thought (*Thought: …*, at most 160 characters) when the model thinks. A command is told as *ran a command*, never
   its text, and the same thing again and again is counted (*used the desktop ×3*) (item 918 made it plain). A message
@@ -120,9 +118,9 @@ folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the
   Only what was done is told, never what came of it: no output of a tool is read, a page is told by its host alone
   (not its path or its query), a file by its name, and a command and a thought are masked of the secrets Dot holds
   before they are cut, as an answer is. Only the steps of the run a message started count, not those of the runs it
-  delegated, nor of a run you typed in the chat's page. Settings › Channels › iMessage has the switch (**Progress
-  messages**, on by default), live; off, only the answer comes. A channel that is off or has nobody paired is told
-  nothing, and what a run did meanwhile is not told later.
+  delegated, nor of a run you typed in the chat on the phone. **Settings › Channels** on the phone has the switch
+  (**Progress messages**, on by default), live; off, only the answer comes. A channel that is off or has nobody paired
+  is told nothing, and what a run did meanwhile is not told later.
 - **Dot's own lines are in your language** (item 805): every line Dot writes there itself, not the model (that a
   message was queued, the lines of progress, how a run ended, where to answer a wait, what was left out of an answer,
   why a message was not run, the pairing code), is in English or in Turkish. `[channels] language = "auto"` (the
@@ -145,54 +143,52 @@ folds like Chats does and keeps its fold (item 619, [Dot's web UI](daemon.md#the
   channel is on. A send that may have gone, as one Messages did not answer in time, is not tried again, since it would
   come twice. Progress, pictures and what Dot tells you on its own are sent once. A restart drops the tries left.
 - **No links, by default** (item 934, the owner's word: *no link to the chat in my messages*): `[channels] links =
-  false` sends no message with a link, whatever `[server] reach` says, so each reads as with no address below (*The
-  rest of the answer is in Dot on your Mac*, *Answer it in Dot on your Mac, not here*, a tell and nothing after it),
-  and the tab says so in its facts. Approvals are answered in Dot either way.
+  false` sends no message with a link, whatever `[server] reach` says, so each reads as with no address below (*The rest
+  of the answer is in Dot on your Mac*, *Answer it in Dot on your Mac, not here*, a tell and nothing after it).
+  Approvals are answered in Dot either way.
 - **The links**, with `[channels] links = true`, go to the name a phone reaches the Mac by (`[server] reach`, see [Dot
-  on the phone](phone.md)), as the phone's own pages open there, and never carry the access token. This Mac's own address, `127.0.0.1`, opens nothing on a
+  on the phone](phone.md)) and never carry the access token. This Mac's own address, `127.0.0.1`, opens nothing on a
   phone, so with no `[server] reach` no link is sent (item 611): an answer cut short says *The rest of the answer is
   in Dot on your Mac*, a wait says *Answer it in Dot on your Mac, not here*, a line of tells is the tell and nothing
-  after it, and the tab says why once, in its facts (*Links in messages*, below). Settings › Devices sets the name.
+  after it. The log says why once (*Links in messages*, below).
 - What Dot tells you on its own comes the same way (item 582): the first line of the morning brief and each tell of a
   watcher ([Dot comes to you](proactive.md)), as one message, **marked** as an answer is, that holds the title (one
   Dot gives, such as *Dot did on its own*, in your language, item 918; a watcher's name as you wrote it), a colon, the
-  text and the link to the page the tell opens (the brief's run, the chat Watchers or Settings › Scheduled tasks; with no `[server]
-  reach` there is no link, item 611): *Your morning brief: Nothing needs you today. https://…/#/runs/…*. It goes
+  text and the link of what the tell is about (the brief's run, a watcher's chat or a schedule; with no `[server] reach`
+  there is no link, item 611): *Your morning brief: Nothing needs you today. https://…/#/runs/…*. It goes
   to the conversation you wrote in last, masked of the secrets Dot holds and as plain text, while iMessage is on and a
-  number is paired; with the channel off, or no number paired, nothing is sent. Your phone's push and the page's
-  notification carry the same tell, as before. A channel gets at most
-  one such message every twenty seconds: the first tell of a burst goes at once, and what comes after it inside the
-  twenty seconds is told as one message when they are over, *Bank mail: and 3 more* with the link to the newest (a
-  single one that waited goes as itself, and tells under different titles are counted under the name *Dot*). Dot's own
-  message starts with the mark, so it is never read back as a command, whoever wrote the words in it, and neither is
-  the link that Messages may split off its end (see Links, below).
+  number is paired; with the channel off, or no number paired, nothing is sent. Your phone's push carries the same tell.
+  A channel gets at most one such message every twenty seconds: the first tell of a burst goes at once, and what comes
+  after it inside the twenty seconds is told as one message when they are over, *Bank mail: and 3 more* with the link to
+  the newest (a single one that waited goes as itself, and tells under different titles are counted under the name
+  *Dot*). Dot's own message starts with the mark, so it is never read back as a command, whoever wrote the words in it,
+  and neither is the link that Messages may split off its end (see Links, below).
 
-**Approvals are not answered on a channel.** You answer them in Dot's web UI or the phone app. A channel's account, if
+**Approvals are not answered on a channel.** You answer them in the phone app. A channel's account, if
 someone took it, must not be able to approve anything: it can only send Dot a message, and a message is judged by the
 policy like any other (see [Safety](safety.md#safety)).
 
 ## Set up
 
 In [Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137), **Set up on this Mac** › **iMessage** has the
-switch, the numbers and the two grants below (item 3859). On the web it is Settings › Channels › iMessage, from the top:
+switch, the numbers and the two grants below (item 3859). From the top:
 
 1. **Full Disk Access** lets the program that runs Dot (the card names it) read Messages' database, which macOS keeps
-   from every program until you allow it. Open the pane, switch the program on, then restart Dot (Settings › System);
-   a running program keeps what it had when it started. The tab reads it again every few seconds and says *granted*.
+   from every program until you allow it. Open the pane, switch the program on, then restart Dot (the button beside it);
+   a running program keeps what it had when it started. Dot Pair then says *Granted*.
 2. **Automation for Messages** lets the same program send Dot's answers through Messages. **Ask macOS** shows macOS's
-   question, with Messages started hidden when it is not running; **Open Automation** shows the pane after a no.
+   question, with Messages started hidden when it is not running; **Open Settings** shows the pane after a no.
 3. **Your number or Apple ID email**: type your own number with its country code (`+358 40 123 4567`) or the address of
    your Apple ID, and **Send a code**. Dot sends a six-digit code there through Messages: type back what you read on
    your iPhone (good for ten minutes and five tries), and it is connected (*paired* in the settings file and the API).
-   Up to three can be connected; the cross on one forgets it. **Which one:** with one Apple ID on the Mac and the
+   Up to three can be connected; **Remove** on one forgets it. **Which one:** with one Apple ID on the Mac and the
    iPhone, the one you write to yourself at. With two, the Mac's own and your personal one on the iPhone (item 595), the
    number or address your iPhone writes **from**: in Messages on this Mac the conversation with your iPhone is named for
    it. Connect that one, not the Mac's own; if your iPhone writes from your number at times and from your address at
    others, connect both. **Connect only your own number or Apple ID address: connecting someone else's gives them
-   Dot.** Every message from a connected number or address runs as your command, and the tab says so beside each one
-   (*Messages from this address run as you*); every message you send to it does too. The code shows only that it
-   reached whoever holds that number or address, not that it is yours: with the number of someone else, connected with
-   their help, every message they send you would run as your command.
+   Dot.** Every message from a connected number or address runs as your command, and Dot Pair says so; every message you
+   send to it does too. The code shows only that it reached whoever holds that number or address, not that it is yours:
+   with the number of someone else, connected with their help, every message they send you would run as your command.
 4. Switch **iMessage** on (`[channels] imessage`). Only what you send from then on is read: what was sent while it was
    off is never run.
 
@@ -241,7 +237,7 @@ row is a command only when all of these hold:
   database was rebuilt or restored from a backup and numbers its rows again from the start: every message you wrote
   from then on would have a row below the cursor and would never be read, with nothing to say so. The cursor comes
   down to the newest row (the log has `imessage_cursor_reset`, once, with the two numbers), what the database holds
-  already is not run, and the tab says it in its facts (*Moved down*, below) (item 611).
+  already is not run (*Moved down*, below; item 611).
 
 A message from anyone else, in any other conversation, is never read; nor is one in a paired chat that did not come from
 the handle the chat is named for. Nobody without your Apple ID can write a message into your conversation with yourself,
@@ -249,8 +245,8 @@ and nobody without the Apple ID of your paired number or address can write one *
 sender.
 
 **Links.** Messages may keep a link as a row of its own after the words of a message, a link preview, flagged as sent by
-you like any row. A row that is only a link that Dot wrote, one into its own pages (the address its messages link to) or
-one in a message it sent in the minute before, is Dot's own and is never run, whether Messages shows it as a link
+you like any row. A row that is only a link that Dot wrote, one to its own address (the one its messages link to) or one
+in a message it sent in the minute before, is Dot's own and is never run, whether Messages shows it as a link
 preview or as words; the log says so (`imessage_message_let_go`). A host, or a name that looks like one (`example.com`
 ending a message of progress, `notes.md` in an answer), is Dot's own only as a link preview, written with its
 `https://`, its `www.` and its closing slash or not, and only in the 10 seconds after the message that holds it (item
@@ -266,16 +262,16 @@ and files a message brings are read** (item 806). Messages keeps them in
 with no link on the way and of at most 20 MB, the first ten of a message (the rest count as not read); a name that
 leads elsewhere is no file of yours, and while the emergency stop is engaged nothing is kept. A picture (PNG, JPEG, GIF, WebP) goes to the run as it is, and a photo of an iPhone (HEIC, HEIF) or a TIFF is
 drawn as PNG by macOS first, turned the way it was held; a PDF, a text or code file and a Word, Excel or PowerPoint
-file are read as the composer reads an upload: each is kept as one, in the workspace's `attachments/`, and the run is
-handed them as a message of the web UI is ([Runs](runs.md)), what is in them fenced as data, never instructions, as
-the files you attach there are ([Safety](safety.md#safety)). A message of files and no words runs too: the run is told only files came and to do what you most
-likely want, asking when it is not clear. A file Messages is still bringing down from iCloud is waited for, 15
-seconds at most (a stop you send meanwhile ends the wait at once); one that has not come by then is said to be on its
-way, and you send it again. **A video and a voice message** (item 1213), of at most 200 MB each and 300 MB with the
-other files of the message (a file past that is not read, as one too large), are kept as they came in
-the workspace's `attachments/`, and the run is told to watch them with `watch_video`, which sees the video in frames
-and writes down what is said with the Mac's own dictation model ([Watching videos](video.md)). A sticker and a file of
-no kind Dot reads are not read: with words the words run, the run is told that part of
+file are read as an upload of the app is: each is kept as one, in the workspace's `attachments/`, and the run is
+handed them as a message of the app is ([Runs](runs.md)), what is in them fenced as data, never instructions, as
+the files you attach in the app are ([Safety](safety.md#safety)). A message of files and no words runs too: the run is
+told only files came and to do what you most likely want, asking when it is not clear. A file Messages is still bringing
+down from iCloud is waited for, 15 seconds at most (a stop you send meanwhile ends the wait at once); one that has not
+come by then is said to be on its way, and you send it again. **A video and a voice message** (item 1213), of at most
+200 MB each and 300 MB with the other files of the message (a file past that is not read, as one too large), are kept as
+they came in the workspace's `attachments/`, and the run is told to watch them with `watch_video`, which sees the video
+in frames and writes down what is said with the Mac's own dictation model ([Watching videos](video.md)). A sticker and a
+file of no kind Dot reads are not read: with words the words run, the run is told that part of
 the message was not read and must not guess what it shows, and the answer's first line says so to you (*Dot did not
 read the picture or file that came with your message, so this answers your words only.*); with no words, Dot says
 what it reads. A message with one Apple ID that Messages keeps twice, sent and received, is run once, its files told
@@ -285,19 +281,18 @@ slept, Dot was off) is not run: Dot says so, and you send it again if you still 
 be read is let go and never answered, as it may be one of Dot's own.
 
 A run that a channel started is not resumed on its own when Dot starts again after it cut the run off (`[agent] resume`
-resumes the runs of the web UI): the chat shows it and **Resume** is yours. With the channel on and a number paired, Dot
-says so on the channel, once, in your language (item 3880): *Dot restarted and the work was cut off. Open Dot to
-continue.*, and between the two how many messages wait in the chat's held queue (*Messages waiting: 1.*). The same line
-comes when the work was started elsewhere and a message you sent on the channel waits behind it. Only the newest run of
-the channel's chat is looked at. A message Dot had read from Messages that had started nothing as the daemon ended (it
-waited for a file, say) is not read again; Dot says that it may not have started, and you send it again if you still
-want it.
+resumes the runs you started in the app): the chat shows it and **Continue** is yours. With the channel on and a number
+paired, Dot says so on the channel, once, in your language (item 3880): *Dot restarted and the work was cut off. Open
+Dot to continue.*, and between the two how many messages wait in the chat's held queue (*Messages waiting: 1.*). The
+same line comes when the work was started elsewhere and a message you sent on the channel waits behind it. Only the
+newest run of the channel's chat is looked at. A message Dot had read from Messages that had started nothing as the
+daemon ended (it waited for a file, say) is not read again; Dot says that it may not have started, and you send it again
+if you still want it.
 
 ## What Dot sees
 
-When a message you wrote gets no answer, the tab says why. **What Dot sees in Messages**, under **Advanced** at the
-foot of the tab (shut until it is opened, item 625; and `seen` in `GET /api/channels`) shows, from the last look Dot
-took (every three seconds while the channel is on):
+When a message you wrote gets no answer, `GET /api/channels` says why. Its `seen` (item 625) holds, from the last look
+Dot took (every three seconds while the channel is on):
 
 - **Newest message**: the newest row of Messages' database, in any conversation: its number, the date it carries and
   when Dot first saw it. The number moves up when a message arrives. A number that stays put after you wrote means
@@ -316,18 +311,19 @@ took (every three seconds while the channel is on):
   /api/channels`). The log says which once as the daemon starts (`channel_links_not_sent`, its `why`).
 
 **The note of Messages' log.** When the log has changed and nothing Dot can read has changed with it, for more than two
-minutes, the tab says: *Messages has written since Dot last saw a new message. That is usually a receipt or a sync; if a
-message you sent Dot got no answer, quit and reopen Messages.* (item 1059: on the owner's Mac it came eleven times in
-three days, and Dot had seen the newest row each time). A change that Dot's own read shows is not one: a new row, or a
-message Dot sent being marked delivered or read in one of the newest rows. Messages folds its log into the database when
-it quits, and Dot reads it from then. The log has `imessage_wal_unseen` once for it, as information, with the sizes and
-times. Messages writes its log for other reasons too, so the note is a cue only when a message went unanswered.
+minutes, it carries the note: *Messages has written since Dot last saw a new message. That is usually a receipt or a
+sync; if a message you sent Dot got no answer, quit and reopen Messages.* (item 1059: on the owner's Mac it came eleven
+times in three days, and Dot had seen the newest row each time). A change that Dot's own read shows is not one: a new
+row, or a message Dot sent being marked delivered or read in one of the newest rows. Messages folds its log into the
+database when it quits, and Dot reads it from then. The log has `imessage_wal_unseen` once for it, as information, with
+the sizes and times. Messages writes its log for other reasons too, so the note is a cue only when a message went
+unanswered.
 
-**Check now** looks at once. With the channel on and a number paired it is a poll like the loop's: it reads and runs
-what is new, once (the loop's poll and this one never read the same row twice). With the channel off, or nothing
-paired, it only looks and reads no message, so that the switch keeps its meaning. A line says what was seen. The log has
-`imessage_newest_row` when the newest row changes, at most once a minute, with its number and date and nothing of what
-it says or who sent it.
+**Check now** (on the phone's Settings › Channels) looks at once. With the channel on and a number paired it is a poll
+like the loop's: it reads and runs what is new, once (the loop's poll and this one never read the same row twice). With
+the channel off, or nothing paired, it only looks and reads no message, so that the switch keeps its meaning. A line
+says what was seen. The log has `imessage_newest_row` when the newest row changes, at most once a minute, with its
+number and date and nothing of what it says or who sent it.
 
 ## Who may command Dot through this channel
 
@@ -400,18 +396,18 @@ Mac](safety.md#what-leaves-this-mac).
 
 ## If it does not work
 
-| The tab says | What it means |
+| What you see | What it means |
 | --- | --- |
-| Full Disk Access *missing* | macOS keeps Messages' database from the program that runs Dot: switch it on and restart Dot |
-| *no messages saved yet* | Messages has not made one on this Mac: sign in to Messages with your Apple ID |
-| Automation *not asked yet*, *refused* | **Ask macOS**, or switch Messages on for the program in Automation |
-| *Messages is not open* | macOS tells about an application only while it runs: **Ask macOS** starts it hidden |
+| Full Disk Access *Missing* | macOS keeps Messages' database from the program that runs Dot: switch it on and restart Dot |
+| *No messages yet* | Messages has not made one on this Mac: sign in to Messages with your Apple ID |
+| Automation *Not asked yet*, *Refused* | **Ask macOS**, or switch Messages on for the program in Automation |
+| *Messages is closed* | macOS tells about an application only while it runs: **Ask macOS** starts it hidden |
 | *the Messages database is laid out differently* | a macOS update changed `chat.db`: the channel reads nothing until Dot is updated |
 | a number that gets no code | Messages could not send to it: check that it is a number or address of your Apple ID |
-| *Newest message* does not move after you wrote | Dot sees no new row: see *chat.db-wal*; quit and reopen Messages |
+| *Newest message* (in `seen`) does not move after you wrote | Dot sees no new row: see *chat.db-wal*; quit and reopen Messages |
 | *Newest message* is a lower row than *Read up to*, or *Moved down* is there | Messages' database was rebuilt or restored: Dot moved its place down to the newest row (item 611) and reads from there, so what you write now is read |
-| a message gets *Dot is stopped: the emergency stop is engaged* | the emergency stop of Dot is engaged: release it (the banner at the top of any page of Dot), then send the message again |
-| a message of Dot's has no link | `[server] reach` names no address a phone can open: see *Links in messages*, and Settings › Devices |
+| a message gets *Dot is stopped: the emergency stop is engaged* | the emergency stop of Dot is engaged: release it (**Release the stop** in the phone's Settings), then send the message again |
+| a message of Dot's has no link | `[server] reach` names no address a phone can open: see *Links in messages* and [Dot on the phone](phone.md#dot-on-the-phone) |
 | the answer ends *Left out: …* | the answer named a file that is not sent: over 20 MB, not a PNG, JPEG, GIF, HEIC or WebP by its first bytes, in a hidden folder, in `~/Library` or outside Dot's workspace and your home folder, or the fifth picture of a message (item 617) |
 | a picture the answer names does not come | Messages did not take the file: *Last error* has what it said and the log `channel_picture_not_sent`; Automation for Messages, or the folder `~/Pictures/Dot` (Dot copies each picture there and Messages reads the copy) |
 | the message is on the Mac, nothing runs | pair the number your iPhone writes from: the chat is named for it |
@@ -420,5 +416,5 @@ Mac](safety.md#what-leaves-this-mac).
 Left for later: other messaging apps (the router posts what a channel receives and sends what a run ends with; a
 channel is the part that reads and sends) and answers to approvals on a channel (deliberately not).
 
-The REST routes of the tab (`/api/channels`) are in [the daemon's
-table](daemon.md#the-daemon-the-web-ui-and-the-service).
+The REST routes of the channel (`/api/channels`) are in [the daemon's
+table](daemon.md#the-daemon-and-the-service).

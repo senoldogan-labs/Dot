@@ -1,42 +1,32 @@
 """Routes of Dot's own vault (item 621), Settings › Vault: the list of the logins, cards and contacts the owner saved,
-one item, and saving, changing and removing them (one or several at once); the eye, which shows one secret part to this
-Mac's own page; that page's note that it shows a value (item 3772); an import of the logins of a CSV export; and a
-card's photo, read on this Mac.
+one item, and saving, changing and removing one; the eye, which shows one secret part to Dot Pair on this Mac; its note
+that it shows a value (item 3772); and an import of the logins of a CSV export.
 
 What a ``GET`` answers holds no secret: the database's records, which never do. ``POST`` and ``PUT`` take the values
-(the models of the requests hold them as ``SecretStr``, so that no repr, log line or error shows one), ``DELETE`` and
-``POST …/remove`` remove the Keychain items as well as the records. The eye is ``POST …/reveal``, answered to a
+(the models of the requests hold them as ``SecretStr``, so that no repr, log line or error shows one), ``DELETE``
+removes the Keychain items as well as the record. The eye is ``POST …/reveal``, answered to a
 request that names this Mac's own address alone (as 1Password's connect is,
 :func:`dotagent.server.routes_accounts.on_this_mac`) and never kept. What the API says of a failure names what failed
-and never a value; the text of an import and the picture of a card are read in memory and dropped."""
+and never a value; the text of an import is read in memory and dropped."""
 
 import asyncio
-import base64
-import binascii
-import time
-from datetime import date
-from typing import Annotated
 
 from fastapi import APIRouter, Request
 from pydantic import Field, SecretStr
 
-from dotagent.core.errors import InvalidValueError, VaultRefused
+from dotagent.core.errors import VaultRefused
 from dotagent.core.types import FrozenModel
 from dotagent.server.context import ServerContext
 from dotagent.server.guard import DOT_PAIR, mac_only_context
 from dotagent.server.routes_accounts import on_this_mac
 from dotagent.store.models import VaultRecord
-from dotagent.vault.items import ITEM_DRAFT, ImportReport, Removal
-from dotagent.vault.ocr import MOST_BYTES, CardPhoto, read_card_photo
+from dotagent.vault.items import ITEM_DRAFT, ImportReport
 from dotagent.vault.shown import NOTE_HELD_MOST_S, note_shown
 
 # The most answers to a page's note held at once.
 _NOTES_HELD: int = 16
-# The most characters of a CSV export one import takes, and of a card's photo in base64.
+# The most characters of a CSV export one import takes.
 _MOST_CSV_CHARS: int = 8_000_000
-_MOST_PHOTO_CHARS: int = MOST_BYTES * 4 // 3 + 16
-# The most items one removal takes: as many as an import's rows.
-_MOST_REMOVED: int = 20_000
 
 
 class VaultList(FrozenModel):
@@ -48,12 +38,6 @@ class VaultList(FrozenModel):
 
 class Removed(FrozenModel):
     id: str
-
-
-class RemoveRequest(FrozenModel):
-    """The ids of the items to remove: the ticked rows of the page."""
-
-    ids: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=_MOST_REMOVED)
 
 
 class RevealRequest(FrozenModel):
@@ -81,12 +65,6 @@ class ImportRequest(FrozenModel):
     csv: SecretStr = Field(max_length=_MOST_CSV_CHARS)
 
 
-class PhotoRequest(FrozenModel):
-    """A photo of a card, in base64."""
-
-    image: SecretStr = Field(min_length=1, max_length=_MOST_PHOTO_CHARS)
-
-
 def _on_the_mac(request: Request) -> None:
     if not on_this_mac(request):
         raise VaultRefused(
@@ -109,10 +87,6 @@ async def _create(ctx: ServerContext, body: ITEM_DRAFT) -> VaultRecord:
 
 async def _import_logins(ctx: ServerContext, body: ImportRequest) -> ImportReport:
     return await ctx.runtime.vault_items.import_logins(body.csv.get_secret_value())
-
-
-async def _remove_many(ctx: ServerContext, body: RemoveRequest) -> Removal:
-    return await ctx.runtime.vault_items.remove_many(body.ids)
 
 
 async def _item(ctx: ServerContext, item_id: str) -> VaultRecord:
@@ -147,14 +121,6 @@ async def _shown(body: ShownNote, request: Request, held: asyncio.Semaphore) -> 
         await asyncio.sleep(body.answer_after_s)
 
 
-async def _card_photo(body: PhotoRequest) -> CardPhoto:
-    try:
-        image: bytes = base64.b64decode(body.image.get_secret_value(), validate=True)
-    except (binascii.Error, ValueError) as error:
-        raise InvalidValueError("the picture could not be read: send a photo of the card", {}) from error
-    return await read_card_photo(image, date.fromtimestamp(time.time()))
-
-
 def _register_item_routes(router: APIRouter, ctx: ServerContext) -> None:
     """Register the list, save, import and remove-several routes, in their original order."""
 
@@ -172,12 +138,6 @@ def _register_item_routes(router: APIRouter, ctx: ServerContext) -> None:
     async def import_logins(body: ImportRequest) -> ImportReport:
         """Save the logins of a CSV export of a password manager. The text is read in memory and dropped."""
         return await _import_logins(ctx, body)
-
-    @router.post("/items/remove")
-    async def remove_many(body: RemoveRequest) -> Removal:
-        """Remove several items, their Keychain items and their records; an id the vault does not hold is passed
-        over."""
-        return await _remove_many(ctx, body)
 
 
 def _register_one_item_routes(router: APIRouter, ctx: ServerContext) -> None:
@@ -217,12 +177,6 @@ def _register_shown_route(router: APIRouter) -> None:
 
 def _register_card_photo_route(router: APIRouter) -> None:
     """Register the card photo route, after the item routes as before."""
-
-    @router.post("/card-photo")
-    async def card_photo(body: PhotoRequest) -> CardPhoto:
-        """The number, expiry and name that Vision reads in a card's photo, on this Mac: for the dialog to fill in and
-        the owner to check."""
-        return await _card_photo(body)
 
 
 def vault_items_router(ctx: ServerContext) -> APIRouter:

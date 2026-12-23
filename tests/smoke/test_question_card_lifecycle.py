@@ -1,27 +1,20 @@
-"""A question card's whole life (item 2683), on the pages of a daemon in Chrome. A run that asks while it works, and
-goes on, leaves its choice card in the conversation; asked the same question again, the old card folds to "Replaced"; a
-card the run closes itself folds to "No longer needed" and the run's reason; and the open one, answered by a message
-written in the chat instead of a tap while the run still works, folds to "Answered in the chat". In
-English at 1440 x 900 and in Turkish at a phone's 390 x 844, dark. Two tests use the daemon's API alone (item 2697): a
-typed answer left in the queue closes nothing until it reaches a run, and a code review's own run does not close the
-open card with its diff.
+"""A question card's whole life (item 2683), through the daemon's API. A run that asks while it works, and goes on,
+leaves its choice card open. A typed answer left in the queue closes nothing until it reaches a run, and a code review's
+own run does not close the open card with its diff.
 
-No network and no model service is used: the scripted model plays the runs of a daemon served by a real server.
-"""
+No network and no model service is used: the scripted model plays the runs of a daemon served by a real server."""
 
 import asyncio
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
-from dotagent.agent.question_cards import AGENT_DECIDER, CHAT_DECIDER, REPLACED_DECIDER
+from dotagent.agent.question_cards import AGENT_DECIDER, CHAT_DECIDER
 from dotagent.channels.pictures import Picture
 from dotagent.channels.router import ChannelRouter
 from dotagent.channels.types import Receive
@@ -37,7 +30,6 @@ from dotagent.server import REVIEW_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import ApprovalRecord, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, CLOSE_QUESTION_TOOL, FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -187,94 +179,6 @@ async def _api(address: str) -> AsyncIterator[httpx.AsyncClient]:
         base_url=address, headers={"Authorization": f"Bearer {TOKEN}"}, timeout=WAIT_S
     ) as client:
         yield client
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize(("width", "height", "language"), [(1440, 900, "en"), (390, 844, "tr")])
-async def test_a_card_is_replaced_closed_and_answered_in_the_chat(
-    login_env: dict[str, str], tmp_path: Path, width: int, height: int, language: str
-) -> None:
-    """Item 2683: the card asked again folds to "Replaced", the one the run closed to its reason, and the open one,
-    answered by a message written in the chat, to "Answered in the chat"; the store keeps who ended each and why."""
-    words: dict[str, str] = (
-        {
-            "replaced": "Replaced by the same question below",
-            "closed": f"No longer needed: {REASON}",
-            "answered": "Answered in the chat",
-        }
-        if language == "en"
-        else {
-            "replaced": "Yerine yenisi soruldu",
-            "closed": f"Artık gerekmiyor: {REASON}",
-            "answered": "Sohbette yanıtlandı",
-        }
-    )
-    release: asyncio.Event = asyncio.Event()
-    with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, None) as (runtime, manager, address), async_playwright() as playwright:
-            host, port = "127.0.0.1", int(address.rpartition(":")[2])
-            run: RunRecord = await manager.start(
-                "Colour the buttons",
-                "task",
-                SCRIPTED_MODEL,
-                None,
-                "test",
-                None,
-                None,
-                "standard",
-                None,
-                "ask",
-                False,
-                (),
-            )
-            deadline: float = time.monotonic() + WAIT_S
-            while len(cards := await _cards(runtime, run)) < 3 or cards[2].status == "left":
-                assert time.monotonic() < deadline, f"the run left {cards}"
-                await asyncio.sleep(0.05)
-            first, second, size = cards
-            assert (first.status, first.decided_by) == ("expired", REPLACED_DECIDER)
-            assert (second.status, second.decided_by) == ("left", None)
-            assert (size.status, size.decided_by, size.note) == ("expired", AGENT_DECIDER, REASON)
-
-            browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-            try:
-                page: Page = await browser.new_page(
-                    viewport={"width": width, "height": height}, color_scheme="dark", reduced_motion="reduce"
-                )
-                await page.goto(ui_url(host, port, TOKEN))
-                await page.evaluate(f"localStorage.setItem('dot.uiLanguage', '{language}')")
-                await page.goto(f"{address}/#/runs/{run.id}")
-                await page.reload()
-                shown: Locator = page.locator(".choice-card")
-                await expect(shown).to_have_count(3)
-                await expect(shown.nth(0)).to_have_attribute("data-state", "replaced")
-                await expect(shown.nth(0).locator(".choice-card-chosen")).to_have_text(words["replaced"])
-                await expect(shown.nth(1).locator(".choice-card-option")).to_have_count(2)
-                await expect(shown.nth(2)).to_have_attribute("data-state", "closed")
-                await expect(shown.nth(2).locator(".choice-card-chosen")).to_have_text(words["closed"])
-                await shown.nth(1).scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"cards-{width}-{language}.png"))
-
-                # Written in the chat while the run works, instead of a tap. Enter steers it into the run at work: one
-                # left in the queue answers its card only when it is delivered to a run (item 2697), and this page holds
-                # the run at its last step.
-                box: Locator = page.locator(".dock .composer textarea").last
-                await box.fill(TYPED)
-                await box.press("Enter")
-                await expect(shown.nth(1)).to_have_attribute("data-state", "answered")
-                await expect(shown.nth(1).locator(".choice-card-chosen")).to_have_text(words["answered"])
-                await expect(shown.nth(1).locator(".choice-card-option")).to_have_count(0)
-                answered: ApprovalRecord = await runtime.store.get_approval(second.id)
-                assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
-                # Nothing of the chat waits on the owner any more: its row stops saying "Needs you".
-                assert await runtime.store.count_left_in_chat(run.thread_id) == 0
-                await shown.nth(1).scroll_into_view_if_needed()
-                await page.screenshot(path=str(tmp_path / f"answered-{width}-{language}.png"))
-            finally:
-                release.set()
-                await browser.close()
-            async with asyncio.timeout(WAIT_S):
-                assert (await manager.wait(run.id)).status == "done"
 
 
 async def test_a_typed_answer_in_the_queue_closes_its_card_only_when_it_reaches_a_run(

@@ -1,10 +1,10 @@
 import Foundation
 
 // The web links and the files an answer's words name (backlog LF1, made inline 2026-11-26): a link shows inline as its
-// site's mark and a short form, a file as its kind's symbol and its name. The files are found by the web's own rules
-// (`static/js/prose.js`, items 195, 1077, 1088): a path or a name in a code span, and a document's name in the words.
+// site's mark and a short form, a file as its kind's symbol and its name. The files are found by the
+// rules of items 195, 1077 and 1088: a path or a name in a code span, and a document's name in the words.
 
-/// The longest path taken for a file (the web's `FILE_PATH_CHARS`).
+/// The longest path taken for a file (item 195).
 let filePathCharacters: Int = 400
 
 /// The site of `url` without a leading `www.`, lowercased; nil for an address with no host (pure).
@@ -122,8 +122,7 @@ public func fileMentionRanges(_ text: String) -> [Range<String.Index>] {
     wordMentions(text).map(\.range)
 }
 
-/// The files `text` names, in order, by the web's rules (`static/js/filenames.js`, `fileParts`, which `tests/fixtures/file_recognition.json`
-/// holds both to): a link to a file by its label, a document or a tag by its path. A link wins over what its label says (pure).
+/// The files `text` names, in order (`tests/fixtures/file_recognition.json` holds the rules): a link to a file by its label, a document or a tag by its path. A link wins over what its label says (pure).
 public func fileMentions(_ text: String) -> [FileMention] {
     let scalars: String.UnicodeScalarView = text.unicodeScalars
     let positions: [String.Index] = Array(scalars.indices) + [scalars.endIndex]
@@ -159,7 +158,7 @@ private struct MarkdownLink {
 }
 
 /// The links `[words](address)` of a text, in order, whatever the address (spaces and all, to the closing parenthesis or the
-/// end of the line), in one pass: the web's bounded scanner (`linkMatches` of `static/js/markdown.js`, item 692), so a line
+/// end of the line), in one pass (item 692), so a line
 /// of `[a` costs no more than its length. The closing bracket and the end of the line are looked up once for all the `[`
 /// before them, and an address that ran to a line's end or to a missing `)` fails for every `](` inside that run (pure).
 private func markdownLinks(_ scalars: [Unicode.Scalar]) -> [MarkdownLink] {

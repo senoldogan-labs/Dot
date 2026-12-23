@@ -178,10 +178,7 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
     assert view["newest"]["context_tokens"] == CONTEXT_TOKENS  # type: ignore[index, call-overload]
     assert view["queue"]["held"] is True  # type: ignore[index, call-overload]
     assert view["queue"]["messages"][0]["text"] == "And then the docs."  # type: ignore[index, call-overload]
-    dock: httpx.Response = await http.get(f"/api/threads/{chat.id}/view", params={"dock": "true"})
-    assert dock.status_code == 200
-    assert dock.json() == {key: view[key] for key in ("queue", "tasks", "reactions", "branched_from")}
-    assert (await http.get("/api/threads/thread_missing/view", params={"dock": "true"})).status_code == 404
+    assert (await http.get("/api/threads/thread_missing/view")).status_code == 404
     (shown,) = view["helpers"]  # type: ignore[misc]
     assert (shown["run_id"], shown["thread_id"], shown["status"]) == (helper.id, elsewhere.id, "running")
     assert (shown["provider"], shown["model"], shown["effort"]) == ("ollama", "none", "medium")

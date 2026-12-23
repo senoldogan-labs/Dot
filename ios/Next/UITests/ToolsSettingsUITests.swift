@@ -1,6 +1,6 @@
 import XCTest
 
-/// The owner's lines, the skills of other agents, Snapshots, Speed and the licences on the phone
+/// The owner's lines, the skills of other agents, Speed and the licences on the phone
 /// (items 2211-2214), on the debug build's Settings fixture.
 final class ToolsSettingsUITests: XCTestCase {
     private func launch(_ scene: String) -> XCUIApplication {
@@ -147,11 +147,7 @@ final class ToolsSettingsUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Skills"].exists)
     }
 
-    func testSnapshotsSpeedAndLicencesOpen() {
-        let snapshots: XCUIApplication = launch("settings-snapshots")
-        XCTAssertTrue(snapshots.switches["snapshots.enabled"].waitForExistence(timeout: 15))
-        XCTAssertTrue(snapshots.switches["snapshots.double_tap"].exists)
-        snapshots.terminate()
+    func testSpeedAndLicencesOpen() {
         let speed: XCUIApplication = launch("settings-speed")
         XCTAssertTrue(speed.staticTexts["shell"].waitForExistence(timeout: 15))
         // Day by day (item 2305): a row a number, its words, today's value and its change since yesterday.

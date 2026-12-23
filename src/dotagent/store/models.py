@@ -281,7 +281,7 @@ class FileHit(FrozenModel):
     chat (``kind`` ``attachment``, ``attachment_id`` its upload) or one a run of it wrote or edited with ``write_file``
     or ``edit_file`` and that call did its job (``kind`` ``made``, ``attachment_id`` ``None``). ``thread_id`` and
     ``run_id`` are the chat the owner sees and its run that opens it, a helper's file under the run at the root of its
-    line (the web opens ``#/runs/<run_id>``); ``name`` is the file's name, ``path`` as the call named it (``~/`` for
+    line; ``name`` is the file's name, ``path`` as the call named it (``~/`` for
     the home folder; an attachment's own name), ``at`` when it was attached or last written."""
 
     thread_id: str
@@ -487,8 +487,8 @@ CharacterColour = Literal[
 
 
 class AgentLook(FrozenModel):
-    """How an agent's character looks (item 102): one of the shapes, rest expressions and colours of the character
-    engine (``static/js/character/skins.js`` and ``expressions.js``)."""
+    """How an agent's character looks (item 102): one of the shapes, rest expressions and colours the phone
+    draws (``ios/Next/App/BotFace.swift``)."""
 
     shape: CharacterShape
     expression: CharacterExpression
@@ -514,7 +514,6 @@ class AgentToolUse(FrozenModel):
 # words or a run's ``create_agent``. A catalogue template and an import of a link keep their address instead.
 TEMPLATE_SOURCE: str = "template:"
 TEXT_IMPORT_SOURCE: str = "import:text"
-FILE_IMPORT_SOURCE: str = "import:file"
 OWNER_SOURCE: str = "owner"
 # The ``source`` of the runs that resume another run (``agent/resume.py``).
 RESUME_SOURCE: str = "resume"
@@ -528,7 +527,7 @@ class AgentRecord(FrozenModel):
     """An agent the owner made (item 86): a name, a role in one line, the instructions that join the system prompt of
     its runs, and the bounds of its runs: ``effort`` and ``approvals`` (``None`` for the configured ones) and ``tools``,
     the names of the tools it may use (empty for every tool). Its face is its ``look`` (item 102), or with ``None`` the
-    shape and colour its id's hue gives it (actors.js). It has no model of its own (item 2734): a run takes its chat's,
+    shape and colour its id's hue gives it. It has no model of its own (item 2734): a run takes its chat's,
     else Dot's main one.
     ``made_by`` is the run that made it with ``create_agent`` (item 99), ``None`` for one the owner made.
     ``paused_at`` is when the owner paused it (item 465): its schedules start nothing by themselves until it is resumed;
@@ -633,22 +632,6 @@ class EventRecord(FrozenModel):
     ts: float
     kind: str
     data: JsonObject
-
-
-class ToolStep(FrozenModel):
-    """A tool call or its result as the Run tab reads it (item 650): ``kind`` is ``tool_call`` or ``tool_result``;
-    a call has its ``args``, a result its ``ok`` and ``result_kind``, and a change of the memory its ``text`` and
-    ``summary`` (empty otherwise)."""
-
-    run_id: str
-    kind: str
-    call_id: str
-    tool: str
-    args: JsonObject
-    ok: bool
-    result_kind: str
-    text: str
-    summary: str
 
 
 class SentClaim(FrozenModel):
@@ -1200,11 +1183,11 @@ class ScheduleOptions(FrozenModel):
     from_outside: bool = False
     # The file name of a check in Dot's checks folder that each firing runs first, without a model (item 1855): the
     # run starts only when the check says to wake, with what it printed. None for every schedule before, and for one
-    # without a check. Only the owner sets it (the web page, the API); the schedule tool does not.
+    # without a check. Only the owner sets it (the API); the schedule tool does not.
     precheck: str | None = None
     # The sources each firing looks at first, without a model (item 2138): a page's address, ``mail`` or ``github``.
     # A firing whose sources all look as they did when its last run ended done starts no run. Empty for every schedule
-    # before. Only the owner sets it (the web page, the phone, the API); the schedule tool does not.
+    # before. Only the owner sets it (the phone, the API); the schedule tool does not.
     watch: tuple[str, ...] = ()
     # The command each firing runs, with no model, in place of a run of the goal (item 2323); the goal then says what it
     # runs. None for every schedule before, and for one whose firings run a model.
@@ -1357,18 +1340,6 @@ class LiveActivity(FrozenModel):
     phone_id: str
     token: str
     created_at: float
-
-
-class PushSubscription(FrozenModel):
-    """A browser's web push subscription (item 52): the push service's endpoint and the keys the message is encrypted
-    with, as ``PushSubscription.toJSON()`` gives them, and the phone whose key registered it (item 1311; None for the
-    installation's token)."""
-
-    endpoint: str
-    p256dh: str
-    auth: str
-    created_at: float
-    phone_id: str | None = None
 
 
 class Correspondent(FrozenModel):

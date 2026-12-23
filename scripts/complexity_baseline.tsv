@@ -27,7 +27,7 @@ src/dotagent/policy/shell.py::_read_switches	15
 src/dotagent/policy/shell.py::_walked_roots	17
 src/dotagent/scheduler/runner.py::Scheduler._start_due	14
 src/dotagent/scheduler/runner.py::Scheduler.stop	12
-src/dotagent/server/routes_agents.py::agents_router	29
+src/dotagent/server/routes_agents.py::agents_router	26
 src/dotagent/tools/browser.py::_create_login_tool	15
 src/dotagent/tools/browser.py::_create_login_tool.run	11
 src/dotagent/tools/meta.py::_ask_secret_tool	12

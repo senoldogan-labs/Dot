@@ -15,8 +15,8 @@ You need a Mac with macOS 15.2 or later. You use Terminal once, to install it, a
 - **Chats, routines and bots.** A chat holds a conversation and the tasks in it. A routine is a task Dot runs on a
   schedule. A bot is a helper you set up for one kind of work.
 - **A record you can read.** Every step is kept, with what it did and what came back.
-- **Yours to stop.** Stop one task in its chat, or everything from **Settings › System**.
-- **The same Dot on your iPhone.** The phone is another screen for the Dot on your Mac; the Mac does the work.
+- **Yours to stop.** Stop one task in its chat, or everything with **Stop everything** on the phone.
+- **Run from your iPhone.** You talk to Dot in its iPhone app; the Mac does the work.
 - **Not a person.** It can be wrong, even when it sounds sure. Check what matters.
 
 ## The first ten minutes
@@ -32,43 +32,31 @@ You need a Mac with macOS 15.2 or later. You use Terminal once, to install it, a
      website; it stays on your Mac and goes only to that service.
 3. When it ends, Dot runs in the background and starts again at each login. There is no Dot window to keep open.
 
-### Sign in
+### Pair your iPhone
 
-There is no Dot account. `uv run dotx open` opens Dot in your browser, signed in.
+The iPhone reaches the Dot on your Mac through **Tailscale**, a free app that links your own devices privately.
 
-### Your first chat on the Mac
+1. On the Mac, run `pair/install.sh` in the Dot folder. It builds **Dot Pair** and opens it.
+2. Follow the step Dot Pair shows (install or open Tailscale, **Set up**, restart Dot) until it shows a QR code.
+3. On the iPhone, install Tailscale and sign in with the same account.
+4. Get **Dot Next**, the experimental iPhone app (iOS 26 or later): through TestFlight, Apple's app for test versions,
+   as **Dot Next Agent**, or installed from the Mac (`ios/Next/scripts/install_phone.sh`).
+5. In Dot Next, scan the QR code.
+
+- The phone reaches Dot while the Mac is on and awake. **Keep the Mac awake while it charges**, in the phone's
+  **Settings › Devices**, helps while it is plugged in; a closed MacBook lid still puts it to sleep.
+- To remove a phone, press **Remove** beside it in Dot Pair; it is signed out at once.
+- [Dot on the phone](phone.md) has every detail, and what to do when a step does not work.
+
+### Your first chat
 
 1. In the box that says **Message Dot**, type "Make a packing list for a weekend away" and send it.
 2. Dot may ask a question first; answer in the same box.
-3. When it is done, the answer appears. The answer's foot has **Show steps**, which opens the steps it took (the line **Worked for …** under it is off until you turn on Settings › General › Chat › **Show working time**).
+3. When it is done, the answer appears.
 4. Ask a follow-up in the same box: "Make it fit in a carry-on." Dot remembers the conversation.
-5. To give Dot a document or a picture, press **+** and choose **Add files**.
+5. To give Dot a document or a picture, press **+** and add it.
 
-You can close the page while Dot works. It keeps going, and the answer waits in the chat.
-
-### Your first chat on the iPhone
-
-The iPhone uses the Dot on your Mac through **Tailscale**, a free app that links your own devices privately. The
-iPhone needs iOS 17.5 or later.
-
-1. On the Mac, open **Settings › Devices** and do its three steps in order: install Tailscale (**Get Tailscale**), press
-   **Set up**, then **Restart Dot**. The page shows what is done and what is left.
-2. On the iPhone, install Tailscale and sign in with the same account.
-3. On the Mac, under **Set up a phone**, choose **Open Dot** and scan the QR code with the iPhone's camera. Safari
-   opens Dot.
-4. In Safari, choose **Share › Add to Home Screen**.
-5. On the Mac, under **Sign-in code**, press **Show code**. On the iPhone, open Dot from its new icon and type the code.
-   A code works once, for ten minutes.
-6. Your chats from the Mac are in the list. Open the packing list and ask a follow-up.
-
-- The phone reaches Dot while the Mac is on and awake. **Keep this Mac awake while it charges**, in Settings › Devices,
-  helps while it is plugged in; a closed MacBook lid still puts it to sleep.
-- **Dot Next** is an experimental iPhone app (iOS 26 or later). It comes through TestFlight,
-  Apple's app for test versions, as **Dot Next Agent**, or is installed from the Mac
-  (`ios/Next/scripts/install_phone.sh`). To pair it, press **Show code** on the Mac and scan
-  the second QR code beside the code.
-- To remove a phone, use **Settings › Devices**; it is signed out at once.
-- [Dot on the phone](phone.md) has every detail, and what to do when a step does not work.
+You can close the app while Dot works. It keeps going, and the answer waits in the chat.
 
 ## Asking for work
 
@@ -79,7 +67,7 @@ Say the result you want, where, and what must not happen:
 - "Draft a reply to this mail, but do not send it."
 
 - Connect your accounts first, in **Settings › Connect apps**.
-- Tell Dot about yourself in **Settings › Memory**, for example "Answer me in Turkish", and press **Remember**.
+- Tell Dot about yourself in **Settings › Memory**, for example "Answer me in Turkish", with **New note**.
 
 ### While Dot works
 
@@ -90,17 +78,16 @@ Say the result you want, where, and what must not happen:
 
 ### When it is done
 
-- The answer is the last message. **Show steps** in its foot opens every step and what it returned (so does the line **Worked for …**, when Settings › General › Chat › **Show working time** is on).
-- If the task changed files, **What the task changed** lists them: **Review** opens them, **Undo** takes them back.
+- The answer is the last message. **Show steps** shows every step and what it returned.
+- If the task changed files, **Changes and files** in the chat's menu lists them; **Undo** takes a change back.
 - **Retry** asks again: the answer and what came after it leave the chat. **Undo the file changes and retry** also
   takes back its files.
-- Every chat stays in the sidebar under **Chats**.
+- Every chat stays in the list of chats.
 
 ### When Dot needs you
 
 Some steps are yours: a password, a "prove you are a person" check, a permission macOS asks for. Dot stops and hands
-the step to you. Do it, then press **I did it**. **Take the browser over** gives you the page; **Return control** gives
-it back.
+the step to you. Do it, then press **I did it**. **Take over** gives you Dot's screen until you hand it back.
 
 ## What Dot asks before
 
@@ -109,12 +96,12 @@ it back.
 When a step needs your yes, the chat shows **Dot is asking you**, with what Dot wants to do. Choose **Allow** or
 **Not now**. **Make a rule of this** keeps your answer for next time.
 
-In **Settings › Rules**, you can write a rule in your own words, such as "Ask me before deleting anything". Dot turns it
-into a rule and shows it to you before anything changes.
+In **Settings › Access › How Dot asks**, you can write a rule in your own words, such as "Ask me before deleting
+anything". Dot turns it into a rule and shows it to you before anything changes.
 
 ### The modes
 
-Each chat has an **Approval mode**, under **Model and options** next to the message box.
+Each chat has an **Approval mode**, in the chat's settings.
 
 | Mode | What it means |
 | --- | --- |
@@ -123,12 +110,12 @@ Each chat has an **Approval mode**, under **Model and options** next to the mess
 | **Auto** | A second AI answers for you, against what you asked. You are asked only what it is unsure about, and about Dot's own files. |
 | **Ask only to pay** | Dot asks only before a payment. Everything else runs, and the record says why it would have asked. |
 
-The mode you pick on the home screen is remembered by that browser for the next new chat. **Supervised** is a good
+The mode you pick is remembered by the phone for the next new chat. **Supervised** is a good
 start while you learn what Dot does.
 
 ### Free mode
 
-**Free mode** is one switch for every chat, in **Settings › Rules** under **How Dot asks**. It is off at first. While it
+**Free mode** is one switch for every chat, in **Settings › Access › How Dot asks**. It is off at first. While it
 is on, no task asks you anything but a payment, whatever its chat's mode: Dot sends mail and messages and posts for
 you, and writes down why it would have asked. On a phone, switching it on asks you to confirm first.
 
@@ -150,14 +137,14 @@ yours. A yes is never given by voice.
 
 A **routine** is a request Dot runs later, once or again and again: a Friday summary, a morning look at a website.
 
-1. Open **Routines** in the sidebar (it is **Settings › Scheduled tasks**) and press **New routine**.
-2. Give it a **Name**, and write the request under **Goal**. The same words run every time, so write "the coming
-   week", not "this week".
-3. Under **When**, choose **Once** and pick the date and time, or **Repeats** and press **Every hour**,
-   **Daily at 09:00**, **Weekdays at 09:00** or **Mondays at 09:00**. For another time, ask Dot in a chat: "Every
-   weekday at 7:30, tell me today's meetings." It makes the routine for you.
-4. Under **Notifications**, choose when it tells you: **Always**, **Only when it fails or needs me** or **Never**.
-5. Press **Add routine**.
+1. Open **Settings › Scheduled tasks** and press **New scheduled task**.
+2. Give it a **Name**, and write the request under **What Dot does**. The same words run every time, so write "the
+   coming week", not "this week".
+3. Under **When**, choose **Once** and pick the date and time, or a repeat: **Every hour**, **Every day**,
+   **Weekdays** or **Every week**. For another time, ask Dot in a chat: "Every weekday at 7:30, tell me today's
+   meetings." It makes the routine for you.
+4. Press **Add**.
+5. In the routine's **Edit**, choose under **Notifications** when it tells you.
 
 - A routine runs only while your Mac is awake and Dot is running. A time it misses is skipped, not made up later.
 - Each run starts a new chat, unless you choose **The same chat** under **Chat**.
@@ -170,14 +157,14 @@ A **routine** is a request Dot runs later, once or again and again: a Friday sum
 A **bot** is a helper you set up once: a name, a job, instructions, the actions it may use, and its own
 mode. It keeps one conversation with you, so it builds on what you told it before.
 
-1. Press **New bot** in the sidebar.
+1. Long-press the write button on **Chats** and tap **New bot**.
 2. Give it a **Name**, and answer **What should it do?** in one line: "Watch my inbox each morning and tell me what
    needs an answer."
 3. Leave **Instructions** empty if you like: Dot writes them when you press **Create**.
 4. Choose the actions it may use, or **All actions**, and press **Create**.
 
-- Your bots are in the sidebar under **Bots**. Write to one in its chat.
-- **Start fresh**, in the bot's **…** menu, opens an empty chat; the old one stays.
+- Your bots are on the home screen. Write to one in its chat.
+- **Start fresh**, in the menu of the bot's chat, opens an empty chat; the old one stays.
 - **Ready-made bots** are bots already written for common jobs.
 - Make a bot for work you ask for again and again. For a one-off, a normal chat is simpler.
 
@@ -186,55 +173,53 @@ mode. It keeps one conversation with you, so it builds on what you told it befor
 ### Dictation
 
 Press the microphone in the message box and speak. Your words fill the box; check them and send. Nothing is sent by
-voice alone. Where your Mac can (macOS 26 or later), the Mac itself writes down what you said, from the iPhone too,
-and nobody else gets the sound. Otherwise the browser does it, and Apple or Google may receive the sound. Dot keeps no
-recording.
+voice alone. The iPhone writes down what you said itself, or your Mac does when you choose it in **Settings › Voice**;
+nobody else gets the sound. Dot keeps no recording.
 
 ### Talk to Dot
 
-**Talk to Dot** is a spoken conversation in a chat, on the Mac or in the iPhone app (**Call <name>** in the chat's ⋯
-menu, which opens a call screen with Mute and End): you speak, Dot answers aloud, and what needs work becomes a task in the chat.
+**Talk to Dot** is a spoken conversation in a chat (**Call <name>** at the top of the chat, which opens a call screen
+with Mute and End): you speak, Dot answers aloud, and what needs work becomes a task in the chat.
 
-- Switch it on in Dot Pair on the Mac (**Set up on this Mac** › **Talk to Dot**), or in
-  **Settings › General › Voice**, under **Talk to Dot (Gemini Live)**. It needs a Mac with Apple's own
+- Switch it on in Dot Pair on the Mac (**Set up on this Mac** › **Talk to Dot**). It needs a Mac with Apple's own
   chip (M1 or later) and a Google AI Studio key in **Settings › AI services**.
 - **While you talk, what the microphone hears goes to Google**, and short lines about the work go there to be spoken.
   On Google's free tier, Google may use them to improve its products.
 - What you say and what Dot says appear in the chat as you talk, as typed messages do, and stay there afterwards.
 - Ending the conversation does not stop a task: its answer waits in the chat. **Stop** stops it.
 
-To hear an answer read aloud, press the speaker under it; on the iPhone, hold the answer and choose **Read aloud**.
+To hear an answer read aloud, hold the answer and choose **Read aloud**.
 
-To carry on from an answer in a fresh chat, press **New chat from here** (the branch mark) under a finished answer on the web. It opens a chat of its own
-with the same bot, holding this chat up to and including that answer, with a line at its top, "From" and the first chat's name, that leads back. The first
-chat stays as it was, and what is waiting in it (an approval, a queued message) does not come along. Pressed again after a failure, it makes the one chat.
+To carry on from an answer in a fresh chat, hold a finished answer and choose **New chat from here**. It opens a chat of
+its own with the same bot, holding this chat up to and including that answer, with a line at its top, "From" and the
+first chat's name, that leads back. The first chat stays as it was, and what is waiting in it (an approval, a queued
+message) does not come along. Pressed again after a failure, it makes the one chat.
 
 ## When something goes wrong
 
 ### Stop
 
 - **One task:** **Stop** in its chat.
-- **Everything:** **Settings › System › Emergency stop**, **Stop everything**. It ends every task and starts no routine
-  until you press **Release**.
+- **Everything:** **Stop everything** in the phone's Settings. It ends every task and starts no routine until you press
+  **Release the stop**.
 - Stopping does not undo what already happened. A message that went out is out.
 
 ### Undo
 
-**Undo**, under **What the task changed**, puts the task's files back. It waits for the task to end first.
+**Undo**, under **Changes and files**, puts the task's files back. It waits for the task to end first.
 
 - Only files go back. Sent messages, posts and changes on websites stay as they are.
 - A file you changed since the task stays as you left it.
 
 ### Where to look
 
-- **The chat:** the answer, its steps, and **What the task changed**.
-- **No model:** a **Set up a model** card on the home screen says what is missing; fix it in **Settings › AI services**, or
-  choose a model in the message box.
-- **The phone cannot reach Dot:** **Settings › Devices** shows what is left. The Mac must be awake, and Tailscale signed
+- **The chat:** the answer, its steps, and **Changes and files**.
+- **No model:** fix it in **Settings › AI services**, or choose a model in the chat's settings.
+- **The phone cannot reach Dot:** Dot Pair on the Mac shows what is left. The Mac must be awake, and Tailscale signed
   in on both.
-- **A routine did not run:** its row in **Routines** says when it ran last and why it skipped.
-- **Something else:** **Settings › System** has health checks and **Restart Dot**; **Settings › Diagnostics** has Dot's
-  log to send to someone helping you.
+- **A routine did not run:** its row in **Scheduled tasks** says when it ran last and why it skipped.
+- **Something else:** Dot Pair says why Dot does not answer and can restart it; **Settings › Maintenance** on the phone
+  has the diagnostics.
 
 ### If Dot did something you did not want
 
@@ -242,7 +227,7 @@ chat stays as it was, and what is waiting in it (an approval, a queued message) 
 2. Read its steps.
 3. Undo the files.
 4. Fix by hand what Dot cannot take back, such as a sent message.
-5. Pick a stricter mode, or add a rule in **Settings › Rules**, so it asks next time.
+5. Pick a stricter mode, or add a rule in **Settings › Access › How Dot asks**, so it asks next time.
 
 ## Privacy in plain words
 
@@ -250,14 +235,14 @@ chat stays as it was, and what is waiting in it (an approval, a queued message) 
   newer version, that request carries nothing of yours.
 - **The AI service sees the work.** To do a task, Dot sends the AI model your request, the conversation and what it
   read (files, pages, screenshots). By default that is a cloud model through Ollama, so it leaves your Mac. To keep it
-  on your Mac, choose a model that runs on your Mac in the message box.
+  on your Mac, choose a model that runs on your Mac in the chat's settings.
 - **What you connect gets its part.** Your mail service, a website Dot visits or a search engine gets what Dot sends
   it.
 - **Voice:** dictation stays on your Mac where the Mac can write it down. **Talk to Dot** sends the sound to Google
   while it is on.
 - **Passwords and cards:** what Dot reads from a page leaves out password and card fields, except in **Ask only to
   pay**. **Ask only to pay** and **Free mode** skip some safety checks; use them for work you trust.
-- **Who can reach Dot:** Dot's page opens on this Mac, and on your phones through your own Tailscale network. It is not
+- **Who can reach Dot:** Dot answers on this Mac, and on your phones through your own Tailscale network. It is not
   on the public internet.
 - **macOS permissions** (microphone, screen recording, accessibility) are yours to give in **System Settings › Privacy
   & Security**.

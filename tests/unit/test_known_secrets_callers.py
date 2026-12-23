@@ -99,7 +99,6 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "channels/service.py:Channels._seen": (True,),
     # A skill a model wrote, masked before it is written.
     "agent/playbooks.py:_write_reply": (True,),
-    "teach.py:draft_taught_skill": (True,),
     # An agent a run makes, its words masked before they are stored (the review of 2026-11-01).
     "tools/team.py:_create_agent_tool.run": (True,),
     # The cards a run shows, masked before they are stored.

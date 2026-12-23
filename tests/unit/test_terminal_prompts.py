@@ -135,7 +135,7 @@ async def test_a_hand_off_is_done_only_on_enter_or_a_yes(
 async def test_a_card_that_asks_for_a_secret_is_never_answered_yes_in_the_terminal(
     answer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Item 857: a secret is given on the card of Dot's page alone; what is typed here, a yes or the value, declines
+    """Item 857: a secret is given on its card in Dot alone; what is typed here, a yes or the value, declines
     it and is written nowhere."""
     asked: list[str] = []
 
@@ -153,7 +153,7 @@ async def test_a_card_that_asks_for_a_secret_is_never_answered_yes_in_the_termin
     )
     await ui._ask_approval(request)
     assert desk.decided == [("apr_2", False, "")]
-    assert "Dot's page" in asked[0]
+    assert "on its card in Dot" in asked[0]
 
 
 class _PaymentDesk(_Desk):
@@ -223,8 +223,8 @@ async def test_terminal_streams_keep_line_breaks_and_show_direction_controls(
     assert capsys.readouterr().err == "one\ntwo\nthree<U+202E>four\\x0d"
 
 
-def test_open_ends_name_dot_next_before_the_web_ui(capsys: pytest.CaptureFixture[str]) -> None:
-    """Item 3409: a question a run left is answered in Dot Next's chat first; the web UI stays second."""
+def test_open_ends_name_dot_next(capsys: pytest.CaptureFixture[str]) -> None:
+    """Item 3409: a question a run left is answered in Dot Next's chat."""
     ui = TerminalUi(
         _Desk(), _SERVER, UiOptions(interactive=False, stream_text=False, show_thinking=False, verbose=False)
     )
@@ -249,4 +249,4 @@ def test_open_ends_name_dot_next_before_the_web_ui(capsys: pytest.CaptureFixture
     ui.show_open_ends("", [question])
     shown: str = capsys.readouterr().err
     assert "answer in Dot Next" in shown
-    assert shown.index("Dot Next") < shown.index("web UI")
+    assert "web" not in shown

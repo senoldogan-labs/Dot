@@ -1,7 +1,7 @@
 """The offer to run a schedule only when something changed (item 2362), through a real scheduler, a stand-in model and
 the daemon's routes: the firings that found nothing new are written to their schedule as they end, the offer is made
-once four of the last six did, the tap sets the source offered as the edit does and nothing else, a dismissal keeps it
-away, and the Schedules page shows the offer and its two buttons at a desktop's width and a phone's."""
+once four of the last six did, the tap sets the source offered as the edit does and nothing else, and a dismissal keeps
+it away."""
 
 import asyncio
 import time
@@ -11,7 +11,6 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Locator, Page, async_playwright, expect
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
@@ -26,7 +25,6 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import RunRecord, ScheduleRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
@@ -300,73 +298,3 @@ async def test_a_dismissed_offer_stays_away_and_nothing_is_changed_without_the_t
     )
     await note_end(runtime.store, few.id, ended)
     assert await runtime.store.kv_get(f"scheduler.idle.{few.id}") is None
-
-
-async def _schedules_page(browser: Browser, port: int, width: int, scheme: str, language: str) -> Page:
-    phone: bool = width < 720
-    page: Page = await browser.new_page(
-        viewport={"width": width, "height": 900},
-        color_scheme="dark" if scheme == "dark" else "light",
-        is_mobile=phone,
-        has_touch=phone,
-        reduced_motion="reduce",
-    )
-    await page.add_init_script(f"localStorage.setItem('dot.uiLanguage', '{language}')")
-    await page.goto(ui_url("127.0.0.1", port, TOKEN))
-    await page.goto(f"http://127.0.0.1:{port}/#/settings/schedules")
-    return page
-
-
-@pytest.mark.browser
-async def test_the_schedules_page_offers_the_watch_and_its_buttons_take_or_dismiss_it(
-    runtime: Runtime, client: httpx.AsyncClient, tmp_path: Path
-) -> None:
-    inbox: ScheduleRecord = await _schedule(client, {"name": "Inbox check", "goal": MAIL_GOAL, "cron": "0 */2 * * *"})
-    feed: ScheduleRecord = await _schedule(
-        client,
-        {
-            "name": "Feed check",
-            "goal": FEED_GOAL,
-            "cron": "0 8 * * *",
-        },
-    )
-    await _quiet_row(runtime, inbox.id, 5, True, ())
-    await _quiet_row(runtime, feed.id, 4, False, (FEED,))
-    port: int | None = client.base_url.port
-    assert port is not None
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            desktop: Page = await _schedules_page(browser, port, 1280, "light", "en")
-            offer: Locator = desktop.locator(f'[data-idle="{inbox.id}"]')
-            await expect(offer).to_contain_text(
-                "This routine found nothing new in 5 of its last 6 tasks; run it only when something changes?"
-            )
-            await expect(offer).to_contain_text("inboxes of the mail accounts signed in")
-            await expect(desktop.locator(f'[data-idle="{feed.id}"]')).to_contain_text("https://example.com/jobs.rss")
-            await desktop.screenshot(path=str(tmp_path / "idle-1280-light-en.png"), full_page=True)
-            await desktop.close()
-            phone: Page = await _schedules_page(browser, port, 390, "dark", "tr")
-            mine: Locator = phone.locator(f'[data-idle="{inbox.id}"]')
-            await expect(mine).to_contain_text(
-                "Bu zamanlama son 6 çalışmasında 5 kez yeni bir şey bulmadı; yalnızca bir şey değişince çalışsın mı?"
-            )
-            assert await phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-            await phone.screenshot(path=str(tmp_path / "idle-390-dark-tr.png"), full_page=True)
-            await mine.get_by_role("button", name="Inbox check yalnızca bir şey değişince çalışsın").click()
-            await expect(phone.get_by_text("“Inbox check” artık yalnızca bir şey değişince çalışacak.")).to_be_visible()
-            await expect(mine).to_have_count(0)
-            assert (await runtime.store.get_schedule(inbox.id)).options.watch == ("mail",)
-            await expect(phone.locator(f'[data-schedule="{inbox.id}"]')).to_contain_text("Inbox check")
-            other: Locator = phone.locator(f'[data-idle="{feed.id}"]')
-            await other.get_by_role("button", name="Feed check önerisini kapat").click()
-            await expect(other).to_have_count(0)
-            await phone.reload()
-            await expect(phone.locator(f'[data-schedule="{feed.id}"]')).to_be_visible()
-            await expect(phone.locator("[data-idle]")).to_have_count(0)
-            assert (await runtime.store.get_schedule(feed.id)).options.watch == ()
-            assert (await read_idle(runtime.store, feed.id)).dismissed
-            await phone.screenshot(path=str(tmp_path / "idle-390-dark-tr-after.png"), full_page=True)
-            await phone.close()
-        finally:
-            await browser.close()

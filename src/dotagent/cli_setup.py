@@ -22,7 +22,6 @@ from dotagent.llm.ollama import OllamaProvider
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import WHOLE_RUN_AGENTS, ChatProvider, ModelInfo, answers_single_question
 from dotagent.secrets import resolve_secret
-from dotagent.server.links import base_url
 
 
 class ProviderChoice(FrozenModel):
@@ -268,9 +267,8 @@ async def cmd_setup(command: SetupCommand) -> int:
     if command.no_service:
         sys.stdout.write(
             "\nThe service is left as it is. Start Dot with 'dotx daemon' (in this terminal) or 'dotx service install' "
-            "(in the background, from every login); its web UI is at "
-            f"{base_url(config.server.host, config.server.port)}"
-            ", and 'dotx open' opens it signed in. A daemon that already runs keeps its models until it starts again.\n"
+            "(in the background, from every login), then pair your iPhone with Dot Pair. A daemon that already runs "
+            "keeps its models until it starts again.\n"
         )
         return 0
     sys.stdout.write("\nService\n")

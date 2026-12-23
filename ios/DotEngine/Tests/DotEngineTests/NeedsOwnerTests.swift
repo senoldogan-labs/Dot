@@ -4,8 +4,7 @@ import XCTest
 @testable import DotEngine
 
 /// Item 2843: one rule for what needs the owner and what counts as unread. The cases are in
-/// `tests/fixtures/needs_owner.json`, which the web's Node test (`tests/js/needsowner.test.js`) reads too, so that the
-/// phone and the web cannot drift apart on it again: hidden and muted chats never add an ordinary unread count, and an
+/// `tests/fixtures/needs_owner.json`: hidden and muted chats never add an ordinary unread count, and an
 /// ask always shows, in a hidden chat, a muted bot's, a bot's own work, or a chat a task's or a helper's run asked in.
 final class NeedsOwnerTests: XCTestCase {
     private struct Fixture: Decodable {

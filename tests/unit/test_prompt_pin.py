@@ -42,9 +42,7 @@ _TOOLS: list[str] = [
 
 
 def _skill(name: str) -> Skill:
-    return Skill(
-        name=name, description=f"How to do {name}.", root=Path(f"/skills/{name}"), body="", source="home", icon=""
-    )
+    return Skill(name=name, description=f"How to do {name}.", root=Path(f"/skills/{name}"), body="", source="home")
 
 
 def _bot(name: str) -> AgentBrief:

@@ -3,7 +3,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// The owner's lines, the skills of other agents, Snapshots, Speed and the licences on the phone
+/// The owner's lines, the skills of other agents, Speed and the licences on the phone
 /// (items 2211-2214): each call sends what the daemon's route takes and reads its answer.
 final class ToolsRoutesTests: XCTestCase {
     private var daemon: FakeDaemon!
@@ -32,16 +32,6 @@ final class ToolsRoutesTests: XCTestCase {
         let server: [String: JSONValue] = try sent("PUT", "/api/skills/elsewhere")
         XCTAssertEqual(server["kind"]?.string, "server")
         XCTAssertEqual(server["added"]?.bool, false, "a phone only takes a server back")
-    }
-
-    func testSnapshotsAreWritten() async throws {
-        let api: DaemonAPI = daemon.api()
-        let flash: SnapshotsView = try await api.setSnapshotSwitch(.flash, on: true)
-        XCTAssertTrue(flash.flash)
-        XCTAssertEqual(try sent("POST", "/api/snapshots/settings")["key"]?.string, "flash")
-        let sound: SnapshotsView = try await api.setSnapshotSound("glass")
-        XCTAssertEqual(sound.sound, "glass")
-        XCTAssertEqual(try sent("POST", "/api/snapshots/settings")["value"]?.string, "glass")
     }
 
     func testSpeedAndLicencesAreRead() async throws {

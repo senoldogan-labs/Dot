@@ -1,6 +1,6 @@
 """The files the panel beside a chat shows (``dotagent.previews``): what it shows of a file named by its path or of an
-attachment, a PDF's pages and an image as pictures, a video or a sound in ranges for a player, an Office file as Quick
-Look draws it, a document opened in its application on the Mac and a file shown in the Finder. Every route finds its
+attachment, a PDF's pages and an image as pictures, a video or a sound in ranges for a player, a document
+opened in its application on the Mac and a file shown in the Finder. Every route finds its
 file with ``located_file``, so none reaches a file outside the places the panel shows. A route given the ``thread``
 the file was named in first matches a bare or relative name against the paths that chat's runs wrote or read, so a
 file made outside the workspace opens by its bare name; no thread, the workspace search as before (item 3307)."""
@@ -20,20 +20,16 @@ from dotagent.core.types import FrozenModel
 from dotagent.previews.delivery import download_name, serve_asset, serve_thumbnail
 from dotagent.previews.paths import (
     HEAD_BYTES,
-    OFFICE_KINDS,
     command_paths,
     image_type,
     located_file,
     opens_on_mac,
     playable_type,
-    shown_kind,
 )
 from dotagent.previews.pdfpages import page_png
-from dotagent.previews.quicklook import PAGE, QuickLook, media_type, part_path
-from dotagent.previews.shown import MAX_OFFICE_BYTES, ShownFile, shown_file
+from dotagent.previews.shown import ShownFile, shown_file
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
-from dotagent.server.guard import LOOKS_PREFIX
 from dotagent.store.db import Store
 from dotagent.store.models import GalleryAsset, GalleryKind
 
@@ -44,47 +40,9 @@ class OpenRequest(FrozenModel):
     thread: str | None = None
 
 
-class LookPage(FrozenModel):
-    """A page of the drawing Quick Look made of a file, where it is served for a frame of the panel: a workbook's sheet
-    with its name, or the whole drawing (``name`` empty)."""
-
-    name: str
-    url: str
-
-
-class LookAnswer(FrozenModel):
-    """The pages of the drawing Quick Look made of a file, for the panel to frame one at a time."""
-
-    pages: tuple[LookPage, ...]
-
-
 def _head(path: Path) -> bytes:
     with path.open("rb") as file:
         return file.read(HEAD_BYTES)
-
-
-def _drawable(path: Path) -> Path:
-    """``path`` when it is an Office file the panel shows and Quick Look may be asked to draw; ``InvalidValueError``
-    otherwise, and why."""
-    if shown_kind(path, _head(path)) not in OFFICE_KINDS:
-        raise InvalidValueError("only a Word, Excel or PowerPoint file is drawn by Quick Look", {"path": str(path)})
-    if path.stat().st_size > MAX_OFFICE_BYTES:
-        raise InvalidValueError("the file is too large to be drawn", {"path": str(path), "max": MAX_OFFICE_BYTES})
-    return path
-
-
-# The web pages the panel shows as pages (item 1077), and the largest it keeps.
-_WEB_PAGE_SUFFIXES: frozenset[str] = frozenset({".html", ".htm"})
-MAX_WEB_PAGE_BYTES: int = 10 * 1024 * 1024
-
-
-def _web_page(path: Path) -> Path:
-    """``path`` when it is a web page the panel shows as a page; ``InvalidValueError`` otherwise, and why."""
-    if path.suffix.lower() not in _WEB_PAGE_SUFFIXES:
-        raise InvalidValueError("only an .html file is shown as a page", {"path": str(path)})
-    if path.stat().st_size > MAX_WEB_PAGE_BYTES:
-        raise InvalidValueError("the page is too large to be shown", {"path": str(path), "max": MAX_WEB_PAGE_BYTES})
-    return path
 
 
 def _playable_type(name: str, kind: str) -> str:
@@ -157,28 +115,6 @@ def _shown(home: Path, workspace: Path, raw: str) -> ShownFile:
     return shown_file(_located(home, workspace, raw))
 
 
-async def _drawn(
-    home: Path, workspace: Path, looks: QuickLook, raw: str, store: Store | None = None, thread: str | None = None
-) -> LookAnswer:
-    located: Path = await _located_named(store, home, workspace, thread, raw)
-    found: Path = await asyncio.to_thread(_drawable, located)
-    drawing: str = await looks.look(found)
-    return LookAnswer(
-        pages=tuple(
-            LookPage(name=page.name, url=f"{LOOKS_PREFIX}{drawing}/{page.file}") for page in await looks.pages(drawing)
-        )
-    )
-
-
-async def _web_page_answer(
-    store: Store, home: Path, workspace: Path, looks: QuickLook, path: str, thread: str | None = None
-) -> LookAnswer:
-    located: Path = await _located_named(store, home, workspace, thread, path)
-    found: Path = await asyncio.to_thread(_web_page, located)
-    drawing: str = await looks.page(found)
-    return LookAnswer(pages=(LookPage(name="", url=f"{LOOKS_PREFIX}{drawing}/{PAGE}"),))
-
-
 async def _attachment(workspace: Path, attachment_id: str) -> StoredAttachment:
     return await asyncio.to_thread(load_attachment, workspace, attachment_id)
 
@@ -186,11 +122,6 @@ async def _attachment(workspace: Path, attachment_id: str) -> StoredAttachment:
 async def _preview_attachment(home: Path, workspace: Path, attachment_id: str) -> ShownFile:
     stored: StoredAttachment = await _attachment(workspace, attachment_id)
     return await asyncio.to_thread(_shown, home, workspace, stored.path)
-
-
-async def _look_attachment(home: Path, workspace: Path, looks: QuickLook, attachment_id: str) -> LookAnswer:
-    stored: StoredAttachment = await _attachment(workspace, attachment_id)
-    return await _drawn(home, workspace, looks, stored.path)
 
 
 async def _file_page(
@@ -259,12 +190,7 @@ async def _reveal_file(store: Store, home: Path, workspace: Path, request: OpenR
     await asyncio.to_thread(apps.reveal_document, found)
 
 
-def _register_preview_routes(router: APIRouter, store: Store, home: Path, workspace: Path, looks: QuickLook) -> None:
-
-    @router.get("/files/web-page")
-    async def web_page(path: str, thread: str | None = None) -> LookAnswer:
-        """Where the web page at ``path`` is served for a frame of the panel, sandboxed as a drawing (item 1077)."""
-        return await _web_page_answer(store, home, workspace, looks, path, thread)
+def _register_preview_routes(router: APIRouter, store: Store, home: Path, workspace: Path) -> None:
 
     @router.get("/files/preview")
     async def preview_file(path: str, thread: str | None = None) -> ShownFile:
@@ -277,16 +203,6 @@ def _register_preview_routes(router: APIRouter, store: Store, home: Path, worksp
     async def preview_attachment(attachment_id: str) -> ShownFile:
         """What the panel shows of a file attached to a message."""
         return await _preview_attachment(home, workspace, attachment_id)
-
-    @router.get("/files/look")
-    async def look_file(path: str, thread: str | None = None) -> LookAnswer:
-        """Where the drawing Quick Look made of the Office file at ``path`` is served; 422 when it cannot draw it."""
-        return await _drawn(home, workspace, looks, path, store, thread)
-
-    @router.get("/attachments/{attachment_id}/look")
-    async def look_attachment(attachment_id: str) -> LookAnswer:
-        """Where the drawing Quick Look made of an Office file attached to a message is served."""
-        return await _look_attachment(home, workspace, looks, attachment_id)
 
     @router.get("/files/page")
     async def file_page(path: str, number: int, width: int, thread: str | None = None) -> Response:
@@ -342,29 +258,15 @@ def _register_media_routes(router: APIRouter, store: Store, home: Path, workspac
         await _reveal_file(store, home, workspace, request)
 
 
-def files_router(ctx: ServerContext, looks: QuickLook) -> APIRouter:
+def files_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     workspace: Path = ctx.runtime.workspace
     home: Path = Path.home()
     gallery = Gallery(ctx.runtime.store, workspace)
     store: Store = ctx.runtime.store
-    _register_preview_routes(router, store, home, workspace, looks)
+    _register_preview_routes(router, store, home, workspace)
     _register_gallery_routes(
         router, GalleryFiles(gallery, lambda path, thread: _image_at_path(home, workspace, path, store, thread))
     )
     _register_media_routes(router, store, home, workspace)
-    return router
-
-
-def looks_router(looks: QuickLook) -> APIRouter:
-    """The parts of the drawings Quick Look made (``/looks/<id>/<file>``), to whoever names a drawing's id; the guard
-    sandboxes them (:data:`dotagent.server.guard.LOOK_HEADERS`)."""
-    router: APIRouter = APIRouter()
-
-    @router.get(f"{LOOKS_PREFIX}{{drawing}}/{{name}}")
-    async def look_part(drawing: str, name: str) -> FileResponse:
-        """A part of a drawing; 404 for an id or a name that names none."""
-        found: Path = await asyncio.to_thread(part_path, looks.folder, drawing, name)
-        return FileResponse(found, media_type=media_type(name))
-
     return router

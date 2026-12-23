@@ -61,7 +61,6 @@ jobs:
         with:
           ripgrep: true
           browsers: true
-          node: true
       - name: The runner
         run: sysctl -n hw.ncpu hw.memsize
       - name: Throw-away home

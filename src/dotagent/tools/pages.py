@@ -1,7 +1,6 @@
 """Showing the user a page of HTML in the conversation (``show_page``): a chart, a table, a diagram, a 3D view or a
 mockup that the run writes, or a page it made in its workspace, by its path (item 598). The store keeps the page under
-an id nobody can guess, the run's ``page_shown`` event names it, and the pages of the UI show it in a sandboxed frame
-(``static/js/pageframe.js``)."""
+an id nobody can guess, the run's ``page_shown`` event names it, and the phone shows it in the chat."""
 
 import asyncio
 from pathlib import Path

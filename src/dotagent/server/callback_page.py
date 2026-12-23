@@ -1,11 +1,10 @@
-"""The page the browser is sent back to after a sign-in (``/oauth/callback``, item 437): the sign-in card of
-``offline.html`` (Dot's wordmark, the title with a disc that says how it went, the account or service the sign-in was
-for with its mark, and what the provider said), in light or dark as the system is. The page asks the server for nothing
-but its faces: it carries its own stylesheet in one style, which the policy of
-:func:`~dotagent.server.guard.callback_headers` lets apply by its hash, and its pictures as ``data:`` addresses. A
-sign-in may open in Dot's own Chrome, whose guard refuses every other file of the interface (item 448), and the page is
-drawn there as anywhere, in the system's faces. It has no script and no link into the interface, which that Chrome
-never opens. Every outcome of an account's sign-in (:class:`~dotagent.oauth.accounts.CameBack`) and of an MCP server's
+"""The page the browser is sent back to after a sign-in (``/oauth/callback``, item 437): a card with Dot's
+wordmark, the title with a disc that says how it went, the account or service the sign-in was for with its mark, and
+what the provider said, in light or dark as the system is. The page asks the server for nothing but its faces: it
+carries its own stylesheet in one style, which the policy of :func:`~dotagent.server.guard.callback_headers` lets apply
+by its hash, and its pictures as ``data:`` addresses. A sign-in may open in Dot's own Chrome, whose guard refuses every
+other address of the daemon (item 448), and the page is drawn there as anywhere, in the system's faces. It has no script
+and no link. Every outcome of an account's sign-in (:class:`~dotagent.oauth.accounts.CameBack`) and of an MCP server's
 has its own words here, and nothing the address of the way back carried is shown for a state nobody waits for."""
 
 import base64
@@ -31,14 +30,12 @@ type Tone = Literal["ok", "bad", "neutral"]
 _STYLESHEET: Path = Path(__file__).resolve().with_name("callback.css")
 _SVG: str = "image/svg+xml"
 _PNG: str = "image/png"
-# The same provider marks the Accounts card shows.
+# The mark of each provider among the services' logos.
 PROVIDER_MARKS: dict[ProviderId, str] = {"google": "google-icon.svg", "microsoft": "microsoft-icon.svg"}
 _STATUS_OK: int = 200
 _STATUS_REFUSED: int = 400
-# The wordmark of ``offline.html`` and ``index.html`` (tests/unit/test_callback_page.py keeps it the same), with the
-# mark's gradients in it (item 642, tests/unit/test_mark.py keeps them those of every copy): the ball's black, the
-# eyes' white and the light on the ball, at nought since item 1081, which callback.css's .mark-disc, .mark-eye and
-# .mark-shine take.
+# Dot's wordmark with the mark's gradients in it: the ball's black, the eyes' white and the light on the ball, at
+# nought since item 1081, which callback.css's .mark-disc, .mark-eye and .mark-shine take.
 WORDMARK: str = (
     '<svg class="wordmark" viewBox="-104 -184 600 288" role="img" aria-label="Dot"><defs>'
     '<radialGradient id="mark-obsidian" cx="0.34" cy="0.28" r="0.8"><stop offset="0" stop-color="#000000"/>'

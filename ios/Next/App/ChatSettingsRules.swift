@@ -466,7 +466,7 @@ func modelMark(ref: String, provider: String) -> ModelMark {
     return .asset(providerMarkAsset(provider))
 }
 
-/// The asset of a provider's mark (`Resources/Assets.xcassets/provider-*`, the web's `static/icons/providers`): Zen's
+/// The asset of a provider's mark (`Resources/Assets.xcassets/provider-*`): Zen's
 /// free models wear OpenCode Go's, the Claude plan Anthropic's, Antigravity Google's; the rest the generic one.
 func providerMarkAsset(_ provider: String) -> String {
     switch provider {

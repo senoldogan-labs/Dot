@@ -2,8 +2,7 @@ import XCTest
 
 @testable import DotEngine
 
-/// The services Dot knows by their address (the owner's grouped approval card of 2026-11-28): the same cases as the
-/// web's `tests/js/services.test.js`.
+/// The services Dot knows by their address (the owner's grouped approval card of 2026-11-28).
 final class ServiceRulesTests: XCTestCase {
     func testAPageOfAKnownServiceIsReadFromItsAddressAlone() {
         XCTAssertEqual(knownService(address: "https://x.com/compose/post"), .x)

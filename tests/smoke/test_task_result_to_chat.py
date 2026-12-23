@@ -4,11 +4,9 @@ A lane of a chat (``[agent] chat_tasks`` above 1) that ends done while the chat'
 run, which reads it at its next step as a note of Dot's, once. A chat of its own the fast model's split started (one
 task a chat) that ends after the chat's run has ended waits for the chat's next run, which reads it at its first step;
 no run starts for it. **Send to the chat** (``POST /api/threads/{id}/send-result``) hands a task's result on demand and
-answers ``already_sent`` for one handed before. On the pages, in WebKit, the chat draws the result as Dot's line, and
-a task's ⋯ menu has **Send to the chat**, whose toast says where the result went or that it had gone before.
+answers ``already_sent`` for one handed before.
 
-No network and no model service is used: the scripted model plays the runs and answers for the fast model too.
-"""
+No network and no model service is used: the scripted model plays the runs and answers for the fast model too."""
 
 import asyncio
 import time
@@ -18,7 +16,6 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
 
 from dotagent.agent.attachments import UserInput
 from dotagent.agent.busy import ROUTE_TOOL, SEPARATE_TOOL
@@ -41,7 +38,6 @@ from dotagent.server import UI_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.links import ui_url
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
 
@@ -324,103 +320,3 @@ async def test_a_result_that_reaches_a_run_as_it_ends_waits_for_the_chats_next_r
 
         await _until(read_next, "the chat's next run to read the kept result")
         assert task.id not in str(await runtime.store.kv_get(TASK_RESULTS_KEY))
-
-
-async def _page(browser: Browser, port: int, run_id: str, width: int) -> Page:
-    phone: bool = width < 600
-    context: BrowserContext = await browser.new_context(
-        viewport={"width": width, "height": 844 if phone else 900},
-        reduced_motion="reduce",
-        has_touch=phone,
-        is_mobile=phone,
-    )
-    page: Page = await context.new_page()
-    await page.goto(ui_url("127.0.0.1", port, TOKEN))
-    await page.goto(f"http://127.0.0.1:{port}/#/runs/{run_id}")
-    await expect(page.locator(".dock .composer").last).to_be_visible()
-    return page
-
-
-async def _send_from_menu(page: Page) -> None:
-    """Press the chat's ⋯ and its **Send to the chat**. The menu reads its choices as it opens, and the page learns
-    that it is a task once it has read the chat's tasks: it is opened again until the choice is there."""
-    more = page.get_by_test_id("chat-more").last
-    await expect(more).to_be_visible()
-    choice = page.get_by_role("menuitem", name="Send to the chat")
-    deadline: float = time.monotonic() + WAIT_S
-    while True:
-        await more.click()
-        await expect(page.get_by_role("menu")).to_be_visible()
-        if await choice.count() == 1:
-            await choice.click()
-            return
-        assert time.monotonic() < deadline, "the task's menu never offered Send to the chat"
-        await page.keyboard.press("Escape")
-        await asyncio.sleep(0.2)
-
-
-@pytest.mark.browser
-async def test_the_pages_draw_a_tasks_result_in_the_chat_and_send_it_from_the_tasks_menu_once(
-    login_env: dict[str, str],
-) -> None:
-    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
-    async with (
-        _served(login_env, _Model(gates), 2) as (runtime, manager, client, port),
-        async_playwright() as playwright,
-    ):
-        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
-        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
-        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
-
-        async def told() -> bool:
-            return len(await _results_read(runtime, main.id)) == 1
-
-        await _until(told, "the main run to read the task's result")
-        browser: Browser = await playwright.webkit.launch(headless=True)
-        try:
-            # The chat draws the result as Dot's line, never as the owner's message.
-            desk: Page = await _page(browser, port, main.id, 1280)
-            # It stands in the run's work, as a helper's report and a chat's note do.
-            line = desk.locator("[data-task-result]")
-            await expect(line).to_have_count(1)
-            await expect(line).to_contain_text("A task's result reached this chat:")
-            await expect(line).to_contain_text("Dr. Mehta")
-            await expect(desk.locator(".user-message", has_text="the owner handled")).to_have_count(0)
-            # The task's ⋯ menu: its end sent the result, so Send to the chat says it went before.
-            lane: Page = await _page(browser, port, task.id, 1280)
-            await _send_from_menu(lane)
-            await expect(lane.locator(".toast", has_text="This result was already sent to")).to_be_visible()
-            gates["REPORT"].set()
-            await _ended(runtime, main.id)
-            # An earlier turn draws it as the same line once the owner wrote again, never as their message.
-            await _send(client, main.thread_id, "Thanks, now summarise.")
-
-            async def next_ended() -> bool:
-                runs: list[RunRecord] = await runtime.store.list_runs(1, main.thread_id)
-                return runs[0].id != main.id and runs[0].status == "done"
-
-            await _until(next_ended, "the chat's next run")
-            await desk.reload()
-            await expect(desk.locator("[data-task-result]")).to_have_count(1)
-            await expect(desk.locator(".user-message", has_text="the owner handled")).to_have_count(0)
-            # A later run of the task, with nothing at work in the chat, sends nothing until the owner asks, once.
-            await _send(client, task.thread_id, "Find a DENTIST open on Sunday too.")
-
-            async def second() -> bool:
-                runs: list[RunRecord] = await runtime.store.list_runs(1, task.thread_id)
-                return runs[0].id != task.id and runs[0].status == "done"
-
-            await _until(second, "the task's second run")
-            later: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
-            phone: Page = await _page(browser, port, later.id, 390)
-            await _send_from_menu(phone)
-            await expect(phone.locator(".toast", has_text="The result went to")).to_be_visible()
-            assert await runtime.store.last_event(later.id, TASK_RESULT_SENT_EVENT) is not None
-            wide: bool = await phone.evaluate(
-                "() => document.documentElement.scrollWidth > document.documentElement.clientWidth"
-            )
-            assert not wide
-            await _send_from_menu(phone)
-            await expect(phone.locator(".toast", has_text="This result was already sent to")).to_be_visible()
-        finally:
-            await browser.close()

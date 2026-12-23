@@ -37,8 +37,6 @@ enum SettingsPage: Hashable, Sendable {
     case webSearch
     /// The skills and connected apps of the Mac's other agents (item 2212).
     case skillsElsewhere
-    /// Snapshots of a Mac window (item 2213).
-    case snapshots
     /// How long Dot's work takes (item 2214).
     case speed
     /// The licences of what Dot uses (item 2214).
@@ -315,17 +313,6 @@ struct LoadedPage<Value: Sendable, Content: View>: View {
         case .loaded(let value):
             content(value)
         }
-    }
-}
-
-/// The "Web" mark of a row that opens a page of the Mac's web app (Watch the Mac): a quiet word in a nested capsule.
-struct WebMark: View {
-    var body: some View {
-        Text(String(localized: "Web", comment: "Settings: the mark of a row that opens the web page in the app"))
-            .textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
-            .padding(.horizontal, Space.xs).padding(.vertical, 2)
-            .background(Tone.nested, in: Capsule())
-            .accessibilityLabel(String(localized: "Opens the web page", comment: "VoiceOver: the Web mark of a settings row"))
     }
 }
 

@@ -247,14 +247,14 @@ def test_a_list_of_names_is_written_and_replaced_with_the_comment_after_it_kept(
     ]
 
 
-def test_a_setting_of_snapshots_is_written_under_its_own_table(tmp_path: Path) -> None:
-    """Settings › Snapshots writes ``[snapshots]`` (item 405): a choice as a string, a switch as a bool."""
+def test_a_setting_is_written_under_its_own_table(tmp_path: Path) -> None:
+    """A table the file does not have is added: a choice as a string, a switch as a bool."""
     path: Path = tmp_path / "config.toml"
     path.write_text('[models]\nmain = "ollama:x"\n', encoding="utf-8")
-    set_setting(path, "snapshots", "sound", "pop")
-    set_setting(path, "snapshots", "app_text", False)
+    set_setting(path, "browser", "appearance", "dark")
+    set_setting(path, "browser", "fit_window", False)
     written: JsonObject = tomllib.loads(path.read_text(encoding="utf-8"))
-    assert written["snapshots"] == {"sound": "pop", "app_text": False}
+    assert written["browser"] == {"appearance": "dark", "fit_window": False}
     assert written["models"] == {"main": "ollama:x"}
 
 

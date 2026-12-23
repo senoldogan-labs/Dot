@@ -577,21 +577,6 @@ async def look_due(runtime: Runtime, manager: RunManager, now: float) -> int:
     return looked
 
 
-async def try_now(runtime: Runtime, manager: RunManager, watcher_id: str) -> LookOutcome:
-    """The owner's Check now: a look at once, whatever the watcher's own time. Refused (:class:`RunConflict`) for a
-    watcher that is switched off, while ``[watchers] enabled`` is false and while the emergency stop is engaged."""
-    if not runtime.config.watchers.enabled:
-        raise RunConflict("the watchers are off in the configuration ([watchers] enabled)", {"watcher_id": watcher_id})
-    if await emergency_stop_engaged():
-        raise RunConflict("no watcher looks while the emergency stop is engaged", {"watcher_id": watcher_id})
-    watcher: WatcherRecord = await get_watcher(runtime.store, watcher_id)
-    if not watcher.enabled:
-        raise RunConflict(
-            "a watcher that is switched off does not look: switch it on first", {"watcher_id": watcher_id}
-        )
-    return await look_at(runtime, manager, watcher_id, time.time())
-
-
 async def watch_loop(runtime: Runtime, manager: RunManager, stopping: asyncio.Event) -> None:
     """Until the daemon starts to stop, every ``[watchers] tick_s`` look for the watchers that are due. A tick that
     fails (the store) is logged, and the next one goes on."""

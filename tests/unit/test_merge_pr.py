@@ -448,10 +448,10 @@ def test_a_red_ui_suite_holds_no_merge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_merge_runs_no_browser_test_on_the_mac(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 3190: a pull request that changes the web interface merges on its GitHub runs alone; nothing checks a
-    worktree out or starts a browser test before the merge (the suite runs at night, browser.yml)."""
+    """Item 3190: a pull request that changes what a browser test reads merges on its GitHub runs alone; nothing
+    checks a worktree out or starts a browser test before the merge (the suite runs at night, browser.yml)."""
     calls: list[list[str]] = _install(
-        monkeypatch, _answers(_OURS, "src/dotagent/server/static/js/main.js\n"), False, frozenset()
+        monkeypatch, _answers(_OURS, "src/dotagent/browser/session.py\n"), False, frozenset()
     )
     assert merge_pr.merge(7, "squash") == 0
     assert _touched(calls)[-1][:3] == ["gh", "pr", "merge"]

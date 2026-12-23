@@ -8,8 +8,8 @@ raising the pin.
 ## Releasing
 
 A release is one version, the same in `pyproject.toml` and `src/dotagent/__init__.py` (`scripts/check_versions.py`, which
-the gate's checks job runs, fails when they disagree; the root `package.json` is the interface checks, not a release),
-with its section `## <version> (<date>)` in `CHANGELOG.md`, which `uv run python scripts/fold_changes.py <version>
+the gate's checks job runs, fails when they disagree), with its section `## <version> (<date>)` in `CHANGELOG.md`,
+which `uv run python scripts/fold_changes.py <version>
 <date>` writes from the entries under Unreleased and the files of `changes/` (and removes those), in the commit that
 raises the version. A release is made from one commit of `main`: the release's tag publishes the Python package on
 PyPI. A version is released once: the next release raises it in both files first.
@@ -46,9 +46,9 @@ The workflow publishes only what the gate passed again (item 457): a first job c
 of `main` and that the tag and the version agree, the whole gate then runs again on that commit (`gate.yml` is called,
 whatever the change; it runs no browser and no iPhone UI test, which run every night, `browser.yml` and `ios.yml`,
 item 2723), and only when both
-passed does the build job bundle the web interface, build the source distribution and wheel with `uv build`, and check the
-packaged web entry. The separate publish job downloads only those distributions from that run and uploads them with `uv publish`; a failed or cancelled job
-before it skips it, and nothing reaches PyPI. A tag to publish is about eight minutes from PyPI. When the run is red, fix it on `main`
+passed does the build job build the source distribution and wheel with `uv build`. The separate publish job downloads
+only those distributions from that run and uploads them with `uv publish`; a failed or cancelled job before it skips
+it, and nothing reaches PyPI. A tag to publish is about eight minutes from PyPI. When the run is red, fix it on `main`
 and make the release again with the next version: PyPI takes a version once, and the tag that failed published nothing,
 and no release was made on it. These checks
 stop a mistake, not someone who holds a token that can push tags (a leaked one, or an agent working under your login):
@@ -83,7 +83,7 @@ What happens to each path in Dot's home:
 | `plugins/`, `plugins-data/`, `claude_code/`, `opencode/`, `looks/`, `voice/`, `updates/`, `bin/`, `runtime/`, `Dot.app`, `.dot-app-build`, `prompt/` | kept | installed plugins, Dot's own programs and caches of them, and the owner's prompt words |
 | `prices.json`, `watchdog.json`, `backups/`, `backups-*/` | kept | the price list, the watchdog's record and every earlier copy of the database |
 | `skills/` except `skills/learned-*` | kept | the owner's own skills; the learned ones are reset |
-| `hooks.json`, `hooks.json.lock`, `themes/` | kept | the file the removed webhook routines left (item 3260; nothing reads it, and only the owner deletes it, since it holds their secrets) and the themes |
+| `hooks.json`, `hooks.json.lock`, `themes/` | kept | the file the removed webhook routines left (item 3260; nothing reads it, and only the owner deletes it, since it holds their secrets) and the themes of the removed web interface |
 | `daemon.pid` | kept | the daemon's pid file; the command holds its lock and the next daemon rewrites it |
 | `dot.sqlite3` (with `dot.sqlite3-wal`/`-shm`/`-journal`) | reset | a new, empty store at the current schema, made by Dot's own migration, carrying only the rows below; the sidecars go with the old store |
 | `workspace/`, `screenshots/`, `downloads/`, `uploads/`, `undo/`, `playbooks/`, `skills/learned-*`, `web-research/`, `held-secrets/`, `checks/`, `process-groups/`, `run-owners/`, `evals/`, `problem-reports/` | emptied | work, pictures, journals, learned skills, held secrets and run state |
@@ -167,7 +167,7 @@ failed (item 1722): a background `terminal_open` in a delegated run, and a `dele
 `tool_result` event is `"ok": false` (the call did not do its job, as the timeline and the record of acts show it) with
 `"steered": true`, which this table, the run ledger, the book of problems and an eval run's scorecard leave out of the failed calls (`store/failed.py`); an audit of the store does the same
 by counting `"ok": false` and not `"steered": true`. The chat shows such a call as neither done nor failed (item 2452:
-"Sent to the team instead" for a `delegate`, with no red mark on the phone or the web). Acts and steps recorded before
+"Sent to the team instead" for a `delegate`, with no red mark on the phone). Acts and steps recorded before
 these were counted (before item 22 of the roadmap) are left out of the acts lines and the sites table.
 
 The numbers of a long run follow under each model: the **compactions** per 100 steps, their seconds and their share of
@@ -248,7 +248,7 @@ failing: look whether it gets anywhere": on the owner's Mac a hiring CTF whose f
 which took more, is not marked.
 
 **Why runs did not end done** (item 2612): `dotx stats failures [--days N]` counts the ended runs of the window by where
-they came from (the web UI, a schedule, a team, a helper ...), with how those that did not end done ended (stopped by
+they came from (the phone, a schedule, a team, a helper ...), with how those that did not end done ended (stopped by
 you, not verified, refused by the goal check, waiting for you, handed back ...); then by model (done, failed,
 cancelled), the last tool each failed run called, the acts the runs that ended not verified left open (the tool and
 what no later call did, never what it acted on; the acts a run's cut list did not name are counted as not named), and

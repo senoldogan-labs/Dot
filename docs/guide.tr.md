@@ -15,8 +15,8 @@ macOS 15.2 veya sonrası olan bir Mac yeterli. Terminal yalnızca kurarken gerek
 - **Sohbetler, rutinler ve botlar.** Sohbet, bir konuşmayı ve içindeki görevleri tutar. Rutin, Dot'un bir zamana göre
   çalıştırdığı görevdir. Bot, bir tür iş için kurduğunuz yardımcıdır.
 - **Okuyabileceğiniz bir kayıt.** Her adım, ne yaptığı ve ne sonuç aldığıyla birlikte saklanır.
-- **Durdurmak sizin elinizde.** Bir görevi kendi sohbetinde, her şeyi **Ayarlar › Sistem**'den durdurursunuz.
-- **iPhone'unuzda aynı Dot.** Telefon, Mac'inizdeki Dot'un bir ekranı daha; işi Mac yapar.
+- **Durdurmak sizin elinizde.** Bir görevi kendi sohbetinde, her şeyi telefondaki **Her şeyi durdur** ile durdurursunuz.
+- **iPhone'unuzdan yönetilir.** Dot'la iPhone uygulamasından konuşursunuz; işi Mac yapar.
 - **Bir insan değil.** Emin görünse de yanılabilir. Önemli olanı kontrol edin.
 
 ## İlk on dakika
@@ -33,43 +33,33 @@ macOS 15.2 veya sonrası olan bir Mac yeterli. Terminal yalnızca kurarken gerek
 3. Bitince Dot arka planda çalışır ve her oturum açışınızda yeniden başlar. Açık tutmanız gereken bir Dot penceresi
    yoktur.
 
-### Oturum açın
+### iPhone'u eşleyin
 
-Dot hesabı yoktur. `uv run dotx open`, Dot'u tarayıcınızda oturumu açılmış olarak açar.
+iPhone, Mac'inizdeki Dot'a **Tailscale** üzerinden ulaşır: kendi cihazlarınızı birbirine özel olarak bağlayan ücretsiz
+bir uygulama.
 
-### Mac'te ilk sohbet
+1. Mac'te Dot klasöründe `pair/install.sh` çalıştırın. **Dot Pair**'i derler ve açar.
+2. Dot Pair'in gösterdiği adımı izleyin (Tailscale'i kurun ya da açın, **Kur**, Dot'u yeniden başlatın); QR kodu
+   çıkana kadar sürdürün.
+3. iPhone'a Tailscale'i kurun ve aynı hesapla oturum açın.
+4. Deneysel iPhone uygulaması **Dot Next**'i (iOS 26 veya sonrası) alın: Apple'ın deneme sürümleri uygulaması
+   TestFlight'tan **Dot Next Agent** adıyla ya da Mac'ten kurarak (`ios/Next/scripts/install_phone.sh`).
+5. Dot Next'te QR kodunu okutun.
+
+- Telefon, Mac açık ve uyanıkken Dot'a ulaşır. Telefondaki **Ayarlar › Cihazlar**'da **Şarj olurken Mac'i uyanık
+  tut**, Mac prize takılıyken işe yarar; kapağı kapalı bir MacBook yine de uyur.
+- Bir telefonu kaldırmak için Dot Pair'de yanındaki **Kaldır**'a basın; oturumu hemen kapanır.
+- [Dot telefonda](phone.md) her ayrıntıyı ve bir adım işlemezse ne yapacağınızı anlatır (İngilizce).
+
+### İlk sohbet
 
 1. **Dot'a yaz** yazan kutuya "Hafta sonu gezisi için bir bavul listesi hazırla" yazın ve gönderin.
 2. Dot önce bir soru sorabilir; aynı kutuda yanıtlayın.
-3. Bitince yanıt görünür. **… çalıştı** satırı, attığı adımları açar.
+3. Bitince yanıt görünür.
 4. Aynı kutuda devam edin: "Kabin bagajına sığsın." Dot konuşmayı hatırlar.
-5. Dot'a bir belge ya da resim vermek için **+**'ya basıp **Dosya ekle**'yi seçin.
+5. Dot'a bir belge ya da resim vermek için **+**'ya basıp ekleyin.
 
-Dot çalışırken sayfayı kapatabilirsiniz. İş sürer, yanıt sohbette sizi bekler.
-
-### iPhone'da ilk sohbet
-
-iPhone, Mac'inizdeki Dot'a **Tailscale** üzerinden ulaşır: kendi cihazlarınızı birbirine özel olarak bağlayan ücretsiz
-bir uygulama. iPhone'da iOS 17.5 veya sonrası gerekir.
-
-1. Mac'te **Ayarlar › Cihazlar**'ı açın ve oradaki üç adımı sırayla yapın: Tailscale'i kurun (**Tailscale'i al**),
-   **Kur**'a, sonra **Dot'u yeniden başlat**'a basın. Sayfa neyin bittiğini, neyin kaldığını gösterir.
-2. iPhone'a Tailscale'i kurun ve aynı hesapla oturum açın.
-3. Mac'te **Bir telefon kur** altında **Dot'u aç**'ı seçin ve QR kodunu iPhone'un kamerasıyla okutun. Safari Dot'u
-   açar.
-4. Safari'de **Paylaş › Ana Ekrana Ekle**'yi seçin.
-5. Mac'te **Oturum açma kodu** altında **Kodu göster**'e basın. iPhone'da Dot'u yeni simgesinden açın ve kodu yazın.
-   Bir kod tek kez ve on dakika geçerlidir.
-6. Mac'teki sohbetleriniz listededir. Bavul listesini açın ve devam edin.
-
-- Telefon, Mac açık ve uyanıkken Dot'a ulaşır. Ayarlar › Cihazlar'daki **Şarj olurken bu Mac'i uyanık tut**, Mac prize
-  takılıyken işe yarar; kapağı kapalı bir MacBook yine de uyur.
-- **Dot Next**, deneysel bir iPhone uygulamasıdır (iOS 26 veya sonrası). Apple'ın deneme sürümleri
-  uygulaması TestFlight'tan **Dot Next Agent** adıyla gelir ya da Mac'ten kurulur
-  (`ios/Next/scripts/install_phone.sh`). Eşlemek için Mac'te **Kodu göster**'e basın
-  ve kodun yanındaki ikinci QR kodunu okutun.
-- Bir telefonu kaldırmak için **Ayarlar › Cihazlar**'ı kullanın; oturumu hemen kapanır.
-- [Dot telefonda](phone.md) her ayrıntıyı ve bir adım işlemezse ne yapacağınızı anlatır (İngilizce).
+Dot çalışırken uygulamayı kapatabilirsiniz. İş sürer, yanıt sohbette sizi bekler.
 
 ## İş istemek
 
@@ -80,7 +70,7 @@ bir uygulama. iPhone'da iOS 17.5 veya sonrası gerekir.
 - "Bu e-postaya bir yanıt taslağı yaz, ama gönderme."
 
 - Hesaplarınızı önce **Ayarlar › Uygulamaları bağla**'dan bağlayın.
-- Kendinizi **Ayarlar › Bellek**'te anlatın, örneğin "Bana Türkçe yanıt ver", ve **Hatırla**'ya basın.
+- Kendinizi **Ayarlar › Bellek**'te anlatın, örneğin "Bana Türkçe yanıt ver", **Yeni not** ile.
 
 ### Dot çalışırken
 
@@ -91,17 +81,16 @@ bir uygulama. iPhone'da iOS 17.5 veya sonrası gerekir.
 
 ### Bittiğinde
 
-- Yanıt son mesajdır. **… çalıştı** her adımı ve sonucunu açar.
-- Görev dosya değiştirdiyse **Görevin değiştirdikleri** onları listeler: **İncele** açar, **Geri al** geri alır.
+- Yanıt son mesajdır. **Adımları göster** her adımı ve sonucunu gösterir.
+- Görev dosya değiştirdiyse sohbet menüsündeki **Değişiklikler ve dosyalar** onları listeler; **Geri al** geri alır.
 - **Yeniden dene** yeniden sorar: yanıt ve sonrasında gelenler sohbetten çıkar. **Dosya değişikliklerini geri al ve
   dene** dosyaları da geri alır.
-- Her sohbet kenar çubuğunda **Sohbetler** altında kalır.
+- Her sohbet sohbet listesinde kalır.
 
 ### Dot'un size ihtiyacı olduğunda
 
 Bazı adımlar sizindir: bir parola, "insan olduğunuzu kanıtlayın" denetimi, macOS'un istediği bir izin. Dot durur ve
-adımı size bırakır. Siz yapın, sonra **Yaptım**'a basın. **Tarayıcıyı devral** sayfayı size verir, **Denetimi geri
-ver** geri verir.
+adımı size bırakır. Siz yapın, sonra **Yaptım**'a basın. **Devral**, siz geri verene kadar Dot'un ekranını size verir.
 
 ## Dot önce neyi sorar?
 
@@ -110,12 +99,12 @@ ver** geri verir.
 Bir adım onayınızı gerektirdiğinde sohbette **Dot size soruyor** kartı, Dot'un ne yapmak istediğiyle çıkar. **İzin
 ver** ya da **Şimdi değil**'i seçin. **Bundan bir kural yap** yanıtınızı sonraki sefer için saklar.
 
-**Ayarlar › Kurallar**'da kendi sözlerinizle bir kural yazabilirsiniz, örneğin "Bir şeyi silmeden önce bana sor". Dot
-bunu bir kurala çevirir ve bir şey değişmeden önce size gösterir.
+**Ayarlar › Erişim › Dot nasıl sorar**'da kendi sözlerinizle bir kural yazabilirsiniz, örneğin "Bir şeyi silmeden önce
+bana sor". Dot bunu bir kurala çevirir ve bir şey değişmeden önce size gösterir.
 
 ### Modlar
 
-Her sohbetin bir **Onay modu** vardır; mesaj kutusunun yanındaki **Model ve seçenekler**'dedir.
+Her sohbetin bir **Onay modu** vardır; sohbetin ayarlarındadır.
 
 | Mod | Anlamı |
 | --- | --- |
@@ -124,12 +113,12 @@ Her sohbetin bir **Onay modu** vardır; mesaj kutusunun yanındaki **Model ve se
 | **Otomatik** | İkinci bir yapay zekâ, istediklerinize bakarak sizin yerinize yanıtlar. Yalnızca emin olmadığı şeyler ve Dot'un kendi dosyaları size sorulur. |
 | **Yalnızca ödemede sor** | Dot yalnızca ödemeden önce sorar. Gerisi yapılır; kayıt neden sorulacağını yazar. |
 
-Ana ekranda seçtiğiniz mod, o tarayıcıda sonraki yeni sohbet için hatırlanır. Dot'un ne yaptığını öğrenirken
+Seçtiğiniz mod, telefonda sonraki yeni sohbet için hatırlanır. Dot'un ne yaptığını öğrenirken
 **Denetimli** iyi bir başlangıçtır.
 
 ### Serbest mod
 
-**Serbest mod**, bütün sohbetler için tek bir anahtardır: **Ayarlar › Kurallar**'da, **Dot nasıl sorar** altında.
+**Serbest mod**, bütün sohbetler için tek bir anahtardır: **Ayarlar › Erişim › Dot nasıl sorar**'da.
 Başta kapalıdır. Açıkken sohbetin modu ne olursa olsun hiçbir görev size ödeme dışında bir şey sormaz: Dot sizin için
 e-posta ve mesaj gönderir, paylaşım yapar ve neden sorulacağını yazar. Telefondan açarken önce onayınızı ister.
 
@@ -152,15 +141,14 @@ yüzden sizindir. Onay asla sesle verilmez.
 
 **Rutin**, Dot'un sonra çalıştırdığı bir istektir; bir kez ya da tekrar tekrar: cuma özeti, sabahları bir siteye bakış.
 
-1. Kenar çubuğunda **Rutinler**'i açın (bu, **Ayarlar › Zamanlanmış görevler**'dir) ve **Yeni rutin**'e basın.
-2. Bir **Ad** verin ve isteği **Hedef** altına yazın. Her seferinde aynı sözler çalışır; "bu hafta" değil, "önümüzdeki
-   hafta" yazın.
-3. **Ne zaman** altında **Bir kez**'i seçip tarih ve saati girin, ya da **Tekrarlar**'ı seçip **Her saat**, **Her gün
-   09:00'da**, **Hafta içi 09:00'da** veya **Pazartesileri 09:00'da**'ya basın. Başka bir saat için bir sohbette Dot'a
-   söyleyin: "Hafta içi her gün 7:30'da bugünkü toplantılarımı söyle." Rutini sizin için o kurar.
-4. **Bildirimler** altında ne zaman haber vereceğini seçin: **Her zaman**, **Yalnızca başarısız olursa ya da bana
-   ihtiyacı olursa** ya da **Asla**.
-5. **Rutin ekle**'ye basın.
+1. **Ayarlar › Zamanlanmış görevler**'i açın ve **Yeni zamanlanmış görev**'e basın.
+2. Bir **Ad** verin ve isteği **Dot'un yapacağı** altına yazın. Her seferinde aynı sözler çalışır; "bu hafta" değil,
+   "önümüzdeki hafta" yazın.
+3. **Ne zaman** altında **Bir kez**'i seçip tarih ve saati girin, ya da bir tekrar seçin: **Her saat**, **Her gün**,
+   **Hafta içi** veya **Her hafta**. Başka bir saat için bir sohbette Dot'a söyleyin: "Hafta içi her gün 7:30'da
+   bugünkü toplantılarımı söyle." Rutini sizin için o kurar.
+4. **Ekle**'ye basın.
+5. Ne zaman haber vereceğini rutinin **Düzenle** ekranındaki **Bildirimler**'den seçin.
 
 - Rutin yalnızca Mac'iniz uyanıkken ve Dot çalışırken çalışır. Kaçırdığı saat atlanır, sonradan telafi edilmez.
 - Her çalışma yeni bir sohbet açar; **Sohbet** altında **Aynı sohbet**'i seçerseniz hep aynı sohbette sürer.
@@ -173,14 +161,14 @@ yüzden sizindir. Onay asla sesle verilmez.
 **Bot**, bir kez kurduğunuz bir yardımcıdır: bir adı, bir işi, talimatları, kullanabileceği eylemleri, kendi modeli ve
 modu vardır. Sizinle tek bir konuşma sürdürür; daha önce söylediklerinizin üstüne kurar.
 
-1. Kenar çubuğunda **Yeni bot**'a basın.
+1. **Sohbetler**'de yazma düğmesine uzun basıp **Yeni bot**'a dokunun.
 2. Bir **Ad** verin ve **Ne yapmalı?** sorusunu bir satırla yanıtlayın: "Her sabah gelen kutuma bak ve neyin yanıt
    beklediğini söyle."
 3. İsterseniz **Talimatlar**'ı boş bırakın: **Oluştur**'a bastığınızda Dot yazar.
 4. Kullanabileceği eylemleri ya da **Tüm eylemler**'i seçin ve **Oluştur**'a basın.
 
-- Botlarınız kenar çubuğunda **Botlar** altındadır. Bir bota kendi sohbetinde yazın.
-- Botun **…** menüsündeki **Yeniden başla** boş bir sohbet açar; eskisi kalır.
+- Botlarınız ana ekrandadır. Bir bota kendi sohbetinde yazın.
+- Botun sohbet menüsündeki **Yeniden başla** boş bir sohbet açar; eskisi kalır.
 - **Hazır botlar**, sık yapılan işler için önceden yazılmış botlardır.
 - Tekrar tekrar istediğiniz bir iş için bot kurun. Tek seferlik bir iş için sıradan bir sohbet daha kolaydır.
 
@@ -189,35 +177,34 @@ modu vardır. Sizinle tek bir konuşma sürdürür; daha önce söylediklerinizi
 ### Dikte
 
 Mesaj kutusundaki mikrofona basın ve konuşun. Sözleriniz kutuya yazılır; kontrol edip gönderin. Yalnızca sesle hiçbir
-şey gönderilmez. Mac'iniz yapabiliyorsa (macOS 26 veya sonrası) söylediklerinizi iPhone'dan gelse de Mac'in kendisi
-yazıya döker ve sesi başka kimse almaz. Yapamıyorsa bunu tarayıcı yapar; ses Apple'a ya da Google'a gidebilir. Dot ses
-kaydı saklamaz.
+şey gönderilmez. Söylediklerinizi iPhone'un kendisi yazıya döker; **Ayarlar › Ses**'te seçerseniz Mac'iniz döker. Sesi
+başka kimse almaz. Dot ses kaydı saklamaz.
 
 ### Dot ile konuş
 
-**Dot ile konuş**, Mac'te sesli bir konuşmadır: siz konuşursunuz, Dot sesli yanıtlar; iş gerektiren şey sohbette bir
-görev olur.
+**Dot ile konuş**, bir sohbette sesli konuşmadır (sohbetin üstündeki arama düğmesi): siz konuşursunuz, Dot sesli
+yanıtlar; iş gerektiren şey sohbette bir görev olur.
 
-- **Ayarlar › Genel › Ses**'te, **Dot ile konuş (Gemini Live)** altında açın. Apple'ın kendi çipli bir Mac (M1 veya
+- Mac'te Dot Pair'den (**Dot ile konuş**) açın. Apple'ın kendi çipli bir Mac (M1 veya
   sonrası) ve **Ayarlar › Yapay zekâ hizmetleri**'nde bir Google AI Studio anahtarı gerekir.
 - **Konuşurken mikrofonun duyduğu Google'a gider**; işle ilgili kısa satırlar da seslendirilmek üzere oraya gider.
   Google'ın ücretsiz katmanında Google bunları ürünlerini geliştirmek için kullanabilir.
 - Konuşmayı bitirmek görevi durdurmaz: yanıtı sohbette bekler. Görevi **Durdur** durdurur.
 
-Bir yanıtı sesli dinlemek için altındaki hoparlöre basın; iPhone'da yanıtı basılı tutup **Sesli oku**'yu seçin.
+Bir yanıtı sesli dinlemek için yanıtı basılı tutup **Sesli oku**'yu seçin.
 
 ## Bir şey ters gittiğinde
 
 ### Durdurmak
 
 - **Tek bir görev:** sohbetindeki **Durdur**.
-- **Her şey:** **Ayarlar › Sistem › Acil durdurma**, **Her şeyi durdur**. Bütün görevleri bitirir ve **Serbest bırak**'a
-  basana kadar hiçbir rutin başlamaz.
+- **Her şey:** telefonun Ayarlar'ındaki **Her şeyi durdur**. Bütün görevleri bitirir ve **Durdurmayı kaldır**'a basana
+  kadar hiçbir rutin başlamaz.
 - Durdurmak olanı geri almaz. Giden bir mesaj gitmiştir.
 
 ### Geri almak
 
-**Görevin değiştirdikleri** altındaki **Geri al**, görevin dosyalarını eski haline getirir. Önce görevin bitmesini
+**Değişiklikler ve dosyalar** altındaki **Geri al**, görevin dosyalarını eski haline getirir. Önce görevin bitmesini
 bekler.
 
 - Yalnızca dosyalar geri gelir. Gönderilen mesajlar, paylaşımlar ve sitelerdeki değişiklikler olduğu gibi kalır.
@@ -225,14 +212,13 @@ bekler.
 
 ### Nereye bakmalı?
 
-- **Sohbet:** yanıt, adımları ve **Görevin değiştirdikleri**.
-- **Model yok:** ana ekrandaki **Bir model kur** kartı neyin eksik olduğunu söyler; **Ayarlar › Modeller** ya da
-  **Ayarlar › Yapay zekâ hizmetleri**'nden düzeltin.
-- **Telefon Dot'a ulaşamıyor:** **Ayarlar › Cihazlar** neyin kaldığını gösterir. Mac uyanık, Tailscale de ikisinde açık
+- **Sohbet:** yanıt, adımları ve **Değişiklikler ve dosyalar**.
+- **Model yok:** **Ayarlar › Yapay zekâ hizmetleri**'nden düzeltin ya da sohbetin ayarlarından bir model seçin.
+- **Telefon Dot'a ulaşamıyor:** Mac'teki Dot Pair neyin kaldığını gösterir. Mac uyanık, Tailscale de ikisinde açık
   ve oturumu açık olmalı.
-- **Bir rutin çalışmadı:** **Rutinler**'deki satırı en son ne zaman çalıştığını ve neden atladığını söyler.
-- **Başka bir şey:** **Ayarlar › Sistem**'de sağlık denetimleri ve **Dot'u yeniden başlat** vardır; **Ayarlar ›
-  Tanılama**'da size yardım eden birine gönderebileceğiniz Dot günlüğü durur.
+- **Bir rutin çalışmadı:** **Zamanlanmış görevler**'deki satırı en son ne zaman çalıştığını ve neden atladığını söyler.
+- **Başka bir şey:** Dot Pair, Dot'un neden yanıt vermediğini söyler ve yeniden başlatabilir; telefondaki **Ayarlar ›
+  Bakım**'da tanılama durur.
 
 ### Dot istemediğiniz bir şey yaptıysa
 
@@ -240,7 +226,8 @@ bekler.
 2. Adımlarını okuyun.
 3. Dosyaları geri alın.
 4. Dot'un geri alamadığını, örneğin gönderilmiş bir mesajı, elle düzeltin.
-5. Bir dahaki sefere sorması için daha sıkı bir mod seçin ya da **Ayarlar › Kurallar**'a bir kural ekleyin.
+5. Bir dahaki sefere sorması için daha sıkı bir mod seçin ya da **Ayarlar › Erişim › Dot nasıl sorar**'a bir kural
+   ekleyin.
 
 ## Gizlilik, açık sözlerle
 
@@ -248,14 +235,14 @@ bekler.
   olup olmadığını sorduğunda bu istek sizden hiçbir şey taşımaz.
 - **Yapay zekâ hizmeti işi görür.** Bir görevi yapmak için Dot yapay zekâ modeline isteğinizi, konuşmayı ve okuduklarını
   (dosyalar, sayfalar, ekran görüntüleri) gönderir. Varsayılan olarak bu, Ollama üzerinden bir bulut modelidir; yani
-  Mac'inizden çıkar. Mac'te kalsın istiyorsanız **Ayarlar › Modeller**'de Mac'inizde çalışan modelleri seçin.
+  Mac'inizden çıkar. Mac'te kalsın istiyorsanız sohbetin ayarlarında Mac'inizde çalışan bir model seçin.
 - **Bağladığınız her şey kendi payını alır.** E-posta hizmetiniz, Dot'un girdiği bir site ya da bir arama motoru,
   Dot'un ona gönderdiğini alır.
 - **Ses:** Mac'in yazıya dökebildiği yerde dikte Mac'inizde kalır. **Dot ile konuş** açıkken sesi Google'a gönderir.
 - **Parolalar ve kartlar:** Dot'un bir sayfadan okudukları, **Yalnızca ödemede sor** dışında parola ve kart
   alanlarını içermez. **Yalnızca ödemede sor** ve **Serbest mod** bazı güvenlik denetimlerini atlar; onları
   güvendiğiniz işler için kullanın.
-- **Dot'a kim ulaşabilir:** Dot'un sayfası bu Mac'te ve kendi Tailscale ağınız üzerinden telefonlarınızda açılır. Genel
+- **Dot'a kim ulaşabilir:** Dot bu Mac'te ve kendi Tailscale ağınız üzerinden telefonlarınızda yanıt verir. Genel
   internette değildir.
 - **macOS izinleri** (mikrofon, ekran kaydı, erişilebilirlik) **Sistem Ayarları › Gizlilik ve Güvenlik**'te sizin
   vereceğiniz izinlerdir.

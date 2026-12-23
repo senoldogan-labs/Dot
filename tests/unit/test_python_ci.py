@@ -23,14 +23,13 @@ python_ci = _load()
 def test_the_package_its_tests_its_locks_and_the_gate_run_the_macos_jobs() -> None:
     for path in (
         "src/dotagent/agent/loop.py",
-        "src/dotagent/server/static/js/views/chat.js",
+        "src/dotagent/server/callback.css",
         "src/dotagent/skills/builtin/deep-os/SKILL.md",
         "tests/unit/test_shell_policy.py",
         "tests/smoke/test_web.py",
         "tests/conftest.py",
         "pyproject.toml",
         "uv.lock",
-        "package.json",
         "scripts/python_ci.py",
         ".github/workflows/gate.yml",
         ".github/actions/prepare/action.yml",

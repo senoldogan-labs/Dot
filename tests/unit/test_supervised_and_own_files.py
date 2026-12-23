@@ -33,7 +33,7 @@ def _action(kind: ActionKind, risk: Risk, flags: tuple[Flag, ...]) -> ActionInfo
 def test_a_change_of_dots_own_files_asks_the_user_in_every_mode_but_yolo(tmp_path: Path) -> None:
     workspace: Path = tmp_path / "work"
     own: Path = tmp_path / "Dot" / "src"
-    path: Path = own / "dotagent" / "server" / "static" / "css" / "app.css"
+    path: Path = own / "dotagent" / "server" / "callback.css"
     write: ActionInfo = write_action("edit_file", path, workspace, (), (own,), "Edit")
     assert (write.risk, write.flags) == ("high", ("self_change",))
     assert write.summary == f"Edit {path} ({CHANGES_DOT})"

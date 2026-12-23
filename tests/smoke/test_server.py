@@ -10,7 +10,6 @@ import base64
 import io
 import os
 import secrets
-import shutil
 import socket
 import sys
 import time
@@ -27,7 +26,6 @@ import pytest
 import pytest_asyncio
 from ollama_live import live_with
 from PIL import Image
-from playwright.async_api import Browser, FilePayload, Page, async_playwright, expect
 from structlog.testing import capture_logs
 
 from dotagent.agent import attachments
@@ -40,7 +38,7 @@ from dotagent.config import AppConfig, BrowserConfig, load_config
 from dotagent.connections import mac
 from dotagent.connections.mac import AutomationState
 from dotagent.core.errors import NotFoundError, ServiceError
-from dotagent.core.paths import env_file_path, themes_dir
+from dotagent.core.paths import env_file_path
 from dotagent.core.types import JsonObject, JsonValue
 from dotagent.desktop import perms
 from dotagent.desktop.perms import PANE_TITLES, Pane, check_permissions, responsible_program
@@ -49,18 +47,23 @@ from dotagent.llm.types import ChatProvider, ImageData, Message
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server import bodylimit, routes_browser, routes_connections, routes_runs, routes_system
-from dotagent.server.app import STATIC_DIR, create_app
+from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.server.guard import daemon_proof
-from dotagent.server.kept_pages import keep_pages
-from dotagent.server.links import ui_url
-from dotagent.server.shared_assets import keep_assets
 from dotagent.server.stream import LIFECYCLE_KINDS, OPENING, follow_run
 from dotagent.server.views import PermissionsView
 from dotagent.store.db import Store
 from dotagent.store.endings import RESULT_RESTARTED, RESULT_STOPPED
-from dotagent.store.models import NO_PICKS, ApprovalRecord, EventRecord, RunRecord, ThreadRecord, ThreadSummary
+from dotagent.store.models import (
+    NO_PICKS,
+    AgentRecord,
+    ApprovalRecord,
+    EventRecord,
+    RunRecord,
+    ThreadRecord,
+    ThreadSummary,
+)
 from dotagent.store.space import GIB, free_bytes
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -322,8 +325,10 @@ async def test_other_hosts_and_other_origins_are_refused(client: httpx.AsyncClie
     assert same.status_code == 200
 
 
-async def test_pages_carry_strict_headers_and_there_is_no_interactive_documentation(client: httpx.AsyncClient) -> None:
-    page: httpx.Response = await client.get("/", headers={"Authorization": ""})
+async def test_answers_carry_strict_headers_and_no_documentation_page_is_there(
+    client: httpx.AsyncClient,
+) -> None:
+    page: httpx.Response = await client.get("/api/health", headers={"Authorization": ""})
     assert page.status_code == 200
     assert "default-src 'none'" in page.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
@@ -331,31 +336,6 @@ async def test_pages_carry_strict_headers_and_there_is_no_interactive_documentat
     assert (await client.get("/api/status")).headers["cache-control"] == "no-store"
     for path in ("/docs", "/redoc", "/openapi.json", "/api/openapi.json"):
         assert (await client.get(path)).status_code == 404, path
-
-
-async def test_the_pages_are_served_as_they_were_when_the_daemon_started(
-    runtime: Runtime, manager: RunManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 309: the UI files the daemon serves, and the digest its status tells of them, are those it read when it
-    started. A file changed on disk afterwards (a merge, a batch of work ported in) waits for the next start, so that
-    the pages never ask this daemon's API for what only a newer one answers."""
-    pages: Path = tmp_path / "static"
-    shutil.copytree(STATIC_DIR, pages, ignore=shutil.ignore_patterns(".*"))
-    monkeypatch.setattr("dotagent.server.app.STATIC_DIR", pages)
-    started: str = keep_pages(pages, assets=keep_assets()).build
-    app = create_app(_context(runtime, manager, PORT, asyncio.Event()))
-    script: Path = pages / "js" / "dom.js"
-    kept: str = await asyncio.to_thread(script.read_text, encoding="utf-8")
-    newer: str = "export function clip(text) { return text.replace(/\\s+/g, ' '); }\n"
-    await asyncio.to_thread(script.write_text, newer, encoding="utf-8")
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
-    ) as http:
-        served: httpx.Response = await http.get("/js/dom.js")
-        assert (served.status_code, served.text) == (200, kept)
-        assert (
-            (await http.get("/api/status")).json()["pages"] == started != keep_pages(pages, assets=keep_assets()).build
-        )
 
 
 async def test_a_malformed_request_is_answered_with_what_is_wrong(client: httpx.AsyncClient) -> None:
@@ -429,12 +409,8 @@ async def test_rules_are_listed_changed_and_deleted_through_the_api(client: http
     assert (await client.delete(f"/api/rules/{rule_id}")).status_code == 404
 
 
-async def test_a_rule_moves_up_and_down_the_order_and_one_that_never_decides_names_the_rule_that_does(
-    client: httpx.AsyncClient,
-) -> None:
-    """Item 449: a rule moves one place at a time and the rules are numbered 1 to n again; a rule that an earlier rule
-    fits wherever it fits names that rule; a rule that is not there is 404, and a move past either end 422."""
-    before: list[str] = [rule["id"] for rule in (await client.get("/api/rules")).json()]
+async def test_a_rule_that_never_decides_names_the_rule_that_does(client: httpx.AsyncClient) -> None:
+    """Item 449: a rule that an earlier rule fits wherever it fits names that rule."""
     made: list[str] = []
     for behavior, glob, pattern in (
         ("allow", "shell", ""),
@@ -451,20 +427,6 @@ async def test_a_rule_moves_up_and_down_the_order_and_one_that_never_decides_nam
         rule["id"]: rule["never_decided_by"] for rule in (await client.get("/api/rules")).json()
     }
     assert shadows[push] == everything and shadows[everything] is None and shadows[write] is None
-    moved: httpx.Response = await client.post(f"/api/rules/{push}/move", json={"direction": "up"})
-    assert moved.status_code == 200, moved.text
-    order: list[str] = [rule["id"] for rule in moved.json()]
-    assert order == [*before, push, everything, write]
-    assert [rule["position"] for rule in moved.json()] == list(range(1, len(order) + 1))
-    # Above the rule that fitted all it fits, the rule decides again.
-    assert {rule["id"]: rule["never_decided_by"] for rule in moved.json()}[push] is None
-    back: httpx.Response = await client.post(f"/api/rules/{push}/move", json={"direction": "down"})
-    now: list[str] = [rule["id"] for rule in back.json()]
-    assert now == [*before, everything, push, write]
-    assert (await client.post(f"/api/rules/{now[0]}/move", json={"direction": "up"})).status_code == 422
-    assert (await client.post(f"/api/rules/{now[-1]}/move", json={"direction": "down"})).status_code == 422
-    assert (await client.post("/api/rules/rul_missing/move", json={"direction": "up"})).status_code == 404
-    assert (await client.post(f"/api/rules/{push}/move", json={"direction": "sideways"})).status_code == 422
     for rule_id in made:
         assert (await client.delete(f"/api/rules/{rule_id}")).status_code == 200
 
@@ -1725,80 +1687,20 @@ async def test_a_live_stream_carries_the_runs_the_run_delegated_to(live: httpx.A
     assert token in finished.result
 
 
-@pytest.mark.browser
-async def test_the_web_ui_signs_in_from_the_address_dotx_open_builds_and_refuses_a_wrong_token(
-    live: httpx.AsyncClient, runtime: Runtime
+async def test_a_fault_and_a_path_that_does_not_exist_are_answered_as_json(
+    live: httpx.AsyncClient, runtime: Runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first thing a person does with the UI: open the address with the token, or paste a token into the form."""
-    port: int | None = live.base_url.port
-    assert port is not None
-    shell: str = ".shell"
-    field: str = "input[aria-label='Access key']"
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            opened: Page = await browser.new_page()
-            await opened.goto(ui_url(live.base_url.host, port, TOKEN))
-            await expect(opened.locator(shell)).to_be_visible()
-            assert TOKEN not in opened.url, "the token must leave the address bar"
-            await opened.reload()
-            await expect(opened.locator(shell)).to_be_visible()
-
-            by_hand: Page = await browser.new_page()
-            await by_hand.goto(f"http://{live.base_url.host}:{port}/")
-            # The sign-in code comes first; the access key is one of the other ways, under a fold.
-            await by_hand.get_by_text("Other ways to sign in").click()
-            await by_hand.fill(field, "not-the-token")
-            await by_hand.press(field, "Enter")
-            await expect(
-                by_hand.get_by_text("Dot did not accept that access key. Check it and try again.")
-            ).to_be_visible()
-            await by_hand.fill(field, TOKEN)
-            await by_hand.press(field, "Enter")
-            await expect(by_hand.locator(shell)).to_be_visible()
-        finally:
-            await browser.close()
-
-
-@pytest.mark.browser
-@requires_model
-@pytest.mark.live
-async def test_a_file_attached_in_the_web_ui_reaches_the_model(live: httpx.AsyncClient, runtime: Runtime) -> None:
-    """Attach a file in the composer, see it uploaded, start the run, and get an answer only the file holds."""
-    port: int | None = live.base_url.port
-    assert port is not None
-    code: str = f"heron-{secrets.token_hex(3)}"
-    attached: FilePayload = {
-        "name": "clue.txt",
-        "mimeType": "text/plain",
-        "buffer": f"The code word is {code}.\n".encode(),
-    }
-    async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(channel=runtime.config.browser.channel, headless=True)
-        try:
-            page: Page = await browser.new_page()
-            await page.goto(ui_url(live.base_url.host, port, TOKEN))
-            await page.locator(".composer input[type=file]").set_input_files(attached)
-            await expect(page.locator(".composer .attach-chip.ready")).to_contain_text("clue.txt")
-            goal: str = "textarea[aria-label='Goal']"
-            await page.fill(goal, "What is the code word in the attached file? Reply with the code word only.")
-            await page.press(goal, "Enter")
-            await expect(page.locator(".attach-list.sent")).to_contain_text("clue.txt")
-            await expect(page.locator("article.answer")).to_contain_text(code, timeout=RUN_TIMEOUT_S * 1000)
-        finally:
-            await browser.close()
-
-
-async def test_a_fault_and_a_path_that_does_not_exist_are_answered_as_json(live: httpx.AsyncClient) -> None:
-    """Item 178: an error that is not one of Dot's own (here the themes folder cannot be listed) and an answer of the
+    """Item 178: an error that is not one of Dot's own (here a file the store may not read) and an answer of the
     web framework itself (a path that does not exist) come in the shape of every other error of the API, which a page
     reads; the fault is logged with its traceback. Before, the fault came as the plain text "Internal Server Error"."""
-    folder: Path = themes_dir()
-    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(folder.chmod, 0)
-    try:
+
+    async def refused() -> list[AgentRecord]:
+        raise PermissionError("the file may not be read")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime.store, "list_agents", refused)
         with capture_logs() as logs:
-            failed: httpx.Response = await live.get("/api/themes")
+            failed: httpx.Response = await live.get("/api/agents")
         assert failed.status_code == 500, failed.text
         # Item 558: the answer carries the headers of every other answer of the API; it left the handler outside the
         # guard without them, and the error was raised again for uvicorn to log a second time.
@@ -1811,11 +1713,9 @@ async def test_a_fault_and_a_path_that_does_not_exist_are_answered_as_json(live:
         error = body["context"]
         assert isinstance(error, dict) and str(error["error"]).startswith("PermissionError"), body
         crashed: list[JsonObject] = [entry for entry in logs if entry["event"] == "request_crashed"]
-        assert [entry["path"] for entry in crashed] == ["/api/themes"], logs
+        assert [entry["path"] for entry in crashed] == ["/api/agents"], logs
         assert "PermissionError" in str(crashed[0]["exception"])
         assert "Traceback" in str(crashed[0]["exception"]) and "exc_info" not in crashed[0]
-    finally:
-        await asyncio.to_thread(folder.chmod, 0o755)
     missing: httpx.Response = await live.get("/api/no-such-path-178")
     assert missing.status_code == 404, missing.text
     assert set(missing.json()) == {"message", "context"}, missing.text
@@ -2009,22 +1909,6 @@ async def test_a_browser_profile_is_added_used_and_deleted_and_the_one_in_use_st
     assert not profile_dir("Work").exists()
 
 
-async def test_sign_ins_are_not_imported_over_the_ones_a_profile_holds_without_a_yes(
-    client: httpx.AsyncClient,
-) -> None:
-    assert (await client.post("/api/browser/profiles", json={"name": "Signed"})).status_code == 200
-    cookies: Path = profile_dir("Signed") / "Default" / "Cookies"
-    await asyncio.to_thread(cookies.parent.mkdir, parents=True)
-    # A cookie file that cannot be read is taken to hold sign-ins.
-    await asyncio.to_thread(cookies.write_bytes, b"the owner's sign-ins")
-    refused: httpx.Response = await client.post(
-        "/api/browser/chrome-import", json={"source": "Default", "into": "Signed", "replace": False, "use": False}
-    )
-    assert refused.status_code == 422 and "holds sign-ins already" in refused.text, refused.text
-    assert await asyncio.to_thread(cookies.read_bytes) == b"the owner's sign-ins"
-    assert (await client.delete("/api/browser/profiles/Signed")).status_code == 200
-
-
 async def test_the_search_engines_are_ordered_and_a_search_apis_key_is_saved_and_removed(
     client: httpx.AsyncClient, home: Path, runtime: Runtime
 ) -> None:
@@ -2067,7 +1951,9 @@ async def test_the_speed_and_daily_numbers_are_read_for_the_windows_they_offer(c
         assert (await client.get("/api/diagnostics/daily", params={"days": days})).status_code == 422
 
 
-async def test_the_chats_to_mention_and_a_chats_helpers_are_listed(client: httpx.AsyncClient, runtime: Runtime) -> None:
+async def test_the_chats_to_mention_are_listed_without_a_helpers_own(
+    client: httpx.AsyncClient, runtime: Runtime
+) -> None:
     store: Store = runtime.store
     bot: str = (
         await store.create_agent("Mentioned", "Finds sources", "Be brief.", None, None, ["shell"], None, None)
@@ -2092,12 +1978,6 @@ async def test_the_chats_to_mention_and_a_chats_helpers_are_listed(client: httpx
     assert mentions.status_code == 200, mentions.text
     whose: dict[str, str] = {chat["id"]: chat["agent_id"] for chat in mentions.json()}
     assert (whose[dots.id], whose[bots.id]) == ("dot", bot) and helpers.id not in whose
-
-    listed: httpx.Response = await client.get(f"/api/threads/{dots.id}/helpers")
-    assert [row["id"] for row in listed.json()] == [second.id, first.id], listed.text
-    newest: httpx.Response = await client.get(f"/api/threads/{dots.id}/helpers", params={"limit": 1})
-    assert [row["id"] for row in newest.json()] == [second.id]
-    assert (await client.get("/api/threads/thr_nothing/helpers")).status_code == 404
 
 
 async def test_a_mac_app_is_asked_about_only_when_the_owner_takes_its_step(

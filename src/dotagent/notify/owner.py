@@ -2,8 +2,8 @@
 it through :func:`tell_owner`, and nothing else in Dot tells the owner a thing that happened by a way of its own.
 
 A tell is an event of Dot itself (``owner_told``, live only, like the other notices of ``notify/push.py``), so every
-way to reach the owner listens to the one bus: the web push sends it to the phone (``notice_message`` of
-``notify/push.py``), the web UI shows it as a desktop notification, and the router of the channels sends it into the
+way to reach the owner listens to the one bus: the Apple push watch sends it to the phone (``notice_message`` of
+``notify/push.py``), and the router of the channels sends it into the
 owner's messaging apps (``channels/router.py``, item 582). A way added later listens for the same event and needs no
 change to the callers."""
 
@@ -25,7 +25,7 @@ _ROUTE_CHARS: int = 200
 class OwnerTold(FrozenModel):
     """What ``owner_told`` carries: the title and the text of the tell, and the route (``#/runs/<id>``) that opens what
     it is about, with what kind of tell it is and what it is about (item 1743: a watcher's id; empty for a kind that has
-    one subject), by which the owner's answers to it are counted."""
+    one subject)."""
 
     title: str
     text: str
@@ -54,7 +54,6 @@ def told(title: str, text: str, url: str, kind: TellKind, subject: str) -> Owner
 
 async def tell_owner(bus: EventBus, title: str, text: str, url: str, kind: TellKind, subject: str) -> None:
     """Tell the owner: ``title`` and ``text`` where they are told (their phone, their desktop), and ``url``, the route
-    of what it is about, opened by a tap; ``kind`` and ``subject`` say which tell it is, for the count of what the owner
-    did with it (:mod:`dotagent.notify.tells`). Raises :class:`InvalidValueError` for a route that is not one of Dot's
-    pages."""
+    of what it is about, opened by a tap; ``kind`` and ``subject`` say which tell it is. Raises
+    :class:`InvalidValueError` for a route that is not one of Dot's pages."""
     await bus.emit(SYSTEM_RUN_ID, OWNER_TOLD_EVENT, told(title, text, url, kind, subject).model_dump(), False)
