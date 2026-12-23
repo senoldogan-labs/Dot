@@ -5160,11 +5160,15 @@ class RunManager:
         finally:
             del self._entered[task]
 
-    def hold_on_the_way(self, keys: Sequence[str]) -> None:
-        """Take the messages of ``keys`` for sent before the Stop about to be made (item 3918): the phone sends a Stop
-        beside its messages, so it can overtake one. Called before the Stop, which the message then finds."""
+    def hold_on_the_way(self, thread_id: str, keys: Sequence[str]) -> None:
+        """Take the messages of ``keys``, sent to ``thread_id``, for sent before the Stop about to be made (item 3918):
+        the phone sends a Stop beside its messages, so it can overtake one. The stop is noted here, so the message
+        finds it also when the run to stop is over by now or driven by another process (item 3921)."""
+        if not keys:
+            return
         for key in keys:
             self._stopped_on_the_way.setdefault(key, self._stop_marks())
+        self._note_stop(thread_id)
         for old in list(self._stopped_on_the_way)[:-_ON_THE_WAY_KEPT]:
             del self._stopped_on_the_way[old]
 
@@ -5173,7 +5177,8 @@ class RunManager:
         """Take all the current task does for one message the owner sent as one start: a stop that comes while the main
         model still says where the message goes holds the message, wherever it goes then (item 3823), and so does one
         that overtook the message ``key`` (:meth:`hold_on_the_way`)."""
-        overtaken: StopMarks | None = None if key is None else self._stopped_on_the_way.pop(key, None)
+        # Kept after it is read: a message whose first try failed comes again under its key (item 3921).
+        overtaken: StopMarks | None = None if key is None else self._stopped_on_the_way.get(key)
         with self._entering(self._stop_marks() if overtaken is None else overtaken):
             yield
 

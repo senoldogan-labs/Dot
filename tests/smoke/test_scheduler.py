@@ -1709,9 +1709,11 @@ async def test_a_scheduler_whose_ticks_keep_failing_ends_with_their_error(
         raise StoreError("the database is locked", {})
 
     monkeypatch.setattr(runtime.store, "due_schedules", always_fails)
-    loop: asyncio.Task[None] = await scheduler.start()
-    async with asyncio.timeout(30):
-        await asyncio.wait({loop})
+    # Kept, not printed: twenty tracebacks drawn with their locals took most of the 30 seconds on a busy Mac.
+    with capture_logs():
+        loop: asyncio.Task[None] = await scheduler.start()
+        async with asyncio.timeout(30):
+            await asyncio.wait({loop})
     assert len(listed) == FAILED_TICKS_TO_END
     with pytest.raises(ExceptionGroup) as ended:
         await scheduler.stop()
