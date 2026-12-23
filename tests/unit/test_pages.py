@@ -1,5 +1,5 @@
-"""Pages a run shows (item 193): the document the daemon serves for one, what its headers let it do and who may frame
-it, and how long the store keeps it: as long as the run's events."""
+"""Pages a run shows (item 193): the document the daemon serves for one, what its headers let it do,
+and how long the store keeps it: as long as the run's events."""
 
 import time
 from pathlib import Path
@@ -10,26 +10,26 @@ from dotagent.agent.gate import TAINT_EVENTS
 from dotagent.agent.pages import LAYOUT_VARIABLES, THEME_VARIABLES
 from dotagent.core.errors import NotFoundError
 from dotagent.server.guard import response_headers
-from dotagent.server.routes_pages import framed_page
+from dotagent.server.routes_pages import served_page
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ShownPage, ThreadRecord
 
 PAGE: str = '<!doctype html><html lang="tr"><head><title>Sales</title></head><body><p>Sales by month</p></body></html>'
 
 
-def test_a_page_is_served_after_the_bootstrap_as_the_run_wrote_it() -> None:
-    served: str = framed_page("Sales by month", PAGE)
+def test_a_page_is_served_after_dots_style_as_the_run_wrote_it() -> None:
+    served: str = served_page("Sales by month", PAGE)
     assert served.startswith('<!doctype html><meta charset="utf-8">')
     assert served.endswith(PAGE)
     assert all(f"{name}:{value};" in served for name, value in THEME_VARIABLES)
     assert "<title>Sales by month</title>" not in served
-    assert framed_page("Sales <by> month", "<p>Sales</p>").endswith("<title>Sales &lt;by&gt; month</title><p>Sales</p>")
+    assert served_page("Sales <by> month", "<p>Sales</p>").endswith("<title>Sales &lt;by&gt; month</title><p>Sales</p>")
 
 
 def test_a_page_takes_the_type_spacing_and_corners_of_the_conversation() -> None:
     """Item 2672: a page is drawn with the type scale, spacing rhythm and corners the app sends it, and is served with
     values of its own until it does; its default style sets its text and type on those tokens."""
-    served: str = framed_page("Sales", "<p>Sales</p>")
+    served: str = served_page("Sales", "<p>Sales</p>")
     assert all(f"{name}:{value};" in served for name, value in LAYOUT_VARIABLES)
     assert "font-family:var(--font-sans)" in served and "font-size:var(--text-md)" in served
 
@@ -38,9 +38,8 @@ def test_a_page_is_sandboxed_and_loads_nothing_of_the_daemon() -> None:
     page: dict[str, str] = dict(response_headers("/pages/page_x"))
     policy: str = page["Content-Security-Policy"]
     assert policy.startswith("sandbox allow-scripts; default-src 'none';")
-    assert policy.endswith("frame-ancestors 'self'")
-    assert "'self'" not in policy.removesuffix("frame-ancestors 'self'")
-    assert "X-Frame-Options" not in page
+    assert policy.endswith("frame-ancestors 'none'")
+    assert "'self'" not in policy
     assert page["Cache-Control"] == "no-store"
     api: dict[str, str] = dict(response_headers("/api/status"))
     assert (api["X-Frame-Options"], api["Cache-Control"]) == ("DENY", "no-store")

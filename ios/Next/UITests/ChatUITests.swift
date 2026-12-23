@@ -700,7 +700,8 @@ final class ChatUITests: XCTestCase {
         }
     }
 
-    /// A stored page loads in place, fits its content and opens with the same sandbox full screen.
+    /// A stored page loads in place, fits its content and opens with the same sandbox full screen, where its choices and
+    /// links can be tapped.
     @MainActor
     func testAShownPageFitsTheConversationAndOpensFullScreen() throws {
         let listener: NWListener = try shownPageFixture()
@@ -727,12 +728,22 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sales by month"].exists)
         let content: XCUIElement = app.webViews.staticTexts["Chart ready in the dark sandbox"]
         XCTAssertTrue(content.waitForExistence(timeout: 15), app.debugDescription)
-        // The card's own web view stays under the full-screen viewer with the same link: the tap is the viewer's.
-        app.webViews["shownPage.viewer"].firstMatch.links["Another page"].tap()
-        XCTAssertTrue(content.exists, "the selected page stays in the viewer")
-        close.tap()
+        // The card's own web view stays under the full-screen viewer with the same content: the taps are the viewer's.
+        // A choice writes its words into the message box and sends nothing (items 658 and 3923).
+        let viewer: XCUIElement = app.webViews["shownPage.viewer"].firstMatch
+        viewer.buttons["Choose B"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "the viewer closes")
         XCTAssertEqual(card.frame.height, 184, accuracy: 1)
+        let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Option B")
+        // A link opens in Safari's view over the page, which stays as it was.
+        card.tap()
+        XCTAssertTrue(viewer.links["Another page"].waitForExistence(timeout: 15), app.debugDescription)
+        viewer.links["Another page"].tap()
+        let covered: NSPredicate = NSPredicate { _, _ in !close.isHittable }
+        wait(for: [expectation(for: covered, evaluatedWith: nil)], timeout: 10)
     }
 
     /// Only the loopback fixture serves the page. The WebKit view uses its normal HTTP path and enforces the HTTP CSP.
@@ -746,10 +757,11 @@ final class ChatUITests: XCTestCase {
             <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>body { margin: 0; height: 184px; color-scheme: light dark }</style>
             <p id="chart" style="margin: 0">Chart loading</p><a href="/another">Another page</a>
+            <button data-answer="Option B">Choose B</button>
             <script>
               let isolated = false;
               try { localStorage.getItem("fixture"); } catch { isolated = true; }
-              const bridge = window.webkit?.messageHandlers?.dotPageHeight;
+              const bridge = window.webkit?.messageHandlers?.dotPageHeight ?? window.webkit?.messageHandlers?.dotPageTap;
               const dark = matchMedia("(prefers-color-scheme: dark)").matches;
               document.getElementById("chart").textContent =
                 isolated && !bridge && dark ? "Chart ready in the dark sandbox" : "Chart check failed";

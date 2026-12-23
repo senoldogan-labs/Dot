@@ -102,7 +102,7 @@ struct ChatGallery: View {
         }
         .sheet(item: $file) { item in
             if item.source == .page, let page = ShownPage(id: item.sourceRef, title: item.name), let host = model.pageHost {
-                PageSurface(url: page.url(on: host), fittedHeight: nil) { EmptyView() }
+                PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }
                     .inspectorSheet(title: item.name, close: { file = nil })
             } else {
                 GalleryFilePreview(item: item, close: { file = nil })

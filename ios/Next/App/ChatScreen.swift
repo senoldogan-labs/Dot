@@ -1119,7 +1119,7 @@ struct ChatScreen: View {
             }
             .swipeToQuote(text, quote: quoteMessage)
         case .page(_, let page):
-            ShownPageCard(page: page)
+            ShownPageCard(page: page, answer: { _ = wordsToComposer($0) })
         case .chart(_, let chart):
             ShownChartCard(chart: chart)
         case .scopeAdded(_, let scope):

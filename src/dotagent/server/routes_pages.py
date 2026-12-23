@@ -1,24 +1,10 @@
-"""The pages that runs showed (``show_page``), served at ``/pages/<id>`` for the frames of the UI to show, or full size.
+"""The pages that runs showed (``show_page``), served at ``/pages/<id>`` for the phone to show in the chat.
 
-The daemon serves a page as the run wrote it, after a bootstrap of its own, and the guard sandboxes it
-(``PAGE_HEADERS``): its origin is opaque, so its scripts reach nothing of Dot's. The bootstrap gives the page the CSS
-variables of :data:`THEME_VARIABLES`, and speaks five messages of the MCP Apps protocol (JSON-RPC 2.0 over
-``postMessage``) with the frame it is in:
-
-- ``ui/notifications/host-context-changed`` from the frame: the conversation's theme, ``{"theme": "light" | "dark",
-  "displayMode": "inline" | "fullscreen", "styles": {"variables": {name: value}}}``. The frame puts the same object in
-  the address it loads, after ``#dot-theme=``, so that the page is drawn in that theme from the first; the bootstrap
-  takes it out of the address again.
-- ``ui/notifications/size-changed`` to the frame: ``{"height": pixels}``, every time the page's height changes.
-- ``ui/open-link`` to the frame: ``{"url": address}``, for a link to another page that the user clicked; the frame
-  opens it in the user's browser. A page opened full size follows its links itself.
-- ``ui/notifications/zoom`` to the frame: ``{"phase": "start" | "move" | "end" | "step", "ratio": number, "x": pixels,
-  "y": pixels}``, only while the frame says the page is full screen (``displayMode`` of the host context, item 1056):
-  a pinch of two fingers (its ratio to where it started) or the trackpad's (a step), about a point of the frame, which
-  the viewer zooms by, as a page in a frame cannot be zoomed on a phone.
-- ``ui/message`` to the frame: ``{"role": "user", "content": [{"type": "text", "text": words}]}``, for a choice the
-  page offers that the user tapped (item 658): an element with ``data-answer`` sends its words, and the page's own
-  scripts may send the same after a click. The frame writes the words into the message box, for the user to send.
+The daemon serves a page as the run wrote it, after a style of its own, and the guard sandboxes it (``PAGE_HEADERS``):
+its origin is opaque, so its scripts reach nothing of Dot's. The style gives the page the CSS variables of
+:data:`THEME_VARIABLES`; the phone writes its own look over them, in ``#dot-theme``, from a script world the page
+cannot reach (``ShownPageStyle.swift``). A tap on a link of the page, or on an element with ``data-answer`` (item 658),
+is read there too (``PageTap.swift``, item 3923): the page itself has no way to talk to Dot.
 """
 
 import re
@@ -32,7 +18,7 @@ from dotagent.server.context import ServerContext
 from dotagent.store.models import ShownPage
 
 # What the page is drawn with before its own styles: Dot's colours, type, spacing and corners for light and dark, on
-# the background of the conversation, inside the frame's border (item 2672). The page sits in the conversation, so no
+# the background of the conversation, in the conversation's column (item 2672). The page sits in the conversation, so no
 # scrollbar of its own shows, and its headings, tables, code and boxes are the chat's. Its pictures and drawings shrink
 # with the column; code wider than the column scrolls in its own box, never the page sideways. A table is a block of
 # its own for the same reason: a table's min-content width can pass the column, and then the table scrolls, not the
@@ -107,206 +93,16 @@ th,td{padding:var(--space-2)}}
 _VARIABLES: str = "".join(f"{name}:{value};" for name, value in (*THEME_VARIABLES, *LAYOUT_VARIABLES))
 _DEFAULT_STYLE: str = f":root{{color-scheme:light dark;{_VARIABLES}}}{_RULES}{_PLAN_RULES}"
 
-# The bootstrap: the theme from the address and from the frame, the page's height, and the links clicked.
-_BOOTSTRAP: str = """(() => {
-  "use strict";
-  const CONTEXT_CHANGED = "ui/notifications/host-context-changed";
-  const SIZE_CHANGED = "ui/notifications/size-changed";
-  const OPEN_LINK = "ui/open-link";
-  const MESSAGE = "ui/message";
-  const ZOOM = "ui/notifications/zoom";
-  const NAME = /^--[a-z0-9-]+$/;
-  // Whether the frame shows the page full screen (the host context's displayMode): there two fingers and the
-  // trackpad's pinch zoom the viewer (item 1056), which a frame's page cannot be on a phone.
-  let fullscreen = false;
-  const theme = document.getElementById("dot-theme");
-  const framed = window.parent !== window;
-
-  // The conversation's theme, as the frame sends it: its values take the place of Dot's own.
-  function paint(context) {
-    fullscreen = context?.displayMode === "fullscreen";
-    if (fullscreen && framed) {
-      listenForPinch();
-    }
-    const variables = context?.styles?.variables;
-    if (typeof variables !== "object" || variables === null) {
-      return;
-    }
-    let rules = `:root{color-scheme:${context.theme === "dark" ? "dark" : "light"};`;
-    for (const [name, value] of Object.entries(variables)) {
-      if (NAME.test(name) && typeof value === "string") {
-        rules += `${name}:${value.replace(/[;{}<>\\\\]/g, "")};`;
-      }
-    }
-    theme.textContent = `${rules}}`;
-  }
-
-  try {
-    const given = new URLSearchParams(location.hash.slice(1)).get("dot-theme");
-    if (given !== null) {
-      paint(JSON.parse(given));
-      history.replaceState(history.state, "", location.pathname + location.search);
-    }
-  } catch {
-    // An address whose theme cannot be read leaves the page in Dot's own colours.
-  }
-
-  window.addEventListener("message", (event) => {
-    const message = event.data;
-    if (framed && event.source === window.parent && message?.jsonrpc === "2.0" && message.method === CONTEXT_CHANGED) {
-      paint(message.params);
-    }
-  });
-
-  if (!framed) {
-    return;
-  }
-  // A link to another page that the user clicked opens in their browser rather than in the frame; a link within the
-  // page, and a click the page's own scripts took, stay as they are.
-  let requests = 0;
-  window.addEventListener("click", (event) => {
-    if (!event.isTrusted || event.defaultPrevented) {
-      return;
-    }
-    const link = event.composedPath().find((node) => node instanceof Element && node.matches("a[href], area[href]"));
-    if (link === undefined) {
-      return;
-    }
-    let url;
-    try {
-      url = new URL(link.getAttribute("href"), document.baseURI);
-    } catch {
-      return;
-    }
-    if (!/^https?:$/.test(url.protocol) || url.href.split("#")[0] === location.href.split("#")[0]) {
-      return;
-    }
-    event.preventDefault();
-    requests += 1;
-    window.parent.postMessage(
-      { jsonrpc: "2.0", id: `dot-link-${requests}`, method: OPEN_LINK, params: { url: url.href } },
-      "*",
-    );
-  });
-
-  // A choice the page offers (item 658): an element with data-answer that the user tapped gives its words to the
-  // frame, which writes them into the message box for the user to send.
-  window.addEventListener("click", (event) => {
-    if (!event.isTrusted || event.defaultPrevented) {
-      return;
-    }
-    const choice = event.composedPath().find((node) => node instanceof Element && node.hasAttribute("data-answer"));
-    const text = choice?.getAttribute("data-answer")?.trim() ?? "";
-    if (text === "") {
-      return;
-    }
-    event.preventDefault();
-    requests += 1;
-    window.parent.postMessage(
-      {
-        jsonrpc: "2.0",
-        id: `dot-answer-${requests}`,
-        method: MESSAGE,
-        params: { role: "user", content: [{ type: "text", text }] },
-      },
-      "*",
-    );
-  });
-
-  // Full screen, a pinch of two fingers and the trackpad's (the wheel with Ctrl) are the viewer's to zoom with (item
-  // 1056): the frame is told the pinch's ratio and the point between the fingers, in the frame's own coordinates.
-  function zoom(phase, ratio, x, y) {
-    window.parent.postMessage({ jsonrpc: "2.0", method: ZOOM, params: { phase, ratio, x, y } }, "*");
-  }
-  let pinch = null;
-  function apart(touches) {
-    const [a, b] = touches;
-    return {
-      distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
-      x: (a.clientX + b.clientX) / 2,
-      y: (a.clientY + b.clientY) / 2,
-    };
-  }
-  // Listened for only once the page is full screen: a listener that may stop a scroll makes the browser wait for it at
-  // every scroll, which a page in the conversation is spared.
-  let listening = false;
-  function listenForPinch() {
-    if (listening) {
-      return;
-    }
-    listening = true;
-    window.addEventListener(
-      "touchstart",
-      (event) => {
-        if (fullscreen && event.touches.length === 2) {
-          pinch = apart(event.touches);
-          zoom("start", 1, pinch.x, pinch.y);
-        }
-      },
-      { passive: true },
-    );
-    window.addEventListener(
-      "touchmove",
-      (event) => {
-        if (pinch !== null && event.touches.length === 2) {
-          event.preventDefault();
-          const now = apart(event.touches);
-          zoom("move", now.distance / pinch.distance, pinch.x, pinch.y);
-        }
-      },
-      { passive: false },
-    );
-    window.addEventListener("touchend", (event) => {
-      if (pinch !== null && event.touches.length < 2) {
-        pinch = null;
-        zoom("end", 1, 0, 0);
-      }
-    });
-    window.addEventListener(
-      "wheel",
-      (event) => {
-        if (fullscreen && event.ctrlKey) {
-          event.preventDefault();
-          zoom("step", Math.exp(-event.deltaY / 200), event.clientX, event.clientY);
-        }
-      },
-      { passive: false },
-    );
-  }
-
-  // The page's height: what overflows the frame, or, when the page is shorter than the frame, the page itself.
-  let reported = 0;
-  function report() {
-    const root = document.documentElement;
-    const height = Math.ceil(
-      root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height,
-    );
-    if (height !== reported) {
-      reported = height;
-      window.parent.postMessage({ jsonrpc: "2.0", method: SIZE_CHANGED, params: { height } }, "*");
-    }
-  }
-  const observer = new ResizeObserver(report);
-  observer.observe(document.documentElement);
-  document.addEventListener("DOMContentLoaded", () => {
-    if (document.body !== null) {
-      observer.observe(document.body);
-    }
-    report();
-  });
-  window.addEventListener("load", report);
-})();
-"""
 _HEAD: str = (
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-    f'<style>{_DEFAULT_STYLE}</style><style id="dot-theme"></style><script>{_BOOTSTRAP}</script>'
+    f'<style>{_DEFAULT_STYLE}</style><style id="dot-theme"></style>'
 )
 _TITLE: re.Pattern[str] = re.compile(r"<title[\s>]", re.IGNORECASE)
 
 
-def framed_page(title: str, html: str) -> str:
-    """The document served for a page: the bootstrap, the page's title unless it has one, then the page as the run
-    wrote it. The HTML parser takes a doctype, ``<html>`` or ``<head>`` of the page that comes after the bootstrap as
+def served_page(title: str, html: str) -> str:
+    """The document served for a page: Dot's style, the page's title unless it has one, then the page as the run
+    wrote it. The HTML parser takes a doctype, ``<html>`` or ``<head>`` of the page that comes after the style as
     it takes any one repeated: it drops the doctype and the ``<head>`` tag, gives ``<html>``'s attributes to the root,
     and reads on."""
     named: str = "" if _TITLE.search(html) else f"<title>{escape(title)}</title>"
@@ -320,6 +116,6 @@ def pages_router(ctx: ServerContext) -> APIRouter:
     async def page(page_id: str) -> HTMLResponse:
         """A page a run showed, to whoever names its id; the guard sandboxes it. 404 for an id that names none."""
         shown: ShownPage = await ctx.runtime.store.get_shown_page(page_id)
-        return HTMLResponse(framed_page(shown.title, shown.html))
+        return HTMLResponse(served_page(shown.title, shown.html))
 
     return router

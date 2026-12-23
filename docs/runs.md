@@ -1254,11 +1254,13 @@ look in both schemes and, in that order, told apart by colour-blind eyes (Î”E â‰
 protan, deutan and tritan simulation); a one-hue ramp for a magnitude (`--chart-seq-1` to `-5`); two poles and a grey
 middle around a midpoint (`--chart-div-neg`, `-mid`, `-pos`); a gain and a loss (`--chart-pos`, `--chart-neg`). The
 tool asks a run to use them, with quiet axes and gridlines and one face, unless you asked for a design of your own. Its
-scripts run sandboxed, framed or full size: its origin is opaque, so they reach neither the API nor the app around
+scripts run sandboxed: its origin is opaque, so they reach neither the API nor the app around
 them. They fetch nothing but libraries from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com and esm.sh, submit no
-form and ask for no camera, microphone or position. A link in the page opens nothing, and the page cannot load another
-page in its place. When you are to pick between things that are seen (a layout, a logo, a design), the system prompt
-asks for the options drawn side by side on one page, Dot's pick marked. A page of up to 500,000 characters is kept in
+form and ask for no camera, microphone or position. Full size, a link you tap opens in the app's browser sheet, as an
+answer's link does, and one within the page scrolls to its place (item 3923); the page cannot load another page in its
+place, and its own scripts can open none. When you are to pick between things that are seen (a layout, a logo, a design), the system prompt
+asks for the options drawn side by side on one page, Dot's pick marked: open the page full size and tap one, and its
+words stand in the message box for you to send (item 658). A page of up to 500,000 characters is kept in
 the database under an id that cannot be guessed, which is all it takes to read it (`GET /pages/<id>`, no token, never
 cached); it goes with its chat, and with the events of
 its run under `dotx prune`. `dotx run` prints the page's address. The tool is in the group `pages`, with `show_cards`. The system

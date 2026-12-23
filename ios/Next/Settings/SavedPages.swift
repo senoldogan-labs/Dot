@@ -340,7 +340,7 @@ struct SavedViewerPage: View {
                 if let note { Notice(tone: noteTone(note), message: noteWords(note), dismiss: { self.note = nil }).padding(.horizontal, Space.gutter) }
                 if let page = ShownPage(id: shown.pageId, title: detail.output.title), let host = model.pageHost {
                     // The viewer admits one address: a revision is another page, so it is made again for each.
-                    PageSurface(url: page.url(on: host), fittedHeight: nil) { EmptyView() }.id(shown.pageId)
+                    PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }.id(shown.pageId)
                 }
             }
         }

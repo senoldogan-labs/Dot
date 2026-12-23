@@ -74,17 +74,16 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
     ("Cross-Origin-Resource-Policy", "same-origin"),
 )
 _LIBRARIES: str = " ".join(f"https://{host}" for host in LIBRARY_HOSTS)
-# A page that a run showed runs the run's scripts. Sandboxed, framed or opened full size, its origin is opaque, so it
-# reaches neither the API nor the pages that frame it; it loads libraries from the
-# CDNs of LIBRARY_HOSTS and nothing else, submits no form and asks for no camera, microphone or position. Only the
-# pages of the server itself may frame it.
+# A page that a run showed runs the run's scripts. Sandboxed, its origin is opaque, so it does not
+# reach the API; it loads libraries from the CDNs of LIBRARY_HOSTS and nothing else, submits no form and asks for no
+# camera, microphone or position. No page may frame it.
 PAGE_HEADERS: tuple[tuple[str, str], ...] = (
     (
         "Content-Security-Policy",
         "sandbox allow-scripts; default-src 'none'; "
         f"script-src 'unsafe-inline' 'unsafe-eval' {_LIBRARIES}; style-src 'unsafe-inline' {_LIBRARIES}; "
         f"font-src data: {_LIBRARIES}; connect-src {_LIBRARIES}; worker-src blob: {_LIBRARIES}; "
-        "img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+        "img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     ),
     ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
     ("X-Content-Type-Options", "nosniff"),
