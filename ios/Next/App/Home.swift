@@ -1930,7 +1930,6 @@ struct NewBotSheet: View {
     /// What an import read (item 2287), filling the fields; its actions are the bot's unless the owner gives it every one.
     @State private var draft: BotDraft?
     @State private var everyAction: Bool = false
-    @FocusState private var nameFocused: Bool
     @FocusState private var instructionsFocused: Bool
 
     /// `name` and `does` are what the form opens with (item 2688): a one-job bot of Describe what you need comes with
@@ -2011,7 +2010,6 @@ struct NewBotSheet: View {
                     GroupedSection(header: String(localized: "Name", comment: "Rename alert: the field of the chat's new name"), footer: nil) {
                         TextField(String(localized: "Researcher, Editor, Trader…", comment: "New bot: example names in the name field"), text: $name)
                             .textRole(.body)
-                            .focused($nameFocused)
                             .submitLabel(.next)
                             .padding(.horizontal, Space.groupedGutter)
                             .frame(minHeight: Metric.row)
@@ -2081,8 +2079,6 @@ struct NewBotSheet: View {
                     }
                 }
             }
-            // A form that opens filled (item 2688) leaves the first word to its own: nothing is focused under it.
-            .onAppear { nameFocused = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
         .presentationDetents([.large])
     }

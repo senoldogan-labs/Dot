@@ -119,6 +119,8 @@ final class BotsLiveUITests: XCTestCase {
         app.buttons["home.newBot"].tap()
         let name: XCUIElement = app.textFields["newBot.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["newBot.import"].isHittable, "the form opens at its top (item 3942)")
+        name.tap()
         name.typeText("Scout")
         let does: XCUIElement = app.textFields["newBot.does"].exists ? app.textFields["newBot.does"] : app.textViews["newBot.does"]
         does.tap()
