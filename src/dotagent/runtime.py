@@ -106,7 +106,7 @@ from dotagent.policy.sandbox import (
     hard_linked,
     refuse_hard_linked,
 )
-from dotagent.scheduler.timing import resolve_zone
+from dotagent.scheduler.timing import FollowedZone
 from dotagent.scopes import RunsAddScopes
 from dotagent.secrets import env_lock_path, optional_secret
 from dotagent.store.backup import backup_folder, partial_folder
@@ -268,7 +268,7 @@ class Runtime:
     # The web push key pair the daemon signs with (item 52).
     push_keys: PushKeys
     workspace: Path
-    schedule_zone: ZoneInfo
+    followed_zone: FollowedZone
     undo_dir: Path
     notify: Notifier
     # The runs at work in this process and what each holds (item 301), so that they leave each other's alone.
@@ -283,6 +283,11 @@ class Runtime:
     runs_add_scopes: RunsAddScopes
     # The waits of wait_until at work, which the owner may end (item 2754).
     waits: WaitEnds
+
+    @property
+    def schedule_zone(self) -> ZoneInfo:
+        """The zone schedules, the agenda and the day's bounds are read in now."""
+        return self.followed_zone.zone
 
     @property
     def search_key_present(self) -> bool:
@@ -796,7 +801,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
 
     protected, dot_paths, sandbox = confinement.protected, confinement.dot_paths, confinement.sandbox
     # Reject an invalid zone before workers can prompt for or create keys; canceling a wait does not stop a worker.
-    schedule_zone: ZoneInfo = await asyncio.to_thread(resolve_zone, config.scheduler.timezone)
+    followed_zone: FollowedZone = await asyncio.to_thread(FollowedZone, config.scheduler.timezone)
     shell_env: dict[str, str] = child_env(login_env, config.shell.pass_env)
     # Reinstall the masks from cards before any service sees a previously held secret (item 857).
     await asyncio.to_thread(mask_all_held)
@@ -913,7 +918,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             shell_env=shell_env,
             program_env=program_env(login_env),
             workspace=workspace_dir(),
-            schedule_zone=schedule_zone,
+            followed_zone=followed_zone,
             undo_dir=undo_dir(),
             notify=show_notification,
             peers=peers,

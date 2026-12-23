@@ -174,6 +174,8 @@ _UNFINISHED: frozenset[str] = frozenset({"starting", "running"})
 # stop firing; a shorter one is waited out, so that it does not end the daemon with every run it holds. Only the parts
 # that fire schedules and start sessions count (item 688).
 FAILED_TICKS_TO_END: int = 20
+# The store's key of the zone the last tick planned in (:meth:`Scheduler._follow_zone`, item 3689).
+ZONE_KEY: str = "scheduler.zone"
 
 
 # The status of a one-time schedule that is due while the owner's emergency stop is engaged: it waits for the release.
@@ -433,7 +435,6 @@ class Scheduler:
         # Whether the log said once that the notes' vectors are another model's than the daemon's (item 2641).
         self._model_moved_told: bool = False
         self._manager: RunManager = manager
-        self._zone: ZoneInfo = runtime.schedule_zone
         self._in_flight: dict[str, str] = {}
         # The schedules whose run is being started, by a tick or by hand (item 455), until it is in flight.
         self._starting: set[str] = set()
@@ -441,7 +442,7 @@ class Scheduler:
         self._next_late_start: float = float("-inf")
         self._watchers: set[asyncio.Task[None]] = set()
         self._loop: asyncio.Task[None] | None = None
-        self._daily = DailySlots(runtime.store, self._zone)
+        self._daily = DailySlots(runtime.store, runtime.schedule_zone)
         # Fast in-process check after a scout was claimed; the durable window survives a restart.
         self._scouted_from: float = 0.0
         self._scouting: asyncio.Task[None] | None = None
@@ -650,6 +651,7 @@ class Scheduler:
         of notes that have no vector) is logged
         at each tick with the part's name and never raises (item 688)."""
         failures: list[Exception] = []
+        await _auxiliary(self._follow_zone, now)
         for part in (self._fire_due, self._retry_due):
             try:
                 await part(now)
@@ -684,6 +686,33 @@ class Scheduler:
             )
         if failures:
             raise ExceptionGroup("a part of the scheduler's tick failed", failures)
+
+    @property
+    def _zone(self) -> ZoneInfo:
+        """The zone of the schedules that name none, as the last tick read it (:meth:`_follow_zone`)."""
+        return self._runtime.schedule_zone
+
+    async def _follow_zone(self, now: float) -> None:
+        """Read the Mac's zone again and, once it is another than at the last tick of any daemon (item 3689), move the
+        next run of each repeating schedule that names no zone to its time there: "at nine" is nine where the Mac is."""
+        await asyncio.to_thread(self._runtime.followed_zone.read_again)
+        store: Store = self._runtime.store
+        zone: ZoneInfo = self._zone
+        self._daily.zone = zone
+        before: str | None = await store.kv_get(ZONE_KEY)
+        if before == zone.key:
+            return
+        moved: int = 0
+        for record in await store.list_schedules() if before is not None else []:
+            if not record.enabled or record.cron is None or record.options.timezone is not None:
+                continue
+            if record.next_run_at is None or record.next_run_at <= now:
+                continue  # Already due: it runs at this tick as it would have.
+            following: float | None = next_firing(record.cron, now, zone)
+            moved += await store.move_next_run(record.id, record.cron, record.next_run_at, following)
+        await store.kv_set(ZONE_KEY, zone.key)
+        if before is not None:
+            log.info("schedule_zone_changed", before=before, zone=zone.key, moved=moved)
 
     async def _work_orders_follow_up(self, now: float) -> None:
         """The work orders' follow-up, with how long one may wait in review before it goes to the owner

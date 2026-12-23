@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.phone import asks
 from dotagent.phone.asks import (
     CalendarEventsAsk,
     ContactsAnswer,
@@ -250,6 +251,31 @@ async def test_a_calendar_ask_wakes_the_phone_and_the_woken_phone_takes_it() -> 
     assert taken == _events("ask_w") and woken == [1]
     link.answer("phone_a", "ask_w", EventsAnswer(kind="events", events=[], more=False))
     assert (await asking).kind == "events"
+
+
+async def test_a_phone_whose_stream_is_dead_is_woken_and_takes_the_ask_when_it_comes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(asks, "TAKE_S", 0.02)
+    link = PhoneLink(_Clock())
+    woken: asyncio.Event = asyncio.Event()
+
+    async def wake() -> int:
+        woken.set()
+        return 1
+
+    link.wake_with(wake)
+    with link.listen("phone_a", lambda: None):
+        asking = asyncio.ensure_future(link.ask(_events("ask_d"), 5.0))
+        await woken.wait()
+        assert link.take_next("phone_a") == _events("ask_d")
+        link.answer("phone_a", "ask_d", EventsAnswer(kind="events", events=[], more=False))
+        assert (await asking).kind == "events"
+        # The location is never asked of a phone that had to be woken.
+        woken.clear()
+        with pytest.raises(PhoneUnreachable, match="did not take"):
+            await link.ask(LocationAsk(id="ask_l", kind="location"), 5.0)
+        assert not woken.is_set()
 
 
 async def test_the_location_is_never_asked_of_a_woken_phone_and_a_wake_with_no_phone_fails_at_once() -> None:

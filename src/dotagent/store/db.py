@@ -10040,6 +10040,18 @@ class Store:
         await self._db.commit()
 
     @_writing
+    async def move_next_run(self, schedule_id: str, cron: str, due: float, next_run_at: float | None) -> int:
+        """Move the next run of a schedule that names no zone (item 3689), unless it was changed, switched off or fired
+        since it was read with ``cron`` and ``due``. Returns how many were moved: one or none."""
+        cursor = await self._db.execute(
+            "UPDATE schedules SET next_run_at = ? WHERE id = ? AND enabled = 1 AND cron = ? AND next_run_at = ?"
+            " AND timezone IS NULL",
+            (next_run_at, schedule_id, cron, due),
+        )
+        await self._db.commit()
+        return cursor.rowcount
+
+    @_writing
     async def set_schedule_enabled(self, schedule_id: str, enabled: bool, next_run_at: float | None) -> None:
         """Switch a schedule on or off; one switched on starts its row of failed runs and its row of skipped firings
         (item 1401) afresh, and no longer says it was switched off for them (item 458)."""

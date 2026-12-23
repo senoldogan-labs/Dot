@@ -241,6 +241,16 @@ def fits(ask: PhoneAsk, answer: PhoneAnswer) -> bool:
     return answer.kind == "refused" or _ANSWER_OF[ask.kind] == answer.kind
 
 
+async def _set_within(event: asyncio.Event, wait_s: float) -> bool:
+    """Whether ``event`` is set within ``wait_s`` seconds."""
+    try:
+        async with asyncio.timeout(wait_s):
+            await event.wait()
+    except TimeoutError:
+        return False
+    return True
+
+
 @dataclass
 class _Phone:
     """One phone as the link sees it: how many of its requests wait now, when its last one ended, and the asks it has
@@ -403,11 +413,23 @@ class PhoneLink:
             )
         )
 
+    async def _taken(self, pending: _Pending) -> bool:
+        """Whether the phone takes the ask that stands in its queue. A phone that dropped off the network looks present
+        until its stream is found dead, so one that takes nothing within :data:`TAKE_S` is woken as one that is away
+        (item 3689), and the ask waits for it once more."""
+        if await _set_within(pending.taken, TAKE_S):
+            return True
+        if self._waker is None or pending.ask.kind not in WAKEABLE_KINDS:
+            return False
+        sent: int = await self._waker()
+        log.info("silent_phone_woken", kind=pending.ask.kind, phone=pending.phone, pushes=sent)
+        return pending.taken.is_set() or (sent > 0 and await _set_within(pending.taken, WAKE_S))
+
     async def ask(self, ask: PhoneAsk, answer_s: float) -> PhoneAnswer:
         """Hand ``ask`` to the phone present now, or to one a background push woke (:data:`WAKEABLE_KINDS`, item 2335),
         and wait up to ``answer_s`` for its answer (the first time, the owner may have to say yes to iOS's permission).
         Raises :class:`PhoneUnreachable` when no phone holds Dot Next open and none came when woken,
-        when the phone does not take the ask within :data:`TAKE_S`, or does not answer in time."""
+        when the phone does not take the ask (:meth:`_taken`), or does not answer in time."""
         phone_id: str | None = self.present() or await self._woken(ask.kind)
         if phone_id is None:
             raise PhoneUnreachable(
@@ -425,15 +447,12 @@ class PhoneLink:
         for notice in phone.listeners:
             notice()
         try:
-            try:
-                async with asyncio.timeout(TAKE_S):
-                    await pending.taken.wait()
-            except TimeoutError as error:
+            if not await self._taken(pending):
                 raise PhoneUnreachable(
                     "the iPhone did not take the request: Dot Next left the screen. Ask the owner to open it and try "
                     "again.",
                     {"ask": ask.kind, "phone": phone_id},
-                ) from error
+                )
             try:
                 async with asyncio.timeout(answer_s):
                     return await pending.answered
