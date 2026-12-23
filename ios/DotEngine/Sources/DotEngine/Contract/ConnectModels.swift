@@ -133,10 +133,13 @@ public struct McpServerView: Codable, Sendable, Hashable {
 
     public let resources: [McpResourceView]?
     public let prompts: [McpPromptView]?
+    /// Whether the owner may choose which of its actions Dot is offered (item 3858).
+    public let picksTools: Bool?
 
     public init(
         name: String, origin: String, service: String?, state: String, error: String?, readOnly: Bool?,
-        signsIn: Bool? = nil, link: String? = nil, resources: [McpResourceView]? = nil, prompts: [McpPromptView]? = nil, address: String? = nil
+        signsIn: Bool? = nil, link: String? = nil, resources: [McpResourceView]? = nil, prompts: [McpPromptView]? = nil, address: String? = nil,
+        picksTools: Bool? = nil
     ) {
         self.name = name
         self.origin = origin
@@ -149,12 +152,14 @@ public struct McpServerView: Codable, Sendable, Hashable {
         self.link = link
         self.resources = resources
         self.prompts = prompts
+        self.picksTools = picksTools
     }
 
     enum CodingKeys: String, CodingKey {
         case name, origin, service, state, address, error, resources, prompts, link
         case readOnly = "read_only"
         case signsIn = "signs_in"
+        case picksTools = "picks_tools"
     }
 }
 

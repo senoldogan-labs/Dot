@@ -5190,6 +5190,17 @@
         }
       }
     },
+    "Choose its actions": {
+      "comment": "Connect apps detail: opens the actions of the app Dot is offered",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eylemlerini seç"
+          }
+        }
+      }
+    },
     "Choose one or more, then send them.": {
       "comment": "Ask dock: a question that takes several options",
       "localizations": {
@@ -6602,6 +6613,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlamayı sil"
+          }
+        }
+      }
+    },
+    "Delete the skill “%@”?": {
+      "comment": "Skills: asks before a learned skill is deleted, the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” becerisi silinsin mi?"
           }
         }
       }
@@ -8309,6 +8331,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot yazdı"
+          }
+        }
+      }
+    },
+    "Dot wrote these from its own work and reads them in similar tasks.": {
+      "comment": "Skills: what a learned skill is",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bunları kendi işinden yazdı ve benzer görevlerde okur."
           }
         }
       }
@@ -10253,6 +10286,17 @@
         }
       }
     },
+    "From other AI apps": {
+      "comment": "Skills: the section of the skills the Mac's other agents have",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer yapay zekâ uygulamalarından"
+          }
+        }
+      }
+    },
     "From outside content": {
       "comment": "Memory proposal: the run had read outside content",
       "localizations": {
@@ -11829,6 +11873,17 @@
         }
       }
     },
+    "Its steps cannot be brought back.": {
+      "comment": "Skills: what deleting a learned skill does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adımları geri getirilemez."
+          }
+        }
+      }
+    },
     "Its tasks ask you only before a message, a post or a release.": {
       "comment": "Own initiative: the mode its tasks start in is yolo",
       "localizations": {
@@ -12243,6 +12298,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her görevi yönetir"
+          }
+        }
+      }
+    },
+    "Learned by Dot": {
+      "comment": "Skills: the section of the skills Dot wrote from its own work",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un öğrendikleri"
+          }
+        }
+      }
+    },
+    "Leave at least one action on. To use none of them, disconnect the app.": {
+      "comment": "Connect apps: why no action at all cannot be saved",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En az bir eylemi açık bırak. Hiçbirini kullanmak istemiyorsan uygulamanın bağlantısını kes."
           }
         }
       }
@@ -15456,6 +15533,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncel değil. Dot'u aç."
+          }
+        }
+      }
+    },
+    "Not used any more": {
+      "comment": "Skills: a learned skill Dot put aside for good",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık kullanılmıyor"
           }
         }
       }
@@ -20339,6 +20427,17 @@
         }
       }
     },
+    "Saving…": {
+      "comment": "A sheet's change is on its way to the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydediliyor…"
+          }
+        }
+      }
+    },
     "Say in a sentence what you want a bot for, and Dot picks the ready-made bots that fit, or makes one for just that job.": {
       "comment": "Templates: what the sentence does",
       "localizations": {
@@ -21634,6 +21733,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modelin önceki okumasından yeniden kullandığı pay"
+          }
+        }
+      }
+    },
+    "Share with every bot": {
+      "comment": "Skills: the switch that offers one bot's learned skill to all",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bütün botlarla paylaş"
           }
         }
       }
@@ -23710,6 +23820,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görevler şu modda başlar"
+          }
+        }
+      }
+    },
+    "Tasks that start after you save are offered only the actions that are on.": {
+      "comment": "Connect apps: what the choice of an app's actions does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydettikten sonra başlayan görevler yalnız açık olan eylemleri kullanabilir."
           }
         }
       }
@@ -26950,6 +27071,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu uygulamanın işlemlerini kullanır."
+          }
+        }
+      }
+    },
+    "Use again": {
+      "comment": "Skills: offers a resting learned skill to tasks again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden kullan"
           }
         }
       }

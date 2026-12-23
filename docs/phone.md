@@ -93,6 +93,9 @@ their explanations that way, and every group ends with its footnote. The list's 
 **General**, **Scheduled tasks**) draw as outline system symbols, as those names do wherever they stand in the
 app, and **Channels** wears an envelope, so no two rows share a glyph and none reads filled beside the rest.
 
+A connected app's page in Connect apps has **Choose its actions** (item 3858, `GET /api/mcp/servers/{name}/offered`,
+`PUT …/allow`): the actions left on are the only ones offered to the tasks that start after. At least one stays on.
+
 On iPhone and iPad, open **Settings › Scheduled tasks** for **Standing orders**, **Next 7 days** and **Unscheduled**.
 Each view is also in Settings search. Back from a search result takes you to Scheduled tasks. A bot's own routines
 still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
@@ -155,7 +158,9 @@ the night rewrites, read only, and your own lines, added (**Tell Dot something a
 kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
 "Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
 **Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
-**Skills** (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) lists each skill
+**Skills** first lists what Dot and its bots learned from their own work, when there is any (item 3858,
+`GET /api/skills/learned`): a bot's skill is shared with every bot or kept to its own, a resting one is used again, and
+one is deleted after a yes. Below it (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in item 3271) it lists each skill
 of the Mac's other agents as a row folded shut; tapping it opens its details and the switch that adds or takes it back.
 The fold's chevron sits inside the row's trailing gutter, in the glyph ink; it turns down when the fold opens, and
 stays still under Reduce Motion (item 3564).

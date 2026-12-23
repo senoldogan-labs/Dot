@@ -80,7 +80,8 @@ struct ConnectAppsSheet: View {
                 continueSignIn: { link in await openSignIn(current(app), link: link) },
                 connect: { await connect(current(app)) },
                 disconnect: { await disconnect(current(app)) },
-                setReadOnly: { found, on in await setReadOnly(found, on) })
+                setReadOnly: { found, on in await setReadOnly(found, on) },
+                pickedServer: pickedServer(app), reload: { await load() })
         }
     }
 
@@ -454,6 +455,12 @@ struct ConnectAppsSheet: View {
     private func customAddress(_ app: ConnectApp) -> String? {
         guard app.section == "other-apps" else { return nil }
         return sources.value?.servers.servers.first { $0.name == app.name && $0.service == nil }?.address
+    }
+
+    /// The server of `app` whose actions the owner may choose (item 3858).
+    private func pickedServer(_ app: ConnectApp) -> String? {
+        let own: [String] = current(app).removals.compactMap { if case .server(let name) = $0 { name } else { nil } }
+        return sources.value?.servers.servers.first { own.contains($0.name) && $0.picksTools == true }?.name
     }
 
     private func directory(_ sources: ConnectSources) -> [ConnectApp] {
@@ -1007,6 +1014,10 @@ private struct ConnectAppDetail: View {
     let connect: () async -> Void
     let disconnect: () async -> DisconnectOutcome
     let setReadOnly: (ReadOnlySwitch, Bool) async -> SettingsFailure?
+    /// The server whose actions the owner may choose, and what reads the services again once they did (item 3858).
+    let pickedServer: String?
+    let reload: () async -> Void
+    @State private var choosesActions: Bool = false
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var asksDisconnect: Bool = false
     @State private var working: Bool = false
@@ -1035,6 +1046,18 @@ private struct ConnectAppDetail: View {
                 if let readOnly = app.readOnly {
                     readOnlySection(readOnly)
                 }
+                if pickedServer != nil {
+                    GroupedSection(header: nil, footer: nil) {
+                        Button { choosesActions = true } label: {
+                            ListRow(
+                                systemImage: "checklist", title: String(localized: "Choose its actions", comment: "Connect apps detail: opens the actions of the app Dot is offered"),
+                                description: nil, accessory: .chevron)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(working)
+                        .accessibilityIdentifier("connect.actions")
+                    }
+                }
                 if !app.ways.isEmpty {
                     GroupedSection(header: String(localized: "What it can do", comment: "Connect apps detail: the ways Dot reaches the service"), footer: nil) {
                         ForEach(app.ways, id: \.self) { way in
@@ -1053,6 +1076,9 @@ private struct ConnectAppDetail: View {
             .readableColumn()
         }
         .modifier(SheetChrome(title: app.name, close: { dismiss() }))
+        .sheet(isPresented: $choosesActions) {
+            if let pickedServer { AppActionsSheet(server: pickedServer, saved: reload) }
+        }
         .confirmationDialog(
             String(localized: "Disconnect \(app.name)?", comment: "Connect apps detail: confirmation of Disconnect; the argument is the service"),
             isPresented: $asksDisconnect, titleVisibility: .visible

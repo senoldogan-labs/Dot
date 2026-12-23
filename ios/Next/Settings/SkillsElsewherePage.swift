@@ -15,9 +15,10 @@ struct SkillsElsewherePage: View {
     var body: some View {
         SettingsScroll(title: String(localized: "Skills", comment: "Skills elsewhere: skills section")) {
             if let problem { FailureBanner(failure: problem, macPlace: macPlace, retry: nil) }
+            LearnedSkillsSection(macPlace: macPlace)
             LoadedPage(state: state, macPlace: macPlace, retry: { Task { await load() } }) { found in
                 GroupedSection(
-                    header: nil,
+                    header: String(localized: "From other AI apps", comment: "Skills: the section of the skills the Mac's other agents have"),
                     footer: found.skills.isEmpty
                         ? String(localized: "No other AI app on your Mac has a skill Dot does not.", comment: "Skills elsewhere: none found")
                         : String(localized: "An added skill is copied into Dot's skills and offered to its tasks from their next look.", comment: "Skills elsewhere: what adding a skill does")

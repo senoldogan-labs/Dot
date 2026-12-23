@@ -15,7 +15,7 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
    - Web: `W/views/connectors.js:443`, `W/catalogue.js:373`. Phone: "Finish on your Mac"
      (`N/Settings/ConnectAppsSheet.swift:1073`); the engine refuses it on purpose (`S/routes_mcp.py:352`, `:391`).
    - `dotx mcp` only lists. Without this, `config.toml` by hand. At setup, then a few times a month.
-   - Choosing which tools of a server Dot gets is web only too (`W/catalogue.js:453`): the phone can, small.
+   - Choosing which tools of a server Dot gets is on the phone since item 3858.
 2. **Sign in a mail account, and let it save drafts.** Done in Dot Pair (item 3859).
    - **Set up on this Mac** signs in, signs in again, allows drafts, and signs in to 1Password
      (`P/SetupViews.swift`). The engine records no sign-in that ran out, so **Sign in again** stands on every account.
@@ -44,9 +44,7 @@ Sizes: small is a row or a button on a route that exists, medium is a new screen
       (`ios/DotEngine/Sources/DotEngine/Contract/BotModels.swift:208`). Rare.
 13. **See every handoff between bots.** Phone, small.
     - Web: `W/views/team.js:74`. Phone: the call exists, no screen (`E/DaemonAPI+Teams.swift:347`). Now and then.
-14. **Delete or share a learned skill.** Phone, small, while skills stay.
-    - Web: `W/skillrow.js:20`, `:27`. Phone: none. `dotx skills` restores, pins, rests and wakes, but neither deletes
-      nor shares. Rare.
+14. **Delete or share a learned skill.** On the phone since item 3858.
 
 ## Directions that will point nowhere
 
