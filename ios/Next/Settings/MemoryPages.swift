@@ -54,7 +54,7 @@ struct MemoryPage: View {
                 .textRole(.body).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.groupedGutter)
             waitingNotes
-            GroupedSection(header: String(localized: "Search", comment: "Memory: the search section"), footer: nil) {
+            GroupedSection(header: nil, footer: nil) {
                 HStack(spacing: Space.s) {
                     Symbol(name: "magnifyingglass", context: .row).foregroundStyle(Tone.secondary)
                     TextField(String(localized: "Search what Dot remembers", comment: "Memory: the search field"), text: $query)

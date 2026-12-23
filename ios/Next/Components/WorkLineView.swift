@@ -293,8 +293,8 @@ struct ModelWaitLine: View {
             Spacer(minLength: 0)
             Button(action: stop) {
                 Text(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"))
-                    .frame(minWidth: Metric.hit, minHeight: Metric.hit)
             }
+            .buttonStyle(ChipButtonStyle())
             .accessibilityIdentifier("model.wait.stop")
         }
     }

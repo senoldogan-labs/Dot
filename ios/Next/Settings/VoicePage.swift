@@ -29,7 +29,7 @@ struct VoicePage: View {
                 header(TalkService.groupWords)
             }
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Tone.card)
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
             Section {
                 RadioRow(
                     title: String(localized: "This device", comment: "Settings › Voice: transcribe on this phone"),
@@ -49,7 +49,7 @@ struct VoicePage: View {
                 if on == .mac, let why = macWhy { footer(why) }
             }
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Tone.card)
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
 
             Section {
                 ForEach(DictationLanguage.allCases, id: \.self) { language in
@@ -59,7 +59,7 @@ struct VoicePage: View {
                 header(String(localized: "Language", comment: "Settings › Voice section: the dictation language"))
             }
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Tone.card)
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
 
             Section {
                 ForEach(order, id: \.self) { slot in
@@ -83,9 +83,10 @@ struct VoicePage: View {
                 footer(String(localized: "Dot uses the first connected mic. Hold and drag to reorder. Wired and Bluetooth mics appear under Other until you first dictate with them. Swipe left on a named mic to forget it.", comment: "Settings › Voice: how the preferred order works"))
             }
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Tone.card)
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).listSectionSpacing(Space.groupedGutter)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .scrollContentBackground(.hidden)
         .background(Tone.ground)
         .navigationTitle(String(localized: "Voice", comment: "Settings row: voice typing"))
@@ -107,7 +108,7 @@ struct VoicePage: View {
     }
 
     private func header(_ text: String) -> some View {
-        Text(text).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary).textCase(nil)
+        Text(text).textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary).textCase(nil).padding(.horizontal, Space.xs)
     }
 
     private func footer(_ text: String) -> some View {

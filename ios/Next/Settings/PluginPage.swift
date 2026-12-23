@@ -27,28 +27,26 @@ struct PluginPage: View {
     }
     private func header(_ plugin: GalleryPlugin) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
-            LogoTile(logo: plugin.logo, glyph: "puzzlepiece.extension", name: plugin.name)
+            LogoTile(logo: plugin.logo, glyph: nil, name: plugin.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(plugin.name).dotRole(.profileName).foregroundStyle(Tone.text)
-                if let publisher = plugin.publisher, !publisher.isEmpty { Text(publisher).textRole(.footnote).foregroundStyle(Tone.secondary) }
-                if plugin.official == true || plugin.isFeatured {
-                    HStack(spacing: Space.xs) {
-                        if plugin.official == true {
-                            mark("checkmark.seal", label: String(localized: "Official", comment: "Plugins: an official gallery plugin, from its publisher"))
-                            mark("checkmark.circle", label: String(localized: "Verified", comment: "Plugins: the plugin comes from its maker"))
-                        }
-                        if plugin.isFeatured { mark("sparkles", label: String(localized: "Featured", comment: "Plugins: the gallery features this plugin")) }
-                    }
-                }
-                HStack(spacing: Space.xs) {
-                    if let stars = plugin.stars { Symbol(name: "star.fill", context: .status).frame(width: 12, height: 12); Text(verbatim: "\(stars)") }
-                    if let category = plugin.category.flatMap({ pluginCategoryLabels[$0] }) { Text(category) }
+                Text(provenance(plugin)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                HStack(spacing: Space.xxs) {
+                    if let stars = plugin.stars { Symbol(name: "star.fill", context: .status).frame(width: 12, height: 12); Text(stars, format: .number) }
+                    if plugin.stars != nil && categoryWords(plugin) != nil { Text(verbatim: "·") }
+                    if let category = categoryWords(plugin) { Text(category) }
                 }.textRole(.footnote).foregroundStyle(Tone.secondary).accessibilityElement(children: .combine)
             }
             Spacer(minLength: 0)
         }.padding(.horizontal, Space.xs)
     }
-    private func mark(_ systemImage: String, label: String) -> some View { Symbol(name: systemImage, context: .status).foregroundStyle(Tone.secondary).frame(width: 20, height: 20).accessibilityElement(children: .ignore).accessibilityLabel(label) }
+    private func categoryWords(_ plugin: GalleryPlugin) -> String? { plugin.category.flatMap { pluginCategoryLabels[$0] } }
+    /// Who made it, and whether that is its own publisher, in words on one line (item 3967).
+    private func provenance(_ plugin: GalleryPlugin) -> String {
+        let publisher: String? = plugin.publisher.flatMap { $0.isEmpty ? nil : $0 }
+        let official: String? = plugin.official == true ? String(localized: "Official", comment: "Plugins: an official gallery plugin, from its publisher") : nil
+        return [publisher, official].compactMap(\.self).joined(separator: " · ")
+    }
     @ViewBuilder private func actions(_ plugin: GalleryPlugin) -> some View {
         if plugin.installed {
             GroupedSection(header: nil, footer: nil) {

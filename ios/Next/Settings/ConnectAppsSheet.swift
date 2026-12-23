@@ -378,7 +378,7 @@ struct ConnectAppsSheet: View {
 
     private func pluginRow(_ plugin: GalleryPlugin) -> some View {
         HStack(spacing: ConnectMetric.gap) {
-            LogoTile(logo: nil, glyph: "puzzlepiece.extension", name: plugin.name)
+            LogoTile(logo: plugin.logo, glyph: nil, name: plugin.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(plugin.name).textRole(.body).foregroundStyle(Tone.text)
                 Text(plugin.does).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
@@ -392,7 +392,7 @@ struct ConnectAppsSheet: View {
 
     private func skillRow(_ skill: PaletteSkill) -> some View {
         HStack(spacing: ConnectMetric.gap) {
-            LogoTile(logo: nil, glyph: "puzzlepiece.extension", name: skill.name)
+            LogoTile(logo: nil, glyph: nil, name: skill.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(skill.name).textRole(.body).foregroundStyle(Tone.text)
                 Text(skill.description).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
@@ -850,7 +850,7 @@ private struct ConnectAppRow: View {
         Button(action: open) {
             // At the accessibility sizes the tile stands by the name, as Apple's own lists set an icon on the first line.
             HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: ConnectMetric.gap) {
-                LogoTile(logo: app.logo, glyph: app.glyph, name: app.name)
+                LogoTile(logo: app.logo, glyph: app.glyph, name: app.name, ground: Tone.card)
                 VStack(alignment: .leading, spacing: ConnectMetric.lineGap) {
                     Text(app.name).textRole(.body).foregroundStyle(Tone.text).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
@@ -951,6 +951,8 @@ struct LogoTile: View {
     let logo: String?
     let glyph: String?
     let name: String
+    /// One step above what the tile stands on: `card` on a page, `nested` in a card.
+    let ground: Color
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 44
     /// Grows with the text up to 64 pt, so the words keep the row's width at the accessibility sizes.
     private var size: CGFloat { min(scaled, 64) }
@@ -959,7 +961,7 @@ struct LogoTile: View {
         mark
             .foregroundStyle(Tone.text)
             .frame(width: size, height: size)
-            .background(Tone.card, in: rounded(Radius.inner))
+            .background(ground, in: rounded(Radius.inner))
             .accessibilityHidden(true)
     }
 
@@ -1028,7 +1030,7 @@ private struct ConnectAppDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.groupedGutter) {
                 HStack(spacing: ConnectMetric.gap) {
-                    LogoTile(logo: app.logo, glyph: app.glyph, name: app.name)
+                    LogoTile(logo: app.logo, glyph: app.glyph, name: app.name, ground: Tone.card)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text)
                         if experimentalConnectors.contains(app.id) { ExperimentalBadge() }

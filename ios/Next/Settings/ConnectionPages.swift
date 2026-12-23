@@ -146,27 +146,30 @@ struct MacPage: View {
                 FailureBanner(failure: .keyRefused, retry: nil)
             }
             // First, while a key waits: a refused Face ID sends the owner here to read its code (item 3947).
-            PendingPaymentKeysSection()
-            GroupedSection(
-                header: String(localized: "This Mac", comment: "Settings row: the paired Mac"),
-                footer: String(localized: "Manages pairing and device access.", comment: "Devices: what the Mac can manage")
-            ) {
-                ListRow(systemImage: "dot.radiowaves.left.and.right", title: String(localized: "Status", comment: "This Mac: the link's state"), description: nil, accessory: .detail(transportWord(model.transport)))
-                    .accessibilityIdentifier("devices.macStatus")
-                if let at = model.lastContact {
-                    ListRow(systemImage: "clock", title: String(localized: "Last connected", comment: "Devices: last successful connection to the Mac"), description: nil, accessory: .detail(Date(timeIntervalSince1970: at).formatted()))
-                }
-                ListRow(systemImage: "network", title: String(localized: "Address", comment: "This Mac: the Mac's tailnet address"), description: nil, accessory: .detail(host))
-                    .contextMenu {
-                        Button { UIPasteboard.general.string = host } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu: copies the text"), systemImage: "doc.on.doc") }
+            // Together, so that no gap stands above This Mac while no key waits.
+            VStack(alignment: .leading, spacing: 0) {
+                PendingPaymentKeysSection()
+                GroupedSection(
+                    header: String(localized: "This Mac", comment: "Settings row: the paired Mac"),
+                    footer: String(localized: "Manages pairing and device access.", comment: "Devices: what the Mac can manage")
+                ) {
+                    ListRow(systemImage: "dot.radiowaves.left.and.right", title: String(localized: "Status", comment: "This Mac: the link's state"), description: nil, accessory: .detail(transportWord(model.transport)))
+                        .accessibilityIdentifier("devices.macStatus")
+                    if let at = model.lastContact {
+                        ListRow(systemImage: "clock", title: String(localized: "Last connected", comment: "Devices: last successful connection to the Mac"), description: nil, accessory: .detail(Date(timeIntervalSince1970: at).formatted()))
                     }
-                if let name = model.macName {
-                    ListRow(systemImage: "desktopcomputer", title: String(localized: "Name", comment: "This Mac: the Mac's name"), description: nil, accessory: .detail(name))
+                    ListRow(systemImage: "network", title: String(localized: "Address", comment: "This Mac: the Mac's tailnet address"), description: nil, accessory: .detail(host))
+                        .contextMenu {
+                            Button { UIPasteboard.general.string = host } label: { AppMenuLabel(String(localized: "Copy", comment: "Context menu: copies the text"), systemImage: "doc.on.doc") }
+                        }
+                    if let name = model.macName {
+                        ListRow(systemImage: "desktopcomputer", title: String(localized: "Name", comment: "This Mac: the Mac's name"), description: nil, accessory: .detail(name))
+                    }
+                    if let health {
+                        ListRow(systemImage: "info.circle", title: String(localized: "Dot version", comment: "This Mac: the daemon's version"), description: nil, accessory: .detail(health.version))
+                    }
+                    ListRow(systemImage: "checkmark.seal", title: String(localized: "Proof of key", comment: "This Mac: whether the Mac proved it holds the phone's key"), description: proofWords, accessory: .none)
                 }
-                if let health {
-                    ListRow(systemImage: "info.circle", title: String(localized: "Dot version", comment: "This Mac: the daemon's version"), description: nil, accessory: .detail(health.version))
-                }
-                ListRow(systemImage: "checkmark.seal", title: String(localized: "Proof of key", comment: "This Mac: whether the Mac proved it holds the phone's key"), description: proofWords, accessory: .none)
             }
             GroupedSection(
                 header: String(localized: "This iPhone", comment: "Devices: the phone that is using Dot Next"),

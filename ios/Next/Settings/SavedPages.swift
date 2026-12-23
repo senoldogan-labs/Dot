@@ -174,7 +174,7 @@ struct SavedPage: View {
                     .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.groupedGutter, bottom: 0, trailing: Space.groupedGutter))
             }
             .listRowInsets(EdgeInsets(top: 0, leading: Space.groupedGutter, bottom: 0, trailing: Space.s))
-            .listRowBackground(Tone.card)
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

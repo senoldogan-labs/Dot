@@ -177,7 +177,12 @@ struct ToastView: View {
         .padding(.trailing, message.actionTitle == nil ? Space.m : Space.xxs)
         .padding(.vertical, Space.xxs)
         .frame(minHeight: Metric.hit + Space.xs)
-        .background(Tone.glassFallback, in: dynamicTypeSize.isAccessibilitySize ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule()))
+        .background {
+            // An edge and a shadow set it off what it stands over: on the light page a white toast had neither (item 3967).
+            let shape: AnyShape = dynamicTypeSize.isAccessibilitySize ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule())
+            shape.fill(Tone.glassFallback).shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+            shape.stroke(Tone.separator, lineWidth: 0.5)
+        }
         .offset(x: drag)
         .gesture(
             DragGesture(minimumDistance: 12)

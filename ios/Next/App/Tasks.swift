@@ -236,20 +236,19 @@ struct TasksRoot: View {
         return layout {
             row(chat, line: stateLine(chat))
             if stopsFromItsRow(chat.row) {
-                Button {
-                    stopping[chat.id] = run
-                    model.perform(.stopChat(thread: chat.id))
-                } label: {
-                    Text(asked
-                        ? String(localized: "Stopping…", comment: "A stop is on its way to the Mac")
-                        : String(localized: "Stop", comment: "Chat toolbar: stops the run at work"))
-                    .fixedSize()
+                Group {
+                    if asked {
+                        Text(String(localized: "Stopping…", comment: "A stop is on its way to the Mac"))
+                            .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize()
+                            .frame(minHeight: Metric.hit).padding(.trailing, Space.s)
+                    } else {
+                        RowStop(name: chat.row.summary.title, identifier: "home.tasks.stop.\(chat.id)") {
+                            stopping[chat.id] = run
+                            model.perform(.stopChat(thread: chat.id))
+                        }
+                    }
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(asked)
-                .accessibilityLabel(String(localized: "Stop \(chat.row.summary.title)", comment: "VoiceOver on Stop beside a chat at work; the argument is the chat's title"))
-                .accessibilityIdentifier("home.tasks.stop.\(chat.id)")
-                .padding(textSize.isAccessibilitySize ? .leading : .trailing, Space.groupedGutter)
+                .padding(textSize.isAccessibilitySize ? .leading : .trailing, Space.xxs)
                 .padding(.bottom, textSize.isAccessibilitySize ? Space.s : 0)
             }
         }
