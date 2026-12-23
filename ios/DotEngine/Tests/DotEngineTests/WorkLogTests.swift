@@ -903,25 +903,6 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(callTitle(.object(["title": .string("A page"), "path": .string("/a")])), "", "only a command has one")
     }
 
-    // MARK: The plan once its run ended (the owner's report of 2026-11-28)
-
-    func testAFailedOrStoppedRunsPlanShowsItsStepFailedOrStopped() {
-        let steps: [PlanStep] = [
-            PlanStep(text: "Read the CV", status: "done"), PlanStep(text: "Search LinkedIn", status: "in_progress"),
-            PlanStep(text: "Write the letters", status: "pending"),
-        ]
-        XCTAssertEqual(PlanEnd(runStatus: "failed"), .failed)
-        XCTAssertEqual(PlanEnd(runStatus: "cancelled"), .stopped)
-        XCTAssertEqual(PlanEnd(runStatus: "running"), .working)
-        XCTAssertEqual(PlanEnd(runStatus: nil), .working)
-        XCTAssertEqual(planAtEnd(steps, end: .failed).map(\.status), ["done", "failed", "pending"])
-        XCTAssertEqual(planAtEnd(steps, end: .stopped).map(\.status), ["done", "stopped", "pending"])
-        XCTAssertEqual(planAtEnd(steps, end: .working), steps, "at work the step stays in progress")
-        XCTAssertEqual(planCurrentStep(planAtEnd(steps, end: .failed)), 2)
-        XCTAssertEqual(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "pending")]), 2)
-        XCTAssertNil(planCurrentStep([PlanStep(text: "a", status: "done"), PlanStep(text: "b", status: "skipped")]))
-    }
-
     // MARK: What the wait at work was asked, for the waiting line (item 3559)
 
     func testTheWaitDetailIsTheOpenWaitCallsArgumentsOnePerLine() {

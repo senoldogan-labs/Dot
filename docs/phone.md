@@ -663,7 +663,8 @@ the run's Stop is the composer's send while its box is empty, item 2982). What D
 was cut off, are cards of their own directly over the capsule, never folded into it.
 
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
-newest task made one, and **Helpers**, each with how many are done of all.
+newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
+It names a step only if one step was marked in progress; it does not guess from the next unchecked step.
 
 In Dot Next, Hide all and Zen hide failed steps while the task works. A tap on the live line opens the work in the chat,
 also with **Show steps** off (item 3999); a second tap, or the end of the task, folds it back. Steps one after another

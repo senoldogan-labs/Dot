@@ -57,7 +57,7 @@ alone (`POST /api/phone/metrics`, sent when the app opens) and Settings › Main
 one folded line, its first words, that a tap opens. An opened call is one card (`Components/StepCard.swift`, item 3999): a
 command in colour, four lines until Show more, over its output. The pictures of steps stand in the chat, their steps
 drawn or not (`PictureStrip`, `keepingPictures`). The plan's sheet (`Components/PlanSheet.swift`: "2 of 6 done", where the
-run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `planAtEnd`) and the
+run stands, a bar, the steps on a line, sized to its content; a failed or stopped run's step says so, `PlanProgress`) and the
 Helpers sheet open from the ⋯ menu; the stream keeps
 no plan card (item 1880) and no row of a run's helpers nor a bot's "Message from" (item 2677: the Helpers sheet
 holds them), but one note, "Scout failed" or "Scout was stopped", for a bot's run that ended so (item

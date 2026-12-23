@@ -337,6 +337,19 @@ final class ReducerTests: XCTestCase {
 
     // MARK: What the screens draw
 
+    func testTimelineReadsItsFinishBeforeTheViewRefreshesAndAfterCacheDecode() throws {
+        let open = try XCTUnwrap(RunTimeline().adding(event(12, "run_a", "assistant", ["step": .int(1)])))
+        XCTAssertNil(open.finishedEvent)
+        XCTAssertNil(open.skipping(13).finishedEvent, "a skipped ID does not say the run ended")
+        let finished = event(11, "run_a", "run_finished", ["status": .string("done")])
+        let ended = try XCTUnwrap(open.adding(finished))
+        XCTAssertEqual(ended.finishedEvent, finished, "the terminal receipt can arrive out of ID order")
+        XCTAssertNil(ended.adding(finished), "duplicate receipts do not make a new timeline")
+        let restored = try JSONDecoder().decode(RunTimeline.self, from: JSONEncoder().encode(ended))
+        XCTAssertEqual(restored.finishedEvent, finished, "the cached events rebuild the existing terminal bound")
+        XCTAssertNil(open.finishedEvent, "the reader does not alter the earlier snapshot")
+    }
+
     func testASteerWhileAToolIsOpenSaysDotReadsItAfterThisStep() {
         var timeline: RunTimeline = RunTimeline()
         let steer: EventRecord = event(52, "run_a", "steer", ["text": .string("Also check the logs")])

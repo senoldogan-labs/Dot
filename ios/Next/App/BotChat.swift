@@ -671,7 +671,7 @@ private struct PanelMenuLines: View {
             Button(action: panels.openPlan) {
                 AppMenuDetailLabel(
                     String(localized: "Plan", comment: "Inspector section: the run's plan"),
-                    detail: String(localized: "\(plan.done) of \(plan.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    detail: plan.detail,
                     systemImage: "checklist")
             }
             .accessibilityIdentifier("chat.plan")
@@ -680,7 +680,7 @@ private struct PanelMenuLines: View {
             let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
             if let helpers = panels.helpers {
                 AppMenuDetailLabel(
-                    title, detail: String(localized: "\(helpers.done) of \(helpers.total) done", comment: "Plan sheet head; the arguments are the steps done and all steps"),
+                    title, detail: helpers.countWords,
                     systemImage: "person.2")
             } else {
                 AppMenuLabel(title, systemImage: "person.2")
