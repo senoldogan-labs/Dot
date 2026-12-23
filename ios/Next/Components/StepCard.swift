@@ -13,7 +13,8 @@ struct StepCard: View {
 
     var body: some View {
         let asked: String = isCommand ? entry.command : entry.args
-        let said: String = isCommand ? commandSaid(entry.output) : entry.output
+        // A command at work shows the end of what it printed so far (item 4021), until its result brings the whole.
+        let said: String = !isCommand ? entry.output : entry.state == .running ? entry.printed : commandSaid(entry.output)
         VStack(alignment: .leading, spacing: 0) {
             if !asked.isEmpty {
                 StepAsked(text: asked, isCommand: isCommand, points: points)

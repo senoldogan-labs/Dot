@@ -217,6 +217,11 @@ class EventBus:
             if subscription.wants(record):
                 subscription.offer(record)
 
+    def watched(self, run_id: str, kind: str) -> bool:
+        """Whether anyone follows the live events of ``kind`` of the run: one that costs work is not made for nobody."""
+        asked: EventRecord = EventRecord(id=0, run_id=run_id, ts=time.time(), kind=kind, data={})
+        return any(subscription.wants(asked) for subscription in self._subscriptions)
+
     def told(self, event_id: int) -> bool:
         """Whether this bus published the stored event ``event_id`` lately (one of the last ``_TOLD_KEPT``): a process
         that relays the events other processes store passes over those it told already."""

@@ -67,7 +67,9 @@ _ANGLED: re.Pattern[str] = re.compile(rf"<[\w.]++:(?:(?:[^\"'<>\n]++|{_STRING})*
 # The next piece of what stands in brackets: words, a string, or one sign.
 _PIECE: re.Pattern[str] = re.compile(rf"[^\"'()\[\]{{}}\n]++|{_STRING}|[\s\S]")
 # How far a call or a list is followed over the lines after its own.
-_OVER_LINES_CHARS: int = 2_000
+OVER_LINES_CHARS: int = 2_000
+# How far before its value the name of a field is looked for (:func:`settled_end`).
+_NAME_CHARS: int = 400
 # A string of one word long enough for a key.
 _QUOTED_WORD: re.Pattern[str] = re.compile(r"""(?P<quote>["'])(?P<word>[A-Za-z0-9_+/=.\-]{8,}+)(?P=quote)""")
 # A string that looks like a key wherever it stands: letters and digits run together, and no path.
@@ -251,6 +253,9 @@ _INLINE_MARK: re.Pattern[str] = re.compile(r"\*\*|__|~~|`")
 _LINK: re.Pattern[str] = re.compile(r"!?\[([^\]]*)\]\([^)\s]*\)")
 _SPACES: re.Pattern[str] = re.compile(r"\s+")
 
+# The escape sequences of a terminal.
+_ANSI: re.Pattern[str] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+
 _BLOB_THRESHOLD: int = 400
 _WINDOW_SLACK: float = 0.8  # a window ends at a line or word break found in its last fifth
 # A cheap overestimate of how many characters one token holds, for budgets estimated before a provider counts.
@@ -320,6 +325,11 @@ def plain_line(text: str, max_chars: int) -> str:
     return _SPACES.sub(" ", _INLINE_MARK.sub("", unmarked)).strip()[:max_chars]
 
 
+def plain_text(raw: str) -> str:
+    """What a terminal shows of ``raw``, without a terminal: escape sequences removed, every line end a ``\\n``."""
+    return _ANSI.sub("", raw).replace("\r\n", "\n").replace("\r", "")
+
+
 def unclosing(body: str, tag: str) -> str:
     """``body`` with every closing tag of ``tag`` in it broken (``<\\/tag``), whatever its case, so that only the end of
     the fence it goes in closes that fence."""
@@ -374,9 +384,15 @@ def _value_end(text: str, start: int) -> int:
         return start
     newline: int = text.find("\n", start)
     line_end: int = len(text) if newline == -1 else newline
-    limit: int = line_end if opened.group().endswith("{") else max(line_end, start + _OVER_LINES_CHARS)
+    limit: int = line_end if opened.group().endswith("{") else max(line_end, start + OVER_LINES_CHARS)
+    closed: int | None = _closed_at(text, opened.end(), limit)
+    return line_end if closed is None else closed
+
+
+def _closed_at(text: str, start: int, limit: int) -> int | None:
+    """Where the bracket that opened right before ``start`` is closed, before ``limit``; ``None`` where it is not."""
     depth: int = 1
-    piece: re.Match[str] | None = _PIECE.match(text, opened.end(), limit)
+    piece: re.Match[str] | None = _PIECE.match(text, start, limit)
     while piece is not None:
         if piece.group() in ("(", "[", "{"):
             depth += 1
@@ -385,7 +401,23 @@ def _value_end(text: str, start: int) -> int:
         if depth == 0:
             return piece.end()
         piece = _PIECE.match(text, piece.end(), limit)
-    return line_end
+    return None
+
+
+def settled_end(text: str) -> int:
+    """How much of ``text``, the start of one still being written, :func:`redact_secrets` judges as it will judge the
+    whole (item 4021): up to a key that names a secret and is given a call or a list that has not closed yet, whose
+    next lines may bring its value. A private key without its end is masked to the end of the text as it is."""
+    recent: int = max(0, len(text) - OVER_LINES_CHARS)
+    end: int = len(text)
+    for fields in _SECRET_FIELDS:
+        for found in fields.finditer(text, max(0, recent - _NAME_CHARS)):
+            start: int = found.start("bare")
+            opened: re.Match[str] | None = _OPENS.match(text, start) if start >= recent else None
+            if opened is not None and _closed_at(text, opened.end(), len(text)) is None:
+                end = min(end, found.start())
+                break
+    return end
 
 
 def _key_shaped_strings(text: str) -> list[tuple[int, str]]:

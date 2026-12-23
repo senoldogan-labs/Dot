@@ -487,6 +487,43 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(after([told(1, true), .defect(id: 5, kind: nil)]), .typing, "it may have been its end")
     }
 
+    /// What a command at work printed so far (item 4021) stands on its own row, the newest in place of the one before,
+    /// until its result brings the whole; it is not kept over a lost connection, a gap or the run's end.
+    func testWhatACommandPrintsStandsOnItsRowUntilItsResult() throws {
+        func told(_ call: String, _ text: String) -> StreamFrame {
+            .live(event(0, "tool_output", ["call_id": .string(call), "text": .string(text)]))
+        }
+        func began(_ id: Int, _ call: String) -> EventRecord {
+            event(id, "tool_call", ["call_id": .string(call), "tool": .string("shell"), "args": .object(["command": .string("make")])])
+        }
+        func after(_ frames: [StreamFrame]) -> ChatProjection {
+            var held: ChatProjection = chat([run("run_a", status: "running")], [event(1, "run_started", [:]), began(2, "c1"), began(3, "c2")])
+            for frame in frames { held = ChatReducer.frame(held, frame, connection: held.marks.connection).0 }
+            return held
+        }
+        func rows(_ held: ChatProjection, memo: TranscriptMemo = TranscriptMemo()) -> [ToolEntry] {
+            transcript(of: held, pending: [], mode: .showAll, streaming: false, context: .none, memo: memo)
+                .compactMap { if case .tool(let entry) = $0 { entry } else { nil } }
+        }
+        let memo: TranscriptMemo = TranscriptMemo()
+        XCTAssertEqual(rows(after([]), memo: memo).map(\.printed), ["", ""])
+        XCTAssertEqual(rows(after([told("c2", "one")]), memo: memo).map(\.printed), ["", "one"], "its row is built again")
+        XCTAssertEqual(rows(after([told("c2", "one"), told("c2", "one\ntwo")]), memo: memo).map(\.printed), ["", "one\ntwo"])
+        XCTAssertEqual(rows(after([told("c9", "of no row")])).map(\.printed), ["", ""])
+
+        let result: StreamFrame = .event(event(4, "tool_result", ["call_id": .string("c2"), "ok": .bool(true), "text": .string("all of it")]))
+        let ended: ChatProjection = after([told("c1", "still"), told("c2", "one"), result])
+        XCTAssertEqual(rows(ended).map(\.printed), ["still", ""])
+        XCTAssertEqual(rows(ended).map(\.output), ["", "all of it"])
+        XCTAssertEqual(ended.printing, ["run_a": ["c1": "still"]])
+
+        XCTAssertEqual(after([told("c1", "one"), .event(event(4, "run_finished", ["status": .string("stopped")]))]).printing, [:])
+        XCTAssertEqual(after([told("c1", "one"), .resync]).printing, [:])
+        let live: ChatProjection = after([told("c1", "one")])
+        XCTAssertEqual(ChatReducer.broke(live, connection: live.marks.connection).printing, [:])
+        XCTAssertEqual(try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(live)).printing, [:], "never cached")
+    }
+
     func testModelWaitComesFromTheLastEventOfThisRunAndSurvivesReopening() throws {
         let earlier = event(2, "model_waiting", ["spent": .string("rate limited"), "retry_in_s": .int(600)])
         let back = event(3, "model_back", [:])

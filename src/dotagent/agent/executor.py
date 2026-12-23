@@ -906,6 +906,7 @@ async def _run_checked(
             approved=answered_yes(decision),
             allowance=authorized.allowance,
             counted=authorized.counted,
+            call_id=call.id,
         )
         max_attempts: int = 2 if call_retries(tool, call.arguments) else 1
         tried: _Tried = await _attempted(prepared, tool, run_ctx, gate, max_attempts, limit_s, at_gate, in_tool)

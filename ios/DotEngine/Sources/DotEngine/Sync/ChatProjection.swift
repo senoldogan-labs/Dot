@@ -150,6 +150,9 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// command takes a minute to write, with nothing else to show. The sign's end may be lost on the way, so whatever
     /// the run does next ends it too. Live only: never cached.
     public internal(set) var preparing: [String: Int] = [:]
+    /// The end of what each command at work printed so far (id-0 `tool_output` events, item 4021), by run id and the
+    /// call's id: its stored `tool_result` has the whole. Live only: never cached.
+    public internal(set) var printing: [String: [String: String]] = [:]
     /// The newest nonblank text, thinking, or reset delta from an open step. Never restored from the cache.
     var streamActivity: [String: StreamActivity] = [:]
     /// The owner's spoken line of a Talk call as the Mac writes it down (item 2886), by run id: a run no model works,
@@ -230,6 +233,13 @@ public struct ChatProjection: Codable, Sendable, Equatable {
         return next
     }
 
+    /// The same chat with a command of `run` having printed `text` so far (a fixture's live output, item 4021).
+    public func printing(_ text: String, call: String, run: String) -> ChatProjection {
+        var next: ChatProjection = self
+        next.printing[run, default: [:]][call] = text
+        return next
+    }
+
     /// The cursors the stream is opened with: each run held, its newest id (the newest 20 runs that hold events).
     public var cursors: [String: Int] {
         let held: [(String, RunTimeline)] = runs.filter { $0.value.cursor > 0 }.sorted { $0.value.cursor > $1.value.cursor }
@@ -265,6 +275,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = cached.freshness == .deleted ? .deleted : (cached.view == nil ? .empty : .cached)
@@ -288,6 +299,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .syncing
@@ -312,6 +324,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
         next.freshness = state.view == nil ? .empty : .cached
@@ -349,6 +362,7 @@ public enum ChatReducer {
                     // A step the view brought before the stream did ends its live words and thinking as the stream's
                     // own event would (the stream's copy then adds nothing, and so ends nothing).
                     if endsPreparing(event) { next.preparing[event.runId] = nil }
+                    endPrinting(event, in: &next)
                     if endsWriting(event) {
                         next.writing[event.runId] = nil
                         next.thinking[event.runId] = nil
@@ -416,6 +430,7 @@ public enum ChatReducer {
             guard let added: RunTimeline = timeline.adding(event) else { return (state, []) }
             next.runs[event.runId] = added
             if endsPreparing(event) { next.preparing[event.runId] = nil }
+            endPrinting(event, in: &next)
             if endsWriting(event) {
                 next.writing[event.runId] = nil
                 next.thinking[event.runId] = nil
@@ -444,6 +459,11 @@ public enum ChatReducer {
                 next.preparing = preparing(next.preparing, told: event, lookup: { next.runs[$0]?.replyBounds })
                 return (next, [])
             }
+            if event.kind == StreamKind.output {
+                guard let call: String = event.data["call_id"]?.string, let text: String = event.data["text"]?.string else { return (state, []) }
+                next.printing[event.runId, default: [:]][call] = text
+                return (next, [])
+            }
             guard event.kind == StreamKind.heard, let line: HeardLine = heardLine(event, runs: next.runs) else { return (state, []) }
             next.heard[event.runId] = line
             return (next, [])
@@ -464,11 +484,13 @@ public enum ChatReducer {
         case .resync:
             // What was lost may be the end of a call being written, or the call itself.
             next.preparing = [:]
+            next.printing = [:]
             if next.freshness == .live { next.freshness = .syncing }
             return oweView(next)
         case .defect(let id, _):
             next.unreadable += 1
             next.preparing = [:]
+            next.printing = [:]
             if let id, id > 0, let run: String = newestFollowedRun(next) {
                 next.runs[run] = (next.runs[run] ?? RunTimeline()).skipping(id)
             }
@@ -587,6 +609,15 @@ public enum ChatReducer {
     /// became, a wait for the model, a message that cuts the step short, and the run's end.
     static func endsPreparing(_ event: EventRecord) -> Bool {
         endsWriting(event) || ["model_waiting", "steer", "compacting"].contains(event.kind)
+    }
+
+    /// A command's result has all it printed, and a run that ended prints nothing.
+    private static func endPrinting(_ event: EventRecord, in next: inout ChatProjection) {
+        if event.kind == "run_finished" {
+            next.printing[event.runId] = nil
+        } else if event.kind == "tool_result", let call: String = event.data["call_id"]?.string {
+            next.printing[event.runId]?[call] = nil
+        }
     }
 
     /// The steps whose model writes a call, once `event` told: one begins only on the run's open step, and an end that

@@ -31,6 +31,9 @@ public enum StreamKind {
     /// The model of a run's open step writes a tool call, or no longer does (id 0, `{"step", "preparing"}`, item 4008):
     /// no call yet, only a sign that one comes.
     public static let preparation: String = "tool_preparation"
+    /// The end of what a command at work printed so far (id 0, `{"call_id", "text"}`, item 4021): each one whole, in
+    /// place of the one before.
+    public static let output: String = "tool_output"
 }
 
 /// Reads one SSE message as a frame. Pure.

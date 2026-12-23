@@ -27,6 +27,14 @@ Both are live only: never stored, never replayed and never read by a model. A `f
 so the phone also ends the sign at anything the run does next, at a disconnect and at a gap; it is not ended by time,
 since a long file takes minutes. A provider whose stream does not mark a call says nothing.
 
+While a command of the `shell` tool runs, a chat that is open sees the end of what it has printed under its opened step
+(item 4021): the live event `tool_output`, `{"call_id": "…", "text": "…"}`, at most once a second and at most 20 lines,
+each in place of the one before. It is live only like the sign above, nothing is made for a run nobody watches, and
+the result the model reads is the same with and without it. The text passes the masks of a finished result, over far
+more of the output than is shown. What cannot be judged yet stays back: a line that has not ended, a private key and a
+list given to a secret's name until they close, a known secret of several lines until it is whole, and a line too
+long to keep.
+
 Every run's prompt, on Dot's own models and on your Claude plan, tells the model to analyse thoroughly and recommend
 boldly (item 1023, your word of 2026-11-07): an analysis weighs every side that matters, its evidence, risks and costs,
 and a recommendation names the option it would take and why, even a big change, rather than a cautious list. What a
