@@ -56,6 +56,16 @@ _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>{SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*{_PREFIX}){_SECRET_VALUE}"),
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
 )
+# What a bracket in a value holds: other brackets, three deep, and strings, where a bracket closes nothing.
+_STRING: str = r"(?:\"(?:[^\"\\\n]|\\.)*+\"|'(?:[^'\\\n]|\\.)*+')"
+_PIECE: str = rf"[^\"'()\[\]{{}}\n]++|{_STRING}"
+_IN_BRACKETS: str = rf"(?:{_PIECE}|[(\[{{](?:{_PIECE}|[(\[{{](?:{_PIECE})*+[)\]}}])*+[)\]}}])*+"
+# A value of a program that is no string: a call, a list, a tuple, an object (``bytearray(b'…')``), or a value in angle
+# brackets (``<Kind.KEY: '…'>``), to the bracket that closes it or, where none does on its line, to the line's end.
+_BRACKETED: re.Pattern[str] = re.compile(
+    rf"(?=[\w.]*+[(\[{{]|<[\w.]++:)"
+    rf"(?:[\w.]*+[(\[{{]{_IN_BRACKETS}[)\]}}]|<[\w.]++:(?:[^\"'<>\n]++|{_STRING})*+>|[^\n]*+)"
+)
 # Shell-shaped words for display redaction. Quoted and escaped pieces can be adjacent in the same word.
 _WORD: str = r"""(?:'[^'\n]*+'|"(?:[^"\\\n]++|\\[^\n])*+"|\\[^\n]|[^\s'"\\|;&]++)++"""
 _COMMAND_PART: re.Pattern[str] = re.compile(rf"""(?:{_WORD}|[^\S\n]++|['"\\])++""")
@@ -313,8 +323,25 @@ def redact_secrets(text: str) -> str:
         masked = pattern.sub(_mask_match, masked)
     masked = _mask_command_passwords(masked)
     for fields in _SECRET_FIELDS:
-        masked = fields.sub(_mask_field, masked)
+        masked = _mask_fields(masked, fields)
     return masked
+
+
+def _mask_fields(text: str, fields: re.Pattern[str]) -> str:
+    """``text`` with the value of each of ``fields`` that is a secret masked, a call's or a list's to its end (item
+    3917)."""
+    parts: list[str] = []
+    start: int = 0
+    found: re.Match[str] | None = fields.search(text)
+    while found is not None:
+        shown: str = _mask_field(found)
+        parts += (text[start : found.start()], shown)
+        start = found.end()
+        if found["bare"] is not None and shown != found.group():
+            whole: re.Match[str] | None = _BRACKETED.match(text, found.start("bare"))
+            start = start if whole is None else max(start, whole.end())
+        found = fields.search(text, start)
+    return "".join((*parts, text[start:]))
 
 
 def mask_known(text: str, known: Sequence[str]) -> str:
