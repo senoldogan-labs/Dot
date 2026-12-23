@@ -102,7 +102,7 @@ struct WebSearchPage: View {
         } label: {
             ListRow(
                 systemImage: engine.ready ? "checkmark.circle" : "exclamationmark.circle", title: engine.label,
-                description: engine.needs.map { String(localized: "Needs \($0)", comment: "Web search: what an engine lacks; the argument is the daemon's words") } ?? engine.about,
+                description: engine.needs.map { String(localized: "Needs \(macWords($0))", comment: "Web search: what an engine lacks; the argument is the daemon's words") } ?? macWords(engine.about),
                 accessory: .chevron)
         }
         .buttonStyle(RowPressStyle())

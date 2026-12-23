@@ -476,7 +476,7 @@ struct ConnectAppsSheet: View {
                 logo: nil, glyph: "puzzlepiece.extension", ways: [], action: action, accounts: [],
                 removals: canRemove ? [.server(server.name)] : [], readOnly: nil)
         }
-        return connectApps(sources) + custom
+        return connectApps(sources, words: macWords) + custom
     }
 
     private func load() async {
@@ -497,7 +497,7 @@ struct ConnectAppsSheet: View {
             refreshProblem = nil
             sources = read
         }
-        if let opensDetail, shown == nil, let found = sources.value.flatMap({ connectApps($0).first { $0.id == opensDetail } }) { shown = found }
+        if let opensDetail, shown == nil, let found = sources.value.flatMap({ connectApps($0, words: macWords).first { $0.id == opensDetail } }) { shown = found }
     }
 
     private func connect(_ app: ConnectApp) async {

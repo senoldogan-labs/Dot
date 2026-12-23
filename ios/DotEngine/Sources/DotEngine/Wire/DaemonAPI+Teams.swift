@@ -80,6 +80,14 @@ public struct BotTemplate: Codable, Sendable, Hashable, Identifiable {
     public let tools: [String]
     public let category: String?
     public let source: TemplateSourceView?
+
+    /// The template with what its page shows in the phone's language, by `words`. Its name stays, as its bot is called
+    /// that, and so does the `task` its schedule runs.
+    public func said(in words: (String) -> String) -> BotTemplate {
+        BotTemplate(
+            id: id, name: name, role: words(role), look: look, needs: words(needs), schedule: words(schedule), cron: cron, task: task,
+            questions: questions.map(words), tools: tools, category: category, source: source)
+    }
 }
 
 /// Where a catalogue template's words come from (`TemplateSource`): the collection, its repository, the file at a

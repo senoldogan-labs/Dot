@@ -736,11 +736,11 @@
 
         private func wayHow(_ kind: String) -> String {
             switch kind {
-            case "mcp": "A connected app: Dot signs in to the service's own server."
-            case "mac": "Dot drives the app on your Mac, once macOS allows it."
-            case "web": "Dot's browser, where you sign in once."
-            case "vault": "1Password's command line, with a service account that only reads."
-            default: "A folder kept in sync on your Mac."
+            case "mcp": "A connected app of its own: you sign in on the service's page with your account, and Dot keeps the sign-in."
+            case "mac": "Dot controls it once macOS lets it (Privacy & Security › Automation)."
+            case "web": "Dot works in it in its own browser, once you have signed in there."
+            case "vault": "A vault of yours, Shared with Dot, and a service account that only reads it: Connect makes both with the 1Password command-line program, through the 1Password app, which asks you first; or paste a service account key you made."
+            default: "Dot reads and writes the files it keeps in sync in a folder of this Mac."
             }
         }
 
@@ -820,9 +820,9 @@
         /// Web search with `order` on (item 2210): web-research and Brave's API, Tavily off and waiting for its key.
         private func webSearch(_ order: [String]) -> String {
             let about: [String: (String, String, String?)] = [
-                "web_research": ("web-research", "The server that comes with Dot. No key.", nil),
+                "web_research": ("web-research", "The server that comes with Dot: DuckDuckGo, Google read in a browser like a person's, and Yahoo, each result with its date. No key.", nil),
                 "brave_api": ("Brave Search API", "Brave's own index; the free plan has a monthly allowance.", "BRAVE_API_KEY"),
-                "tavily": ("Tavily", "A search made for agents; a monthly allowance.", "TAVILY_API_KEY"),
+                "tavily": ("Tavily", "A search made for agents, with a short answer of each page; a monthly allowance.", "TAVILY_API_KEY"),
             ]
             let engine: (String, Bool) -> String = { name, on in
                 let (label, words, key) = about[name] ?? (name, "", nil)

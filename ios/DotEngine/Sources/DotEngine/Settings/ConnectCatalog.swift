@@ -132,19 +132,21 @@ public let featuredLimit: Int = 8
 /// The states of an application that mean Dot reaches it (`catalogue.js` `CONNECTED_STATES`).
 private let connectedStates: Set<String> = ["allowed", "signed_in", "synced", "lent"]
 
-/// Every listing of `sources` with where it stands, in the daemon's order.
-public func connectApps(_ sources: ConnectSources) -> [ConnectApp] {
-    sources.plugins.map { plugin in connectApp(plugin, sources) }
+/// Every listing of `sources` with where it stands, in the daemon's order. `words` says one of the catalogue's
+/// sentences in the phone's language.
+public func connectApps(_ sources: ConnectSources, words: (String) -> String) -> [ConnectApp] {
+    sources.plugins.map { plugin in connectApp(plugin, sources, words) }
 }
 
-private func connectApp(_ plugin: PluginView, _ sources: ConnectSources) -> ConnectApp {
+private func connectApp(_ plugin: PluginView, _ sources: ConnectSources, _ words: (String) -> String) -> ConnectApp {
     let signedIn: [(AccountProviderView, SignedInAccount)] = sources.providers.filter { owns(plugin.ways, provider: $0.id) }
         .flatMap { provider in provider.accounts.map { (provider, $0) } }
     let vaultWay: Bool = plugin.ways.contains { $0.kind == "vault" }
     let vaultNames: [String] = vaultWay && vaultReady(sources.vault) ? sources.vault.vaults.map(\.name) : []
     let connected: Bool = !signedIn.isEmpty || plugin.ways.contains { wayConnected($0, sources) }
     return ConnectApp(
-        id: plugin.id, name: plugin.name, section: plugin.section, does: plugin.does, logo: plugin.logo, glyph: plugin.glyph, ways: plugin.ways,
+        id: plugin.id, name: plugin.name, section: plugin.section, does: words(plugin.does), logo: plugin.logo, glyph: plugin.glyph,
+        ways: plugin.ways.map { way in PluginWayView(kind: way.kind, ref: way.ref, how: words(way.how), data: way.data, does: words(way.does)) },
         action: connected ? .connected : firstAction(plugin.ways, sources),
         accounts: signedIn.map(\.1.address) + vaultNames,
         removals: plugin.ways.flatMap { removals($0, sources) } + signedIn.map { ConnectRemoval.account(provider: $0.0.id, address: $0.1.address) },

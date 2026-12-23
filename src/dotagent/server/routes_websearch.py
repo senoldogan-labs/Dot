@@ -30,7 +30,7 @@ from dotagent.web.types import SearchHit
 log = get_logger(__name__)
 
 # What the page says of each engine: its name, and what it is.
-_ABOUT: dict[SearchEngine, tuple[str, str]] = {
+ABOUT_ENGINES: dict[SearchEngine, tuple[str, str]] = {
     "searxng": (
         "SearXNG",
         "Your own SearXNG instance: its engines answer, with no key. Set its address in config.toml.",
@@ -59,6 +59,14 @@ _ABOUT: dict[SearchEngine, tuple[str, str]] = {
         "Opened in Dot's own Chrome, where its check passes. Slower; last resort.",
     ),
 }
+# What an engine can lack, as the page says it after "Needs"; ``{name}`` is the variable of the key.
+LACKS_KEY: str = "a key"
+LACKS_OLLAMA_KEY: str = "the Ollama key ({name}) in AI services"
+LACKS_ANTHROPIC_KEY: str = "the Anthropic key ({name}) in AI services"
+LACKS_ANTHROPIC_MODEL: str = "an Anthropic model as [models] search"
+LACKS_ADDRESS: str = "a SearXNG address ([web] searxng_url in config.toml)"
+LACKS_SERVER: str = "the web-research server, which is off or did not start (Settings › Connect apps)"
+LACKS_BROWSER: str = "Dot's own browser (Settings › Browser)"
 # The words of a try: a search any engine answers.
 _TRY_QUERY: str = "Dot web search test"
 _TRY_RESULTS: int = 3
@@ -105,19 +113,19 @@ def _needs(ctx: ServerContext, engine: SearchEngine) -> str | None:
     """What ``engine`` lacks to answer now, or ``None``."""
     config = ctx.runtime.config
     if engine in SEARCH_KEYS and engine not in ctx.runtime.search_keys.keyed:
-        return "a key"
+        return LACKS_KEY
     if engine == "ollama" and not ctx.runtime.search_key_present:
-        return f"the Ollama key ({config.providers.ollama.api_key_env}) in AI services"
+        return LACKS_OLLAMA_KEY.format(name=config.providers.ollama.api_key_env)
     if engine == "anthropic" and not ctx.runtime.anthropic_key_present:
-        return f"the Anthropic key ({config.providers.anthropic.api_key_env}) in AI services"
+        return LACKS_ANTHROPIC_KEY.format(name=config.providers.anthropic.api_key_env)
     if engine == "anthropic" and parse_model_ref(config.models.search).provider != "anthropic":
-        return "an Anthropic model as [models] search"
+        return LACKS_ANTHROPIC_MODEL
     if engine == "searxng" and not config.web.searxng_url:
-        return "a SearXNG address ([web] searxng_url in config.toml)"
+        return LACKS_ADDRESS
     if engine == "web_research" and not web_research_runs(ctx.runtime):
-        return "the web-research server, which is off or did not start (Settings › Connect apps)"
+        return LACKS_SERVER
     if engine == "browser" and not ctx.runtime.browser.human_like:
-        return "Dot's own browser (Settings › Browser)"
+        return LACKS_BROWSER
     return None
 
 
@@ -140,7 +148,7 @@ def _order_now(ctx: ServerContext) -> tuple[SearchEngine, ...]:
 
 
 def _view_of(ctx: ServerContext, engine: SearchEngine, on: bool) -> SearchEngineView:
-    label, about = _ABOUT[engine]
+    label, about = ABOUT_ENGINES[engine]
     name: str | None = SEARCH_KEYS.get(engine)
     state: SecretState | None = secret_state(name) if name is not None else None
     lacking: str | None = _needs(ctx, engine)
