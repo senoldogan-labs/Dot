@@ -329,7 +329,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ bir .ts.net adresi değil. Dot Pair’daki QR kodunu tara."
+            "value": "%@ bir .ts.net adresi değil. Dot Pair'daki QR kodunu tara."
           }
         }
       }
@@ -2342,7 +2342,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’un işleri bitince yeniden başlatılması için zaten bir istek var."
+            "value": "Dot'un işleri bitince yeniden başlatılması için zaten bir istek var."
           }
         }
       }
@@ -3849,7 +3849,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’tan bir göreve botlarından birini katmasını iste; birbirlerine söyledikleri burada görünür."
+            "value": "Dot'tan bir göreve botlarından birini katmasını iste; birbirlerine söyledikleri burada görünür."
           }
         }
       }
@@ -4487,7 +4487,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarayıcı denetimi kapalı. Dot Next’te Ayarlar › Erişim › Tarayıcı’yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç."
+            "value": "Tarayıcı denetimi kapalı. Dot Next'te Ayarlar › Erişim › Tarayıcı'yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç."
           }
         }
       }
@@ -4691,7 +4691,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bağlıyken Dot’u kullanabilir. Eşleşen telefonları yalnızca Mac yönetir."
+            "value": "Bağlıyken Dot'u kullanabilir. Eşleşen telefonları yalnızca Mac yönetir."
           }
         }
       }
@@ -5309,7 +5309,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’in denetleniyor…"
+            "value": "Mac'in denetleniyor…"
           }
         }
       }
@@ -5683,7 +5683,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot ile birlikte gelir: web’de arar, sayfaları okur ve siteleri haritalar."
+            "value": "Dot ile birlikte gelir: web'de arar, sayfaları okur ve siteleri haritalar."
           }
         }
       }
@@ -7374,7 +7374,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’un bağlantısını kes"
+            "value": "Bu iPhone'un bağlantısını kes"
           }
         }
       }
@@ -7385,7 +7385,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’un bağlantısı kesilsin mi? Adres ve anahtar silinir. Erişimi iptal etmek için iPhone’u Mac’indeki Dot Pair’dan kaldır."
+            "value": "Bu iPhone'un bağlantısı kesilsin mi? Adres ve anahtar silinir. Erişimi iptal etmek için iPhone'u Mac'indeki Dot Pair'dan kaldır."
           }
         }
       }
@@ -7451,7 +7451,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu adımı Mac’inde kendin yap (Dot’un penceresi öne gelir ve Dot bekler), sonra Yaptım’a dokun."
+            "value": "Bu adımı Mac'inde kendin yap (Dot'un penceresi öne gelir ve Dot bekler), sonra Yaptım'a dokun."
           }
         }
       }
@@ -7821,7 +7821,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot özel önizlemelerin anahtarını oluşturamadı, Mac’ine de bildirmedi. Sade bildirimler için bunu kapat."
+            "value": "Dot özel önizlemelerin anahtarını oluşturamadı, Mac'ine de bildirmedi. Sade bildirimler için bunu kapat."
           }
         }
       }
@@ -7854,7 +7854,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot özel önizlemeleri kapatamadı. Tekrar dene veya iPhone Ayarları’nda Önizlemeleri Göster’i Asla olarak ayarla."
+            "value": "Dot özel önizlemeleri kapatamadı. Tekrar dene veya iPhone Ayarları'nda Önizlemeleri Göster'i Asla olarak ayarla."
           }
         }
       }
@@ -7888,7 +7888,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama’ya bak."
+            "value": "Dot kayıtlarını denetleyemedi. Ayrıntılar için Tanılama'ya bak."
           }
         }
       }
@@ -8245,7 +8245,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’un, ona gösterdiğin şeyi görmesi için kameraya ihtiyacı var. Ayarlar › Gizlilik ve Güvenlik › Kamera’dan izin ver."
+            "value": "Dot'un, ona gösterdiğin şeyi görmesi için kameraya ihtiyacı var. Ayarlar › Gizlilik ve Güvenlik › Kamera'dan izin ver."
           }
         }
       }
@@ -8347,7 +8347,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac’indeki Dot’u yeniden başlat."
+            "value": "Mac'indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac'indeki Dot'u yeniden başlat."
           }
         }
       }
@@ -8391,7 +8391,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot, Mac’inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla’yı aç. Hesap eklemek için Mac’inde Dot Pair’deki “Bu Mac'te ayarla” bölümünü kullan."
+            "value": "Dot, Mac'inde oturum açılan hesaplardan e-posta okur ve gönderir. Bir hesabın bağlantısını kesmek için burada Uygulamaları bağla'yı aç. Hesap eklemek için Mac'inde Dot Pair'deki “Bu Mac'te ayarla” bölümünü kullan."
           }
         }
       }
@@ -9294,7 +9294,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Burada düzenlendi. Gönder’e dokunduğunda bu sürüm gönderilir."
+            "value": "Burada düzenlendi. Gönder'e dokunduğunda bu sürüm gönderilir."
           }
         }
       }
@@ -11720,7 +11720,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’inin saat diliminde: %@."
+            "value": "Mac'inin saat diliminde: %@."
           }
         }
       }
@@ -11808,7 +11808,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ Mac’ine kurulsun mu?"
+            "value": "%@ Mac'ine kurulsun mu?"
           }
         }
       }
@@ -12710,7 +12710,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’un öğrendikleri"
+            "value": "Dot'un öğrendikleri"
           }
         }
       }
@@ -13362,7 +13362,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’teki program"
+            "value": "Mac'teki program"
           }
         }
       }
@@ -15396,7 +15396,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kayıtlı kopya yok. Mac’in yeniden bağlandığında bu sohbet yüklenecek."
+            "value": "Kayıtlı kopya yok. Mac'in yeniden bağlandığında bu sohbet yüklenecek."
           }
         }
       }
@@ -16964,7 +16964,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca eşleştirdiğin cihazları onayla. Tanımadıklarını Mac’indeki Dot Pair’dan kaldır."
+            "value": "Yalnızca eşleştirdiğin cihazları onayla. Tanımadıklarını Mac'indeki Dot Pair'dan kaldır."
           }
         }
       }
@@ -17063,18 +17063,18 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paylaştığın mesajı görmek için Dot Next’i aç."
+            "value": "Paylaştığın mesajı görmek için Dot Next'i aç."
           }
         }
       }
     },
-    "Open Dot Pair on your Mac for a code. Connect over Tailscale.": {
+    "Open Dot Pair on your Mac for a code.": {
       "comment": "Pairing screen: the one line under the title",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kod için Mac’inde Dot Pair’ı aç. Tailscale üzerinden bağlan."
+            "value": "Kod için Mac'inde Dot Pair'ı aç."
           }
         }
       }
@@ -17708,6 +17708,17 @@
         }
       }
     },
+    "Pair this iPhone with your Mac first. The link or notification you tapped was not opened.": {
+      "comment": "Pairing screen: a tap made while not paired is not kept",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce bu iPhone'u Mac'inle eşleştir. Dokunduğun bağlantı ya da bildirim açılmadı."
+          }
+        }
+      }
+    },
     "Pair this phone again in Settings.": {
       "comment": "Empty chat when the key was refused",
       "localizations": {
@@ -18128,7 +18139,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Telefon sınırına ulaştın. Mac’indeki Dot Pair’dan bir telefon kaldırıp tekrar dene."
+            "value": "Telefon sınırına ulaştın. Mac'indeki Dot Pair'dan bir telefon kaldırıp tekrar dene."
           }
         }
       }
@@ -18458,7 +18469,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kamerayı Dot’un görmesini istediğin şeye çevir."
+            "value": "Kamerayı Dot'un görmesini istediğin şeye çevir."
           }
         }
       }
@@ -19246,7 +19257,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’da okunma zamanı"
+            "value": "Bu iPhone'da okunma zamanı"
           }
         }
       }
@@ -20055,7 +20066,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu değişikliğin geçerli olması için Mac’inde Dot’u yeniden başlat."
+            "value": "Bu değişikliğin geçerli olması için Mac'inde Dot'u yeniden başlat."
           }
         }
       }
@@ -20166,7 +20177,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’inde geri yükleme"
+            "value": "Mac'inde geri yükleme"
           }
         }
       }
@@ -20848,7 +20859,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac’inin uyanık olduğunu ve Dot’un çalıştığını kontrol et."
+            "value": "Kayıtlı sohbetler açılır, yazdıkların burada bekler. Mac'inin uyanık olduğunu ve Dot'un çalıştığını kontrol et."
           }
         }
       }
@@ -21002,7 +21013,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’indeki Dot Pair’da QR kodunu tara."
+            "value": "Mac'indeki Dot Pair'da QR kodunu tara."
           }
         }
       }
@@ -21013,7 +21024,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": ".ts.net adresini doldurmak için Dot Pair’daki QR kodunu tara."
+            "value": ".ts.net adresini doldurmak için Dot Pair'daki QR kodunu tara."
           }
         }
       }
@@ -21607,7 +21618,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotoğraf Mac’ine gönderiliyor…"
+            "value": "Fotoğraf Mac'ine gönderiliyor…"
           }
         }
       }
@@ -21822,7 +21833,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Önce Dot’u Mac’inde otomatik başlayacak şekilde ayarla."
+            "value": "Önce Dot'u Mac'inde otomatik başlayacak şekilde ayarla."
           }
         }
       }
@@ -21855,7 +21866,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Servisi Mac’inde dotx service install komutuyla kur."
+            "value": "Servisi Mac'inde dotx service install komutuyla kur."
           }
         }
       }
@@ -22143,7 +22154,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’a Göster"
+            "value": "Dot'a Göster"
           }
         }
       }
@@ -22154,7 +22165,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot’a kamerayla bir fotoğraf göster"
+            "value": "Dot'a kamerayla bir fotoğraf göster"
           }
         }
       }
@@ -23199,7 +23210,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’ine hâlâ gönderiliyor."
+            "value": "Mac'ine hâlâ gönderiliyor."
           }
         }
       }
@@ -24355,7 +24366,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu kod artık geçersiz. Mac’indeki Dot Pair’da görünen yeni kodu kullan."
+            "value": "Bu kod artık geçersiz. Mac'indeki Dot Pair'da görünen yeni kodu kullan."
           }
         }
       }
@@ -24894,7 +24905,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kamera, başka bir şey onu aldığı için kapandı. Yeniden denemek için Dot’a Göster’e dokun."
+            "value": "Kamera, başka bir şey onu aldığı için kapandı. Yeniden denemek için Dot'a Göster'e dokun."
           }
         }
       }
@@ -25219,17 +25230,6 @@
         }
       }
     },
-    "The link or notification you tapped was not opened, because this iPhone is not paired.": {
-      "comment": "Pairing screen: a tap made while not paired is not kept",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu iPhone eşleşmemiş olduğu için dokunduğun bağlantı ya da bildirim açılmadı."
-          }
-        }
-      }
-    },
     "The live screen comes in a later version.": {
       "comment": "Mac screen panel placeholder",
       "localizations": {
@@ -25456,7 +25456,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotoğraf Mac’ine ulaşmadı. Yeniden denemek için Dot’a Göster’e dokun."
+            "value": "Fotoğraf Mac'ine ulaşmadı. Yeniden denemek için Dot'a Göster'e dokun."
           }
         }
       }
@@ -26195,7 +26195,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale’i kontrol edip tekrar dene."
+            "value": "Bu iPhone'un ağ bağlantısı yok. Wi-Fi ya da mobil veriyi ve Tailscale'i kontrol edip tekrar dene."
           }
         }
       }
@@ -26272,7 +26272,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot’tan unutmasını isteyebilirsin."
+            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot'tan unutmasını isteyebilirsin."
           }
         }
       }
@@ -26465,7 +26465,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu işlem biraz sürer ve Mac’inde bir tarayıcı açar."
+            "value": "Bu işlem biraz sürer ve Mac'inde bir tarayıcı açar."
           }
         }
       }
@@ -26894,7 +26894,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eksik izinleri Mac’inde Sistem Ayarları’ndan aç."
+            "value": "Eksik izinleri Mac'inde Sistem Ayarları'ndan aç."
           }
         }
       }
@@ -27499,7 +27499,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’in saat dilimini kullan"
+            "value": "Mac'in saat dilimini kullan"
           }
         }
       }
@@ -27697,7 +27697,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eşleşen telefonları Mac’indeki Dot Pair’da görebilir veya kaldırabilirsin."
+            "value": "Eşleşen telefonları Mac'indeki Dot Pair'da görebilir veya kaldırabilirsin."
           }
         }
       }
@@ -29167,7 +29167,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yanlış QR kodu. Mac’indeki Dot Pair’da gösterilen kodu tara."
+            "value": "Yanlış QR kodu. Mac'indeki Dot Pair'da gösterilen kodu tara."
           }
         }
       }
@@ -29178,7 +29178,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kod yanlış ya da kullanılmış veya süresi geçmiş. Mac’indeki Dot Pair’dan kontrol et."
+            "value": "Kod yanlış ya da kullanılmış veya süresi geçmiş. Mac'indeki Dot Pair'dan kontrol et."
           }
         }
       }
@@ -29189,7 +29189,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kod yanlış. Mac’indeki Dot Pair’dan kontrol et. Kalan deneme sayısı: %lld."
+            "value": "Kod yanlış. Mac'indeki Dot Pair'dan kontrol et. Kalan deneme sayısı: %lld."
           }
         }
       }
@@ -29520,7 +29520,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’in bu telefona hangi görev bildirimlerini göndereceğini hatırlar."
+            "value": "Mac'in bu telefona hangi görev bildirimlerini göndereceğini hatırlar."
           }
         }
       }
@@ -31078,7 +31078,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’in yanıt vermedi"
+            "value": "Mac'in yanıt vermedi"
           }
         }
       }
@@ -31089,7 +31089,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’in kabul etmedi"
+            "value": "Mac'in kabul etmedi"
           }
         }
       }
@@ -31100,7 +31100,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac’inin diski neredeyse dolu"
+            "value": "Mac'inin diski neredeyse dolu"
           }
         }
       }
