@@ -1129,6 +1129,12 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
                 if let error { self.client?.urlProtocol(self, didFailWithError: error) } else { self.client?.urlProtocolDidFinishLoading(self) }
             })
         state.withLock { stream = made }
+        daemon.follow(made)
+        // The phone may have closed the connection meanwhile, before there was a stream for `stopLoading` to end.
+        guard !isStopped else {
+            daemon.unfollow(made)
+            return
+        }
         // The list's stream starts silent (a keepalive read late would move the heartbeat behind the test's clock).
         if url.path != "/api/threads/stream" {
             let thread: String = url.pathComponents.dropLast().last ?? ""
@@ -1137,11 +1143,8 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
                 let pieces: [Substring] = part.split(separator: ":")
                 if pieces.count == 2, let at: Int = Int(pieces[1]) { cursors[String(pieces[0])] = at }
             }
-            daemon.follow(made)
             daemon.start(made, with: daemon.streamStart(thread: thread, cursors: cursors))
-            return
         }
-        daemon.follow(made)
     }
 
     private func readBody() -> Data? {
