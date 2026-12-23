@@ -77,6 +77,20 @@ def resolve_zone(name: str) -> ZoneInfo:
         raise ConfigError("unknown time zone", {"timezone": zone_name, "configured": name}) from exc
 
 
+class FollowedZone:
+    """The zone schedules are read in, as it is now (item 3689): the configured one, else this Mac's, which macOS
+    changes as the owner travels while Dot goes on running."""
+
+    def __init__(self, configured: str) -> None:
+        """Reads the zone database from disk, so make it off the event loop."""
+        self._configured: str = configured
+        self.zone: ZoneInfo = resolve_zone(configured)
+
+    def read_again(self) -> None:
+        """Take the zone as it is now. Reads the disk, so call it off the event loop."""
+        self.zone = resolve_zone(self._configured)
+
+
 def format_local(moment: float, zone: ZoneInfo) -> str:
     return datetime.fromtimestamp(moment, tz=zone).strftime(_STAMP_FORMAT)
 

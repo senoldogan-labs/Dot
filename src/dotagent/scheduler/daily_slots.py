@@ -25,7 +25,8 @@ class DailySlots:
 
     def __init__(self, store: Store, zone: ZoneInfo) -> None:
         self._store = store
-        self._zone = zone
+        # The scheduler sets it again when the Mac is set to another zone (item 3689).
+        self.zone = zone
         self._seen: dict[DailyJob, DailyWindow] = {}
         self._settings: dict[DailyJob, tuple[str | None, float]] = {}
 
@@ -41,19 +42,19 @@ class DailySlots:
         self, kept: DailyWindow | None, cron: str | None, since: float, last: float | None, now: float
     ) -> tuple[DailyWindow, float | None]:
         if kept is None:
-            kept = DailyWindow(cron=cron, zone=self._zone.key, first_seen=since, through=None)
-        elif (kept.cron, kept.zone) != (cron, self._zone.key):
+            kept = DailyWindow(cron=cron, zone=self.zone.key, first_seen=since, through=None)
+        elif (kept.cron, kept.zone) != (cron, self.zone.key):
             # The prior setting (including off) is not evidence that the new setting was enabled then.
             if since < kept.first_seen:
                 return kept, None  # An older daemon must not overwrite a later setting.
             floor = max(since, kept.through) if kept.through is not None else since
-            kept = DailyWindow(cron=cron, zone=self._zone.key, first_seen=since, through=floor)
+            kept = DailyWindow(cron=cron, zone=self.zone.key, first_seen=since, through=floor)
         if cron is None:
             return kept, None
         anchor = kept.first_seen if last is None else last
         if kept.through is not None:
             anchor = max(anchor, kept.through)
-        first = next_firing(cron, anchor, self._zone)
+        first = next_firing(cron, anchor, self.zone)
         if first is None or first > now:
             return kept, None
         # Coalesce all outstanding slots into the one attempt that starts now, even when it later fails.

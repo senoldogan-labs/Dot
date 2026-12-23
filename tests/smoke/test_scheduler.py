@@ -218,6 +218,30 @@ def _once(runtime: Runtime, name: str, seconds_ahead: float) -> ScheduleRequest:
     )
 
 
+async def test_a_schedule_follows_the_mac_to_another_zone_while_dot_runs(
+    runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3689: "at nine" is nine where the Mac is now; a schedule with a zone of its own keeps it."""
+    store: Store = runtime.store
+    monkeypatch.setenv("TZ", "Europe/Istanbul")
+    now: float = time.time()
+    await scheduler.tick(now)
+    here: ScheduleRecord = await _schedule(runtime, _cron("Morning", "0 9 * * *"))
+    own: ScheduleRequest = _cron("Berlin", "0 9 * * *").model_copy(
+        update={"options": UNSET_OPTIONS.model_copy(update={"timezone": "Europe/Berlin"})}
+    )
+    fixed: ScheduleRecord = await _schedule(runtime, own)
+    assert _planned(here) == next_firing("0 9 * * *", now, ZoneInfo("Europe/Istanbul"))
+    monkeypatch.setenv("TZ", "America/New_York")
+    await scheduler.tick(now)
+    assert runtime.schedule_zone.key == "America/New_York"
+    moved: ScheduleRecord = await store.get_schedule(here.id)
+    assert moved.next_run_at == next_firing("0 9 * * *", now, ZoneInfo("America/New_York"))
+    assert await store.get_schedule(fixed.id) == fixed
+    monkeypatch.undo()
+    await scheduler.tick(now)
+
+
 def _planned(record: ScheduleRecord) -> float:
     assert record.next_run_at is not None, record
     return record.next_run_at

@@ -367,7 +367,9 @@ expression in the store. A schedule already off stays off. If the time or minimu
 schedule stays off with a reason; edit its timing and switch it on to resume.
 
 A schedule is a complete goal that Dot runs later, once (`--at`) or on a cron rhythm (`--cron`, five fields, read in
-`[scheduler] timezone`, which defaults to the zone `TZ` names when it is set, else the zone of this Mac). On the night
+`[scheduler] timezone`, which defaults to the zone `TZ` names when it is set, else the zone of this Mac). When the Mac
+is set to another zone while Dot runs, or between two runs of Dot, the next run of each repeating schedule that names no
+zone of its own moves to its time there (item 3689). On the night
 the clocks go back, a time of the hour that happens twice is, for a one-time schedule, the first of its two moments that
 is still to come: 03:30 asked for at 03:10 after the change is the 03:30 to come, not the one an hour ago (item 631);
 a time that the clocks jump over in spring is refused. Each firing
