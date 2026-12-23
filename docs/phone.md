@@ -1738,10 +1738,14 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
-  `context.reason` `permission`, item 3799) in the black notice's words. The status is said once: in the header
+  `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header
   while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
-  "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture's
-  VoiceOver hint names the zoom only while watching and says "You control this page." while the page is held.
+  "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture
+  itself is VoiceOver's element (item 3969): it reads the title, the status and the zoom as a percentage, so
+  VoiceOver can hear the status on the picture as well as in the header, its hint names the zoom only while watching
+  and says "You control this page." while the page is held, and Zoom in and Zoom out actions zoom it. The sign-in
+  sheet's picture reads the host the same way once the host is known; before its first frame it reads its label
+  alone, with no bare percentage. No VoiceOver tap or scroll reaches the held page itself yet.
 - **Following a run** (a chat): a mini player floats at the top of the chat after a frame arrives from the run's
   browser (`GET /api/runs/{id}/screencast`) or from the Mac's screen during a desktop call. It closes when the task
   ends, the browser loses its page, the desktop call ends, the run waits for you or is queued, or five seconds pass

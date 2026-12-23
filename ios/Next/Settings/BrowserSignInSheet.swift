@@ -229,7 +229,9 @@ struct BrowserSignInSheet: View {
                 .padding(Space.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                LiveCanvasView(picture: control.picture, pictureSize: control.pictureSize, control: control, onWatchTap: {}, fitToken: 0)
+                LiveCanvasView(
+                    picture: control.picture, pictureSize: control.pictureSize, control: control, spokenValue: control.host, onWatchTap: {},
+                    fitToken: 0)
                     .overlay(alignment: .bottomTrailing) {
                         Button { typing.toggle() } label: {
                             Symbol(name: "keyboard", context: .toolbar)

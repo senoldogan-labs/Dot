@@ -21,7 +21,6 @@ final class VideoPicture: UIView {
         super.init(frame: frame)
         displayLayer.videoGravity = .resizeAspect
         backgroundColor = .black
-        isAccessibilityElement = false
     }
 
     @available(*, unavailable)
@@ -138,6 +137,10 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     weak var control: (any CanvasControl)? {
         didSet { controlChanged() }
     }
+    /// What VoiceOver reads after the picture's name, before the zoom: the title and status, or the host (item 3969).
+    var spokenValue: String = "" {
+        didSet { if spokenValue != oldValue { updateSpokenValue() } }
+    }
     /// A tap while only watched (the chrome shows or hides).
     var onWatchTap: (() -> Void)?
 
@@ -174,6 +177,20 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         controlDrag.require(toFail: controlPress)
         for recognizer in [watchTap, zoomTap, controlTap, controlDrag, controlPress] { picture.addGestureRecognizer(recognizer) }
         picture.isUserInteractionEnabled = true
+        // The picture itself is what VoiceOver stops at (item 3969), as in `ZoomableImage`: the label and hint sat on
+        // this scroll view, which is no accessibility element, so they were never read. The value (status, frames a
+        // second, the zoom) changes under the finger, so it is marked as updating frequently.
+        picture.isAccessibilityElement = true
+        picture.accessibilityLabel = String(localized: "Live picture", comment: "VoiceOver: the live picture of the Mac's screen or Dot's browser")
+        picture.accessibilityTraits = [.image, .updatesFrequently]
+        picture.accessibilityIdentifier = "live.picture"
+        picture.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(
+                name: String(localized: "Zoom in", comment: "VoiceOver action: zooms the live picture in"), target: self, selector: #selector(zoomIn)),
+            UIAccessibilityCustomAction(
+                name: String(localized: "Zoom out", comment: "VoiceOver action: zooms the live picture out"), target: self, selector: #selector(zoomOut)),
+        ]
+        updateSpokenValue()
         controlChanged()
     }
 
@@ -189,6 +206,12 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         controlPress.isEnabled = controlling
         // While the page is used, one finger is the page's: the picture moves with two.
         panGestureRecognizer.minimumNumberOfTouches = controlling ? 2 : 1
+        // The zoom hint is only for watching: while the page is held, touches go to the page, not the picture. This
+        // runs on every SwiftUI update, so an unchanged hint is not rewritten under VoiceOver's finger.
+        let hint: String = controlling
+            ? String(localized: "You control this page.", comment: "VoiceOver hint: the owner holds the run's page and touches go to it")
+            : String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
+        if picture.accessibilityHint != hint { picture.accessibilityHint = hint }
     }
 
     override func layoutSubviews() {
@@ -214,7 +237,37 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centre()
+        updateSpokenValue()
+    }
+
+    /// The picture's spoken value: the caller's words, then the zoom as a percentage of the fitted picture. With no
+    /// words yet (the sign-in sheet's host before its first frame) there is no value at all: the label alone is read,
+    /// never a bare percentage saying nothing of what the picture shows.
+    private func updateSpokenValue() {
+        guard !spokenValue.isEmpty else {
+            picture.accessibilityValue = nil
+            return
+        }
+        let zoom: String = Double(zoomScale).formatted(.percent.precision(.fractionLength(0)))
+        picture.accessibilityValue = "\(spokenValue), \(zoom)"
+    }
+
+    // VoiceOver's zoom (item 3969): half again as much, or back by the same step, at once so the spoken percentage is
+    // the new one. There is no VoiceOver tap or scroll on the page itself: a blind click at the centre would click
+    // whatever happens to be there, so that path is left open rather than faked.
+    @objc private func zoomIn() -> Bool {
+        guard zoomScale < maximumZoomScale else { return false }
+        setZoomScale(min(zoomScale * 1.5, maximumZoomScale), animated: false)
+        return true
+    }
+
+    @objc private func zoomOut() -> Bool {
+        guard zoomScale > minimumZoomScale else { return false }
+        setZoomScale(max(zoomScale / 1.5, minimumZoomScale), animated: false)
+        return true
+    }
 
     /// Back to the whole picture.
     func fit(animated: Bool) { setZoomScale(1, animated: animated) }
@@ -275,6 +328,9 @@ struct LiveCanvasView: UIViewRepresentable {
     let picture: UIView
     let pictureSize: CGSize
     let control: (any CanvasControl)?
+    /// What VoiceOver reads of the picture after its name, before the zoom (item 3969): no default, so a caller
+    /// cannot leave the picture saying nothing of what it shows.
+    let spokenValue: String
     let onWatchTap: () -> Void
     /// Changes to fit the picture again (a new run, the hold ended).
     let fitToken: Int
@@ -285,20 +341,12 @@ struct LiveCanvasView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> LiveCanvas {
-        let canvas: LiveCanvas = LiveCanvas(picture: picture)
-        canvas.accessibilityLabel = String(localized: "Live picture", comment: "VoiceOver: the live picture of the Mac's screen or Dot's browser")
-        canvas.accessibilityHint = String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
-        return canvas
-    }
+    func makeUIView(context: Context) -> LiveCanvas { LiveCanvas(picture: picture) }
 
     func updateUIView(_ canvas: LiveCanvas, context: Context) {
         canvas.pictureSize = pictureSize
         canvas.control = control
-        // The zoom hint is only for watching: while the page is held, touches go to the page, not the picture.
-        canvas.accessibilityHint = control == nil
-            ? String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
-            : String(localized: "You control this page.", comment: "VoiceOver hint: the owner holds the run's page and touches go to it")
+        canvas.spokenValue = spokenValue
         canvas.onWatchTap = onWatchTap
         if context.coordinator.fitToken != fitToken {
             context.coordinator.fitToken = fitToken
