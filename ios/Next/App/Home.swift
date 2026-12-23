@@ -723,6 +723,8 @@ struct WriteButton: View {
     let openPicker: () -> Void
     /// When the long press last opened Dot, so the tap that ends it does not also open the sheet.
     @State private var pressedAt: Date?
+    /// The bar's own height (item 3948): its 44 pt roots and the inset round them, so the two stand level.
+    private static let side: CGFloat = Metric.hit + 2 * Space.xxs
 
     var body: some View {
         Button {
@@ -730,10 +732,10 @@ struct WriteButton: View {
             openPicker()
         } label: {
             Image(systemName: "square.and.pencil")
-                .font(.system(.body, weight: .medium))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                // The bar's icons' own size and weight (item 3948); as theirs, it does not grow with the text.
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(Tone.text)
-                .frame(width: 48, height: 48)
+                .frame(width: Self.side, height: Self.side)
                 .interactiveGlass(in: Circle())
         }
         .buttonStyle(.plain)
