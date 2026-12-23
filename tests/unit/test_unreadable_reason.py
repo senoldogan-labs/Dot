@@ -58,6 +58,21 @@ def test_the_other_reasons_carry_no_stored_text_either() -> None:
     assert reason is not None and reason.startswith("text:")
 
 
+def test_an_unknown_key_is_masked_even_when_another_model_has_a_field_of_that_name() -> None:
+    """Item 4023: ``token`` and ``note`` are fields of other Dot models, not of ``OwnerWord``; stored as
+    unknown keys of one, they are the stored JSON's own words and stay masked (item 4009). A known field
+    missing or of the wrong kind keeps its name."""
+    for key in ("token", "note"):
+        with pytest.raises(ValidationError) as raised:
+            TypeAdapter(OwnerWord).validate_json(f'{{"kind": "typed", "text": "x", "{key}": 1}}')
+        reason = unreadable_reason(raised.value)
+        assert reason is not None and key not in reason and reason.startswith("…:"), reason
+    with pytest.raises(ValidationError) as wrong:
+        TypeAdapter(OwnerWord).validate_json('{"kind": "typed", "text": 1}')
+    reason = unreadable_reason(wrong.value)
+    assert reason is not None and reason.startswith("text:"), reason
+
+
 class _DamagedStore:
     """A store whose every read meets the damaged goal; the one write it takes is recorded."""
 

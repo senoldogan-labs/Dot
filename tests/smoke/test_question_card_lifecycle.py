@@ -31,7 +31,7 @@ from dotagent.server import REVIEW_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import ApprovalRecord, ChatChoices, RunRecord
+from dotagent.store.models import ApprovalRecord, ChatChoices, RunRecord, ThreadRecord
 from dotagent.tools.meta import ASK_USER_TOOL, CLOSE_QUESTION_TOOL, FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -389,6 +389,95 @@ async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(
                 answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
                 assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
                 assert (await runtime.store.get_approval(later.id)).status == "left"
+                assert (await manager.wait(admitted[0].id)).status == "done"
+            finally:
+                release.set()
+
+
+async def test_a_run_sent_again_under_another_chat_closes_no_card_of_that_chat(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4023: the same key sent again naming another chat and other words closes no card of that chat;
+    it closes the first chat's card, with the first sending's words (item 4009)."""
+    release: asyncio.Event = asyncio.Event()
+    with scratch_home() as home, eval_environment(home, {}):
+        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+            try:
+                run: RunRecord = await manager.start(
+                    "Colour the buttons",
+                    "task",
+                    SCRIPTED_MODEL,
+                    None,
+                    "test",
+                    None,
+                    None,
+                    "standard",
+                    None,
+                    "ask",
+                    False,
+                    (),
+                )
+                cards: list[ApprovalRecord] = await _asked(runtime, run)
+                open_card: ApprovalRecord = cards[1]
+                release.set()
+                assert (await manager.wait(run.id)).status == "done"
+                # Another chat with a card of its own open, asked before the message below first came in.
+                other: ThreadRecord = await runtime.store.create_thread("Size the buttons", "ui")
+                other_run: RunRecord = await runtime.store.create_run(
+                    other.id,
+                    "Size the buttons",
+                    "task",
+                    SCRIPTED_MODEL,
+                    None,
+                    "test",
+                    None,
+                    "standard",
+                    None,
+                    "ask",
+                    False,
+                    None,
+                    None,
+                )
+                other_card: ApprovalRecord = await runtime.store.create_left_approval(
+                    other_run.id,
+                    ASK_USER_TOOL,
+                    SIZE,
+                    "question",
+                    {"question": SIZE, "options": SIZES, "multiple": False, MID_RUN_KEY: True},
+                )
+                # The chat keeps a mode of its own, so the Auto message below writes it after admission.
+                await runtime.store.set_chat_choices(
+                    run.thread_id,
+                    ChatChoices(mode="task", model=None, effort=None, approvals=None, goal_mode=None),
+                )
+                body: JsonObject = {
+                    "goal": TYPED,
+                    "thread_id": run.thread_id,
+                    "model": SCRIPTED_MODEL,
+                    "approvals": "ask",
+                    "mode": "auto",
+                    "key": "run-cards-000002",
+                }
+
+                async def fails_at_the_end(_thread_id: str, _choices: ChatChoices) -> None:
+                    raise StoreError("the disk is full", {})
+
+                with monkeypatch.context() as failing:
+                    failing.setattr(runtime.store, "set_chat_choices", fails_at_the_end)
+                    first: httpx.Response = await client.post("/api/runs", json=body)
+                assert first.status_code >= 500, first.text
+                assert (await runtime.store.get_approval(open_card.id)).status == "left"
+                admitted: list[RunRecord] = await runtime.store.list_runs(10, run.thread_id)
+                assert len(admitted) == 2
+                again: httpx.Response = await client.post(
+                    "/api/runs", json={**body, "goal": "Make them blue instead", "thread_id": other.id}
+                )
+                assert again.status_code == 201, again.text
+                assert again.json()["id"] == admitted[0].id
+                assert len(await runtime.store.list_runs(10, other.id)) == 1
+                assert (await runtime.store.get_approval(other_card.id)).status == "left"
+                answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
+                assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
                 assert (await manager.wait(admitted[0].id)).status == "done"
             finally:
                 release.set()
