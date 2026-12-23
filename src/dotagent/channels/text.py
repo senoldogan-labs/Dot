@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 from typing import Literal
 
-from dotagent.channels.words import ENGLISH, Words
+from dotagent.channels.words import Words
 from dotagent.core.text import plain_line, text_window
 
 type LineKind = Literal["prose", "fence", "code"]
@@ -445,16 +445,14 @@ def as_plain_text(markdown: str) -> str:
     return _BLANK_RUNS.sub("\n\n", text).strip()
 
 
-def cut_with_link(text: str, limit: int, link: str | None, words: Words = ENGLISH) -> str:
+def cut_to_fit(text: str, limit: int, words: Words) -> str:
     """``text`` as it is when it fits ``limit`` characters; else its start, cut at a line or word break when one is
-    close, then a line that says where the rest is, in the owner's language (``words``, item 805): ``link``, the chat
-    in Dot, or, with no link (``None``: Dot has no address a phone can open), that it is in Dot on the Mac. The result
-    is within ``limit``."""
+    close, then a line that says the rest is in Dot, in the owner's language (``words``, item 805). The result is
+    within ``limit``."""
     if len(text) <= limit:
         return text
-    tail: str = words.rest_on_mac if link is None else f"{words.rest_in_dot}{link}"
-    head, _ = text_window(text, 0, max(0, limit - len(tail)))
-    return f"{head.rstrip()}{tail}"
+    head, _ = text_window(text, 0, max(0, limit - len(words.rest_in_dot)))
+    return f"{head.rstrip()}{words.rest_in_dot}"
 
 
 # A word of an answer, as the cap on a channel's answer counts them (item 928), and the end of a sentence in it.
@@ -483,17 +481,16 @@ def first_words(text: str, count: int) -> str | None:
     return head[: ends[-1]] if ends else head
 
 
-def cut_answer(text: str, most_words: int, limit: int, link: str | None, words: Words) -> str:
+def cut_answer(text: str, most_words: int, limit: int, words: Words) -> str:
     """``text`` as a channel sends a run's answer (item 928): at most ``most_words`` words (0: no cap), the rest named
-    by the line that says where it is, as :func:`cut_with_link` says it, and within ``limit`` characters in any case.
+    by the line that says where it is, as :func:`cut_to_fit` says it, and within ``limit`` characters in any case.
     The cap is the code's, not only the model's instruction: the DeepSeek Harness super-agent article holds an IM reply
     to 100 words at most as the norm of a chat app, and a model told so still writes past it."""
     head: str | None = first_words(text, most_words) if most_words > 0 else None
     if head is None:
-        return cut_with_link(text, limit, link, words)
-    tail: str = words.rest_on_mac if link is None else f"{words.rest_in_dot}{link}"
-    cut: str = f"{head.rstrip()}{tail}"
-    return cut if len(cut) <= limit else cut_with_link(text, limit, link, words)
+        return cut_to_fit(text, limit, words)
+    cut: str = f"{head.rstrip()}{words.rest_in_dot}"
+    return cut if len(cut) <= limit else cut_to_fit(text, limit, words)
 
 
 def one_line(text: str, chars: int) -> str:

@@ -7,8 +7,6 @@ from dotagent.channels.intake import UNREAD_ANSWER
 from dotagent.channels.router import ChannelRouter
 from dotagent.store.models import EventRecord
 
-LINK: str = "https://mac.example.ts.net/#/runs/run_1"
-
 
 def _ended(status: str, result: str) -> EventRecord:
     return EventRecord(id=1, run_id="run_1", ts=1.0, kind="run_finished", data={"status": status, "result": result})
@@ -60,24 +58,15 @@ def test_the_answer_to_a_message_that_came_with_a_picture_starts_with_the_line_t
 
 
 def test_a_wait_says_what_it_asks_and_where_to_answer() -> None:
-    assert ChannelRouter._asking(_waits("high", "Run `rm -r build`"), LINK) == (
-        f"Dot waits for your approval: Run rm -r build\nAnswer it in Dot, not here: {LINK}"
+    assert ChannelRouter._asking(_waits("high", "Run `rm -r build`")) == (
+        "Dot waits for your approval: Run rm -r build\nAnswer it in Dot, not here."
     )
-    assert ChannelRouter._asking(_waits("question", "Asked a question", "Which folder?"), LINK) == (
-        f"Dot has a question: Which folder?\nAnswer it in Dot, not here: {LINK}"
+    assert ChannelRouter._asking(_waits("question", "Asked a question", "Which folder?")) == (
+        "Dot has a question: Which folder?\nAnswer it in Dot, not here."
     )
 
 
 def test_waits_held_together_say_how_many_more_wait() -> None:
-    assert ChannelRouter._asking(_waits("high", "Run `rm -r build`"), LINK, 2) == (
-        f"Dot waits for your approval: Run rm -r build (and 2 more)\nAnswer them in Dot, not here: {LINK}"
-    )
-
-
-def test_with_no_address_a_phone_can_open_a_wait_names_no_link_and_says_where_to_answer() -> None:
-    assert ChannelRouter._asking(_waits("high", "Run `rm -r build`"), None) == (
-        "Dot waits for your approval: Run rm -r build\nAnswer it in Dot on your Mac, not here."
-    )
-    assert ChannelRouter._asking(_waits("question", "Asked a question", "Which folder?"), None, 1) == (
-        "Dot has a question: Which folder? (and 1 more)\nAnswer them in Dot on your Mac, not here."
+    assert ChannelRouter._asking(_waits("high", "Run `rm -r build`"), 2) == (
+        "Dot waits for your approval: Run rm -r build (and 2 more)\nAnswer them in Dot, not here."
     )

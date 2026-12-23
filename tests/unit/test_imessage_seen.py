@@ -22,7 +22,6 @@ from dotagent.store.db import Store
 
 PHONE: str = "+358401234567"
 NOW: float = 2_000_000.0
-OWN_BASE: str = "https://mac.example.ts.net/"
 
 
 class Clock:
@@ -74,7 +73,7 @@ def _on_disk(path: Path) -> SeenFile:
 
 
 def _channel(store: Store, db: MessagesDb, runner: Osascript, clock: Clock) -> IMessageChannel:
-    return IMessageChannel(store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=clock)
+    return IMessageChannel(store, runner, db.path, 5.0, poll_s=0.01, clock=clock)
 
 
 async def _paired(store: Store, db: MessagesDb, runner: Osascript, clock: Clock) -> IMessageChannel:

@@ -13,9 +13,7 @@ Outbound, the answer of each run of the chat is sent when the run ends, masked o
 and cut to the channel's size with a line that says where the rest is; the pictures it names go after it, each as a
 message of its own (item 617). A run that waits for the owner (an approval, a question) sends one line with what it
 asks. Approvals and questions are never answered on a channel: the account of a channel, if taken, must not be able to
-approve. A message links to its page in Dot only when ``[channels] links`` is on (item 934; off by default), at
-``[server] reach``, the name a phone reaches Dot by; with none there is no address a phone can open, and no link is sent
-(item 611). Without a link, the line says the rest, or the answer, is in Dot on the Mac.
+approve. No message links to Dot (item 934): the line says that the rest, or the answer, is in Dot.
 
 An answer, the line of a wait and the line of a restart (item 3880) that surely did not go are tried again, a few times
 and in tasks of their own; one that may have gone is not, as it would come twice.
@@ -25,7 +23,7 @@ A run that a message on a channel started and that works longer than 15 seconds 
 at most one a minute and four in all (item 918), a command as *ran a command*, never what a tool answered.
 
 What Dot tells the owner on its own (the morning brief and the watchers, ``owner_told`` of ``notify/owner.py``, item
-582) goes out on each channel that is on and paired as one line: the title, the text and the link to the page it opens.
+582) goes out on each channel that is on and paired as one line: the title and the text.
 A channel gets one such line in a window of :data:`ASKS_APART_S`; the tells that come inside it are held and told after
 it as one line, "and N more". The lines of runs that wait for the owner keep a window of their own in the same way: the
 first goes at once, and those that come inside it are held and told when it ends, never dropped (item 611)."""
@@ -48,7 +46,7 @@ from dotagent.channels.inbox import Incoming
 from dotagent.channels.intake import FILES_ONLY_NOTE, UNREAD_NOTE
 from dotagent.channels.pictures import Found, Pictures
 from dotagent.channels.progress import APART_S, FIRST_AFTER_S, Progress, first_sentence, step_words
-from dotagent.channels.text import as_plain_text, cut_answer, cut_with_link, one_line
+from dotagent.channels.text import as_plain_text, cut_answer, cut_to_fit, one_line
 from dotagent.channels.types import TITLES, Channel, ChannelId, is_stop
 from dotagent.channels.words import ENGLISH, SpokenLanguage, Words
 from dotagent.core.errors import ChannelNotSent, DotError, NotFoundError, RunConflict, StartStopped
@@ -106,7 +104,7 @@ _NOTE_APART: int = 2
 # The statuses of an approval or a question that still waits for the owner.
 _OPEN: frozenset[str] = frozenset({"pending", "left"})
 # What a message that comes while the owner's emergency stop is engaged is answered (item 611): nothing was started, and
-# how to go on. The banner of an engaged stop, on every page, has the button that releases it.
+# how to go on: Tasks and Settings of the phone release it.
 STOPPED: str = ENGLISH.stopped
 # What a message that comes while a run works is answered: it waits, and the owner is told how to stop the run.
 QUEUED: str = ENGLISH.queued
@@ -132,20 +130,11 @@ def _not_sent(error: Exception) -> bool:
 @dataclass
 class _Held:
     """What Dot told the owner on its own while a channel's window was not over: how many tells, the title they share
-    (``None`` once two differ) and the newest, whose page the line opens."""
+    (``None`` once two differ) and the newest."""
 
     count: int
     title: str | None
     newest: OwnerTold
-
-
-@dataclass(frozen=True)
-class _HeldAsk:
-    """A wait for the owner (an approval, a question) that came while a channel's window of ask lines was not over: its
-    event, and the run at the top of its delegations, whose page the line opens (item 611)."""
-
-    event: EventRecord
-    run_id: str
 
 
 @dataclass
@@ -158,17 +147,14 @@ class _Followed:
 
 
 class ChannelRouter:
-    """Posts the owner's messages of the channels into their chats and tells the owner what comes of them. ``base`` is
-    the address the links open at (with its trailing slash), never one that carries the access token, and ``None`` when
-    Dot has no address a phone can open (no ``[server] reach``): then no link is sent, and the lines say where to look
-    in words; ``is_on`` says whether a channel is switched on."""
+    """Posts the owner's messages of the channels into their chats and tells the owner what comes of them.
+    ``is_on`` says whether a channel is switched on."""
 
     def __init__(
         self,
         runtime: Runtime,
         manager: RunManager,
         channels: Mapping[ChannelId, Channel],
-        base: str | None,
         is_on: Callable[[ChannelId], bool],
         asks_apart_s: float = ASKS_APART_S,
         pictures: Pictures | None = None,
@@ -188,7 +174,6 @@ class ChannelRouter:
         self._language: SpokenLanguage | None = language
         self._manager: RunManager = manager
         self._channels: Mapping[ChannelId, Channel] = channels
-        self._base: str | None = base
         self._is_on: Callable[[ChannelId], bool] = is_on
         # Which files an answer names as pictures and which of them go with it (item 617); with none an answer is text.
         self._pictures: Pictures | None = pictures
@@ -211,7 +196,7 @@ class ChannelRouter:
         # The lines of runs that wait for the owner (item 611): when each channel was last sent one, and the waits that
         # came inside its window, told when it ends.
         self._asked_at: dict[ChannelId, float] = {}
-        self._held_asks: dict[ChannelId, list[_HeldAsk]] = {}
+        self._held_asks: dict[ChannelId, list[EventRecord]] = {}
         # What Dot told the owner on its own (item 582): when each channel was last sent such a line, and what waits
         # for its window to end.
         self._told_at: dict[ChannelId, float] = {}
@@ -238,13 +223,8 @@ class ChannelRouter:
     def _words(self) -> Words:
         return ENGLISH if self._language is None else self._language.words()
 
-    def link(self, run_id: str) -> str | None:
-        """The page of ``run_id`` in Dot, as the owner opens it from the channel: the run's chat; ``None`` when Dot has
-        no address a phone can open (item 611)."""
-        return None if self._base is None else f"{self._base}#/runs/{run_id}"
-
     async def chat_run_id(self, channel_id: ChannelId) -> str | None:
-        """The newest run of the channel's chat, which the page of the channel links to; ``None`` before the first."""
+        """The newest run of the channel's chat; ``None`` before the first."""
         stored: str | None = await self._store.kv_get(f"{THREAD_KEY}{channel_id}")
         if stored is None:
             return None
@@ -272,16 +252,16 @@ class ChannelRouter:
                 return
             ready: tuple[tuple[StoredAttachment, ...], str] | None = await self._kept(channel_id, files, text)
             if ready is None:
-                await self._say(channel_id, words.attachment_only, None)
+                await self._say(channel_id, words.attachment_only)
                 return
             await self._post(channel_id, ready[1], ready[0])
         except DotError as error:
             log.warning("channel_message_not_posted", channel=channel_id, error=error.message, context=error.context)
-            await self._say(channel_id, words.fill(words.could_not_start, error=error.message), None)
+            await self._say(channel_id, words.fill(words.could_not_start, error=error.message))
         except Exception:
             # Whatever else went wrong: the traceback is in the log, and the owner, who sees no answer, is told so.
             log.exception("channel_message_failed", channel=channel_id)
-            await self._say(channel_id, words.failed_message, None)
+            await self._say(channel_id, words.failed_message)
 
     async def _kept(
         self, channel_id: ChannelId, files: tuple[Incoming, ...], text: str
@@ -314,7 +294,7 @@ class ChannelRouter:
             # the one at work ends, stop or no stop), and the owner, who sees no run, is told why and how to go on.
             # ``/stop`` is run in any case, and so is pairing, which is not the router's.
             log.info("channel_message_refused_emergency_stop", channel=channel_id, chars=len(text))
-            await self._say(channel_id, self._words().stopped, None)
+            await self._say(channel_id, self._words().stopped)
             return
         thread: ThreadRecord = await self._thread(channel_id)
         newest: list[RunRecord] = await self._store.list_runs(1, thread.id)
@@ -379,7 +359,7 @@ class ChannelRouter:
             mode_audit=mode_audit,
         )
         log.info("channel_message_queued", channel=channel_id, thread_id=thread.id, chars=len(text))
-        await self._say(channel_id, self._words().queued, None)
+        await self._say(channel_id, self._words().queued)
 
     async def _stop(self, channel_id: ChannelId, thread: ThreadRecord) -> None:
         """``/stop``, or a message of the plain stop words (item 611): every task at work in the chat ``thread`` is
@@ -389,10 +369,10 @@ class ChannelRouter:
             try:
                 async with asyncio.timeout(_STOP_NOTICE_TIMEOUT_S):
                     if not stopped:
-                        await self._say(channel_id, self._words().no_run, None)
+                        await self._say(channel_id, self._words().no_run)
                     else:
                         log.info("channel_run_stopped", channel=channel_id, run_ids=stopped)
-                        await self._say(channel_id, self._words().stopping, stopped[0])
+                        await self._say(channel_id, self._words().stopping)
             except TimeoutError:
                 log.warning("channel_stop_notice_timed_out", channel=channel_id)
         await record_stopped(self._runtime.bus, stopped, channel_id)
@@ -466,7 +446,7 @@ class ChannelRouter:
         # A wait for the owner: the first of a window goes at once, and one that comes inside it is held and told when
         # it ends, never dropped (item 611): a run that stays blocked must reach the owner, and a run that leaves a
         # question and goes on to need an approval is the usual way to meet two within the window.
-        self._held_asks.setdefault(channel_id, []).append(_HeldAsk(event, root.id))
+        self._held_asks.setdefault(channel_id, []).append(event)
         await self._tell_held()
         if channel_id in self._held_asks:
             log.info("channel_wait_held", channel=channel_id, run_id=root.id)
@@ -518,10 +498,9 @@ class ChannelRouter:
         return first if first.startswith(lead) else f"{lead} {first}".strip()
 
     @staticmethod
-    def _asking(event: EventRecord, link: str | None, more: int = 0, words: Words = ENGLISH) -> str:
+    def _asking(event: EventRecord, more: int = 0, words: Words = ENGLISH) -> str:
         """The one line of a run that waits for the owner: what it asks, and where to answer; with ``more`` other waits
-        held with it (item 611), how many. ``link`` is ``None`` when Dot has no address a phone can open: the line says
-        where in words."""
+        held with it (item 611), how many."""
         severity: object = event.data.get("severity")
         args: object = event.data.get("args")
         question: object = args.get("question") if severity == "question" and isinstance(args, dict) else None
@@ -532,11 +511,7 @@ class ChannelRouter:
         )
         also: str = words.fill(words.and_more, count=more) if more else ""
         where: str = words.answer_them if more else words.answer_it
-        pointer: str = (
-            words.fill(words.on_your_mac, where=where)
-            if link is None
-            else words.fill(words.not_here, where=where, link=link)
-        )
+        pointer: str = words.fill(words.not_here, where=where)
         return f"{lead}: {one_line(what, _ASK_CHARS)}{also}\n{pointer}"
 
     async def _told_on_its_own(self, owner: OwnerTold) -> None:
@@ -566,42 +541,41 @@ class ChannelRouter:
                 continue
             held: _Held = self._held.pop(channel_id)
             if self._reachable(channel_id):
-                await self._say(channel_id, self._told_line(held), None)
+                await self._say(channel_id, self._told_line(held))
                 self._told_at[channel_id] = self._clock()
                 log.info("channel_owner_told", channel=channel_id, tells=held.count)
         for channel_id in tuple(self._held_asks):
             if self._clock() < self._may_ask_at(channel_id):
                 continue
-            asks: list[_HeldAsk] = self._held_asks.pop(channel_id)
+            asks: list[EventRecord] = self._held_asks.pop(channel_id)
             if self._reachable(channel_id):
                 await self._tell_asks(channel_id, asks)
 
-    async def _tell_asks(self, channel_id: ChannelId, asks: list[_HeldAsk]) -> None:
+    async def _tell_asks(self, channel_id: ChannelId, asks: list[EventRecord]) -> None:
         """Send the one line of the waits held for a channel: the newest of those that still wait, with how many more
         wait. A wait the owner answered, or that expired with its run, while it was held is not told: the line about
         it would be false."""
-        waiting: list[_HeldAsk] = [ask for ask in asks if await self._still_waits(ask)]
+        waiting: list[EventRecord] = [ask for ask in asks if await self._still_waits(ask)]
         if not waiting:
             log.info("channel_waits_over_before_told", channel=channel_id, waits=len(asks))
             return
-        newest: _HeldAsk = waiting[-1]
+        newest: EventRecord = waiting[-1]
         message, known = await self._worded(
             channel_id,
-            self._asking(newest.event, self.link(newest.run_id), len(waiting) - 1, self._words()),
-            newest.run_id,
+            self._asking(newest, len(waiting) - 1, self._words()),
         )
         await self._deliver_surely(channel_id, message, known, partial(self._any_waits, waiting))
         self._asked_at[channel_id] = self._clock()
         log.info("channel_wait_told", channel=channel_id, waits=len(waiting))
 
-    async def _any_waits(self, asks: list[_HeldAsk]) -> bool:
+    async def _any_waits(self, asks: list[EventRecord]) -> bool:
         """Whether a line about ``asks`` is still true, asked before it is tried again."""
         return any([await self._still_waits(ask) for ask in asks])
 
-    async def _still_waits(self, ask: _HeldAsk) -> bool:
+    async def _still_waits(self, ask: EventRecord) -> bool:
         """Whether the approval or the question of ``ask`` is still open. One the store does not know is taken as open:
         nothing says it was answered."""
-        approval_id: object = ask.event.data.get("approval_id")
+        approval_id: object = ask.data.get("approval_id")
         if not isinstance(approval_id, str):
             return True
         try:
@@ -716,35 +690,30 @@ class ChannelRouter:
 
     def _told_line(self, held: _Held) -> str:
         """The one line of the tells held for a channel: the tell itself when it is the only one, else how many there
-        are under the title they share ("Dot" when they differ). The link opens the page of the newest: the route of a
-        tell is one of Dot's own pages (:func:`~dotagent.notify.owner.told`), at the address the router's links open
-        at; with no such address (item 611) the line has none. A title Dot gives its tells is said in the owner's
+        are under the title they share ("Dot" when they differ). A title Dot gives its tells is said in the owner's
         language (item 918); a watcher's name is the owner's own and stays as they wrote it."""
-        pointer: str = "" if self._base is None else f"\n{self._base}{held.newest.url}"
         words: Words = self._words()
         if held.count == 1:
-            return f"{words.title(held.newest.title)}: {held.newest.text}{pointer}"
+            return f"{words.title(held.newest.title)}: {held.newest.text}"
         title: str = _FOLDED_TITLE if held.title is None else words.title(held.title)
-        return f"{words.fill(words.told_more, title=title, count=held.count)}{pointer}"
+        return words.fill(words.told_more, title=title, count=held.count)
 
     def _reachable(self, channel_id: ChannelId) -> bool:
         """Whether the owner can be told on ``channel_id``: it is switched on and knows who to answer."""
         return self._is_on(channel_id) and self._channels[channel_id].paired()
 
-    async def _say(self, channel_id: ChannelId, text: str, run_id: str | None) -> None:
+    async def _say(self, channel_id: ChannelId, text: str) -> None:
         """Send ``text`` to the owner on ``channel_id``: masked of the secrets Dot holds, as plain text and cut to the
-        channel's size, with the link to the run's page for the rest (or, with no address a phone can open, the words
-        that say it is in Dot). A failure is logged."""
-        message, known = await self._worded(channel_id, text, run_id)
+        channel's size, with the words that say the rest is in Dot. A failure is logged."""
+        message, known = await self._worded(channel_id, text)
         await self._deliver(channel_id, message, known)
 
-    async def _worded(self, channel_id: ChannelId, text: str, run_id: str | None) -> tuple[str, tuple[str, ...]]:
+    async def _worded(self, channel_id: ChannelId, text: str) -> tuple[str, tuple[str, ...]]:
         """``text`` as :meth:`_say` sends it, with the secrets that were masked."""
         channel: Channel = self._channels[channel_id]
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         words: str = as_plain_text(redact_known(text, known))
-        link: str | None = self._base if run_id is None else self.link(run_id)
-        return cut_with_link(words, channel.limit, link, self._words()), known
+        return cut_to_fit(words, channel.limit, self._words()), known
 
     async def tell_restart(
         self,
@@ -756,7 +725,7 @@ class ChannelRouter:
         """Send the line of what a restart cut off (item 3880). ``sending`` notes it as told before each try and
         ``not_sent`` takes that back when it surely did not go: a daemon that ends between the tries tells it again at
         its next start, and one that ends during a send does not."""
-        message, known = await self._worded(channel_id, text, None)
+        message, known = await self._worded(channel_id, text)
 
         async def once() -> None:
             await sending()
@@ -794,7 +763,7 @@ class ChannelRouter:
         note: str = redact_known(found.note(said), known)
         words: str = as_plain_text(found.text)
         room: int = channel.limit - ((len(note) + _NOTE_APART) if note else 0)
-        body: str = cut_answer(words, self._answer_words, room, self.link(run_id), said) if words else ""
+        body: str = cut_answer(words, self._answer_words, room, said) if words else ""
         message: str = "\n\n".join(part for part in (body, note) if part)
         if message:
             await self._deliver_surely(channel_id, message, known, _wanted)

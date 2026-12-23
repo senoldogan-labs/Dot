@@ -10,7 +10,7 @@ from dotagent.channels.intake import Intake, Tell
 from dotagent.channels.pictures import TOO_BIG, TOO_MANY, Found, Left
 from dotagent.channels.progress import Progress, step_words
 from dotagent.channels.router import ChannelRouter
-from dotagent.channels.text import cut_with_link
+from dotagent.channels.text import cut_to_fit
 from dotagent.channels.words import (
     ENGLISH,
     LANGUAGE_KEY,
@@ -141,14 +141,14 @@ def test_the_routers_lines_speak_turkish() -> None:
         kind="approval_requested",
         data={"summary": "Run rm -r build", "severity": "dangerous", "args": {}},
     )
-    assert ChannelRouter._asking(waits, None, 1, TURKISH) == (
-        "Dot onayını bekliyor: Run rm -r build (ve 1 tane daha)\nHepsini Dot'ta cevapla, Mac'inde; burada değil."
+    assert ChannelRouter._asking(waits, 1, TURKISH) == (
+        "Dot onayını bekliyor: Run rm -r build (ve 1 tane daha)\nHepsini Dot'ta cevapla, burada değil."
     )
 
 
 def test_the_cut_and_the_left_out_line_speak_turkish() -> None:
-    cut: str = cut_with_link("kelime " * 100, 80, None, TURKISH)
-    assert cut.endswith("Cevabın devamı Mac'indeki Dot'ta.") and len(cut) <= 80
+    cut: str = cut_to_fit("kelime " * 100, 80, TURKISH)
+    assert cut.endswith("Cevabın devamı Dot'ta.") and len(cut) <= 80
     found: Found = Found("x", (), (Left("big.png", TOO_BIG, None), Left("a.png", TOO_MANY, None)))
     assert (
         found.note(TURKISH) == "Gönderilmeyenler: big.png (20 MB'tan büyük), 1 tane daha (bir mesajda en çok 4 tane)."

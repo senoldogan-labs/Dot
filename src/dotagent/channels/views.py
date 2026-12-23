@@ -19,11 +19,9 @@ class ImessageView(FrozenModel):
     """The iMessage channel: whether it is ``on``, the ``handles`` paired, a code that waits to be typed back
     (``verifying``), whether the program that runs Dot may read Messages' database (``database``) and control Messages
     (``automation``), what keeps the channel from working now (``problem``, and ``needs``, the permission it is for),
-    the newest run of its chat (``chat_run_id``, which the page links to), the name of the program macOS holds
-    responsible for Dot (``program``), which is what to switch on in Privacy & Security, what the channel sees of
-    Messages' database (``seen``, item 595): the newest row, the cursor, the two files, the last command and error, and
-    the address the links of its messages open at (``links``, item 611), ``None`` when no link is sent: ``[channels]
-    links`` is off (``links_off``, item 934) or ``[server] reach`` names no address."""
+    the newest run of its chat (``chat_run_id``), the name of the program macOS holds
+    responsible for Dot (``program``), which is what to switch on in Privacy & Security, and what the channel sees of
+    Messages' database (``seen``, item 595): the newest row, the cursor, the two files, the last command and error."""
 
     on: bool
     handles: tuple[str, ...]
@@ -35,8 +33,6 @@ class ImessageView(FrozenModel):
     chat_run_id: str | None
     program: str | None
     seen: Seen
-    links: str | None
-    links_off: bool
 
 
 class ChannelsView(FrozenModel):

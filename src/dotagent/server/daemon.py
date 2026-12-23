@@ -602,7 +602,7 @@ async def run_daemon(config: AppConfig) -> int:
             untold: int = await manager.tell_helper_reports()
             # The owner's messaging apps (item 572): a message of theirs reaches its chat only after the runs the last
             # start cut off are resumed, and the channels stop before the manager does.
-            channels: Channels = Channels(runtime, manager, host, port)
+            channels: Channels = Channels(runtime, manager)
             await channels.start()
             cleanup.push_async_callback(channels.stop)
             scheduler_loop: asyncio.Task[None] = await scheduler.start()

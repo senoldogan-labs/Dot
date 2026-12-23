@@ -40,7 +40,6 @@ from dotagent.desktop.script import run_osascript
 from dotagent.events import Subscription
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
-from dotagent.server.links import base_url
 
 log = get_logger(__name__)
 
@@ -103,8 +102,6 @@ class Channels:
         self,
         runtime: Runtime,
         manager: RunManager,
-        host: str,
-        port: int,
         *,
         script: Script = run_osascript,
         messages_db: Path | None = None,
@@ -130,13 +127,6 @@ class Channels:
         self._asking: asyncio.Future[AutomationState] | None = None
         self._messages_db: Path = chat_db_path() if messages_db is None else messages_db
         self._on: dict[ChannelId, bool] = {"imessage": runtime.config.channels.imessage}
-        # The links of a message go to the name a phone reaches Dot by (``[server] reach``, the address the phone's own
-        # pages open at). With none there is no address a phone can open (item 611): this Mac's own, 127.0.0.1, opens
-        # nothing on a phone, so no link is sent, and the tab says why. Never an address that carries the access token,
-        # which a message would hand to the messaging service. The channel is told this Mac's address too when there is
-        # no name: a row that is only a link into it is Dot's own, never a command of the owner's.
-        reach: list[str] = runtime.config.server.reach
-        self._links: str | None = f"https://{reach[0]}/" if reach else None
         # The pictures an answer names go from Dot's workspace or the owner's home folder (item 617), as a copy in a
         # folder of Dot's own under the owner's Pictures, which Messages can read (see ``staging.py``): it is
         # ``~/Pictures/Dot``, which ``DOT_STAGING_DIR`` moves. The folder is the owner's, so a test gives its own home
@@ -151,20 +141,15 @@ class Channels:
             script,
             self._messages_db,
             runtime.config.desktop.osascript_timeout_s,
-            self._links or f"{base_url(host, port)}/",
             poll_s,
             staging=Staging(staging_dir() if staging is None else staging, pictures, copies_kept_s),
             language=self._language,
         )
         self._channels: dict[ChannelId, Channel] = {"imessage": self._imessage}
-        # The address the router links its messages to: none while [channels] links is off (item 934, the owner's word),
-        # or while [server] reach names no address a phone can open (item 611).
-        self._sent_links: str | None = self._links if runtime.config.channels.links else None
         self._router: ChannelRouter = ChannelRouter(
             runtime,
             manager,
             self._channels,
-            self._sent_links,
             self.is_on,
             asks_apart_s,
             pictures,
@@ -208,10 +193,6 @@ class Channels:
         await self._language.load()
         await self._imessage.load()
         await self._router.load()
-        if not self._runtime.config.channels.links:
-            log.info("channel_links_not_sent", why="[channels] links is off")
-        elif self._links is None:
-            log.info("channel_links_not_sent", why="[server] reach names no address a phone can open")
         feed: Subscription = await self._stack.enter_async_context(self._runtime.bus.subscribe_kinds(WATCHED_KINDS))
         self._watcher = asyncio.create_task(_kept_up("watch", partial(self._router.watch, feed)), name="channels-watch")
         self._sweeper = asyncio.create_task(_kept_up("sweep", self._sweep_copies), name="channels-sweep")
@@ -343,8 +324,6 @@ class Channels:
             chat_run_id=await self._router.chat_run_id("imessage"),
             program=await asyncio.to_thread(self._macos.program),
             seen=await self._seen(),
-            links=self._sent_links,
-            links_off=not self._runtime.config.channels.links,
         )
 
     async def _seen(self) -> Seen:

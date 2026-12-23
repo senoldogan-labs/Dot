@@ -9,8 +9,6 @@ final class RunOpeningTests: XCTestCase {
     /// Every `#/runs` link shape the daemon writes into push payloads, owner tells and `/api/activity` rows (item 3396;
     /// `tests/unit/test_runs_link_contract.py` checks `src/dotagent` against this list).
     static let enginePushAndActivityShapes: [String] = ["#/runs/<id>", "#/runs"]
-    /// Outbound channel text URL shape (`src/dotagent/channels/router.py`), a web link rather than a push or activity route.
-    static let engineChannelShapes: [String] = ["<base>#/runs/<id>"]
 
     private func run(_ id: String, thread: String, parent: String? = nil, agent: String? = nil) -> RunRecord {
         var record: RunRecord = RunRecord(
@@ -133,9 +131,8 @@ final class RunOpeningTests: XCTestCase {
         for route in nonRunRoutes {
             XCTAssertNil(PhoneRunLink.run(inRoute: route), route)
         }
-        let channelLink: String = Self.engineChannelShapes[0]
-            .replacingOccurrences(of: "<base>", with: "https://mac.example.ts.net/")
-            .replacingOccurrences(of: "<id>", with: dotId)
+        // The web link an older Dot wrote into a channel's text is no route of the phone.
+        let channelLink: String = "https://mac.example.ts.net/#/runs/\(dotId)"
         XCTAssertNil(PhoneRunLink.run(inRoute: channelLink))
         XCTAssertNil(PhoneRunLink.run(inURL: try XCTUnwrap(URL(string: channelLink))))
     }

@@ -176,7 +176,6 @@ class Words:
     and_more: str
     answer_it: str
     answer_them: str
-    on_your_mac: str
     not_here: str
     told_more: str
     # The titles Dot gives what it tells on its own (item 918), by their English: a title not here is said as it is.
@@ -184,7 +183,6 @@ class Words:
     not_sent: str
     # The cut of an answer (item 611).
     rest_in_dot: str
-    rest_on_mac: str
     # The pictures of an answer (item 617).
     left_out: str
     more: str
@@ -304,8 +302,8 @@ ENGLISH: Words = Words(
         "for it, ignore this message."
     ),
     stopped=(
-        "Dot is stopped: the emergency stop is engaged, so nothing was started. Release it in Dot (the banner at the "
-        "top of any page has the button), then send the message again."
+        "Dot is stopped: the emergency stop is engaged, so nothing was started. Release it in Dot "
+        "(Settings › Release the stop), then send the message again."
     ),
     queued="Queued: the run at work in this chat goes first. Send /stop to stop it.",
     could_not_start="Dot could not start on that: {error}.",
@@ -326,13 +324,11 @@ ENGLISH: Words = Words(
     and_more=" (and {count} more)",
     answer_it="Answer it in Dot",
     answer_them="Answer them in Dot",
-    on_your_mac="{where} on your Mac, not here.",
-    not_here="{where}, not here: {link}",
+    not_here="{where}, not here.",
     told_more="{title}: and {count} more",
     titles={},
     not_sent="Dot could not send {names}. The log has why.",
-    rest_in_dot="\n\n… The rest of the answer is in Dot: ",
-    rest_on_mac="\n\n… The rest of the answer is in Dot on your Mac.",
+    rest_in_dot="\n\n… The rest of the answer is in Dot.",
     left_out="Left out: {parts}.",
     more="{count} more",
     reasons={},
@@ -416,8 +412,8 @@ TURKISH: Words = Words(
         "istemediysen bu mesajı yok say."
     ),
     stopped=(
-        "Dot durduruldu: acil durdurma açık, bu yüzden hiçbir şey başlatılmadı. Dot'ta kaldır (her sayfanın üstündeki "
-        "şeritte düğmesi var), sonra mesajı yeniden gönder."
+        "Dot durduruldu: acil durdurma açık, bu yüzden hiçbir şey başlatılmadı. Dot'ta kaldır (Ayarlar › "
+        "Durdurmayı kaldır), sonra mesajı yeniden gönder."
     ),
     queued="Sıraya alındı: önce bu sohbette çalışan görev bitecek. Durdurmak için /stop yaz.",
     could_not_start="Buna başlayamadım: {error}.",
@@ -438,8 +434,7 @@ TURKISH: Words = Words(
     and_more=" (ve {count} tane daha)",
     answer_it="Dot'ta cevapla",
     answer_them="Hepsini Dot'ta cevapla",
-    on_your_mac="{where}, Mac'inde; burada değil.",
-    not_here="{where}, burada değil: {link}",
+    not_here="{where}, burada değil.",
     told_more="{title}: ve {count} tane daha",
     titles={
         "Dot did on its own": "Kendi başıma yaptım",
@@ -454,8 +449,7 @@ TURKISH: Words = Words(
         "The plugin scout's night failed": "Eklenti taramasının gecesi başarısız oldu",
     },
     not_sent="{names} gönderilemedi. Nedeni günlükte yazıyor.",
-    rest_in_dot="\n\n… Cevabın devamı Dot'ta: ",
-    rest_on_mac="\n\n… Cevabın devamı Mac'indeki Dot'ta.",
+    rest_in_dot="\n\n… Cevabın devamı Dot'ta.",
     left_out="Gönderilmeyenler: {parts}.",
     more="{count} tane daha",
     reasons={
