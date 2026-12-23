@@ -49,6 +49,19 @@ func todayDay(bots: [Bot], groups: [GroupChat]) -> TodayDay {
     return TodayDay(waiting: waiting, working: working, recent: recent)
 }
 
+/// What stands in place of everything on Tasks (pure, item 3933): that nothing is there only once the Mac has said it
+/// holds no schedule, as the list of them comes after the chats; until then, that the page is being read.
+enum TasksEmpty { case reading, nothing }
+
+func tasksEmpty(_ day: TodayDay, schedules: Loadable<[ScheduleView]>) -> TasksEmpty? {
+    guard day.working.isEmpty, day.recent.isEmpty else { return nil }
+    return switch schedules {
+    case .loading: .reading
+    case .failed: nil
+    case .loaded(let all): schedulesOnTasks(all).isEmpty ? .nothing : nil
+    }
+}
+
 /// Whether Stop on a chat at work ends something (pure, item 3905): its own run, or the helpers it waits on or let go. One
 /// that only keeps a command, a loop or a watcher at work has nothing a stop of the chat ends.
 func stopsFromItsRow(_ row: ThreadRow) -> Bool {
@@ -77,7 +90,12 @@ struct TasksRoot: View {
         let day: TodayDay = todayDay(bots: bots, groups: groups)
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
             let scheduled: Bool = !schedulesOnTasks(schedules.value ?? []).isEmpty
-            if day.working.isEmpty, day.recent.isEmpty, !scheduled, schedulesProblem == nil {
+            switch tasksEmpty(day, schedules: schedules) {
+            case nil: EmptyView()
+            case .reading:
+                LoadingState(message: String(localized: "Reading your Mac…", comment: "Settings: a page waits for its first read"))
+                    .containerRelativeFrame(.vertical) { length, _ in max(length - Metric.hit, 0) }
+            case .nothing:
                 EmptyState(
                     title: String(localized: "No tasks yet", comment: "Tasks: the empty state title (item 3626)"),
                     systemImage: "checklist",

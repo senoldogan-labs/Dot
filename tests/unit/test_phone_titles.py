@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import ValidationError
 from tests.unit.test_apns import _CONFIG, _DEVICE, _NOW, _Apple, _system
 
 from dotagent.core.types import JsonObject
@@ -13,7 +14,7 @@ from dotagent.notify.apns import DOT_NEXT_TOPIC, ApnsSender
 from dotagent.notify.apns_watch import ApnsWatch
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.notify.phone_titles import TOLD_SOURCES, TOLD_TITLE, told_phone_title
-from dotagent.notify.push import PHONE_TITLES
+from dotagent.notify.push import PHONE_TITLES, PushMessage
 from dotagent.notify.tellkinds import TellKind
 from dotagent.store.db import Store
 
@@ -28,6 +29,11 @@ def test_the_phones_catalogue_holds_every_title_in_turkish() -> None:
         title for title in sorted(PHONE_TITLES) if '"tr"' not in json.dumps(strings.get(title, {}), ensure_ascii=False)
     ]
     assert not missing
+
+
+def test_a_title_that_is_not_a_fixed_one_makes_no_notice() -> None:
+    with pytest.raises(ValidationError, match="PHONE_TITLES"):
+        PushMessage(title="x", phone_title="Rent of the flat 42", body="b", route="#/", state="idle")
 
 
 def test_every_title_kept_as_said_is_one_dot_says() -> None:

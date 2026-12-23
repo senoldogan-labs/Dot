@@ -21,6 +21,14 @@ final class PhonePushTests: XCTestCase {
         XCTAssertTrue(PhonePush.shouldPresent(run: "run-1", visibleRuns: [], tellEvenInOpenChat: false))
     }
 
+    /// Item 3933: the Mac's number for the icon counts more than the chats that wait, which the open app writes itself.
+    func testAnAlertLeavesTheIconsNumberToTheAppWhileItHasTheList() {
+        XCTAssertEqual(PhonePush.presentation(shown: true, counted: true), [.banner, .list, .sound])
+        XCTAssertEqual(PhonePush.presentation(shown: true, counted: false), [.banner, .list, .sound, .badge])
+        XCTAssertEqual(PhonePush.presentation(shown: false, counted: true), [])
+        XCTAssertEqual(PhonePush.presentation(shown: false, counted: false), .badge)
+    }
+
     /// Item 3744: an earlier run of the open chat that ends is on screen as the newest one is.
     func testAnEarlierRunOfTheOpenChatIsHiddenToo() {
         XCTAssertFalse(PhonePush.shouldPresent(run: "run-1", visibleRuns: ["run-1", "run-2"], tellEvenInOpenChat: false))
