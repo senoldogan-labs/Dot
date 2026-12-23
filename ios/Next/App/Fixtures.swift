@@ -281,6 +281,7 @@
                 if self == .work { chat = chat.writing("Checking the second **calendar** now", run: "run_b") }
                 if self == .thinking { chat = chat.thinking("Which of the two free afternoons suits the dentist's slots better?", step: 5, run: "run_b") }
                 if self == .preparing { chat = chat.preparing(step: 5, run: "run_b") }
+                if self == .liveWork { chat = chat.printing(Self.liveWorkPrinted, call: "c8", run: "run_b") }
                 snapshot.chats[Self.thread] = chat
                 // The first helper's own chat, which the Helpers sheet opens (item 1880): its run names a parent run of
                 // another chat, and the chat shows that run's steps and answer.
@@ -1090,6 +1091,15 @@
                 }
             }
         }
+
+        /// What the command at work of `n2-live-work` printed so far (item 4021).
+        private static let liveWorkPrinted: String = """
+            > site@1.0.0 preview
+            > vite preview --port 4173
+
+              ➜  Local:   http://localhost:4173/
+              ➜  Network: use --host to expose
+            """
 
         fileprivate static func liveWorkEventsJSON(now: Double) -> String {
             let b: Double = now - 236

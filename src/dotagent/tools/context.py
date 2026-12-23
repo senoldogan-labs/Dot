@@ -237,6 +237,8 @@ class ToolContext:
     # What the gate counted for this call before it runs (item 3684), handed to the tool by the executor: a tool that
     # knows nothing of its step happened takes it back (``Store.uncount_step``); else it stays counted.
     counted: CountedStep | None = None
+    # The id of the call, handed to the tool by the executor: what a command prints is told live under it (item 4021).
+    call_id: str | None = None
     # One model step's inbox checkpoint; uninterruptible final steps and other callers have none.
     superseded: Callable[[], bool] = bool
 

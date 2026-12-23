@@ -36,7 +36,7 @@ from pydantic import JsonValue
 from dotagent.agent.held_secrets import held_values
 from dotagent.core.errors import TerminalInputFullError, ToolExecutionError, ToolInputError
 from dotagent.core.logs import get_logger
-from dotagent.core.text import duration_text, redact_known, truncate_middle
+from dotagent.core.text import duration_text, plain_text, redact_known, truncate_middle
 from dotagent.policy.shell import typed_lines
 from dotagent.process_groups import forget_group, record_group
 from dotagent.secrets import known_secrets
@@ -44,7 +44,6 @@ from dotagent.tools.shell import kill_group
 
 log = get_logger(__name__)
 
-_ANSI: re.Pattern[str] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
 # A prompt for a secret on the last line of the output, which ends the text (``\Z``: a ``$`` also matches before a last
 # line end, and a prompt already answered ends with one): what is typed next is a password, a passphrase or a PIN. The
 # whole line may stand between the word and the colon (a long path in ssh's "Enter passphrase for key '...':"); a PIN
@@ -69,11 +68,6 @@ _REAP_EVERY_S: float = 60.0
 _NOTICE_COMMAND_CHARS: int = 300
 # The basic REPL of Python 3.13 instead of the one that needs a terminal with cursor control.
 _TERMINAL_ENV: dict[str, str] = {"TERM": "dumb", "PYTHON_BASIC_REPL": "1"}
-
-
-def plain_text(raw: str) -> str:
-    """What a terminal shows of ``raw``, without a terminal: escape sequences removed, every line end a ``\\n``."""
-    return _ANSI.sub("", raw).replace("\r\n", "\n").replace("\r", "")
 
 
 def asks_for_secret(recent: str) -> bool:

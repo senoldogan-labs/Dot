@@ -9,11 +9,12 @@ from typing import Any, cast
 import pytest
 
 from dotagent.core.errors import ToolInputError
+from dotagent.core.text import plain_text
 from dotagent.llm.types import ToolSpec
 from dotagent.policy.sandbox import NO_SEAL, Sandbox, SwitchedSandbox
 from dotagent.policy.shell import typed_lines
 from dotagent.store.models import RunRecord
-from dotagent.terminal.session import asks_for_secret, plain_text
+from dotagent.terminal.session import asks_for_secret
 from dotagent.tools.base import RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.shell import BACKGROUND_HINT, build_shell_tool
