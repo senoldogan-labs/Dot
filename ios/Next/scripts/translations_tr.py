@@ -1759,7 +1759,7 @@ TR.update(
         "Dot read your words differently from your choice.": "Dot sözlerini seçiminden farklı okudu.",
         "Mac asleep or unreachable": "Mac uykuda veya ulaşılamıyor",
         "Mac asleep or unreachable since %@": "Mac uykuda veya ulaşılamıyor · son bağlantı %@",
-        "User input needed": "Senden bir cevap bekleniyor",
+        "User input needed": "Cevap bekliyor",
         "%lld / %lld": "%lld / %lld",
         "Submit answers": "Yanıtları gönder",
         "Default (%@)": "Varsayılan (%@)",

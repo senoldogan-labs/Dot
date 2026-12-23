@@ -169,6 +169,9 @@ struct SavedPage: View {
                 ForEach(outputs) { output in row(output) }
             } footer: {
                 Text(String(localized: "When a saved page reappears in its chat, Dot saves a new revision. Open the page to view or restore earlier revisions.", comment: "Saved: what the list is"))
+                    .textRole(.footnote).foregroundStyle(Tone.tertiary)
+                    // The section's insets below have no room at the top: the words stood against the last row.
+                    .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.groupedGutter, bottom: 0, trailing: Space.groupedGutter))
             }
             .listRowInsets(EdgeInsets(top: 0, leading: Space.groupedGutter, bottom: 0, trailing: Space.s))
             .listRowBackground(Tone.card)
