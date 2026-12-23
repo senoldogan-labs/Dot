@@ -33,9 +33,11 @@ _SENTENCE_START: str = r"(?:^\s*|\n[^\S\n]*|[.!?·•|:—–]\s+|\s-\s+)"
 # A call to pay. The control that takes the money is the one that counts, so a way to the payment page ("Checkout",
 # "Proceed to checkout", "Continue to payment") stays a plain click: the run fills the order and the button that pays
 # ("Place order", "Pay €19.90", "Complete checkout") is the one handed to the owner.
+# A record of a purchase, no call to make one: "Purchase history".
+_RECORD: str = r"(?!\s+(?:history|details|summary|status|number)\b)"
 FINANCIAL_ACTION: re.Pattern[str] = re.compile(
-    r"(?i)\b(?:buy now|buy it now|purchase|place (?:your |my |the |a )?(?:order|bid)"
-    r"|(?:complete|confirm|submit|finish) (?:your |my |the )?(?:order|purchase|payment|booking|checkout|bid)"
+    rf"(?i)\b(?:buy now|buy it now|purchase{_RECORD}|place (?:your |my |the |a )?(?:order|bid)"
+    rf"|(?:complete|confirm|submit|finish) (?:your |my |the )?(?:order|purchase{_RECORD}|payment|booking|checkout|bid)"
     r"|order now|pay now|pay with|(?:continue|proceed|go) to pay|make (?:a )?payment|submit payment|bid now|donate"
     r"|send money|wire transfer|add funds|top up"
     r"|sat[ıi]n al|[şs]imdi [öo]de|[öo]deme yap|[öo]demeyi tamamla|al[ıi][şs]veri[şs]i tamamla"

@@ -7,7 +7,7 @@ import pytest
 from dotagent.policy.engine import payment_guard
 from dotagent.policy.script_press import PressLanguage, presses_to_pay
 from dotagent.policy.shell import assess_applescript, assess_shell
-from dotagent.policy.types import ActionInfo
+from dotagent.policy.types import ActionInfo, Flag
 
 _IN_STORE: str = 'tell application "System Events" to tell process "Store"\n{}\nend tell'
 _LOOP: str = "repeat with b in buttons of window 1\n{}\nend repeat"
@@ -98,6 +98,14 @@ PAYS: tuple[str, ...] = (
     _JXA.format('const se = Application("System Events"); se.click(w.buttons.byName("Pay now"));'),
     _IN_STORE.format('click (first button of window 1 where its name is "Pay now")'),
     _IN_STORE.format('set b to first button of window 1 where its name is "Pay now"\nclick b'),
+    # A comment after a "#" that stands behind blanks opens no comment of its own, whatever ends the lines (item 3986).
+    _IN_STORE.format('    # the buttons (* listed below\n\tclick button "Pay now" of window 1'),
+    _IN_STORE.format('(* one *) # two (*\nclick button "Pay now" of window 1'),
+    _IN_STORE.format('click button "Cancel" of window 1 # was (*\nclick button "Pay now" of window 1'),
+    _IN_STORE.format('set |a (* b| to 1\nclick button "Pay now" of window 1'),
+    _IN_STORE.format('get name\r# old (* ones\rclick button "Pay now" of window 1'),
+    _IN_STORE.format('set name to "Buy milk"\nclick (first button of window 1 whose name = "Pay now")'),
+    _IN_STORE.format('set name to "Buy milk"\nclick (first button of window 1 whose name begins with "Pay now")'),
     _IN_STORE.format(_LOOP.format('if name of b is "Buy now" then\nset target to b\nend if') + "\nclick target"),
     _IN_STORE.format(_LOOP.format('if name of b is "Pay now" then exit repeat') + "\nclick b"),
     _IN_STORE.format(_LOOP.format('if name of b is not "Pay now" then\nlog "no"\nelse\nclick b\nend if')),
@@ -163,6 +171,9 @@ PAYS: tuple[str, ...] = (
     _JXA.format("!(function () { " + "delay(1); " * 150 + 'const b = w.buttons.byName("Pay now"); b.click(); })();'),
     _IN_STORE.format(_LOOP.format('if not (name of b is not "Pay now") then click b')),
     _IN_STORE.format(_LOOP.format('if not (name of b ≠ "Pay now" or enabled of b is false) then click b')),
+    # Item 3986: the plain word still pays, beside the record of it that does not.
+    _IN_STORE.format('click button "Purchase" of window 1'),
+    _IN_STORE.format('click button "Confirm purchase" of window 1'),
 )
 
 NO_PAYMENT: tuple[str, ...] = (
@@ -283,6 +294,17 @@ NO_PAYMENT: tuple[str, ...] = (
     _JXA.format('for (const b of w.buttons()) { if (!(b.name() || "").includes("Pay now")) b.click(); }'),
     _JXA.format('for (const b of w.buttons()) { !(b.name() || "").includes("Pay now") && b.click(); }'),
     _JXA.format('for (const b of w.buttons()) { !String(b.name() ?? b.title()).includes("Pay now") && b.click(); }'),
+    # Item 3986: ``name`` there is the control's own property, no variable the script gave a text to.
+    _IN_STORE.format('set name to "Buy milk"\n' + _LOOP.format('if name of b is "Save" then click b')),
+    _IN_STORE.format('set name to "Buy milk"\nclick (first button of window 1 whose name is "Save")'),
+    # A record of past purchases is no call to pay.
+    _IN_STORE.format('click button "Purchase history" of window 1'),
+    _JXA.format('w.buttons.byName("Purchase history").click();'),
+    # What a callback writes to its log names nothing it presses.
+    _JXA.format('w.buttons().find(b => { console.log("Buy milk"); return b.name() === "Save"; }).click();'),
+    _JXA.format('w.buttons().find(b => (console.log("Buy now"), b.name() === "Save")).click();'),
+    # A comment inside a comment ends neither.
+    _IN_STORE.format('(* outer (* inner *) click button "Pay now" of window 1 *)\nclick button "Cancel" of window 1'),
 )
 
 
@@ -319,10 +341,102 @@ def test_the_shells_osascript_is_read_the_same(tmp_path: Path) -> None:
         line = f'{words} <<\'EOF\'\ntell application "System Events" to click button "{{}}" of window 1\nEOF'
         assert "financial" in assess_shell(line.format("Pay now"), tmp_path, tmp_path, (), ()).flags, words
         assert "financial" not in assess_shell(line.format("Cancel"), tmp_path, tmp_path, (), ()).flags, words
-    for words in ("osascript -l JavaScript", "osascript -l JavaScript -", "osascript -lJavaScript"):
+    for words in (
+        "osascript -l JavaScript",
+        "osascript -l JavaScript -",
+        "osascript -lJavaScript",
+        "osascript -il JavaScript",
+        "osascript -ilJavaScript",
+    ):
         line = f"{words} <<'EOF'\nApplication('System Events').buttons.byName('{{}}').click()\nEOF"
         assert "financial" in assess_shell(line.format("Pay now"), tmp_path, tmp_path, (), ()).flags, words
         assert "financial" not in assess_shell(line.format("Cancel"), tmp_path, tmp_path, (), ()).flags, words
     line = 'osascript -l JavaScript -e \'Application("System Events").buttons.byName("{}").click()\''
     assert "financial" in assess_shell(line.format("Pay now"), tmp_path, tmp_path, (), ()).flags
     assert "financial" not in assess_shell(line.format("Cancel"), tmp_path, tmp_path, (), ()).flags
+    # Item 3986: the script glued to its ``-e``, handed through a filter that only passes text on or whose result
+    # cannot be told, and named as the standard input by its descriptor, is read the same.
+    script: str = 'tell application "System Events" to click button "{}" of window 1'
+    for line in (
+        f"osascript -e'{script}'",
+        f"osascript -il AppleScript -e '{script}'",
+        f"osascript -ie '{script}'",
+        f"osascript $FLAGS -e '{script}'",
+        f"S=-ss; osascript $S -e '{script}'",
+        f"echo '{script}' | osascript <&0",
+        f"echo '{script}' | osascript < /dev/stdin",
+        f"echo '{script}' | osascript 3< /dev/null",
+        f"echo '{script}' | sort < /dev/stdin | osascript",
+        f"echo '{script}' | cat < /dev/stdin | osascript",
+        f"echo '{script}' | grep -m 1 click | osascript",
+        f"echo '{script}' | grep -e click -e end | osascript",
+        f"cat <<'EOF' | osascript\n{script}\nEOF",
+        f"echo '{script}' | cat | osascript",
+        f"echo '{script}' | tee notes.txt | osascript",
+        f"echo '{script}' | tr a a | osascript",
+        f"echo '{script}' | sed 's/x/y/' | osascript",
+        f"osascript /dev/fd/0 <<'EOF'\n{script}\nEOF",
+        f"echo '{script}' | osascript /dev/fd/0",
+        f"osascript - -e x <<'EOF'\n{script}\nEOF",
+        f"echo '{script}' | osascript <<< 'return 1'",
+        f"echo '{script}' | cat <<< 'return 1' | osascript",
+        # A text on another descriptor stands in front of the script and would take it into a comment.
+        f"osascript 3<<<'--¬' <<<'{script}'",
+        f"osascript <<<'{script}' 3<<<'(*'",
+        f"osascript 3<<'A' <<'B'\n--¬\nA\n{script}\nB",
+        f"cat 3<<<'--¬' <<<'{script}' | osascript",
+        f"echo '{script}' | cat 3<<<'--¬' | sort 4<<<'(*' | osascript",
+    ):
+        assert "financial" in assess_shell(line.format("Pay now"), tmp_path, tmp_path, (), ()).flags, line
+        assert "financial" not in assess_shell(line.format("Cancel"), tmp_path, tmp_path, (), ()).flags, line
+    # A plain line through a filter, reaching no script at all, asks nothing new.
+    assert assess_shell("echo hello | sed 's/x/y/'", tmp_path, tmp_path, (), ()).flags == ()
+
+
+@pytest.mark.macos
+@pytest.mark.parametrize(
+    ("line", "flags"),
+    [
+        ("echo 'return 1' | sed 's/return 1/activate/' | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | tr 1 2 | cat | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | sort | tr 1 2 | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | cat < notes.txt | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | head < notes.txt | osascript", {"external_send", "message_send"}),
+        ("echo true | sed 's/true/false/' | source /dev/stdin", {"destructive", "outside_workspace"}),
+        ("osascript notes.scpt -eone", {"external_send", "message_send"}),
+        ("echo 'return 1' | grep . notes.scpt | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | osascript < notes.scpt", {"external_send", "message_send"}),
+        ("echo 'rm -rf ~' | sh < /dev/stdin", {"destructive"}),
+        ("echo 'rm -rf ~' | sh <&0", {"destructive"}),
+        ("echo 'rm -rf ~' | sh 3< /dev/null", {"destructive"}),
+        ("echo 'rm -rf ~' | grep -A 2 rm | sh", {"destructive"}),
+        ("echo 'rm -rf ~' | sort < /dev/stdin | sh", {"destructive"}),
+        ("printf '%s' 'rm -rf ~' | cat | source /dev/stdin", {"destructive"}),
+        ("echo 'return 1' | cat | sort real.scpt | osascript", {"external_send", "message_send"}),
+        ("cat <<<'true' | head -n 99 real.sh | source /dev/stdin", {"destructive", "outside_workspace"}),
+        ("echo 'return 1' | cat | grep --regexp=. real.scpt | osascript", {"external_send", "message_send"}),
+        ("echo 'do shell script \"rm -rf ~\"' | cat 3<<< 'return 1' | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | tee -a notes.txt | cat -v | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | sort real.scpt | cat | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | cat | osascript", {"external_send", "message_send"}),
+        ("echo 'return 1' | sort real.scpt | osascript", {"external_send", "message_send"}),
+        ("echo 'rm -rf ~' | cat <<<'true' | source /dev/stdin", {"destructive", "outside_workspace"}),
+        ("echo 'rm -rf ~' | source /dev/stdin <<<'true'", {"destructive"}),
+        ("echo 'rm -rf ~' | sh <<<'true'", {"destructive"}),
+        ("sh <<<'rm -rf ~' <<<'true'", {"destructive"}),
+        ("echo true | sort <<<'rm -rf ~' | sh", {"destructive"}),
+        ("find /etc/hosts | sort <<<x | xargs touch", {"system_settings", "outside_workspace"}),
+        ("find /etc/hosts | sort <<<x | xargs cp notes.txt", {"destructive", "system_settings", "outside_workspace"}),
+        ("find /etc/hosts | uniq 3<<<x | head -n 5 <<<y | xargs touch", {"system_settings", "outside_workspace"}),
+        ("xargs env 3<<<'true' <<<'rm -rf /Users/someone/Documents'", {"destructive", "outside_workspace"}),
+        ("xargs -I {} env {} -rf /Users/someone 3<<<'true' <<<rm", {"destructive", "outside_workspace"}),
+        ("xargs git 3<<<'status' <<<'push --force'", {"destructive"}),
+        ("cat 3<<<'true' <<<'rm -rf /Users/someone/x' | xargs env", {"destructive", "outside_workspace"}),
+        (r"echo -e '\162m -rf ~' | tee notes.txt | source /dev/stdin", {"destructive"}),
+    ],
+)
+def test_a_text_a_filter_may_have_changed_is_still_one_nobody_can_read(
+    tmp_path: Path, line: str, flags: set[Flag]
+) -> None:
+    """Item 3986: the text a filter was given is judged beside what it may have become, never instead of it."""
+    assert flags <= set(assess_shell(line, tmp_path, tmp_path, (), ()).flags), line
