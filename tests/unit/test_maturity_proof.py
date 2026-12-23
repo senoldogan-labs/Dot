@@ -131,3 +131,18 @@ def test_a_missing_store_is_an_error_and_is_not_created(tmp_path: Path, capsys: 
     card.write_text(_card(), encoding="utf-8")
     assert proof.main(["--db", str(missing), "--scorecard", str(card), "--today", "2026-12-23"]) == 2
     assert not missing.exists()
+
+
+def test_an_unreadable_store_is_an_error_even_when_nothing_lapses(tmp_path: Path, capsys: object) -> None:
+    """Item 3994: with no row lapsing the store was never opened, so an unreadable one exited 0, not 2."""
+    card: Path = tmp_path / "maturity.md"
+    fresh: str = _card().replace("2026-11-25", "2026-12-20").replace("2026-11-24", "2026-12-20")
+    card.write_text(fresh, encoding="utf-8")
+    missing: Path = tmp_path / "gone.sqlite3"
+    assert proof.main(["--db", str(missing), "--scorecard", str(card), "--today", "2026-12-23"]) == 2
+    assert not missing.exists()
+    broken: Path = tmp_path / "broken.sqlite3"
+    broken.write_bytes(b"not a store")
+    assert proof.main(["--db", str(broken), "--scorecard", str(card), "--today", "2026-12-23"]) == 2
+    kept: Path = _store(tmp_path / "dot.sqlite3")
+    assert proof.main(["--db", str(kept), "--scorecard", str(card), "--today", "2026-12-23"]) == 0

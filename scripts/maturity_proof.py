@@ -161,8 +161,6 @@ def report(db_path: Path, rows: list[Row], today: date, within_days: int) -> lis
     lapsing: list[Row] = [
         row for row in rows if row.proven is not None and (today - row.proven).days > LIMIT_DAYS - within_days
     ]
-    if not lapsing:
-        return [f"no feature's proof lapses within {within_days} days of {today.isoformat()}"]
     lines: list[str] = [
         f"Maturity proof counts as of {today.isoformat()}: each row below lapses within {within_days} days"
         f" (the limit is {LIMIT_DAYS}). Counts and dates only, since the day after the row was last proven,"
@@ -172,6 +170,11 @@ def report(db_path: Path, rows: list[Row], today: date, within_days: int) -> lis
     db: sqlite3.Connection = sqlite3.connect(f"file:{quote(str(db_path))}?mode=ro", uri=True)
     try:
         db.execute("PRAGMA query_only = ON")
+        # Read the store even when nothing lapses (item 3994): connecting alone does not, and a store that
+        # cannot be read is exit 2 either way, not masked until a row lapses.
+        db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        if not lapsing:
+            return [f"no feature's proof lapses within {within_days} days of {today.isoformat()}"]
         for row in lapsing:
             assert row.proven is not None
             since_day: date = row.proven + timedelta(days=1)

@@ -5352,19 +5352,25 @@ class Store:
         rows = await self._report_rows_by_key(keys, "rewound_at IS NULL", ())
         return self._report_records(rows), reached
 
+    async def latest_report_run(self, thread_id: str) -> RunRecord | None:
+        """For a report card only: the newest run of the chat ``thread_id`` as :meth:`list_runs` orders them,
+        or ``None`` when it has none or that run is damaged (logged, and no older run stands in its place;
+        item 3994). Ordinary reads stay strict."""
+        keys = await self._all(
+            "SELECT rowid, CAST(id AS BLOB) AS identity FROM runs"
+            " WHERE rewound_at IS NULL AND thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (thread_id,),
+        )
+        rows = await self._report_rows_by_key(keys, "rewound_at IS NULL AND thread_id = ?", (thread_id,))
+        found: list[RunRecord] = self._report_records(rows)
+        return found[0] if found else None
+
     @staticmethod
     def _report_records(rows: Sequence[aiosqlite.Row]) -> list[RunRecord]:
         """Decode reporting rows independently. Keep the warning's fields fixed: validation context may carry words
         of the record, including keys of its malformed JSON."""
         runs: list[RunRecord] = []
         for row in rows:
-            # _run converts this scalar before validating the model. Only its conversion may fail here, not a read.
-            if not isinstance(row["hops"], int):
-                try:
-                    int(row["hops"])
-                except (TypeError, ValueError, OverflowError):
-                    log.warning("report_run_unreadable", rowid=row["rowid"], reason="invalid_record")
-                    continue
             try:
                 runs.append(_run(row))
             except UnreadableRowError:
@@ -9427,6 +9433,25 @@ class Store:
         newest first: its firings that have an answer, without the runs they delegated or the owner's follow-ups (item
         257)."""
         return await schedules.schedule_runs(self, schedule_id, source, limit, _run)
+
+    async def schedule_report_runs(self, schedule_id: str, source: str, limit: int) -> list[RunRecord]:
+        """For a report card only: :meth:`schedule_runs`' selection, each firing decoded alone (item 3994). A
+        damaged one is logged by its row number and left out, keeping its place in the ``limit`` window, so a
+        damaged newest firing admits no older one in its place; a failed read of the store still fails. The
+        strict read stays for the scheduler's history."""
+        keys = await self._all(
+            "SELECT r.rowid, CAST(r.id AS BLOB) AS identity FROM runs r JOIN threads t ON t.id = r.thread_id"
+            " WHERE t.schedule_id = ? AND r.source = ? AND r.parent_run_id IS NULL"
+            " AND r.status IN ('done', 'failed', 'cancelled') ORDER BY r.created_at DESC LIMIT ?",
+            (schedule_id, source, limit),
+        )
+        rows = await self._report_rows_by_key(
+            keys,
+            "source = ? AND parent_run_id IS NULL AND status IN ('done', 'failed', 'cancelled')"
+            " AND EXISTS (SELECT 1 FROM threads t WHERE t.id = runs.thread_id AND t.schedule_id = ?)",
+            (source, schedule_id),
+        )
+        return self._report_records(rows)
 
     async def latest_schedule_report_start(self, schedule_id: str, source: str) -> float | None:
         """For the brief's time window only: the start of the newest ended firing, using exactly
