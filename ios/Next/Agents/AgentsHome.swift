@@ -140,8 +140,10 @@ struct AgentsHome: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.agents() }
-        if let agents = state.value { model.agents = agents }
+        let read: Loadable<[AgentSummary]> = await model.readPaired(.agents) { api throws(DaemonRequestError) in try await api.agents() }
+        model.keepAgentsRead(read)
+        // A read overtaken by a later one says nothing: what the later one brought stands.
+        if case .loading = read { state = .loaded(model.agents) } else { state = read }
         await model.loadTeams()
         switch await model.read({ api throws(DaemonRequestError) in try await api.workOrders() }) {
         case .loaded(let orders):

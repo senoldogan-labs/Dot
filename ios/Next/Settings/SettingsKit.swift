@@ -91,15 +91,34 @@ extension AppModel {
 
     /// Reads developer mode from the Mac (item 3020): at the start and whenever Settings reads the names.
     func readDeveloperMode() async {
-        if case .loaded(let assistant) = await readPaired({ api throws(DaemonRequestError) in try await api.assistant() }) { keep(assistant) }
+        _ = await readAssistant()
+    }
+
+    /// Reads Dot's names and settings and keeps developer mode of them, unless a later read has kept it already (item
+    /// 3742). The answer is the page's own either way.
+    func readAssistant() async -> Loadable<AssistantView> {
+        let asked: UUID = pairedEpoch
+        let turn: Int = readOrder.begin()
+        let answer: Loadable<AssistantView> = await read { api throws(DaemonRequestError) in try await api.assistant() }
+        guard asked == pairedEpoch else { return .loading }
+        if let assistant = answer.value, readOrder.isNewest(turn, of: .assistant) {
+            readOrder.take(turn, of: .assistant)
+            keep(assistant)
+        }
+        return answer
     }
 
     /// A read whose answer is kept in the app's own state: `.loading` when the phone let the Mac go while it was on its
-    /// way (item 3738), so nothing of that Mac is kept for the next.
-    func readPaired<Value: Sendable>(_ call: (DaemonAPI) async throws(DaemonRequestError) -> Value) async -> Loadable<Value> {
+    /// way (item 3738), so nothing of that Mac is kept for the next, and when a later read of the same thing has answered
+    /// (item 3742), so what was true before does not come back.
+    func readPaired<Value: Sendable>(_ kept: KeptRead, _ call: (DaemonAPI) async throws(DaemonRequestError) -> Value) async -> Loadable<Value> {
         let asked: UUID = pairedEpoch
+        let turn: Int = readOrder.begin()
         let answer: Loadable<Value> = await read(call)
-        return asked == pairedEpoch ? answer : .loading
+        guard asked == pairedEpoch, readOrder.isNewest(turn, of: kept) else { return .loading }
+        // A read that failed brought nothing, so an earlier one still under way may.
+        if answer.value != nil { readOrder.take(turn, of: kept) }
+        return answer
     }
 
     /// One read of a settings page.
@@ -324,4 +343,26 @@ func tokenWords(_ tokens: Int, locale: Locale) -> String {
     if tokens >= 1_000_000 { return "\((Double(tokens) / million).formatted(.number.precision(.fractionLength(0...1)).locale(locale)))M" }
     if tokens >= 1000 { return "\(tokens / 1000)k" }
     return "\(tokens)"
+}
+
+/// What the app keeps of a read, for the order of its answers.
+enum KeptRead: Hashable {
+    case agents, teams, palette, mentionChats, assistant
+}
+
+/// Which of several reads of one thing, begun at different times, is the newest to have answered (item 3742).
+struct ReadOrder: Equatable {
+    private var begun: Int = 0
+    private var answered: [KeptRead: Int] = [:]
+
+    mutating func begin() -> Int {
+        begun += 1
+        return begun
+    }
+
+    /// Whether no read begun after `turn` has brought its answer.
+    func isNewest(_ turn: Int, of kept: KeptRead) -> Bool { turn > answered[kept] ?? 0 }
+
+    /// Takes the answer of the read begun as `turn`: one begun before it is late from now on.
+    mutating func take(_ turn: Int, of kept: KeptRead) { answered[kept] = turn }
 }

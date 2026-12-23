@@ -87,6 +87,7 @@ final class AppModel {
     /// Changes whenever what is held of a Mac is let go (`resetPairedState`): an answer to a read asked before then is
     /// the other Mac's and is dropped (item 3738).
     @ObservationIgnored private(set) var pairedEpoch = UUID()
+    @ObservationIgnored var readOrder: ReadOrder = ReadOrder()
     /// The one read of the models and the defaults under way (`refreshModels`).
     @ObservationIgnored private var modelsRead: Task<Void, Never>?
     /// Rewinds this phone is asking for now (item 3531): the note of one is this ask's, not recovery's, and a second
@@ -1473,12 +1474,12 @@ extension AppModel {
     /// 2431); a list that cannot be read keeps what was read before and says so in the log.
     func loadPalette() async {
         guard engine != nil else { return }
-        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.palette() }) { palette = read }
-        if agents.isEmpty, case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.agents() }) {
+        if case .loaded(let read) = await readPaired(.palette, { api throws(DaemonRequestError) in try await api.palette() }) { palette = read }
+        if agents.isEmpty, case .loaded(let read) = await readPaired(.agents, { api throws(DaemonRequestError) in try await api.agents() }) {
             agents = read
         }
-        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in try await api.teams() }) { teams = read }
-        if case .loaded(let read) = await readPaired({ api throws(DaemonRequestError) in
+        if case .loaded(let read) = await readPaired(.teams, { api throws(DaemonRequestError) in try await api.teams() }) { teams = read }
+        if case .loaded(let read) = await readPaired(.mentionChats, { api throws(DaemonRequestError) in
             try await api.mentionChats(limit: AppModel.mentionChatsRead)
         }) {
             mentionChats = read

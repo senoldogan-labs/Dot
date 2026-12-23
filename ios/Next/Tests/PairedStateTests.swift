@@ -150,7 +150,7 @@ final class PairedStateTests: XCTestCase {
         let model: AppModel = AppModel()
         model.showSettingsFixture(.root)
 
-        let answer: Loadable<Int> = await model.readPaired { _ throws(DaemonRequestError) -> Int in
+        let answer: Loadable<Int> = await model.readPaired(.agents) { _ throws(DaemonRequestError) -> Int in
             await model.forget()
             return 1
         }
