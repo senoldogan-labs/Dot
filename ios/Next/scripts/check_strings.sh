@@ -26,7 +26,7 @@ if missing:
     sys.exit(1)
 PY
 work=$(mktemp -d)
-# The app and share sheet read the same catalog; synchronize only the scratch copy.
+# The app, the share sheet and the lock-screen card read the same catalog; synchronize only the scratch copy.
 cp "$next/Resources/Localizable.xcstrings" "$work/Localizable.xcstrings"
 if ! python3 "$here/sync_strings.py" "$derived" "$work/Localizable.xcstrings" >"$work/sync.log" 2>&1; then
     echo "xcstringstool sync failed; its output:" >&2
