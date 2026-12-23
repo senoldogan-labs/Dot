@@ -15307,6 +15307,17 @@
         }
       }
     },
+    "No other model can take this task. Add one in Settings.": {
+      "comment": "Run end card: the owner asked for another model and the Mac has only the one that declined",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu görevi alabilecek başka model yok. Ayarlar'dan bir tane ekle."
+          }
+        }
+      }
+    },
     "No photos or files in this chat yet": {
       "comment": "Gallery empty state",
       "localizations": {

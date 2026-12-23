@@ -10,6 +10,7 @@ import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -416,3 +417,23 @@ async def test_a_long_list_of_schedules_is_the_pages_own_and_keeps_its_place_whe
                 await page.close()
         finally:
             await browser.close()
+
+
+async def test_the_pages_read_and_plan_in_the_zone_the_mac_is_in_now(
+    client: httpx.AsyncClient, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3689 at the routes: they kept the zone Dot started in, so "at nine" was planned for nine at home."""
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    await scheduler.tick(time.time())
+    plan: JsonObject = {"name": "Travelled", "goal": "Say hello.", "cron": "0 9 * * *"}
+    created: httpx.Response = await client.post("/api/schedules", json=plan)
+    assert created.status_code == 201, created.text
+    assert created.json()["zone"] == "Asia/Tokyo"
+    record: ScheduleRecord = ScheduleRecord.model_validate(created.json()["record"])
+    assert record.next_run_at is not None
+    assert datetime.fromtimestamp(record.next_run_at, ZoneInfo("Asia/Tokyo")).hour == 9
+    listed: httpx.Response = await client.get(f"/api/schedules/{record.id}")
+    assert "09:00" in listed.json()["next_local"], listed.text
+    await client.delete(f"/api/schedules/{record.id}")
+    monkeypatch.undo()
+    await scheduler.tick(time.time())

@@ -57,6 +57,10 @@ final class ForgetTests: XCTestCase {
         XCTAssertNotNil(HostStore().load(loopbackAllowed: true))
         let gate: Gate = Gate()
         push.holdActivityWatch(Task { await gate.wait() })
+        // A start that ended before the app was active owes the notices their work: its first time in front does it.
+        XCTAssertFalse(push.broughtForward)
+        model.scene(.active)
+        XCTAssertTrue(push.broughtForward)
 
         let done: XCTestExpectation = expectation(description: "forget() returns")
         Task {

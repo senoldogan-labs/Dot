@@ -50,10 +50,12 @@ final class PasswordsModel {
     }
 
     func read() async {
+        let visited: Int = visit
         do {
             records = try await client.savedRecords()
         } catch {
-            problem = reason(error, words: words)
+            // Said on the visit that asked: the next one reads for itself.
+            if visited == visit { problem = reason(error, words: words) }
         }
     }
 

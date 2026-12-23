@@ -87,6 +87,7 @@ from dotagent.scheduler.runner import (
     missed_status,
 )
 from dotagent.scheduler.timing import format_local, named_zone, next_firing
+from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server.daemon import _dot_needs_awake
 from dotagent.store.daily import local_day, read_metrics
 from dotagent.store.db import Store
@@ -238,6 +239,32 @@ async def test_a_schedule_follows_the_mac_to_another_zone_while_dot_runs(
     moved: ScheduleRecord = await store.get_schedule(here.id)
     assert moved.next_run_at == next_firing("0 9 * * *", now, ZoneInfo("America/New_York"))
     assert await store.get_schedule(fixed.id) == fixed
+    monkeypatch.undo()
+    await scheduler.tick(now)
+
+
+async def test_a_schedule_whose_time_cannot_be_read_holds_no_other_back_and_the_open_lists_hear_of_the_move(
+    runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Europe/Istanbul")
+    now: float = time.time()
+    await scheduler.tick(now)
+    broken: ScheduleRecord = await _schedule(runtime, _cron("Broken", "7 9 * * *"))
+    whole: ScheduleRecord = await _schedule(runtime, _cron("Whole", "0 9 * * *"))
+
+    def firing(cron: str, after: float, zone: ZoneInfo) -> float | None:
+        if cron == broken.cron:
+            raise ToolInputError("not a valid cron expression", {"cron": cron})
+        return next_firing(cron, after, zone)
+
+    monkeypatch.setattr(scheduler_runner, "next_firing", firing)
+    monkeypatch.setenv("TZ", "America/New_York")
+    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULES_CHANGED_EVENT})) as told:
+        await scheduler.tick(now)
+        assert len(told.waiting()) == 1
+    moved: ScheduleRecord = await runtime.store.get_schedule(whole.id)
+    assert moved.next_run_at == next_firing("0 9 * * *", now, ZoneInfo("America/New_York"))
+    assert await runtime.store.get_schedule(broken.id) == broken
     monkeypatch.undo()
     await scheduler.tick(now)
 

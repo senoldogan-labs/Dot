@@ -79,10 +79,13 @@ final class RunRequestTests: XCTestCase {
 
     func testALateAnswerDoesNotTakeTheOwnerAwayFromWhereTheyWent() {
         let other = BotRoute(bot: "dot", thread: "thr_other", find: nil)
-        let before = HomePlace(tab: .chats, chat: current)
+        let before = HomePlace(tab: .chats, chat: current, sheet: false)
         XCTAssertFalse(before.ownerMoved(from: before))
-        XCTAssertFalse(HomePlace(tab: .chats, chat: nil).ownerMoved(from: before), "back on the list, waiting")
-        XCTAssertTrue(HomePlace(tab: .chats, chat: other).ownerMoved(from: before))
-        XCTAssertTrue(HomePlace(tab: .settings, chat: nil).ownerMoved(from: HomePlace(tab: .chats, chat: nil)))
+        XCTAssertFalse(HomePlace(tab: .chats, chat: nil, sheet: false).ownerMoved(from: before), "back on the list, waiting")
+        XCTAssertTrue(HomePlace(tab: .chats, chat: other, sheet: false).ownerMoved(from: before))
+        XCTAssertTrue(HomePlace(tab: .settings, chat: nil, sheet: false).ownerMoved(from: HomePlace(tab: .chats, chat: nil, sheet: false)))
+        let writing = HomePlace(tab: .chats, chat: current, sheet: true)
+        XCTAssertTrue(writing.ownerMoved(from: before), "a sheet opened since would lose what is written in it")
+        XCTAssertFalse(writing.ownerMoved(from: writing), "one that stood at the tap makes way")
     }
 }

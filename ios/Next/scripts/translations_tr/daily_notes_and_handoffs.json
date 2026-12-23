@@ -17,5 +17,6 @@
   "One a line. The bot stops there whoever asks, and says so.": "Her satıra bir tane. Kim isterse istesin bot orada durur ve bunu söyler.",
   "Write to anyone but me": "Benden başkasına yazmak",
   "Try another model": "Başka model dene",
+  "No other model can take this task. Add one in Settings.": "Bu görevi alabilecek başka model yok. Ayarlar'dan bir tane ekle.",
   "The task starts again on %@.": "Görev %@ ile yeniden başlıyor."
 }

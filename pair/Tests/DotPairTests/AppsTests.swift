@@ -116,11 +116,16 @@ func answerWith(_ reply: URLProtocol, _ code: Int, _ body: String) {
     #expect(setup.place == .app("own"))
     #expect(setup.problem == nil)
 
-    // A sign-in page that is not https, and not on this Mac, is not opened.
+    // A sign-in page that is not https, and not on this Mac, is not opened. The app is added all the same: its own view
+    // says so, and the form, which would add it again, is gone.
     AppsReply.link.withLock { $0 = "http://auth.example.com/yes" }
+    AppsReply.calls.withLock { $0 = [] }
+    setup.show(.addApp)
     await setup.addServer(name: "own", address: "https://own.example.com", client: nil)
     #expect(opened.count == 1)
     #expect(setup.problem != nil)
+    #expect(setup.place == .app("own"))
+    #expect(AppsReply.calls.withLock { $0.map(\.line) } == ["POST /api/mcp/servers", "GET /api/mcp/servers"])
 }
 
 /// A stand-in engine whose answers about the apps end only when the test lets them; a removal only when `holdsRemoval`.

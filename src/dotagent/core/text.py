@@ -3,8 +3,10 @@ data, and times of day."""
 
 import re
 import unicodedata
+from bisect import bisect_left
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
+from operator import itemgetter
 
 from pydantic import JsonValue
 
@@ -66,7 +68,8 @@ _ANGLED: re.Pattern[str] = re.compile(rf"<[\w.]++:(?:(?:[^\"'<>\n]++|{_STRING})*
 _PIECE: re.Pattern[str] = re.compile(rf"[^\"'()\[\]{{}}\n]++|{_STRING}|[\s\S]")
 # How far a call or a list is followed over the lines after its own.
 _OVER_LINES_CHARS: int = 2_000
-_STRINGS: re.Pattern[str] = re.compile(_STRING)
+# A string of one word long enough for a key.
+_QUOTED_WORD: re.Pattern[str] = re.compile(r"""(?P<quote>["'])(?P<word>[A-Za-z0-9_+/=.\-]{8,}+)(?P=quote)""")
 # A string that looks like a key wherever it stands: letters and digits run together, and no path.
 _KEY_SHAPED: re.Pattern[str] = re.compile(r"(?=[^\d]*\d)(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_+=.\-][A-Za-z0-9_+/=.\-]{7,}")
 # How far into a call or a list a key is looked for: a line of many open brackets is not read to its end at each.
@@ -337,14 +340,17 @@ def _mask_fields(text: str, fields: re.Pattern[str]) -> str:
     3917), and one that holds what looks like a key whatever its first word is (item 3920)."""
     parts: list[str] = []
     start: int = 0
+    keys: list[tuple[int, str]] | None = None
     found: re.Match[str] | None = fields.search(text)
     while found is not None:
         shown: str = _mask_field(found)
         parts += (text[start : found.start()], shown)
         start = found.end()
-        if shown == found.group() and _holds_key(found):
-            shown = f"{found['name']}{found['between']}***"
-            parts[-1] = shown
+        if shown == found.group() and found["bare"] is not None:
+            keys = _key_shaped_strings(text) if keys is None else keys
+            if _holds_key(found, keys):
+                shown = f"{found['name']}{found['between']}***"
+                parts[-1] = shown
         if found["bare"] is not None and shown != found.group():
             start = max(start, _value_end(text, found.start("bare")))
         found = fields.search(text, start)
@@ -378,14 +384,27 @@ def _value_end(text: str, start: int) -> int:
     return line_end
 
 
-def _holds_key(field: re.Match[str]) -> bool:
-    """Whether the value of ``field`` is a call, a list or an object with a string in it that looks like a key."""
-    if field["bare"] is None:
-        return False
+def _key_shaped_strings(text: str) -> list[tuple[int, str]]:
+    """Where each string of ``text`` that has the shape of a key ends, and what it holds, in their order."""
+    return [
+        (quoted.end(), quoted["word"])
+        for quoted in _QUOTED_WORD.finditer(text)
+        if _KEY_SHAPED.fullmatch(quoted["word"]) is not None
+    ]
+
+
+def _holds_key(field: re.Match[str], keys: list[tuple[int, str]]) -> bool:
+    """Whether the value of ``field`` is a call, a list or an object with one of ``keys`` (the strings of its text that
+    look like one, :func:`_key_shaped_strings`) in it, over the lines after its own too. Where the value ends is read
+    only for a field with one near it: a long line of brackets would ask for it once a field."""
     start: int = field.start("bare")
-    line: str = field.string[start : start + _KEY_LOOK_CHARS].partition("\n")[0]
-    strings: list[str] = [quoted[1:-1] for quoted in _STRINGS.findall(line[: _value_end(line, 0)])]
-    return any(_KEY_SHAPED.fullmatch(text) is not None and secret_value(field["name"], text, True) for text in strings)
+    for at in range(bisect_left(keys, start, key=itemgetter(0)), len(keys)):
+        end, word = keys[at]
+        if end > start + _KEY_LOOK_CHARS:
+            return False
+        if secret_value(field["name"], word, True):
+            return end <= _value_end(field.string, start)
+    return False
 
 
 def mask_known(text: str, known: Sequence[str]) -> str:

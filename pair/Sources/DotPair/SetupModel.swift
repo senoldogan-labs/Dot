@@ -141,9 +141,11 @@ final class SetupModel {
     func addServer(name: String, address: String, client own: OwnClient?) async {
         await act(sending: [own?.id, own?.secret].compactMap(\.self)) {
             let app: ConnectedApp = try await self.client.addServer(name: name, address: address, client: own)
-            try await self.tried(app)
-            // The owner may have gone to another view while the engine worked: that view stays.
+            self.apps = try await self.client.apps()
+            // The owner may have gone to another view while the engine worked: that view stays. The app is added by now,
+            // so its own view says what went wrong with its sign-in page, not the form.
             if self.place == .addApp { self.place = .app(app.name) }
+            try self.openSignIn(of: app)
         }
     }
 
@@ -160,12 +162,14 @@ final class SetupModel {
         if removed, place == .app(name) { show(.apps) }
     }
 
-    /// Opens the sign-in page the engine waits on, then reads how the apps stand.
+    /// Reads how the apps stand, then opens the sign-in page the engine waits on.
     private func tried(_ app: ConnectedApp) async throws {
-        if app.state == .signingIn, let link: String = app.link {
-            try openSignIn(link)
-        }
         apps = try await client.apps()
+        try openSignIn(of: app)
+    }
+
+    private func openSignIn(of app: ConnectedApp) throws {
+        if app.state == .signingIn, let link: String = app.link { try openSignIn(link) }
     }
 
     /// The press on "Open the sign-in page" of an app that still waits.

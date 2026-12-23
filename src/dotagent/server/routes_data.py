@@ -860,12 +860,13 @@ async def _list_firings(store: Store, schedule_id: str, query: FiringsQuery) -> 
 
 
 def _register_schedule_read_and_offer_routes(
-    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig, zone: ZoneInfo
+    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig
 ) -> None:
+    # The zone is read at each request: it follows the Mac while Dot runs (item 3689).
     @router.get("/schedules")
     async def list_schedules() -> list[ScheduleView]:
         """Every schedule, switched-on ones first and soonest first."""
-        return await _list_schedules(store, zone)
+        return await _list_schedules(store, ctx.runtime.schedule_zone)
 
     @router.get("/threads/{thread_id}/automations")
     async def list_thread_automations(thread_id: str) -> list[ThreadAutomation]:
@@ -885,7 +886,7 @@ def _register_schedule_read_and_offer_routes(
     @router.post("/schedule-offers/{schedule_id}/watch")
     async def watch_idle_schedule(schedule_id: str) -> ScheduleView:
         """Take the offer of item 2362: the schedule watches the sources offered; 409 when there is no offer now."""
-        return await _told(ctx, await _watch_idle_schedule(store, config, zone, schedule_id))
+        return await _told(ctx, await _watch_idle_schedule(store, config, ctx.runtime.schedule_zone, schedule_id))
 
     @router.post("/schedule-offers/{schedule_id}/dismiss", status_code=204)
     async def dismiss_idle_schedule(schedule_id: str) -> None:
@@ -895,38 +896,44 @@ def _register_schedule_read_and_offer_routes(
     @router.get("/schedules/{schedule_id}")
     async def get_schedule(schedule_id: str) -> ScheduleView:
         """One schedule by its id."""
-        return await _view_of(store, zone, await store.get_schedule(schedule_id))
+        return await _view_of(store, ctx.runtime.schedule_zone, await store.get_schedule(schedule_id))
 
 
 def _register_schedule_change_routes(
-    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig, zone: ZoneInfo
+    router: APIRouter, ctx: ServerContext, store: Store, config: SchedulerConfig
 ) -> None:
     @router.post("/schedules", status_code=201)
     async def add_schedule(request: ScheduleCreateRequest) -> ScheduleView:
         """Make a schedule from the form's plan, switched on unless the form says off."""
-        return await _told(ctx, await _add_schedule(store, config, zone, request))
+        return await _told(ctx, await _add_schedule(store, config, ctx.runtime.schedule_zone, request))
 
     @router.patch("/schedules/{schedule_id}")
     async def change_schedule(schedule_id: str, request: ScheduleUpdateRequest) -> ScheduleView:
         """Change a schedule from the form's plan; fields left out keep what the schedule has. 409 when the form's
         ``revision`` is not the schedule's any more."""
-        return await _told(ctx, await _change_schedule(store, config, zone, schedule_id, request))
+        return await _told(ctx, await _change_schedule(store, config, ctx.runtime.schedule_zone, schedule_id, request))
 
     @router.post("/schedules/{schedule_id}/enable")
     async def switch_on_schedule(schedule_id: str) -> ScheduleView:
         """Switch a schedule on."""
-        record: ScheduleRecord = await enable_schedule(store, config, zone, schedule_id, time.time())
-        return await _told(ctx, await _view_of(store, zone, record))
+        record: ScheduleRecord = await enable_schedule(
+            store, config, ctx.runtime.schedule_zone, schedule_id, time.time()
+        )
+        return await _told(ctx, await _view_of(store, ctx.runtime.schedule_zone, record))
 
     @router.post("/schedules/{schedule_id}/disable")
     async def switch_off_schedule(schedule_id: str) -> ScheduleView:
         """Switch a schedule off."""
-        return await _told(ctx, await _view_of(store, zone, await disable_schedule(store, schedule_id)))
+        return await _told(
+            ctx, await _view_of(store, ctx.runtime.schedule_zone, await disable_schedule(store, schedule_id))
+        )
 
     @router.delete("/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: str) -> ScheduleView:
         """Delete a schedule."""
-        return await _told(ctx, await _view_of(store, zone, await remove_schedule(store, schedule_id)))
+        return await _told(
+            ctx, await _view_of(store, ctx.runtime.schedule_zone, await remove_schedule(store, schedule_id))
+        )
 
     @router.post("/schedules/{schedule_id}/run", status_code=201)
     async def run_schedule_now(schedule_id: str) -> RunRecord:
@@ -943,7 +950,6 @@ def schedules_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api")
     store: Store = ctx.runtime.store
     config: SchedulerConfig = ctx.runtime.config.scheduler
-    zone: ZoneInfo = ctx.runtime.schedule_zone
-    _register_schedule_read_and_offer_routes(router, ctx, store, config, zone)
-    _register_schedule_change_routes(router, ctx, store, config, zone)
+    _register_schedule_read_and_offer_routes(router, ctx, store, config)
+    _register_schedule_change_routes(router, ctx, store, config)
     return router

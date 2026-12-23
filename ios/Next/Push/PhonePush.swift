@@ -108,6 +108,8 @@ final class PhonePush {
     }()
 
     private var api: DaemonAPI?
+    /// Whether this Mac's link has had the work of an app in front (``foreground()``) since it was made.
+    private(set) var broughtForward: Bool = false
     private let registration: DeviceRegistration = DeviceRegistration(
         defaults: .standard, pause: { try await Task.sleep(for: $0) })
     private var linkWatch: Task<Void, Never>?
@@ -424,7 +426,14 @@ final class PhonePush {
         if UIApplication.shared.applicationState == .active { foreground() }
     }
 
+    /// What a return to the app does, for a start that found the app not yet active: `connect(to:)` leaves it to the first
+    /// time the app is, which is no return and so did nothing before (the permission was never asked for).
+    func foregroundIfOwed() {
+        if !broughtForward { foreground() }
+    }
+
     func foreground() {
+        broughtForward = true
         guard !Self.isSimulator else { return }
         // Only while paired: after forgetting the Mac the widget keeps drawing generic (`disconnect`).
         guard let api else { return }
@@ -455,6 +464,7 @@ final class PhonePush {
         DeliveredNotices.forgetMac()
         let paired: DaemonAPI? = api
         api = nil
+        broughtForward = false
         offeredRuns = []
         leftOverCheck?.cancel()
         leftOverCheck = nil
