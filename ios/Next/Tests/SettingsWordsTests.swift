@@ -9,6 +9,13 @@ import XCTest
 final class SettingsWordsTests: XCTestCase {
     private let english: Locale = Locale(identifier: "en_US")
 
+    func testARowOfSpeedNamesItsModelAsThePickersDo() {
+        let label: (String) -> String = { $0 == "claude_code:sonnet" ? "Sonnet" : $0 }
+        XCTAssertEqual(speedRowName("claude_code:sonnet · step", label: label), "Sonnet")
+        XCTAssertEqual(speedRowName("claude_code:sonnet · recap", label: label), "Sonnet · recap")
+        XCTAssertEqual(speedRowName("shell", label: label), "shell")
+    }
+
     func testTheClockReadsInTheChosenFormat() throws {
         var calendar: Calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current

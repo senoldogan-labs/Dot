@@ -135,7 +135,7 @@ private func scheduleStanding(_ schedule: ScheduleView, now: Date, locale: Local
 }
 
 /// How a schedule's last tasks failed; `nil` when they did not (pure).
-private func scheduleFailureWords(_ record: ScheduleRecord) -> String? {
+func scheduleFailureWords(_ record: ScheduleRecord) -> String? {
     guard scheduleFailed(record.lastStatus) else { return nil }
     // The count is of tasks that ran: a time that started none does not add to it, and is told alone.
     return unstartedReason(record.lastStatus) == nil && record.runsFailedInRow > 1

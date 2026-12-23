@@ -7,10 +7,11 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .textRole(.body).fontWeight(.medium)
-            .foregroundStyle(isEnabled ? Tone.onAction : Tone.tertiary)
+            // Off, it keeps a trace of the accent: grey made it one of the secondary buttons under it (item 3967).
+            .foregroundStyle(isEnabled ? Tone.onAction : Tone.action.opacity(0.6))
             .padding(.horizontal, Space.xl)
             .frame(minHeight: Metric.hit)
-            .background(isEnabled ? Tone.action : Tone.nested, in: Capsule())
+            .background(isEnabled ? Tone.action : Tone.action.opacity(0.14), in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(Capsule())
     }
@@ -80,22 +81,28 @@ struct ChipButtonStyle: ButtonStyle {
     }
 }
 
-/// The ground of a search bar that floats over a list's foot (item 3967): what scrolls under the bar fades into the
-/// page before it gets there, so no words show through the glass or between the bar and the edge.
+/// What scrolls under a bar that floats at a page's foot fades into the page before it gets there, so no words show
+/// through the glass or between the bar and the edge (item 3967).
+struct FootFade: View {
+    let ground: Color
+
+    var body: some View {
+        LinearGradient(
+            stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(0.94), location: 0.42), .init(color: ground, location: 0.6)],
+            startPoint: .top, endPoint: .bottom
+        )
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The ground of a search bar that floats over a list's foot (`FootFade`).
 struct FloatingFootGround: ViewModifier {
     let ground: Color
 
     func body(content: Content) -> some View {
-        content
-            .padding(.top, Space.xl)
-            .background {
-                LinearGradient(
-                    stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(0.94), location: 0.42), .init(color: ground, location: 1)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-            }
+        content.padding(.top, Space.xl).background { FootFade(ground: ground) }
     }
 }
 

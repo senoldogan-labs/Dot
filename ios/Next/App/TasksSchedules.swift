@@ -103,11 +103,19 @@ struct ScheduleWords: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             Text(schedule.record.name).textRole(.body).foregroundStyle(schedule.record.enabled ? Tone.text : Tone.secondary)
-            Text(line(schedule, .now, locale)).textRole(.footnote)
-                .foregroundStyle(scheduleFailed(schedule.record.lastStatus) ? Tone.failure : Tone.secondary)
+            Text(coloured(line(schedule, .now, locale))).textRole(.footnote).foregroundStyle(Tone.secondary)
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    /// The line, with only its failure in the failure's colour: when it runs next is no failure (item 3967).
+    private func coloured(_ words: String) -> AttributedString {
+        var line: AttributedString = AttributedString(words)
+        if let wrong: String = scheduleFailureWords(schedule.record), let range = line.range(of: wrong) {
+            line[range].foregroundColor = Tone.failure
+        }
+        return line
     }
 }
