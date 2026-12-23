@@ -107,8 +107,20 @@
     }
   },
   "additionalProperties": false,
-  "description": "The prices Dot keeps: by the catalogue's provider, then model id; when they were fetched (or last found\nunchanged), from where, and the catalogue's ETag for the next conditional request.",
+  "description": "The prices Dot keeps: by the catalogue's provider, then model id; when they were fetched (or last found\nunchanged), from where, and the catalogue's ETag for the next conditional request. ``doubted_at``: when the first of\nthe lists that lost prices since then came, ``None`` when the last list was whole.",
   "properties": {
+    "doubted_at": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Doubted At"
+    },
     "etag": {
       "anyOf": [
         {

@@ -438,6 +438,10 @@ class PricingError(DotError):
     the answer are in the context."""
 
 
+class LostPricesError(PricingError):
+    """A price list came whole by its form but lost most of a provider's prices since the last one."""
+
+
 class StoreError(DotError):
     """The persistent store rejected an operation."""
 

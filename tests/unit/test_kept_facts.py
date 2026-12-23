@@ -70,6 +70,18 @@ async def test_a_read_that_began_before_a_change_is_not_kept_and_a_whole_list_fo
     assert await kept.get("m", asked) == "new" and asked.times == 3
 
 
+async def test_a_read_that_began_before_a_whole_list_does_not_replace_what_the_list_says() -> None:
+    """Item 3927: the older answer came last and was kept over the list's for the whole time."""
+    asked: _Asked = _Asked()
+    kept: KeptFacts[str] = KeptFacts(100.0, _Clock())
+    early: asyncio.Task[str] = asyncio.create_task(kept.get("m", asked))
+    await asked.began.wait()
+    kept.replace({"m": "listed"})
+    asked.answers.set()
+    assert await early == "old"
+    assert await kept.get("m", asked) == "listed" and asked.times == 1
+
+
 def _pages(next_page: Callable[[str], str]) -> httpx.MockTransport:
     def answer(request: httpx.Request) -> httpx.Response:
         after: str = request.url.params.get("after_id", "")

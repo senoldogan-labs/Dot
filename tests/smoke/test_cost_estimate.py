@@ -118,9 +118,36 @@ async def test_a_list_that_lost_its_prices_is_not_taken_for_todays_until_it_has_
     with pytest.raises(PricingError, match="lost most") as failed:
         await prices.refresh(100.0)
     assert failed.value.context["lost"] == {"anthropic": "0 of 1"}
-    assert prices.book == good and read_book(path) == good
-    later: PriceBook = await prices.refresh(price_list.DOUBT_S + 1)
-    assert set(later.prices) == {"openai", "openrouter", "opencode"}
+    doubted: PriceBook = good.model_copy(update={"doubted_at": 100.0})
+    assert prices.book == doubted and read_book(path) == doubted
+    # The week runs from the first of such lists, also over a restart.
+    prices = PriceList(path, url)
+    await prices.load()
+    with pytest.raises(PricingError, match="lost most"):
+        await prices.refresh(price_list.DOUBT_S + 1)
+    later: PriceBook = await prices.refresh(price_list.DOUBT_S + 101)
+    assert set(later.prices) == {"openai", "openrouter", "opencode"} and later.doubted_at is None
+
+
+async def test_the_first_broken_list_after_weeks_with_the_mac_off_is_not_believed_and_a_whole_one_ends_the_doubt(
+    tmp_path: Path, served: tuple[_Served, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 3927: the age of the kept book stood for the time the lists were broken."""
+    state, url = served
+    monkeypatch.setattr(price_list, "FIRST_WAIT_S", 0.01)
+    prices: PriceList = PriceList(tmp_path / "prices.json", url)
+    good: PriceBook = await prices.refresh(0.0)
+    served_whole: str = state.body
+    broken: dict[str, dict[str, object]] = json.loads(served_whole)
+    broken["anthropic"]["models"] = {}
+    back: float = 3 * price_list.DOUBT_S
+    state.body, state.etag = json.dumps(broken), '"broken"'
+    with pytest.raises(PricingError, match="lost most"):
+        await prices.refresh(back)
+    assert prices.book is not None and prices.book.prices == good.prices
+    state.body, state.etag = served_whole, _ETAG
+    whole: PriceBook = await prices.refresh(back + 1)
+    assert (whole.prices, whole.doubted_at) == (good.prices, None)
 
 
 async def test_a_full_disk_does_not_end_the_daily_fetch(

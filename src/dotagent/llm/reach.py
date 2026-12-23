@@ -39,9 +39,9 @@ def host_of(url: str) -> str | None:
 
 
 def _behind_a_proxy(scheme: str, host: str) -> bool:
-    """Whether the connectors ask ``host`` through a proxy, by the rule of their client (httpx): the proxy of the
-    address's own scheme or of all, from the environment or else the Mac's settings, but not for a host that
-    ``NO_PROXY`` names (item 3760)."""
+    """Whether the connectors ask ``host`` (with its port when the address names one) through a proxy, by the rule of
+    their client (httpx): the proxy of the address's own scheme or of all, from the environment or else the Mac's
+    settings, but not for a host that ``NO_PROXY`` names, alone or with its port (items 3760 and 3927)."""
     proxies: dict[str, str] = getproxies()
     return bool(proxies.get(scheme) or proxies.get("all")) and not proxy_bypass_environment(host, proxies)
 
@@ -51,7 +51,8 @@ async def reaches(url: str, timeout_s: float = REACH_TIMEOUT_S) -> bool:
     resolve, a connection refused or one that does not open in time; yes for an address without a host and behind a
     proxy."""
     parts = urlsplit(url)
-    if parts.hostname is None or _behind_a_proxy(parts.scheme, parts.hostname):
+    host: str | None = host_of(url)
+    if parts.hostname is None or host is None or _behind_a_proxy(parts.scheme, host):
         return True
     port: int = parts.port or (443 if parts.scheme == "https" else 80)
     try:

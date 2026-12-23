@@ -56,16 +56,16 @@ _SECRET_FIELDS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>{SECRET_NAME})(?P<between>[\"']?\s*[:=]\s*{_PREFIX}){_SECRET_VALUE}"),
     re.compile(rf"(?i)(?<![\w.\-])(?P<name>--?{SECRET_NAME})(?P<between>\s+)(?!-){_SECRET_VALUE}"),
 )
-# What a bracket in a value holds: other brackets, three deep, and strings, where a bracket closes nothing.
+# A string of a program, where a bracket closes nothing.
 _STRING: str = r"(?:\"(?:[^\"\\\n]|\\.)*+\"|'(?:[^'\\\n]|\\.)*+')"
-_PIECE: str = rf"[^\"'()\[\]{{}}\n]++|{_STRING}"
-_IN_BRACKETS: str = rf"(?:{_PIECE}|[(\[{{](?:{_PIECE}|[(\[{{](?:{_PIECE})*+[)\]}}])*+[)\]}}])*+"
-# A value of a program that is no string: a call, a list, a tuple, an object (``bytearray(b'…')``), or a value in angle
-# brackets (``<Kind.KEY: '…'>``), to the bracket that closes it or, where none does on its line, to the line's end.
-_BRACKETED: re.Pattern[str] = re.compile(
-    rf"(?=[\w.]*+[(\[{{]|<[\w.]++:)"
-    rf"(?:[\w.]*+[(\[{{]{_IN_BRACKETS}[)\]}}]|<[\w.]++:(?:[^\"'<>\n]++|{_STRING})*+>|[^\n]*+)"
-)
+# How a value of a program that is no string begins: a call, a list, a tuple or an object (``bytearray(b'…')``), and one
+# in angle brackets (``<Kind.KEY: '…'>``), which is read to its end at once.
+_OPENS: re.Pattern[str] = re.compile(r"[\w.]*+[(\[{]")
+_ANGLED: re.Pattern[str] = re.compile(rf"<[\w.]++:(?:(?:[^\"'<>\n]++|{_STRING})*+>|[^\n]*+)")
+# The next piece of what stands in brackets: words, a string, or one sign.
+_PIECE: re.Pattern[str] = re.compile(rf"[^\"'()\[\]{{}}\n]++|{_STRING}|[\s\S]")
+# How far a call or a list is followed over the lines after its own.
+_OVER_LINES_CHARS: int = 2_000
 _STRINGS: re.Pattern[str] = re.compile(_STRING)
 # A string that looks like a key wherever it stands: letters and digits run together, and no path.
 _KEY_SHAPED: re.Pattern[str] = re.compile(r"(?=[^\d]*\d)(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_+=.\-][A-Za-z0-9_+/=.\-]{7,}")
@@ -346,10 +346,36 @@ def _mask_fields(text: str, fields: re.Pattern[str]) -> str:
             shown = f"{found['name']}{found['between']}***"
             parts[-1] = shown
         if found["bare"] is not None and shown != found.group():
-            whole: re.Match[str] | None = _BRACKETED.match(text, found.start("bare"))
-            start = start if whole is None else max(start, whole.end())
+            start = max(start, _value_end(text, found.start("bare")))
         found = fields.search(text, start)
     return "".join((*parts, text[start:]))
+
+
+def _value_end(text: str, start: int) -> int:
+    """Where the value of a program at ``start`` of ``text`` ends when it is no string: past the bracket that closes it,
+    however many stand in it, and of a call or a list over the lines after its own too (item 3927); at the end of its
+    line where nothing closes it. ``start`` when no such value begins there. An object over several lines names its
+    fields, each of which is judged by its own name."""
+    angled: re.Match[str] | None = _ANGLED.match(text, start)
+    if angled is not None:
+        return angled.end()
+    opened: re.Match[str] | None = _OPENS.match(text, start)
+    if opened is None:
+        return start
+    newline: int = text.find("\n", start)
+    line_end: int = len(text) if newline == -1 else newline
+    limit: int = line_end if opened.group().endswith("{") else max(line_end, start + _OVER_LINES_CHARS)
+    depth: int = 1
+    piece: re.Match[str] | None = _PIECE.match(text, opened.end(), limit)
+    while piece is not None:
+        if piece.group() in ("(", "[", "{"):
+            depth += 1
+        elif piece.group() in (")", "]", "}"):
+            depth -= 1
+        if depth == 0:
+            return piece.end()
+        piece = _PIECE.match(text, piece.end(), limit)
+    return line_end
 
 
 def _holds_key(field: re.Match[str]) -> bool:
@@ -357,10 +383,8 @@ def _holds_key(field: re.Match[str]) -> bool:
     if field["bare"] is None:
         return False
     start: int = field.start("bare")
-    value: re.Match[str] | None = _BRACKETED.match(field.string, start, start + _KEY_LOOK_CHARS)
-    if value is None:
-        return False
-    strings: list[str] = [quoted[1:-1] for quoted in _STRINGS.findall(value.group())]
+    line: str = field.string[start : start + _KEY_LOOK_CHARS].partition("\n")[0]
+    strings: list[str] = [quoted[1:-1] for quoted in _STRINGS.findall(line[: _value_end(line, 0)])]
     return any(_KEY_SHAPED.fullmatch(text) is not None and secret_value(field["name"], text, True) for text in strings)
 
 

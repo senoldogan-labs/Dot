@@ -65,12 +65,14 @@ class Price(FrozenModel):
 
 class PriceBook(FrozenModel):
     """The prices Dot keeps: by the catalogue's provider, then model id; when they were fetched (or last found
-    unchanged), from where, and the catalogue's ETag for the next conditional request."""
+    unchanged), from where, and the catalogue's ETag for the next conditional request. ``doubted_at``: when the first of
+    the lists that lost prices since then came, ``None`` when the last list was whole."""
 
     fetched_at: float
     source: str
     etag: str | None
     prices: dict[str, dict[str, Price]]
+    doubted_at: float | None = None
 
 
 class TokenUse(FrozenModel):

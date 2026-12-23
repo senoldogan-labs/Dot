@@ -95,6 +95,10 @@ _MASKED: list[tuple[str, str]] = [
     ("token: Secret('abcDEF123456') next", "token: *** next"),
     ('api_key=f("A1b2c3d4e5f6")', "api_key=***"),
     ("token: [Key(id=1, value='abcDEF123456'), 2]", "token: ***"),
+    # However deep the brackets stand, and over the lines of a call or a list (item 3927).
+    ("password: a(b(c(d(e('S3CR3T'), 'S3CR4T'), 1), 2), 3) next", "password: *** next"),
+    ("password: Secret(\n    'S3CR3T',\n    'S3CR4T',\n)\nnext", "password: ***\nnext"),
+    ("password: [\n    'one',\n    'S3CR3T'\n]\nnext", "password: ***\nnext"),
 ]
 _KEPT: list[str] = [
     '"max_tokens": 4096',
