@@ -5358,17 +5358,6 @@
         }
       }
     },
-    "Choose a note": {
-      "comment": "Memory correction: pick the exact note to replace",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir not seç"
-          }
-        }
-      }
-    },
     "Choose a port number of 1024 or higher so scripts such as Playwright or Puppeteer can connect to Dot's Chrome. While it runs, any program on this Mac can use that connection without a password or key. Dot's Chrome won't start if another program is already using the port. 0 turns it off.": {
       "comment": "Browser: the optional port is local and does not ask for a key",
       "localizations": {
@@ -5849,17 +5838,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onay soruları"
-          }
-        }
-      }
-    },
-    "Confirming replaces only this note.": {
-      "comment": "Memory correction: effect of a confirmed replacement",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Onaylarsan yalnızca bu not değişir."
           }
         }
       }
@@ -13714,17 +13692,6 @@
         }
       }
     },
-    "Memory correction": {
-      "comment": "Title of the owner's memory correction card",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bellek düzeltmesi"
-          }
-        }
-      }
-    },
     "Memory embeddings": {
       "comment": "Memory: switch for finding notes by meaning",
       "localizations": {
@@ -16101,17 +16068,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not"
-          }
-        }
-      }
-    },
-    "Note updated": {
-      "comment": "Memory correction: shown only from a committed receipt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not güncellendi"
           }
         }
       }
@@ -20904,17 +20860,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'ta kayıtlı"
-          }
-        }
-      }
-    },
-    "Saved note could not be verified": {
-      "comment": "Memory correction: committed note no longer matches the receipt",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kaydedilen not doğrulanamadı"
           }
         }
       }
@@ -27043,7 +26988,7 @@
       }
     },
     "Undo": {
-      "comment": "Component gallery (debug builds): a heading or sample text\nInspector: takes a file's change back\nMemory correction: undo this committed replacement\nToast action: takes back what was just done",
+      "comment": "Component gallery (debug builds): a heading or sample text\nInspector: takes a file's change back\nToast action: takes back what was just done",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27307,7 +27252,7 @@
       }
     },
     "Update note": {
-      "comment": "Memory correction: replaces the selected note\nTool row of Dot's own tool: a note changed",
+      "comment": "Tool row of Dot's own tool: a note changed",
       "localizations": {
         "tr": {
           "stringUnit": {

@@ -123,8 +123,6 @@ async def test_yes_keeps_carries_and_resets_then_undo_restores_exactly(
     assert all(after_rows[table] == before_rows[table] for table in classify.CARRIED_TABLES)
     new_kv: dict[str, str] = dict(after_rows["kv"])  # type: ignore[arg-type]
     assert new_kv.pop("thread_revision") == "0"  # the new store seeds it; every carried key is identical
-    # The new store also marks the correction index built (item 3610): it carries no correction to index.
-    assert new_kv.pop("memory-correction-retirement-index:v1:ready") == "1"
     assert new_kv == carried_kv
     assert all(after_rows[table] == [] for table in classify.RESET_TABLES if table in after_rows)
     assert _rows(backups[0] / "dot.sqlite3") == before_rows  # the verified backup holds the old store

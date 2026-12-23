@@ -54,9 +54,6 @@ struct AskDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
-    #if DEBUG
-        @Environment(\.memoryCorrectionFixture) private var correctionFixture
-    #endif
     private var submittable: [(ask: Ask, answer: String)] { submittedAnswers(entries, drafts: drafts) }
     /// The questions still to answer: Submit sends them together once each has an answer (item 2001).
     private var openQuestions: Int { entries.filter { $0.ask.kind == .question && $0.phase.answerable }.count }
@@ -69,15 +66,7 @@ struct AskDock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            #if DEBUG
-                if entries.isEmpty, case .floating = placement, let correctionFixture {
-                    MemoryCorrectionCard(scene: correctionFixture, folded: $folded)
-                } else {
-                    header
-                }
-            #else
-                header
-            #endif
+            header
             if !folded, entries.indices.contains(index) {
                 ScrollView {
                     // Every ask is laid out, the shown one alone visible: the dock takes the tallest one's height, so
