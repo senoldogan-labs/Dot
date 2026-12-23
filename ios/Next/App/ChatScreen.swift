@@ -2184,6 +2184,8 @@ private struct ChatComposerBar: View {
                             composer.edit?.text = typed
                         } else {
                             composer.text = typed
+                            // A dictation that ends as the chat goes hands its words once this view keeps no draft.
+                            if voice.phase.isActive { model.keep(draft: typed, of: thread) }
                         }
                     })),
             attachments: $attachments,

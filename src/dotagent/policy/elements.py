@@ -8,6 +8,7 @@ action alone, never safer. The policy engine decides what the resulting risk and
 import re
 from collections.abc import Collection, Sequence
 
+from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN
 from dotagent.core.types import FrozenModel
 from dotagent.policy.spend import find_amounts
 from dotagent.policy.types import Flag, Risk
@@ -22,7 +23,7 @@ _KEY_LIKE: re.Pattern[str] = re.compile(
     r"|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))"
     r"sk-[A-Za-z0-9_\-]{16,}"
     r"|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    rf"|{PRIVATE_KEY_BEGIN}"
 )
 # Where a label's own sentence starts: at its start, on a new line, or after a stop or a separator ("Total 9 €. Pay",
 # "Lamp · Buy", "Lamp — $9.90 — Buy", "Total: €9.90"). A new line is read from the last line break before the word, so

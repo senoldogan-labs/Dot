@@ -28,6 +28,7 @@ from dotagent.core.paths import (
     undo_dir,
     workspace_dir,
 )
+from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END
 from dotagent.core.text import redact_known
 from dotagent.core.types import FrozenModel
 from dotagent.secrets import known_secrets
@@ -41,8 +42,8 @@ _TAIL_BYTES: int = 262_144
 # The most lines a page may ask of a log.
 MAX_TAIL_LINES: int = 1000
 # Where a private key in PEM starts and ends (core.text masks one from its start).
-_KEY_BEGIN: re.Pattern[str] = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
-_KEY_END: re.Pattern[str] = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
+_KEY_BEGIN: re.Pattern[str] = re.compile(PRIVATE_KEY_BEGIN)
+_KEY_END: re.Pattern[str] = re.compile(PRIVATE_KEY_END)
 
 
 class DiagnosticsError(DotError):

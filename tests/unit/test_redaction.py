@@ -27,6 +27,10 @@ _MASKED: list[tuple[str, str]] = [
         "key:\n***\nnext",
     ),
     (f"-----BEGIN {'OPENSSH PRIVATE KEY'}-----\n{_PEM_BODY}", "***"),
+    (
+        f"-----BEGIN {'PGP PRIVATE KEY'} BLOCK-----\n\n{_PEM_BODY}\n-----END {'PGP PRIVATE KEY'} BLOCK-----\nnext",
+        "***\nnext",
+    ),
     ("git clone https://alice:s3cr3t-p4ss@example.com/repo.git", "git clone https://alice:***@example.com/repo.git"),
     ("postgres://app:p@ss@db.example.com/main", "postgres://app:***@db.example.com/main"),
     ("password: hunter2", "password: ***"),

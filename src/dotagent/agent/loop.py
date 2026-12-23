@@ -1592,16 +1592,26 @@ async def notes_to_hand(
 
 
 async def notes_handed_again(
-    runtime: Runtime, handed: HandedNotes, left_out: int, skills: Sequence[Skill], present: str
+    runtime: Runtime,
+    handed: HandedNotes,
+    agent_id: str | None,
+    left_out: int,
+    skills: Sequence[Skill],
+    present: str,
 ) -> str:
     """The notes ``handed`` with a message that the context ``present`` (its user messages) no longer carries, as they
     stand now, and the ones forgotten since and not named in it: for the note handed again after a compaction,
     whichever messages it folded away. A note named as forgotten when the message came is among them (item 3795): the
-    line that said so may be folded away while its old text still stands."""
+    line that said so may be folded away while its old text still stands. A note a merge put aside meanwhile is told as
+    gone, and what stands in its place for a run of ``agent_id`` is handed (:func:`notes_gone`)."""
     ids: list[str] = [record.id for record in (*handed.kept, *handed.stood_in)]
-    now: list[MemoryRecord] = await runtime.store.get_memories(ids)
-    gone: list[str] = sorted({*handed.forgotten, *ids} - {record.id for record in now})
-    return recalled_again([render_note(record) for record in now], left_out, skills, gone, present)
+    away: Gone = await notes_gone(runtime.memory, ids, agent_id, time.time())
+    standing: list[MemoryRecord] = [
+        record for record in await runtime.store.get_memories(ids) if record.id not in away.gone
+    ]
+    now: dict[str, MemoryRecord] = {record.id: record for record in (*standing, *away.stand_in)}
+    gone: list[str] = sorted({*handed.forgotten, *away.gone})
+    return recalled_again([render_note(record) for record in now.values()], left_out, skills, gone, present)
 
 
 def _too_slow(what: str, deadline: float) -> ProviderTransportError:
@@ -4800,7 +4810,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
 
     async def recalled_now(present: str) -> str:
         """What of this message's note a compaction folded away (:func:`notes_handed_again`)."""
-        return await notes_handed_again(runtime, handed_notes, recalled.tainted_left_out, extra_skills, present)
+        return await notes_handed_again(
+            runtime, handed_notes, run.agent_id, recalled.tainted_left_out, extra_skills, present
+        )
 
     # How the run was started goes under its goal, not into the system prompt (item 1219), and comes again after a
     # compaction that folded it away.

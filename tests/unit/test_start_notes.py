@@ -10,11 +10,19 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from old_merges import old_merge
 
 from dotagent.agent.loop import HandedNotes, count_start_notes, notes_handed_again, notes_to_hand
 from dotagent.config import AppConfig, load_config
 from dotagent.memory.render import render_note
-from dotagent.memory.service import MemoryIndex, Remembered, forget_memory, save_memory, update_memory_note
+from dotagent.memory.service import (
+    REST_TAG,
+    MemoryIndex,
+    Remembered,
+    forget_memory,
+    save_memory,
+    update_memory_note,
+)
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryRecord, RunRecord, ThreadRecord
 
@@ -132,8 +140,23 @@ async def test_a_note_named_as_forgotten_is_named_again_once_a_compaction_folded
         await update_memory_note(index, changed.id, CHANGED_TO, [])
         handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), carried)
 
-        again: str = await notes_handed_again(runtime, handed, 0, (), carried)
+        again: str = await notes_handed_again(runtime, handed, None, 0, (), carried)
 
         assert gone.id in again and changed.id in again and kept.id not in again
         # Named where it stands, it is not named twice.
-        assert await notes_handed_again(runtime, handed, 0, (), f"{carried}\n{again}") == ""
+        assert await notes_handed_again(runtime, handed, None, 0, (), f"{carried}\n{again}") == ""
+
+
+async def test_a_note_merged_away_since_it_was_handed_does_not_come_back_as_current(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _room(tmp_path, monkeypatch) as (index, store, runtime, run):
+        kept, gone, changed = await _recalled(index)
+        handed: HandedNotes = await notes_to_hand(runtime, run, (kept, gone, changed), "")
+        merged: MemoryRecord = await old_merge(store, [kept.id, gone.id], gone.id, REST_TAG, time.time())
+
+        # The compaction folded the whole note away: nothing of it stands in the context.
+        again: str = await notes_handed_again(runtime, handed, None, 0, (), "")
+
+        assert render_note(merged) in again and render_note(changed) in again
+        assert render_note(kept) not in again and render_note(gone) not in again

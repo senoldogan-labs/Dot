@@ -19,6 +19,11 @@ from urllib.parse import quote, quote_plus
 
 PHONE_KEY_PATTERN: re.Pattern[str] = re.compile(r"phone\.([0-9a-f]{12})\.([A-Za-z0-9_-]{43})")
 
+# The first and the last line of a private key in text, PEM's or OpenPGP's (which ends its name with "BLOCK"), for a
+# pattern to build on: every place that masks, holds back or refuses such a key reads these.
+PRIVATE_KEY_BEGIN: str = r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+PRIVATE_KEY_END: str = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+
 # What a browser leaves as it is when it writes a form's field into an address (the URL standard's form encoding).
 _FORM_KEPT: frozenset[str] = frozenset(string.ascii_letters + string.digits + "*-._")
 # The values whose forms are kept, the most recently masked: every cookie value of every site a script ran in passes

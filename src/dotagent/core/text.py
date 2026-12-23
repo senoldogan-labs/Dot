@@ -9,13 +9,13 @@ from datetime import datetime
 from pydantic import JsonValue
 
 from dotagent.core.secret_fields import FOLDER_NAME, SECRET_NAME, SHORT_NAMES, secret_field
-from dotagent.core.secret_forms import mask_values, mask_words
+from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END, mask_values, mask_words
 
 # What a pattern matches is masked; one with two groups keeps them (a URL up to the colon before its password, the
 # name of a secret and what stands between it and its value, or a header up to its credentials) and masks the rest.
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # A private key in PEM, to its end or to the end of the text.
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)"),
+    # A private key in PEM or OpenPGP's armour, to its end or to the end of the text.
+    re.compile(rf"{PRIVATE_KEY_BEGIN}[\s\S]*?(?:{PRIVATE_KEY_END}|\Z)"),
     # The password of a URL: scheme://user:password@host.
     re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,30}://[^\s/@:]+)(:)[^\s/]+(?=@[^\s/@]+)"),
     # Keys and tokens by the forms their services give them, each where a word starts and not after a hyphen (so the

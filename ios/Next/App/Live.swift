@@ -1213,7 +1213,11 @@ struct BotNewChat: View {
                 .padding(.horizontal, Space.s)
                 .padding(.bottom, Space.xs)
             ComposerView(
-                text: $text, attachments: $attachments, quote: .constant(nil),
+                // A dictation that ends as the page goes hands its words after the page, which keeps the draft, is gone.
+                text: Binding(get: { text }, set: { words in
+                    text = words
+                    if voice.phase.isActive, loadedDraft == draftKey { model.keep(draft: words, of: draftKey) }
+                }), attachments: $attachments, quote: .constant(nil),
                 placeholder: team != nil ? String(localized: "Message the team", comment: "Group chat: the placeholder of the new chat's box") : bot.map { messagePlaceholder($0.record.name, locale: locale) }
                     ?? String(localized: "Message Dot", comment: "Placeholder of the composer"),
                 buttons: composerButtons(

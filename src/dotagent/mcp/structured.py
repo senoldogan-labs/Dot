@@ -12,6 +12,7 @@ from pydantic import JsonValue
 
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.secret_fields import secret_field
+from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END
 from dotagent.core.text import mask_known, redact_json, redact_known
 
 
@@ -165,8 +166,8 @@ _MOST_WASTED: int = 200_000_000
 _MOST_BEHIND: int = 8192
 # What a server may put before a JSON text without meaning it: spaces of any alphabet, a byte order mark.
 _BLANK: str = string.whitespace + "\ufeff\u200b\u2060\xa0"
-_KEY_OPENS: re.Pattern[str] = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
-_KEY_CLOSES: re.Pattern[str] = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
+_KEY_OPENS: re.Pattern[str] = re.compile(PRIVATE_KEY_BEGIN)
+_KEY_CLOSES: re.Pattern[str] = re.compile(PRIVATE_KEY_END)
 _KEY_LINES: re.Pattern[str] = re.compile(rf"{_KEY_OPENS.pattern}[\s\S]*?(?:{_KEY_CLOSES.pattern}|\Z)")
 _TOO_DEEP: str = "[A JSON text nested too deeply to mask; not shown.]"
 _TOO_BROKEN: str = "[The rest of this text holds too much broken JSON to mask; not shown.]"
