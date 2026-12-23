@@ -43,6 +43,15 @@ enum BotShape: String, CaseIterable, Sendable {
         }
     }
 
+    /// How much larger or smaller the shape is drawn at the size of a symbol (item 3698), so that each has the weight
+    /// of the circle there: a capsule and a triangle fill less of their square, a squircle more. None leaves its square.
+    var markScale: Double {
+        let circle: Double = Double(Self.samples)
+        let area: Double = radii.reduce(0) { $0 + $1 * $1 }
+        let room: Double = ProfileShape.reach / (radii.max() ?? 1)
+        return min(room, (circle / area).squareRoot())
+    }
+
     /// Where the eyes sit, as a share of the face's size below its centre: lower on the shapes whose top is a point.
     var eyeDrop: Double {
         switch self {
@@ -135,10 +144,12 @@ enum BotShape: String, CaseIterable, Sendable {
 /// A radial profile drawn as a smooth closed path in its rect (radius 1 fills half the rect's shorter side, less a
 /// margin so the largest radius stays inside).
 struct ProfileShape: Shape {
+    /// The largest radius that stays inside the rect.
+    static let reach: Double = 1.15
     let radii: [Double]
 
     func path(in rect: CGRect) -> Path {
-        let scale: Double = min(rect.width, rect.height) / 2 / 1.15
+        let scale: Double = min(rect.width, rect.height) / 2 / Self.reach
         let centre: CGPoint = CGPoint(x: rect.midX, y: rect.midY)
         let points: [CGPoint] = radii.enumerated().map { index, radius in
             let angle: Double = Double(index) / Double(radii.count) * 2 * .pi
@@ -163,40 +174,14 @@ struct ProfileShape: Shape {
     }
 }
 
-/// The twelve body colours (`--character-*` of `themes.css`); ink, brown and cream follow the appearance so a body is
-/// never the colour of the ground.
-enum BotColour: String, CaseIterable, Sendable {
-    case ink, brown, red, orange, amber, green, teal, blue, violet, pink, grey, cream
+extension BotColour {
+    var color: Color { Color(uiColor: UIColor { traits in UIColor(rgb: rgb(isDark: traits.userInterfaceStyle == .dark)) }) }
 
-    var color: Color {
-        switch self {
-        case .ink: Self.dynamic(light: 0x0a0a0c, dark: 0xecebe6)
-        case .brown: Self.dynamic(light: 0x8b5e3c, dark: 0xa8744c)
-        case .red: Self.fixed(0xe8483f)
-        case .orange: Self.fixed(0xf08a24)
-        case .amber: Self.fixed(0xf0b429)
-        case .green: Self.fixed(0x3ecf8e)
-        case .teal: Self.fixed(0x2fbfa0)
-        case .blue: Self.fixed(0x3b93f0)
-        case .violet: Self.fixed(0x8b5cf6)
-        case .pink: Self.fixed(0xe152b0)
-        case .grey: Self.fixed(0xa3a3a3)
-        case .cream: Self.dynamic(light: 0xd9d4c6, dark: 0xf1efe9)
-        }
-    }
+    /// The body's colour at the size of a symbol (`Palette.smallBody`).
+    var smallColor: Color { Color(uiColor: .dynamic { $0.smallBody(self) }) }
 
     /// In light appearance the ink body itself is almost black. Let its eyes show the actual surface behind it.
     func needsCutoutEyes(in scheme: ColorScheme) -> Bool { self == .ink && scheme == .light }
-
-    private static func rgb(_ hex: UInt32) -> UIColor {
-        UIColor(red: Double((hex >> 16) & 0xff) / 255, green: Double((hex >> 8) & 0xff) / 255, blue: Double(hex & 0xff) / 255, alpha: 1)
-    }
-
-    private static func fixed(_ hex: UInt32) -> Color { Color(uiColor: rgb(hex)) }
-
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in rgb(traits.userInterfaceStyle == .dark ? dark : light) })
-    }
 }
 
 /// The look a bot wears: its own, else its id's hue (`hues.js`: FNV-1a over the id's UTF-16 units, eight hues), Dot's
@@ -252,13 +237,16 @@ struct BotFaceDrawing: View {
     let look: AgentLook?
     let size: CGFloat
     let pose: FacePose
+    /// Under this size a face stands beside symbols and words, not as a picture of its own.
+    static let markSize: CGFloat = 20
     @Environment(\.colorScheme) private var scheme: ColorScheme
 
     var body: some View {
         let (shape, colour): (BotShape, BotColour) = botLook(id: id, look: look)
         let eyes = FaceEyes(size: size, shape: shape, pose: pose)
+        let small: Bool = size < Self.markSize
         ZStack {
-            ProfileShape(radii: shape.radii).fill(colour.color)
+            ProfileShape(radii: small ? shape.radii.map { $0 * shape.markScale } : shape.radii).fill(small ? colour.smallColor : colour.color)
             HStack(spacing: eyes.spacing) {
                 Capsule().frame(width: eyes.width, height: eyes.height)
                 Capsule().frame(width: eyes.width, height: eyes.height)

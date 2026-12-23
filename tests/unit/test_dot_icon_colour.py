@@ -37,7 +37,7 @@ def test_dots_pastille_on_its_own_face_is_a_ring_of_dots_colour() -> None:
 def test_dots_face_on_the_iphone_wears_dots_look_not_a_themes_accent() -> None:
     sheets: str = (ROOT / "ios/Next/Components/Sheets.swift").read_text()
     drawing: str = _swift_struct(sheets, "DotFaceDrawing")
-    assert "BotFaceDrawing(id: dotAgentId" in drawing and "record.look" in drawing
+    assert "BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId)" in drawing
     fixed: str = r"Tone\.(action|live)|0x[0-9a-fA-F]{6}|Color\.blue|\.blue\b"
     assert not re.search(fixed, drawing), "no fixed blue on Dot's face"
 

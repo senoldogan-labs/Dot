@@ -209,6 +209,29 @@ enum ProviderBrand: String, CaseIterable, Sendable {
     }
 }
 
+/// The twelve body colours (`--character-*` of `themes.css`); ink, brown and cream follow the appearance so a body is
+/// never the colour of the ground.
+enum BotColour: String, CaseIterable, Sendable {
+    case ink, brown, red, orange, amber, green, teal, blue, violet, pink, grey, cream
+
+    func rgb(isDark: Bool) -> RGB {
+        switch self {
+        case .ink: RGB(hex: isDark ? 0xecebe6 : 0x0a0a0c)
+        case .brown: RGB(hex: isDark ? 0xa8744c : 0x8b5e3c)
+        case .red: RGB(hex: 0xe8483f)
+        case .orange: RGB(hex: 0xf08a24)
+        case .amber: RGB(hex: 0xf0b429)
+        case .green: RGB(hex: 0x3ecf8e)
+        case .teal: RGB(hex: 0x2fbfa0)
+        case .blue: RGB(hex: 0x3b93f0)
+        case .violet: RGB(hex: 0x8b5cf6)
+        case .pink: RGB(hex: 0xe152b0)
+        case .grey: RGB(hex: 0xa3a3a3)
+        case .cream: RGB(hex: isDark ? 0xf1efe9 : 0xd9d4c6)
+        }
+    }
+}
+
 extension Palette {
     /// How much of a mark in the models' rail shows while its provider is not the chosen one.
     static let restingMark: Double = 0.9
@@ -221,12 +244,20 @@ extension Palette {
     /// A provider's mark (item 3697): its brand colour with as little of the ink mixed in as lets it be told from every
     /// surface at 3:1, also while it rests. So every theme and Increase Contrast have it with no value of their own.
     func mark(_ brand: ProviderBrand) -> RGB {
-        let own: RGB = brand.colour(isDark: isDark)
+        readable(brand.colour(isDark: isDark), alpha: Palette.restingMark)
+    }
+
+    /// A bot's body at the size of a symbol (item 3698), where a pale one is lost on a pale surface: its colour by the
+    /// same rule as a provider's mark.
+    func smallBody(_ colour: BotColour) -> RGB { readable(colour.rgb(isDark: isDark), alpha: 1) }
+
+    /// `own` with as little of the ink mixed in as lets it be told from every surface at 3:1 while `alpha` of it shows.
+    private func readable(_ own: RGB, alpha: Double) -> RGB {
         let shares: [Double] = (0...20).map { Double($0) / 20 }
-        let readable: RGB? = shares.lazy.map { own.mixed(with: text, share: $0) }.first { ink in
-            surfaces.allSatisfy { Contrast.ratio(ink.over($0.colour, alpha: Palette.restingMark), $0.colour) >= ContrastAudit.glyphMinimum }
+        let found: RGB? = shares.lazy.map { own.mixed(with: text, share: $0) }.first { ink in
+            surfaces.allSatisfy { Contrast.ratio(ink.over($0.colour, alpha: alpha), $0.colour) >= ContrastAudit.glyphMinimum }
         }
-        return readable ?? text
+        return found ?? text
     }
 }
 
@@ -270,6 +301,10 @@ enum ContrastAudit {
                 let resting: RGB = ink.over(surface, alpha: Palette.restingMark)
                 result.append(pair(theme, variant, inkName, ink, surfaceName, surface, glyphMinimum))
                 result.append(pair(theme, variant, "\(inkName) at rest", resting, surfaceName, surface, glyphMinimum))
+            }
+            // The bots' bodies at the size of a symbol (item 3698).
+            for colour in BotColour.allCases {
+                result.append(pair(theme, variant, "small \(colour.rawValue)", palette.smallBody(colour), surfaceName, surface, glyphMinimum))
             }
         }
         result.append(pair(theme, variant, "onAction", palette.onAction, "action", palette.action, textMinimum))

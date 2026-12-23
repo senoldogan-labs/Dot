@@ -729,7 +729,7 @@ struct ChatScreen: View {
                 // block is the first one drawn; a group chat's faces stand beside its messages.
                 if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero(items: items, placeholder: false) {
                     ChatHero(
-                        id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look,
+                        id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId),
                         name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                         // While Talk covers the chat the call screen's mascot is the one player.
                         mascot: mascotHero(items: items, placeholder: false) && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
@@ -811,7 +811,7 @@ struct ChatScreen: View {
                     case .live:
                         WorkLineView(
                             now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown && showsSteps,
-                            face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: botChat?.record.look),
+                            face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
                             speaker: showsSteps ? nil : WorkLineSpeaker(since: Date(timeIntervalSince1970: run.createdAt))
                         ) {
                             if showsSteps { stepsShown.toggle() } else { panel = .inspector }
@@ -1728,7 +1728,7 @@ struct ChatScreen: View {
         } else {
             let who: String = view?.thread.agentId ?? dotAgentId
             TaskHeader(
-                title: title, line: subtitle, faceId: who, look: lookOf(who, in: model.agents),
+                title: title, line: subtitle, faceId: who, look: model.look(of: who),
                 alive: capsuleStatus == .working || capsuleStatus == .starting,
                 find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
                 stopTask: activeRun != nil && !stopping ? { stop() } : nil)
