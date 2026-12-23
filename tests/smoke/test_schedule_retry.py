@@ -10,14 +10,17 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from secrets import token_hex
 
 import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
+from dotagent.agent.owners import RunOwner
 from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ClaudePlanLimitError, ProviderTransportError, RunConflict
+from dotagent.core.paths import run_owners_dir
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -46,7 +49,7 @@ from dotagent.scheduler.recovery import (
 from dotagent.scheduler.runner import BUSY_STATUS, Scheduler
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import RESULT_RESTARTED
-from dotagent.store.models import EventRecord, RunRecord, ScheduleRecord, ThreadRecord
+from dotagent.store.models import NO_PICKS, EventRecord, QueuedMessage, RunRecord, ScheduleRecord, ThreadRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -634,3 +637,74 @@ async def test_a_one_time_firing_under_a_newer_run_of_the_owners_is_not_due_agai
         await sched.start()
         kept: ScheduleRecord = await store.get_schedule(schedule.id)
         assert (kept.enabled, kept.next_run_at, kept.last_status) == (False, None, "interrupted")
+
+
+async def _due_behind_claim(runtime: Runtime, owner: str) -> tuple[ScheduleRecord, ThreadRecord, float, QueuedMessage]:
+    """A same-chat schedule due in a chat whose queue head ``owner`` claimed, with no run at work there."""
+    store = runtime.store
+    schedule: ScheduleRecord = await create_schedule(
+        store,
+        runtime.config.scheduler,
+        runtime.schedule_zone,
+        ScheduleRequest(
+            name="Digest", goal=GOAL, cron="*/5 * * * *", at=None, mode="task", options=UNSET_OPTIONS
+        ).model_copy(update={"options": UNSET_OPTIONS.model_copy(update={"same_chat": True})}),
+        time.time(),
+        None,
+    )
+    assert schedule.next_run_at is not None
+    due: float = schedule.next_run_at
+    chat: ThreadRecord = await store.create_thread("Digest · firing", SCHEDULE_SOURCE)
+    earlier: RunRecord = await store.create_run(
+        chat.id, GOAL, "task", SCRIPTED_MODEL, None, SCHEDULE_SOURCE, "medium", "standard", None, "yolo", False,
+        None, None
+    )  # fmt: skip
+    await store.finish_run(earlier.id, "done", "Done.")
+    await store.record_schedule_hand_run(schedule.id, due - 600, chat.id, earlier.id)
+    message: QueuedMessage = await store.add_queued(
+        chat.id, "Then say pong.", (), "task", None, None, "standard", None, NO_PICKS, None, None, None, "test"
+    )
+    assert await store.claim_queued(chat.id, owner) == message
+    assert not await store.chat_has_working_run(chat.id)
+    return schedule, chat, due, message
+
+
+async def test_a_firing_behind_a_dead_claim_starts_at_its_tick(login_env: dict[str, str]) -> None:
+    """Item 4005: a queue claim whose owner is gone refused a due firing as a busy chat, and the firing waited due
+    though the claim was cleared as a side effect of the refusal. The claim ends, its message stays first in a held
+    queue, and the firing starts at that tick, once."""
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, manager, sched):
+        store = runtime.store
+        schedule, chat, due, message = await _due_behind_claim(runtime, token_hex(16))
+        await sched.tick(due + 1)
+        runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
+        assert len(runs) == 2 and runs[1].thread_id == chat.id, runs
+        assert (await _wait_ended(runtime, manager, sched, runs[1].id)).status == "done"
+        assert await store.claim_owners() == []
+        assert await store.queue_held(chat.id)
+        assert [queued.id for queued in await store.list_queued(chat.id)] == [message.id]
+
+
+async def test_a_firing_behind_a_living_claim_waits_until_its_owner_is_gone(login_env: dict[str, str]) -> None:
+    """Item 4005: a claim whose owner lives is waited for as a busy chat is; once that owner is gone, the next tick
+    clears the claim and the firing starts."""
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, manager, sched):
+        store = runtime.store
+        holder: RunOwner = RunOwner(run_owners_dir())
+        try:
+            schedule, chat, due, message = await _due_behind_claim(runtime, holder.id)
+            for ticked in (due + 1, due + 301):
+                await sched.tick(ticked)
+                waiting: ScheduleRecord = await store.get_schedule(schedule.id)
+                assert (waiting.last_status, waiting.next_run_at, waiting.skipped_in_row) == (BUSY_STATUS, due, 0)
+            assert len(await _schedule_runs(runtime, schedule)) == 1
+            assert await store.claim_owners() == [holder.id]
+            assert not await store.queue_held(chat.id)
+        finally:
+            holder.release()
+        await sched.tick(due + 302)
+        runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
+        assert len(runs) == 2 and runs[1].thread_id == chat.id, runs
+        assert (await _wait_ended(runtime, manager, sched, runs[1].id)).status == "done"
+        assert await store.claim_owners() == []
+        assert [queued.id for queued in await store.list_queued(chat.id)] == [message.id]
