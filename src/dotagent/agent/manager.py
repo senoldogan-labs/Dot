@@ -3000,6 +3000,9 @@ class RunManager:
         holder: RunHandle | None = self._active_on(thread_id)
         if holder is None:
             return None
+        # A spoken request asks as one wherever it goes (item 2652), marked before the run can read the words.
+        if source == VOICE_SOURCE:
+            await self._steered_by_voice(holder)
         try:
             await self.steer_claimed(holder.run_id, text, files, sent_claim, source=source)
         except RunConflict:

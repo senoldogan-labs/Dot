@@ -15,8 +15,21 @@ struct VoicePage: View {
 
     private var on: TranscribeOn { TranscribeOn(rawValue: onRaw) ?? .device }
 
+    /// Who hears and speaks in a call, as the call screen's own settings pick it (item 3952).
+    @AppStorage(TalkSettings.serviceKey) private var callRaw: String = TalkService.phone.rawValue
+    private var service: TalkService { TalkService(rawValue: callRaw) ?? .phone }
+
     var body: some View {
         List {
+            Section {
+                ForEach(TalkService.allCases) { one in
+                    RadioRow(title: one.title, description: one.detail, isSelected: service == one) { callRaw = one.rawValue }
+                }
+            } header: {
+                header(TalkService.groupWords)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Tone.card)
             Section {
                 RadioRow(
                     title: String(localized: "This device", comment: "Settings › Voice: transcribe on this phone"),

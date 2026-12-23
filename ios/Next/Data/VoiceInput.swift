@@ -115,16 +115,8 @@ final class VoiceInput {
 
     private func begin(_ start: Start) async {
         let onDevice: Bool = start.on == .device
-        let recognizer: SFSpeechRecognizer? = onDevice ? SFSpeechRecognizer(locale: start.locale) : nil
-        var gate: DictationGate = currentGate(recognizer, onDevice: onDevice)
-        if gate == .needsSpeechPermission {
-            _ = await Self.askSpeech()
-            gate = currentGate(recognizer, onDevice: onDevice)
-        }
-        if gate == .needsMicrophonePermission {
-            _ = await AVAudioApplication.requestRecordPermission()
-            gate = currentGate(recognizer, onDevice: onDevice)
-        }
+        let recognizer: SFSpeechRecognizer? = onDevice ? Self.recognizer(for: start.locale) : nil
+        let gate: DictationGate = await Self.askedGate(recognizer, onDevice: onDevice)
         guard phase == .starting else { return }
         guard gate == .ready else {
             blocked = gate
@@ -166,7 +158,27 @@ final class VoiceInput {
         }
     }
 
-    private func currentGate(_ recognizer: SFSpeechRecognizer?, onDevice: Bool) -> DictationGate {
+    /// This phone's recognizer of `locale`'s language, in the region the phone has one for.
+    static func recognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        recognizerTag(languageTag(locale), supported: SFSpeechRecognizer.supportedLocales().map(\.identifier))
+            .flatMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
+    }
+
+    /// The gate once each permission not yet answered was asked for.
+    static func askedGate(_ recognizer: SFSpeechRecognizer?, onDevice: Bool) async -> DictationGate {
+        var gate: DictationGate = currentGate(recognizer, onDevice: onDevice)
+        if gate == .needsSpeechPermission {
+            _ = await askSpeech()
+            gate = currentGate(recognizer, onDevice: onDevice)
+        }
+        if gate == .needsMicrophonePermission {
+            _ = await AVAudioApplication.requestRecordPermission()
+            gate = currentGate(recognizer, onDevice: onDevice)
+        }
+        return gate
+    }
+
+    private static func currentGate(_ recognizer: SFSpeechRecognizer?, onDevice: Bool) -> DictationGate {
         let microphone: PermissionState =
             switch AVAudioApplication.shared.recordPermission {
             case .granted: .granted
@@ -235,7 +247,7 @@ final class VoiceInput {
         self.engine = engine
     }
 
-    private nonisolated static func install(_ tap: VoiceTap, on input: AVAudioInputNode, format: AVAudioFormat) {
+    nonisolated static func install(_ tap: VoiceTap, on input: AVAudioInputNode, format: AVAudioFormat) {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in tap.take(buffer) }
     }
 
@@ -258,7 +270,7 @@ final class VoiceInput {
         }
     }
 
-    private nonisolated static func recognize(
+    nonisolated static func recognize(
         with recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest,
         deliver: @escaping @Sendable (String?, Bool, Bool, RecognizerError?) -> Void
     ) -> SFSpeechRecognitionTask {

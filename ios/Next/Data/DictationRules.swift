@@ -47,6 +47,20 @@ enum DictationGate: Equatable, Sendable {
         }
     }
 
+    /// What the call says when this iPhone cannot hear the owner's words (item 3952), or `nil` when it can.
+    var callWords: String? {
+        switch self {
+        case .ready, .needsSpeechPermission, .needsMicrophonePermission: nil
+        case .speechDenied, .microphoneDenied: failureWords
+        case .recognizerUnavailable, .notOnDevice:
+            String(localized: "Talk could not start: this iPhone cannot write down your language yet. Turn on Dictation in the iPhone's Settings › General › Keyboard and add your language there, then try again.", comment: "Call without a voice service: the phone has no on-device recognizer for the language")
+        }
+    }
+
+    static var microphoneMissingWords: String {
+        String(localized: "Talk could not start: the microphone could not be opened. Close other apps that use it, then try again.", comment: "Call without a voice service: the audio could not be opened")
+    }
+
     /// Whether the way to fix it is the app's own page in Settings.
     var opensSettings: Bool { self == .speechDenied || self == .microphoneDenied }
 }

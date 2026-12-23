@@ -71,6 +71,14 @@ struct CallScreen: View {
             Spacer(minLength: Space.m)
             CallStage(talk: talk, peer: peer, mood: mood, moving: !reduceMotion && scenePhase == .active, dark: background.isDark)
                 .frame(width: 260, height: 260)
+                .contentShape(Circle())
+                .onTapGesture { talk.interrupt() }
+                .accessibilityElement()
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(interruptWords)
+                .accessibilityAction { talk.interrupt() }
+                .accessibilityIdentifier("call.interrupt")
+                .accessibilityHidden(!interruptible)
             Spacer(minLength: Space.m)
             captions
             controls
@@ -84,6 +92,9 @@ struct CallScreen: View {
         }
         .overlay(alignment: .topTrailing) { gear }
         .sensoryFeedback(.impact(weight: .medium), trigger: talk.phase == .live)
+        // A call is held without touching the screen, and a locked phone would end it.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(String(localized: "Call with \(peer.name)", comment: "VoiceOver: the call screen of a spoken conversation; the argument is the bot's name"))
@@ -130,6 +141,10 @@ struct CallScreen: View {
         }
     }
 
+    /// This iPhone's own voice is cut short by a tap on the face: it does not hear while it speaks (item 3952).
+    private var interruptible: Bool { talk.isPhoneCall && mood == .speaking }
+    private var interruptWords: String { String(localized: "Tap to interrupt", comment: "Call without a voice service: a tap on the face stops the voice and listens") }
+
     private var captions: some View {
         VStack(spacing: Space.xs) {
             if !talk.heard.isEmpty {
@@ -139,6 +154,9 @@ struct CallScreen: View {
             if !talk.said.isEmpty {
                 Text(talk.said).textRole(.headline).foregroundStyle(text).lineLimit(4).truncationMode(.head)
                     .accessibilityIdentifier("call.said")
+            }
+            if interruptible {
+                Text(interruptWords).textRole(.label).foregroundStyle(tertiary).accessibilityHidden(true)
             }
             if let line = showLine {
                 Text(line).textRole(.label).foregroundStyle(secondary).lineLimit(3)

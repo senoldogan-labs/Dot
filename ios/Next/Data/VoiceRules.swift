@@ -107,6 +107,16 @@ func languageTag(_ locale: Locale) -> String {
     return language == "tr" ? "tr-TR" : language == "en" ? "en-US" : language
 }
 
+/// The recognizer to ask for a locale tagged `tag`: that very one, else its language where it is mostly spoken, else its
+/// language anywhere (item 3952). A Turkish iPhone set to Finland is "tr-FI", which no recognizer is for. Pure.
+func recognizerTag(_ tag: String, supported: [String]) -> String? {
+    func plain(_ one: String) -> String { one.replacingOccurrences(of: "_", with: "-") }
+    let language: Substring = tag.prefix { $0 != "-" }
+    let same: [String] = supported.filter { plain($0).prefix { $0 != "-" } == language }.sorted()
+    let home: String = languageTag(Locale(identifier: String(language)))
+    return same.first { plain($0) == tag } ?? same.first { plain($0) == home } ?? same.first
+}
+
 /// A recognizer's error as the rules read it: its domain and code, and its words for the owner.
 struct RecognizerError: Equatable, Sendable {
     let domain: String

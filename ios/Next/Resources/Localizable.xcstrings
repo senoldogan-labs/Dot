@@ -2746,7 +2746,7 @@
       }
     },
     "Actions": {
-      "comment": "Agents: the tools an agent may use\nInspector cost row: the seconds the tools took\nNew bot: the actions an imported bot may use\nSpeed: the tools a step ran\nVoiceOver: a row's menu of actions",
+      "comment": "Agents: the tools an agent may use\nConnect apps: the title of the sheet of an app's actions\nInspector cost row: the seconds the tools took\nNew bot: the actions an imported bot may use\nSpeed: the tools a step ran\nVoiceOver: a row's menu of actions",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -3187,7 +3187,7 @@
       }
     },
     "All actions": {
-      "comment": "Agents: every tool",
+      "comment": "Agents: every tool\nConnect apps: the switch over every action of an app",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -4674,6 +4674,17 @@
         }
       }
     },
+    "Calls with Dot": {
+      "comment": "Voice settings: the group that picks who hears and speaks in a call",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot ile aramalar"
+          }
+        }
+      }
+    },
     "Camera": {
       "comment": "Composer + menu: takes a photo or records a video",
       "localizations": {
@@ -4719,7 +4730,7 @@
       }
     },
     "Cancel": {
-      "comment": "Browser: cancels clearing or deleting a profile\nBrowser: close the profile form\nCancels the confirmation\nCloses an MCP starter form\nEdit sheet toolbar: discards the edits\nShare sheet: closes it without sending",
+      "comment": "Agents: keep the order\nBrowser: cancels clearing or deleting a profile\nBrowser: close the profile form\nCancels the confirmation\nCloses an MCP starter form\nEdit sheet toolbar: discards the edits\nMemory: keep the owner line\nShare sheet: closes it without sending",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7369,7 +7380,7 @@
       }
     },
     "Dismiss": {
-      "comment": "Ask dock: lets an ask that ended go\nOutbox: opens the option to discard an uncertain local message\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
+      "comment": "Activity: dismiss a failed action without repeating it\nAsk dock: lets an ask that ended go\nOutbox: opens the option to discard an uncertain local message\nSchedules: dismisses the offer to watch a source\nVoiceOver: the ✕ that closes a notice",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -9421,6 +9432,17 @@
         }
       }
     },
+    "End the call to answer it in the chat.": {
+      "comment": "Call without a voice service: spoken after a question or an approval that waits in the chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtlamak için aramayı bitirip sohbete bak."
+          }
+        }
+      }
+    },
     "End the wait and go on": {
       "comment": "VoiceOver: the X that ends a wait_until at work; the run goes on",
       "localizations": {
@@ -9477,7 +9499,7 @@
       }
     },
     "Evening check-in": {
-      "comment": "Activity: what Dot writes at the end of the day",
+      "comment": "Activity: name of the section whose read failed\nActivity: what Dot writes at the end of the day",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -9565,7 +9587,7 @@
       }
     },
     "Every day": {
-      "comment": "New schedule: runs every day",
+      "comment": "New schedule: repeats every day\nNew schedule: runs every day",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -10677,6 +10699,17 @@
         }
       }
     },
+    "From your next call on.": {
+      "comment": "Call settings: another voice service was picked during a call",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sonraki aramadan başlayarak."
+          }
+        }
+      }
+    },
     "Full name": {
       "comment": "Vault form: a contact's name",
       "localizations": {
@@ -10849,6 +10882,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İyi: Dot böyle yapmayı sürdürür"
+          }
+        }
+      }
+    },
+    "Google Gemini Live": {
+      "comment": "Voice settings: calls go through Google's voice service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Gemini Live"
           }
         }
       }
@@ -11521,6 +11565,17 @@
         }
       }
     },
+    "I am on it.": {
+      "comment": "Call without a voice service: spoken once while an answer takes a while",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bakıyorum."
+          }
+        }
+      }
+    },
     "I did it": {
       "comment": "Ask dock: says a handed-over step is done",
       "localizations": {
@@ -11864,6 +11919,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başlamadı: %@"
+          }
+        }
+      }
+    },
+    "It ended without an answer. The chat says why.": {
+      "comment": "Call without a voice service: spoken when the work failed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıt vermeden bitti. Nedeni sohbette yazıyor."
           }
         }
       }
@@ -14068,7 +14134,7 @@
       }
     },
     "Morning brief": {
-      "comment": "Activity: the brief Dot writes each morning",
+      "comment": "Activity: name of the section whose read failed\nActivity: the brief Dot writes each morning",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -14371,6 +14437,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seni bekleyenler, sorular, bitenler"
+          }
+        }
+      }
+    },
+    "Needs your Google AI Studio key and credit. What the microphone hears goes to Google.": {
+      "comment": "Voice settings: what a call through Google means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google AI Studio anahtarın ve kredin gerekir. Mikrofonun duyduğu Google'a gider."
           }
         }
       }
@@ -16640,7 +16717,7 @@
       }
     },
     "On its own": {
-      "comment": "Activity: Dot's own initiative while the Mac is idle",
+      "comment": "Activity: Dot's own initiative while the Mac is idle\nActivity: name of the section whose read failed",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18398,7 +18475,7 @@
       }
     },
     "Plugins": {
-      "comment": "Access row: the plugins Dot reads\nActivity: the plugin proposals\nConnect apps: the header of the installed plugins a search found\nSettings: the plugin gallery page's title",
+      "comment": "Access row: the plugins Dot reads\nActivity: name of the section whose read failed\nActivity: the plugin proposals\nConnect apps: the header of the installed plugins a search found\nSettings: the plugin gallery page's title",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -19373,7 +19450,7 @@
       }
     },
     "Ready": {
-      "comment": "Activity: the drafts that wait for the owner",
+      "comment": "Activity: name of the section whose read failed\nActivity: the drafts that wait for the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20106,7 +20183,7 @@
       }
     },
     "Resting": {
-      "comment": "Memory: notes not normally recalled",
+      "comment": "Memory: notes not normally recalled\nSkills: a learned skill no task is offered for now",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20194,7 +20271,7 @@
       }
     },
     "Retry": {
-      "comment": "Retries loading a page shown in the chat\nRun end card: takes the chat back to before the message and sends it again\nToast action: tries again to open the run that could not be reached",
+      "comment": "Activity: retry this section only\nRetries loading a page shown in the chat\nRun end card: takes the chat back to before the message and sends it again\nToast action: tries again to open the run that could not be reached",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23183,7 +23260,7 @@
       }
     },
     "Stop %@": {
-      "comment": "VoiceOver: the Stop button of a helper row; the argument is the helper's title",
+      "comment": "VoiceOver on Stop beside a chat at work; the argument is the chat's title\nVoiceOver: the Stop button of a helper row; the argument is the helper's title",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23326,7 +23403,7 @@
       }
     },
     "Stopping…": {
-      "comment": "Helper state: the owner pressed Stop and it has not ended yet\nHelper state: the owner pressed Stop, the helper has not ended yet",
+      "comment": "A stop is on its way to the Mac\nHelper state: the owner pressed Stop and it has not ended yet\nHelper state: the owner pressed Stop, the helper has not ended yet",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23799,6 +23876,17 @@
         }
       }
     },
+    "Talk could not start: the microphone could not be opened. Close other apps that use it, then try again.": {
+      "comment": "Call without a voice service: the audio could not be opened",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama başlayamadı: mikrofon açılamadı. Mikrofonu kullanan diğer uygulamaları kapatıp yeniden dene."
+          }
+        }
+      }
+    },
     "Talk could not start: the voice service's credit is used up. Add credit in Google AI Studio, then try again. Writing to Dot goes on as before.": {
       "comment": "Debug fixture: the Mac's words when the voice service has no credit left",
       "localizations": {
@@ -23806,6 +23894,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Konuşma başlayamadı: ses servisinin kredisi bitti. Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
+          }
+        }
+      }
+    },
+    "Talk could not start: this iPhone cannot write down your language yet. Turn on Dictation in the iPhone's Settings › General › Keyboard and add your language there, then try again.": {
+      "comment": "Call without a voice service: the phone has no on-device recognizer for the language",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama başlayamadı: bu iPhone dilini henüz yazıya çeviremiyor. iPhone'un Ayarlar › Genel › Klavye bölümünde Dikte'yi aç, dilini ekle ve yeniden dene."
           }
         }
       }
@@ -23832,6 +23931,17 @@
         }
       }
     },
+    "Talk ended: nobody spoke for three minutes.": {
+      "comment": "Call without a voice service: a long silence ended it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama bitti: üç dakika kimse konuşmadı."
+          }
+        }
+      }
+    },
     "Talk ended: something else took the microphone (a call, Siri). A task at work goes on; its answer will be in the chat.": {
       "comment": "Talk: an interruption ended the session",
       "localizations": {
@@ -23850,6 +23960,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Konuşma bitti: mikrofon Mac'ine hiç ses göndermedi. Konuşmayı yeniden dene; yine olursa Dot'u yeniden başlat."
+          }
+        }
+      }
+    },
+    "Talk ended: the microphone went away.": {
+      "comment": "Call without a voice service: the microphone was disconnected",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama bitti: mikrofonun bağlantısı kesildi."
+          }
+        }
+      }
+    },
+    "Talk ended: this iPhone could not hear you. %@": {
+      "comment": "Call without a voice service: the phone's recognizer failed several times in a row; the argument is its own words",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görüşme bitti: bu iPhone seni duyamadı. %@"
+          }
+        }
+      }
+    },
+    "Talk ended: your Mac has not begun on what you said. It is in the chat and goes on when your Mac is reached.": {
+      "comment": "Call without a voice service: the Mac did not take the message in time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama bitti: Mac'in söylediğine henüz başlamadı. Mesajın sohbette, Mac'ine ulaşılınca devam eder."
           }
         }
       }
@@ -23938,6 +24081,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saatini değiştirmek için sabah özetine ya da akşam değerlendirmesine dokun."
+          }
+        }
+      }
+    },
+    "Tap to interrupt": {
+      "comment": "Call without a voice service: a tap on the face stops the voice and listens",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sözünü kesmek için dokun"
           }
         }
       }
@@ -24778,6 +24932,17 @@
         }
       }
     },
+    "The answer is in the chat.": {
+      "comment": "Call without a voice service: spoken when the answer is only code, a table or a file",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıt sohbette."
+          }
+        }
+      }
+    },
     "The app's language": {
       "comment": "General › Voice › Dictation language: follow the app",
       "localizations": {
@@ -25452,6 +25617,17 @@
         }
       }
     },
+    "The rest is in the chat.": {
+      "comment": "Call without a voice service: spoken after the start of a long answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devamı sohbette."
+          }
+        }
+      }
+    },
     "The result could not be verified.": {
       "comment": "Private notification: a task outcome was not verified",
       "localizations": {
@@ -26036,7 +26212,7 @@
       }
     },
     "This chat was deleted": {
-      "comment": "Chat subtitle: the chat was deleted",
+      "comment": "Chat subtitle: the chat was deleted\nChat subtitle: the chat was deleted on the Mac or the web",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -26174,6 +26350,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu iPhone'un kısıtlamaları (Ekran Süresi veya bir profil) Dot Next'in buna erişmesini engelliyor. Bunu yalnızca kısıtlamaları koyan kişi değiştirebilir."
+          }
+        }
+      }
+    },
+    "This iPhone, free": {
+      "comment": "Voice settings: calls are heard and spoken by the phone itself",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone, ücretsiz"
           }
         }
       }
@@ -26603,7 +26790,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: the section of today's runs\nChat settings section: the day in a new chat and on Home",
+      "comment": "Activity: name of the section whose read failed\nActivity: the section of today's runs\nChat settings section: the day in a new chat and on Home",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27853,7 +28040,7 @@
       }
     },
     "Waiting for your approval": {
-      "comment": "Connect apps and Activity: the plugin servers the owner has not approved\nVoiceOver, the mascot's state: an approval ask waits on the owner",
+      "comment": "Activity: name of the section whose read failed\nConnect apps and Activity: the plugin servers the owner has not approved\nVoiceOver, the mascot's state: an approval ask waits on the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28029,7 +28216,7 @@
       }
     },
     "Watchers": {
-      "comment": "Activity: what Dot keeps an eye on for the owner",
+      "comment": "Activity: name of the section whose read failed\nActivity: what Dot keeps an eye on for the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28084,7 +28271,7 @@
       }
     },
     "Weekdays": {
-      "comment": "New schedule: runs Monday to Friday",
+      "comment": "New schedule: repeats Monday to Friday\nNew schedule: runs Monday to Friday",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28612,7 +28799,7 @@
       }
     },
     "While you were away": {
-      "comment": "Activity: the card of what Dot did on its own",
+      "comment": "Activity: name of the section whose read failed\nActivity: the card of what Dot did on its own",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28810,7 +28997,7 @@
       }
     },
     "Working": {
-      "comment": "Bot profile: a chat is at work\nBot profile: the bot has a run at work\nChat list filter: chats with work going on\nChat list section: chats with a run at work\nChat row: a run of the chat is at work\nComponent gallery (debug builds): a heading or sample text\nStatus word: a run is at work\nSystem: a service works",
+      "comment": "Bot profile: a chat is at work\nBot profile: the bot has a run at work\nChat list filter: chats with work going on\nChat list section: chats with a run at work\nChat row: a run of the chat is at work\nComponent gallery (debug builds): a heading or sample text\nLive Activity: task working\nStatus word: a run is at work\nSystem: a service works",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -29627,6 +29814,17 @@
         }
       }
     },
+    "Your iPhone writes down what you say and reads the answer aloud. For a more natural voice, download one in the iPhone's Settings › Accessibility.": {
+      "comment": "Voice settings: what a call by the phone itself means",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone'un söylediğini yazıya çevirir ve yanıtı sesli okur. Daha doğal bir ses için iPhone'un Ayarlar › Erişilebilirlik bölümünden ses indir."
+          }
+        }
+      }
+    },
     "Your lines are kept as you write them.": {
       "comment": "Memory: how Dot's and the owner's lines differ",
       "localizations": {
@@ -30099,7 +30297,7 @@
       }
     },
     "it was changed somewhere else after you opened it. Close this form and open it again.": {
-      "comment": "Schedule edit: a save was refused because the schedule changed meanwhile",
+      "comment": "Schedule edit: a save was refused because the schedule changed meanwhile; follows “That did not work: ”",
       "localizations": {
         "tr": {
           "stringUnit": {

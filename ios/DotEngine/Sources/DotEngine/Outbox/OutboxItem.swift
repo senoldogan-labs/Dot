@@ -101,6 +101,9 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     /// steer kept by a build before routing, which still goes straight to its run, so that a steer whose answer was lost
     /// is never sent again under another of the daemon's kinds of key (plan §11). Fixed when the item is made.
     public let routesSteer: Bool?
+    /// Whether the owner said the message aloud in a call this iPhone hears (item 3952): the Mac then has its outward steps
+    /// wait for a tap. `nil` for a typed one, and for an item kept by a build before calls did so.
+    let spoken: Bool?
     /// Whether the message was on its way to the Mac at least once: set before its key is sent, after its files are up. `nil`
     /// for an item kept by a build before this was recorded.
     var keyLeft: Bool?
@@ -108,18 +111,23 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
     var receiptDeadline: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case id, action, kind, createdAt, attempts, phase, failure, routesSteer, keyLeft, receiptDeadline
+        case id, action, kind, createdAt, attempts, phase, failure, routesSteer, spoken, keyLeft, receiptDeadline
     }
 
     public init(id: String, action: Action, createdAt: Double) {
-        self.init(id: id, action: action, createdAt: createdAt, routesSteer: Self.routes(action))
+        self.init(id: id, action: action, createdAt: createdAt, routesSteer: Self.routes(action), spoken: nil)
     }
 
-    private init(id: String, action: Action, createdAt: Double, routesSteer: Bool?) {
+    init(id: String, action: Action, createdAt: Double, spoken: Bool?) {
+        self.init(id: id, action: action, createdAt: createdAt, routesSteer: Self.routes(action), spoken: spoken)
+    }
+
+    private init(id: String, action: Action, createdAt: Double, routesSteer: Bool?, spoken: Bool?) {
         self.id = id
         self.action = action
         self.kind = Self.kind(of: action)
         self.routesSteer = routesSteer
+        self.spoken = spoken
         self.keyLeft = false
         self.createdAt = createdAt
         self.attempts = 0
@@ -212,7 +220,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
         guard case .steer(_, let thread, let text, let images, let uploaded) = action else { return self }
         var copy: OutboxItem = OutboxItem(
             id: id, action: .steer(run: run, thread: thread, text: text, images: images, uploaded: uploaded), createdAt: createdAt,
-            routesSteer: routesSteer)
+            routesSteer: routesSteer, spoken: spoken)
         copy.attempts = attempts
         copy.phase = phase
         copy.failure = failure
@@ -232,7 +240,7 @@ public struct OutboxItem: Codable, Sendable, Equatable, Identifiable {
             case .newChat(let text, let images, _, let start, let agent): .newChat(text: text, images: images, uploaded: uploaded, start: start, agent: agent)
             default: action
             }
-        var copy: OutboxItem = OutboxItem(id: id, action: next, createdAt: createdAt, routesSteer: routesSteer)
+        var copy: OutboxItem = OutboxItem(id: id, action: next, createdAt: createdAt, routesSteer: routesSteer, spoken: spoken)
         copy.attempts = attempts
         copy.phase = phase
         copy.failure = failure

@@ -59,9 +59,9 @@ final class ChatChoicesTests: XCTestCase {
 
     func testAChoiceForOneMessageGoesWithTheMessageAlone() throws {
         let armed: [String: JSONValue] = try object(
-            QueueMessage(text: "go", key: "k", attachments: [], skills: [], accounts: [], planFirst: false, once: OneMessage.ultrathink.rawValue))
+            QueueMessage(text: "go", key: "k", attachments: [], skills: [], accounts: [], planFirst: false, once: OneMessage.ultrathink.rawValue, spoken: nil))
         XCTAssertEqual(armed["once"]?.string, "ultrathink")
-        let plain: [String: JSONValue] = try object(QueueMessage(text: "go", key: "k", attachments: [], skills: [], accounts: [], planFirst: false, once: nil))
+        let plain: [String: JSONValue] = try object(QueueMessage(text: "go", key: "k", attachments: [], skills: [], accounts: [], planFirst: false, once: nil, spoken: nil))
         XCTAssertNil(plain["once"], "left out: the daemon's own level")
     }
 

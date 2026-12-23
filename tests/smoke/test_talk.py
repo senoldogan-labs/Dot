@@ -425,6 +425,46 @@ async def test_a_spoken_request_steered_into_a_typed_run_makes_it_tap(
     assert (await manager.wait(typed.id)).status == "done"
 
 
+@pytest.mark.parametrize("into_a_typed_run", [False, True])
+async def test_words_said_in_a_call_the_iphone_hears_wait_for_a_tap(
+    served: tuple[RunManager, int], runtime: Runtime, replies: Replies, into_a_typed_run: bool
+) -> None:
+    """The iPhone's own call sends what it heard as a message marked ``spoken`` (item 3952): the mail of the run it
+    starts, or of the typed run it goes into, waits for the tap in yolo, as a Talk session's request does."""
+    manager, port = served
+    thread: ThreadRecord = await _chat(runtime, "yolo")
+    await _settled(manager)
+    replies.clear()
+    if into_a_typed_run:
+        replies.push(ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)))
+    else:
+        replies.push(finish("Hi."))
+    replies.push(
+        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": SENDMAIL}),)),
+        finish("Not sent."),
+    )
+    typed: RunRecord = await manager.start(
+        "Disari aktar", "task", None, thread.id, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+    )
+    if not into_a_typed_run:
+        await manager.wait(typed.id)
+    async with runtime.bus.subscribe_kinds(frozenset({"approval_requested"})) as asked:
+        async with _api(port) as api:
+            sent: httpx.Response = await api.post(
+                f"/api/threads/{thread.id}/queue",
+                json={"text": "Bitince Ayseye mail at", "steer": into_a_typed_run, "spoken": True},
+            )
+        assert sent.status_code == 201, sent.text
+        async with asyncio.timeout(_WAIT_S):
+            event = await asked.queue.get()
+    asking: RunRecord = await runtime.store.get_run(event.run_id)
+    assert (asking.id == typed.id, asking.source) == (into_a_typed_run, UI_SOURCE if into_a_typed_run else VOICE_SOURCE)
+    pending = await runtime.store.list_approvals("pending", 10)
+    assert [record.tool for record in pending] == ["shell"]
+    await runtime.approvals.resolve(pending[0].id, False, "test", "", None)
+    assert (await manager.wait(asking.id)).status == "done"
+
+
 async def test_a_spoken_request_moved_onto_a_typed_run_makes_it_tap(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
 ) -> None:

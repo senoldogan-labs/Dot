@@ -68,13 +68,39 @@ func chatNews(_ heard: ChatHeard, picture: ChatPicture, ear: ChatEar) -> (heard:
         return (.listening(keys: Set(keys), since: picture.newest), [])
     case .listening(let keys, let since):
         guard ear != .away else { return (heard, []) }
-        let answers: [FinishedAnswer] = picture.answers.filter { !keys.contains($0.key) }
-        let asks: [Ask] = picture.asks.filter { !keys.contains($0.id) }
-        let next: ChatHeard = .listening(keys: keys.union(answers.map(\.key)).union(asks.map(\.id)), since: since)
-        guard ear == .here else { return (next, []) }
-        let said: [ChatNews] = answers.filter { $0.ended > since }.compactMap { spokenStart($0.markdown).map { .answer(start: $0) } }
-        return (next, said + asks.map { .ask($0) })
+        let fresh = unheard(keys: keys, since: since, picture: picture)
+        guard ear == .here else { return (fresh.heard, []) }
+        let said: [ChatNews] = fresh.answers.compactMap { spokenStart($0.markdown).map { .answer(start: $0) } }
+        return (fresh.heard, said + fresh.asks.map { .ask($0) })
     }
+}
+
+/// What a call of this iPhone's own (item 3952) has yet to say of `picture`, whole, and what is heard then. Pure.
+func freshNews(_ heard: ChatHeard, picture: ChatPicture) -> (heard: ChatHeard, answers: [FinishedAnswer], asks: [Ask]) {
+    guard case .listening(let keys, let since) = heard else {
+        return (chatNews(heard, picture: picture, ear: .talking).heard, [], [])
+    }
+    return unheard(keys: keys, since: since, picture: picture)
+}
+
+/// The answers and cards of `picture` not among `keys`, an answer older than `since` left out. Pure.
+private func unheard(keys: Set<String>, since: Double, picture: ChatPicture) -> (heard: ChatHeard, answers: [FinishedAnswer], asks: [Ask]) {
+    let answers: [FinishedAnswer] = picture.answers.filter { !keys.contains($0.key) }
+    let asks: [Ask] = picture.asks.filter { !keys.contains($0.id) }
+    let next: ChatHeard = .listening(keys: keys.union(answers.map(\.key)).union(asks.map(\.id)), since: since)
+    return (next, answers.filter { $0.ended > since }, asks)
+}
+
+/// The lines of an answer a call reads aloud: its words, without its code and its tables, which are read in the chat. Pure.
+func callLines(_ markdown: String) -> [String] {
+    drawnBlocks(markdown).flatMap { block in
+        switch block {
+        case .code, .table: [String]()
+        default: spokenLines(block)
+        }
+    }
+    .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    .filter { !$0.isEmpty }
 }
 
 /// How much of an answer or a question is said.

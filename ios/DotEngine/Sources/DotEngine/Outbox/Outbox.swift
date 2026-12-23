@@ -203,15 +203,20 @@ public actor Outbox {
                 names.append(name)
             }
         }
-        try enqueue(action, id: id, names: names, firstAttemptAt: nil, failure: nil)
+        try enqueue(action, id: id, names: names, firstAttemptAt: nil, failure: nil, spoken: nil)
     }
 
     /// Stores typed attachments alongside legacy JPEGs without changing the outbox's message format.
     public func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment]) throws {
-        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil, failure: nil)
+        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil, failure: nil, spoken: nil)
     }
 
-    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?, failure: OutboxItem.Failure?) throws {
+    /// Keeps a message the owner said aloud in a call (item 3952), marked as one until the Mac has it.
+    func enqueueSpoken(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment]) throws {
+        try enqueue(action, id: id, attachments: attachments, firstAttemptAt: nil, failure: nil, spoken: true)
+    }
+
+    func enqueue(_ action: OutboxItem.Action, id: String, attachments: [OutgoingAttachment], firstAttemptAt: Double?, failure: OutboxItem.Failure?, spoken: Bool?) throws {
         try takeInDisk()
         var names: [String] = []
         do {
@@ -232,7 +237,7 @@ public actor Outbox {
                 try data.write(to: imageFolder.appending(path: name), options: [.atomic])
                 names.append(name)
             }
-            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt, failure: failure)
+            try enqueue(action, id: id, names: names, firstAttemptAt: firstAttemptAt, failure: failure, spoken: spoken)
         } catch {
             for name in names { removeImage(named: name) }
             // The copy that was being made when the failure came has no record yet.
@@ -241,7 +246,7 @@ public actor Outbox {
         }
     }
 
-    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?, failure: OutboxItem.Failure?) throws {
+    private func enqueue(_ action: OutboxItem.Action, id: String, names: [String], firstAttemptAt: Double?, failure: OutboxItem.Failure?, spoken: Bool?) throws {
         let kept: OutboxItem.Action =
             switch action {
             case .message(let thread, let text, _, _, let picks): names.isEmpty ? action : .message(thread: thread, text: text, images: names, uploaded: [], picks: picks)
@@ -251,7 +256,7 @@ public actor Outbox {
             default: action
             }
         let now = clock.now()
-        var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now)
+        var item = OutboxItem(id: id, action: kept, createdAt: firstAttemptAt ?? now, spoken: spoken)
         if firstAttemptAt != nil {
             item.attempts = 1
             item.keyLeft = true
@@ -458,7 +463,7 @@ public actor Outbox {
             case .newChat(let text, _, _, let start, let agent): .newChat(text: text, images: old.images, uploaded: [], start: start, agent: agent)
             default: action
             }
-        return OutboxItem(id: key, action: next, createdAt: clock.now())
+        return OutboxItem(id: key, action: next, createdAt: clock.now(), spoken: old.spoken)
     }
 
     /// Starts sending, or goes on: the app is in front, the link is back.
@@ -797,7 +802,8 @@ public actor Outbox {
         switch item.action {
         case .message(let thread, let text, _, _, let picks):
             let message: QueueMessage = QueueMessage(
-                text: text, key: item.id, attachments: ids, skills: picks.skills, accounts: picks.accounts, planFirst: picks.planFirst, once: picks.once)
+                text: text, key: item.id, attachments: ids, skills: picks.skills, accounts: picks.accounts, planFirst: picks.planFirst, once: picks.once,
+                spoken: item.spoken)
             return .delivered(item, queue: try await api.queue(message, thread: thread))
         case .steer(let run, let thread, let text, _, _):
             guard item.routesSteer == true else {
@@ -807,7 +813,7 @@ public actor Outbox {
             // Routed first (item 2441): what the router leaves in the chat goes into its run at work; an unrelated request
             // starts a task of its own, said as a routed message is (`QueueView.routed`); with no run at work any more it is
             // queued, and starts as the chat's next run.
-            let queue: QueueView = try await api.steer(RoutedSteerMessage(text: text, key: item.id, attachments: ids), thread: thread)
+            let queue: QueueView = try await api.steer(RoutedSteerMessage(text: text, key: item.id, attachments: ids, spoken: item.spoken), thread: thread)
             guard let into: String = queue.steeredRunId else { return .delivered(item, queue: queue) }
             return .steered(into == run ? item : item.steering(into))
         case .newChat(let text, _, _, let start, let agent):
