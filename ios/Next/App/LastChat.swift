@@ -135,6 +135,15 @@ extension AppModel {
             catalogsComplete: canConfirmLastChatOwner)
     }
 
+    /// The route a notified or linked run's chat opens by (item 3743): under who has the chat now, as at a cold launch. The
+    /// run names the bot it ran as, which may be deleted since; its chats are Dot's then.
+    func route(forRunOf agent: String?, in thread: String) -> BotRoute {
+        let named: String = agent ?? dotAgentId
+        return BotRoute(
+            restoring: LastChat(mac: host?.name ?? "", bot: named, thread: thread),
+            confirmedOwner: lastChatOwner(savedBot: named, thread: thread))
+    }
+
     /// A chat is on screen under `bot`: it is the one a cold launch comes back to. A model with no paired Mac (a
     /// fixture, the warm-up) keeps nothing.
     func noteLastChat(bot: String, thread: String) {

@@ -52,6 +52,8 @@ struct HomeShell: View {
     /// The run a push or a link named that the Mac could not be asked for, and the toast that offers to try again.
     @State private var openFailed: RunRequest?
     @State private var toast: ToastMessage?
+    /// A toast said while a sheet stood over the shell.
+    @State private var toastUnderSheet: ToastMessage?
     /// Dot's welcome streamed once for an empty Dot (item 2185): forgotten once a chat exists, so an empty Dot again streams it again.
     @AppStorage(PrefKey.welcomeStreamed) private var welcomeStreamed: Bool = false
     /// The cold launch's one restore (item 3444) has been settled: opened, refused, or overtaken by the owner's own
@@ -132,26 +134,31 @@ struct HomeShell: View {
         .task(id: model.requestedRun) { [request = model.requestedRun] in
             guard let request, !Task.isCancelled, model.requestedRun == request, model.settingsAPI != nil else { return }
             let run: String = request.run
+            let stoodOn: HomePlace = place
             // A push, a link and Activity open a run through one resolver (item 2845): the chat at the top of its
             // delegations; an older payload with only the run's id is enough.
             switch await model.resolveRun(run, rootThread: nil) {
             case .success(let target):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
-                tab = homeTabAfterChatOpens(tab)
-                showsNewBot = false
-                showsWritePicker = false
-                // A run of a group chat opens under its team's header (the screen finds the team by the chat).
-                selection = BotRoute(bot: target.agent ?? dotAgentId, thread: target.thread, find: nil)
+                if model.goneChats.contains(target.thread) {
+                    say(ToastMessage(
+                        id: UUID(), text: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"),
+                        systemImage: "exclamationmark.triangle", actionTitle: nil))
+                } else if !place.ownerMoved(from: stoodOn) {
+                    tab = homeTabAfterChatOpens(tab)
+                    closeSheets()
+                    selection = model.route(forRunOf: target.agent, in: target.thread)
+                }
             case .failure(let box):
                 guard !Task.isCancelled, model.requestedRun == request else { return }
                 PhonePush.log.warning("Could not open the notified run run=\(run, privacy: .public) failure=\(String(describing: box.failure), privacy: .private)")
                 // A link whose chat is gone lands on Home (item 3450); a push's failure leaves the screen as it is.
-                selection = request.selectionOnFailure(selection)
+                if !place.ownerMoved(from: stoodOn) { selection = request.selectionOnFailure(selection) }
                 // The Mac out of reach says so, with a Retry that opens the run again; other refusals say why.
                 openFailed = request
-                toast = ToastMessage(
+                say(ToastMessage(
                     id: UUID(), text: failureWords(box.failure, macPlace: activityMacPlace), systemImage: "exclamationmark.triangle",
-                    actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil)
+                    actionTitle: box.failure == .unreachable ? String(localized: "Retry", comment: "Toast action: tries again to open the run that could not be reached") : nil))
             }
             model.finishRunRequest(request)
         }
@@ -161,12 +168,17 @@ struct HomeShell: View {
             model.finishAnotherMacLink(link)
             tab = .chats
             selection = nil
-            toast = ToastMessage(
+            say(ToastMessage(
                 id: UUID(),
                 text: String(
                     localized: "This is for a different Mac than the one paired with this phone.",
                     comment: "Toast: a chat link or a notification opened on the phone belongs to a Mac this phone is not paired with"),
-                systemImage: "exclamationmark.triangle", actionTitle: nil)
+                systemImage: "exclamationmark.triangle", actionTitle: nil))
+        }
+        .onChange(of: sheetOpen) { _, open in
+            guard !open, let held = toastUnderSheet else { return }
+            toastUnderSheet = nil
+            toast = held
         }
         .toastHost($toast, seconds: 8) { _ in
             if let request = openFailed { model.requestRun(request.run, source: request.source) }
@@ -317,6 +329,13 @@ struct HomeShell: View {
 
     /// Whether a sheet of the shell stands open, which a key first closes.
     private var sheetOpen: Bool { showsNewBot || showsNewTeam || showsWritePicker }
+
+    private var place: HomePlace { HomePlace(tab: tab, chat: selection) }
+
+    /// Says a toast of the shell. A sheet covers it, so its seconds start once the sheet is gone (item 3743).
+    private func say(_ message: ToastMessage) {
+        if sheetOpen { toastUnderSheet = message } else { toast = message }
+    }
 
     private func closeSheets() {
         showsNewBot = false
