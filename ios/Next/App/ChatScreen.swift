@@ -1232,9 +1232,12 @@ struct ChatScreen: View {
                             }
                         } label: { words }
                     }
+                    // "Edit" is narrower than the 44 pt it answers to: the room beside it keeps a tap on its edge from
+                    // sending the message again (item 3919).
                     WordTarget(title: String(localized: "Try again", comment: "Under a refused message: sends it again")) { words in
                         Button { model.retry(key) } label: { words }
                     }
+                    .padding(.leading, Space.xs)
                 }
             }
         }

@@ -124,9 +124,10 @@ struct SavedPage: View {
         .navigationTitle(macPlace)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: Binding(get: { search }, set: { text in
+            // What was found last stays until the new answer is here (item 3919); a failure gives way to the wait.
             if savedQuery(text) != savedQuery(search) {
                 reads.changedSearch()
-                state = .loading
+                if state.value == nil { state = .loading }
             }
             search = text
         }), placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search Saved", comment: "Saved: search by name"))
@@ -239,6 +240,7 @@ struct SavedPage: View {
             try await api.deleteSaved(output.id)
             problem = nil
         } catch {
+            model.logger.warning("removing a saved page failed id=\(output.id, privacy: .public) error=\(String(describing: error), privacy: .public)")
             problem = savedRemovalFailure(error)
         }
         await load()

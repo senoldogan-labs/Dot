@@ -119,7 +119,8 @@ private final class SetupReply: URLProtocol, @unchecked Sendable {
     #expect(!setup.busy)
 }
 
-/// A stand-in engine whose read of 1Password's vaults ends only when the test lets it.
+/// A stand-in engine whose read of 1Password's vaults, and whose answer to a key for it, end only when the test lets
+/// them.
 private final class LateReply: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var held: [LateReply] = []
     private static let lock = NSLock()
@@ -134,7 +135,7 @@ private final class LateReply: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         switch request.url?.path {
         case "/api/proof": answer(200, fixtureProofJSON(for: request, key: "setup-key"))
-        case "/api/vault": Self.hold(self)
+        case "/api/vault", "/api/vault/token": Self.hold(self)
         default: answer(200, #"{"cli":"/op","app":true,"connected":true,"vaults":[],"error":null}"#)
         }
     }
@@ -148,33 +149,64 @@ private final class LateReply: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Test(.serialized, arguments: [
-    (200, #"{"cli":"/op","app":true,"connected":false,"vaults":[],"error":null}"#),
-    (500, #"{"message":"1Password did not answer"}"#),
-])
-@MainActor func setupReadThatEndsAfterAPressChangesNothing(code: Int, body: String) async throws {
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: home) }
-    try "setup-key".write(to: home.appendingPathComponent("api-token"), atomically: true, encoding: .utf8)
-    let config = URLSessionConfiguration.ephemeral
-    config.protocolClasses = [LateReply.self]
-    let session = URLSession(configuration: config)
-    defer { session.invalidateAndCancel() }
-    let setup = SetupModel(client: EngineClient(home: home, session: session), words: englishWords, open: { _ in })
-    setup.show(.vault)
+/// One at a time: they share the stand-in's waiting answers.
+@Suite(.serialized) @MainActor struct LateVaultTests {
+    @Test(arguments: [
+        (200, #"{"cli":"/op","app":true,"connected":false,"vaults":[],"error":null}"#),
+        (500, #"{"message":"1Password did not answer"}"#),
+    ])
+    func setupReadThatEndsAfterAPressChangesNothing(code: Int, body: String) async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try "setup-key".write(to: home.appendingPathComponent("api-token"), atomically: true, encoding: .utf8)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LateReply.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let setup = SetupModel(client: EngineClient(home: home, session: session), words: englishWords, open: { _ in })
+        setup.show(.vault)
 
-    let read = Task { await setup.read(.vault) }
-    var late: LateReply?
-    while late == nil {
-        try await Task.sleep(for: .milliseconds(5))
-        late = LateReply.takeHeld()
+        let read = Task { await setup.read(.vault) }
+        var late: LateReply?
+        while late == nil {
+            try await Task.sleep(for: .milliseconds(5))
+            late = LateReply.takeHeld()
+        }
+        await setup.connectVault()
+        #expect(setup.vault?.connected == true)
+        late?.answer(code, body)
+        await read.value
+
+        #expect(setup.vault?.connected == true)
+        #expect(setup.readProblem == nil)
     }
-    await setup.connectVault()
-    #expect(setup.vault?.connected == true)
-    late?.answer(code, body)
-    await read.value
 
-    #expect(setup.vault?.connected == true)
-    #expect(setup.readProblem == nil)
+    /// Item 3919: 1Password may take minutes to answer, and the owner has gone back to the list by then.
+    @Test func aPressThatFailsAfterItsViewWasLeftSaysNothingOnAnother() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try "setup-key".write(to: home.appendingPathComponent("api-token"), atomically: true, encoding: .utf8)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LateReply.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let setup = SetupModel(client: EngineClient(home: home, session: session), words: englishWords, open: { _ in })
+
+        for leaves in [false, true] {
+            setup.show(.vault)
+            let press = Task { await setup.useVaultKey("ops_SECRET") }
+            var late: LateReply?
+            while late == nil {
+                try await Task.sleep(for: .milliseconds(5))
+                late = LateReply.takeHeld()
+            }
+            if leaves { setup.show(.list) }
+            late?.answer(500, #"{"message":"1Password did not answer"}"#)
+            await press.value
+            #expect(setup.problem == (leaves ? nil : "1Password did not answer"))
+            #expect(!setup.busy)
+        }
+    }
 }

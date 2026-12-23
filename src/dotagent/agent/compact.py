@@ -250,10 +250,12 @@ def render_transcript(messages: Sequence[Message]) -> str:
     return "\n".join(lines)
 
 
-def _step_lines(message: Message) -> list[str]:
-    """The lines of :func:`render_recent_steps` for one message, each masked before it is shortened, so that a cut
-    never leaves a part of a secret too short to be recognised, and one that says where images were."""
-    return [*_said_lines(message), *_images_line(message)]
+def _step_entries(message: Message) -> list[str]:
+    """What :func:`render_recent_steps` keeps or leaves out of one message: its lines, each masked before it is
+    shortened, so that a cut never leaves a part of a secret too short to be recognised. The line that says where
+    images were is of one piece with the line it speaks of (item 3919)."""
+    said: list[str] = _said_lines(message)
+    return ["\n".join((*said[:1], *_images_line(message))), *said[1:]] if said else _images_line(message)
 
 
 def _said_lines(message: Message) -> list[str]:
@@ -284,7 +286,7 @@ def render_recent_steps(messages: Sequence[Message], max_chars: int) -> str:
     transcript cut in the middle at 30,000 characters had taken out the steps where the work was done (the judge said
     no call had applied a branch protection five minutes after the run applied it, and that no mail had been deleted
     after ten were moved to the trash)."""
-    lines: list[str] = [line for message in messages for line in _step_lines(message)]
+    lines: list[str] = [entry for message in messages for entry in _step_entries(message)]
     whole: str = "\n".join(lines)
     if len(whole) <= max_chars:
         return whole
