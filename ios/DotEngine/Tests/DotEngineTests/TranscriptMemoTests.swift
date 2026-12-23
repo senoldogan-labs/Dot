@@ -81,6 +81,15 @@ final class TranscriptMemoTests: XCTestCase {
         XCTAssertTrue(memo.runs["run_b"] === b, "a finished run is taken from the memo")
         XCTAssertFalse(memo.runs["run_c"] === c, "the run that changed is built again")
 
+        // Words, thinking and printed text come many times a second: none reads the run's events again (item 3644).
+        let stored: StoredRows = try XCTUnwrap(memo.runs["run_c"]).stored
+        same(streamed.writing("Almost there now", run: "run_c"), memo: memo, "after more words")
+        same(streamed.printing("ok 1", call: "c9", run: "run_c"), memo: memo, "after a command printed")
+        XCTAssertTrue(try XCTUnwrap(memo.runs["run_c"]).stored === stored, "live text alone reads no stored event")
+        same(chat(held + [event(41, "run_c", "tool_call", ["call_id": .string("c9"), "tool": .string("shell"), "args": .object([:])]),
+            event(43, "run_c", "tool_result", ["call_id": .string("c9"), "ok": .bool(true), "text": .string("ok")])]), memo: memo, "after its result")
+        XCTAssertFalse(try XCTUnwrap(memo.runs["run_c"]).stored === stored, "a stored event is read")
+
         // The helper of run_b ends: run_b's rows hold the pictures of the runs it delegated to, so run_b is built again,
         // and run_a is not.
         let ended: ChatProjection = chat(
