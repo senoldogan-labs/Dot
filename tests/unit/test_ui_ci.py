@@ -335,14 +335,15 @@ def test_the_smoke_job_runs_on_dots_own_mac_and_never_for_a_fork() -> None:
 def test_the_engine_job_of_a_pull_request_runs_on_dots_own_mac_and_a_forks_never_does() -> None:
     """Item 3442: GitHub's macOS runners were the queue's bottleneck (64 runs queued, one in progress, 2026-12-18), so
     a pull request of this repository runs the gate's `engine` job on Dot's own Mac. A fork's, and any other event's,
-    keeps GitHub's runner. The Mac's job user has no sudo, so the Xcode step is GitHub's only."""
+    keeps GitHub's runner, an Intel one (item 3936). The Mac's job user has no sudo, so the Xcode step is GitHub's
+    only."""
     job = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["engine"]
     runs_on = " ".join(str(job["runs-on"]).split())
     assert runs_on.startswith(
         "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' && "
         "github.event.pull_request.head.repo.full_name == github.repository && "
     ), runs_on
-    assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}""" in runs_on, runs_on
+    assert """fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}""" in runs_on, runs_on
     xcode = next(step for step in job["steps"] if step.get("name") == "Xcode")
     assert xcode["if"] == "runner.environment == 'github-hosted'"
 
@@ -372,7 +373,7 @@ _MAY_BE_DOTS_MAC: tuple[str, ...] = ("self-hosted", "dot-mac", "fromJSON", "matr
 # parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise.
 _SWITCHED: re.Pattern[str] = re.compile(
     r"\$\{\{ vars\.DOT_MACS == 'true' && (?:(?!\|\|)[^()])*?"
-    r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| 'macos-(?:26|latest)' \}\}"""
+    r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| 'macos-(?:26|26-intel|latest)' \}\}"""
 )
 
 

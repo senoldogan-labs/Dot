@@ -148,8 +148,9 @@ jobs:
 
   engine:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}
-    runs-on: macos-26
-    timeout-minutes: 20
+    # An Intel Mac, as `build` below (item 3936).
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,12 +176,14 @@ jobs:
     # A pull request of this repository builds on Dot's own Macs (item 3845): GitHub at times gives this job no runner
     # for a quarter of an hour, and the merge waits. Item 3448 had moved it to GitHub's as the two Macs were full, but
     # of the long test parts, which no pull request runs any more. Every other event keeps GitHub's runner.
-    # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
+    # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an Intel
+    # one, whose pool has machines while the Apple silicon one has none (item 3936). It compiles for arm64 all the same;
+    # the parts that run the app stay on Apple silicon, as an Intel Mac's simulator cannot run it.
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26' }}
-    timeout-minutes: 30
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
