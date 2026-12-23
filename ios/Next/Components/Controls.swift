@@ -82,15 +82,22 @@ struct ChipButtonStyle: ButtonStyle {
 }
 
 /// What scrolls under a bar that floats at a page's foot fades into the page before it gets there, so no words show
-/// through the glass or between the bar and the edge (item 3967).
+/// through the glass or between the bar and the edge (item 3967). The fade is as high as `rise` alone and the ground is
+/// whole from there on: drawn over its whole height it reached the keyboard, and rows showed through the bar (item 4013).
 struct FootFade: View {
+    /// How far above the bar the fade begins; a caller draws it that much above the bar's top.
+    static let rise: CGFloat = Space.xl
     let ground: Color
 
     var body: some View {
-        LinearGradient(
-            stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(0.94), location: 0.42), .init(color: ground, location: 0.6)],
-            startPoint: .top, endPoint: .bottom
-        )
+        VStack(spacing: 0) {
+            LinearGradient(
+                stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(0.8), location: 0.6), .init(color: ground, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: Self.rise)
+            ground
+        }
         .ignoresSafeArea(edges: .bottom)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -102,7 +109,7 @@ struct FloatingFootGround: ViewModifier {
     let ground: Color
 
     func body(content: Content) -> some View {
-        content.padding(.top, Space.xl).background { FootFade(ground: ground) }
+        content.padding(.top, FootFade.rise).background { FootFade(ground: ground) }
     }
 }
 

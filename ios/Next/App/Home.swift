@@ -1341,10 +1341,14 @@ struct HomeList: View {
             .foregroundStyle(Tone.tertiary)
         }
         .padding(.leading, Space.m)
-        .frame(height: 48)
+        .frame(minHeight: 48)
         .interactiveGlass(in: Capsule())
         .padding(.horizontal, Space.gutter)
         .padding(.bottom, Space.xs)
+        // Rows fade into the ground before they reach the field, as under the floating bar (item 4013): no chat
+        // shows through the glass, beside it or under it, and where nothing scrolls the fade is the ground itself,
+        // so no band stands. Drawn above the field's own top, so the list keeps its room.
+        .background { FootFade(ground: Tone.ground).padding(.top, -FootFade.rise) }
         // A debug scene that opens on finds shows them without the keyboard over them.
         .onAppear { if startsSearch == nil { searchFocused = true } }
     }
