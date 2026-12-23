@@ -125,6 +125,11 @@ public actor SyncStore {
     /// Mac refuses it.
     private var removingQueued: [String: AcceptedMessage] = [:]
     private var eventsAtSend: [String: Int] = [:]
+    /// How many stream connections this store has issued, the list's and the chats' together: a number is never issued
+    /// again in the store's life, so a read asked on one cannot land on a later connection of the same list or chat —
+    /// not after a daemon change replaced its picture with a fresh one, nor after a chat closed and reopened from the
+    /// cache, nor after `clear` (item 3968). It is not reset with the state it numbers.
+    private var connectionsIssued: Int = 0
 
     public init(cache: SyncCache, clock: any EngineClock) {
         self.cache = cache
@@ -241,8 +246,14 @@ public actor SyncStore {
 
     // MARK: The list
 
+    /// The number of the connection now opening: the next one, never one issued before (`connectionsIssued`).
+    private func issueConnection() -> Int {
+        connectionsIssued += 1
+        return connectionsIssued
+    }
+
     public func listOpening() -> (Int, [ListEffect]) {
-        let (next, effects): (ListProjection, [ListEffect]) = ListReducer.opening(state.list)
+        let (next, effects): (ListProjection, [ListEffect]) = ListReducer.opening(state.list, connection: issueConnection())
         state.list = next
         publish()
         return (next.marks.connection, effects)
@@ -278,7 +289,10 @@ public actor SyncStore {
         return state.list.marks.connection
     }
 
-    public func listLoaded(_ view: ThreadsView, connection: Int) -> [ListEffect] {
+    /// The list read asked on `connection` came back; `nil` when that connection is no longer the list's, and the
+    /// answer is dropped whole — no rows, no cache write under the daemon heard since (item 3968).
+    public func listLoaded(_ view: ThreadsView, connection: Int) -> [ListEffect]? {
+        guard connection == state.list.marks.connection else { return nil }
         let (next, effects): (ListProjection, [ListEffect]) = ListReducer.loaded(state.list, view: view, connection: connection)
         state.list = next
         state.savedAt["list"] = nil
@@ -287,9 +301,13 @@ public actor SyncStore {
         return effects
     }
 
-    public func listFailed() {
-        state.list = ListReducer.failed(state.list)
+    /// The list read asked on `connection` failed; whether that connection is still the list's, so a stale failure
+    /// halts and retries nothing of the connection that replaced it (item 3968).
+    public func listFailed(_ connection: Int) -> Bool {
+        guard connection == state.list.marks.connection else { return false }
+        state.list = ListReducer.failed(state.list, connection: connection)
         publish()
+        return true
     }
 
     public var listIsLive: Bool { state.list.freshness == .live }
@@ -332,7 +350,7 @@ public actor SyncStore {
 
     public func chatOpening(_ thread: String) -> (Int, String, [SyncEffect]) {
         guard let chat: ChatProjection = state.chats[thread] else { return (0, "", []) }
-        let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(chat)
+        let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.opening(chat, connection: issueConnection())
         state.chats[thread] = next
         publish()
         return (next.marks.connection, next.cursorQuery, effects)
@@ -366,8 +384,10 @@ public actor SyncStore {
         return chat.marks.connection
     }
 
-    public func chatViewLoaded(_ thread: String, view: ThreadView, connection: Int) -> [SyncEffect] {
-        guard let chat: ChatProjection = state.chats[thread] else { return [] }
+    /// The view read asked on `connection` came back; `nil` when the chat is no longer open or that connection is no
+    /// longer its, and the answer is dropped whole — nothing persisted, no accepted message pruned (item 3968).
+    public func chatViewLoaded(_ thread: String, view: ThreadView, connection: Int) -> [SyncEffect]? {
+        guard let chat: ChatProjection = state.chats[thread], connection == chat.marks.connection else { return nil }
         let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.viewLoaded(chat, view: view, connection: connection)
         state.chats[thread] = next
         state.savedAt[thread] = nil
@@ -380,13 +400,15 @@ public actor SyncStore {
 
     /// A page of runs before those held came for the open chat `thread` (`ChatReducer.earlierLoaded`); not saved, as
     /// the pages are never cached.
-    public func chatEarlierLoaded(_ thread: String, runs: [RunRecord], left: Bool) {
-        update(thread) { ChatReducer.earlierLoaded($0, runs: runs, left: left) }
+    public func chatEarlierLoaded(_ thread: String, runs: [RunRecord], left: Bool, connection: Int) {
+        update(thread) { ChatReducer.earlierLoaded($0, runs: runs, left: left, connection: connection) }
     }
 
-    public func chatViewFailed(_ thread: String, missing: Bool) -> [SyncEffect] {
-        guard let chat: ChatProjection = state.chats[thread] else { return [] }
-        let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: missing)
+    /// The view read asked on `connection` failed; `nil` when the chat is no longer open or that connection is no
+    /// longer its, so a stale failure — its 404 included — closes and retries nothing (item 3968).
+    public func chatViewFailed(_ thread: String, missing: Bool, connection: Int) -> [SyncEffect]? {
+        guard let chat: ChatProjection = state.chats[thread], connection == chat.marks.connection else { return nil }
+        let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: missing, connection: connection)
         state.chats[thread] = next
         if missing { cache.removeChat(thread) }
         publish()

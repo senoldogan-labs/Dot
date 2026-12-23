@@ -69,12 +69,18 @@ public enum ListReducer {
         return next
     }
 
-    public static func opening(_ state: ListProjection) -> (ListProjection, [ListEffect]) {
+    /// A new connection of the stream is being opened, on the number the store issued for it (`SyncStore` never issues
+    /// one again, so a read asked before a reset cannot land on this connection, item 3968).
+    public static func opening(_ state: ListProjection, connection: Int) -> (ListProjection, [ListEffect]) {
         var next: ListProjection = state
-        next.marks.connection += 1
+        next.marks.connection = connection
         next.marks.streamOpen = false
         next.marks.viewConnection = nil
         next.marks.synchronizedRevision = nil
+        // A read of the connection before is not this one's: its answer is dropped (`loaded`, `failed`), so it
+        // neither holds this connection's read back nor leaves one owed that nothing would discharge (item 3968).
+        next.marks.viewInFlight = false
+        next.marks.viewOwed = false
         if next.freshness == .live { next.freshness = .syncing }
         return ask(next)
     }
@@ -103,6 +109,8 @@ public enum ListReducer {
     }
 
     public static func loaded(_ state: ListProjection, view: ThreadsView, connection: Int) -> (ListProjection, [ListEffect]) {
+        // An answer asked on an earlier connection says nothing of this one, however new its revision (item 3968).
+        guard connection == state.marks.connection else { return (state, []) }
         var next: ListProjection = state
         next.marks.viewInFlight = false
         if let held: Int = state.revision, held > view.revision {
@@ -113,7 +121,7 @@ public enum ListReducer {
             return row.revision > at
         }
         next.revision = view.revision
-        next.marks.viewConnection = connection == state.marks.connection ? connection : nil
+        next.marks.viewConnection = connection
         if next.freshness == .empty { next.freshness = .cached }
         return woken(state, settle(next))
     }
@@ -140,7 +148,9 @@ public enum ListReducer {
         return next
     }
 
-    public static func failed(_ state: ListProjection) -> ListProjection {
+    /// The read asked on `connection` failed; an earlier connection's failure ends nothing of this one (item 3968).
+    public static func failed(_ state: ListProjection, connection: Int) -> ListProjection {
+        guard connection == state.marks.connection else { return state }
         var next: ListProjection = state
         next.marks.viewInFlight = false
         return next

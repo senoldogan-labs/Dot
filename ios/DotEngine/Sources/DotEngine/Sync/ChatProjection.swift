@@ -97,7 +97,8 @@ public struct RunTimeline: Codable, Sendable, Equatable {
 /// The marks of one connection of a chat's stream: which connection, whether `synchronized` came on it, and which view
 /// read belongs to it.
 public struct SyncMarks: Codable, Sendable, Equatable {
-    /// Counts the stream's connections; a frame or a view of an older one is not taken as this one's.
+    /// The stream's connection, as the store issued it: a number is never issued again in the store's life, so a frame
+    /// or a view of an older one is not taken as this one's, whatever picture replaced the one it was asked on (item 3968).
     public var connection: Int
     public var streamOpen: Bool
     /// The revision `synchronized` named on this connection; `nil` before it came.
@@ -252,14 +253,20 @@ public enum ChatReducer {
         return next
     }
 
-    /// A new connection of the stream is being opened: the view is read beside it (plan §9, R-f #4), not after.
-    public static func opening(_ state: ChatProjection) -> (ChatProjection, [SyncEffect]) {
+    /// A new connection of the stream is being opened, on the number the store issued for it (`SyncStore` never issues
+    /// one again, so a read asked before a reset or a closing cannot land on this connection): the view is read beside
+    /// it (plan §9, R-f #4), not after.
+    public static func opening(_ state: ChatProjection, connection: Int) -> (ChatProjection, [SyncEffect]) {
         guard state.freshness != .deleted else { return (state, []) }
         var next: ChatProjection = state
-        next.marks.connection += 1
+        next.marks.connection = connection
         next.marks.streamOpen = false
         next.marks.synchronizedRevision = nil
         next.marks.viewConnection = nil
+        // A read of the connection before is not this one's: its answer is dropped (`viewLoaded`, `viewFailed`), so
+        // it neither holds this connection's read back nor leaves one owed that nothing would discharge (item 3968).
+        next.marks.viewInFlight = false
+        next.marks.viewOwed = false
         next.writing = [:]
         next.thinking = [:]
         next.streamActivity = [:]
@@ -303,7 +310,8 @@ public enum ChatReducer {
 
     /// The view read on `connection` came back.
     public static func viewLoaded(_ state: ChatProjection, view: ThreadView, connection: Int) -> (ChatProjection, [SyncEffect]) {
-        guard state.freshness != .deleted else { return (state, []) }
+        // An answer asked on an earlier connection says nothing of this one, however new its revision (item 3968).
+        guard connection == state.marks.connection, state.freshness != .deleted else { return (state, []) }
         var next: ChatProjection = state
         next.marks.viewInFlight = false
         // An older answer than the one held (two reads crossed) is not taken over a newer one.
@@ -312,7 +320,7 @@ public enum ChatReducer {
         }
         next.view = withoutStoppedAsks(withoutEndedAsks(view, view.newestEvents))
         next.earlier = keptEarlier(state, view: view)
-        next.marks.viewConnection = connection == state.marks.connection ? connection : nil
+        next.marks.viewConnection = connection
         if let newest: RunDetail = view.newest {
             var timeline: RunTimeline = next.runs[newest.run.id] ?? RunTimeline()
             for event in view.newestEvents {
@@ -340,7 +348,9 @@ public enum ChatReducer {
     /// held already once; `left` whether runs are left before them (the page was full). The page is turned round before
     /// the stable sort by when each run began, so runs begun at the same instant keep the order they were made in
     /// (item 3636).
-    public static func earlierLoaded(_ state: ChatProjection, runs: [RunRecord], left: Bool) -> ChatProjection {
+    public static func earlierLoaded(_ state: ChatProjection, runs: [RunRecord], left: Bool, connection: Int) -> ChatProjection {
+        // A page asked on an earlier connection was read from what that connection held (item 3968).
+        guard connection == state.marks.connection, state.freshness != .deleted else { return state }
         var next: ChatProjection = state
         let held: Set<String> = Set(state.heldRuns.map(\.id))
         next.earlier = runs.reversed().filter { !held.contains($0.id) }.sorted { $0.createdAt < $1.createdAt } + state.earlier
@@ -362,8 +372,10 @@ public enum ChatReducer {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// The view read failed; `missing` when the daemon said the chat is not there (404).
-    public static func viewFailed(_ state: ChatProjection, missing: Bool) -> (ChatProjection, [SyncEffect]) {
+    /// The view read asked on `connection` failed; `missing` when the daemon said the chat is not there (404). An
+    /// earlier connection's failure — its 404 included — ends nothing of this one (item 3968).
+    public static func viewFailed(_ state: ChatProjection, missing: Bool, connection: Int) -> (ChatProjection, [SyncEffect]) {
+        guard connection == state.marks.connection else { return (state, []) }
         var next: ChatProjection = state
         next.marks.viewInFlight = false
         if missing {

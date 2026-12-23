@@ -15,7 +15,7 @@ final class OutboxWakeTests: XCTestCase {
     }
 
     func testTheReadThatMakesTheListLiveAgainWakesTheOutboxExactlyOnce() {
-        let (opened, opening): (ListProjection, [ListEffect]) = ListReducer.opening(ListProjection())
+        let (opened, opening): (ListProjection, [ListEffect]) = ListReducer.opening(ListProjection(), connection: 1)
         XCTAssertEqual(opening, [.readList])
         let connection: Int = opened.marks.connection
         let asked: ListProjection = ListReducer.opened(ListReducer.asked(opened), connection: connection)

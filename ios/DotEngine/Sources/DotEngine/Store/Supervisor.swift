@@ -330,6 +330,8 @@ public actor Supervisor {
         case .list:
             do {
                 let status: DaemonStatus = try await api.status()
+                // Stopped while the status was on the wire: nothing of it is taken, no stream is opened (item 3968).
+                guard !Task.isCancelled else { return .ended(upFor: 0) }
                 await store.reached(at: clock.now())
                 if await store.change(to: status.identity) == .reset {
                     // What the share sheet kept names the old daemon's chats too (item 3739): taken now, to go the same way.
@@ -342,13 +344,19 @@ public actor Supervisor {
                 }
                 await store.daemon(status.identity)
                 await outbox.nudge()
+                // Stopped while the reset was being taken: no connection is opened and no read is spawned (item 3968).
+                guard !Task.isCancelled else { return .ended(upFor: 0) }
             } catch {
+                // Stopped while the status was on the wire: its failure halts nothing (item 3968).
+                guard !Task.isCancelled else { return .ended(upFor: 0) }
                 if let ending: Ending = await halt(on: error) { return ending }
                 return .ended(upFor: 0)
             }
             let (opened, effects): (Int, [ListEffect]) = await store.listOpening()
             connection = opened
             path = "/api/threads/stream"
+            // Nor is a read spawned for a connection stopped while it was opening (item 3968).
+            guard !Task.isCancelled else { return .ended(upFor: 0) }
             await perform(effects)
         case .chat(let thread):
             let (opened, cursors, effects): (Int, String, [SyncEffect]) = await store.chatOpening(thread)
@@ -646,26 +654,28 @@ public actor Supervisor {
         do {
             let limit: Int? = listLimit
             let view: ThreadsView = try await api.threadsView(limit: limit)
-            listFailures = 0
             // A read stopped on the wire leaves the store and its cache as they are (item 3606).
             guard !isStopped, !Task.isCancelled else { return }
             // A read asked before "Show more" and answered after its list came would take the new chats away (item 3666).
             if limit != listLimit, listLimitShown == listLimit { return }
-            listLimitShown = limit
             // The list's end says whether this read is what made it live, and wakes the outbox then (issue 1865): a resync
-            // may have put it into syncing while this read was on the wire, though the list was live before it.
-            let effects: [ListEffect] = await store.listLoaded(view, connection: connection)
+            // may have put it into syncing while this read was on the wire, though the list was live before it. An
+            // answer of a connection the list has left is dropped whole, its success counted for nothing (item 3968).
+            guard let effects: [ListEffect] = await store.listLoaded(view, connection: connection) else { return }
+            listFailures = 0
+            listLimitShown = limit
             guard !isStopped, !Task.isCancelled else { return }
             await perform(effects)
             await seeOpenChats()
         } catch {
             guard !isStopped, !Task.isCancelled else { return }
+            // A failure of a connection the list has left halts and retries nothing of the new one (item 3968).
+            guard await store.listFailed(connection) else { return }
             logger.warning("list read failed error=\(error.description, privacy: .public)")
             // A refused key is never asked again by a clock, the one an earlier failure started included (item 3843).
             var refused: Bool = error.statusCode == 401 || error.statusCode == 403
             if case .unproven = error { refused = true }
             if refused { listFailures = 0 }
-            await store.listFailed()
             // The list's own loop asks the address again (item 2957); this read says why the list is not live meanwhile.
             if case .unproven = error { await store.set(transport: .notYourDot) }
             if case .daemonTooOld = error { await halt(saying: .daemonTooOld) }
@@ -701,17 +711,19 @@ public actor Supervisor {
             let view: ThreadView = try await api.threadView(thread, tail: Self.tail)
             guard !isStopped, !Task.isCancelled else { return }
             for event in view.shownEvents ?? view.newestEvents { warnAboutMalformedPage(event) }
+            // An answer of a connection the chat has left is dropped whole, its success counted for nothing (item 3968).
+            guard let effects: [SyncEffect] = await store.chatViewLoaded(thread, view: view, connection: connection) else { return }
             viewFailures[thread] = nil
-            let effects: [SyncEffect] = await store.chatViewLoaded(thread, view: view, connection: connection)
             guard !isStopped, !Task.isCancelled else { return }
             perform(effects)
             // A task opened is seen once its view says it is a lane with an unseen end (item 2756).
             if laneToMarkSeen(view) != nil { await seeOpenChats() }
         } catch {
             guard !isStopped, !Task.isCancelled else { return }
-            logger.warning("view read failed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
             let missing: Bool = error.statusCode == 404
-            let effects: [SyncEffect] = await store.chatViewFailed(thread, missing: missing)
+            // A failure of a connection the chat has left — its 404 included — closes and retries nothing (item 3968).
+            guard let effects: [SyncEffect] = await store.chatViewFailed(thread, missing: missing, connection: connection) else { return }
+            logger.warning("view read failed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")
             guard !isStopped, !Task.isCancelled else { return }
             perform(effects)
             // The chat's stream asks the address again and reads the view once it proves itself (item 2957).
