@@ -15,6 +15,8 @@ from dotagent.policy.shell import ansi_c_text
 CRAWL_FOLDER: str = "crawl"
 MCP_FOLDER: str = "mcp-results"
 THIRD_PARTY_FOLDERS: tuple[str, ...] = (CRAWL_FOLDER, MCP_FOLDER)
+# How many links in a row are followed by their words alone.
+_MOST_LINKS: int = 40
 
 
 def third_party_roots(workspace: Path) -> tuple[Path, ...]:
@@ -27,15 +29,40 @@ def _as_written(workspace: Path) -> tuple[Path, ...]:
     return (*(workspace / folder for folder in THIRD_PARTY_FOLDERS), downloads_dir())
 
 
+def _where_link_leads(store: Path) -> list[Path]:
+    """Where the link ``store`` leads, hop by hop, by the words of each link alone; empty when it is no link. A place
+    in a folder that is itself reached by a link is given by both its names, since a file tool resolves its path."""
+    led: list[Path] = []
+    at: Path = store
+    while len(led) < _MOST_LINKS:
+        try:
+            target: str = os.readlink(at)
+        except OSError:
+            break
+        at = Path(os.path.normpath(target if os.path.isabs(target) else at.parent / target))
+        if at == store or at in led:
+            break
+        led.append(at)
+        named: Path = Path(os.path.realpath(at.parent)) / at.name
+        if named not in led:
+            led.append(named)
+            at = named
+    return led
+
+
 def _mail_stores() -> tuple[Path, ...]:
     """Where macOS keeps the owner's mail, messages and notes, which others wrote or share: under the Library as the
     kernel names it and as the home folder spells it. Nothing in them is asked for here, since that may show the owner
-    a question of macOS: a path into one is told by its words (item 3987)."""
-    return tuple(
-        library / folder
-        for library in (expand_path("~/Library", Path.home()), Path.home() / "Library")
-        for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes")
-    )
+    a question of macOS: a path into one is told by its words (item 3987). A store folder that is itself a link counts
+    where it leads too, found with ``readlink`` on the link itself and never by asking macOS about the store
+    (item 4011)."""
+    stores: list[Path] = []
+    for library in (expand_path("~/Library", Path.home()), Path.home() / "Library"):
+        for folder in ("Mail", "Messages", "Group Containers/group.com.apple.notes"):
+            store: Path = library / folder
+            stores.append(store)
+            stores.extend(_where_link_leads(store))
+    return tuple(dict.fromkeys(stores))
 
 
 def holds_third_party(path: Path, workspace: Path) -> bool:
@@ -205,11 +232,40 @@ class _Places:
         return worded if f"{folded(worded)}/".startswith(self._stores) else None
 
     def is_there(self, folder: str) -> bool:
-        """Whether ``folder`` is there; one of the stores is taken to be, unasked."""
-        return self._in_a_store(folder) is not None or os.path.isdir(folder)
+        """Whether ``folder`` is there; one of the stores is taken to be, unasked, and so is a link into one."""
+        return self._in_a_store(folder) is not None or self._by_words(folder) is not None or os.path.isdir(folder)
+
+    def _by_words(self, folder: str) -> str | None:
+        """Where ``folder`` leads following only the words of the links on it, when that goes into a store; else
+        ``None``. A link of the workspace that leads into a store is so read without asking the kernel about the
+        store (item 4011): each part is checked against the stores before its link, if any, is read, and nothing
+        inside a store is asked about."""
+        path: str = folder
+        for _ in range(_MOST_LINKS):
+            if not path.startswith("/"):
+                return None
+            prefix: str = ""
+            parts: list[str] = path.split("/")
+            for index, part in enumerate(parts):
+                if not part:
+                    continue
+                prefix = f"{prefix}/{part}"
+                if self._in_a_store(prefix) is not None:
+                    return os.path.normpath("/" + path.lstrip("/"))
+                try:
+                    target: str = os.readlink(prefix)
+                except OSError:
+                    continue
+                rest: str = "/".join(parts[index + 1 :])
+                led: str = target if os.path.isabs(target) else f"{prefix.rpartition('/')[0]}/{target}"
+                path = f"{led}/{rest}" if rest else led
+                break
+            else:
+                return None
+        return None
 
     def _resolved(self, folder: str) -> str:
-        known: str | None = self._named.get(folder) or self._in_a_store(folder)
+        known: str | None = self._named.get(folder) or self._in_a_store(folder) or self._by_words(folder)
         if known is None:
             above, _, name = folder.rpartition("/")
             if name in ("", ".", "..") or os.path.lexists(folder) or folder.count("/") > _MOST_PARTS:
