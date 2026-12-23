@@ -54,7 +54,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci/impact-map.json
-          key: impact-map-v2-${{ github.sha }}
+          # Never saved under this key: the prefix restore below picks the newest map main saved.
+          key: impact-map-v2-restore
           restore-keys: |
             impact-map-v2-
       - name: The smoke test files the change reaches

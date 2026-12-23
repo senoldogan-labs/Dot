@@ -239,6 +239,20 @@ def test_the_map_is_published_only_from_a_successful_run_and_an_unreadable_map_r
         impact._read_map(str(broken))
 
 
+def test_the_impact_map_restore_key_is_a_sentinel_and_the_prefix_restore_does_the_work() -> None:
+    """Item 4014: the map is saved under its run id and attempt, so a restore key naming a commit could never
+    match a saved key and only pretended an exact-commit map was restored. Both restores name a key nothing
+    saves, and the prefix restore picks the newest map main saved."""
+    root: Path = _SCRIPT.parents[1]
+    for name in ("gate.yml", "smoke-macos.yml"):
+        workflow: str = (root / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        assert "key: impact-map-v2-restore\n" in workflow, name
+        assert "restore-keys: |\n            impact-map-v2-\n" in workflow, name
+        assert "impact-map-v2-${{ github.sha }}" not in workflow, name
+    gate: str = (root / ".github" / "workflows" / "gate.yml").read_text(encoding="utf-8")
+    assert "key: impact-map-v2-${{ github.run_id }}-${{ github.run_attempt }}" in gate
+
+
 def test_the_shards_are_dealt_by_time_one_suite_each_and_capped() -> None:
     files: frozenset[str] = frozenset({f"tests/unit/test_{n}.py" for n in range(10)} | {"tests/smoke/test_a.py"})
     seconds: dict[str, float] = {f"tests/unit/test_{n}.py": 100.0 for n in range(10)}
