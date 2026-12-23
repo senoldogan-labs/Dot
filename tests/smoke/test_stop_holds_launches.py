@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import pytest
-from test_channel_router import BASE, FakeChannel
+from test_channel_router import FakeChannel
 from test_queue import (
     SUMMARY,
     WAIT_S,
@@ -335,7 +335,7 @@ async def test_a_channel_message_stopped_while_it_starts_is_not_queued_to_start_
     model: _GatedModel = _GatedModel()
     async with _session(login_env, model) as (runtime, manager):
         channel: FakeChannel = FakeChannel()
-        router: ChannelRouter = ChannelRouter(runtime, manager, {"imessage": channel}, BASE, lambda _: True)
+        router: ChannelRouter = ChannelRouter(runtime, manager, {"imessage": channel}, lambda _: True)
         await router.load()
         await router.inbound("imessage", "Read the notes.")
         await model.release()

@@ -45,8 +45,7 @@ A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is
   The answer is masked of the secrets Dot holds, sent as plain text and cut to its first 100 words (`[channels]
   answer_words`, item 928: the code's cap, not only the model's instruction below; at the end of a sentence among the
   last third of them when one is there) and to about 2,000 characters in any case, with a line that the rest is in
-  Dot on your Mac (with `[channels] links` on, a link to the chat in Dot for it). A messaging app draws no Markdown, so the answer reads clean (item 617): a list item
-  has a bullet (`• `, a nested one `  ◦ `, a task its box; a numbered item stays as it is), a heading stands on a line
+  Dot. A messaging app draws no Markdown, so the answer reads clean (item 617): a list item has a bullet (`• `, a nested one `  ◦ `, a task its box; a numbered item stays as it is), a heading stands on a line
   of its own with a blank line before it, a horizontal rule and the `> ` of a quote are gone, and so are the marks of
   bold, emphasis, strike and code (a link reads *words (address)*). Inline links and code spans are read without
   repeatedly scanning runs of unmatched brackets or backticks (item 2515). A table reads as a phone's narrow screen
@@ -133,7 +132,7 @@ A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is
   it, and what a run is told by Dot (that an attachment was not read) stays in English, for the model.
 - When a run waits for you (an approval, or a question it asked), one line says what it asks and where to answer, and at
   most one line is sent every twenty seconds: *Dot waits for your approval: Run `rm -r build`. Answer it in Dot, not
-  here: https://…/#/runs/…*. A wait that comes inside that window is held, never dropped (item 611): a run that left a
+  here.* A wait that comes inside that window is held, never dropped (item 611): a run that left a
   question and went on to need an approval is told when the window of the first line ends, with the newest of the
   waits that still wait and how many more (*… (and 1 more)*); one you answered meanwhile is not told, as the line
   would be false.
@@ -142,27 +141,18 @@ A message you send to yourself (or from your iPhone's Apple ID to this Mac's) is
   (below) are tried three more times, the first 10 seconds later, then within 40 seconds of the one before, while the
   channel is on. A send that may have gone, as one Messages did not answer in time, is not tried again, since it would
   come twice. Progress, pictures and what Dot tells you on its own are sent once. A restart drops the tries left.
-- **No links, by default** (item 934, the owner's word: *no link to the chat in my messages*): `[channels] links =
-  false` sends no message with a link, whatever `[server] reach` says, so each reads as with no address below (*The rest
-  of the answer is in Dot on your Mac*, *Answer it in Dot on your Mac, not here*, a tell and nothing after it).
-  Approvals are answered in Dot either way.
-- **The links**, with `[channels] links = true`, go to the name a phone reaches the Mac by (`[server] reach`, see [Dot
-  on the phone](phone.md)) and never carry the access token. This Mac's own address, `127.0.0.1`, opens nothing on a
-  phone, so with no `[server] reach` no link is sent (item 611): an answer cut short says *The rest of the answer is
-  in Dot on your Mac*, a wait says *Answer it in Dot on your Mac, not here*, a line of tells is the tell and nothing
-  after it. The log says why once (*Links in messages*, below).
+- **No links to Dot** (items 934 and 3924, the owner's word: *no link to the chat in my messages*): an answer cut short
+  says *The rest of the answer is in Dot*, a wait says *Answer it in Dot, not here*, and a tell has nothing after it.
 - What Dot tells you on its own comes the same way (item 582): the first line of the morning brief and each tell of a
   watcher ([Dot comes to you](proactive.md)), as one message, **marked** as an answer is, that holds the title (one
-  Dot gives, such as *Dot did on its own*, in your language, item 918; a watcher's name as you wrote it), a colon, the
-  text and the link of what the tell is about (the brief's run, a watcher's chat or a schedule; with no `[server] reach`
-  there is no link, item 611): *Your morning brief: Nothing needs you today. https://…/#/runs/…*. It goes
+  Dot gives, such as *Dot did on its own*, in your language, item 918; a watcher's name as you wrote it), a colon and
+  the text: *Your morning brief: Nothing needs you today.* It goes
   to the conversation you wrote in last, masked of the secrets Dot holds and as plain text, while iMessage is on and a
   number is paired; with the channel off, or no number paired, nothing is sent. Your phone's push carries the same tell.
   A channel gets at most one such message every twenty seconds: the first tell of a burst goes at once, and what comes
-  after it inside the twenty seconds is told as one message when they are over, *Bank mail: and 3 more* with the link to
-  the newest (a single one that waited goes as itself, and tells under different titles are counted under the name
+  after it inside the twenty seconds is told as one message when they are over, *Bank mail: and 3 more* (a single one that waited goes as itself, and tells under different titles are counted under the name
   *Dot*). Dot's own message starts with the mark, so it is never read back as a command, whoever wrote the words in it,
-  and neither is the link that Messages may split off its end (see Links, below).
+  and neither is a link that Messages may split off its end (see Links, below).
 
 **Approvals are not answered on a channel.** You answer them in the phone app. A channel's account, if
 someone took it, must not be able to approve anything: it can only send Dot a message, and a message is judged by the
@@ -245,7 +235,7 @@ and nobody without the Apple ID of your paired number or address can write one *
 sender.
 
 **Links.** Messages may keep a link as a row of its own after the words of a message, a link preview, flagged as sent by
-you like any row. A row that is only a link that Dot wrote, one to its own address (the one its messages link to) or one
+you like any row. A row that is only a link that Dot wrote,
 in a message it sent in the minute before, is Dot's own and is never run, whether Messages shows it as a link
 preview or as words; the log says so (`imessage_message_let_go`). A host, or a name that looks like one (`example.com`
 ending a message of progress, `notes.md` in an answer), is Dot's own only as a link preview, written with its
@@ -306,9 +296,6 @@ Dot took (every three seconds while the channel is on):
 - **Last command**: the last row Dot took as a command, and when; it survives a restart. **Last error**: the last thing
   that went wrong, with its time and the secrets Dot holds masked; it stays after the problem is gone. A successful
   read clears the active database problem. An automation permission problem stays until a send succeeds.
-- **Links in messages** (items 611 and 934): the name the links in Dot's messages open at, or that Dot sends no link
-  and why: `[channels] links` is off (`links_off`), or `[server] reach` names no address (`links` in `GET
-  /api/channels`). The log says which once as the daemon starts (`channel_links_not_sent`, its `why`).
 
 **The note of Messages' log.** When the log has changed and nothing Dot can read has changed with it, for more than two
 minutes, it carries the note: *Messages has written since Dot last saw a new message. That is usually a receipt or a
@@ -407,7 +394,6 @@ Mac](safety.md#what-leaves-this-mac).
 | *Newest message* (in `seen`) does not move after you wrote | Dot sees no new row: see *chat.db-wal*; quit and reopen Messages |
 | *Newest message* is a lower row than *Read up to*, or *Moved down* is there | Messages' database was rebuilt or restored: Dot moved its place down to the newest row (item 611) and reads from there, so what you write now is read |
 | a message gets *Dot is stopped: the emergency stop is engaged* | the emergency stop of Dot is engaged: release it (**Release the stop** in the phone's Settings), then send the message again |
-| a message of Dot's has no link | `[server] reach` names no address a phone can open: see *Links in messages* and [Dot on the phone](phone.md#dot-on-the-phone) |
 | the answer ends *Left out: …* | the answer named a file that is not sent: over 20 MB, not a PNG, JPEG, GIF, HEIC or WebP by its first bytes, in a hidden folder, in `~/Library` or outside Dot's workspace and your home folder, or the fifth picture of a message (item 617) |
 | a picture the answer names does not come | Messages did not take the file: *Last error* has what it said and the log `channel_picture_not_sent`; Automation for Messages, or the folder `~/Pictures/Dot` (Dot copies each picture there and Messages reads the copy) |
 | the message is on the Mac, nothing runs | pair the number your iPhone writes from: the chat is named for it |

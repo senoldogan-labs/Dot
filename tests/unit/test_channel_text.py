@@ -9,9 +9,8 @@ from functools import partial
 
 import pytest
 
-from dotagent.channels.text import as_plain_text, cut_answer, cut_with_link, first_words, line_kinds, one_line
-
-LINK: str = "https://mac.example.ts.net/#/runs/run_1"
+from dotagent.channels.text import as_plain_text, cut_answer, cut_to_fit, first_words, line_kinds, one_line
+from dotagent.channels.words import ENGLISH
 
 
 def test_unmatched_inline_marks_scale_with_their_length_without_changing_markup() -> None:
@@ -194,28 +193,16 @@ def test_line_kinds_tell_prose_from_code_and_fences() -> None:
     assert line_kinds(lines) == ["prose", "fence", "code", "fence", "prose", "fence", "code", "fence", "prose"]
 
 
-def test_an_answer_that_fits_is_sent_whole_and_a_longer_one_is_cut_with_the_link() -> None:
-    assert cut_with_link("short answer", 100, LINK) == "short answer"
-    long: str = "word " * 1000
-    cut: str = cut_with_link(long, 300, LINK)
-    assert len(cut) <= 300
-    assert cut.endswith(LINK)
-    assert "The rest of the answer is in Dot" in cut
-    assert cut.startswith("word word")
-
-
-def test_a_cut_with_no_link_says_the_rest_is_in_dot_on_the_mac_and_names_no_address() -> None:
-    """Without an address a phone can open (item 611) the line that ends a cut answer names no link."""
-    assert cut_with_link("short answer", 100, None) == "short answer"
-    cut: str = cut_with_link("word " * 1000, 300, None)
-    assert len(cut) <= 300
-    assert cut.endswith("… The rest of the answer is in Dot on your Mac.")
-    assert "http" not in cut and cut.startswith("word word")
+def test_an_answer_that_fits_is_sent_whole_and_a_longer_one_is_cut_and_says_where_the_rest_is() -> None:
+    assert cut_to_fit("short answer", 100, ENGLISH) == "short answer"
+    cut: str = cut_to_fit("word " * 1000, 300, ENGLISH)
+    assert len(cut) <= 300 and cut.startswith("word word")
+    assert cut.endswith("… The rest of the answer is in Dot.")
 
 
 def test_a_cut_comes_at_a_line_break_when_one_is_close() -> None:
     lines: str = "\n".join(f"line number {number} of the answer" for number in range(100))
-    cut: str = cut_with_link(lines, 400, LINK)
+    cut: str = cut_to_fit(lines, 400, ENGLISH)
     head: str = cut.split("\n\n… The rest")[0]
     assert all(line.startswith("line number") and line.endswith("of the answer") for line in head.splitlines())
 
@@ -303,16 +290,14 @@ def test_a_mark_after_a_backslash_is_the_mark() -> None:
 
 def test_an_answer_past_its_words_is_cut_at_a_sentence_end_with_the_link_and_a_short_one_goes_whole() -> None:
     """Item 928: the cap on a channel's answer is the code's: at most so many words, cut where a sentence ends among the
-    last third of them when one does, then the line with the link to the rest; one within the cap goes as it is."""
-    from dotagent.channels.words import ENGLISH
-
+    last third of them when one does, then the line that says where the rest is; one within the cap goes as it is."""
     short: str = "Done. The file is in the workspace."
-    assert first_words(short, 100) is None and cut_answer(short, 100, 2000, LINK, ENGLISH) == short
+    assert first_words(short, 100) is None and cut_answer(short, 100, 2000, ENGLISH) == short
     sentences: str = " ".join(f"Sentence {number} has five words." for number in range(60))
-    cut: str = cut_answer(sentences, 100, 2000, LINK, ENGLISH)
+    cut: str = cut_answer(sentences, 100, 2000, ENGLISH)
     head: str = cut.split("\n\n… The rest")[0]
     assert len(head.split()) <= 100 and head.endswith("words.")
-    assert cut.endswith(LINK) and "The rest of the answer is in Dot" in cut
+    assert cut.endswith("… The rest of the answer is in Dot.")
     # A colon opens what follows and ends no sentence (the pre-push review): the cut is not right before a list.
     opening: str = "word " * 70 + "These are the steps:\n- " + "step " * 40
     kept: str | None = first_words(opening, 100)
@@ -326,8 +311,8 @@ def test_an_answer_past_its_words_is_cut_at_a_sentence_end_with_the_link_and_a_s
     assert first_words(counted, 100) == "word " * 70 + "The total is 42."
     # No sentence end in reach: cut at the hundredth word; 0 sends the answer whole, within the characters.
     run_on: str = "word " * 300
-    assert len(cut_answer(run_on, 100, 2000, None, ENGLISH).split("\n\n…")[0].split()) == 100
-    assert cut_answer(run_on, 0, 2000, LINK, ENGLISH) == run_on
+    assert len(cut_answer(run_on, 100, 2000, ENGLISH).split("\n\n…")[0].split()) == 100
+    assert cut_answer(run_on, 0, 2000, ENGLISH) == run_on
     # The characters still bound it: a hundred long words do not pass the channel's size.
     long_words: str = ("x" * 40 + " ") * 150
-    assert len(cut_answer(long_words, 100, 1000, LINK, ENGLISH)) <= 1000
+    assert len(cut_answer(long_words, 100, 1000, ENGLISH)) <= 1000

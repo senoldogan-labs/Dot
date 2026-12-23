@@ -56,7 +56,7 @@ async def runtime(tmp_path_factory: pytest.TempPathFactory, replies: Replies) ->
     (home / "config.toml").write_text(
         f'[browser]\nheadless = true\n\n[models]\nmain = "{SCRIPTED_MODEL}"\n\n[agent]'
         "\ngoal_mode = false\n"
-        "\n[memory]\nembed_enabled = false\n\n[channels]\nlinks = true\n",
+        "\n[memory]\nembed_enabled = false\n",
         encoding="utf-8",
     )
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
@@ -159,8 +159,6 @@ async def world(runtime: Runtime, manager: RunManager, messages: MessagesDb, own
     channels: Channels = Channels(
         runtime,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=macos,
@@ -236,9 +234,6 @@ async def test_the_page_shows_a_channel_that_is_off_with_no_one_paired(world: Wo
             "warning": None,
             "cursor_reset": None,
         },
-        # No name for a phone to reach the Mac by: no link is sent (item 611).
-        "links": None,
-        "links_off": False,
     }
 
 
@@ -294,7 +289,7 @@ async def test_a_message_the_owner_sends_to_themselves_starts_a_run_and_its_answ
     switched: JsonObject = _view(await world.post("/api/channels/imessage/switch", {"on": True}))
     assert switched["on"] is True
     written: object = tomllib.loads(config_path().read_text(encoding="utf-8")).get("channels")
-    assert written == {"imessage": True, "links": True}
+    assert written == {"imessage": True}
     # What reaches the Mac in other conversations, or from other people, is never a command.
     world.messages.message(world.messages.chat("+358409999999"), "to a friend", at=time.time())
     world.messages.message(world.messages.chat("chat555", style=43), "to a group", at=time.time())
@@ -325,7 +320,7 @@ async def test_switched_off_the_channel_reads_nothing_and_switched_on_again_it_s
     own: int = world.messages.chat(PHONE)
     off: JsonObject = _view(await world.post("/api/channels/imessage/switch", {"on": False}))
     assert off["on"] is False
-    assert tomllib.loads(config_path().read_text(encoding="utf-8"))["channels"] == {"imessage": False, "links": True}
+    assert tomllib.loads(config_path().read_text(encoding="utf-8"))["channels"] == {"imessage": False}
     world.messages.message(own, "sent while it is off", at=time.time())
     await asyncio.sleep(0.4)
     assert len(await world.runs()) == 1
@@ -516,8 +511,6 @@ async def test_the_service_removes_the_copy_of_a_picture_when_its_time_is_over_w
     channels: Channels = Channels(
         runtime,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -595,8 +588,6 @@ async def test_a_daemon_that_starts_with_the_channel_on_reads_it_from_the_start(
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -636,8 +627,6 @@ async def test_a_message_from_the_iphones_other_apple_id_starts_a_run_and_its_an
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -693,8 +682,6 @@ async def test_the_link_at_the_end_of_an_answer_is_not_read_back_as_a_command_wh
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -722,7 +709,7 @@ async def test_the_link_at_the_end_of_an_answer_is_not_read_back_as_a_command_wh
         await channels.stop()
 
 
-# ----- item 611: the emergency stop, the cursor, plain stop words, a picture sent with words, and links ----------
+# ----- item 611: the emergency stop, the cursor, plain stop words, and a picture sent with words ----------
 
 
 def _from_now(messages: MessagesDb) -> str:
@@ -750,7 +737,7 @@ async def _reading(
         runtime,
         config=runtime.config.model_copy(
             update={
-                "channels": ChannelsConfig(imessage=True, progress="steps", links=True),
+                "channels": ChannelsConfig(imessage=True, progress="steps"),
                 "server": runtime.config.server.model_copy(update={"reach": [] if reach is None else reach}),
             }
         ),
@@ -759,8 +746,6 @@ async def _reading(
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -828,8 +813,6 @@ async def test_pairing_and_its_code_still_work_while_the_emergency_stop_is_engag
     channels: Channels = Channels(
         runtime,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=db.path,
         macos=FakeMacos(),
@@ -927,33 +910,20 @@ async def test_a_message_with_words_and_a_picture_runs_on_the_words_and_its_answ
         db.close()
 
 
-@pytest.mark.parametrize(
-    ("reach", "ends"),
-    [
-        ([], "… The rest of the answer is in Dot on your Mac."),
-        (["mac.example.ts.net"], "… The rest of the answer is in Dot: https://mac.example.ts.net/#/runs/"),
-    ],
-)
-async def test_the_link_in_a_message_is_the_name_a_phone_reaches_the_mac_by_and_never_this_macs_own_address(
-    runtime: Runtime, manager: RunManager, replies: Replies, tmp_path: Path, reach: list[str], ends: str
+async def test_a_cut_answer_says_the_rest_is_in_dot_and_carries_no_link(
+    runtime: Runtime, manager: RunManager, replies: Replies, tmp_path: Path
 ) -> None:
     replies.clear()
     db: MessagesDb = MessagesDb(tmp_path / "chat.db")
     own: int = db.chat(PHONE)
     try:
-        async with _reading(runtime, manager, db, reach=reach) as (channels, osascript):
+        async with _reading(runtime, manager, db) as (_, osascript):
             replies.push(finish("A long answer. " * 200))
             db.message(own, "tell me everything", at=time.time())
             await _until(lambda: len(osascript.sent) == 1, "the answer")
             sent: str = osascript.sent[0][1]
-            run: RunRecord = (await runtime.store.list_runs(1, None))[0]
-            assert len(sent) <= 2000 and "127.0.0.1" not in sent and "localhost" not in sent
-            assert ends in sent
-            if reach:
-                assert sent.endswith(f"{ends}{run.id}")
-            else:
-                assert sent.endswith(ends) and "http" not in sent
-            assert (await channels.view()).imessage.links == (f"https://{reach[0]}/" if reach else None)
+            assert len(sent) <= 2000 and "http" not in sent
+            assert sent.endswith("… The rest of the answer is in Dot.")
     finally:
         db.close()
 
@@ -992,8 +962,6 @@ async def test_a_run_that_works_longer_than_a_moment_tells_what_it_does_while_it
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -1067,8 +1035,6 @@ async def test_a_run_that_ends_in_a_moment_tells_only_its_answer_whatever_it_did
     channels: Channels = Channels(
         configured,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),

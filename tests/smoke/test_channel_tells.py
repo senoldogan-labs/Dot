@@ -7,7 +7,6 @@ is never read back as a command."""
 
 import asyncio
 import contextlib
-import dataclasses
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -34,10 +33,6 @@ from dotagent.store.models import RunRecord
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 PHONE: str = "+358401234567"
-# The name a phone reaches the Mac by (``[server] reach``), which the links of a line open at: with none there is no
-# address a phone can open and a line carries no link (item 611).
-REACH: str = "mac.example.ts.net"
-BASE: str = f"https://{REACH}/"
 _WAIT_S: float = 30.0
 # The window of a channel between two lines of tells: short, so that a test can see a line held and then sent.
 APART_S: float = 0.8
@@ -74,7 +69,7 @@ async def runtime(tmp_path_factory: pytest.TempPathFactory, replies: Replies) ->
     (home / "config.toml").write_text(
         f'[browser]\nheadless = true\n\n[models]\nmain = "{SCRIPTED_MODEL}"\n\n[agent]'
         "\ngoal_mode = false\n"
-        "\n[memory]\nembed_enabled = false\n\n[channels]\nlinks = true\n",
+        "\n[memory]\nembed_enabled = false\n",
         encoding="utf-8",
     )
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
@@ -101,24 +96,19 @@ async def manager(runtime: Runtime) -> AsyncIterator[RunManager]:
 class World:
     """The channels of a daemon over its stand-ins."""
 
-    def __init__(
-        self, channels: Channels, runtime: Runtime, osascript: Timed, messages: MessagesDb, base: str | None = BASE
-    ) -> None:
+    def __init__(self, channels: Channels, runtime: Runtime, osascript: Timed, messages: MessagesDb) -> None:
         self.channels: Channels = channels
         self.runtime: Runtime = runtime
         self.osascript: Timed = osascript
         self.messages: MessagesDb = messages
-        self.base: str | None = base
 
     async def tell(self, title: str, text: str, route: str = "#/runs/run_1") -> None:
         """What the brief and the watchers do: tell the owner, through the one function they share."""
         await tell_owner(self.runtime.bus, title, text, route, "watcher", "w1")
 
-    def line(self, title: str, text: str, route: str = "#/runs/run_1") -> str:
-        """What reaches Messages for such a tell: marked, the title, a colon, the text, then the link (none without
-        a name to reach the Mac by)."""
-        link: str = "" if self.base is None else f"\n{self.base}{route}"
-        return f"{MARKER}{title}: {text}{link}"
+    def line(self, title: str, text: str) -> str:
+        """What reaches Messages for such a tell: marked, the title, a colon and the text."""
+        return f"{MARKER}{title}: {text}"
 
     async def pair(self) -> None:
         """Pair the owner's number, as the pairing keeps it in the store."""
@@ -137,26 +127,17 @@ async def serving(
     manager: RunManager,
     folder: Path,
     *,
-    reach: list[str] | None = None,
     paired: bool = True,
     on: bool = True,
 ) -> AsyncIterator[World]:
-    """The channels as a daemon runs them, with the owner's number paired (or not) and iMessage switched on (or off).
-    ``reach`` is the name a phone reaches the Mac by, which the links of a line open at (:data:`REACH` unless a test
-    says otherwise; an empty list is a Mac with no such name)."""
-    names: list[str] = [REACH] if reach is None else reach
-    configured: Runtime = dataclasses.replace(
-        runtime,
-        config=runtime.config.model_copy(update={"server": runtime.config.server.model_copy(update={"reach": names})}),
-    )
+    """The channels as a daemon runs them, with the owner's number paired (or not) and iMessage switched on (or
+    off)."""
     messages: MessagesDb = MessagesDb(folder / "chat.db")
     osascript: Timed = Timed()
     await runtime.store.kv_set(STATE_KEY, ImessageState(handles=(PHONE,) if paired else ()).model_dump_json())
     channels: Channels = Channels(
-        configured,
+        runtime,
         manager,
-        "127.0.0.1",
-        8765,
         script=osascript,
         messages_db=messages.path,
         macos=FakeMacos(),
@@ -173,7 +154,6 @@ async def serving(
             runtime,
             osascript,
             messages,
-            base=f"https://{names[0]}/" if names else None,
         )
     finally:
         await channels.stop()
@@ -213,7 +193,7 @@ async def test_a_tell_reaches_a_paired_imessage_once_marked_and_is_never_read_ba
     await _reading(world)
     await world.tell("Your morning brief", "Nothing needs you today.", "#/runs/run_brief")
     await _until(lambda: len(world.osascript.sent) == 1, "the line reached Messages")
-    line: str = world.line("Your morning brief", "Nothing needs you today.", "#/runs/run_brief")
+    line: str = world.line("Your morning brief", "Nothing needs you today.")
     assert world.osascript.sent == [(PHONE, line)] and line.startswith(MARKER)
     await asyncio.sleep(0.3)
     assert len(world.osascript.sent) == 1
@@ -235,10 +215,10 @@ async def test_the_link_messages_splits_off_a_tell_is_never_read_as_a_command(wo
     and with no mark: as a link preview or as plain words, it is Dot's own and is not run."""
     replies.clear()
     await _reading(world)
-    await world.tell("Bank mail", "Mail 1 from the bank", "#/runs/run_1")
+    link: str = "https://bank.example/mail/1"
+    await world.tell("Bank mail", f"Mail 1 from the bank: {link}", "#/runs/run_1")
     await _until(lambda: len(world.osascript.sent) == 1, "the line reached Messages")
-    link: str = f"{BASE}#/runs/run_1"
-    assert world.osascript.sent[0][1].endswith(f"\n{link}")
+    assert world.osascript.sent[0][1].endswith(link)
     before: int = len(await world.runs())
     own: int = world.messages.chat(PHONE)
     world.messages.message(own, link, balloon=URL_BALLOON, at=time.time())
@@ -249,61 +229,15 @@ async def test_the_link_messages_splits_off_a_tell_is_never_read_as_a_command(wo
     assert [run.goal for run in (await world.runs())[before:]] == ["what is two and two?"]
 
 
-async def test_the_line_opens_a_page_of_dot_at_the_address_its_links_open_at(
-    runtime: Runtime, manager: RunManager, tmp_path: Path
-) -> None:
-    async with serving(runtime, manager, tmp_path, reach=["mac.example.ts.net"]) as named:
-        await named.tell("Watchers", "Mail from the bank", "#/schedules")
-        await _until(lambda: len(named.osascript.sent) == 1, "the line reached Messages")
-        assert named.osascript.sent == [
-            (PHONE, f"{MARKER}Watchers: Mail from the bank\nhttps://mac.example.ts.net/#/schedules")
-        ]
-        # Never an address that carries the access token, which a message would hand to the messaging service.
-        assert "token" not in named.osascript.sent[0][1]
-
-
-async def test_with_links_off_a_line_carries_no_link_whatever_the_name_a_phone_reaches_the_mac_by(
-    runtime: Runtime, manager: RunManager, tmp_path: Path
-) -> None:
-    """Item 934, the owner's word: ``[channels] links = false`` (the default) sends no link, ``[server] reach`` or not,
-    and the tab's facts say it is off."""
-    off: Runtime = dataclasses.replace(
-        runtime,
-        config=runtime.config.model_copy(
-            update={"channels": runtime.config.channels.model_copy(update={"links": False})}
-        ),
-    )
-    async with serving(off, manager, tmp_path, reach=["mac.example.ts.net"]) as quiet:
-        await quiet.tell("Watchers", "Mail from the bank", "#/schedules")
-        await _until(lambda: len(quiet.osascript.sent) == 1, "the line reached Messages")
-        assert quiet.osascript.sent == [(PHONE, f"{MARKER}Watchers: Mail from the bank")]
-        assert quiet.channels.router.link("run_1") is None
-        view = await quiet.channels.view()
-        assert view.imessage.links is None and view.imessage.links_off
-
-
-async def test_with_no_name_a_phone_reaches_the_mac_by_the_lines_carry_no_link(
-    runtime: Runtime, manager: RunManager, tmp_path: Path
-) -> None:
-    """This Mac's own address, 127.0.0.1, opens nothing on a phone: without ``[server] reach`` a line of tells is the
-    tell and nothing after it (item 611), and what the tab says of links says why."""
-    async with serving(runtime, manager, tmp_path, reach=[]) as bare:
-        assert bare.base is None and bare.channels.router.link("run_1") is None
+async def test_a_line_carries_no_link_to_dot(runtime: Runtime, manager: RunManager, tmp_path: Path) -> None:
+    """A line of tells is the tell and nothing after it (items 934 and 3924), alone or with the rest of a burst."""
+    async with serving(runtime, manager, tmp_path) as bare:
         for number in range(1, 5):
             await bare.tell("Bank mail", f"Mail {number} from the bank", f"#/runs/run_{number}")
         await _until(lambda: len(bare.osascript.sent) == 1, "the first line")
         assert bare.osascript.sent[0] == (PHONE, f"{MARKER}Bank mail: Mail 1 from the bank")
         await _until(lambda: len(bare.osascript.sent) == 2, "the line of the rest")
         assert bare.osascript.sent[1] == (PHONE, f"{MARKER}Bank mail: and 3 more")
-        assert not any("http" in line or "127.0.0.1" in line for _, line in bare.osascript.sent)
-        assert (await bare.channels.view()).imessage.links is None
-
-
-async def test_with_a_name_the_view_of_the_tab_says_where_the_links_open(
-    runtime: Runtime, manager: RunManager, tmp_path: Path
-) -> None:
-    async with serving(runtime, manager, tmp_path) as named:
-        assert (await named.channels.view()).imessage.links == BASE
 
 
 async def test_a_channel_that_is_off_or_has_no_one_paired_is_told_nothing(world: World) -> None:
@@ -327,9 +261,9 @@ async def test_a_burst_of_tells_is_one_line_and_the_rest_one_line_after_the_wind
     for number in range(1, 5):
         await world.tell("Bank mail", f"Mail {number} from the bank", f"#/runs/run_{number}")
     await _until(lambda: len(world.osascript.sent) == 1, "the first line")
-    assert world.osascript.sent[0] == (PHONE, world.line("Bank mail", "Mail 1 from the bank", "#/runs/run_1"))
+    assert world.osascript.sent[0] == (PHONE, world.line("Bank mail", "Mail 1 from the bank"))
     await _until(lambda: len(world.osascript.sent) == 2, "the line of the rest")
-    assert world.osascript.sent[1] == (PHONE, f"{MARKER}Bank mail: and 3 more\n{BASE}#/runs/run_4")
+    assert world.osascript.sent[1] == (PHONE, f"{MARKER}Bank mail: and 3 more")
     # At most one line of tells in a window, and nothing after the two.
     assert world.osascript.at[1] - world.osascript.at[0] >= APART_S
     await asyncio.sleep(APART_S * 1.5)
@@ -341,8 +275,8 @@ async def test_one_tell_inside_the_window_goes_as_itself_after_it(world: World) 
     await world.tell("Landlord", "Second", "#/schedules")
     await _until(lambda: len(world.osascript.sent) == 2, "both lines")
     assert world.osascript.sent == [
-        (PHONE, world.line("Bank mail", "First", "#/runs/run_1")),
-        (PHONE, world.line("Landlord", "Second", "#/schedules")),
+        (PHONE, world.line("Bank mail", "First")),
+        (PHONE, world.line("Landlord", "Second")),
     ]
     assert world.osascript.at[1] - world.osascript.at[0] >= APART_S
 
@@ -352,7 +286,7 @@ async def test_tells_of_different_titles_are_folded_under_dots_own_name(world: W
     await world.tell("Landlord", "Two", "#/runs/run_2")
     await world.tell("GitHub", "Three", "#/runs/run_3")
     await _until(lambda: len(world.osascript.sent) == 2, "both lines")
-    assert world.osascript.sent[1] == (PHONE, f"{MARKER}Dot: and 2 more\n{BASE}#/runs/run_3")
+    assert world.osascript.sent[1] == (PHONE, f"{MARKER}Dot: and 2 more")
 
 
 async def test_a_tell_after_a_quiet_window_goes_at_once_again(world: World) -> None:
@@ -363,7 +297,7 @@ async def test_a_tell_after_a_quiet_window_goes_at_once_again(world: World) -> N
     await _until(lambda: len(world.osascript.sent) == 2, "the second line")
     # It was not held for a window: the one before it was over.
     assert world.osascript.at[1] - world.osascript.at[0] < APART_S * 2 + 0.2
-    assert world.osascript.sent[1] == (PHONE, world.line("Bank mail", "After", "#/runs/run_2"))
+    assert world.osascript.sent[1] == (PHONE, world.line("Bank mail", "After"))
 
 
 async def test_a_line_is_masked_of_the_secrets_dot_holds(world: World) -> None:
@@ -390,7 +324,7 @@ async def test_the_tells_held_when_the_channel_is_switched_off_are_let_go(world:
     await asyncio.sleep(APART_S * 1.5)
     assert world.osascript.sent[1] == (
         PHONE,
-        world.line("Third", "Goes after the channel is on again.", "#/runs/run_3"),
+        world.line("Third", "Goes after the channel is on again."),
     )
     assert len(world.osascript.sent) == 2
 
@@ -404,4 +338,4 @@ async def test_a_line_that_could_not_go_is_not_sent_again_and_the_next_tell_stil
     await world.tell("Second", "Messages takes it.", "#/runs/run_2")
     await _until(lambda: len(world.osascript.sent) == 1, "the next line")
     await asyncio.sleep(APART_S * 1.5)
-    assert world.osascript.sent == [(PHONE, world.line("Second", "Messages takes it.", "#/runs/run_2"))]
+    assert world.osascript.sent == [(PHONE, world.line("Second", "Messages takes it."))]

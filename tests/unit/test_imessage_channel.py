@@ -56,8 +56,7 @@ from dotagent.store.db import Store
 PHONE: str = "+358401234567"
 ADDRESS: str = "me@example.com"
 NOW: float = 2_000_000.0
-# The address the links of Dot's messages open at, and a link that is not Dot's own.
-OWN_BASE: str = "https://mac.example.ts.net/"
+# Links that are not Dot's own.
 A_LINK: str = "https://news.example/a"
 ANOTHER_LINK: str = "https://other.example/b"
 
@@ -107,7 +106,7 @@ def clock() -> Clock:
 def _channel(
     store: Store, db: MessagesDb, runner: Osascript, clock: Clock, staging: Staging | None = None
 ) -> IMessageChannel:
-    return IMessageChannel(store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=clock, staging=staging)
+    return IMessageChannel(store, runner, db.path, 5.0, poll_s=0.01, clock=clock, staging=staging)
 
 
 async def _paired(
@@ -659,31 +658,6 @@ async def test_a_link_preview_whose_link_cannot_be_read_is_let_go_and_is_not_tol
     assert let_go == ["a link preview with no link"] * 2
 
 
-@pytest.mark.parametrize("balloon", [URL_BALLOON, None])
-@pytest.mark.parametrize(
-    "link",
-    [
-        f"{OWN_BASE}#/runs/run_mvkw435c_7850b3",
-        f"{OWN_BASE}#/schedules",
-        OWN_BASE,
-        f"{OWN_BASE.upper()}#/SCHEDULES",
-    ],
-)
-async def test_a_row_that_is_only_a_link_into_dots_own_pages_is_dots_own_and_never_a_command(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock, link: str, balloon: str | None
-) -> None:
-    """What Messages may split off the end of a tell, of the line that says a run waits and of a cut answer."""
-    channel: IMessageChannel = await _paired(store, db, runner, clock, PHONE)
-    own: int = db.chat(PHONE)
-    db.message(own, link, balloon=balloon, at=NOW)
-    db.message(own, "a real command", at=NOW)
-    heard: Heard = Heard()
-    with capture_logs() as logs:
-        await channel.poll(heard)
-    assert heard.texts == ["a real command"] and runner.sent == []
-    assert [entry["reason"] for entry in logs if entry["event"] == "imessage_message_let_go"] == ["a link of Dot's own"]
-
-
 @pytest.mark.parametrize(
     ("words", "form"),
     [
@@ -816,10 +790,10 @@ async def test_a_link_inside_the_owners_words_is_theirs_even_when_it_is_a_page_o
 ) -> None:
     channel: IMessageChannel = await _paired(store, db, runner, clock, PHONE)
     own: int = db.chat(PHONE)
-    db.message(own, f"look at {OWN_BASE}#/runs/run_x and tell me why it failed", at=NOW)
+    db.message(own, "look at https://mac.example.ts.net/runs/run_x and tell me why it failed", at=NOW)
     heard: Heard = Heard()
     await channel.poll(heard)
-    assert heard.texts == [f"look at {OWN_BASE}#/runs/run_x and tell me why it failed"]
+    assert heard.texts == ["look at https://mac.example.ts.net/runs/run_x and tell me why it failed"]
 
 
 async def test_a_link_in_a_message_dot_sent_is_dots_own_for_a_while_and_a_link_of_the_owners_is_not(
@@ -930,7 +904,9 @@ async def test_nothing_is_joined_to_stop_to_words_of_dots_to_another_link_or_to_
     db.message(own, "https://fourth.example/d", balloon=URL_BALLOON, at=NOW + 21)
     # A link of Dot's own is joined to nothing: the words before it are a command, the link is let go.
     db.message(own, "what is next", at=NOW + 30)
-    db.message(own, f"{OWN_BASE}#/runs/run_x", balloon=URL_BALLOON, at=NOW + 31)
+    clock.now = NOW + 30
+    await channel.send("The source: https://fifth.example/e")
+    db.message(own, "https://fifth.example/e", balloon=URL_BALLOON, at=NOW + 31)
     clock.now = NOW + 40
     heard: Heard = Heard()
     await channel.poll(heard)
@@ -975,8 +951,7 @@ async def test_a_database_of_a_macos_with_no_rich_content_is_read_as_before(
     older.message(own, "summarize this", at=NOW)
     # With no column nothing tells a link preview from words: the link is a command of its own, as it was.
     older.message(own, A_LINK, at=NOW + 1)
-    # A link into Dot's own pages is Dot's own all the same, and so is a link in a message Dot sent.
-    older.message(own, f"{OWN_BASE}#/runs/run_x", at=NOW + 2)
+    # A link in a message Dot sent is Dot's own all the same.
     clock.now = NOW
     await channel.send(f"The source: {ANOTHER_LINK}")
     older.message(own, ANOTHER_LINK, at=NOW + 3)
@@ -1770,9 +1745,7 @@ async def test_a_file_over_twenty_megabytes_is_not_read(
 async def test_a_file_that_has_not_come_down_is_waited_for_then_said_to_be_coming(
     store: Store, db: MessagesDb, runner: Osascript, clock: Clock
 ) -> None:
-    channel: IMessageChannel = IMessageChannel(
-        store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=clock, files_wait_s=0.0
-    )
+    channel: IMessageChannel = IMessageChannel(store, runner, db.path, 5.0, poll_s=0.01, clock=clock, files_wait_s=0.0)
     await _pair(channel, runner, clock, PHONE)
     _attached(db, "IMG_0003.JPG", None, mime="image/jpeg", size=500)
     heard: Heard = Heard()
@@ -1798,9 +1771,7 @@ async def test_a_photo_after_turkish_words_leaves_dot_speaking_turkish(
     """The review: the router heard the words it was handed, which end in Dot's English notes to the run, and a photo
     turned the language to English; the channel hears the owner's own words alone."""
     spoken: SpokenLanguage = SpokenLanguage(store, lambda: "auto")
-    channel: IMessageChannel = IMessageChannel(
-        store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=clock, language=spoken
-    )
+    channel: IMessageChannel = IMessageChannel(store, runner, db.path, 5.0, poll_s=0.01, clock=clock, language=spoken)
     await _pair(channel, runner, clock, PHONE)
     db.message(db.chat(PHONE), "Bugün hava nasıl?", at=NOW + 1)
     _attached(db, "IMG_0005.JPG", _jpeg(), mime="image/jpeg")
@@ -1814,7 +1785,7 @@ async def test_a_stop_after_a_file_that_is_coming_ends_the_wait(
     store: Store, db: MessagesDb, runner: Osascript, clock: Clock
 ) -> None:
     channel: IMessageChannel = IMessageChannel(
-        store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=time.monotonic, files_wait_s=60.0
+        store, runner, db.path, 5.0, poll_s=0.01, clock=time.monotonic, files_wait_s=60.0
     )
     await _pair(channel, runner, clock, PHONE)
     _attached(db, "IMG_0006.JPG", None, mime="image/jpeg", size=500, text="look at this")
@@ -1861,9 +1832,7 @@ async def test_a_row_that_may_be_a_runs_own_does_not_change_the_language(
     store: Store, db: MessagesDb, runner: Osascript, clock: Clock
 ) -> None:
     spoken: SpokenLanguage = SpokenLanguage(store, lambda: "auto")
-    channel: IMessageChannel = IMessageChannel(
-        store, runner, db.path, 5.0, OWN_BASE, poll_s=0.01, clock=clock, language=spoken
-    )
+    channel: IMessageChannel = IMessageChannel(store, runner, db.path, 5.0, poll_s=0.01, clock=clock, language=spoken)
     await _pair(channel, runner, clock, PHONE)
     await spoken.hear("Bugün hava nasıl?")
     db.message(db.chat(PHONE), "Please check the build and tell me what failed", at=NOW + 1, later={"schedule_type": 2})

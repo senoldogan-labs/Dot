@@ -633,9 +633,8 @@ def _log_let_go(rowid: int, drop: _LetGo) -> None:
 
 class IMessageChannel:
     """The channel of the owner's conversation with themselves, or with their iPhone's Apple ID (item 595). ``script``
-    runs AppleScript (``run_osascript``; a test gives its own), ``db`` is the Messages database, ``timeout_s`` how long
-    Messages gets to take a message and ``own_base`` the address the links of Dot's messages open at (the router's, with
-    its trailing slash): a row that is only a link into it is Dot's own. ``problem`` is what keeps the channel from
+    runs AppleScript (``run_osascript``; a test gives its own), ``db`` is the Messages database, and ``timeout_s``
+    how long Messages gets to take a message. ``problem`` is what keeps the channel from
     working now, in words, and ``needs`` the permission it is for, when it is one."""
 
     id: ChannelId = "imessage"
@@ -647,7 +646,6 @@ class IMessageChannel:
         script: Script,
         db: Path,
         timeout_s: float,
-        own_base: str,
         poll_s: float = POLL_S,
         clock: Callable[[], float] = time.time,
         staging: Staging | None = None,
@@ -666,7 +664,6 @@ class IMessageChannel:
         self._script: Script = script
         self._db: Path = db
         self._timeout_s: float = timeout_s
-        self._own_base: str = own_base
         # The folder pictures are copied into to be sent (item 617); a channel with none sends no picture.
         self._staging: Staging | None = staging
         # What Dot sent lately and when, for the links in it (:meth:`_dots_own_link`), when it sent a picture, for the
@@ -885,9 +882,8 @@ class IMessageChannel:
         the end of a message of Dot's into a row of its own, a link preview, which has no marker and is flagged as the
         owner's like any row. Two kinds of row are Dot's own:
 
-        - a row that is only a link with its scheme (``https://…``), a link preview or plain words: one into Dot's own
-          pages (the address its messages link to), or one that stands whole in a message Dot sent from just before the
-          row's date to :data:`OWN_LINK_S` after;
+        - a row that is only a link with its scheme (``https://…``), a link preview or plain words, that stands whole in
+          a message Dot sent from just before the row's date to :data:`OWN_LINK_S` after;
         - a link preview, and only that, that is a host or a name that looks like one (``example.com`` ending a message
           of progress, ``notes.md`` in an answer, item 618), however it writes its scheme, its ``www.`` and its closing
           slash (:func:`link_form`), when a message Dot sent from just before the row's date to :data:`OWN_PREVIEW_S`
@@ -896,8 +892,6 @@ class IMessageChannel:
         link: str | None = only_a_link(row.text)
         if link is not None:
             wanted: str = link.casefold()
-            if self._own_base and wanted.startswith(self._own_base.casefold()):
-                return True
             if any(wanted in said.casefold() and _dated_near(row, at, OWN_LINK_S) for at, said in self._sent):
                 return True
         form: str | None = link_form(row.text) if row.balloon == URL_BALLOON else None

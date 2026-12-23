@@ -50,7 +50,6 @@ from dotagent.store.models import NO_PICKS, ApprovalRecord, EventRecord, RunReco
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-BASE: str = "https://mac.example.ts.net/"
 _WAIT_S: float = 30.0
 LIMIT: int = 400
 # How long the router waits before it tells again that a run waits for the owner: short, so that a test can see both.
@@ -151,7 +150,6 @@ class Wired:
         self,
         runtime: Runtime,
         manager: RunManager,
-        base: str | None = BASE,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.runtime: Runtime = runtime
@@ -170,7 +168,6 @@ class Wired:
             runtime,
             manager,
             {"imessage": self.channel},
-            base,
             lambda _: self.on,
             _ASKS_APART_S,
             Pictures(runtime.workspace, self.home, runtime.protected),
@@ -191,10 +188,10 @@ class Wired:
 
 @contextlib.asynccontextmanager
 async def _following(
-    runtime: Runtime, manager: RunManager, base: str | None, clock: Callable[[], float] = time.monotonic
+    runtime: Runtime, manager: RunManager, clock: Callable[[], float] = time.monotonic
 ) -> AsyncIterator[Wired]:
     """A router over a fake channel, with the task that follows the runs of its chat."""
-    wiring: Wired = Wired(runtime, manager, base, clock)
+    wiring: Wired = Wired(runtime, manager, clock)
     # As the service starts it: the router reads which chat is whose.
     await wiring.router.load()
     async with runtime.bus.subscribe_kinds(WATCHED_KINDS) as feed:
@@ -208,7 +205,7 @@ async def _following(
 
 @pytest_asyncio.fixture(loop_scope="module")
 async def wired(runtime: Runtime, manager: RunManager) -> AsyncIterator[Wired]:
-    async with _following(runtime, manager, BASE) as wiring:
+    async with _following(runtime, manager) as wiring:
         yield wiring
 
 
@@ -226,16 +223,9 @@ class Clock:
 async def working(runtime: Runtime, manager: RunManager) -> AsyncIterator[tuple[Wired, Clock]]:
     """A router that tells what a run does as it works, on a clock the test moves."""
     clock: Clock = Clock()
-    async with _following(runtime, manager, BASE, clock) as wiring:
+    async with _following(runtime, manager, clock) as wiring:
         wiring.progress_on = True
         yield wiring, clock
-
-
-@pytest_asyncio.fixture(loop_scope="module")
-async def unlinked(runtime: Runtime, manager: RunManager) -> AsyncIterator[Wired]:
-    """The same with no address a phone can open (no ``[server] reach``): the router has no base for its links."""
-    async with _following(runtime, manager, None) as wiring:
-        yield wiring
 
 
 @contextlib.contextmanager
@@ -328,7 +318,7 @@ async def test_the_choices_the_owner_keeps_in_the_chat_are_the_ones_its_next_mes
         await runtime.store.set_chat_choices(thread.id, DEFAULT_CHOICES)
 
 
-async def test_an_answer_is_masked_of_the_secrets_dot_holds_and_cut_to_the_channels_size_with_the_link(
+async def test_an_answer_is_masked_of_the_secrets_dot_holds_and_cut_to_the_channels_size(
     wired: Wired, replies: Replies
 ) -> None:
     secret: str = "hunter2-horse-battery-staple"
@@ -338,10 +328,9 @@ async def test_an_answer_is_masked_of_the_secrets_dot_holds_and_cut_to_the_chann
     await wired.router.inbound("imessage", "tell me everything")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the long answer")
     sent: str = wired.channel.sent[-1]
-    run: RunRecord = (await wired.runs())[-1]
     assert secret not in sent and "The password is ***." in sent
     assert len(sent) <= LIMIT
-    assert sent.endswith(f"{BASE}#/runs/{run.id}") and "The rest of the answer is in Dot" in sent
+    assert sent.endswith("… The rest of the answer is in Dot.")
     # The answer is cut at its words too (item 928): 100 at most before the line with the link.
     assert len(sent.split("\n\n… The rest")[0].split()) <= 100
 
@@ -535,9 +524,7 @@ async def test_a_run_that_waits_for_the_owner_sends_one_line_and_asks_for_the_an
         False,
     )
     await _until(lambda: len(wired.channel.sent) == before + 1, "the line about the approval")
-    assert wired.channel.sent[-1] == (
-        f"Dot waits for your approval: Run rm -r build\nAnswer it in Dot, not here: {BASE}#/runs/{run.id}"
-    )
+    assert wired.channel.sent[-1] == ("Dot waits for your approval: Run rm -r build\nAnswer it in Dot, not here.")
     # A second ask a moment later is not told again, and nothing on the channel answers it.
     await runtime.bus.emit(
         run.id,
@@ -555,7 +542,7 @@ async def test_a_run_that_waits_for_the_owner_sends_one_line_and_asks_for_the_an
     assert len(wired.channel.sent) == before + 1
     # It is held, not dropped (item 611): it is told when the window of the first line ends.
     await _until(lambda: len(wired.channel.sent) == before + 2, "the held question was told")
-    assert wired.channel.sent[-1] == f"Dot has a question: q?\nAnswer it in Dot, not here: {BASE}#/runs/{run.id}"
+    assert wired.channel.sent[-1] == "Dot has a question: q?\nAnswer it in Dot, not here."
 
 
 async def test_a_question_is_asked_in_the_owners_words(wired: Wired, replies: Replies, runtime: Runtime) -> None:
@@ -580,7 +567,7 @@ async def test_a_question_is_asked_in_the_owners_words(wired: Wired, replies: Re
     )
     await _until(lambda: len(wired.channel.sent) == before + 1, "the question was told")
     assert wired.channel.sent[-1] == (
-        f"Dot has a question: Which folder should I clean up?\nAnswer it in Dot, not here: {BASE}#/runs/{run.id}"
+        "Dot has a question: Which folder should I clean up?\nAnswer it in Dot, not here."
     )
 
 
@@ -640,14 +627,13 @@ async def test_a_message_that_fails_unexpectedly_says_so_and_the_next_one_still_
     assert wired.channel.sent[-1] == "Still working."
 
 
-async def test_the_page_of_a_channel_links_to_the_newest_run_of_its_chat(wired: Wired) -> None:
+async def test_a_channel_names_the_newest_run_of_its_chat(wired: Wired) -> None:
     newest: RunRecord = (await wired.runs())[-1]
     assert await wired.router.chat_run_id("imessage") == newest.id
-    assert wired.router.link(newest.id) == f"{BASE}#/runs/{newest.id}"
 
 
 async def test_the_router_reads_which_chat_is_whose_when_it_starts(wired: Wired, runtime: Runtime) -> None:
-    fresh: ChannelRouter = ChannelRouter(runtime, wired.manager, {"imessage": wired.channel}, BASE, lambda _: True)
+    fresh: ChannelRouter = ChannelRouter(runtime, wired.manager, {"imessage": wired.channel}, lambda _: True)
     await fresh.load()
     thread: ThreadRecord = await wired.thread()
     assert thread.id in fresh._chats and fresh._chats[thread.id] == "imessage"
@@ -880,20 +866,15 @@ async def test_a_run_that_blocks_inside_the_window_of_an_earlier_line_has_its_no
     used to be dropped, and the run sat blocked with the phone saying nothing."""
     run: RunRecord = await _a_finished_run(wired, replies, "sort my downloads")
     before: int = len(wired.channel.sent)
-    link: str = f"{BASE}#/runs/{run.id}"
     await _leaves_a_question(runtime, run, "Which folder do you mean?")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the question was told")
-    assert (
-        wired.channel.sent[-1] == f"Dot has a question: Which folder do you mean?\nAnswer it in Dot, not here: {link}"
-    )
+    assert wired.channel.sent[-1] == "Dot has a question: Which folder do you mean?\nAnswer it in Dot, not here."
     told_at: float = time.monotonic()
     await _blocks_on(runtime, run, "Run `sudo -n true`")
     await asyncio.sleep(0.3)
     assert len(wired.channel.sent) == before + 1
     await _until(lambda: len(wired.channel.sent) == before + 2, "the notice of the block was told")
-    assert (
-        wired.channel.sent[-1] == f"Dot waits for your approval: Run sudo -n true\nAnswer it in Dot, not here: {link}"
-    )
+    assert wired.channel.sent[-1] == "Dot waits for your approval: Run sudo -n true\nAnswer it in Dot, not here."
     # After the window that the first line opened, and not before.
     assert time.monotonic() - told_at >= _ASKS_APART_S - 0.15
     await asyncio.sleep(_ASKS_APART_S + 0.3)
@@ -924,9 +905,8 @@ async def test_waits_held_together_are_told_as_one_line_with_how_many_more_wait(
     await _leaves_a_question(runtime, run, "And the cache as well?")
     await _blocks_on(runtime, run, "Run `rm -r build`")
     await _until(lambda: len(wired.channel.sent) == before + 2, "the held line was told")
-    link: str = f"{BASE}#/runs/{run.id}"
     assert wired.channel.sent[-1] == (
-        f"Dot waits for your approval: Run rm -r build (and 1 more)\nAnswer them in Dot, not here: {link}"
+        "Dot waits for your approval: Run rm -r build (and 1 more)\nAnswer them in Dot, not here."
     )
     await asyncio.sleep(_ASKS_APART_S + 0.3)
     assert len(wired.channel.sent) == before + 2
@@ -968,35 +948,6 @@ async def test_a_message_with_a_picture_that_waited_in_the_queue_is_answered_wit
     await _until(lambda: len(wired.channel.sent) == before + 3, "both answers")
     assert wired.channel.sent[before + 1 :] == ["First, held.", f"{UNREAD_ANSWER}\n\nSecond, queued."]
     await _settled(manager)
-
-
-# ----- links that open on the phone (item 611) ---------------------------------------------------------
-
-
-async def test_with_no_address_a_phone_can_open_the_lines_carry_no_link_and_say_where_to_look(
-    unlinked: Wired, replies: Replies, runtime: Runtime
-) -> None:
-    """Without ``[server] reach`` the only address is this Mac's own, which opens nothing on a phone."""
-    assert unlinked.router.link("run_1") is None
-    replies.push(finish("It is **sunny** in Oulu. " + "More words. " * 100))
-    await unlinked.router.inbound("imessage", "tell me everything")
-    await _until(lambda: bool(unlinked.channel.sent), "the long answer")
-    cut: str = unlinked.channel.sent[-1]
-    assert len(cut) <= LIMIT and cut.endswith("… The rest of the answer is in Dot on your Mac.")
-    assert "http" not in cut and "127.0.0.1" not in cut
-    run: RunRecord = (await unlinked.runs())[-1]
-    before: int = len(unlinked.channel.sent)
-    await asyncio.sleep(_ASKS_APART_S + 0.2)
-    await _blocks_on(runtime, run, "Run `rm -r build`")
-    await _until(lambda: len(unlinked.channel.sent) == before + 1, "the line about the approval")
-    assert unlinked.channel.sent[-1] == (
-        "Dot waits for your approval: Run rm -r build\nAnswer it in Dot on your Mac, not here."
-    )
-
-
-async def test_with_an_address_the_links_are_made_from_it(wired: Wired) -> None:
-    newest: RunRecord = (await wired.runs())[-1]
-    assert wired.router.link(newest.id) == f"{BASE}#/runs/{newest.id}"
 
 
 # ----- the pictures an answer names, and its text read clean (item 617) -----------------------------------------
@@ -1104,9 +1055,8 @@ async def test_the_one_line_of_what_was_left_out_stays_within_the_channels_size_
         wired, replies, f"{fake} " + "More words. " * 100, "a long one with a bad picture"
     )
     (message,) = words
-    run: RunRecord = (await wired.runs())[-1]
     assert len(message) <= LIMIT and message.endswith(f"Left out: fake-g.png ({NOT_A_PICTURE}).")
-    assert f"The rest of the answer is in Dot: {BASE}#/runs/{run.id}" in message
+    assert "The rest of the answer is in Dot." in message
 
 
 async def test_an_answer_that_is_only_a_picture_sends_the_picture_and_no_empty_text(
@@ -1242,7 +1192,7 @@ async def test_a_router_with_no_finder_sends_an_answer_as_text_and_names_no_pict
 ) -> None:
     named: Path = _make_picture(runtime.workspace / "plain-f.png")
     channel: FakeChannel = FakeChannel()
-    router: ChannelRouter = ChannelRouter(runtime, manager, {"imessage": channel}, BASE, lambda _: True, _ASKS_APART_S)
+    router: ChannelRouter = ChannelRouter(runtime, manager, {"imessage": channel}, lambda _: True, _ASKS_APART_S)
     await router.load()
     async with runtime.bus.subscribe_kinds(WATCHED_KINDS) as feed:
         watching: asyncio.Task[None] = asyncio.create_task(router.watch(feed))

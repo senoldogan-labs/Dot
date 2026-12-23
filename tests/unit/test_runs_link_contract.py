@@ -24,7 +24,6 @@ _OPENING_SWIFT: Path = _ROOT / "ios" / "DotEngine" / "Sources" / "DotEngine" / "
 _SWIFT_TESTS: Path = _ROOT / "ios" / "DotEngine" / "Tests" / "DotEngineTests" / "RunOpeningTests.swift"
 _PHONE_RUN_ID: re.Pattern[str] = re.compile(r"^run_[0-9A-Za-z_-]{1,60}$")
 _PUSH_AND_ACTIVITY_SHAPES: frozenset[str] = frozenset({"#/runs/<id>", "#/runs"})
-_CHANNEL_SHAPES: frozenset[str] = frozenset({"<base>#/runs/<id>"})
 _NON_WRITER_CONSTANTS: frozenset[tuple[str, str]] = frozenset(
     {
         ("src/dotagent/notify/owner.py", "a tell opens a route of Dot's own pages (#/runs/<id>)"),
@@ -126,15 +125,12 @@ def test_new_run_ids_and_swift_decoders_share_the_phone_run_link_contract() -> N
 
 def test_every_engine_runs_link_writer_emits_a_shape_pinned_in_dot_engine_tests() -> None:
     by_file: dict[str, set[str]] = _emitted_shapes_by_file()
-    channel_rel: str = "src/dotagent/channels/router.py"
-    emitted_push_and_activity: set[str] = {s for rel, shapes in by_file.items() if rel != channel_rel for s in shapes}
+    emitted_push_and_activity: set[str] = {shape for shapes in by_file.values() for shape in shapes}
     assert emitted_push_and_activity == _PUSH_AND_ACTIVITY_SHAPES
-    assert by_file.get(channel_rel) == _CHANNEL_SHAPES
     assert by_file["src/dotagent/notify/push.py"] == {"#/runs/<id>", "#/runs"}
     assert by_file["src/dotagent/server/activity.py"] == {"#/runs/<id>"}
     swift_tests: str = _SWIFT_TESTS.read_text(encoding="utf-8")
     assert _swift_string_array(swift_tests, "enginePushAndActivityShapes") == _PUSH_AND_ACTIVITY_SHAPES
-    assert _swift_string_array(swift_tests, "engineChannelShapes") == _CHANNEL_SHAPES
 
 
 def test_push_tell_and_activity_builders_emit_the_pinned_routes() -> None:
