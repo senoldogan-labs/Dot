@@ -22,7 +22,7 @@ showed both). Such a reply is restated by :func:`translated`, for the replies th
 one the run was told to finish after with nothing done since, or the words beside the finish itself."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from dotagent.agent.languages import Spoken, message_language, told_language
@@ -41,14 +41,18 @@ _COMMON: frozenset[str] = frozenset(
         "bir", "ile", "için", "olarak", "gibi", "çok", "daha", "ama", "veya", "her",
     }
 )  # fmt: skip
-# Words that turn a line's sense: one that the answer lost makes it say another thing.
-_NOT: frozenset[str] = frozenset(
+# Words that turn a line's sense: one that the answer lost makes it say another thing. They are held by language, as
+# the English "not" is the Turkish word for a note.
+_NOT_ENGLISH: frozenset[str] = frozenset(
     {
         "not", "no", "never", "none", "nothing", "nobody", "neither", "nor", "cannot", "can't", "don't", "doesn't",
         "didn't", "isn't", "aren't", "wasn't", "weren't", "won't", "wouldn't", "shouldn't", "couldn't", "hasn't",
-        "haven't", "hadn't", "değil", "yok", "hayır", "hiç", "asla",
+        "haven't", "hadn't",
     }
 )  # fmt: skip
+_NOT_TURKISH: frozenset[str] = frozenset({"değil", "yok", "hayır", "hiç", "asla"})
+_NOT: frozenset[str] = _NOT_ENGLISH | _NOT_TURKISH
+_NOT_IN: Mapping[Spoken, frozenset[str]] = {"en": _NOT_ENGLISH, "tr": _NOT_TURKISH, "fi": frozenset()}
 # The share of a line's words that the answer must hold for the line to be in it.
 _HELD: float = 0.5
 # A message that asks for words in another language: what the run wrote in it may be what was asked for, not the answer
@@ -72,13 +76,44 @@ _SPEAKS_OF_ANOTHER: re.Pattern[str] = re.compile(
     r"yukarı|üstte|tasla[kğ]|\babove\b|\bdraft|\byllä|luonno",
     re.IGNORECASE,
 )
-# What says that something is not so where it is no word of its own (Turkish) or none of :data:`_NOT` (Finnish).
-_NOT_SO: re.Pattern[str] = re.compile(
-    r"m[ae]d[ıi]|m[ıiuü]yor|m[ae]z\b|m[ae]y[ae]c|m[ae]m[ıi]ş|\b(?:ei|en|et|emme|ette|eivät|älä|älkää)\b",
-    re.IGNORECASE,
-)
+# What says that something is not so beside the words of :data:`_NOT_IN`, each language on its own: what denies in one
+# is an everyday word or a part of one in another (the Finnish "en", the Turkish "medi" in "medium"). Turkish denies by
+# a verb's ending: silmedi, silmiyor, silmez, silmeyecek, silmeyiz, silemem, silmemiş, silmemeli, silmeden (but not
+# "silmeden önce", before deleting). "tamam" and "hamam" are no verbs.
+_NOT_SO: Mapping[Spoken, re.Pattern[str]] = {
+    "en": re.compile(
+        r"n['’]t\b|\b(?:unable|without|fail(?:s|ed|ing|ures?)?|unsuccessful(?:ly)?|impossible|refus(?:es?|ed|ing))\b",
+        re.IGNORECASE,
+    ),
+    "tr": re.compile(
+        r"m[ae]d[ıi](?:[mnk]|n[ıi]z|l[ae]r|ğ\w*|ys\w*)?\b|m[ıiuü]yor|m[ae]z(?:l[ae]r|s[ıi]n\w*|s[ae]\w*|d[ıi]\w*)?\b"
+        r"|m[ae]y[ae]c|m[ae]y[ıi]z\b|\w\w(?<!\bta)(?<!\bha)m[ae]m(?:[ıi]ş\w*|[ae]\w*)?\b|\w\wm[ae]d[ae]n\b(?! önce)"
+        r"|\byok[tm]\w*|\bde[ğg]il\w*|\bhiçbir\w*|\bbaşarısız\w*|\bimkansız\w*",
+        re.IGNORECASE,
+    ),
+    "fi": re.compile(
+        r"\b(?:ei|en|et|emme|ette|eivät|eikä|enkä|etkä|emmekä|ettekä|eivätkä|älä|älkää|epäonnistu\w*|mahdoton\w*)\b"
+        r"|\w\wm[aä]t(?:t[aä]|[oö]n)\b",
+        re.IGNORECASE,
+    ),
+}
 # A text that opens with a name it speaks to ("Ali, I fixed your bike"): a letter without a greeting.
-_SPOKEN_TO: re.Pattern[str] = re.compile(r"\A\W*[A-ZÇĞİÖŞÜÄ][\w'’.-]*(?: [A-ZÇĞİÖŞÜÄ][\w'’.-]*)?,\s")
+_SPOKEN_TO: re.Pattern[str] = re.compile(r"\A\W*([A-ZÇĞİÖŞÜÄ][\w'’.-]*(?: [A-ZÇĞİÖŞÜÄ][\w'’.-]*)?),\s")
+# Words that open a sentence before a comma and name nobody. English ones on -ly (Finally, Currently) are told by that.
+_OPENERS: frozenset[str] = frozenset(
+    {
+        "sure", "yes", "no", "ok", "okay", "done", "right", "well", "great", "good", "alright", "thanks", "here",
+        "there", "overall", "so", "now", "then", "first", "second", "third", "next", "last", "also", "still", "however",
+        "instead", "otherwise", "meanwhile", "indeed", "together", "today", "yesterday", "tomorrow", "tonight", "above",
+        "below", "behind", "inside", "outside", "nearby", "afterwards", "besides", "therefore",
+        "evet", "hayır", "tamam", "tabii", "tabi", "elbette", "peki", "olur", "anladım", "tamamdır", "bitti", "hazır",
+        "şimdi", "sonra", "önce", "ayrıca", "kısaca", "özetle", "genelde", "bugün", "dün", "yarın", "burada", "orada",
+        "işte", "ancak", "ama", "fakat", "yani", "maalesef", "arkada", "önde", "solda", "sağda", "ortada", "üstte",
+        "altta", "ilk", "ikinci", "son",
+        "kyllä", "selvä", "hyvä", "toki", "valmis", "joo", "okei", "tässä", "nyt", "sitten", "ensin", "lisäksi",
+        "kuitenkin", "tänään", "eilen", "huomenna", "siis", "lopuksi", "taustalla", "edessä",
+    }
+)  # fmt: skip
 # A letter the run wrote for somebody else: its greeting or its subject opens a line.
 _LETTER: re.Pattern[str] = re.compile(
     r"^\W*(?:hi|hello|hey|dear|subject|merhaba|sayın|selam|konu|hei|moi|hyvä|aihe)\b[^\n]*[,:!]",
@@ -211,9 +246,18 @@ def _shaped_alike(reply: str, answer: str) -> bool:
     return shortest <= size <= longest and _sentences(answer) >= _sentences(reply)
 
 
-def _says_not(text: str) -> bool:
-    """Whether ``text`` says that something is not so, in any of the owner's languages."""
-    return any(word in _NOT for word in _tokens(text)) or _NOT_SO.search(text) is not None
+def _says_not(text: str, language: Spoken) -> bool:
+    """Whether ``text``, written in ``language``, says that something is not so."""
+    return any(word in _NOT_IN[language] for word in _tokens(text)) or _NOT_SO[language].search(text) is not None
+
+
+def _speaks_to_somebody(text: str) -> bool:
+    """Whether ``text`` opens with a name before a comma; a word that opens any sentence so ("Sure,") is no name."""
+    opening: re.Match[str] | None = _SPOKEN_TO.match(text)
+    if opening is None:
+        return False
+    words: list[str] = [word.replace("İ", "i").casefold() for word in opening.group(1).split()]
+    return not all(word in _OPENERS or (len(word) > 5 and word.endswith("ly")) for word in words)
 
 
 def translated(reply: str, answer: str, asked: Sequence[str]) -> bool:
@@ -224,11 +268,12 @@ def translated(reply: str, answer: str, asked: Sequence[str]) -> bool:
     word-by-word look tells that across two languages; item 3960), and the answer speaks of no text beside it; and no
     message asked for words in another language or for a text to somebody. A pair this does not settle shows
     both: twice the same is better than a text lost."""
-    if not _shaped_alike(reply, answer) or not other_language(reply, answer):
+    replied: Spoken | None = told_language(reply)
+    if replied is None or not _shaped_alike(reply, answer) or not other_language(reply, answer):
         return False
-    if _LETTER.search(reply) or _SPOKEN_TO.search(reply) or _SPEAKS_OF_ANOTHER.search(answer):
+    if _LETTER.search(reply) or _speaks_to_somebody(reply) or _SPEAKS_OF_ANOTHER.search(answer):
         return False
-    if _says_not(reply):
+    if _says_not(reply, replied):
         return False
     if any(_ASKS_ANOTHER_LANGUAGE.search(message) or _ASKS_FOR_A_TEXT.search(message) for message in asked):
         return False
