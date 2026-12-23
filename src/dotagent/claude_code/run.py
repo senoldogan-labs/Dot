@@ -1331,7 +1331,10 @@ class _Follow:
 
     async def _keep_steer(self, sent: UserInput, note: Message) -> None:
         """Store ``note``, the message ``sent`` made, in the chat and in the run's record, and tell the pages of it."""
-        await self.runtime.store.append_messages(self.agent.run.thread_id, [note])
+        if sent.pending_steer is None:
+            await self.runtime.store.append_messages(self.agent.run.thread_id, [note])
+        else:
+            await self.runtime.store.append_messages(self.agent.run.thread_id, [note], pending_steer=sent.pending_steer)
         self.unstored = None
         if self.record is not None:
             self.record.history.append(note)

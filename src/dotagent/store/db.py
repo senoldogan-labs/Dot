@@ -195,6 +195,10 @@ if TYPE_CHECKING:
 # How many help texts one SELECT asks for by text (SQLite binds up to 32,766 values a statement).
 _HELP_VECTORS_ASKED: int = 500
 # Working states plus ``ending``: a run whose end is decided still occupies its chat and can still be closed.
+# Keys contain an allocated run id and queued-message id, neither containing a colon.
+_PENDING_STEER = "pending_steer:"
+_STEER_ID_AT = len(_PENDING_STEER) + 1
+_STEER_RUN_SQL = f"substr(key, {_STEER_ID_AT}, instr(substr(key, {_STEER_ID_AT}), ':') - 1)"
 _OCCUPIED_SQL: str = ", ".join(f"'{status}'" for status in sorted(OCCUPIED_STATUSES))
 
 # ``approvals.scope_campaign_id`` is written by nothing since item 2309 removed campaigns, and read only by the kept
@@ -3692,6 +3696,11 @@ class Store:
         await self._db.execute(f"{doomed} DELETE FROM drafts WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM run_taints WHERE run_id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"{doomed} DELETE FROM reactions WHERE run_id IN (SELECT id FROM doomed)", named)
+        await self._db.execute(
+            f"{doomed} DELETE FROM kv WHERE key GLOB '{_PENDING_STEER}*'"
+            f" AND {_STEER_RUN_SQL} IN (SELECT id FROM doomed)",
+            named,
+        )
         await self._db.execute(f"{doomed} DELETE FROM runs WHERE id IN (SELECT id FROM doomed)", named)
         await self._db.execute(f"DELETE FROM messages WHERE thread_id IN ({marks})", named)
         await self._db.execute(f"DELETE FROM message_archive WHERE thread_id IN ({marks})", named)
@@ -4099,13 +4108,18 @@ class Store:
         await self._db.commit()
         return stored
 
-    async def append_messages(self, thread_id: str, messages: Sequence[Message]) -> None:
+    async def append_messages(
+        self, thread_id: str, messages: Sequence[Message], *, pending_steer: str | None = None
+    ) -> None:
         """Add ``messages`` after the thread's last one: all of them are stored or none, and concurrent appends to one
         thread are numbered one after the other."""
         bodies: list[str] = await asyncio.to_thread(self._encoded, messages)
         now: float = time.time()
 
         async def statements() -> None:
+            if pending_steer is not None:
+                # A recovered row cannot also become a fresh transcript entry.
+                await self._take_pending_steer(pending_steer, thread_id)
             top: aiosqlite.Row | None = await self._one(
                 "SELECT COALESCE(MAX(seq), -1) AS top FROM messages WHERE thread_id = ?", (thread_id,)
             )
@@ -5204,6 +5218,92 @@ class Store:
             raise RunConflict("the message is no longer claimed by this sender", {})
         await self._db.commit()
 
+    async def admit_steer(
+        self, run_id: str, text: str, attachments: tuple[str, ...], source: str, claim: SentClaim | None
+    ) -> str:
+        """One commit owns both the client's receipt and a recoverable, not yet read, ordinary chat message."""
+
+        async def statements() -> str:
+            run = await self.get_run(run_id)
+            if run.parent_run_id is not None or run.status not in OCCUPIED_STATUSES:
+                raise RunConflict("the chat run is not active", {"run_id": run_id})
+            row = QueuedMessage(
+                id=new_id("que"),
+                thread_id=run.thread_id,
+                position=0,
+                text=text,
+                attachments=attachments,
+                mode=run.mode,
+                model=run.model,
+                effort=None,
+                speed=run.speed,
+                once=None,
+                picks=NO_PICKS,
+                approvals=run.approvals,
+                goal_mode=run.goal_mode,
+                agent_id=run.agent_id,
+                source=source,
+                created_at=time.time(),
+            )
+            key = f"{_PENDING_STEER}{run_id}:{row.id}"
+            await self._db.execute("INSERT INTO kv(key, value) VALUES(?, ?)", (key, row.model_dump_json()))
+            await self._admit_sent(claim, run_id)
+            return key
+
+        return await self._unit(statements)
+
+    async def queue_refused_steer(self, key: str) -> None:
+        """Queue the words a live run's shut inbox refused, whose receipt another connection may have seen already. No
+        hold is put on the queue: the run's own end decides it, as for any message queued while a run ends. Words a
+        recovery has queued in between are left where they are."""
+
+        async def statements() -> None:
+            rows = await self._all("DELETE FROM kv WHERE key = ? RETURNING value", (key,))
+            for row in rows:
+                await self._put_pending_steer(QueuedMessage.model_validate_json(str(row["value"])))
+
+        await self._unit(statements)
+
+    async def _take_pending_steer(self, key: str, thread_id: str) -> QueuedMessage:
+        rows = await self._all("DELETE FROM kv WHERE key = ? RETURNING value", (key,))
+        if not rows:
+            raise RunConflict("the accepted message was already kept", {"thread_id": thread_id})
+        record = QueuedMessage.model_validate_json(str(rows[0]["value"]))
+        if record.thread_id != thread_id:
+            raise RunConflict("the accepted message belongs to a different chat", {"thread_id": thread_id})
+        return record
+
+    async def queue_pending_steer(self, key: str, thread_id: str) -> QueuedMessage:
+        """Transfer unread words into the ordinary late-message queue, without a second copy."""
+
+        async def statements() -> QueuedMessage:
+            record = await self._take_pending_steer(key, thread_id)
+            return await self._put_pending_steer(record)
+
+        return await self._unit(statements)
+
+    async def _put_pending_steer(self, record: QueuedMessage) -> QueuedMessage:
+        waiting = record.model_copy(update={"position": await self._last_queue_place(record.thread_id)})
+        await self._insert_queued(waiting)
+        return waiting
+
+    async def _restore_pending_steers(self) -> None:
+        """Queue the unread words of ended runs after a restart, held for the owner. Never start a worker."""
+        rows = await self._all(
+            f"SELECT kv.key, kv.value FROM kv JOIN runs ON runs.id = {_STEER_RUN_SQL}"
+            f" WHERE kv.key GLOB '{_PENDING_STEER}*' AND runs.status NOT IN ({_OCCUPIED_SQL}) ORDER BY kv.rowid",
+            (),
+        )
+        for row in rows:
+            record = QueuedMessage.model_validate_json(str(row["value"]))
+            await self._put_pending_steer(record)
+            await self._db.execute(
+                "INSERT INTO queue_holds(thread_id, held_at, reason) VALUES(?, ?, 'owner')"
+                " ON CONFLICT(thread_id) DO UPDATE SET reason = 'owner'",
+                (record.thread_id, time.time()),
+            )
+            await self._db.execute("DELETE FROM kv WHERE key = ?", (str(row["key"]),))
+
     @_writing
     async def retract_sent(self, claim: SentClaim) -> None:
         """Take back what :meth:`settle_sent` kept before the message was handed over, as it was not: this attempt goes
@@ -5250,6 +5350,7 @@ class Store:
             " ORDER BY parent_run_id IS NULL",
             (dumps_compact({"status": "failed", "result": RESULT_RESTARTED}), RESULT_RESTARTED, *closed),
         )
+        await self._restore_pending_steers()
         await self._db.commit()
         return len(closed)
 
@@ -5281,6 +5382,7 @@ class Store:
                 (run_id, finished_at, dumps_compact(data)),
             ) as cursor:
                 told.extend(_event(row) for row in await cursor.fetchall())
+        await self._restore_pending_steers()
         await self._db.commit()
         return told
 

@@ -4508,7 +4508,10 @@ async def _emit_steer(runtime: Runtime, run_id: str, sent: UserInput, tainted: b
 async def _keep_first_steer(agent: AgentRun, sent: UserInput, note: Message) -> None:
     """Store ``note``, made of ``sent``, the message first in the inbox, in the thread, take it from the inbox and tell
     the pages of it. A stop before the write leaves it in the inbox for the run's end."""
-    await agent.runtime.store.append_messages(agent.run.thread_id, [note])
+    if sent.pending_steer is None:
+        await agent.runtime.store.append_messages(agent.run.thread_id, [note])
+    else:
+        await agent.runtime.store.append_messages(agent.run.thread_id, [note], pending_steer=sent.pending_steer)
     # With nothing awaited since the write, so it is never in both places.
     agent.inbox.get_nowait()
     await _emit_steer(agent.runtime, agent.run.id, sent, agent.gate.tainted)

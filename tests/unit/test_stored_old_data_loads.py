@@ -75,6 +75,7 @@ from dotagent.store.models import (
     GalleryAsset,
     MemoryRecord,
     ModeAudit,
+    QueuedMessage,
     RunPicks,
     ScheduleCommand,
 )
@@ -127,6 +128,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "PriceBook": PriceBook,
     "PromptPin": PromptPin,
     "PushSettings": PushSettings,
+    "QueuedMessage": QueuedMessage,
     "RestartFlag": RestartFlag,
     "ReviewState": ReviewState,
     "RunPicks": RunPicks,
