@@ -70,6 +70,45 @@ final class PhoneDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testTheFilesOfAnEarlierVersionAreTakenOverOnce() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = PhoneDraftShelf(defaults: defaults, folder: root.appending(path: "Caches/Files"))
+        let item = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "report.txt", mediaType: "text/plain", data: Data([1]))))
+        old.write(PhoneDraft(words: "read it", files: old.stage([item])), to: "one")
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: root.appending(path: "Support/Files"))
+        XCTAssertEqual(shelf.adopt(old.folder), shelf.folder)
+        XCTAssertEqual(shelf.adopt(old.folder), shelf.folder)
+        XCTAssertEqual(shelf.recover("one").1.map(\.id), [item.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.folder.path))
+    }
+
+    /// A move that failed loses nothing: the files are used where they stand, and a later start moves them.
+    @MainActor
+    func testFilesThatCannotBeMovedAreUsedWhereTheyStand() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = URL.temporaryDirectory.appending(path: suite)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = PhoneDraftShelf(defaults: defaults, folder: root.appending(path: "Caches/Files"))
+        let item = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "report.txt", mediaType: "text/plain", data: Data([1]))))
+        old.write(PhoneDraft(words: "read it", files: old.stage([item])), to: "one")
+        // A file stands where the new folder's parent goes, so nothing can be moved there.
+        let blocked = root.appending(path: "Support")
+        try Data().write(to: blocked)
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: blocked.appending(path: "Files"))
+        XCTAssertEqual(shelf.adopt(old.folder), old.folder)
+        XCTAssertEqual(old.recover("one").1.map(\.id), [item.id])
+        try FileManager.default.removeItem(at: blocked)
+        XCTAssertEqual(shelf.adopt(old.folder), shelf.folder)
+        XCTAssertEqual(shelf.recover("one").1.map(\.id), [item.id])
+    }
+
+    @MainActor
     func testNamingAChatDoesNotReplaceItsNewerDraftAndReleasesDiscardedFiles() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
