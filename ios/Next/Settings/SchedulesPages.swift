@@ -118,7 +118,9 @@ func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String
     let record: ScheduleRecord = schedule.record
     var parts: [String] = [rhythmWords(cron: record.cron, runAt: record.cron == nil ? record.runAt : nil, locale: locale) ?? schedule.when]
     let stopped: String? = scheduleStoppedWords(record.lastStatus)
-    if !record.enabled {
+    if schedule.ranOnce == true {
+        parts.append(String(localized: "Ran once", comment: "Schedule: a one-time task that ran at its time and has no run left"))
+    } else if !record.enabled {
         parts.append(stopped ?? String(localized: "Paused", comment: "Schedule: switched off"))
     } else if schedule.agent?.pausedAt != nil {
         parts.append(String(localized: "Its agent is paused", comment: "Schedule: the agent it runs as is paused"))
@@ -429,7 +431,8 @@ struct SchedulesPage: View {
                 .toggleStyle(InkSwitchStyle())
                 .fixedSize()
                 .accessibilityLabel(String(localized: "\(schedule.record.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
-                .disabled(switching.contains(schedule.id))
+                // One that ran at its one time has nothing to switch on: Edit gives it a new time.
+                .disabled(switching.contains(schedule.id) || schedule.ranOnce == true)
             Menu {
                 Button { editing = schedule } label: { AppMenuLabel(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") }
                 Button { Task { await runNow(schedule) } } label: { AppMenuLabel(String(localized: "Run now", comment: "Schedule menu: runs it at once"), systemImage: "play") }
@@ -491,9 +494,11 @@ struct SchedulesPage: View {
     private func load() async {
         let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
         guard case .loaded(let all) = read else {
-            state = read
+            // The list that was read before stays under the reason a later read failed.
+            if state.value == nil { state = read } else if case .failed(let failure) = read { problem = failure }
             return
         }
+        problem = nil
         state = .loaded(all.filter(scope.holds))
         // A schedule's results only add a section to its edit sheet: a Mac that cannot give them says so above the list.
         switch await model.write({ api throws(DaemonRequestError) in try await api.scheduleResults(days: 7) }) {

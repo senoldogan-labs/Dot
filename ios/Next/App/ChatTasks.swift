@@ -19,6 +19,11 @@ struct RoutedSend: Identifiable, Equatable, Sendable {
     let tasks: TasksView
 }
 
+/// The routed message the chat of `thread` says next: the oldest of its own, and none while one is `shown` (pure).
+func nextRouted(_ sends: [RoutedSend], shown: RoutedSend?, thread: String) -> RoutedSend? {
+    shown == nil ? sends.first { $0.thread == thread } : nil
+}
+
 // MARK: Words
 
 /// A task's state as its row says it.
@@ -66,8 +71,8 @@ struct TasksSheet: View {
     let open: (String) -> Void
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
-    /// The tasks read when the sheet opened: a task's state moves on in its own thread, which this chat's view may not
-    /// have been read again for.
+    /// The tasks read while the sheet is open, again after each change of the chat list: a task's state moves on in its
+    /// own thread, which this chat's view may not have been read again for.
     @State private var fresh: TasksView?
     @ScaledMetric(relativeTo: .body) private var face: CGFloat = 28
 
@@ -84,7 +89,11 @@ struct TasksSheet: View {
             }
         }
         .listStyle(.plain)
-        .task { fresh = await model.tasks(of: thread) }
+        .task(id: model.list.revision) {
+            // Changes come in bursts; one that is overtaken in the wait is not read.
+            if fresh != nil { do { try await Task.sleep(for: .milliseconds(300)) } catch { return } }
+            if let read: TasksView = await model.tasks(of: thread) { fresh = read }
+        }
         .inspectorSheet(title: String(localized: "This chat's tasks", comment: "Title of the sheet of a chat's tasks"), close: close)
     }
 
@@ -275,11 +284,8 @@ struct RouteToastHost: ViewModifier {
                     }
                 }
             }
-            .onChange(of: model.routedSends, initial: true) { _, sends in
-                guard let next = sends.first(where: { $0.thread == thread }) else { return }
-                routeToast = next
-                model.routedSaid(next.id)
-            }
+            .onChange(of: model.routedSends, initial: true) { sayNext() }
+            .onChange(of: routeToast) { sayNext() }
             .confirmationDialog(
                 String(localized: "Move to", comment: "Title of the picker of where Move sends a routed message"),
                 isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible, presenting: moving
@@ -295,6 +301,13 @@ struct RouteToastHost: ViewModifier {
                     }
                 }
             }
+    }
+
+    /// Says the next routed message once the one on screen is gone, so that each keeps its Open and Move.
+    private func sayNext() {
+        guard let next = nextRouted(model.routedSends, shown: routeToast, thread: thread) else { return }
+        routeToast = next
+        model.routedSaid(next.id)
     }
 
     private func move(message: String?, run: String?, to: String?) {

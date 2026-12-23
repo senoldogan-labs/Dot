@@ -402,6 +402,9 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
     public let lastResult: String?
     /// What its History holds beside its runs, newest first; `nil` from a Mac before it.
     public let notes: [ScheduleNote]?
+    /// A one-time schedule that ran at its moment and has no run left, not one switched off by hand; `nil` from a Mac
+    /// before it.
+    public let ranOnce: Bool?
 
     public var id: String { record.id }
     /// The stored owner still exists as an ID when its entry is missing from the Mac's agent list.
@@ -409,7 +412,7 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
 
     public init(
         record: ScheduleRecord, when: String, nextLocal: String?, lastLocal: String?, runAtInput: String?, zone: String, agent: ScheduleAgent?,
-        lastResult: String?, notes: [ScheduleNote]?
+        lastResult: String?, notes: [ScheduleNote]?, ranOnce: Bool?
     ) {
         self.record = record
         self.when = when
@@ -420,6 +423,7 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
         self.agent = agent
         self.lastResult = lastResult
         self.notes = notes
+        self.ranOnce = ranOnce
     }
 
     enum CodingKeys: String, CodingKey {
@@ -428,6 +432,7 @@ public struct ScheduleView: Codable, Sendable, Hashable, Identifiable {
         case lastLocal = "last_local"
         case runAtInput = "run_at_input"
         case lastResult = "last_result"
+        case ranOnce = "ran_once"
     }
 }
 

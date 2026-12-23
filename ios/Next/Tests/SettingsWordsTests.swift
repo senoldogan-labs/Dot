@@ -58,23 +58,25 @@ final class SettingsWordsTests: XCTestCase {
 
     func testAScheduleSaysPausedFailedOrItsNextRun() {
         let now: Date = Date(timeIntervalSince1970: 1_800_000_000)
-        func schedule(enabled: Bool, status: String, failed: Int) -> ScheduleView {
+        func schedule(enabled: Bool, status: String, failed: Int, ranOnce: Bool) -> ScheduleView {
             ScheduleView(
                 record: ScheduleRecord(
                     id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: enabled, lastRunAt: now.timeIntervalSince1970 - 3600,
                     nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                     runsFailedInRow: failed, threadId: nil),
-                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil)
+                when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: ranOnce)
         }
         let app: Bundle = Bundle(for: AppBundleAnchor.self)
         func word(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: app) }
-        let paused: String = scheduleLine(schedule(enabled: false, status: "done", failed: 0), now: now, locale: english)
+        let paused: String = scheduleLine(schedule(enabled: false, status: "done", failed: 0, ranOnce: false), now: now, locale: english)
         XCTAssertTrue(paused.contains(word("Paused")), paused)
         XCTAssertTrue(paused.contains("1 hour ago"), "the last run, relative to the given now: \(paused)")
         XCTAssertFalse(paused.contains("in 1 hour"), "a paused one has no next run")
-        let failed: String = scheduleLine(schedule(enabled: true, status: "failed", failed: 3), now: now, locale: english)
+        let failed: String = scheduleLine(schedule(enabled: true, status: "failed", failed: 3, ranOnce: false), now: now, locale: english)
         XCTAssertTrue(failed.contains(word("Failed \(3) times in a row")), failed)
-        let next: String = scheduleLine(schedule(enabled: true, status: "done", failed: 0), now: now, locale: english)
+        let next: String = scheduleLine(schedule(enabled: true, status: "done", failed: 0, ranOnce: false), now: now, locale: english)
+        let once: String = scheduleLine(schedule(enabled: false, status: "done", failed: 0, ranOnce: true), now: now, locale: english)
+        XCTAssertTrue(once.contains(word("Ran once")) && !once.contains(word("Paused")), "nobody paused it: \(once)")
         XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
     }
 
@@ -90,7 +92,7 @@ final class SettingsWordsTests: XCTestCase {
                         id: "s", name: "Brief", cron: "0 8 * * *", runAt: nil, goal: "g", mode: "task", enabled: true, lastRunAt: now.timeIntervalSince1970 - 3600,
                         nextRunAt: now.timeIntervalSince1970 + 3600, lastStatus: status, options: ScheduleOptions(model: nil, effort: nil, approvals: nil, goalMode: nil, timezone: nil, watch: nil, command: nil),
                         runsFailedInRow: failed, threadId: nil),
-                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil),
+                    when: "Every day at 08:00", nextLocal: nil, lastLocal: nil, runAtInput: nil, zone: "Europe/Helsinki", agent: nil, lastResult: nil, notes: nil, ranOnce: nil),
                 now: now, locale: english)
         }
         for status in ["failed to fire: no zone", "failed to start: no model"] {
