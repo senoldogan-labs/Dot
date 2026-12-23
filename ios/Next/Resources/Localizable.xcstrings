@@ -27776,7 +27776,7 @@
       }
     },
     "Waiting for %lld helpers": {
-      "comment": "Capsule: the run waits for its helpers; the argument is how many still work\nChat row: the run waits for its helpers; the argument is how many",
+      "comment": "Chat row: the run waits for its helpers; the argument is how many",
       "localizations": {
         "en": {
           "variations": {
@@ -27800,6 +27800,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld yardımcı bekleniyor"
+          }
+        }
+      }
+    },
+    "Waiting for %lld helpers, Helpers, %lld of %lld done": {
+      "comment": "VoiceOver: how many helpers the run waits for, how many finished and how many there are in total",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Waiting for %lld helper, Helpers, %lld of %lld done"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Waiting for %lld helpers, Helpers, %lld of %lld done"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld yardımcı bekleniyor, %3$lld yardımcıdan %2$lld tanesi işi bitirdi"
           }
         }
       }

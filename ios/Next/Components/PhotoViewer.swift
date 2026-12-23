@@ -6,8 +6,8 @@ import UIKit
 /// or a pull down of the photo at its fitted size closes it.
 struct PhotoViewerScreen: View {
     let name: String
-    /// The photo at its own size; `nil` when it cannot be read.
-    let load: @MainActor () async -> UIImage?
+    /// Some sources have no image; a full-screen attachment also tells why its preview was refused.
+    let load: @MainActor () async throws -> UIImage?
     let close: () -> Void
     var allowsPaging = false
     @State private var shown: Shown = .loading
@@ -15,7 +15,7 @@ struct PhotoViewerScreen: View {
     private enum Shown {
         case loading
         case ready(UIImage)
-        case failed
+        case failed(ImageSizing.PreviewFailure)
     }
 
     var body: some View {
@@ -27,8 +27,10 @@ struct PhotoViewerScreen: View {
                     .accessibilityLabel(String(localized: "Loading the file", comment: "VoiceOver: a file preview is being fetched"))
             case .ready(let image):
                 ZoomableImage(image: image, label: name, pulledDown: close, allowsPaging: allowsPaging).ignoresSafeArea()
-            case .failed:
-                Text(String(localized: "The image could not be read.", comment: "Composer attachment error"))
+            case .failed(let reason):
+                Text(verbatim: reason == .tooLarge
+                    ? String(localized: "The file is too large for the phone; open it on the Mac.", comment: "File preview: an image or a PDF too large to show")
+                    : String(localized: "The image could not be read.", comment: "Composer attachment error"))
                     .textRole(.body).foregroundStyle(.white).multilineTextAlignment(.center)
                     .padding(Space.gutter)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,7 +50,13 @@ struct PhotoViewerScreen: View {
         .accessibilityLabel(String(localized: "Photo \(name)", comment: "VoiceOver: a photo the owner's message carried; the argument is its name"))
         .accessibilityIdentifier("photo.viewer")
         .task {
-            if let image = await load() { shown = .ready(image) } else { shown = .failed }
+            let next: Shown
+            do {
+                next = try await load().map(Shown.ready) ?? .failed(.unreadable)
+            } catch {
+                next = .failed(error as? ImageSizing.PreviewFailure ?? .unreadable)
+            }
+            if !Task.isCancelled { shown = next }
         }
     }
 }

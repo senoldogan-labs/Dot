@@ -12,6 +12,26 @@ final class BoundedPreviewTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenPreviewReportsPixelLimitSeparatelyFromUnreadableBytes() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 8), format: format).image {
+            $0.fill(CGRect(x: 0, y: 0, width: 16, height: 8))
+        }
+        let png = try XCTUnwrap(image.pngData())
+        let atLimit = await ImageSizing.preparedMediaPreviewResult(png, longest: 8, pixelLimit: 128)
+        XCTAssertEqual(try atLimit.get().cgImage?.width, 8)
+        let overLimit = await ImageSizing.preparedMediaPreviewResult(png, longest: 8, pixelLimit: 127)
+        XCTAssertThrowsError(try overLimit.get()) {
+            XCTAssertEqual($0 as? ImageSizing.PreviewFailure, .tooLarge)
+        }
+        let unreadable = await ImageSizing.preparedMediaPreviewResult(Data([1, 2, 3]), longest: 8, pixelLimit: 127)
+        XCTAssertThrowsError(try unreadable.get()) {
+            XCTAssertEqual($0 as? ImageSizing.PreviewFailure, .unreadable)
+        }
+    }
+
+    @MainActor
     func testAnOrdinaryWideImageIsDecodedAtDisplayPixels() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

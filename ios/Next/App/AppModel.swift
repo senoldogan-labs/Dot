@@ -1625,19 +1625,20 @@ extension AppModel {
 
     /// The picture of an image a message carried decoded for the full-screen photo (item
     /// 2752): ``attachmentPicture`` is the tile's, the thumbnail. Not kept: it is read again each time it is opened.
-    func wholeAttachmentPicture(_ id: String) async -> UIImage? {
+    func wholeAttachmentPicture(_ id: String) async throws(ImageSizing.PreviewFailure) -> UIImage? {
         guard let engine else { return nil }
+        let data: Data
         do {
-            let data: Data = try await engine.api.attachmentPicture(id)
-            guard let image = await ImageSizing.preparedMediaPreview(data, longest: ImageSizing.zoom) else {
-                logger.warning("an attached picture is no image id=\(id, privacy: .public) bytes=\(data.count, privacy: .public)")
-                return nil
-            }
-            return image
+            data = try await engine.api.attachmentPicture(id)
         } catch {
             logger.warning("an attached picture could not be read whole id=\(id, privacy: .public) error=\(String(describing: error), privacy: .public)")
             return nil
         }
+        let result = await ImageSizing.preparedMediaPreviewResult(data, longest: ImageSizing.zoom)
+        if case .failure(let reason) = result, !Task.isCancelled {
+            logger.warning("attachment preview unavailable id=\(id, privacy: .public) reason=\(String(describing: reason), privacy: .public) bytes=\(data.count, privacy: .public)")
+        }
+        return try result.get()
     }
 
     func reuseGallery(_ thread: String) { galleryCache.touch(thread) }

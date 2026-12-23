@@ -125,7 +125,7 @@ private struct OwnerPictureTile: View {
         .accessibilityIdentifier("owner.file.photo")
         .task(id: file.id) { picture = await model.attachmentPicture(file.id) }
         .fullScreenCover(isPresented: $viewing) {
-            PhotoViewerScreen(name: file.name, load: { await model.wholeAttachmentPicture(file.id) }, close: { viewing = false })
+            PhotoViewerScreen(name: file.name, load: { try await model.wholeAttachmentPicture(file.id) }, close: { viewing = false })
         }
     }
 }

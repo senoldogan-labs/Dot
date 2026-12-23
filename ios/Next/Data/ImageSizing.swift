@@ -40,26 +40,40 @@ enum ImageSizing {
         return (width.intValue, height.intValue)
     }
 
+    enum PreviewFailure: Error, Equatable { case tooLarge, unreadable }
+
+    private static let mediaPixelLimit = 64_000_000
+
     /// Avoid doing a full-screen photo's thumbnail decode on the main actor during presentation.
-    static func preparedMediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = 64_000_000) async -> UIImage? {
-        let job = Task.detached(priority: .userInitiated) {
-            guard !Task.isCancelled else { return nil as UIImage? }
-            return mediaPreview(data, longest: longest, pixelLimit: pixelLimit)
+    static func preparedMediaPreviewResult(_ data: Data, longest: CGFloat?, pixelLimit: Int = mediaPixelLimit) async -> Result<UIImage, PreviewFailure> {
+        let job = Task.detached(priority: .userInitiated) { () -> Result<UIImage, PreviewFailure> in
+            guard !Task.isCancelled else { return .failure(.unreadable) }
+            return mediaPreviewResult(data, longest: longest, pixelLimit: pixelLimit)
         }
-        let image = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-        return Task.isCancelled ? nil : image
+        let result = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        return Task.isCancelled ? .failure(.unreadable) : result
+    }
+
+    static func preparedMediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = mediaPixelLimit) async -> UIImage? {
+        let result = await preparedMediaPreviewResult(data, longest: longest, pixelLimit: pixelLimit)
+        return try? result.get()
+    }
+
+    static func mediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = mediaPixelLimit) -> UIImage? {
+        try? mediaPreviewResult(data, longest: longest, pixelLimit: pixelLimit).get()
     }
 
     /// Check the source dimensions before asking a codec to draw, even when the file is short.
-    static func mediaPreview(_ data: Data, longest: CGFloat?, pixelLimit: Int = 64_000_000) -> UIImage? {
+    private static func mediaPreviewResult(_ data: Data, longest: CGFloat?, pixelLimit: Int) -> Result<UIImage, PreviewFailure> {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-            let size = pixels(source), fits(width: size.width, height: size.height, pixels: pixelLimit)
-        else { return nil }
+            let size = pixels(source), size.width > 0, size.height > 0
+        else { return .failure(.unreadable) }
+        guard fits(width: size.width, height: size.height, pixels: pixelLimit) else { return .failure(.tooLarge) }
         let edge = max(size.width, size.height)
-        guard let image = thumbnail(source, longest: longest ?? CGFloat(edge)), let raster = image.cgImage else { return nil }
+        guard let image = thumbnail(source, longest: longest ?? CGFloat(edge)), let raster = image.cgImage else { return .failure(.unreadable) }
         if longest == nil, max(raster.width, raster.height) != edge ||
-            min(raster.width, raster.height) != min(size.width, size.height) { return nil }
-        return image
+            min(raster.width, raster.height) != min(size.width, size.height) { return .failure(.unreadable) }
+        return .success(image)
     }
 
     static func thumbnail(_ source: CGImageSource, longest: CGFloat) -> UIImage? {
