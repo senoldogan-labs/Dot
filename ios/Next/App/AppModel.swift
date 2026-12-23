@@ -135,6 +135,8 @@ final class AppModel {
     /// The app went to the background since it was last on the screen: an `.inactive` blip (Control Center, a banner)
     /// does not set it, so only a real return proves the address again before the key goes out (item 2957).
     @ObservationIgnored private var cameFromBackground: Bool = false
+    /// Whether the paired Mac has this phone's Face ID key, for the engine that runs now.
+    @ObservationIgnored private var paymentFace: PaymentFaceRegistration = PaymentFaceRegistration()
     @ObservationIgnored private var currentLink: LinkLine?
     private(set) var online: Bool = true
     private(set) var savedAt: [String: Double] = [:]
@@ -733,7 +735,8 @@ final class AppModel {
         refreshDraftWords()
         Task { await recoverAllRewinds() }
         Task { await engine.supervisor.start() }
-        Task { await Self.registerPaymentFace(engine.api) }
+        paymentFace = PaymentFaceRegistration()
+        tellPaymentFace(engine.api)
         adoptShares(engine)
         Task { await tellAccess() }
         Task { await readDeveloperMode() }
@@ -991,18 +994,27 @@ final class AppModel {
                 push?.foreground()
                 return
             }
-            perf.appeared()
             adoptShares(engine)
-            let returning: Bool = cameFromBackground
+            guard cameFromBackground else {
+                // Control Center, a banner or a question of iOS stood over the app, which never left the screen (item
+                // 3741): only what such a question may have changed is told, and a stream that waits is woken.
+                Task {
+                    await tellAccess()
+                    await engine.supervisor.enterForeground()
+                }
+                return
+            }
             cameFromBackground = false
+            perf.appeared()
+            // No filter sticks (item 3127): the home the owner returns to is every chat.
+            if fixtureMac == nil { homeFilter = .all }
             Task {
                 // Whatever answers at the address proves again that it holds the key before anything of the return
                 // sends it (item 2957): the name may lead elsewhere after a suspend.
-                if returning {
-                    await engine.api.connectionBroke()
-                    // The Mac may offer other models and defaults by now (item 3738).
-                    Task { await refreshModels() }
-                }
+                await engine.api.connectionBroke()
+                // The Mac may offer other models and defaults by now (item 3738).
+                Task { await refreshModels() }
+                tellPaymentFace(engine.api)
                 push?.foreground()
                 push?.show(list)
                 Task { await tellAccess() }
@@ -1369,22 +1381,12 @@ extension AppModel {
         }
     }
 
-    /// Registers this phone's Face ID key with the daemon (item 2339), at each start; a phone with no Secure Enclave
-    /// registers none, and approves payments nowhere but in the web UI.
-    nonisolated static func registerPaymentFace(_ api: DaemonAPI) async {
-        let key: String
-        do throws(PaymentFaceError) {
-            key = try PaymentFace.publicKey()
-        } catch {
-            PaymentFace.log.warning("no Face ID key error=\(String(describing: error), privacy: .public)")
-            return
-        }
-        do throws(DaemonRequestError) {
-            let sent: PaymentKeysView = try await api.setPaymentKey(publicKey: key)
-            // Item 2342: a key sent while another was registered waits for that phone's Face ID.
-            if sent.sent == "pending" { PaymentFace.log.info("Face ID key waits for a registered phone's approval") }
-        } catch {
-            PaymentFace.log.warning("Face ID key not registered error=\(String(describing: error), privacy: .public)")
+    /// Tells the Mac this phone's Face ID key at a start, and at each return until the Mac has it (item 3741).
+    private func tellPaymentFace(_ api: DaemonAPI) {
+        Task { [paymentFace] in
+            await paymentFace.tell(
+                key: { () async throws(PaymentFaceError) in try PaymentFace.publicKey() },
+                send: { key async throws(DaemonRequestError) in try await api.setPaymentKey(publicKey: key) })
         }
     }
 

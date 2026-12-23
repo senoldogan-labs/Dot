@@ -1666,7 +1666,8 @@ while its `POST` was on its way. Removing a phone drops its record.
 ### A payment's yes (item 2339)
 
 Dot Next keeps a Secure Enclave key that iOS uses only after Face ID (`PaymentFace`), and registers its public key at
-each start (`POST /api/phone/payment-key`, the phone's own key only). Allow on a payment's card asks Face ID, signs
+each start (`POST /api/phone/payment-key`, the phone's own key only), and at each return from the background until the
+Mac answered (item 3741). Allow on a payment's card asks Face ID, signs
 `dot-payment:<id>` and sends the yes at once with the proof (`proof` of `POST /api/approvals/{id}/decision`), never
 through the outbox; a cancelled Face ID sends nothing. When the Mac refuses the yes with a conflict and the card is
 still open (a kept payment's yes it could not deliver, item 3724), the card keeps its buttons and says the answer could

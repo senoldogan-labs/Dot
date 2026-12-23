@@ -706,7 +706,6 @@ struct HomeList: View {
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
-    @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.listDensity) private var density: ListDensity
     @State private var query: String = ""
     @State private var hits: Loadable<[ChatHit]> = .loaded([])
@@ -779,15 +778,11 @@ struct HomeList: View {
         }
         .clearHomeBarAtScrollEnd()
         // No filter sticks (item 3127): the Unread list is left for every chat once nothing is unread (item 2840),
-        // and every narrower filter is left when the app comes back to the front, so the home the owner returns to
-        // is every chat, never a narrowed list left behind. Within one stay, opening a chat and coming back keeps
-        // the filter, so a triage pass through the list is not broken.
+        // and every narrower filter is left when the app comes back from the background (`AppModel.scene`), so the
+        // home the owner returns to is every chat, never a narrowed list left behind. Within one stay, opening a chat
+        // and coming back keeps the filter, so a triage pass through the list is not broken.
         .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadCount(bots: bots, groups: model.groups, muted: model.mutedBots), cameToFront: false), initial: true) { _, leaves in
             if leaves { model.homeFilter = .all }
-        }
-        // A fixture scene keeps the filter it opened with (item 3562); the shipped app returns to every chat.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active, model.fixtureMac == nil { model.homeFilter = .all }
         }
         .navigationTitle(tab == .tasks
             ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
