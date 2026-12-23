@@ -30,6 +30,21 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(refusal, .unreachable, "the bot's task needs a write even when its parent is read")
     }
 
+    @MainActor func testTheNewChatSheetFindsABotByItsNameOrPurposeWhateverTheCaseAndAccents() {
+        let records: [AgentRecord] = [("dot", "Dot", ""), ("ag_1", "Copy Editor", "Yazıları düzeltir"), ("ag_2", "Scout", "Finds new pages")].map {
+            AgentRecord(
+                id: $0.0, name: $0.1, role: $0.2, instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+                pausedAt: nil, refuses: nil)
+        }
+        let bots: [Bot] = DotEngine.bots(
+            agents: records.map { AgentSummary(record: $0, home: nil, load: nil) }, rows: [], pinned: [], fallbackDot: AppModel.fallbackDot, gone: [], teams: [])
+        XCTAssertEqual(pickerBots(bots, matching: "").count, bots.count)
+        XCTAssertEqual(pickerBots(bots, matching: "  editor copy").map(\.id), ["ag_1"])
+        XCTAssertEqual(pickerBots(bots, matching: "duzelt").map(\.id), ["ag_1"])
+        XCTAssertEqual(pickerBots(bots, matching: "PAGES").map(\.id), ["ag_2"])
+        XCTAssertEqual(pickerBots(bots, matching: "pages editor").map(\.id), [])
+    }
+
     func testWorkingHomeKeepsPinnedChatsAndDoesNotIncludeWaitingOrFinishedChats() throws {
         let pinned = try row("pinned", status: "running", asks: 0, pinned: true, actor: nil)
         let queued = try row("queued", status: "queued", asks: 0, pinned: false, actor: nil)

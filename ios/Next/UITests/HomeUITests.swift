@@ -327,9 +327,9 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(answer.isHittable && answer.frame.minY > 0 && answer.frame.maxY < fileWindow.maxY, "its message is on screen: \(answer.frame) in \(fileWindow)")
     }
 
-    /// A tap on Home's write button, level with the bar and as high (item 3948), opens New chat (items 3573 and 3951): New
-    /// group chat and New bot, then Dot, Scout and Writer, each with its unread and working counts; the second bot's New
-    /// chat opens its empty new chat.
+    /// A tap on Home's write button, level with the bar and as high (item 3948), opens New chat (items 3573, 3951 and
+    /// 3966): the tiles New bot and New group chat side by side, then Dot, Scout and Writer, one row each; a long press
+    /// on the second bot offers its empty new chat.
     func testATapOnWriteOpensNewChatWithNewBotAtItsTop() {
         let app: XCUIApplication = launch("n2-home-write")
         let write: XCUIElement = app.buttons["home.write"]
@@ -343,25 +343,28 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(scout.waitForExistence(timeout: 5), "the picker lists the second bot once the agents are read")
         let dot: XCUIElement = app.descendants(matching: .any)["writePicker.bot.dot"].firstMatch
         XCTAssertTrue(dot.exists, "the picker lists Dot first")
-        XCTAssertTrue(dot.label.contains("1 unread · 1 working"), dot.label)
-        XCTAssertTrue(scout.label.contains("Scout"), scout.label)
-        XCTAssertTrue(scout.label.contains("2 unread · 1 working"), scout.label)
+        XCTAssertTrue(dot.label.hasPrefix("Dot"), dot.label)
+        XCTAssertEqual(scout.label, "Scout, Finds leads and checks them", "a row says who the bot is and what it is for")
         let writer: XCUIElement = app.descendants(matching: .any)["writePicker.bot.ag_writer"].firstMatch
         XCTAssertTrue(writer.exists, "the third bot stands in the picker")
-        XCTAssertTrue(writer.label.contains("1 unread · 0 working"), writer.label)
+        XCTAssertEqual(writer.label, "Writer, Drafts the mails")
         XCTAssertLessThan(dot.frame.minY, scout.frame.minY, "Dot first, then the other bots")
         XCTAssertLessThan(scout.frame.minY, writer.frame.minY, "Scout before Writer")
         let newBot: XCUIElement = app.buttons["home.newBot"]
         XCTAssertTrue(newBot.isHittable, "New bot is in sight as the sheet opens")
-        XCTAssertTrue(app.buttons["home.newTeam"].isHittable, "and so is New group chat")
+        let newTeam: XCUIElement = app.buttons["home.newTeam"]
+        XCTAssertTrue(newTeam.isHittable, "and so is New group chat")
+        XCTAssertEqual(newBot.frame.midY, newTeam.frame.midY, accuracy: 1, "the two tiles stand side by side")
+        XCTAssertEqual(newBot.frame.width, newTeam.frame.width, accuracy: 1, "and share the width")
         XCTAssertLessThan(newBot.frame.minY, dot.frame.minY, "both stand over the bots")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "home-write-picker"
         shot.lifetime = .keepAlways
         add(shot)
 
+        scout.press(forDuration: 1)
         let newChat: XCUIElement = app.buttons["writePicker.new.ag_scout"]
-        XCTAssertTrue(newChat.exists, "the second bot's New chat")
+        XCTAssertTrue(newChat.waitForExistence(timeout: 5), "a long press offers the second bot's new chat")
         newChat.tap()
         let empty: XCUIElement = app.descendants(matching: .any)["botNewChat"].firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: 5), "Scout's empty new chat opens")
