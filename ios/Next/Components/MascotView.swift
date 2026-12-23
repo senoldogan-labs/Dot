@@ -307,8 +307,8 @@ struct MascotHead: View {
                 // No circle, no material: the character stands on the chat itself (item 3504).
                 DotMascot(session: session, feed: feed, size: Self.side)
             }
-            // The name and the status word on their own glass capsule, as the back and ⋯ buttons sit in
-            // theirs: bare, they could not be read over text scrolled under the header (item 3629).
+            // The name and the status word on a capsule of their own, with the composer's fill in its glass: bare
+            // (item 3629), and on clear glass (item 3699), they could not be read over text scrolled under the header.
             VStack(spacing: 0) {
                 Text(name).textRole(.label).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
                 if let atWork, atWork.showsWords {
@@ -318,7 +318,7 @@ struct MascotHead: View {
             }
             .padding(.horizontal, Space.m)
             .padding(.vertical, Self.titleVerticalPadding)
-            .interactiveGlass(in: Capsule())
+            .composerGlass(in: Capsule())
         }
         // The header button around this head keeps its 44 pt target even while the hero holds the player, and
         // the whole head answers the tap, transparent ground and all.

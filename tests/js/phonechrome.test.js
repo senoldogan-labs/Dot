@@ -35,9 +35,10 @@ test("content cards do not draw decorative separator outlines", () => {
 
 test("the chat header mascot stands on the chat, larger and lower, with no bar over Dot's chat (items 3504, 3570 and 3605)", () => {
   const head = source("Components/MascotView").split("struct MascotHead")[1].split("struct TypingBubble")[0];
-  // Only the name and status word stand on a glass capsule (item 3629); the face itself wears no glass or background.
-  assert.equal((head.match(/interactiveGlass|glassEffect|\.background\(/g) ?? []).length, 1);
-  assert.match(head, /\.interactiveGlass\(in: Capsule\(\)\)/);
+  // Only the name and status word stand on a capsule (item 3629), filled as the composer is, so that they read over the
+  // text scrolled under them (item 3699); the face itself wears no glass or background.
+  assert.equal((head.match(/composerGlass|interactiveGlass|glassEffect|\.background\(/g) ?? []).length, 1);
+  assert.match(head, /\.composerGlass\(in: Capsule\(\)\)/);
   assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
   assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
   const tokens = source("Design/Tokens");

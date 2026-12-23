@@ -886,7 +886,8 @@ size (item 3569).
 In the middle of Dot's header stands Dot's mascot, as on the web (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island, on a
 transparent ground, with no glass circle under it, and the bot's name and status word under it on their own
-glass capsule, so they read over the transcript scrolling under the header (items 3504, 3605 and 3629). The
+capsule, filled as the composer is, so they read over the transcript scrolling under the header (items 3504, 3605,
+3629 and 3699). The
 header itself has no background colour of its own, scrolled or unscrolled, in light
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
