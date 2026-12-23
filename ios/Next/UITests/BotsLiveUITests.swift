@@ -36,12 +36,12 @@ final class BotsLiveUITests: XCTestCase {
         return app.textViews[identifier]
     }
 
-    /// New bot and New group chat stand at the foot of the write picker (item 3615 slice 2): a long press on
-    /// Home's write button opens it, then the row is tapped.
+    /// New bot and New group chat stand at the top of New chat (item 3951): a tap on Home's write button opens it, then
+    /// the row is tapped.
     private func openWritePicker(_ app: XCUIApplication) {
         let write: XCUIElement = app.buttons["home.write"]
         XCTAssertTrue(write.waitForExistence(timeout: 20), "Home's write button")
-        write.press(forDuration: 1.0)
+        write.tap()
         XCTAssertTrue(app.buttons["home.newBot"].waitForExistence(timeout: 10), "the write picker's New bot row")
     }
 
