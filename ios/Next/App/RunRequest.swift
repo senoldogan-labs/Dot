@@ -56,10 +56,13 @@ struct RunRequest: Equatable {
 struct HomePlace: Equatable {
     let tab: HomeTab
     let chat: BotRoute?
+    /// A sheet of the home stands: a new bot, a new group chat or the choice of whom to write to.
+    let sheet: Bool
 
-    /// Whether the owner went somewhere else meanwhile: another root, or another chat. A late answer must not take them
-    /// away from it (item 3743). Going back to the list is no such choice: they wait there for what they tapped.
+    /// Whether the owner went somewhere else meanwhile: another root, another chat, or a sheet they may be writing in. A
+    /// late answer must not take them away from it (item 3743). Going back to the list is no such choice: they wait
+    /// there for what they tapped.
     func ownerMoved(from before: HomePlace) -> Bool {
-        tab != before.tab || (chat != nil && chat != before.chat)
+        tab != before.tab || (chat != nil && chat != before.chat) || (sheet && !before.sheet)
     }
 }

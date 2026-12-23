@@ -267,7 +267,7 @@ async def test_a_phone_whose_stream_is_dead_is_woken_and_takes_the_ask_when_it_c
     link.wake_with(wake)
     with link.listen("phone_a", lambda: None):
         asking = asyncio.ensure_future(link.ask(_events("ask_d"), 5.0))
-        await woken.wait()
+        await asyncio.wait_for(woken.wait(), 1.0)
         assert link.take_next("phone_a") == _events("ask_d")
         link.answer("phone_a", "ask_d", EventsAnswer(kind="events", events=[], more=False))
         assert (await asking).kind == "events"

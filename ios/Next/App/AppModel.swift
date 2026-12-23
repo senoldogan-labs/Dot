@@ -289,6 +289,11 @@ final class AppModel {
         // The list is the Mac's own word now, deletions and all: every held rewind note can be settled against it
         // (item 3578), which a launch's foreground pass may have been asked for too early to do.
         if wentLive, engine != nil { Task { await recoverAllRewinds() } }
+        // A task that began and ended while the app was away is known only now: its notice goes with the chat open.
+        if wentLive, let thread: String = visiblePushThread {
+            let runs: Set<String> = runs(of: thread)
+            Task { await DeliveredNotices.removeRead(runs: runs) }
+        }
         let gone: Set<String> = next.goneChats
         if gone != goneChats {
             for thread in gone.subtracting(goneChats) {
@@ -1015,6 +1020,7 @@ final class AppModel {
             guard cameFromBackground else {
                 // Control Center, a banner or a question of iOS stood over the app, which never left the screen (item
                 // 3741): only what such a question may have changed is told, and a stream that waits is woken.
+                push?.foregroundIfOwed()
                 Task {
                     await tellAccess()
                     await engine.supervisor.enterForeground()

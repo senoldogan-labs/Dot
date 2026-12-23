@@ -34,6 +34,9 @@ _MASKED: list[tuple[str, str]] = [
     ("git clone https://alice:s3cr3t-p4ss@example.com/repo.git", "git clone https://alice:***@example.com/repo.git"),
     ("postgres://app:p@ss@db.example.com/main", "postgres://app:***@db.example.com/main"),
     ("password: hunter2", "password: ***"),
+    ('token: [\n    "Abcd1234efgh5678"\n]\nnext', "token: ***\nnext"),
+    ('{"api_key": [\n  "A1b2c3d4e5f6"\n]}', '{"api_key": ***}'),
+    ("api_key: Secret(\n  'abcDEF123456'\n)", "api_key: ***"),
     ('{"db_password": "short"}', '{"db_password": "***"}'),
     (f"aws_secret_access_key = {_LETTERS[:40]}", "aws_secret_access_key = ***"),
     (f"X-Dot-Token: {_LETTERS[:24]}", "X-Dot-Token: ***"),
@@ -144,6 +147,7 @@ _KEPT: list[str] = [
     "password=******** token=xxxxxxxx secret=.... key=…",
     "token={{ token }} secret=${{ secrets.DEPLOY }}",
     'the token: (see "the help page") and more',
+    'token: get(\n  "user-session"\n)\nid: "Abcd1234efgh5678"',
 ]
 
 
@@ -163,6 +167,15 @@ def test_a_long_text_of_short_words_is_masked_in_a_moment() -> None:
     text: str = "a." * 20_000 + "b-" * 20_000 + "eyJ-" * 10_000 + " password: hunter2"
     started: float = time.process_time()
     assert redact_secrets(text).endswith("password: ***")
+    assert time.process_time() - started < _MOMENT_S
+
+
+@pytest.mark.parametrize("field", ["token: (", 'token: ("ab" ', "token: [{"])
+def test_a_long_line_of_brackets_is_read_in_a_moment(field: str) -> None:
+    """Where each of its values ends was read for every field: 128 KB took 1.2 seconds of the daemon's one loop."""
+    text: str = field * (128_000 // len(field))
+    started: float = time.process_time()
+    assert redact_secrets(text) == text
     assert time.process_time() - started < _MOMENT_S
 
 

@@ -23,6 +23,7 @@ from dotagent.core.errors import (
     RestartingError,
     RunConflict,
     StoreError,
+    ToolInputError,
     UpdateError,
 )
 from dotagent.core.logs import get_logger
@@ -124,6 +125,7 @@ from dotagent.scheduler.timing import (
     newest_missed,
     next_firing,
 )
+from dotagent.scheduler.told import tell_schedules_changed
 from dotagent.scheduler.watch import QUIET_STATUS as WATCH_QUIET_STATUS
 from dotagent.scheduler.watch import (
     Looked,
@@ -708,9 +710,16 @@ class Scheduler:
                 continue
             if record.next_run_at is None or record.next_run_at <= now:
                 continue  # Already due: it runs at this tick as it would have.
-            following: float | None = next_firing(record.cron, now, zone)
+            try:
+                following: float | None = next_firing(record.cron, now, zone)
+            except ToolInputError as error:
+                # One schedule whose time cannot be read keeps the moment it has; the others move.
+                log.warning("schedule_zone_not_moved", schedule_id=record.id, zone=zone.key, error=str(error))
+                continue
             moved += await store.move_next_run(record.id, record.cron, record.next_run_at, following)
         await store.kv_set(ZONE_KEY, zone.key)
+        if before is not None:
+            await tell_schedules_changed(self._runtime.bus)
         if before is not None:
             log.info("schedule_zone_changed", before=before, zone=zone.key, moved=moved)
 

@@ -238,9 +238,14 @@ struct RunEndCard: View {
             failure = model.modelsProblem
             return
         }
+        let others: [ProviderModels] = otherModels(model.models, than: run.model)
+        guard !others.isEmpty else {
+            failure = String(localized: "No other model can take this task. Add one in Settings.", comment: "Run end card: the owner asked for another model and the Mac has only the one that declined")
+            return
+        }
         picking = ModelPick(
             id: run.id, title: String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks"), current: "",
-            effort: nil, candidates: otherModels(model.models, than: run.model), none: nil
+            effort: nil, candidates: others, none: nil
         ) { ref, _ in await restart(run.id, on: ref) }
     }
 

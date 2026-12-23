@@ -36,6 +36,8 @@ struct HomeShell: View {
     @State private var openedOverSettings: BotRoute?
     /// Returns from the Settings root, counted (item 3595): Home's first steps card reads again on each return.
     @State private var settingsReturns: Int = 0
+    /// Times something the owner tapped closed what stands over the home, counted, for the list's own sheet (item 3932).
+    @State private var sheetsClosed: Int = 0
     /// The keyboard stands (item 3615): the floating bar hides while it does.
     @State private var keyboardUp: Bool = false
     /// The chats pushed inside the Settings root (item 3669): the floating bar hides over them, as it does over
@@ -268,7 +270,7 @@ struct HomeShell: View {
             HomeList(
                 selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
                 slashFocusesSearch: tab != .settings && selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
-                openSettings: openSettings, settingsReturns: settingsReturns,
+                openSettings: openSettings, settingsReturns: settingsReturns, sheetsClosed: sheetsClosed,
                 startsSearch: startsSearch)
                 .textArea(.list)
                 .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
@@ -376,7 +378,7 @@ struct HomeShell: View {
     /// Whether a sheet of the shell stands open, which a key first closes.
     private var sheetOpen: Bool { showsNewBot || showsNewTeam || showsWritePicker }
 
-    private var place: HomePlace { HomePlace(tab: tab, chat: selection) }
+    private var place: HomePlace { HomePlace(tab: tab, chat: selection, sheet: sheetOpen) }
 
     /// Says a toast of the shell. A sheet covers it, so its seconds start once the sheet is gone (item 3743).
     private func say(_ message: ToastMessage) {
@@ -384,6 +386,7 @@ struct HomeShell: View {
     }
 
     private func closeSheets() {
+        sheetsClosed += 1
         showsNewBot = false
         showsNewTeam = false
         showsWritePicker = false
@@ -771,6 +774,8 @@ struct HomeList: View {
     let openSettings: (SettingsStart) -> Void
     /// Returns from the Settings root, counted, for the first steps card's fresh read (items 3595 and 3615).
     let settingsReturns: Int
+    /// Asks for the sheet of hidden chats to go, counted: a tapped notice opens under it otherwise (item 3932).
+    let sheetsClosed: Int
     /// The search a debug scene opens with (item 3577), nil in the app.
     var startsSearch: String? = nil
     @Environment(AppModel.self) private var model: AppModel
@@ -920,6 +925,7 @@ struct HomeList: View {
                 if model.groups.contains(where: { $0.id == id }) { Task { problem = await model.hideGroup(id, hidden: false) } } else { Task { problem = await model.hideBot(id, hidden: false) } }
             }
         }
+        .onChange(of: sheetsClosed) { showsHidden = false }
         .sheet(isPresented: $showsHidden) {
             HiddenBotsSheet(open: { route in
                 showsHidden = false

@@ -68,6 +68,7 @@ struct DailyNoteSheet: View {
     @State private var days: String
     @State private var lines: String
     @State private var saving: Bool = false
+    @State private var askingClose: Bool = false
     @State private var problem: SettingsFailure?
 
     init(note: DailyNote, saved: @escaping (DailyNote) -> Void) {
@@ -129,8 +130,11 @@ struct DailyNoteSheet: View {
                 }
             }
         }
-        .fullSheet(title: note.title, busy: saving) { dismiss() }
+        .fullSheet(title: note.title, busy: saving) { if changed { askingClose = true } else { dismiss() } }
         .interactiveDismissDisabled(saving || changed)
+        .confirmationDialog(String(localized: "Discard your changes?", comment: "Edit sheet: cancel with unsaved changes"), isPresented: $askingClose, titleVisibility: .visible) {
+            Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { dismiss() }
+        }
     }
 
     private var whenFooter: String {
