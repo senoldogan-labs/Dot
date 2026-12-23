@@ -13,6 +13,9 @@ struct BrowserSettingsPage: View {
     @State private var adding: Bool = false
     @State private var name: String = ""
     @State private var busy: Bool = false
+    /// Which read is the newest asked for, so an older answer never lands over a newer one, nor over a change
+    /// that has just been saved: a change that lands lets go of every read asked for before it.
+    @State private var reads = PageReads()
     @State private var problem: SettingsFailure?
     @State private var notice: String?
     @State private var signInSession: String?
@@ -29,7 +32,7 @@ struct BrowserSettingsPage: View {
         }
         .disabled(busy)
         .task { await load() }
-        .pullsToRefresh { if !busy { await load() } }
+        .pullsToRefresh { await load() }
         .fullScreenCover(item: Binding(get: { signInSession.map(SignInSessionBox.init) }, set: { signInSession = $0?.id })) { box in
             BrowserSignInSheet(session: box.id) { Task { await load() } }
         }
@@ -168,7 +171,10 @@ struct BrowserSettingsPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.browserSettings() }
+        guard let fresh = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.browserSettings() }
+        }) else { return }
+        state = fresh
     }
 
     private func change(_ call: (DaemonAPI) async throws(DaemonRequestError) -> BrowserSettingsView) async -> SettingsFailure? {
@@ -181,7 +187,7 @@ struct BrowserSettingsPage: View {
         defer { busy = false }
         notice = nil
         switch await model.write(call) {
-        case .success(let updated): state = .loaded(updated); problem = nil; return nil
+        case .success(let updated): state = .loaded(updated); _ = reads.begin(); problem = nil; return nil
         case .failure(let box): problem = box.failure; return box.failure
         }
     }

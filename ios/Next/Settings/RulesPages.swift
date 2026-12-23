@@ -41,6 +41,9 @@ struct RulesPage: View {
     @State private var confirmingFree: Bool = false
     @State private var confirmingJudgeOff: Bool = false
     @State private var busy: Bool = false
+    /// Which read is the newest asked for (item 3995): a pull's read is never cancelled, so an older answer landing
+    /// after a newer one's must not write over it.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Rules", comment: "Settings row: what Dot may do without asking")) {
@@ -141,9 +144,10 @@ struct RulesPage: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         let status: Loadable<StatusView> = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }
         guard case .loaded(let current) = status else {
-            if case .failed(let failure) = status { state = .failed(failure) }
+            if case .failed(let failure) = status, reads.accepts(mine) { state = .failed(failure) }
             return
         }
         async let free: Loadable<FreeModeView> = model.read { api throws(DaemonRequestError) in try await api.freeMode() }
@@ -152,6 +156,7 @@ struct RulesPage: View {
         async let scopes: Loadable<RunsAddScopesView> = model.read { api throws(DaemonRequestError) in try await api.runsAddScopes() }
         let parts: (Loadable<FreeModeView>, Loadable<SandboxView>, Loadable<JudgeView>, Loadable<RunsAddScopesView>) = (
             await free, await sandbox, await judge, await scopes)
+        guard reads.accepts(mine) else { return }
         // A part an older daemon lacks is left out; any other failure of one is said above the page.
         problem = [failureToSay(parts.0), failureToSay(parts.1), failureToSay(parts.2), failureToSay(parts.3)].compactMap { $0 }.first
         state = .loaded(RulesPicture(approvals: current.approvals, free: parts.0.value, sandbox: parts.1.value, judge: parts.2.value, scopes: parts.3.value))
@@ -167,7 +172,9 @@ struct RulesPage: View {
     }
 
     private func switchScopes(_ on: Bool) async {
-        switch await model.write({ api throws(DaemonRequestError) in try await api.switchRunsAddScopes(on) }) {
+        let result = await model.write({ api throws(DaemonRequestError) in try await api.switchRunsAddScopes(on) })
+        _ = reads.begin()
+        switch result {
         case .success(let scopes):
             problem = nil
             if let picture = state.value { state = .loaded(picture.with(scopes: scopes)) }
@@ -186,7 +193,9 @@ struct RulesPage: View {
 
     private func switchSandboxOn() async {
         busy = true
-        switch await model.write({ api throws(DaemonRequestError) in try await api.switchSandboxOn() }) {
+        let result = await model.write({ api throws(DaemonRequestError) in try await api.switchSandboxOn() })
+        _ = reads.begin()
+        switch result {
         case .success(let sandbox):
             problem = nil
             if let picture = state.value { state = .loaded(picture.with(sandbox: sandbox)) }
@@ -197,7 +206,9 @@ struct RulesPage: View {
 
     private func switchJudgeOn() async {
         busy = true
-        switch await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOn() }) {
+        let result = await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOn() })
+        _ = reads.begin()
+        switch result {
         case .success(let judge):
             problem = nil
             if let picture = state.value { state = .loaded(picture.with(judge: judge)) }
@@ -208,7 +219,9 @@ struct RulesPage: View {
 
     private func switchJudgeOff() async {
         busy = true
-        switch await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOff() }) {
+        let result = await model.write({ api throws(DaemonRequestError) in try await api.switchJudgeOff() })
+        _ = reads.begin()
+        switch result {
         case .success(let judge):
             problem = nil
             if let picture = state.value { state = .loaded(picture.with(judge: judge)) }
@@ -218,6 +231,7 @@ struct RulesPage: View {
     }
 
     private func show(_ free: FreeModeView) {
+        _ = reads.begin()
         if let picture = state.value { state = .loaded(picture.with(free: free)) }
     }
 }

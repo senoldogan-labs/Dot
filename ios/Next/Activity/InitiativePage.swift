@@ -8,6 +8,7 @@ struct InitiativePage: View {
     let actions: ActivityActions
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<InitiativeView> = .loading
+    @State private var reads = PageReads()
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
     @State private var newThing: String = ""
@@ -118,7 +119,9 @@ struct InitiativePage: View {
     }
 
     private func load() async {
-        let fresh: Loadable<InitiativeView> = await model.read { api throws(DaemonRequestError) in try await api.initiative() }
+        guard let fresh: Loadable<InitiativeView> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.initiative() }
+        }) else { return }
         state = state.keeping(fresh)
         problem = fresh.failure.flatMap { state.value == nil ? nil : $0 }
     }
@@ -127,7 +130,10 @@ struct InitiativePage: View {
     private func apply(_ said: String, _ call: (DaemonAPI) async throws(DaemonRequestError) -> InitiativeView) async -> Bool {
         busy = true
         defer { busy = false }
-        switch await model.write(call) {
+        let result: Result<InitiativeView, SettingsFailureBox> = await model.write(call)
+        // The change's answer is the newest word on the list: a read asked before it must not land over it.
+        _ = reads.begin()
+        switch result {
         case .success(let view):
             state = .loaded(view)
             problem = nil
@@ -178,6 +184,7 @@ struct WatchersPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<[WatcherView]> = .loading
+    @State private var reads = PageReads()
     @State private var problem: SettingsFailure?
     @State private var busy: Set<String> = []
     @State private var creating: Bool = false
@@ -221,7 +228,11 @@ struct WatchersPage: View {
                 switch await model.write({ api throws(DaemonRequestError) in try await api.createWatcher(request) }) {
                 case .success(let made):
                     // A list never read (still loading, or failed) is read again rather than shown as the new one alone.
-                    if let all = state.value { state = .loaded(all + [made]) } else { await load() }
+                    if let all = state.value {
+                        // The made watcher is the newest word on the list: a read asked before it must not land over it.
+                        _ = reads.begin()
+                        state = .loaded(all + [made])
+                    } else { await load() }
                     problem = nil
                     actions.say(made.enabled ? String(localized: "\(made.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(made.name) is off.", comment: "Watchers: one was switched off"), "eye")
                     return nil
@@ -233,6 +244,8 @@ struct WatchersPage: View {
             WatcherFormSheet(watcher: watcher) { request in
                 switch await model.write({ api throws(DaemonRequestError) in try await api.changeWatcher(watcher.id, request) }) {
                 case .success(let saved):
+                    // The saved watcher is the newest word on the list: a read asked before it must not land over it.
+                    _ = reads.begin()
                     replace(saved)
                     problem = nil
                     actions.say(saved.enabled ? String(localized: "\(saved.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(saved.name) is off.", comment: "Watchers: one was switched off"), "eye")
@@ -301,7 +314,9 @@ struct WatchersPage: View {
     }
 
     private func load() async {
-        let fresh: Loadable<[WatcherView]> = await model.read { api throws(DaemonRequestError) in try await api.watchers() }
+        guard let fresh: Loadable<[WatcherView]> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.watchers() }
+        }) else { return }
         state = state.keeping(fresh)
         problem = fresh.failure.flatMap { state.value == nil ? nil : $0 }
     }
@@ -316,7 +331,10 @@ struct WatchersPage: View {
     private func delete(_ watcher: WatcherView) async {
         busy.insert(watcher.id)
         defer { busy.remove(watcher.id) }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.deleteWatcher(watcher.id) }) {
+        let result: Result<WatcherView, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in try await api.deleteWatcher(watcher.id) }
+        // The delete's answer is the newest word on the list: a read asked before it must not land over it.
+        _ = reads.begin()
+        switch result {
         case .success:
             state = .loaded((state.value ?? []).filter { $0.id != watcher.id })
             problem = nil
@@ -327,7 +345,12 @@ struct WatchersPage: View {
     private func setEnabled(_ watcher: WatcherView, _ on: Bool) async {
         busy.insert(watcher.id)
         defer { busy.remove(watcher.id) }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.changeWatcher(watcher.id, watcher.request(enabled: on)) }) {
+        let result: Result<WatcherView, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in
+            try await api.changeWatcher(watcher.id, watcher.request(enabled: on))
+        }
+        // The switch's answer is the newest word on the list: a read asked before it must not land over it.
+        _ = reads.begin()
+        switch result {
         case .success(let saved):
             replace(saved)
             problem = nil

@@ -12,6 +12,9 @@ struct WebSearchPage: View {
     @State private var problem: SettingsFailure?
     @State private var told: String?
     @State private var busy: Bool = false
+    /// Which read is the newest asked for, so an older answer never lands over a newer one, nor over a change
+    /// that has just been saved: a change that lands lets go of every read asked for before it.
+    @State private var reads = PageReads()
     @State private var keying: SearchEngineView?
     @State private var keyText: String = ""
     @State private var removing: SearchEngineView?
@@ -49,7 +52,7 @@ struct WebSearchPage: View {
         }
         .disabled(busy)
         .task { await load() }
-        .pullsToRefresh { if !busy { await load() } }
+        .pullsToRefresh { await load() }
         .alert(
             keying.map { String(localized: "Key for \($0.label)", comment: "Web search: the title of the key form; the argument is the engine") } ?? "",
             isPresented: Binding(get: { keying != nil }, set: { if !$0 { keying = nil } })
@@ -133,7 +136,10 @@ struct WebSearchPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.webSearch() }
+        guard let fresh = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.webSearch() }
+        }) else { return }
+        state = fresh
     }
 
     private func saveOrder(_ order: [String]) {
@@ -141,6 +147,7 @@ struct WebSearchPage: View {
     }
 
     private func tryEngine(_ engine: SearchEngineView) async {
+        guard !busy else { return }
         busy = true
         switch await model.write({ api throws(DaemonRequestError) in try await api.tryEngine(engine.engine) }) {
         case .success(let tried):
@@ -160,10 +167,12 @@ struct WebSearchPage: View {
     }
 
     private func write(told words: String?, _ call: (DaemonAPI) async throws(DaemonRequestError) -> WebSearchView) async {
+        guard !busy else { return }
         busy = true
         switch await model.write(call) {
         case .success(let view):
             state = .loaded(view)
+            _ = reads.begin()
             problem = nil
             told = words
         case .failure(let box): problem = box.failure

@@ -20,6 +20,7 @@ private enum LineEdit: Identifiable {
 struct OwnerLinesSection: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var section: OwnerSection?
+    @State private var reads: PageReads = PageReads()
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
     @State private var deleting: (index: Int, line: String)?
@@ -126,8 +127,14 @@ struct OwnerLinesSection: View {
         deleting = (index, line)
     }
 
+    /// Reads the owner's lines when Memory opens, and again when the owner comes back to it. The lines already
+    /// shown stay editable while that read is on its way, so only the newest ask may land: a read asked before a
+    /// save must not put the lines from before it back (item 3995).
     private func load() async {
-        switch await model.read({ api throws(DaemonRequestError) in try await api.ownerSection() }) {
+        guard let fresh: Loadable<OwnerSection> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.ownerSection() }
+        }) else { return }
+        switch fresh {
         case .loaded(let read): section = read
         case .failed(.daemonTooOld), .failed(.unreachable), .loading: section = nil
         case .failed(let failure): problem = failure
@@ -136,7 +143,12 @@ struct OwnerLinesSection: View {
 
     private func save(_ lines: [String]) async {
         busy = true
-        switch await model.write({ api throws(DaemonRequestError) in try await api.setOwnerLines(lines) }) {
+        let result: Result<OwnerSection, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in
+            try await api.setOwnerLines(lines)
+        }
+        // The save has landed, so a read still on its way was asked before it and no longer speaks for the lines.
+        _ = reads.begin()
+        switch result {
         case .success(let saved):
             section = saved
             problem = nil

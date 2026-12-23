@@ -6,14 +6,21 @@ import SwiftUI
     private(set) var state: Loadable<MacPermissions> = .loading
     private(set) var readAt: Date?
     private(set) var reading = false
+    /// Which ask is the newest, so only its answer lands.
+    private var reads = PageReads()
 
     func refresh(_ model: AppModel) async {
-        guard !reading else { return }
+        // A newer ask starts its own read instead of being turned away while one is on its way, as a pull during
+        // the row's first read was: the answer it asked for is the one that must land.
+        let mine: Int = reads.begin()
         reading = true
-        // Opening Health checks may cancel the row's view task. Finish the same bounded read for its destination.
+        // Opening Health checks may cancel the row's view task. Finish the same bounded read for its destination,
+        // which is why the answer is taken on `isNewest` alone and not refused for a cancelled asker.
         let result = await Task {
             await model.read { api throws(DaemonRequestError) in try await api.restartAvailability() }
         }.value
+        // An older answer finishing first neither lands nor clears `reading`: the newest ask is still on its way.
+        guard reads.isNewest(mine) else { return }
         readAt = result.value == nil ? nil : Date()
         state = result
         reading = false

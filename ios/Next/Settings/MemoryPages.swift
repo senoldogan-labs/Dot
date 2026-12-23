@@ -40,6 +40,15 @@ struct MemoryPage: View {
     @State private var switchingEmbeddings: Bool = false
     @State private var editingAbout: MemoryNote?
     @State private var forgetting: MemoryNote?
+    /// Which read of each part is the newest asked for (item 3995): a pull's read is never cancelled, so an older answer
+    /// landing after a newer ask must not write over it. Each part counts its own, so that a search or a change to one
+    /// part never drops the read of another, which nothing would ask for again.
+    @State private var waitingReads = PageReads()
+    @State private var noteReads = PageReads()
+    @State private var aboutReads = PageReads()
+    @State private var embeddingReads = PageReads()
+    @State private var proposalReads = PageReads()
+    @State private var hitReads = PageReads()
 
     private let pageSize: Int = 30
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
@@ -60,7 +69,7 @@ struct MemoryPage: View {
                     TextField(String(localized: "Search what Dot remembers", comment: "Memory: the search field"), text: $query)
                         .submitLabel(.search).textRole(.body)
                         .onSubmit { Task { await search() } }
-                        .onChange(of: query) { if query.isEmpty { hits = nil } }
+                        .onChange(of: query) { if query.isEmpty { clearSearch() } }
                 }
                 .padding(.horizontal, Space.groupedGutter).frame(minHeight: Metric.row)
             }
@@ -179,7 +188,10 @@ struct MemoryPage: View {
     }
 
     private func loadWaiting() async {
-        waiting = await model.read { api throws(DaemonRequestError) in try await api.waitingNotes() }
+        guard let fresh: Loadable<[WaitingNote]> = await $waitingReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.waitingNotes() }
+        }) else { return }
+        waiting = fresh
     }
 
     private func saveWaiting(_ note: WaitingNote) async {
@@ -194,7 +206,9 @@ struct MemoryPage: View {
     /// One decision on a held note: the Mac answers what still waits; a refused one reads the list again.
     private func settle(_ note: WaitingNote, _ call: (DaemonAPI) async throws(DaemonRequestError) -> [WaitingNote]) async {
         deciding = note.id
-        switch await model.write(call) {
+        let result: Result<[WaitingNote], SettingsFailureBox> = await model.write(call)
+        _ = waitingReads.begin()
+        switch result {
         case .success(let left):
             problem = nil
             waiting = .loaded(left)
@@ -281,23 +295,38 @@ struct MemoryPage: View {
         await loadNotes(count: max(notes.value?.items.count ?? pageSize, pageSize))
         await loadAbout()
         await loadEmbeddings()
-        proposals = await model.read { api throws(DaemonRequestError) in try await api.proposedNotes() }
+        await loadProposals()
         if hits != nil { await search() }
     }
 
     private func loadAbout() async {
-        about = await model.read { api throws(DaemonRequestError) in try await api.aboutYou() }
+        guard let fresh: Loadable<AboutYouNotes> = await $aboutReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.aboutYou() }
+        }) else { return }
+        about = fresh
     }
 
     private func loadEmbeddings() async {
-        embeddings = await model.read { api throws(DaemonRequestError) in try await api.memoryEmbeddings() }
+        guard let fresh: Loadable<MemoryEmbeddingsView> = await $embeddingReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.memoryEmbeddings() }
+        }) else { return }
+        embeddings = fresh
+    }
+
+    private func loadProposals() async {
+        guard let fresh: Loadable<[MemoryNote]> = await $proposalReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.proposedNotes() }
+        }) else { return }
+        proposals = fresh
     }
 
     private func switchEmbeddings(_ on: Bool) async {
         guard !switchingEmbeddings else { return }
         switchingEmbeddings = true
         defer { switchingEmbeddings = false }
-        switch await model.write({ api throws(DaemonRequestError) in try await api.setMemoryEmbeddings(on) }) {
+        let result: Result<MemoryEmbeddingsView, SettingsFailureBox> = await model.write({ api throws(DaemonRequestError) in try await api.setMemoryEmbeddings(on) })
+        _ = embeddingReads.begin()
+        switch result {
         case .success(let saved):
             problem = nil
             embeddings = .loaded(saved)
@@ -312,7 +341,8 @@ struct MemoryPage: View {
         deciding = note.id
         let id: String = note.id
         let shown: Double = note.updatedAt
-        switch await model.write({ api throws(DaemonRequestError) in try await api.vouchMemory(id, updatedAt: shown) }) {
+        let result: Result<MemoryNote, SettingsFailureBox> = await model.write({ api throws(DaemonRequestError) in try await api.vouchMemory(id, updatedAt: shown) })
+        switch result {
         case .success:
             problem = nil
             notice = String(localized: "Tasks are handed this note again.", comment: "Memory: a note about the owner was said to be right")
@@ -325,6 +355,7 @@ struct MemoryPage: View {
 
     /// Reads the first `count` notes, the newest change first, in pages of at most 200 (the daemon's most).
     private func loadNotes(count: Int) async {
+        let mine: Int = noteReads.begin()
         var items: [MemoryNote] = []
         var sections: [String: String] = [:]
         var resting: Set<String> = []
@@ -333,6 +364,7 @@ struct MemoryPage: View {
             let offset: Int = items.count
             let limit: Int = min(count - offset, 200)
             let read: Loadable<MemoryList> = await model.read { api throws(DaemonRequestError) in try await api.memories(limit: limit, offset: offset, order: .changed) }
+            guard noteReads.accepts(mine) else { return }
             switch read {
             case .loaded(let list):
                 items += list.items
@@ -352,12 +384,18 @@ struct MemoryPage: View {
 
     private func search() async {
         let words: String = query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else {
-            hits = nil
-            return
-        }
+        guard !words.isEmpty else { return clearSearch() }
         hits = .loading
-        hits = await model.read { api throws(DaemonRequestError) in try await api.searchMemory(words, limit: 30) }
+        guard let fresh: Loadable<[MemoryHit]> = await $hitReads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.searchMemory(words, limit: 30) }
+        }) else { return }
+        hits = fresh
+    }
+
+    /// An emptied field shows the notes again; the answer of a search still on its way lands nowhere.
+    private func clearSearch() {
+        _ = hitReads.begin()
+        hits = nil
     }
 
     private func decide(_ note: MemoryNote, take: Bool) async {
@@ -367,6 +405,7 @@ struct MemoryPage: View {
         let result: Result<MemoryNote, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in
             take ? try await api.takeProposal(note: id, at: at) : try await api.dropProposal(note: id, at: at)
         }
+        _ = proposalReads.begin()
         switch result {
         case .success:
             if var all = proposals.value {
@@ -377,7 +416,7 @@ struct MemoryPage: View {
             await loadNotes(count: max(notes.value?.items.count ?? pageSize, pageSize))
         case .failure(let box):
             problem = box.failure
-            proposals = await model.read { api throws(DaemonRequestError) in try await api.proposedNotes() }
+            await loadProposals()
         }
         deciding = nil
     }
@@ -573,6 +612,8 @@ struct MemoryTrashPage: View {
     @State private var trash: Loadable<MemoryTrash> = .loading
     @State private var opened: TrashedNote?
     @State private var problem: SettingsFailure?
+    /// Which read is the newest asked for (item 3995), as on the Memory page.
+    @State private var reads = PageReads()
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     var body: some View {
@@ -619,7 +660,10 @@ struct MemoryTrashPage: View {
         String(localized: "Forgotten \(Date(timeIntervalSince1970: item.trashedAt).formatted(.relative(presentation: .named).locale(locale)))", comment: "Memory trash: when the note was forgotten")
     }
 
-    private func load() async { trash = await model.read { api throws(DaemonRequestError) in try await api.memoryTrash() } }
+    private func load() async {
+        guard let fresh: Loadable<MemoryTrash> = await $reads.newest({ await model.read { api throws(DaemonRequestError) in try await api.memoryTrash() } }) else { return }
+        trash = fresh
+    }
 
     /// Brings the note back; `nil` when the Mac did it (the sheet closes), else why not.
     private func restore(_ item: TrashedNote) async -> SettingsFailure? {

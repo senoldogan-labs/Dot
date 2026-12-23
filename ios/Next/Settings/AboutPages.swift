@@ -32,6 +32,9 @@ struct SpeedPage: View {
     @State private var window: String = "24h"
     @State private var state: Loadable<SpeedTable> = .loading
     @State private var daily: Loadable<DailyView> = .loading
+    /// Which load's answer may land: only the newest asked for (item 3995), so a window switched away from, or an
+    /// older pull, cannot put its figures under the window now chosen.
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)")) {
@@ -86,9 +89,15 @@ struct SpeedPage: View {
     private func load() async {
         let asked: String = window
         if asked == "days" {
-            daily = await model.read { api throws(DaemonRequestError) in try await api.daily(days: dailyDays) }
+            guard let fresh: Loadable<DailyView> = await $reads.newest({
+                await model.read { api throws(DaemonRequestError) in try await api.daily(days: dailyDays) }
+            }) else { return }
+            daily = fresh
         } else {
-            state = await model.read { api throws(DaemonRequestError) in try await api.speed(window: asked) }
+            guard let fresh: Loadable<SpeedTable> = await $reads.newest({
+                await model.read { api throws(DaemonRequestError) in try await api.speed(window: asked) }
+            }) else { return }
+            state = fresh
         }
     }
 }
@@ -240,6 +249,8 @@ struct LicencesPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.openURL) private var openURL: OpenURLAction
     @State private var state: Loadable<LicencesView> = .loading
+    /// Which load's answer may land: only the newest asked for (item 3995).
+    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Open source licences", comment: "Settings: the licences of what Dot uses (item 2214)")) {
@@ -268,6 +279,9 @@ struct LicencesPage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.licences() }
+        guard let fresh: Loadable<LicencesView> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.licences() }
+        }) else { return }
+        state = fresh
     }
 }

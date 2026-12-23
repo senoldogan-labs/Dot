@@ -74,6 +74,7 @@ enum VaultForm: Identifiable, Hashable {
 struct VaultPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<VaultListing> = .loading
+    @State private var reads = PageReads()
     @State private var query: String = ""
     @State private var form: VaultForm?
     @State private var asked: VaultItem?
@@ -163,12 +164,15 @@ struct VaultPage: View {
     }
 
     private func load() async {
+        let mine: Int = reads.begin()
         #if DEBUG
             if VaultOpenMeter.slowPage {
                 do { try await Task.sleep(for: .milliseconds(3250)) } catch { return }
             }
         #endif
-        state = await model.read { api throws(DaemonRequestError) in try await api.vaultItems() }
+        let fresh: Loadable<VaultListing> = await model.read { api throws(DaemonRequestError) in try await api.vaultItems() }
+        guard reads.accepts(mine) else { return }
+        state = fresh
     }
 
     /// Keeps what a form wrote; `nil` when the Mac kept it (the sheet closes), else why not.

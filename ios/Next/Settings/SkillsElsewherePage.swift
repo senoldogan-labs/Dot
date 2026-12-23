@@ -6,6 +6,9 @@ struct SkillsElsewherePage: View {
     @State private var state: Loadable<FoundElsewhere> = .loading
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
+    /// Which read is the newest asked for, so an older answer never lands over a newer one, nor over a change
+    /// that has just been saved: a change that lands lets go of every read asked for before it.
+    @State private var reads = PageReads()
     /// Opens the first skill's fold as the page loads, for the scene that shows a shut fold and an open one together
     /// (item 3564).
     var opensFirstFold: Bool = false
@@ -70,7 +73,7 @@ struct SkillsElsewherePage: View {
             }
         }
         .task { await load() }
-        .pullsToRefresh { if !busy { await load() } }
+        .pullsToRefresh { await load() }
     }
 
     private func skillWords(_ skill: FoundSkill) -> String {
@@ -80,7 +83,10 @@ struct SkillsElsewherePage: View {
     }
 
     private func load() async {
-        state = await model.read { api throws(DaemonRequestError) in try await api.skillsElsewhere() }
+        guard let fresh = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.skillsElsewhere() }
+        }) else { return }
+        state = fresh
     }
 
     private func change(_ skill: FoundSkill, added: Bool) async {
@@ -92,10 +98,12 @@ struct SkillsElsewherePage: View {
     }
 
     private func write(_ call: (DaemonAPI) async throws(DaemonRequestError) -> FoundElsewhere) async {
+        guard !busy else { return }
         busy = true
         switch await model.write(call) {
         case .success(let found):
             state = .loaded(found)
+            _ = reads.begin()
             problem = nil
         case .failure(let box): problem = box.failure
         }

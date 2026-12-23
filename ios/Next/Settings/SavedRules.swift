@@ -15,6 +15,7 @@ func ruleAnswerWords(_ answer: RuleAnswer) -> String {
 struct SavedRulesSection: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var rules: Loadable<[SavedRule]> = .loading
+    @State private var reads = PageReads()
     @State private var adding: Bool = false
 
     var body: some View {
@@ -43,7 +44,10 @@ struct SavedRulesSection: View {
     }
 
     private func load() async {
-        rules = await model.read { api throws(DaemonRequestError) in try await api.rules() }
+        guard let fresh: Loadable<[SavedRule]> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.rules() }
+        }) else { return }
+        rules = fresh
     }
 }
 
@@ -72,6 +76,7 @@ private struct SavedRulePage: View {
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var rule: SavedRule
     @State private var activity: Loadable<RuleActivity> = .loading
+    @State private var reads = PageReads()
     @State private var problem: SettingsFailure?
     @State private var busy: Bool = false
     @State private var confirmingDelete: Bool = false
@@ -162,7 +167,10 @@ private struct SavedRulePage: View {
     }
 
     private func load() async {
-        activity = await model.read { api throws(DaemonRequestError) in try await api.ruleActivity(days: ruleHistoryDays) }
+        guard let fresh: Loadable<RuleActivity> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.ruleActivity(days: ruleHistoryDays) }
+        }) else { return }
+        activity = fresh
     }
 }
 

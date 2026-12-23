@@ -288,6 +288,7 @@ struct ScheduleHistoryPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<[ScheduleFiring]> = .loading
+    @State private var reads = PageReads()
     @State private var chat: BotRoute?
 
     var body: some View {
@@ -346,6 +347,9 @@ struct ScheduleHistoryPage: View {
 
     private func load() async {
         let id: String = schedule.id
-        state = await model.read { api throws(DaemonRequestError) in try await api.scheduleFirings(id, limit: 20) }
+        guard let fresh: Loadable<[ScheduleFiring]> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.scheduleFirings(id, limit: 20) }
+        }) else { return }
+        state = fresh
     }
 }

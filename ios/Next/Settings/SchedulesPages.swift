@@ -320,6 +320,8 @@ struct SchedulesPage: View {
     let scope: ScheduleScope
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: Loadable<[ScheduleView]> = .loading
+    /// Which read of the list is the newest asked for (items 3990 and 3995): an older answer lands nowhere.
+    @State private var reads = PageReads()
     /// What the list was last read at (item 3662); `nil` before the page was shown.
     @State private var readAt: ActivityWake?
     @State private var editing: ScheduleView?
@@ -333,7 +335,6 @@ struct SchedulesPage: View {
     @State private var results: [String: RunResults] = [:]
     /// The offers to run a schedule only when something changed (item 2362), read with the list.
     @State private var offers: [IdleSchedule] = []
-    @State private var reads = PageReads()
 
     var body: some View {
         SettingsScroll(title: String(localized: "Scheduled tasks", comment: "Settings row")) {
@@ -394,6 +395,8 @@ struct SchedulesPage: View {
                 switch await model.write({ api throws(DaemonRequestError) in try await api.editSchedule(schedule.id, edit: edit) }) {
                 case .success(let saved):
                     replace(saved)
+                    // Read again (item 3995), so that a read asked for before the change cannot put the old one back.
+                    Task { await load() }
                     return nil
                 case .failure(let box): return scheduleEditFailure(box.failure)
                 }
@@ -406,6 +409,7 @@ struct SchedulesPage: View {
                     // A bot's Routines show only its own: one made for another agent goes to that agent's list.
                     if scope.holds(made) { state = .loaded((state.value ?? []) + [made]) }
                     problem = nil
+                    Task { await load() }
                     return nil
                 case .failure(let box): return box.failure
                 }
@@ -501,9 +505,12 @@ struct SchedulesPage: View {
             offers.removeAll { $0.id == offer.id }
             problem = nil
             said = String(localized: "“\(offer.name)” now runs only when something changed.", comment: "Schedules: an offer was taken; the argument is its name")
-        case .failure(let box): problem = box.failure
+            switching.remove(offer.scheduleId)
+            await load()
+        case .failure(let box):
+            problem = box.failure
+            switching.remove(offer.scheduleId)
         }
-        switching.remove(offer.scheduleId)
     }
 
     private func dismissIdle(_ offer: IdleSchedule) async {
@@ -512,15 +519,22 @@ struct SchedulesPage: View {
         case .success:
             offers.removeAll { $0.id == offer.id }
             problem = nil
-        case .failure(let box): problem = box.failure
+            switching.remove(offer.scheduleId)
+            await load()
+        case .failure(let box):
+            problem = box.failure
+            switching.remove(offer.scheduleId)
         }
-        switching.remove(offer.scheduleId)
     }
 
+    /// Reads the list, then each schedule's results and the offers, in that order. An answer lands only while
+    /// this read is still the newest asked for, so an older one cannot undo a newer read or a change the owner
+    /// just made (items 3990 and 3995). Such a change reads again at once, above: the newer read lets go of any
+    /// read already on its way, and reads what that one had still to read.
     private func load() async {
         let mine: Int = reads.begin()
         let read: Loadable<[ScheduleView]> = await model.read { api throws(DaemonRequestError) in try await api.schedules() }
-        // A read given up for a newer one says nothing (item 3990); each part below is asked again before it writes.
+        // A read given up for a newer one says nothing.
         guard reads.accepts(mine) else { return }
         guard case .loaded(let all) = read else {
             // The list that was read before stays under the reason a later read failed.
@@ -573,6 +587,7 @@ struct SchedulesPage: View {
         case .success:
             state = .loaded((state.value ?? []).filter { $0.id != schedule.id })
             problem = nil
+            await load()
         case .failure(let box): problem = box.failure
         }
     }
@@ -583,9 +598,12 @@ struct SchedulesPage: View {
         case .success(let saved):
             replace(saved)
             problem = nil
-        case .failure(let box): problem = box.failure
+            switching.remove(schedule.id)
+            await load()
+        case .failure(let box):
+            problem = box.failure
+            switching.remove(schedule.id)
         }
-        switching.remove(schedule.id)
     }
 }
 
