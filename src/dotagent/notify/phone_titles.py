@@ -50,6 +50,7 @@ _REWORDED: dict[str, str] = {
     "Dot now comes to you": "Dot now comes to you",
     "Dot artık sana kendisi de gelecek": "Dot now comes to you",
     "Dot'un gece sağlık raporu": "Dot's nightly health report",
+    "Görev devam edemedi": "A task could not go on",
     "Güncellemeden sonra Dot'ta sorun var": "Dot has a problem after its update",
     "Günlük kontrolde Dot'ta sorun var": "The daily check found a problem in Dot",
 }

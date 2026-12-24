@@ -107,16 +107,23 @@ async def forget(store: Store, run_id: str) -> None:
     await _update(store, lambda entries: entries.pop(run_id, None))
 
 
-async def take(store: Store, run_id: str, now: float) -> bool:
-    """Take out the entry of ``run_id`` for a resume by hand, unless another process claimed it within
-    :data:`STALE_CLAIM_S` and is starting the run now: then nothing is taken and ``True`` is returned."""
+class Taken(FrozenModel):
+    """What a resume by hand took out: the run's ``entry``, if it had one, and nothing when it is ``claimed``."""
 
-    def change(entries: dict[str, PlanLimitResume]) -> bool:
+    claimed: bool
+    entry: PlanLimitResume | None
+
+
+async def take(store: Store, run_id: str, now: float) -> Taken:
+    """Take out the entry of ``run_id`` for a resume by hand, unless another process claimed it within
+    :data:`STALE_CLAIM_S` and is starting the run now: then nothing is taken."""
+
+    def change(entries: dict[str, PlanLimitResume]) -> Taken:
         entry: PlanLimitResume | None = entries.get(run_id)
         if entry is not None and entry.claimed_at is not None and entry.claimed_at > now - STALE_CLAIM_S:
-            return True
+            return Taken(claimed=True, entry=None)
         entries.pop(run_id, None)
-        return False
+        return Taken(claimed=False, entry=None if entry is None or entry.dropped else entry)
 
     return await _update(store, change)
 
