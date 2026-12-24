@@ -103,7 +103,8 @@ jobs:
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
       || github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 60
+    # A pull request's longest green run took 15 minutes, and two that hung held its merge for 47 and 49 (item 4034).
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 60 }}
     env:
       # The files a pull request runs the macOS-only tests of, separated by spaces; empty for every smoke test.
       FILES: ${{ needs.select.outputs.files }}
@@ -121,7 +122,8 @@ jobs:
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
       - name: Offline smoke tests
-        # One retry of the tests that failed, as the gate's part 2 has: the second result is the job's.
+        # One retry of the tests that failed, as the gate's part 2 has: the second result is the job's. A test that
+        # goes on for five minutes prints where every thread stands, so that a hang names itself.
         run: |
           selected=()
           if [[ -n "$FILES" ]]; then
@@ -131,7 +133,7 @@ jobs:
             echo "selected by the change: the macOS-only tests of $(wc -l < "$RUNNER_TEMP/files.txt") files"
           fi
           run_all() {
-            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --durations=10 \
+            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" -o faulthandler_timeout=300 --durations=10 \
               -m "not live and not browser and not internet and not desktop and not hosted" "${selected[@]}" "$@"
           }
           if run_all; then

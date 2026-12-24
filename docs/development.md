@@ -49,7 +49,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
   files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads (the
   gate's `engine` job, item 2971; on an Intel Mac of GitHub's, as is the iPhone build, since its Apple silicon ones run
-  out, item 3936), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
+  out, item 3936; a push to `main`, which holds no merge, builds on those and leaves the Intel ones to the pull
+  requests, item 4034), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
   main's last full run, which the gate records and keeps as a map in the Actions cache only when that run succeeded
@@ -72,7 +73,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   portable one is seen; its red run opens the fix item "smoke-macos is red on main", its green run closes it). The
   macOS smoke job prepares bundled browsers only for full runs. Pull requests run the native offline selection
   without downloading browsers, on an Intel Mac of GitHub's (item 3939), whose locked environment `intel-cache.yml`
-  keeps in the Actions cache (item 3945); the night runs on Apple silicon. Tests that launch a browser carry the
+  keeps in the Actions cache (item 3945); a pull request's job ends after 25 minutes, and a test that goes on for five
+  prints where it stands (item 4034). The night runs on Apple silicon. Tests that launch a browser carry the
   `browser` mark and run in `browser.yml`.
   The repository variable `DOT_MACS` says whether jobs ask for Dot's own Macs (item 3865). While it is `true`, the
   smoke job, the gate's `engine` job and the iPhone build of a pull request of this repository and the split Settings
