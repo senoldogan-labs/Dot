@@ -2110,17 +2110,6 @@
         }
       }
     },
-    "A forgotten note waits here for a while, and can be brought back.": {
-      "comment": "Memory: what the trash is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unutulan bir not burada bir süre bekler ve geri getirilebilir."
-          }
-        }
-      }
-    },
     "A full check was already running.": {
       "comment": "Health checks: the Mac refused a second run",
       "localizations": {
@@ -16090,17 +16079,6 @@
         }
       }
     },
-    "None waits. When a task wants to change a note you wrote, it waits here.": {
-      "comment": "Memory: no proposals",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bekleyen yok. Bir görev senin yazdığın bir notu değiştirmek istediğinde burada bekler."
-          }
-        }
-      }
-    },
     "None yet": {
       "comment": "Access state: nothing of it yet\nActivity: no watchers",
       "localizations": {
@@ -16651,6 +16629,17 @@
         }
       }
     },
+    "Notes that need your yes show here.": {
+      "comment": "Memory: what the waiting page holds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayın gereken notlar burada görünür."
+          }
+        }
+      }
+    },
     "Nothing answers. The Mac may sleep, be off, or have Tailscale off.": {
       "comment": "Diagnosis: the Mac does not answer",
       "localizations": {
@@ -16845,6 +16834,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlanmamış bir şey yok"
+          }
+        }
+      }
+    },
+    "Nothing waits for you": {
+      "comment": "Memory: no note waits for the owner's yes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seni bekleyen bir şey yok"
           }
         }
       }
@@ -27225,17 +27225,6 @@
         }
       }
     },
-    "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": {
-      "comment": "Memory: explanation at the top of the document",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot'tan unutmasını isteyebilirsin."
-          }
-        }
-      }
-    },
     "This message is already being taken back.": {
       "comment": "Edit from here or Retry while the same rewind is already in flight",
       "localizations": {
@@ -29005,6 +28994,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onayını bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your yes": {
+      "comment": "Memory: the row and page of notes the owner has to decide on",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayını bekleyenler"
           }
         }
       }
