@@ -1188,17 +1188,6 @@
         }
       }
     },
-    "%lld min": {
-      "comment": "Work line: how long the run has worked, in whole minutes",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld dk"
-          }
-        }
-      }
-    },
     "%lld minutes before an event": {
       "comment": "Watcher: how long before an event a calendar watcher tells",
       "localizations": {

@@ -10,6 +10,8 @@ struct RoutineRow: View {
     @State private var unfolded: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// Half the height of a capital letter at the row's text size.
+    @ScaledMetric(relativeTo: .footnote) private var firstLineMiddle: CGFloat = 4.6
 
     var body: some View {
         let large: Bool = dynamicTypeSize.isAccessibilitySize
@@ -19,7 +21,9 @@ struct RoutineRow: View {
             } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        // Its middle on the middle of the first line's letters, also where the title takes three lines.
                         Symbol(name: "calendar.badge.clock", context: .row).foregroundStyle(Tone.secondary)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + firstLineMiddle }
                         Text(String(localized: "Routine", comment: "Chat: the label of a message a schedule, watcher or hook sent"))
                             .textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).fixedSize()
                         Text(title).textRole(.footnote).foregroundStyle(Tone.text)
