@@ -78,9 +78,12 @@ _TAGGED: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\s*<function=[\w.-]+>"), "</function>"),
 )
 _TOOL_CALLS: re.Pattern[str] = re.compile(r"\[TOOL_CALLS\]\s*(?:[\w.-]+\s*)?[\[{][\s\S]*[\]}]\s*")
-# How a call goes on after its opening tag: an object's first key, or the next tag with the name it gives. A call that
-# no closing tag ends counts only so, whole or cut, as a sentence may begin with the tag it talks about (item 4148).
-_CALL_GOES_ON: re.Pattern[str] = re.compile(r'\s*(?:\{\s*"|<(?:invoke|function|parameter)\b[^<>=]*=)')
+# How a call goes on after its opening tag, or is cut there: an object's first key, the next tag with the name it gives,
+# or nothing. A call that no closing tag ends counts only so, as a sentence may begin with the tag it talks about (item
+# 4148).
+_CALL_GOES_ON: re.Pattern[str] = re.compile(
+    r'\s*(?:\Z|\{\s*(?:"|\Z)|<(?:\w*\Z|(?:invoke|function|parameter)\b[^<>=]*(?:=|\Z)))'
+)
 
 
 def _tagged_calls_only(text: str) -> bool:

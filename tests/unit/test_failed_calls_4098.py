@@ -195,7 +195,15 @@ async def test_a_cut_reply_runs_non_last_calls_but_not_the_last() -> None:
         '{"tool_calls": [{"id": "1", "type": "function", "function": {"name": "read_it", "arguments": "{}"}}]}',
         '[TOOL_CALLS] [{"name": "read_it", "arguments": {}}]',
         '<invoke name="read_it"></invoke>\n<invoke name="read_it"></invoke>',
-        # Item 4148: no closing tag, but what follows goes on as a call, whole or cut short.
+        # Item 4148: no closing tag, but what follows goes on as a call, whole or cut short, or the reply ends there.
+        "<tool_call>",
+        "<tool_call>\n",
+        "<tool_call>{",
+        "<function_calls>",
+        "<function_calls><invo",
+        "<function_calls><invoke name",
+        '<invoke name="read_it">',
+        "<function=read_it>",
         '<tool_call>{"name": "read_it", "arguments": {"path": "x"}}',
         '<tool_call>{"name": "read_it", "arguments": {"path": "x"}',
         '<function_calls><invoke name="read_it"><parameter name="path">x</parameter>',
