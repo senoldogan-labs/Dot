@@ -415,3 +415,33 @@ async def test_the_announced_standby_takes_the_first_step_before_routing_resumes
         assert [len(adapter.wires) for adapter in providers.values()] == [1, 1, 1]
         routed = await runtime.store.events_of_kind(ended.id, "step_routed", 10)
         assert [(e.data["step"], e.data["model"]) for e in routed] == [(2, "ollama:helper")]
+
+
+async def test_a_routed_step_declined_with_no_words_goes_back_to_the_runs_own_model(
+    login_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4106: a routed step is a detour, so its wordless refusal does not end the run (as the run's own
+    model's does, item 4048): the step is asked again on the run's own model, as after a routed step's error,
+    and the timeline says so once."""
+    own = FakeProvider("ollama", frozenset(), [_finish()])
+    wordless = _reply("", "", ()).model_copy(update={"finish": "other", "raw_finish": "refusal"})
+    helper = FakeProvider("anthropic", frozenset(), [wordless])
+
+    async def choose(*_args: object) -> dict[str, ChoiceAnswer]:
+        return {"step_model": ChoiceAnswer(choice="helper", probabilities={"helper": 1.0}, confidence=1.0)}
+
+    # Only the outside judge is a stand-in. Real model selection, routing, and the step loop run below.
+    monkeypatch.setattr(JudgeService, "choices", choose)
+    providers = {"ollama": own, "anthropic": helper}
+    async with _session(login_env, [], providers, helper="anthropic:helper") as (runtime, manager):
+        ended = await _run(manager, "Answer the question.", "ollama:a1", None)
+        assert (ended.model, ended.result) == ("ollama:a1", "Done.")
+        assert [len(adapter.wires) for adapter in providers.values()] == [1, 1]
+        routed = await runtime.store.events_of_kind(ended.id, "step_routed", 10)
+        assert [(e.data["step"], e.data["model"]) for e in routed] == [(1, "anthropic:helper")]
+        failed = await runtime.store.events_of_kind(ended.id, "step_route_failed", 10)
+        assert [(e.data["step"], e.data["model"]) for e in failed] == [(1, "anthropic:helper")]
+        assert str(failed[0].data["error"]).startswith("it declined the task")
+        assert await runtime.store.events_of_kind(ended.id, "model_switched", 10) == []
+        assert await runtime.store.events_of_kind(ended.id, "model_refused", 10) == []

@@ -348,9 +348,38 @@ _SCHEMA_KEYS: frozenset[str] = frozenset(
 )
 
 
+# The keywords that speak of a value of one type alone. A list of types is sent as an ``anyOf``, a branch to a type:
+# beside it they would name nothing.
+_KEYS_OF_TYPE: dict[str, tuple[str, ...]] = {
+    "array": ("items", "minItems", "maxItems"),
+    "object": ("properties", "required", "propertyOrdering", "minProperties", "maxProperties"),
+    "string": ("enum", "minLength", "maxLength", "pattern"),
+    "integer": ("minimum", "maximum"),
+    "number": ("minimum", "maximum"),
+}
+
+
+# The type a ``format`` speaks of; any other ("date-time") is a text's.
+_FORMAT_OF: dict[JsonValue, str] = {"int32": "integer", "int64": "integer", "float": "number", "double": "number"}
+
+
+def _by_type(value: dict[str, JsonValue], kinds: list[str]) -> dict[str, JsonValue]:
+    """``value``, whose type is one of ``kinds``, as an ``anyOf`` of them, each with the keywords that speak of it."""
+    own: dict[str, tuple[str, ...]] = {kind: _KEYS_OF_TYPE.get(kind, ()) for kind in kinds}
+    if isinstance(value.get("format"), str):
+        formatted: str = _FORMAT_OF.get(value["format"], "string")
+        own = {kind: (*keys, "format") if kind == formatted else keys for kind, keys in own.items()}
+    moved: frozenset[str] = frozenset(("format", *(key for keys in own.values() for key in keys)))
+    branches: list[JsonValue] = [
+        {"type": kind, **{key: value[key] for key in keys if key in value}} for kind, keys in own.items()
+    ]
+    return {**{key: item for key, item in value.items() if key not in moved}, "anyOf": branches}
+
+
 def _in_dialect(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
     """One schema's keywords as ``Schema`` words them: ``oneOf`` is ``anyOf``, a text ``const`` is an ``enum`` of one, a
-    list of types is one type (``nullable`` with ``null`` among them) or an ``anyOf``, and an ``enum`` holds text only.
+    list of types is one type (``nullable`` with ``null`` among them) or an ``anyOf`` (:func:`_by_type`), and an
+    ``enum`` holds its text values, a ``null`` among them left out.
     """
     out: dict[str, JsonValue] = dict(value)
     if "oneOf" in out:
@@ -360,17 +389,23 @@ def _in_dialect(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
         out["enum"] = [constant]
     kinds: JsonValue = out.get("type")
     if isinstance(kinds, list):
-        named: list[JsonValue] = [kind for kind in kinds if kind != "null"]
+        named: list[str] = [str(kind) for kind in kinds if kind != "null"]
         if len(named) < len(kinds):
             out["nullable"] = True
         if len(named) == 1:
             out["type"] = named[0]
         else:
             del out["type"]
-            out.setdefault("anyOf", [{"type": kind} for kind in named])
+            out = out if "anyOf" in out else _by_type(out, named)
     choices: JsonValue = out.get("enum")
-    if isinstance(choices, list) and not all(isinstance(choice, str) for choice in choices):
-        del out["enum"]
+    if isinstance(choices, list):
+        kept: list[JsonValue] = [choice for choice in choices if choice is not None]
+        if len(kept) < len(choices) and "type" not in value:
+            out["nullable"] = True
+        if kept and all(isinstance(choice, str) for choice in kept):
+            out["enum"] = kept
+        else:
+            del out["enum"]
     return out
 
 
