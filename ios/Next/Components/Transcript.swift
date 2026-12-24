@@ -43,8 +43,9 @@ struct LeadingFractionLayout: Layout {
 
 /// The room between a message's words and its bubble's edge, on both sides.
 enum BubblePadding {
-    static let horizontal: CGFloat = Space.m - 1.75
-    static let vertical: CGFloat = Space.s - 1.75
+    /// A little more air than the old 12.25 / 8.75, so a bubble's words sit as calmly as the rest of the chat (item 4127).
+    static let horizontal: CGFloat = Space.m
+    static let vertical: CGFloat = Space.s
 }
 
 /// What Dot says, in a quiet bubble of its own on the left (item 2122, the owner's ask of 2026-11-28 after another

@@ -74,8 +74,8 @@ struct MediaTile: View {
                     .accessibilityIdentifier("tile.duration")
             }
         }
-        .clipShape(rounded(Radius.inner))
-        .contentShape(rounded(Radius.inner))
+        .clipShape(rounded(Radius.message))
+        .contentShape(rounded(Radius.message))
     }
 }
 

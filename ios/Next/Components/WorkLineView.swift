@@ -199,7 +199,8 @@ struct WorkLineView: View {
                         .iconSlot()
                     Group {
                         if workLineMoves(now) {
-                            Text(words + "…").textRole(.footnote).lineLimit(1).modifier(Shimmer())
+                            // One quiet line: the face and the current activity, with no counted seconds (item 4127).
+                            Text(words).textRole(.footnote).lineLimit(1).modifier(Shimmer())
                         } else {
                             // A state that waits on the owner or for a stop is still: no shimmer redrawing it forever
                             // (item 1932: the asks scene held the phone at 100 % CPU on this line).

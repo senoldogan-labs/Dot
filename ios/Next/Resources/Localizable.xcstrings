@@ -13492,6 +13492,17 @@
         }
       }
     },
+    "Links": {
+      "comment": "Library filter: pages shown in a chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantılar"
+          }
+        }
+      }
+    },
     "List rows": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -14278,6 +14289,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot ile ölçüldü"
+          }
+        }
+      }
+    },
+    "Media": {
+      "comment": "Library filter: pictures, videos and sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ortam"
           }
         }
       }
@@ -27254,6 +27276,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu son kullanma tarihi bir karta göre çok ileri."
+          }
+        }
+      }
+    },
+    "This file is no longer available.": {
+      "comment": "Library: a file the Mac proved is gone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu dosya artık yok."
           }
         }
       }

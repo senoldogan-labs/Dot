@@ -81,6 +81,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var library: String?
+    @State private var showsLibrary: Bool = false
     @State private var showsGallery: Bool = false
 
     var body: some View {
@@ -125,12 +126,20 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     /// What it made and what it does on the Mac.
     private var places: some View {
         GroupedSection(header: nil, footer: nil) {
+            Button { showsLibrary = true } label: {
+                ListRow(systemImage: "folder", title: String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), description: nil, accessory: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("profile.library")
+            .sheet(isPresented: $showsLibrary) {
+                LibraryScreen(close: { showsLibrary = false })
+            }
             if let latest = chats.first {
                 Button { library = latest.id } label: {
-                    ListRow(systemImage: "folder", title: String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), description: nil, accessory: .chevron)
+                    ListRow(systemImage: "doc.text.magnifyingglass", title: String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), description: nil, accessory: .chevron)
                 }
                 .buttonStyle(RowPressStyle())
-                .accessibilityIdentifier("profile.library")
+                .accessibilityIdentifier("profile.inspector")
                 .sheet(item: Binding(get: { library.map(LibraryChat.init) }, set: { library = $0?.id })) { chat in
                     RunInspector(thread: chat.id, close: { library = nil })
                 }

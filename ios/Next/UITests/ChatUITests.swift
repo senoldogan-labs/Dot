@@ -2123,15 +2123,15 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(whole.waitForExistence(timeout: 10), "a whole message of the run still stands")
     }
 
-    /// Item 4116: + opens a sheet of attach actions, not a compact menu. The same actions stay, with the same names.
+    /// Item 4127: + opens a glass menu of attach actions. The same actions stay, with the same names.
     @MainActor
     func testThePlusOpensAnAttachSheet() {
         let app: XCUIApplication = launch("n2-failed")
         let attach: XCUIElement = app.buttons["composer.attach"]
         XCTAssertTrue(attach.waitForExistence(timeout: 10))
         attach.tap()
-        let sheet: XCUIElement = app.descendants(matching: .any)["composer.attachSheet"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5), app.debugDescription)
+        let menu: XCUIElement = app.descendants(matching: .any)["composer.attachMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5) || app.staticTexts["Photos and videos"].exists)
         XCTAssertTrue(app.buttons["Files"].exists || app.staticTexts["Files"].exists)
     }

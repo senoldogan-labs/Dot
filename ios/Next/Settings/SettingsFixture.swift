@@ -534,6 +534,9 @@
             // The home search's finds for the `n2-search-finds` scene (item 3577): one message and one file of the fixture chat.
             case ("GET", "/api/threads/search"):
                 return (200, #"[{"thread_id":"thr_fixture","seq":7,"kind":"m","ref":"user","snippet":"Book me the dentist for next week, [afternoons] if you can."}]"#)
+            // The Library (item 4118): media, a shown page and a file, one of them proved missing.
+            case ("GET", "/api/library"):
+                return (200, libraryJSON(now: now))
             // A chat's gallery (item 3781): one file the fixture chat's first run made.
             case ("GET", _) where path.hasPrefix("/api/threads/") && path.hasSuffix("/gallery"):
                 return (
@@ -1004,6 +1007,25 @@
                     one("r3", 3, true, "handoff", "pay_*", "Hand payments to me"),
                     one("r4", 4, false, "preapproved", "shell", "Run tests in ~/Desktop/Dot"),
                 ].joined(separator: ",") + "]"
+        }
+
+        private func libraryJSON(now: Double) -> String {
+            let items: URLComponents? = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+            let shelf: String = items?.queryItems?.first { $0.name == "shelf" }?.value ?? "all"
+            let query: String = items?.queryItems?.first { $0.name == "q" }?.value?.lowercased() ?? ""
+            func row(_ id: String, _ kind: String, _ name: String, _ shelf: String, missing: Bool, at: Double) -> String {
+                #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","size":1200,"at":\#(at),"run_id":"run_a","message_id":"r:run_a","source":"path","source_ref":"\#(name)","thumbnail_url":null,"download_url":"/api/files/download?item_id=\#(id)","thread_id":"thr_fixture","shelf":"\#(shelf)","missing":\#(missing),"pinned":false}"#
+            }
+            let all: [String] = [
+                row("lib_photo", "image", "harbour.png", "media", missing: false, at: now - 100),
+                row("lib_page", "file", "The plan", "links", missing: false, at: now - 200),
+                row("lib_notes", "file", "notes.txt", "files", missing: false, at: now - 300),
+                row("lib_gone", "file", "gone.txt", "files", missing: true, at: now - 400),
+            ]
+            let kept: [String] = all.filter { json in
+                (shelf == "all" || json.contains("\"shelf\":\"\(shelf)\"")) && (query.isEmpty || json.lowercased().contains(query))
+            }
+            return #"{"items":[\#(kept.joined(separator: ","))],"next_before":null}"#
         }
 
         private func proposed(now: Double) -> String {

@@ -334,6 +334,9 @@ struct ChatScreen: View {
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
     /// the floating capsule and the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
+    /// The transcript rows already on screen (item 4127): a later last message rises; opening and Load earlier do not.
+    @State private var arrivedBlockIds: Set<String> = []
+    @State private var arrivalsSeeded: Bool = false
     /// Counts the taps of the way down, whose scroll the follow finishes (item 4038).
     @State private var jumps: Int = 0
     /// The routed message whose "Move to" picker is open.
@@ -1093,6 +1096,16 @@ struct ChatScreen: View {
         // Places the home search's find once its chat's blocks and the find are both there; a later load retries it.
         .onChange(of: findAt) { _, _ in placeFind(items, drawn.blocks) }
         .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
+        .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in
+            seedArrivals(ids)
+        }
+    }
+
+    /// Opening seeds the rows already there; an empty chat is seeded at once so its first message can rise (item 4127).
+    private func seedArrivals(_ ids: [String]) {
+        guard !arrivalsSeeded else { return }
+        arrivedBlockIds.formUnion(ids)
+        arrivalsSeeded = true
     }
 
     /// One block of the transcript, in either of its stacks; `first` is the first block drawn, `line` the run's work line.
@@ -1124,6 +1137,9 @@ struct ChatScreen: View {
         .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
         // The bubbles of one side's run stand close together.
         .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
+        .messageEntrance(
+            play: messageRises(
+                id: block.id, lastId: drawn.blocks.last?.id, arrived: arrivedBlockIds, seeded: arrivalsSeeded))
         // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
         // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
         // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
@@ -1140,6 +1156,7 @@ struct ChatScreen: View {
                 : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         // A message's answer is timed by its first row drawn in front of the owner (item 3890).
         .onAppear {
+            arrivedBlockIds.insert(block.id)
             guard case .item(let item) = block else { return }
             if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
         }

@@ -227,6 +227,7 @@ GET /api/threads/search/files
 GET /api/threads/stream
 GET /api/threads/view
 GET /api/threads/{thread_id}/branched-from
+GET /api/library # List every chat's photos, media, shown pages and files.
 GET /api/threads/{thread_id}/gallery # List this chat's attachments and tool-produced files.
 GET /api/threads/{thread_id}/queue
 GET /api/threads/{thread_id}/stream

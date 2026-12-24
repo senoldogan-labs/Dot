@@ -361,7 +361,7 @@ struct MascotHead: View {
 struct TypingBubble: View {
     var body: some View {
         TypingDots()
-            .padding(.horizontal, Space.m - 1.75)
+            .padding(.horizontal, BubblePadding.horizontal)
             .padding(.vertical, Space.s + 2)
             .background(Tone.chatCard, in: BubbleShape(edge: .leading, tail: true))
             .frame(maxWidth: .infinity, alignment: .leading)
