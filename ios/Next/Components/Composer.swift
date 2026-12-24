@@ -195,6 +195,8 @@ struct ComposerView: View {
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
     @State private var trimming: ComposerAttachment?
+    /// The + sheet of attach actions (item 4116).
+    @State private var showingAttach: Bool = false
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -306,6 +308,18 @@ struct ComposerView: View {
                 }
                 .ignoresSafeArea()
             }
+        }
+        .sheet(isPresented: $showingAttach) {
+            ComposerAttachSheet(
+                actions: composerAttachActions(
+                    camera: UIImagePickerController.isSourceTypeAvailable(.camera),
+                    scan: VNDocumentCameraViewController.isSupported,
+                    paste: UIPasteboard.general.hasImages),
+                pick: { action in
+                    showingAttach = false
+                    takeAttach(action)
+                },
+                close: { showingAttach = false })
         }
         .alert(String(localized: "Could not add attachment", comment: "Composer attachment error title"), isPresented: Binding(
             get: { mediaError != nil }, set: { if !$0 { mediaError = nil } }
@@ -497,27 +511,26 @@ extension ComposerView {
     }
 
     private var plusMenu: some View {
-        Menu {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { picking = .camera } label: { AppMenuLabel(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") }
-            }
-            Button(action: choosePhotos) { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
-            Button { picking = .files } label: { AppMenuLabel(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") }
-            if VNDocumentCameraViewController.isSupported {
-                Button { picking = .scan } label: { AppMenuLabel(String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"), systemImage: "doc.viewfinder") }
-            }
-            if UIPasteboard.general.hasImages {
-                Button {
-                    if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
-                } label: { AppMenuLabel(String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"), systemImage: "doc.on.clipboard") }
-            }
-        } label: {
+        Button { showingAttach = true } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
         .accessibilityLabel(String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"))
+    }
+
+    /// Carries out one attach action of the + sheet, the same doing the old menu had.
+    private func takeAttach(_ action: ComposerAttachAction) {
+        switch action.kind {
+        case .camera: picking = .camera
+        case .photos: choosePhotos()
+        case .files: picking = .files
+        case .scan: picking = .scan
+        case .paste:
+            if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
+        }
     }
 
     /// How much of the model the chip says: the one-line capsule has the provider's mark and a chevron alone; the
@@ -1112,5 +1125,88 @@ struct FloatingWorkingControl: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One action of the composer's + sheet (item 4116).
+enum ComposerAttachKind: String, Equatable, Sendable {
+    case camera, photos, files, scan, paste
+}
+
+struct ComposerAttachAction: Identifiable, Equatable, Sendable {
+    let kind: ComposerAttachKind
+    let title: String
+    let systemImage: String
+    var id: String { kind.rawValue }
+}
+
+/// The + sheet's actions, in the order the menu had: camera when the phone has one, photos, files, a scan when it is
+/// supported, paste when the clipboard holds an image. Pure.
+func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAttachAction] {
+    var actions: [ComposerAttachAction] = []
+    if camera {
+        actions.append(
+            ComposerAttachAction(
+                kind: .camera, title: String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"),
+                systemImage: "camera"))
+    }
+    actions.append(
+        ComposerAttachAction(
+            kind: .photos, title: String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"),
+            systemImage: "photo.on.rectangle"))
+    actions.append(
+        ComposerAttachAction(
+            kind: .files, title: String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder"))
+    if scan {
+        actions.append(
+            ComposerAttachAction(
+                kind: .scan, title: String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"),
+                systemImage: "doc.viewfinder"))
+    }
+    if paste {
+        actions.append(
+            ComposerAttachAction(
+                kind: .paste, title: String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"),
+                systemImage: "doc.on.clipboard"))
+    }
+    return actions
+}
+
+/// The + sheet: large tiles of the attach actions, on the sheet's own ground.
+struct ComposerAttachSheet: View {
+    let actions: [ComposerAttachAction]
+    let pick: (ComposerAttachAction) -> Void
+    let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    var body: some View {
+        let columns: [GridItem] = Array(
+            repeating: GridItem(.flexible(), spacing: Space.s), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: Space.s) {
+                ForEach(actions) { action in
+                    Button { pick(action) } label: {
+                        VStack(spacing: Space.s) {
+                            Symbol(name: action.systemImage, context: .toolbar)
+                                .foregroundStyle(Tone.text)
+                                .frame(width: Metric.hit, height: Metric.hit)
+                                .background(Tone.nested, in: Circle())
+                            Text(action.title).textRole(.footnote).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: Metric.hit * 2)
+                        .padding(Space.m)
+                        .background(Tone.card, in: rounded(Radius.section))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(action.title)
+                    .accessibilityIdentifier("composer.attach.\(action.id)")
+                }
+            }
+            .padding(Space.gutter)
+        }
+        .background(Tone.sheet)
+        .accessibilityIdentifier("composer.attachSheet")
+        .inspectorSheet(title: String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"), close: close)
+        .presentationDetents([.medium, .large])
     }
 }
