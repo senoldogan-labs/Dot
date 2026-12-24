@@ -21,7 +21,7 @@ from playwright.async_api import Browser, BrowserContext, CDPSession, Download, 
 from pydantic import BaseModel, TypeAdapter
 from tests.smoke.test_browser_attach import ScratchChrome, open_tabs, start_chrome, stop_chrome, wait_for_tabs
 
-from dotagent.browser.pages import Tab
+from dotagent.browser.pages import DownloadLimits, Tab, save_held
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import PageView
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
@@ -300,6 +300,36 @@ async def test_a_download_saved_for_a_chat_with_no_tab_left_is_noted_on_its_next
     view: PageView = await own.open_url("alone", f"{site}/other", True)
     assert any(note.startswith("download saved to") for note in view.notes), view.notes
     assert any("a tab opened and closed itself" in note for note in view.notes), view.notes
+
+
+async def test_a_download_note_moves_when_the_tab_to_tell_closes_during_the_save(
+    own: BrowserSession, home: Path, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4024: the tab picked to carry a saved download's note closes while the file saves; the tab the chat
+    still has is told, once. The saving is held by an event, not a sleep, while the tab closes."""
+    await own.open_url("closes-during", f"{site}/", True)
+    await own.new_tab("closes-during", f"{site}/other", True)
+    _register_late(own, monkeypatch)
+    saving: asyncio.Event = asyncio.Event()
+    let_go: asyncio.Event = asyncio.Event()
+
+    async def held_save(tab: Tab, directory: Path, limits: DownloadLimits, download: Download) -> None:
+        await save_held(tab, directory, limits, download)
+        saving.set()
+        await let_go.wait()
+
+    monkeypatch.setattr("dotagent.browser.session.save_held", held_save)
+    opener: Page = _tab(own, "closes-during", 0)
+    await opener.evaluate("() => { window.open('/download-and-close') }")
+    await asyncio.wait_for(saving.wait(), _WAIT_S)
+    await opener.close()
+    let_go.set()
+    await _until(lambda: any(note.startswith("download saved to") for note in _notes(own, "closes-during")))
+    assert [path.read_bytes() for path in (home / "downloads").iterdir()] == [_FILE]
+    assert _urls(own, "closes-during") == [f"{site}/other"]
+    told: list[str] = [note for note in _notes(own, "closes-during") if note.startswith("download saved to")]
+    assert len(told) == 1, _notes(own, "closes-during")
+    assert list(own._threads["closes-during"].waiting_notes) == []
 
 
 async def test_a_download_of_a_popup_its_chat_let_go_of_while_it_was_registered_is_cancelled(
