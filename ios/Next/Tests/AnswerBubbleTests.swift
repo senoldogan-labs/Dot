@@ -37,6 +37,14 @@ final class AnswerBubbleTests: XCTestCase {
             added.insert(more > 1)
         }
         XCTAssertEqual(added, [true, false])
+        // At AX3 the stamp is as tall as a line of the words: it stands under them, never on the last line (item 4151).
+        let ax: CGFloat = measured(
+            UserBubble(text: "Morning would be better").environment(\.messageStamp, stamp).environment(AppModel()),
+            width: rowWidth, size: .accessibility3).height
+        let plain: CGFloat = measured(
+            UserBubble(text: "Morning would be better").environment(AppModel()),
+            width: rowWidth, size: .accessibility3).height
+        XCTAssertGreaterThan(ax, plain + 8, "AX3: the stamp has a line of its own")
     }
 
     /// The tags of a sent bubble are hidden from VoiceOver, so no UI test sees them: the row they add is measured.
