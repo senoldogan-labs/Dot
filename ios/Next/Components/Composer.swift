@@ -323,8 +323,15 @@ struct ComposerView: View {
 
     /// The button's doing, after the keyboard went away for a message that goes (`putsKeyboardAway`, item 2133).
     private func went(_ action: ComposerAction) {
-        if putsKeyboardAway(action, recording: voice.phase.isActive) { isFocused = false }
-        perform(action)
+        guard putsKeyboardAway(action, recording: voice.phase.isActive) else {
+            perform(action)
+            return
+        }
+        // The keyboard writes the correction it still offers as the field gives the cursor up. That has to land before the
+        // words are read: read first, the box held other words than the ones sent, so it was not emptied (item 4035).
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        isFocused = false
+        Task { @MainActor in perform(action) }
     }
 
     /// Whether the round button beside the box is the microphone: not while words wait for the Mac to name a new chat,
@@ -933,16 +940,18 @@ struct WorkingSummary: Equatable, Sendable {
     /// The Chats button (item 2722): how many of the bot's other chats work, wait on the owner or are unread; `nil` hides
     /// the segment (a chat with no other chat to go to, or one that is not a bot's).
     let chats: Int?
+    /// The chat's run drives a browser or the Mac, which the owner can watch (item 4039).
+    let live: Bool
 
     /// The pill opens with the link's words or the status.
     var leads: Bool { status != nil || link != nil }
 
-    var isEmpty: Bool { !leads && queued == 0 && tasks == 0 && chats == nil }
+    var isEmpty: Bool { !leads && !live && queued == 0 && tasks == 0 && chats == nil }
 }
 
 /// The working capsule and the scroll-to-bottom circle in one glass container, so the two merge (plan §4.1, R-a §3).
 /// The capsule is one pill for everything about the chat's work, thin dividers between its segments (item 1880, the
-/// owner's reference app): "Waiting on you, 1m 50s" | queued | tasks | Chats. The plan and the helpers are lines of the ⋯
+/// owner's reference app): "Waiting on you, 1m 50s" | watch live | queued | tasks | Chats. The plan and the helpers are lines of the ⋯
 /// menu (item 3999).
 /// A run that simply works has no segment and the pill no Stop (item 2105): the live line says it, the composer's
 /// button stops it. Each segment is its own button, at least 44 pt each way. It stays one line at the default text
@@ -951,6 +960,7 @@ struct FloatingWorkingControl: View {
     let summary: WorkingSummary
     let showsScrollToBottom: Bool
     let openStatus: () -> Void
+    let openLive: () -> Void
     let openQueue: () -> Void
     let openTasks: () -> Void
     let openChats: () -> Void
@@ -1023,8 +1033,20 @@ struct FloatingWorkingControl: View {
                     .accessibilityIdentifier("capsule.status")
                 }
             }
-            if summary.queued > 0 {
+            if summary.live {
                 if summary.leads { divider }
+                let words: String = String(localized: "Watch live", comment: "The capsule over the composer: opens the live picture of what the run does")
+                segment(action: openLive, label: words, inset: inset) {
+                    HStack(spacing: Space.xxs) {
+                        Image(systemName: "display")
+                        if !glyphs { Text(verbatim: words).lineLimit(1).fixedSize() }
+                    }
+                    .textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                }
+                .accessibilityIdentifier("chat.watchLive")
+            }
+            if summary.queued > 0 {
+                if summary.leads || summary.live { divider }
                 segment(action: openQueue, label: String(localized: "\(summary.queued) queued", comment: "VoiceOver: the capsule segment of queued messages; the argument is their count"), inset: inset) {
                     Label { Text(verbatim: "\(summary.queued)").lineLimit(1).fixedSize() } icon: { Image(systemName: "list.number") }.textRole(.label).fontWeight(.medium)
                         .tabularNumbers().foregroundStyle(Tone.secondary)
@@ -1032,7 +1054,7 @@ struct FloatingWorkingControl: View {
                 .accessibilityIdentifier("capsule.queue")
             }
             if summary.tasks > 0 {
-                if summary.leads || summary.queued > 0 { divider }
+                if summary.leads || summary.live || summary.queued > 0 { divider }
                 let words: String = String(localized: "\(summary.tasks) tasks", comment: "The capsule segment of the chat's tasks at work or waiting on the owner; the argument is their count")
                 let unread: String = String(localized: "task.unread", defaultValue: "Unread", comment: "Tasks sheet and capsule: a task whose end the owner has not seen")
                 segment(action: openTasks, label: summary.unreadTasks > 0 ? "\(words), \(unread)" : words, inset: inset) {
@@ -1050,7 +1072,7 @@ struct FloatingWorkingControl: View {
                 .accessibilityIdentifier("capsule.tasks")
             }
             if let chats = summary.chats {
-                if summary.leads || summary.queued > 0 || summary.tasks > 0 { divider }
+                if summary.leads || summary.live || summary.queued > 0 || summary.tasks > 0 { divider }
                 let words: String = String(localized: "Chats", comment: "Title of the chat list")
                 let label: String =
                     chats > 0

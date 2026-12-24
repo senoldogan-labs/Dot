@@ -149,25 +149,25 @@ func chatHasStream(_ thread: String, starting: [String: String]) -> Bool {
     starting[thread] == nil
 }
 
-/// At the accessibility text sizes, words scrolled under Dot's head ran through its name and neither could be read
-/// (issue #2977). The head stands on the chat with no band (item 3605), so the transcript fades out under it instead
-/// (item 3904). `line` is where the head's room ends, from the top of the screen; 0 where there is no head.
+/// Words and pictures scrolled under Dot's head ran through it and its name (issues #2977 and #3446). The head stands on
+/// the chat with no band (item 3605), so the transcript fades out under it instead (items 3904 and 4039): the chat's own
+/// ground lies over it, which costs a scroll nothing, where a mask draws the whole transcript twice. `line` is where the
+/// head's room ends, from the top of the screen; 0 where there is no head.
 private struct EndsUnderHead: ViewModifier {
     let line: CGFloat
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     func body(content: Content) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            content.mask {
+        content.overlay(alignment: .top) {
+            if line > 0 {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: max(0, line - Space.l))
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: min(line, Space.l))
-                    Color.black
+                    Tone.chatGround.frame(height: max(0, line - Space.l))
+                    LinearGradient(colors: [Tone.chatGround, Tone.chatGround.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(line, Space.l))
                 }
-                .ignoresSafeArea()
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-        } else {
-            content
         }
     }
 }
@@ -236,6 +236,9 @@ struct ChatScreen: View {
     @State private var quoted: String?
     @State private var attachments: [ComposerAttachment] = []
     @State private var keepingMessage: Bool = false
+    /// The chat's run can be watched live, and the owner watches it (item 4039).
+    @State private var offersLive: Bool = false
+    @State private var watchesLive: Bool = false
     @State private var panel: ChatPanel?
     @State private var galleryFocus: GalleryItem?
     @State private var dockFolded: Bool = false
@@ -573,7 +576,9 @@ struct ChatScreen: View {
                 thread: thread,
                 asks: LiveAsks(
                     entries: dockWithChoices, actor: actorName,
-                    actions: askActions))
+                    actions: askActions),
+                headRoom: headerClearance(work, hero: mascotHero(items: drawn.items, placeholder: placeholder != nil)),
+                offered: $offersLive, fullScreen: $watchesLive)
             .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
     }
@@ -1345,9 +1350,9 @@ struct ChatScreen: View {
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
                         queued: view?.queue.messages.count ?? 0,
-                        link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention),
+                        link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention, live: offersLive),
                     showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
-                    openQueue: { panel = .queue }, openTasks: { panel = .tasks },
+                    openLive: { watchesLive = true }, openQueue: { panel = .queue }, openTasks: { panel = .tasks },
                     openChats: { panel = .chats },
                     scrollToBottom: {
                         pinned = true

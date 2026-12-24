@@ -188,9 +188,9 @@ the DotNext scheme runs them on the simulator too. The tests never sleep: `Manua
 - **iPad**: no tab bar (PLAN §27); a compact width is the home with a bot's chat pushed, a regular width a split view
   (the home as the sidebar, the chat as the detail) with the same selection, so collapsing keeps the open chat. Grouped pages are at most
   700 pt wide; prose in a chat is measured to 68 characters of the body font (`ProseColumn`, tested to stay in 60-75).
-- **Density**: every work-log row that answers a tap — a tool call, its group, a thought — is a full-width 44 pt
-  target (item 3646; the rows were 28 pt, under the phone's hit floor). A static line and a chip's pill keep the
-  28 pt visual pitch, the chip drawn inside a 44 pt target.
+- **Density**: the work log's rows — a tool call, its group, a thought — stand 30 pt apart (`Metric.stepRow`, item
+  4036), each a full-width target of that height; a line alone between messages takes the same room and answers on
+  44 pt. A static line and a chip's pill keep the 28 pt visual pitch, the chip drawn inside a 44 pt target.
 
 ## Strings
 

@@ -57,6 +57,18 @@ extension ChatUITests {
         XCTAssertFalse(app.buttons["Undo"].waitForExistence(timeout: 1), "no Undo holds the removal back")
     }
 
+    /// A word the keyboard still corrects as the message goes does not keep the message in the box (item 4035).
+    @MainActor
+    func testASentMessageLeavesTheBoxEmptyWhenItsLastWordIsStillCorrected() {
+        let app: XCUIApplication = launchScene("n2-chat")
+        let field: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Also check teh")
+        app.buttons["composer.send"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(seconds: 5) { !((field.value as? String) ?? "").contains("Also check") }, "the box is empty")
+    }
+
     /// A message sent puts the keyboard away; a tap on the field brings it back (item 2133).
     @MainActor
     func testASentMessagePutsTheKeyboardAway() {
