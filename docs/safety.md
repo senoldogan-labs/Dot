@@ -665,10 +665,25 @@ which are Dot's files, item 2642, and the file a link in that folder leads to, b
 `launch_job` and is high risk: launchd starts every job there at your next login with your rights, outside Dot's
 sandbox. Every preset asks about it, the aggressive one among them, and so does `supervised`; in `ask` you answer it, in
 `auto` the main model does, as it does any question but the ones that are yours alone; a rule of yours that allows it
-lets it through. A `yolo` run and every run while free mode is on write it unasked, with the record of the question it
-would have been, as before (the [freedom contract](freedom.md)); the review a yolo run's outside content brings does not
-check it. A command's write there is the sandbox's to refuse, below. A write anywhere else in your home folder is
-weighed as before.
+lets it through, unless the run has read outside content: then the modes that ask ask about it all the same (item
+3972), as they do for what is remembered or scheduled, and only a rule you pre-approved lets it through. A `yolo`
+run and every run while free mode is on write it unasked, with the record of the question it would have been, as
+before (the [freedom contract](freedom.md)); the review a yolo run's outside content brings does not check it. A
+command's write there is weighed the same, and the sandbox's to refuse, below.
+
+A write of a shell start file (item 3972: the login and interactive files of zsh and bash and the files they commonly
+source, in your home folder or in `~/.config/zsh`, a `*.zsh` file under `~/.oh-my-zsh/custom`, and the file a link of
+one leads to) carries `shell_start`, by a file tool and by a command alike. The presets answer a write of it as a
+write in your home folder, and a rule of yours that allows it lets it through, unless the run has read outside
+content: then the modes that ask ask about it all the same, and only a rule you pre-approved lets it through. A `yolo`
+run and free mode write it unasked, as before; the review a yolo run's outside content brings does not check it. What
+a start file sources beyond the common names is not read. A write anywhere else in your home folder is weighed as
+before.
+
+The same two flags are on the other ways such a change is made: a second name given to one of these files (`ln`,
+`cp -l`) and a write through such a name; an archive unpacked (`tar`, `unzip`, `ditto -x`) into your home folder, a
+zsh folder or `~/Library/LaunchAgents`, whose names are not known before; a launchd job `plutil` or `PlistBuddy`
+changes; and, as `launch_job`, a script that makes a login item through System Events.
 
 A `browser_act` batch you said yes to (item 2647; in `auto` the main model's yes counts the same), whose card named
 the elements its steps act on (`click e12 'Cancel'`), reads the page again right before each step that acts on one of

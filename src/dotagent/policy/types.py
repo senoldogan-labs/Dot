@@ -60,10 +60,18 @@ Flag = Literal[
     # that names the main branch, as the shell guard reads their names. It asks the owner in a chat Dot opened on its
     # own initiative, in every mode but yolo (``policy.engine.initiative_guard``), and nowhere else.
     "release",
-    # The action writes a job of launchd in the owner's ``~/Library/LaunchAgents`` (item 2646): launchd starts it at
-    # every login with the owner's rights, outside the sandbox. Every preset asks about it; a yolo run and free mode
-    # waive the question as any other, and the review of a run that read outside content does not check it.
+    # The action writes a job of launchd in the owner's ``~/Library/LaunchAgents`` (item 2646), or makes a login item
+    # (item 3972): it starts at every login with the owner's rights, outside the sandbox. Every preset asks about it,
+    # and a run that read outside content asks in the modes that ask even under a rule of the owner's that allows it
+    # (item 3972). A yolo run and free mode waive the question as any other, and the silent review of a tainted yolo
+    # run does not check it (``policy.engine._TAINT_CHECKED_FLAGS``): a check that can refuse there is the owner's
+    # word to give.
     "launch_job",
+    # The action changes a shell start file in the owner's home (item 3972): the shell runs it at every start with
+    # the owner's rights, outside the sandbox. The presets answer it as a write in the home folder, and a run that
+    # read outside content asks in the modes that ask even under an allow rule. A yolo run and free mode waive the
+    # question, and the silent review of a tainted yolo run does not check it, as a launchd job's is not checked.
+    "shell_start",
 ]
 
 # The flags of an action that pays, sends a message or mail for the owner or posts in their name: what reaches other
@@ -170,6 +178,13 @@ TAINT_ESCALATION_FLAGS: frozenset[Flag] = frozenset(
         # A read that may reach a protected location (item 531): a rule of the owner's that allows it still asks once
         # the run has read untrusted content.
         "protected_read",
+        # A job of launchd in the owner's home (item 3972): it stays on the Mac and runs at every login, beyond the
+        # run, as what is remembered or scheduled does. The modes that ask ask a tainted run about it; yolo and free
+        # mode meet no new question and no new check for it (``policy.engine._TAINT_CHECKED_FLAGS`` leaves it out).
+        "launch_job",
+        # A shell start file in the owner's home (item 3972), as a launchd job above: its own flag, not
+        # ``persistence``, which the silent check of a tainted yolo run does take up.
+        "shell_start",
     }
 )
 

@@ -31,10 +31,12 @@ from dotagent.policy.paths import (
     CHANGES_DOT,
     CHANGES_GIT_CODE,
     CHANGES_LAUNCH_JOB,
+    CHANGES_SHELL_START,
     PathClass,
     classify_path,
     expand_path,
     in_launch_agents,
+    is_shell_start_file,
     runs_as_git_code,
 )
 from dotagent.policy.types import ActionInfo, Flag, Risk
@@ -159,6 +161,10 @@ def write_action(
         # A job there runs at every login outside the sandbox (item 2646): every preset asks. Dot's own are ``dot``.
         outside: tuple[Flag, ...] = () if path_class in ("workspace", "temp") else ("outside_workspace",)
         risk, flags, summary = "high", ("launch_job", *outside), f"{summary} ({CHANGES_LAUNCH_JOB})"
+    elif path_class not in ("dot", "protected", "system") and is_shell_start_file(path):
+        # The shell runs it at every start outside the sandbox (item 3972): weighed as a write in the home folder.
+        outside = () if path_class in ("workspace", "temp") else ("outside_workspace",)
+        risk, flags, summary = "medium", ("shell_start", *outside), f"{summary} ({CHANGES_SHELL_START})"
     elif path_class in ("workspace", "temp"):
         risk, flags = "low", ()
     elif path_class == "home":
