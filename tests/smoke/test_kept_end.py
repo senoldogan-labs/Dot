@@ -52,16 +52,25 @@ async def _stopped_before_its_end_was_stored(runtime: Runtime, manager: RunManag
     return run
 
 
+def _kept_on_disk() -> list[tuple[int, int, float]]:
+    """Each file kept, with its mode, its folder's mode and when it was written."""
+    folder: Path = run_ends_dir()
+    return [
+        (path.stat().st_mode & 0o777, folder.stat().st_mode & 0o777, path.stat().st_mtime) for path in folder.glob("*")
+    ]
+
+
 async def test_the_next_start_stores_the_end_the_run_was_decided_to_have() -> None:
     async with _chatting(_Recording([_FINISH])) as (runtime, manager):
         run: RunRecord = await _stopped_before_its_end_was_stored(runtime, manager)
-        [kept] = list(run_ends_dir().iterdir())
-        assert (kept.stat().st_mode & 0o777, run_ends_dir().stat().st_mode & 0o777) == (0o600, 0o700)
-        written: float = kept.stat().st_mtime
+        kept: list[tuple[int, int, float]] = await asyncio.to_thread(_kept_on_disk)
         next_start: RunManager = RunManager(runtime)
         assert await next_start.recover() == 1
         stored: RunRecord = await runtime.store.get_run(run.id)
         assert (stored.status, stored.result) == ("done", _ANSWER)
+        # One file, the owner's alone, in a folder that is too.
+        [(file_mode, folder_mode, written)] = kept
+        assert (file_mode, folder_mode) == (0o600, 0o700)
         # It ended when it ended, not when Dot started again.
         assert stored.finished_at is not None and abs(stored.finished_at - written) < 5.0
         finished: EventRecord | None = await runtime.store.last_event(run.id, "run_finished")
