@@ -56,7 +56,7 @@ struct ActivityScreen: View {
 
     private func openRun(_ run: String, rootThread: String?) async {
         switch await model.resolveRun(run, rootThread: rootThread) {
-        case .success(let target): openedChat = model.route(for: target.thread, knownOwner: target.agent)
+        case .success(let target): openedChat = model.route(to: target)
         case .failure(let box):
             // The Mac out of reach says so, with a Retry that opens the run again (item 2845).
             retrying = (run, rootThread)

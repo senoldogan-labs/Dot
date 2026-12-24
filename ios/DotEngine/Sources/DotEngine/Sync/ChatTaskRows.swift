@@ -20,6 +20,28 @@ public struct ChatTaskLine: Sendable, Equatable {
     }
 }
 
+/// Where a chat opened for a task's run stands (item 4046): the task's line, and whether its sheet opens with it.
+public struct ArrivalPlace: Sendable, Equatable {
+    public let row: String?
+    public let opensSheet: Bool
+
+    public init(row: String?, opensSheet: Bool) {
+        self.row = row
+        self.opensSheet = opensSheet
+    }
+}
+
+/// The place of `arrival` among the chat's rows: the line of its run, else the task's newest line. The sheet stands open
+/// when the task waits for the owner, and when the chat draws no line of it (an older Mac, a task before the page held).
+public func arrivalPlace(_ arrival: TaskArrival, in items: [TranscriptItem]) -> ArrivalPlace {
+    let lines: [(id: String, line: ChatTaskLine)] = items.compactMap { item in
+        guard case .task(let id, let line) = item, line.thread == arrival.thread else { return nil }
+        return (id: id, line: line)
+    }
+    guard let found = lines.last(where: { $0.line.run == arrival.run }) ?? lines.last else { return ArrivalPlace(row: nil, opensSheet: true) }
+    return ArrivalPlace(row: found.id, opensSheet: found.line.phase == .waits)
+}
+
 /// A row of a task, and when it came.
 struct TaskRow: Equatable {
     let at: Double

@@ -50,7 +50,8 @@ func chatPicture(chat: ChatProjection?, rows: [TranscriptItem], asks: [DockEntry
         let run: String? = chat.flatMap { reactionTarget(of: id, in: $0)?.run }
         return FinishedAnswer(key: run ?? id, markdown: text, ended: ended)
     }
-    let runs: [RunRecord] = chat?.heldRuns ?? []
+    // A task's run is the chat's too (item 4046): its end moves the floor, so a page never brings its answer as news.
+    let runs: [RunRecord] = (chat?.heldRuns ?? []) + (chat?.taskRuns ?? [])
     // The oldest run held is the floor where nothing has ended yet: the pages before it are older than it.
     let ends: [Double] = runs.compactMap(\.finishedAt) + answers.map(\.ended) + [runs.map(\.createdAt).min()].compactMap { $0 }
     return ChatPicture(

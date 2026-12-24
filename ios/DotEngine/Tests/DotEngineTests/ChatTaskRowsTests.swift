@@ -153,6 +153,20 @@ final class ChatTaskRowsTests: XCTestCase {
         XCTAssertEqual(rows(made).filter { $0.hasSuffix("run_t") }, ["u:run_t", "task:run_t", "r:run_t"])
     }
 
+    func testAnArrivalStandsAtTheTasksLineWithItsSheetOnlyWhileItWaits() {
+        let items: [TranscriptItem] = [
+            .task(id: "task:run_t", line: ChatTaskLine(run: "run_t", thread: "thr_t", title: nil, phase: .done)),
+            .task(id: "task:run_w", line: ChatTaskLine(run: "run_w2", thread: "thr_w", title: nil, phase: .waits)),
+        ]
+        XCTAssertEqual(arrivalPlace(TaskArrival(thread: "thr_t", run: "run_t"), in: items), ArrivalPlace(row: "task:run_t", opensSheet: false))
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_w", run: "run_w"), in: items), ArrivalPlace(row: "task:run_w", opensSheet: true),
+            "a run the line no longer tells still stands at its task's line")
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_old", run: "run_o"), in: items), ArrivalPlace(row: nil, opensSheet: true),
+            "a chat that draws no line of the task shows its own screen")
+    }
+
     func testTheChatOnScreenMarksItsTasksSeenAndHidesTheNoteOfTheirEnd() {
         let lane: RunRecord = run("run_t", in: "thr_t", "Book a table", at: 5, ended: 8, says: "Booked.")
         let reader: RunRecord = run("run_a", "Next", at: 9, ended: 10, says: "Yes.")

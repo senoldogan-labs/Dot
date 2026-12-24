@@ -1406,7 +1406,7 @@ struct BotNewChat: View {
     private func openDayRun(_ run: String, rootThread: String?) {
         Task {
             if case .success(let target) = await model.resolveRun(run, rootThread: rootThread) {
-                openedDayChat = model.route(for: target.thread, knownOwner: target.agent)
+                openedDayChat = model.route(to: target)
             }
         }
     }

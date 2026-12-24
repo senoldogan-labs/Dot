@@ -1,22 +1,33 @@
 import DotEngine
 import SwiftUI
 
-// A chat's tasks on the phone (item 2013, slice 3 of item 1982): the sheet the capsule's "N tasks" opens, and the toast that says where a message sent to a chat with several tasks
-// went, with Open and Move. The web shows the same words.
+// A chat's tasks on the phone (item 2013, slice 3 of item 1982): the line of a task in its chat, the sheet the capsule's
+// "N tasks" opens on a Mac that tells no rows of its tasks, and the toast of a message that stopped tasks.
 
 extension EnvironmentValues {
     /// The chat whose screen pushed this one (a task opened from its chat's sheet): opening that chat again goes back to
     /// it instead of pushing it again. `nil` for a screen the list opened.
     @Entry var pushedFrom: String? = nil
+    /// The chat a task's sheet stands over (item 4046); `nil` on every other screen.
+    @Entry var taskSheet: TaskSheetHost? = nil
 }
 
-/// A message sent from `thread`'s screen that went somewhere the owner did not pick, with the chat's tasks as they stood
-/// after it (the titles, and where **Move** can send it).
+/// What a task's sheet hands the chat under it (item 4046). A screen given one has no message box of its own: words meant
+/// for a box go to that chat's, which sends them on to the task, and the sheet closes. Equal by the chat, so that a new
+/// drawing of the chat alone draws the sheet no more.
+struct TaskSheetHost: Equatable, Sendable {
+    let chat: String
+    let say: @MainActor @Sendable (String) -> Void
+    let quote: @MainActor @Sendable (String) -> Void
+
+    static func == (lhs: TaskSheetHost, rhs: TaskSheetHost) -> Bool { lhs.chat == rhs.chat }
+}
+
+/// A message sent from `thread`'s screen that stopped tasks of its chat.
 struct RoutedSend: Identifiable, Equatable, Sendable {
     let id: UUID
     let thread: String
     let notice: RouteNotice
-    let tasks: TasksView
 }
 
 /// The routed message the chat of `thread` says next: the oldest of its own, and none while one is `shown` (pure).
@@ -43,18 +54,14 @@ func taskWorkerWords(_ task: ChatTaskView) -> String? {
     return task.agentName ?? String(localized: "Unavailable bot", comment: "Work order: its bot name is unavailable")
 }
 
-/// A task's name in the sheet and the Move picker: "This chat" for the chat's own.
+/// A task's name in the tasks sheet: "This chat" for the chat's own.
 func taskTitleWords(_ task: ChatTaskView) -> String {
     task.own ? String(localized: "This chat", comment: "Title of the run inspector") : task.title
 }
 
-/// What the toast says of where a message went.
+/// What the toast says of what a message stopped.
 func routeNoticeWords(_ notice: RouteNotice) -> String {
     switch notice {
-    case .startedNew(let title, _, _):
-        String(localized: "Started a new task: \(title)", comment: "Toast: the message started a task of its own; the argument is its title")
-    case .sentTo(let title, _, _, _):
-        String(localized: "Sent to \(title)", comment: "Toast: the message went to another task of the chat; the argument is its title")
     case .stoppedAll:
         String(localized: "Stopped every task", comment: "Toast: the message was a stop and stopped every task of the chat")
     case .stopped(let title):
@@ -69,6 +76,7 @@ func routeNoticeWords(_ notice: RouteNotice) -> String {
 struct TaskLineRow: View {
     let line: ChatTaskLine
     let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     private var ink: Color {
         switch line.phase {
@@ -80,12 +88,19 @@ struct TaskLineRow: View {
 
     var body: some View {
         let state: String = taskPhaseWords(line.phase)
+        // At the accessibility sizes the title beside the state left a few of its letters: the two stand one under the other.
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        let words: AnyLayout =
+            large ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xxs))
         Button(action: open) {
             HStack(spacing: Space.xxs) {
-                if let title = line.title {
-                    Text(verbatim: "\(title) ·").foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
+                words {
+                    if let title = line.title {
+                        Text(verbatim: large ? title : "\(title) ·").foregroundStyle(Tone.secondary).lineLimit(large ? 2 : 1)
+                            .truncationMode(.tail).multilineTextAlignment(.trailing)
+                    }
+                    Text(state).foregroundStyle(ink).lineLimit(large ? nil : 1).layoutPriority(1)
                 }
-                Text(state).foregroundStyle(ink).lineLimit(1).layoutPriority(1)
                 Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
             }
             .textRole(.footnote)
@@ -155,44 +170,41 @@ struct TasksSheet: View {
     }
 }
 
-// MARK: The toast of a routed message
+// MARK: A task's sheet
 
-/// Where a message went, as a toast with **Open** (the task) and, for one sent to another task, **Move**.
+/// The Stop of a task's sheet, where a chat has its message box (item 4046): it stops that task alone.
+struct TaskStopButton: View {
+    let stop: () -> Void
+
+    var body: some View {
+        Button(action: stop) {
+            Label(String(localized: "Stop the task", comment: "Chat menu: stops the whole task at work, keeping the draft in the composer"), systemImage: "stop.fill")
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("task.stop")
+    }
+}
+
+// MARK: The toast of a stop
+
+/// What a message stopped, as a toast.
 struct RouteToastView: View {
     let notice: RouteNotice
-    let open: (() -> Void)?
-    let move: (() -> Void)?
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            HStack(spacing: Space.xs) {
-                Symbol(name: "square.stack", context: .feedback).foregroundStyle(Tone.text)
-                Text(routeNoticeWords(notice)).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(2)
-            }
-            if let open { action(String(localized: "task.open", defaultValue: "Open", comment: "Toast of a routed message: opens the task it went to"), open) }
-            if let move { action(String(localized: "Move", comment: "Toast of a routed message: sends it to another task"), move) }
+        HStack(spacing: Space.xs) {
+            Symbol(name: "square.stack", context: .feedback).foregroundStyle(Tone.text)
+            Text(routeNoticeWords(notice)).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(2)
         }
-        .padding(.leading, Space.m)
-        .padding(.trailing, open == nil && move == nil ? Space.m : Space.xxs)
+        .padding(.horizontal, Space.m)
         .padding(.vertical, Space.xxs)
         .frame(minHeight: Metric.hit + Space.xs)
         .background(Tone.glassFallback, in: AnyShape(rounded(Radius.bubble)))
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, dismiss)
         .accessibilityIdentifier("route.toast")
-    }
-
-    private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
-        Button(title, action: run)
-            .textRole(.footnote).fontWeight(.semibold)
-            .foregroundStyle(Tone.onAction)
-            .padding(.horizontal, Space.m)
-            .frame(minHeight: 32)
-            .background(Tone.action, in: Capsule())
-            .frame(minHeight: Metric.hit)
-            .contentShape(Rectangle())
-            .buttonStyle(.plain)
     }
 }
 
@@ -210,17 +222,15 @@ extension AppModel {
         }
     }
 
-    /// A message sent from `thread` went where `routed` says: the chat's tasks are read for its title, and the notice is
-    /// kept for that chat's screen. Nothing is kept when it went to `thread` itself or its task is unknown.
+    /// A message sent from `thread` stopped tasks of its chat: the chat's tasks are read for a title, and the notice is
+    /// kept for that chat's screen. A message that went anywhere else stands in the chat itself.
     func heard(_ routed: RoutedMessage, from thread: String) async {
-        guard let tasks: TasksView = await tasks(of: thread) else { return }
-        guard let notice: RouteNotice = routeNotice(routed, shown: thread, tasks: tasks) else {
-            if routed.threadId != thread {
-                logger.warning("a routed message names no task of its chat thread=\(thread, privacy: .public) task=\(routed.threadId, privacy: .public)")
-            }
+        guard routed.kind == "stopped", let tasks: TasksView = await tasks(of: thread) else { return }
+        guard let notice: RouteNotice = routeNotice(routed, tasks: tasks) else {
+            logger.warning("a stopped task is not of its chat thread=\(thread, privacy: .public) task=\(routed.threadId, privacy: .public)")
             return
         }
-        routedSends.append(RoutedSend(id: UUID(), thread: thread, notice: notice, tasks: tasks))
+        routedSends.append(RoutedSend(id: UUID(), thread: thread, notice: notice))
     }
 
     /// The chat's screen said the notice.
@@ -249,36 +259,23 @@ extension AppModel {
         }
     }
 
-    /// **Move**: the queued message (or else the run) to the task of `to`, or to a new task (`nil`); where it went next
-    /// is said as a routed message is. `nil` when it moved, else the daemon's words.
-    func move(message: String?, run: String?, to: String?, from thread: String) async -> String? {
+    /// **Run separately**: the queued message starts as a task of its own. `nil` when it did, else the daemon's words.
+    func moveToNewTask(_ message: String) async -> String? {
         guard let engine else { return String(localized: "Not paired with a Mac", comment: "A call that needs the Mac when this phone is not paired") }
         do throws(DaemonRequestError) {
-            let routed: RoutedMessage
-            if let message {
-                routed = try await engine.api.moveQueued(message, to: to)
-            } else if let run {
-                routed = try await engine.api.moveRun(run, to: to)
-            } else {
-                preconditionFailure("a routed message to move names its queued message or its run")
-            }
-            await heard(routed, from: thread)
+            _ = try await engine.api.moveQueued(message, to: nil)
             return nil
         } catch {
-            logger.error("a move failed thread=\(thread, privacy: .public) to=\(to ?? "new", privacy: .public) error=\(error.description, privacy: .public)")
+            logger.error("a queued message did not start as a task error=\(error.description, privacy: .public)")
             return proofWords(error) ?? error.detail
         }
     }
 }
 
-/// Shows the toast of a message this chat's screen sent that went to another task (item 2013), and the "Move to" picker
-/// of its Move.
+/// Shows the toast of a message this chat's screen sent that stopped tasks (item 2013).
 struct RouteToastHost: ViewModifier {
     let thread: String
     @Binding var routeToast: RoutedSend?
-    @Binding var moving: RoutedSend?
-    let open: (String) -> Void
-    let tell: (ToastMessage) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
@@ -286,63 +283,25 @@ struct RouteToastHost: ViewModifier {
         content
             .overlay(alignment: .bottom) {
                 if let shown = routeToast {
-                    RouteToastView(
-                        notice: shown.notice, open: opened(shown.notice).map { task in { routeToast = nil; open(task) } },
-                        move: movable(shown.notice) ? { routeToast = nil; moving = shown } : nil, dismiss: { routeToast = nil }
-                    )
-                    .padding(.horizontal, Space.gutter)
-                    .padding(.bottom, Space.xs)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    .task(id: shown.id) {
-                        AccessibilityNotification.Announcement(routeNoticeWords(shown.notice)).post()
-                        do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                        if routeToast?.id == shown.id { routeToast = nil }
-                    }
+                    RouteToastView(notice: shown.notice, dismiss: { routeToast = nil })
+                        .padding(.horizontal, Space.gutter)
+                        .padding(.bottom, Space.xs)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .task(id: shown.id) {
+                            AccessibilityNotification.Announcement(routeNoticeWords(shown.notice)).post()
+                            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                            if routeToast?.id == shown.id { routeToast = nil }
+                        }
                 }
             }
             .onChange(of: model.routedSends, initial: true) { sayNext() }
             .onChange(of: routeToast) { sayNext() }
-            .confirmationDialog(
-                String(localized: "Move to", comment: "Title of the picker of where Move sends a routed message"),
-                isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible, presenting: moving
-            ) { send in
-                if let source = moveSource(send.notice) {
-                    ForEach(moveTargets(from: source.thread, tasks: send.tasks)) { task in
-                        Button(taskTitleWords(task)) { move(message: source.message, run: source.run, to: task.threadId) }
-                    }
-                    if source.toNewTask {
-                        Button(String(localized: "New task", comment: "Move to: a task of its own")) {
-                            move(message: source.message, run: source.run, to: nil)
-                        }
-                    }
-                }
-            }
     }
 
-    /// Says the next routed message once the one on screen is gone, so that each keeps its Open and Move.
+    /// Says the next routed message once the one on screen is gone.
     private func sayNext() {
         guard let next = nextRouted(model.routedSends, shown: routeToast, thread: thread) else { return }
         routeToast = next
         model.routedSaid(next.id)
-    }
-
-    private func move(message: String?, run: String?, to: String?) {
-        Task {
-            if let problem = await model.move(message: message, run: run, to: to, from: thread) {
-                tell(ToastMessage(id: UUID(), text: String(localized: "Not moved: \(problem)", comment: "Toast: Move failed; the argument is the Mac's words"), systemImage: "exclamationmark.triangle", actionTitle: nil))
-            }
-        }
-    }
-
-    /// The task Open opens, `nil` for a notice that names none to open.
-    private func opened(_ notice: RouteNotice) -> String? {
-        switch notice {
-        case .startedNew(_, let thread, _), .sentTo(_, let thread, _, _): thread
-        case .stoppedAll, .stopped: nil
-        }
-    }
-
-    private func movable(_ notice: RouteNotice) -> Bool {
-        moveSource(notice) != nil
     }
 }

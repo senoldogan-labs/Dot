@@ -27,7 +27,8 @@ func queuedSteerFailureWords(_ error: DaemonRequestError) -> String {
 /// steer keeps that task running), run it beside that task, or stop the task and start it.
 struct QueueSheet: View {
     let thread: String
-    let edit: (QueuedMessageView) -> Void
+    /// Takes a message into the message box to edit it; `nil` in a task's sheet, which has none (item 4046).
+    let edit: ((QueuedMessageView) -> Void)?
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
     /// The messages taken out here (removed, or started as a task of their own), hidden until the Mac's queue no longer
@@ -102,15 +103,15 @@ struct QueueSheet: View {
         let ids: [String] = messages.map(\.id)
         let at: Int = ids.firstIndex(of: message.id) ?? 0
         return VStack(alignment: .leading, spacing: 0) {
-            Button { edit(message) } label: {
-                Text(message.text).textRole(.body).foregroundStyle(Tone.text).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading).contentShape(Rectangle())
+            if let edit {
+                Button { edit(message) } label: { words(message) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("queue.row")
+                    .disabled(model.steeringQueued.contains(message.id))
+                    .accessibilityHint(String(localized: "Edits it in the composer", comment: "VoiceOver hint of a queued message"))
+            } else {
+                words(message).accessibilityIdentifier("queue.row")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("queue.row")
-            .disabled(model.steeringQueued.contains(message.id))
-            .accessibilityHint(String(localized: "Edits it in the composer", comment: "VoiceOver hint of a queued message"))
             WrappingRow(spacing: Space.xs) {
                 if model.offersQueuedSteer(in: thread) { steerButton(message) }
                 if message.separate { apartButton(message) }
@@ -125,7 +126,9 @@ struct QueueSheet: View {
         .accessibilityActions {
             if !model.steeringQueued.contains(message.id) {
                 Button(sendNowWords) { model.perform(.sendQueuedNow(thread: thread, message: message.id)) }
-                Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) { edit(message) }
+                if let edit {
+                    Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) { edit(message) }
+                }
                 Button(String(localized: "Remove", comment: "Queue sheet: removes a queued message")) { remove(message) }
             }
             if at > 0 {
@@ -139,6 +142,12 @@ struct QueueSheet: View {
                 }
             }
         }
+    }
+
+    private func words(_ message: QueuedMessageView) -> some View {
+        Text(message.text).textRole(.body).foregroundStyle(Tone.text).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading).contentShape(Rectangle())
     }
 
     private var taskAtWork: Bool { model.chat(thread)?.view?.newest?.active == true }
@@ -191,12 +200,12 @@ struct QueueSheet: View {
         .accessibilityHint(String(localized: "Starts it now as a separate task, beside the one at work", comment: "VoiceOver hint of Run separately in the queue sheet"))
     }
 
-    /// Starts the message now as a task of its own (`POST /api/queue/{id}/move`, no task): where it went is said on the
-    /// chat's screen as a routed message is; a refusal is said here, and the message stays.
+    /// Starts the message now as a task of its own (`POST /api/queue/{id}/move`, no task): the chat shows it with its line;
+    /// a refusal is said here, and the message stays.
     private func runApart(_ message: QueuedMessageView) {
         parting.insert(message.id)
         Task {
-            let problem: String? = await model.move(message: message.id, run: nil, to: nil, from: thread)
+            let problem: String? = await model.moveToNewTask(message.id)
             parting.remove(message.id)
             if let problem {
                 toast = ToastMessage(

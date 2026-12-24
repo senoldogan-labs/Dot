@@ -53,6 +53,17 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertEqual(runTarget(rootThread: nil, chain: chain)?.thread, "thr_b")
     }
 
+    /// Item 4046: a task's run opens the chat it is a task of, at its line; a chat's run stays where it is.
+    func testATasksRunOpensItsChatAtTheTasksLine() {
+        let tasks: TasksView = TasksView(chatId: "thr_chat", chatTitle: "Chat", cap: 3, tasks: [])
+        let target: RunTarget = RunTarget(thread: "thr_t", agent: "scribe").inItsChat(tasks, run: "run_t")
+        XCTAssertEqual(target.thread, "thr_chat")
+        XCTAssertNil(target.agent, "the chat's bot is found by the chat, not by who worked on the task")
+        XCTAssertEqual(target.task, TaskArrival(thread: "thr_t", run: "run_t"))
+        let own: RunTarget = RunTarget(thread: "thr_chat", agent: "scribe")
+        XCTAssertEqual(own.inItsChat(tasks, run: "run_a"), own)
+    }
+
     func testNoRunAndNoRootIsNoChat() {
         XCTAssertNil(runTarget(rootThread: nil, chain: []))
     }

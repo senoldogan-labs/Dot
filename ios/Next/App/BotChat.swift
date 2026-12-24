@@ -67,9 +67,9 @@ struct BotRoute: Hashable, Sendable, Identifiable {
     let find: ChatFind?
     /// On an offline restore the thread is known but its owner may not be. Open it by ID without writing a new owner.
     private(set) var cachedRestoreThread: String?
-    /// The tap came from a chat's own row on Home or a row of the Unread list (item 3602): the chat screen may open its
-    /// This chat's tasks sheet on arrival when `opensTasksOnArrival` says so. Any other way into a chat leaves it false.
-    let arrivesFromHome: Bool
+    /// The task's run a notification, a link or a row of Activity asked for (item 4046): the chat stands at that task's
+    /// line. `nil` for every other way into a chat.
+    private(set) var task: TaskArrival?
     /// The tap on a notification or a link that made this route (item 4038): a later tap on the same chat is another
     /// route, so its screen is made again and opens at its newest message. `nil` for a route made inside the app.
     private(set) var arrival: UUID?
@@ -81,11 +81,17 @@ struct BotRoute: Hashable, Sendable, Identifiable {
         return route
     }
 
-    init(bot: String, thread: String?, find: ChatFind?, arrivesFromHome: Bool = false) {
+    /// This route standing at the line of `task` (item 4046). Pure.
+    func atTask(_ task: TaskArrival?) -> BotRoute {
+        var route: BotRoute = self
+        route.task = task
+        return route
+    }
+
+    init(bot: String, thread: String?, find: ChatFind?) {
         self.bot = bot
         self.thread = thread
         self.find = find
-        self.arrivesFromHome = arrivesFromHome
     }
 
     init(restoring saved: LastChat, confirmedOwner: String?) {
@@ -342,7 +348,7 @@ private struct BotChatContent: View {
             // 2025): the key, then the thread that key was named; nothing is pushed or drawn anew at the swap.
             ChatScreen(
                 thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil,
-                arrivesFromHome: route.arrivesFromHome && thread == route.thread)
+                arrivesAt: thread == route.thread ? route.task : nil)
                 .id(model.startedChats.first { $0.value == thread }?.key ?? thread)
                 // The bot's chats, behind the Chats button of the composer (item 2722); a row shows its chat in place.
                 .environment(
@@ -752,6 +758,8 @@ private func holds(_ item: TranscriptItem, _ wanted: String) -> Bool {
     case .automation(_, let title, let prompt): title.localizedStandardContains(wanted) || prompt.localizedStandardContains(wanted)
     // Dot's first words (item 2018) are found as the row says them.
     case .firstWords(_, let text): firstWordsText(text).localizedStandardContains(wanted)
+    // A task's line is found by the title it shows (item 4046).
+    case .task(_, let line): line.title?.localizedStandardContains(wanted) == true
     case .work(let fold): fold.items.contains { holds($0, wanted) }
     case .runLine(let line): line.items.contains { holds($0, wanted) }
     default: false

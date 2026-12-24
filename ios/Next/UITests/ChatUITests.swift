@@ -1181,25 +1181,6 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
-    /// Item 3602: a home row with two unseen lanes opens the parent chat with its Tasks sheet already on screen.
-    func testAHomeRowWithTwoUnseenLanesOpensTheTasksSheet() {
-        let app: XCUIApplication = launch("n2-home-tasks")
-        let dot: XCUIElement = app.descendants(matching: .any)["home.bot.dot"].firstMatch
-        XCTAssertTrue(dot.waitForExistence(timeout: 15), "Dot's home row")
-        dot.tap()
-        XCTAssertTrue(app.navigationBars["This chat's tasks"].waitForExistence(timeout: 10), "the Tasks sheet is open on arrival")
-        let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "tasks.row")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(rows.count, 3, "the chat's own task and its two unseen lanes")
-        for title in ["Improve my x.com account", "Fill in the Gistsmith form"] {
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.exists, title)
-        }
-        let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "home-row-tasks-on-arrival"
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     /// Item 2758 (the owner's shot of 2026-12-07): a group chat draws no strip under its header, though its run has two
     /// helpers; the composer's Chats button, as a bot's chat has it (item 2722), counts the team's other chat that is
     /// unread and opens the sheet of the team's chats; its ⋯ menu holds the helpers.

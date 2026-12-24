@@ -80,7 +80,7 @@ final class PairedStateTests: XCTestCase {
         model.welcomeProblems = ["agt_old": .unreachable]
         model.askPhases = ["apr_old": .submitting]
         model.startingChats = ["key_old": "words"]
-        model.routedSends = [RoutedSend(id: UUID(), thread: "thr_old", notice: .stoppedAll, tasks: TasksView(chatId: "thr_old", chatTitle: "", cap: 1, tasks: []))]
+        model.routedSends = [RoutedSend(id: UUID(), thread: "thr_old", notice: .stoppedAll)]
         model.noteHelpers(["thr_helper"], of: "thr_old")
         model.rememberLoop(AppModel.MadeLoop(run: "run_old", typed: "/loop"), in: "thr_old")
         let file: ComposerAttachment = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "note.txt", mediaType: "text/plain", data: Data([1]))))

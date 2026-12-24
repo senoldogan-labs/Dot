@@ -157,7 +157,7 @@ struct HomeShell: View {
                         systemImage: "exclamationmark.triangle", actionTitle: nil))
                 } else if !place.ownerMoved(from: stoodOn) {
                     // A tap is a new arrival even at the chat already open (item 4038): its screen is made again.
-                    let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread).arriving(request.id)
+                    let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread).arriving(request.id).atTask(target.task)
                     openedOverSettings = tab == .settings && sizeClass != .regular ? route : nil
                     tab = .chats
                     closeSheets()
@@ -1091,14 +1091,6 @@ struct HomeList: View {
         return homeRowsWaitingFirst(waitingChats(bots: bots, groups: model.groups))
     }
 
-    /// The thread a filtered row opens (item 3126): on the unread lists, a chat whose only unseen thing is one task
-    /// opens that lane directly, unless the chat also needs the owner (the ask may be in the chat itself, so the
-    /// parent opens); every other filtered row opens its own chat.
-    private func filteredThread(_ chat: UnreadChat, filter: HomeFilter) -> String {
-        guard filter == .unread, !needsOwner(chat.row) else { return chat.id }
-        return singleUnseenLane(chat.row) ?? chat.id
-    }
-
     /// The filtered rows carry each chat's exact route, not a shortcut to its bot. A chat waiting on the owner is
     /// the waiting row All lists under Dot's row (items 3624 and 3625), opening the chat on its ask; the rest keep their filter's
     /// route. The waiting rows stand first.
@@ -1106,9 +1098,9 @@ struct HomeList: View {
         LazyVStack(spacing: 0) {
             ForEach(homeRowsWaitingFirst(chats)) { chat in
                 if needsOwner(chat.row) {
-                    waitingRow(chat, arrivesFromHome: filter == .unread).id(chat.id)
+                    waitingRow(chat).id(chat.id)
                 } else {
-                    Button { open(BotRoute(bot: chat.owner, thread: filteredThread(chat, filter: filter), find: nil, arrivesFromHome: filter == .unread)) } label: {
+                    Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
                         ChatRow(chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)), onHome: true)
                     }
                     .buttonStyle(RowPressStyle())
@@ -1126,7 +1118,7 @@ struct HomeList: View {
         if let dot = bots.first(where: { $0.isDot }) {
             dotRow(dot)
         }
-        ForEach(waitingRows) { chat in waitingRow(chat, arrivesFromHome: false) }
+        ForEach(waitingRows) { chat in waitingRow(chat) }
         // Below Dot's row and the waiting rows: the first steps of a fresh Dot (item 3595).
         if model.homeFilter == .all, !searching {
             FirstStepsCard(
@@ -1205,7 +1197,7 @@ struct HomeList: View {
         return Button {
             // The release of a swipe reaches the Button too: it opens nothing then.
             guard !swipedJustNow(swipedAt, now: .now) else { return }
-            open(BotRoute(bot: group.id, thread: stand.chat.thread, find: nil, arrivesFromHome: true))
+            open(BotRoute(bot: group.id, thread: stand.chat.thread, find: nil))
         } label: {
             TeamRowView(group: group, stand: stand, muted: muted, pinned: model.pinnedBots.contains(group.id), now: .now)
                 .swipeToHide(
@@ -1227,7 +1219,7 @@ struct HomeList: View {
             guard !swipedJustNow(swipedAt, now: .now) else { return }
             // The chat the row describes (items 2840 and 3907): where something is unread, else its main chat. A chat
             // that waits has a row of its own.
-            open(BotRoute(bot: bot.id, thread: stand.chat.thread, find: nil, arrivesFromHome: true))
+            open(BotRoute(bot: bot.id, thread: stand.chat.thread, find: nil))
         } label: {
             BotRowView(bot: bot, stand: stand, muted: muted, pinned: model.pinnedBots.contains(bot.id), now: .now)
                 .swipeToHide(
@@ -1249,7 +1241,7 @@ struct HomeList: View {
         let muted: Bool = model.mutedBots.contains(dot.id)
         let stand: RowStand = dot.standBesideWaits(muted: muted)
         return Button {
-            open(BotRoute(bot: dot.id, thread: stand.chat.thread, find: nil, arrivesFromHome: true))
+            open(BotRoute(bot: dot.id, thread: stand.chat.thread, find: nil))
         } label: {
             BotRowView(bot: dot, stand: stand, muted: muted, pinned: false, now: .now)
         }
@@ -1316,10 +1308,9 @@ struct HomeList: View {
 
     /// One chat that waits on the owner (item 3624): an ordinary chat row — its owner's face, its title, what it
     /// wants in `Tone.warn` on the second line and an accent dot where the time stands — a tap opening the chat on
-    /// its ask. `home.waiting.<thread>` names the row for VoiceOver and the UI tests; no band stands around it. From
-    /// the Unread list it arrives from Home, so a chat with several unseen lanes still opens its tasks sheet (item 3602).
-    private func waitingRow(_ chat: UnreadChat, arrivesFromHome: Bool) -> some View {
-        Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil, arrivesFromHome: arrivesFromHome)) } label: {
+    /// its ask. `home.waiting.<thread>` names the row for VoiceOver and the UI tests; no band stands around it.
+    private func waitingRow(_ chat: UnreadChat) -> some View {
+        Button { open(BotRoute(bot: chat.owner, thread: chat.id, find: nil)) } label: {
             ChatRow(
                 chat: ChatRowModel(row: chat.row, now: .now, bots: bots, owner: chat.owner, groups: model.groups, draft: model.draftMark(of: chat.row.summary.id)),
                 onHome: true, waitingWords: waitingWords(chat.row))

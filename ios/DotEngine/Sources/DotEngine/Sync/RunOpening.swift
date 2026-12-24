@@ -12,10 +12,32 @@ public struct RunTarget: Sendable, Hashable {
     /// The bot of the run at the top, `nil` for Dot's and when it is not known (a root thread named with no run read):
     /// the screen finds the bot, or the team, by the chat.
     public let agent: String?
+    /// The task whose line the chat opens at, when the run was one of its tasks' (item 4046).
+    public private(set) var task: TaskArrival? = nil
 
     public init(thread: String, agent: String?) {
         self.thread = thread
         self.agent = agent
+    }
+
+    /// This target, `tasks` read for its thread: a task's thread opens the chat it is a task of, at that task's line for
+    /// `run`; a chat stays as it is. The daemon's run does not say it is a task's, its thread's tasks name the chat. Pure.
+    public func inItsChat(_ tasks: TasksView, run: String) -> RunTarget {
+        guard tasks.chatId != thread else { return self }
+        var target: RunTarget = RunTarget(thread: tasks.chatId, agent: nil)
+        target.task = TaskArrival(thread: thread, run: run)
+        return target
+    }
+}
+
+/// A task's run a notification or a link asked for: the task's thread and the run.
+public struct TaskArrival: Sendable, Hashable {
+    public let thread: String
+    public let run: String
+
+    public init(thread: String, run: String) {
+        self.thread = thread
+        self.run = run
     }
 }
 

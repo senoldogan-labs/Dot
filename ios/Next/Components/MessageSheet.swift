@@ -91,6 +91,8 @@ struct OwnerMessageActions: ViewModifier {
     let quote: (String) -> Void
     let tell: (ToastMessage) -> Void
     @Environment(AppModel.self) private var model: AppModel
+    /// A task's sheet has no message box for the words of Edit from here (item 4046).
+    @Environment(\.taskSheet) private var taskSheet: TaskSheetHost?
     @State private var selecting: Bool = false
     @State private var confirming: Bool = false
     @State private var rewinding: Bool = false
@@ -150,7 +152,7 @@ struct OwnerMessageActions: ViewModifier {
                 enabled: true, note: nil, run: { selecting = true }),
             readAloudAction(text: text, item: item, speaker: speaker),
         ]
-        if let run, ownerMessageOffer(run: run, chatWorking: false).canRewind {
+        if taskSheet == nil, let run, ownerMessageOffer(run: run, chatWorking: false).canRewind {
             rows.append(
                 FocusAction(
                     title: String(localized: "Edit from here", comment: "Owner's message menu: takes the chat back to before this message"),

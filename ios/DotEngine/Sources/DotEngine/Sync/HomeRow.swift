@@ -24,13 +24,11 @@ public struct HomeRowChat: Sendable, Hashable {
 
     /// The thread a tap on the row names: the chat that needs the owner or holds the unread one, so that the tap opens
     /// that chat and not the main one; `nil` for the main chat and the empty one, which the screen opens by itself (and
-    /// holds, so that a chat that moves later never takes its place, item 1923). An unread row whose chat itself is
-    /// read and whose one unseen thing is a single task (a lane, item 3126) names that lane, so the tap lands on the
-    /// unseen end itself instead of its parent chat, where the owner still had to find it through the capsule.
+    /// holds, so that a chat that moves later never takes its place, item 1923). Never a task of a chat: a task stands
+    /// in its chat (item 4046).
     public var thread: String? {
         switch why {
-        case .needsYou: row?.summary.id
-        case .unread: row.map { singleUnseenLane($0) ?? $0.summary.id }
+        case .needsYou, .unread: row?.summary.id
         case .main, .empty: nil
         }
     }
@@ -123,14 +121,4 @@ extension GroupChat {
 /// unread, or when the app comes back to the front, so that the narrowed list is never left behind as the home.
 public func staysNarrowed(unreadChats: Int, cameToFront: Bool) -> Bool {
     unreadChats > 0 && !cameToFront
-}
-
-/// The one task of `row` whose end the owner has not seen, when it is the chat's only unseen thing (item 3126, pure):
-/// the chat itself is read and exactly one lane ended unseen, so a tap can open that lane directly. `nil` when the
-/// chat itself is unread (its own end is unseen too) or when several lanes wait (the parent chat's Tasks sheet is
-/// where the owner picks among them).
-public func singleUnseenLane(_ row: ThreadRow) -> String? {
-    guard !row.summary.unread, let lanes = row.summary.unreadTasks else { return nil }
-    let distinct: Set<String> = Set(lanes)
-    return distinct.count == 1 ? distinct.first : nil
 }

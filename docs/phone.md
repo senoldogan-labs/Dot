@@ -368,7 +368,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
    The same button stands on a task pushed over a bot's or a group chat and in a helper's sheet over it (item 3596),
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
-   choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat.
+   choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat. A task's
+   sheet has no such button (item 4046).
    A group chat has the same button, listing the team's chats (item 2758): its team's bots working for a run
    are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
    Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it
@@ -376,14 +377,10 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    The chats with something unread or waiting on you are reached from the home
    narrowed to them, a chat's row each with its face, title, last line and time (items 2731, 2756 and 3127: the one
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
-   accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread, its
-   capsule's tasks segment counts that task with the unread dot and its **This chat's tasks** sheet marks it, until the task is opened
-   (item 2756); when that one lane is the chat's only unseen thing, the home row and the unread list open the lane
-   itself instead of its parent chat (item 3126), while several unseen lanes, or the chat's own unseen end, still
-   open the parent; when the owner opens that parent from its Home row or a row of the Unread list with several
-   unseen lanes, or with the chat's own unseen end and at least one unseen lane, its **This chat's tasks** sheet is already open on
-   arrival (item 3602); any other way into the chat (search, notification, a waiting row on All, a link, going back; a waiting row on the Unread list counts as a row of that list)
-   opens no sheet, and a lane waiting on the owner opens nothing by itself (its band and notice say so); each row of the This chat's tasks sheet, and each helper of the Helpers sheet, wears the face of the bot
+   accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread (item
+   2756), and a tap on its row opens the chat, never the task, where the task stands among the messages and is marked
+   seen (item 4046). On a Mac from before item 4043 the capsule's tasks segment counts that task with the unread dot and
+   its **This chat's tasks** sheet marks it, until the task is opened; each row of that sheet, and each helper of the Helpers sheet, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
@@ -719,11 +716,26 @@ question and answer in the run's events.
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
 (**Waiting for you** or a lost link), the queued messages, the chat's tasks
-(item 2013) and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for
+(item 2013, only on a Mac from before item 4043) and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for
 you or are unread), each there only while it has something to say; with none the capsule is not drawn at all. A tap on a
 segment opens its detail as a sheet. A run that simply works has no status segment, and the capsule no Stop (item 2105:
 the run's Stop is the composer's send while its box is empty, item 2982). What Dot asks, and the Continue of a task that
 was cut off, are cards of their own directly over the capsule, never folded into it.
+
+A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
+one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
+where the message does not say the same, and its answer comes as an ordinary bubble at the time it came. Words sent on
+to a task, or waiting for it, are your bubbles too. A task's rows in the chat take no reaction, Edit from here, New chat
+from here or Retry. A tap on the line opens the task's own screen in a sheet: what it did and what it asks, its cards
+answered there, and no message box, since answers go into the chat, which sends them to the waiting task. **Stop the
+task** stands where the box would (the dock's **Stop** while a question is open) and stops that task alone; ✕ closes the
+sheet. A quote taken there, and the words a page's or a post's card hands back, close the sheet and stand in the chat's
+box. While only a task works, the chat's own Stop is there, the composer's over an empty box and the ⋯ menu's, and stops
+everything. No toast says where a message went; only a stop is said (**Stopped every task**, **Stopped** and the task's
+title). A notification, a link or a row of Activity of a task's run opens the chat at the task's line, with its sheet
+open while the task waits for you. A chat that follows its end also goes to its end as its run at work writes above a
+task's rows. A Mac from before item 4043 tells no rows of tasks: the chat shows them as before, in the
+capsule's tasks segment and its sheet.
 
 Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
 **Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;

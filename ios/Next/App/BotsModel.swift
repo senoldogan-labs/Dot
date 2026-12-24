@@ -81,6 +81,11 @@ extension AppModel {
             thread: thread, find: nil)
     }
 
+    /// The chat a run opens (`resolveRun`), at its task's line when the run was a task's (item 4046).
+    func route(to target: RunTarget) -> BotRoute {
+        route(for: target.thread, knownOwner: target.agent).atTask(target.task)
+    }
+
     /// The look of an agent. Dot's is known before the agents are read, from the last time they were (item 3698): a chat
     /// opened at a cold launch would else change Dot's shape and colour under the owner's eyes.
     func look(of id: String) -> AgentLook? {

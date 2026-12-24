@@ -130,6 +130,13 @@
         /// The working chat before Dot said anything of its own (item 2573): its newest step only thought, so Dot's first
         /// words stand alone under the owner's message, the one bubble the run's words later take the place of.
         case firstWords = "n2-first-words"
+        /// A chat whose tasks stand among its messages (item 4046): one done, its answer under the later question; one at
+        /// work, with words sent on to it and words waiting for it; one that waits for the owner; one that failed. No run
+        /// of the chat's own works, so the composer's Stop is the tasks'.
+        case taskLines = "n2-task-lines"
+        /// The same chat, arrived at as by the waiting task's notification: its line in the chat and its sheet open, with
+        /// the question, no message box and the sheet's own Stop.
+        case taskSheet = "n2-task-sheet"
         /// The working chat of `n2-chat`, with its two helpers, as a team's group chat with another chat of the team
         /// (the owner's shot of 2026-12-07): no strip of the helpers' chats under the header, the composer's Chats button
         /// and its sheet (`UITests/ChatUITests.swift`).
@@ -190,8 +197,6 @@
         case homeAtWork = "n2-home-at-work"
         /// Home with the first steps card (item 3595): name and phone done, the rest left, under the filter words.
         case homeFirstSteps = "n2-home-first-steps"
-        /// A home row with two unseen lanes (item 3602): Dot's row opens the parent chat with its Tasks sheet on arrival.
-        case homeTasks = "n2-home-tasks"
         /// Dot's chat right after its first message and Dot's answer (item 3605, issue #2939): one sent message,
         /// one answer, nothing else. With `-DotNextBotChat YES` the header holds the mascot, larger and lower,
         /// over no bar background; the look is checked in dark (`-colorScheme dark`) and light.
@@ -251,6 +256,8 @@
 
         static let thread: String = "thr_fixture"
         static let helperThread: String = "thr_h1"
+        /// The task that waits in `n2-task-lines`, and the run a notification of it would name.
+        static let waitingTask: TaskArrival = TaskArrival(thread: "thr_ask", run: "run_ask")
 
         var panel: ChatPanel? {
             switch self {
@@ -303,6 +310,11 @@
                 if self == .preparing { chat = chat.preparing(step: 5, run: "run_b") }
                 if self == .liveWork { chat = chat.printing(Self.liveWorkPrinted, call: "c8", run: "run_b") }
                 snapshot.chats[Self.thread] = chat
+                // The waiting task's own screen, which its line opens (item 4046).
+                if self == .taskLines || self == .taskSheet {
+                    snapshot.chats[Self.waitingTask.thread] = ChatProjection.drawn(
+                        view: decode(waitingTaskViewJSON(now: now)), events: decode(waitingTaskEventsJSON(now: now)), freshness: freshness)
+                }
                 // The first helper's own chat, which the Helpers sheet opens (item 1880): its run names a parent run of
                 // another chat, and the chat shows that run's steps and answer.
                 snapshot.chats[Self.helperThread] = ChatProjection.drawn(
@@ -675,6 +687,7 @@
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
             if self == .runEnds { return runEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
+            if self == .taskLines || self == .taskSheet { return taskLinesViewJSON(now: now) }
             if self == .mentions { return mentionsViewJSON(now: now) }
             if self == .quote { return quoteViewJSON(now: now) }
             let queue: String =
@@ -689,8 +702,6 @@
             let tasks: String =
                 self == .tasks || self == .taskChats
                 ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"running","state":"working","own":true,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"running","state":"working","own":false,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"waits","own":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane3","title":"Book the garage","run_id":"run_l3","status":"cancelled","state":"ended","own":false,"agent_id":"agent_gone","agent_name":null}]}"#
-                : self == .homeTasks
-                ? #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_b","status":"done","state":"ended","own":true,"unread":false,"agent_id":"dot","agent_name":"Dot"},{"thread_id":"thr_lane1","title":"Improve my x.com account","run_id":"run_l1","status":"done","state":"ended","own":false,"unread":true,"agent_id":"agent_social","agent_name":"Social Desk"},{"thread_id":"thr_lane2","title":"Fill in the Gistsmith form","run_id":"run_l2","status":"done","state":"ended","own":false,"unread":true,"agent_id":"dot","agent_name":"Dot"}]}"#
                 : #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[]}"#
             let secondRun: String = """
                 {"id":"run_b","thread_id":"thr_fixture","goal":"Book me the dentist for next week, afternoons if you can.","mode":"task","model":"claude_code:opus","status":"\(runB)","created_at":\(now - 2475),"finished_at":null,"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":3212154,"output_tokens":8132,"approvals":"auto"}
@@ -725,6 +736,9 @@
         }
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
+            if self == .taskLines || self == .taskSheet {
+                return #"[{"id":1,"run_id":"run_q","ts":\#(now - 690),"kind":"run_finished","data":{"status":"done","result":"Sunny in the morning, 4°, with rain from three in the afternoon."}}]"#
+            }
             if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
             if self == .photos { return photosEventsJSON(now: now) }
             if self == .devflow { return devflowEventsJSON(now: now) }
@@ -912,6 +926,64 @@
             """
         }
 
+        /// A run of the chat or of a task of it in `n2-task-lines`; `started` and `ended` are how long ago, `ended` `nil`
+        /// at work.
+        private func taskRunJSON(_ id: String, _ thread: String, _ goal: String, now: Double, started: Double, ended: Double?, status: String) -> String {
+            let finished: String = ended.map { "\(now - $0)" } ?? "null"
+            return #"{"id":"\#(id)","thread_id":"\#(thread)","goal":"\#(goal)","mode":"task","model":"claude_code:opus","status":"\#(status)","created_at":\#(now - started),"finished_at":\#(finished),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":12000,"output_tokens":600,"approvals":"auto"}"#
+        }
+
+        /// The chat's tasks as `n2-task-lines` and the waiting task's own view both tell them.
+        private static let taskLinesTasksJSON: String =
+            #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"running","state":"waits","own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
+
+        private func taskLinesViewJSON(now: Double) -> String {
+            let own: String = taskRunJSON("run_q", Self.thread, "What's the weather tomorrow?", now: now, started: 700, ended: 690, status: "done")
+            let lanes: String = [
+                taskRunJSON("run_table", "thr_table", "Can you get us a table for four on Friday evening?", now: now, started: 900, ended: 120, status: "done"),
+                taskRunJSON("run_work", "thr_work", "Improve my x.com account", now: now, started: 600, ended: nil, status: "running"),
+                taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "running"),
+                taskRunJSON("run_garage", "thr_garage", "Book the garage for Monday", now: now, started: 400, ended: 350, status: "failed"),
+            ].joined(separator: ",")
+            return """
+                {"revision":7,
+                 "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
+                 "summary":null,"runs":[\(own)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
+                 "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[],
+                 "tasks":\(Self.taskLinesTasksJSON),
+                 "lane_runs":[\(lanes)],
+                 "lane_queue":[{"id":"q_work","thread_id":"thr_work","position":1,"text":"And pin the best post of the month","created_at":\(now - 200),"source":"phone"}],
+                 "shown_events":[
+                   {"id":10,"run_id":"run_work","ts":\(now - 300),"kind":"steer","data":{"text":"Also follow the three designers I like"}},
+                   {"id":11,"run_id":"run_garage","ts":\(now - 350),"kind":"run_finished","data":{"status":"failed","result":"","error":{"kind":"model","message":"The garage's booking page did not load."}}},
+                   {"id":12,"run_id":"run_table","ts":\(now - 120),"kind":"run_finished","data":{"status":"done","result":"Booked: Friday at 19:00 at Ravintola Salve, a table for four by the window."}}
+                 ]}
+                """
+        }
+
+        private func waitingTaskViewJSON(now: Double) -> String {
+            let run: String = taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "running")
+            return """
+                {"revision":3,
+                 "thread":{"id":"thr_ask","title":"Fill in the Gistsmith form","source":"agent","created_at":\(now - 500),"updated_at":\(now - 60),"agent_id":null,"lane_of":"thr_fixture"},
+                 "summary":null,"runs":[\(run)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
+                 "asks":[{"id":"apr_form","run_id":"run_ask","created_at":1,"status":"pending","tool":"ask_user","severity":"question","summary":"Which plan shall the form name?",
+                   "args":{"question":"Which plan shall the form name?","multiple":false,"mid_run":true,"options":[{"label":"Basic","recommended":true},{"label":"Pro"}]}}],
+                 "helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[],
+                 "tasks":\(Self.taskLinesTasksJSON)}
+                """
+        }
+
+        private func waitingTaskEventsJSON(now: Double) -> String {
+            let at: Double = now - 500
+            return "["
+                + #"{"id":20,"run_id":"run_ask","ts":\#(at + 30),"kind":"assistant","data":{"text":"The form is filled in up to the plan.","step":1}},"#
+                + #"{"id":21,"run_id":"run_ask","ts":\#(at + 40),"kind":"approval_requested","data":{"approval_id":"apr_form","severity":"question","summary":"Which plan shall the form name?"}}"#
+                + "]"
+        }
+
         /// The first task's chat (`n2-task-chats`): Social Desk at work on it, its run a task of the fixture chat's.
         private func laneViewJSON(now: Double) -> String {
             """
@@ -958,7 +1030,6 @@
             if self == .homeWrite { return Self.writeRowsJSON(now: now) }
             if self == .homeWaiting || self == .homeOffline { return Self.waitingRowsJSON(now: now) }
             if self == .homeAtWork { return Self.atWorkRowsJSON(now: now) }
-            if self == .homeTasks { return Self.homeTasksRowsJSON(now: now) }
             return """
             [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"running","latest_created_at":\(now - 2475),"unread":false,"actor_id":\(self == .group ? #""team_writers""# : "null"),"last_message":"Book me the dentist","last_role":"user"},"revision":7,"asks":\(self == .asks ? 2 : self == .question ? 3 : self == .posts ? 8 : self == .left ? 5 : self == .stoppedAsk ? 1 : 0)}\(self == .group ? "," + Self.otherTeamChatJSON(now: now) : self == .taskChats ? "," + Self.otherDotChatJSON(now: now) : "")]
             """
@@ -1028,14 +1099,6 @@
                     + "\"last_message\":\"\(row.7)\",\"last_role\":\"assistant\"},\"revision\":1,\"asks\":\(row.3),\"ask\":\(row.4),"
                     + "\"background\":\(row.0 == "thr_today_watch" ? watch : "[]")}"
             }.joined(separator: ",") + "]"
-        }
-
-        /// The row of `n2-home-tasks` (item 3602): a read chat with two unseen lanes, so its home row opens the parent
-        /// chat and the Tasks sheet stands open on arrival.
-        private static func homeTasksRowsJSON(now: Double) -> String {
-            """
-            [{"summary":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"pinned_at":null,"run_count":2,"latest_run_id":"run_b","latest_status":"done","latest_created_at":\(now - 2475),"unread":false,"actor_id":null,"last_message":"Book me the dentist","last_role":"user","unread_tasks":["thr_lane1","thr_lane2"]},"revision":7,"asks":0}]
-            """
         }
 
         /// The rows of `n2-recovered-all` (item 3578): two chats at rest, neither open, each holding recovered words.
