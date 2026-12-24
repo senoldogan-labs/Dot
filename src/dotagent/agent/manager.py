@@ -1116,8 +1116,6 @@ class RunManager:
                 gone.append(owner)
         # First the ends those processes had decided (item 4086); what is left at work was cut.
         decided_ends: list[EventRecord] = await self._store_kept_ends(gone)
-        for finished in decided_ends:
-            self._runtime.bus.publish(finished)
         interrupted: int = await store.mark_interrupted_runs(gone)
         # The process groups the processes that are gone left at work (item 1670): a shell command, a terminal, a
         # Claude Code program or a code-mode script of a run that no longer works is ended, and named to the run that
@@ -1168,9 +1166,9 @@ class RunManager:
         held: int = await self._hold_claims_of_gone(directory)
         kept: list[EventRecord] = await self._store_kept_ends(gone)
         closed: list[EventRecord] = await store.close_runs_of(gone, RESULT_COMMAND_DIED) if gone else []
-        told: list[EventRecord] = [*kept, *closed]
-        for finished in told:
+        for finished in closed:
             self._runtime.bus.publish(finished)
+        told: list[EventRecord] = [*kept, *closed]
         if told:
             for decided in await store.expire_pending_approvals(_EXPIRED_COMMAND_DIED):
                 self._runtime.bus.publish(decided)
@@ -7585,11 +7583,9 @@ class RunManager:
         except OSError as error:
             log.warning("kept_end_not_removed", run_id=run_id, error_type=type(error).__name__)
 
-    async def _store_kept_ends(self, gone: Sequence[str]) -> list[EventRecord]:
-        """Store the ends that processes that are gone (the owners of ``gone``) decided and did not store (item 4086),
-        those of delegated runs first, and stop the work orders of a chat whose run was stopped. What is kept for a run
-        that ended or is gone is removed. An end the store refuses here too stays unstored, and its run is closed as
-        interrupted like one with no file. Returns their ``run_finished`` events, for the caller to tell."""
+    async def _ends_to_store(self, gone: Sequence[str]) -> list[tuple[RunRecord, KeptEnd]]:
+        """The kept ends whose runs the processes that are gone (``gone``) left at work, each with its run. What is
+        kept for a run that ended or is gone is removed."""
         store: Store = self._runtime.store
         left: set[str] = await store.runs_left_by(gone)
         found: list[tuple[RunRecord, KeptEnd]] = []
@@ -7599,7 +7595,8 @@ class RunManager:
             except NotFoundError:
                 await self._forget_end(run_id)
                 continue
-            except DotError:
+            except (DotError, sqlite3.Error):
+                # A row that cannot be read is the store's to deal with, never a reason to stop a start.
                 log.exception("kept_end_run_not_read", run_id=run_id)
                 continue
             if run.status not in OCCUPIED_STATUSES:
@@ -7608,6 +7605,15 @@ class RunManager:
                 end: KeptEnd | None = await asyncio.to_thread(read_end, run_ends_dir(), run_id)
                 if end is not None:
                     found.append((run, end))
+        return found
+
+    async def _store_kept_ends(self, gone: Sequence[str]) -> list[EventRecord]:
+        """Store the ends that processes that are gone (the owners of ``gone``) decided and did not store (item 4086),
+        those of delegated runs first, tell each, and stop the work orders of a chat whose run was stopped. An end the
+        store refuses here too stays unstored, and its run is closed as interrupted like one with no file. Returns
+        their ``run_finished`` events."""
+        store: Store = self._runtime.store
+        found: list[tuple[RunRecord, KeptEnd]] = await self._ends_to_store(gone)
         stored: list[EventRecord] = []
         for run, end in sorted(found, key=lambda pair: pair[0].parent_run_id is None):
             try:
@@ -7617,6 +7623,10 @@ class RunManager:
             except (DotError, sqlite3.Error, OSError):
                 log.exception("kept_end_not_stored", run_id=run.id, status=end.status)
                 continue
+            if event is not None:
+                # Told at once, with nothing awaited since the write: the relay of other processes' events then
+                # passes it by, and it is told and followed once.
+                self._runtime.bus.publish(event)
             await self._forget_end(run.id)
             if event is not None:
                 log.info("kept_end_stored", run_id=run.id, status=end.status)

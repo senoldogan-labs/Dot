@@ -69,10 +69,15 @@ def forget_end(directory: Path, run_id: str) -> None:
 
 
 def kept_run_ids(directory: Path) -> list[str]:
-    """The runs something is kept for, whole or half written. Blocking."""
-    if not directory.is_dir():
+    """The runs something is kept for, whole or half written; none, logged, when the folder cannot be read, so that
+    a start and the closing of dead commands' runs go on. Blocking."""
+    try:
+        if not directory.is_dir():
+            return []
+        return sorted({path.stem for path in directory.iterdir() if path.suffix in (_END, _HALF)})
+    except OSError as error:
+        log.warning("kept_ends_not_listed", error_type=type(error).__name__)
         return []
-    return sorted({path.stem for path in directory.iterdir() if path.suffix in (_END, _HALF)})
 
 
 def read_end(directory: Path, run_id: str) -> KeptEnd | None:

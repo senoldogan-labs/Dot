@@ -636,9 +636,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   other way, before item 197, reads how they ended from the
   database. An end the database refused (a full disk, say) is tried again every half minute until it is stored, with the
   event that tells of it and what follows it (the chat's next message). The decided end is also on disk
-  (`<home>/run-ends/`) from before that write until the store holds it, so a daemon or a `dotx` command that stops first
-  does not lose it: the next start, or the daemon's look for dead commands, stores it at the time the run ended (item
-  4086; not so for a run that could not be started or a spoken line of a call). An end recorded while the secrets file
+  (`<home>/run-ends/`) from before that write until the store holds it: when a daemon or a `dotx` command stops
+  first, the next start, or the daemon's look for dead commands, stores it at the time the run ended (item 4086). It is
+  lost all the same when the disk took no file either or the database still refuses it then, and it is not kept for a
+  run that could not be started or a spoken line of a call. An end recorded while the secrets file
   (`<home>/.env`) cannot be read is stored all the same, its answer, what it needs and the words of its error withheld,
   as they cannot be masked of that file's values; the kind of its error stays (item 3723). The row is marked
   `ending` before that write, so the run reads as ending rather than as still working, and

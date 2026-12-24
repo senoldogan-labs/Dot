@@ -3,7 +3,7 @@ before it is written, and the next start stores it. With nothing on disk, or not
 it was before. A scripted model plays the runs; no model is called and nothing leaves the Mac."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -95,6 +95,20 @@ async def test_with_no_readable_record_the_run_is_recovered_as_before(damage: st
         # What belongs to a run that has ended is removed by the next look.
         await next_start.close_runs_of_dead_commands()
         assert list(run_ends_dir().iterdir()) == []
+        await next_start.shutdown()
+
+
+async def test_a_folder_that_cannot_be_listed_does_not_stop_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(path: Path) -> Iterator[Path]:
+        raise PermissionError("not to be listed")
+
+    async with _chatting(_Recording([_FINISH])) as (runtime, manager):
+        run: RunRecord = await _stopped_before_its_end_was_stored(runtime, manager)
+        next_start: RunManager = RunManager(runtime)
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "iterdir", refused)
+            assert await next_start.recover() == 1
+        assert (await runtime.store.get_run(run.id)).end_reason == "daemon_restarted"
         await next_start.shutdown()
 
 
