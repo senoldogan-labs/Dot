@@ -55,6 +55,13 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.match(chat, /\.scrollEdgeEffectHidden\(wearsMascotHead, for: \.top\)/);
   assert.match(chat, /var wearsMascotHead: Bool \{ showsMascot && withDot && botChat != nil \}/);
   assert.match(source("App/Live"), /\.scrollEdgeEffectHidden\(true, for: \.top\)/, "the new chat's day strip too");
+  // Nothing beside Back, the call and the ⋯ may join the bar: a third button moved the whole head aside (item 4039). The
+  // way to the live picture stands in the capsule over the composer.
+  assert.doesNotMatch(source("Watch/RunLive"), /ToolbarItem\(placement: \.topBarTrailing\)[\s\S]{0,400}chat\.watchLive/);
+  assert.match(source("Components/Composer"), /\.accessibilityIdentifier\("chat\.watchLive"\)/);
+  assert.match(head, /\.frame\(maxWidth: Metric\.headerHeadWidth\)/, "the name and status word fit the bar's middle");
+  const fade = chat.split("struct EndsUnderHead")[1].split("struct ")[0];
+  assert.doesNotMatch(fade, /isAccessibilitySize|\.mask/, "the chat fades under the head at every text size, with no second drawing");
   // The head's room is a top safe-area bar, not an inset, so the hard edge's band extends under the mascot head where
   // it hangs below the navigation bar, instead of its line crossing the status word.
   assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{/);

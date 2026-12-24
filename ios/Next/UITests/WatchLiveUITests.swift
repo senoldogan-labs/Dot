@@ -53,6 +53,11 @@ final class WatchLiveUITests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 40), "the mini player shows while the run drives its browser")
         sleep(3)
         shot(app, "chat-mini-player")
+        // Dot stands in the middle whatever its run does, and the player starts under it (item 4039).
+        let head: XCUIElement = app.buttons["botChat.pill"].firstMatch
+        XCTAssertTrue(head.exists)
+        XCTAssertEqual(head.frame.midX, app.frame.midX, accuracy: 1)
+        XCTAssertTrue(app.buttons["chat.watchLive"].exists, "the capsule over the composer opens the picture too")
         mini.tap()
         let takeOver: XCUIElement = app.buttons["live.takeOver"]
         XCTAssertTrue(takeOver.waitForExistence(timeout: 10))

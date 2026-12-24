@@ -106,16 +106,21 @@ struct LiveAsks {
     let actions: AskDockActions
 }
 
-/// Adds the live follow to a chat: the floating mini player, the header's Watch live, and the full screen.
+/// Adds the live follow to a chat: the floating mini player and the full screen, which the capsule over the composer opens
+/// too (item 4039). A third button in the header pushed Dot out of its middle.
 struct LiveFollowModifier: ViewModifier {
     let thread: String
     let asks: LiveAsks?
+    /// How far the header hangs below the bar: the mini player starts under it.
+    let headRoom: CGFloat
+    /// Whether the chat has a run to watch now, told to the capsule.
+    @Binding var offered: Bool
+    @Binding var fullScreen: Bool
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @State private var follow: LiveFollow?
     @State private var facts: LiveRunFacts?
-    @State private var fullScreen: Bool = false
     /// The run the owner picked in the full screen's menu, while it can still be followed (item 2288).
     @State private var chosen: String?
     @AppStorage("liveMiniCollapsed") private var collapsed: Bool = false
@@ -136,30 +141,23 @@ struct LiveFollowModifier: ViewModifier {
                 if let follow, visible, !fullScreen {
                     mini(follow, facts: current)
                         .padding(.horizontal, Space.s)
-                        .padding(.top, Space.xs)
+                        .padding(.top, Space.xs + headRoom)
                         .offset(drag)
                         .gesture(dragToSide)
                         .transition(.scale(scale: 0.85, anchor: leading ? .topLeading : .topTrailing).combined(with: .opacity))
                 }
             }
             .animation(motionAnimation(.enter, reduceMotion: reduceMotion), value: current?.run)
-            .toolbar {
-                if current != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            fullScreen = true
-                        } label: { AppLabel(String(localized: "Watch live", comment: "Chat header: opens the live picture of what the run does"), systemImage: "play.display", textStyle: .body) }
-                        .accessibilityIdentifier("chat.watchLive")
-                    }
-                }
-            }
             .fullScreenCover(isPresented: $fullScreen) {
                 if let follow {
                     RunLiveScreen(
                         follow: follow, facts: facts, menu: switchMenu(current, following: follow.run), asks: asks, close: { fullScreen = false })
                 }
             }
-            .onChange(of: current, initial: true) { _, now in adopt(now) }
+            .onChange(of: current, initial: true) { _, now in
+                adopt(now)
+                offered = now != nil
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { updateFeed() } else { follow?.stop() }
             }
@@ -244,7 +242,9 @@ struct LiveFollowModifier: ViewModifier {
 extension View {
     /// The live follow of the chat `thread` (items 1839-1840).
     /// `asks` are the chat's, for the banner over the full screen (item 2936).
-    func liveFollow(thread: String, asks: LiveAsks? = nil) -> some View { modifier(LiveFollowModifier(thread: thread, asks: asks)) }
+    func liveFollow(thread: String, asks: LiveAsks?, headRoom: CGFloat, offered: Binding<Bool>, fullScreen: Binding<Bool>) -> some View {
+        modifier(LiveFollowModifier(thread: thread, asks: asks, headRoom: headRoom, offered: offered, fullScreen: fullScreen))
+    }
 }
 
 // MARK: The mini player

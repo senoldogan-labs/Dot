@@ -334,6 +334,7 @@ struct MascotHead: View {
             .padding(.horizontal, Space.m)
             .padding(.vertical, Self.titleVerticalPadding)
             .composerGlass(in: Capsule())
+            .frame(maxWidth: Metric.headerHeadWidth)
         }
         // The header button around this head keeps its 44 pt target even while the hero holds the player, and
         // the whole head answers the tap, transparent ground and all.
