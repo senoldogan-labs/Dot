@@ -318,11 +318,17 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   closing the app on the phone does not stop it; a broken connection is tried again (Ollama goes on from what it
   has), and the registry's own refusal (such as an HTTP 503) is shown in the sheet in its words.
 - **OpenAI**: on the Responses wire Dot sends the whole conversation on every call (`store: false`) and carries the
-  encrypted reasoning items from step to step, so no state lives on the server.
+  encrypted reasoning items from step to step, so no state lives on the server. An error inside a stream about the
+  request itself (a picture it cannot read, a refused content) is not retried as a server's failure, and a spent key
+  limit or an inactive billing is lasting, as a spent quota is (item 4099).
 - **Google**: a key from [Google AI Studio](https://aistudio.google.com/api-keys) serves the Gemini and Gemma models over
   `https://generativelanguage.googleapis.com/v1beta/openai`; `dotx auth set GOOGLE_API_KEY` stores it. The key's
   project is on the free tier until billing is set up, and each model keeps its own daily request limit there (Gemini 3.x
   Flash 20 a day, Flash Lite 500, Gemma 14.4K); a prompt on the free tier may be used to improve Google's products.
+  A call a Gemini 3 or later did not sign (one Dot made itself, or another model's) goes with the stand-in thought
+  signature Google documents (`skip_thought_signature_validator`), which it asks for on the first call of each step,
+  and each model is offered the thinking levels its page lists, an id Dot does not know low, medium and high (item
+  4099).
   `dotx models google` lists the ids the key can reach. The same key makes photos for `generate_image` (`[providers.google] image_model`; pictures are not on the free
   tier and need a billed project, [Making pictures](image-generation.md)). Google wraps an error in an array (`[{"error": …}]`), which
   Dot reads as the error itself, so a model id the key cannot reach fails with Google's own words ("models/… is not
@@ -335,7 +341,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   version answers with a text asking for an update, so keep it equal to the installed Antigravity's
   (`antigravity/hub/<version> ...`). `dotx models antigravity` lists what the account is served: the Gemini 3.x Flash
   models (`gemini-3.8-flash-high|medium|low`, `gemini-3-flash`, `gemini-3.5-flash-lite`), Claude Sonnet and Opus 4.6 and
-  GPT-OSS 120B. They read images and call tools. The login lives as long as the one Antigravity signed in with; when it
+  GPT-OSS 120B. They read images and call tools. A tool's schema goes with the keywords of Gemini's `Schema` object
+  alone, a call Gemini did not sign goes with the same stand-in as on `google:`, the Claude and GPT-OSS models are sent
+  the id of each call with its result, and thought tokens count as output (item 4099). The login lives as long as the one Antigravity signed in with; when it
   is revoked, sign in to Antigravity again on this Mac. Dot reads the file again when a login is refused, so it needs
   no restart.
 - **OpenRouter** (item 349): one key and one balance for the models of many labs,
@@ -382,7 +390,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
   2026-10-15, item 258), so Ultrathink and Ultracode do not show for them, but for DeepSeek V4.1 Flash, which keeps Low,
   High and Max at the owner's choice (item 290); GLM 5.2, Grok, GPT Luna, Muse Spark, Longcat, MiMo and Hy keep theirs.
-- **Anthropic**: what a model can do (pictures, its output limit, whether it thinks and at which levels) is
+- **Anthropic**: nothing of a reply that ends in `stop_reason: "refusal"` is read as an answer, run or sent back, a call
+  that was already whole included: the task goes on as one the model declined with no words (item 4099). What a model can do (pictures, its output limit, whether it thinks and at which levels) is
   read from the Models API, so a new Claude model needs no update of Dot. A model that thinks gets adaptive thinking at
   the run's reasoning level, with the summary of its thinking shown; `off` turns thinking off where the model allows it,
   and is rounded to `low` where it does not. A model without adaptive thinking (the 4.5 generation and older) runs
@@ -492,12 +501,14 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   its tokens count (item 2586). The end of a step told twice counts once. The run closes when OpenCode says the work is
   done and its pending tools, approvals and owner messages have settled. Your messages reach the agent
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
-  session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
+  session that missed what the chat said on another model hears it with the next message (item 4062, as on the Claude plan below); after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent
-  again; after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
+  again. When the chat was written anew, the session's last messages are found again, and without them a new session is
+  started (item 4060); after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
   3752); a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
-  the Claude plan (item 2434). A run another run handed its work to (a helper, the work an agent is given) works in an
-  OpenCode session of its own, sent the whole chat, and leaves the chat's kept session as it was (item 2718), as on the
+  the Claude plan (item 2434). The calls its agent makes, of Dot's tools and its own, are kept in the chat with their
+  results, as on the Claude plan (item 4061), a page's words fenced as Dot's own web tools fence them. A run another run handed its work to (a helper, the work an agent is given) works in an
+  OpenCode session of its own, told the chat as a new session is, and leaves the chat's kept session as it was (item 2718), as on the
   Claude plan: a bot's fresh job starts a new session. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind the agent as they bind Dot's own loop (item 552): the first step that ends
   past one while the agent goes on tells it to stop and answer, and an agent that goes on two steps after that is
@@ -611,14 +622,25 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   calendars the door gives (item 1063); a message picked with Plan first is refused before it runs, as its plan and ask
   are Dot's own loop's. A chat keeps its Claude Code session from
   run to run: the next message resumes it, with everything the runs before it read and did, and it hears what the chat
-  said on other models since. A run you stop keeps it too (item 2434), so your next message goes on from where the work
+  said and did on other models since (item 4062): Dot's note of an older part whole, your own words as you wrote them
+  (the newest within `seed_owner_tokens`), the newest messages with their calls and results (within
+  `seed_tail_tokens`), and how many earlier messages are left out. A new session, on this program or on OpenCode, is
+  told the same of the whole chat. A run that your own words did not start (a schedule, a watcher, a note of Dot's), in
+  a chat that read content others can write, is told what was done and said, not what the steps brought nor that note,
+  so it does not count as having read that content. A run you stop keeps it too (item 2434), so your next message goes on from where the work
   was, told first that the stopped task is no longer in force unless the message asks for it; so does a run cut at its
-  limits or cut after its finish. Dot counts the messages the session took in, so a resumed session never hears one
-  twice, and one it missed (written in the last seconds before a stop) comes with the next message. A kept session
-  holds what its runs read: when the run that left it was tainted (it read a page, a mail or other content others can
-  write, and no word of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a
-  note of Dot's) starts tainted, its steps checked as those after untrusted content are; your own message clears the
-  mark, as it does while a run works ([Safety](safety.md)). A kept session that had grown to
+  limits or cut after its finish, and one the plan's limit ended, not marked as stopped (item 4059). Dot counts the
+  messages the session took in, so a resumed session never hears one twice, and one it missed (written in the last
+  seconds before a stop) comes with the next message. The count keeps its place when the chat is written anew (a
+  compaction on another model, old output shortened, pictures dropped): Dot finds the last messages the session heard
+  again (item 4060), and when they are gone starts a new session, told the chat. A kept session holds what its runs
+  read: when the run that left it was tainted (it read a page, a mail or other content others can write, and no word
+  of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a note of Dot's)
+  starts tainted, its steps checked as those after untrusted content are; your own message clears the
+  mark, as it does while a run works ([Safety](safety.md)). Each call a run there makes of a tool, with its result
+  (masked and cut as Dot's own loop keeps one), is kept in the chat as the call happens, so the next model, on any
+  service, reads what was done, also by a run that failed or was stopped; a call that never ended stands marked so
+  (item 4061). The finish is not kept again beside the answer. A kept session that had grown to
   `[providers.claude_code] renew_tokens` (150,000) tokens or more as its last run ended (the last step's input, which
   the chat keeps with the session) is not resumed (item 2474): the next run starts a new session, told the main model's
   note of the chat's older part (Dot's words and its tools' shortened, yours never restated: the note names a message
@@ -644,17 +666,22 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   so your next message starts it anew from a note. `run_ceiling_tokens = 0` turns this off. The chat draws no line for a
   renewal (the owner's ask of 2026-12-08): it is Dot's own housekeeping, and the event stays
   in the run's record. A run another run handed its work to (a
-  helper, the work an agent is given) works in a Claude Code session of its own, told the chat's
-  newest messages with its first message, and leaves the chat's kept session as it was (item 2475); a lane of a chat
+  helper, the work an agent is given) works in a Claude Code session of its own, told the chat
+  as a new session is (above) with its first message, and leaves the chat's kept session as it was (item 2475); a
+  lane of a chat
   with several tasks is a chat of its own and has its own session. A run whose
-  reply was cut at the model's output limit or that ended in an error lets the session go, and so does a rewind: the next run
+  reply was cut at the model's output limit or that ended in an error other than the plan's limit lets the session go,
+  and so does a rewind: the next run
   starts a new one that hears the chat with its first message, and so does a run whose kept session Claude Code no
   longer has or cannot take up again. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind it as they bind OpenCode's agent, and a reply cut at the model's output
   limit ends the run failed. When the sign-in to the plan has ended (it expired or was revoked), the run ends failed and says to run
   `claude` once in Terminal and sign in again; it is not tried again (item 3753). When the plan's window is used up and your plan's extra usage does not take the calls
   past it, the run ends failed and says which window and when it resets: nothing moves the run to another model on its
-  own. A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
+  own. Its session stays for the chat's next message. A run that goes on from another one (**Continue**) is told to
+  look again at what that run found only when the session it works in did not take its steps: none is resumed, or
+  it took nothing of that run in, or another model did that run.
+  A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
   limit; an eval stops at a window used up all the same, as extra usage is paid. A program that writes nothing for
   `[providers.claude_code] silence_s` (600 s) while none of Dot's tools works for it is ended, and the run fails saying
   so. A program that ends before its result with nobody ending it (killed from outside, crashed, exited by itself) is
@@ -689,8 +716,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `[reactions] hold_minutes` counted from the turn's end (a tool at work is never cut by it), the chat told as for Dot's
   own runs; the chat keeps the answer of its `finish`; the emergency stop (the pointer in a corner) that a
   tool of it meets ends it as the emergency stop, not as an error the model reads; a message sent as it ends is kept or
-  marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from and is told that the steps
-  of that run are not in its session; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
+  marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
   approval you take long over is not cut short. A Stop ends a call of Dot's tool at work for it too. Its end is
   decided as on Dot's own runs (item 1694): a turn that ends after the model worked without `finish` is nudged towards
   it (`finish_nudges`), a `finish` with plan steps open is reminded of them (`stall_limit`), and in goal mode a
@@ -731,9 +757,9 @@ the model does not offer is refused (a 422 over HTTP); the configured default, w
 rounded to the nearest
 level the model has (`off` to its lowest, `max` to its highest).
 
-**Fast mode.** Claude Opus 5.5, Opus 5 and Opus 4.8 have fast mode: up to 2.5 times the output speed, at twice the price
-(Opus 5.5: $8 and $40 a million tokens; Opus 5 and 4.8: $10 and $50). On Opus 5.5 it is open to every organization in
-the Start, Build and Scale usage tiers, with a rate limit of its own and no access request; on Opus 5 and Opus 4.8 it is
+**Fast mode.** Claude Opus 5.5 and Opus 5 have fast mode: up to 2.5 times the output speed, at twice the price
+(Opus 5.5: $8 and $40 a million tokens; Opus 5: $10 and $50). On Opus 5.5 it is open to every organization in
+the Start, Build and Scale usage tiers, with a rate limit of its own and no access request; on Opus 5 it is
 a research preview that Anthropic lets an organization into from a waitlist. It is not for the Batch API or a Priority
 Tier commitment. The Models API does not say which models have it, so Dot names them from Anthropic's page
 (`FAST_MODE_MODELS` in `llm/anthropic.py`); the model lists mark them `fast mode` (`fast_mode` in `GET /api/models`).

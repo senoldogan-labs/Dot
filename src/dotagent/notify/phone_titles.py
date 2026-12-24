@@ -19,6 +19,7 @@ _OF_KIND: dict[TellKind, str] = {
 _AS_SAID: frozenset[str] = frozenset(
     {
         "A connected app was changed from a phone",
+        "A helper did not read your message",
         "A model cannot answer: payment needed",
         "A new device asks to approve payments",
         "A plugin's server waits for you",

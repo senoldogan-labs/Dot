@@ -16,9 +16,11 @@ from dotagent.agent.resume import (
     RESUME_SOURCE,
     SENT_OUT_FLAGS,
     CallEnd,
+    HandOff,
     InterruptedCall,
     Resumption,
     _action_of,
+    after_end_note,
     after_stop_note,
     can_resume,
     cut_by_restart,
@@ -490,3 +492,28 @@ def test_only_a_passing_end_with_no_side_effect_is_retried_on_its_own() -> None:
     assert not retries_on_transient_end(RESTARTED, "run_1", "passing", (), 0)
     assert not retries_on_transient_end(SHUT_DOWN, "run_1", "passing", (), 0)
     assert not retries_on_transient_end(_run("done", "Done.", UI_SOURCE, None), "run_1", "passing", (), 0)
+
+
+@pytest.mark.parametrize(
+    ("reason", "said"),
+    [
+        ("failed", "failed"),
+        ("blocked", "is blocked"),
+        ("unverified", "ended not verified"),
+        ("partial", "ended partly done"),
+        ("unaccepted", "the goal check did not accept its end"),
+        ("daemon_restarted", "was cut off (the Dot daemon stopped while it ran"),
+        ("daemon_shutdown", "was cut off (the Dot daemon was shut down"),
+        ("process_ended", "was cut off (the dotx command that drove it was told to end"),
+        ("process_died", "was cut off (the dotx command that drove it died"),
+    ],
+)
+def test_the_note_after_an_end_leaves_the_choice_to_the_message(reason: HandOff, said: str) -> None:
+    note: str = after_end_note(reason, 2, (), False, 0)
+    assert said in note and "after 2 steps" in note
+    assert "It asks for something else: do that." in note
+    assert "plan is your plan now" not in note and "You go on with it" not in note
+    taken: str = after_end_note(reason, 0, (), True, 0)
+    assert "before it took a step" in taken and "mark its open steps skipped" in taken
+    assert "in the background" not in taken
+    assert "no longer runs" in after_end_note(reason, 1, (), False, 2)

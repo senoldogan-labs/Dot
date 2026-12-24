@@ -1,5 +1,6 @@
 """The tasks of the autonomy scorecard (item 2425), read from the store: each run with no parent run, from a task
-source, that ended; its last ``proof_check`` and its goal checks; the questions in ``approvals`` of it and of every run
+source, whose end is stored (``finished_at``: ``blocked`` is also the state of a run that waits for an answer now);
+its last ``proof_check`` and its goal checks; the questions in ``approvals`` of it and of every run
 it delegated to, down the chain; and the ``run_reverted`` events of any of them. The database is opened read-only, so a
 running daemon is not disturbed, and no words of a run are read. Blocking."""
 
@@ -14,7 +15,6 @@ from dotagent.agent.owed import ASSESSMENT_KEY, OUTCOME_REMINDER_EVENT, OWED_EVE
 from dotagent.agent.proof import PROOF_CHECKED_EVENT
 from dotagent.autonomy import REVERTED_EVENT
 from dotagent.autonomy.scorecard import (
-    ENDED_STATUSES,
     SOURCE_OF_RUN,
     TaskOutcome,
     TaskSource,
@@ -34,14 +34,14 @@ _FINISHED_EVENT: str = "run_finished"
 _FAMILY: str = """
 WITH RECURSIVE family(id, root) AS (
     SELECT id, id FROM runs
-    WHERE parent_run_id IS NULL AND created_at >= ? AND source IN ({sources}) AND status IN ({ended})
+    WHERE parent_run_id IS NULL AND created_at >= ? AND source IN ({sources}) AND finished_at IS NOT NULL
     UNION ALL
     SELECT runs.id, family.root FROM runs JOIN family ON runs.parent_run_id = family.id
 )
 """
 _TASKS_SQL: str = (
     "SELECT id, source, created_at, status FROM runs"
-    " WHERE parent_run_id IS NULL AND created_at >= ? AND source IN ({sources}) AND status IN ({ended})"
+    " WHERE parent_run_id IS NULL AND created_at >= ? AND source IN ({sources}) AND finished_at IS NOT NULL"
 )
 _CHECKS_SQL: str = (
     _FAMILY + "SELECT events.run_id, events.kind, events.data FROM events JOIN family ON family.id = events.run_id"
@@ -69,11 +69,11 @@ _FIRST_REVERT_SQL: str = "SELECT MIN(ts) FROM events WHERE kind = ?"
 
 
 def _filled(sql: str) -> str:
-    return sql.format(sources=", ".join("?" for _ in SOURCE_OF_RUN), ended=", ".join("?" for _ in ENDED_STATUSES))
+    return sql.format(sources=", ".join("?" for _ in SOURCE_OF_RUN))
 
 
 def _scope(since: float) -> tuple[object, ...]:
-    return (since, *SOURCE_OF_RUN, *ENDED_STATUSES)
+    return (since, *SOURCE_OF_RUN)
 
 
 def _data(raw: object) -> dict[str, JsonValue]:

@@ -156,6 +156,21 @@ def _with_own_call_ids(message: Message) -> tuple[Message, list[tuple[str, ToolC
     return message.model_copy(update={"tool_calls": calls, "raw": tuple(raw)}), paired
 
 
+def unfinished_result(call: ToolCall) -> Message:
+    """What stands as the result of a ``call`` of which none was recorded."""
+    return Message(
+        role="tool",
+        content=_MISSING_RESULT,
+        images=(),
+        tool_calls=(),
+        tool_call_id=call.id,
+        tool_name=call.name,
+        thinking=None,
+        raw=(),
+        raw_origin=None,
+    )
+
+
 def repair_history(messages: Sequence[Message]) -> list[Message]:
     """Make tool calls and tool results pair up again, as providers require.
 
@@ -170,20 +185,7 @@ def repair_history(messages: Sequence[Message]) -> list[Message]:
     open_calls: list[tuple[str, ToolCall]] = []
 
     def flush_pending() -> None:
-        for _, call in open_calls:
-            repaired.append(
-                Message(
-                    role="tool",
-                    content=_MISSING_RESULT,
-                    images=(),
-                    tool_calls=(),
-                    tool_call_id=call.id,
-                    tool_name=call.name,
-                    thinking=None,
-                    raw=(),
-                    raw_origin=None,
-                )
-            )
+        repaired.extend(unfinished_result(call) for _, call in open_calls)
         open_calls.clear()
 
     for message in messages:

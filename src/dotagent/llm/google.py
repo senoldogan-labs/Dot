@@ -8,6 +8,7 @@ serves its project's free tier, and a model is free only while that project stay
 """
 
 import httpx
+from pydantic import JsonValue
 
 from dotagent import __version__
 from dotagent.config import GoogleConfig
@@ -22,7 +23,13 @@ from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_google
 from dotagent.llm.traits import ModelTraits, info_from_traits
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.llm.wire import get_objects, get_str
+from dotagent.llm.wire import (
+    STAND_IN_SIGNATURE,
+    checks_thought_signatures,
+    get_obj,
+    get_objects,
+    get_str,
+)
 
 # What the endpoint lists beside the chat models: embeddings, pictures, speech, live audio, video, music, and the
 # research and computer-use agents, which answer on routes of their own.
@@ -46,9 +53,13 @@ _NOT_CHAT: tuple[str, ...] = (
 # The route lists ids as "models/<id>"; the wire takes either, and a reference reads better without it.
 _PREFIX: str = "models/"
 
-# Gemini 3 and later label their thinking minimal, low, medium and high; 2.5 also offers "none" to switch it off, and
-# an id from neither family is assumed to take the labels of the newest family.
-_GEMINI_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high")
+# The levels differ by model (Google's thinking page, read 2026-12-24). Every one takes low, medium and high, so an id
+# no rule names gets those three: "minimal" is an error on several models. Only 2.5 also offers "none", which switches
+# thinking off.
+_GEMINI_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
+_MINIMAL_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high")
+_XHIGH_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
+_HELIUM_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh")
 _GEMINI_25_EFFORTS: tuple[str, ...] = ("none", "minimal", "low", "medium", "high")
 
 
@@ -82,11 +93,22 @@ def _gemma(max_output: int) -> ModelTraits:
     )
 
 
+# Google sends these two ids on to a 3.x model, so they offer that model's levels; any other 2.5 id stays a 2.5.
+_SENT_ON: dict[str, ModelTraits] = {
+    "gemini-2.5-pro": _gemini(65_536, _GEMINI_EFFORTS),
+    "gemini-2.5-flash": _gemini(65_536, _MINIMAL_EFFORTS),
+}
 # Gemini 3 and later, and 2.5's flash and pro, answer up to 65536 tokens; Gemma 4 up to 32768.
 RULES: tuple[TraitRule, ...] = (
+    TraitRule(prefix="gemini-4-neon", traits=_gemini(65_536, _XHIGH_EFFORTS)),
+    TraitRule(prefix="gemini-4-hydrogen", traits=_gemini(65_536, _XHIGH_EFFORTS)),
+    TraitRule(prefix="gemini-helium", traits=_gemini(65_536, _HELIUM_EFFORTS)),
     TraitRule(prefix="gemini-4", traits=_gemini(65_536, _GEMINI_EFFORTS)),
+    TraitRule(prefix="gemini-3.6-flash", traits=_gemini(65_536, _MINIMAL_EFFORTS)),
+    TraitRule(prefix="gemini-3.5-", traits=_gemini(65_536, _MINIMAL_EFFORTS)),
+    TraitRule(prefix="gemini-3.1-flash-lite", traits=_gemini(65_536, _MINIMAL_EFFORTS)),
+    TraitRule(prefix="gemini-3-flash", traits=_gemini(65_536, _MINIMAL_EFFORTS)),
     TraitRule(prefix="gemini-3", traits=_gemini(65_536, _GEMINI_EFFORTS)),
-    TraitRule(prefix="gemini-2.5-pro", traits=_gemini(65_536, _GEMINI_25_EFFORTS)),
     TraitRule(prefix="gemini-2.5", traits=_gemini(65_536, _GEMINI_25_EFFORTS)),
     TraitRule(prefix="gemini-", traits=_gemini(65_536, _GEMINI_EFFORTS)),
     TraitRule(prefix="gemma-4", traits=_gemma(32_768)),
@@ -105,10 +127,32 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
 
 
 def google_traits(model: str) -> ModelTraits:
+    if model in _SENT_ON:
+        return _SENT_ON[model]
     for rule in RULES:
         if model.startswith(rule.prefix):
             return rule.traits
     return _UNKNOWN
+
+
+def _signed(call: JsonObject) -> JsonObject:
+    """``call`` as it was, when it carries a thought signature, else with Google's stand-in beside what else it
+    carries."""
+    extra: JsonObject = get_obj(call, "extra_content")
+    google: JsonObject = get_obj(extra, "google")
+    if get_str(google, "thought_signature"):
+        return call
+    return {**call, "extra_content": {**extra, "google": {**google, "thought_signature": STAND_IN_SIGNATURE}}}
+
+
+def _with_signatures(body: JsonObject) -> JsonObject:
+    """``body`` with a signature on the first call of every step, which is the one Gemini 3 checks. Every step, not the
+    current turn's alone, so that a step is sent as the same bytes after the turn ends (the implicit cache)."""
+    messages: list[JsonValue] = []
+    for message in get_objects(body, "messages"):
+        calls: list[JsonObject] = get_objects(message, "tool_calls")
+        messages.append({**message, "tool_calls": [_signed(calls[0]), *calls[1:]]} if calls else message)
+    return {**body, "messages": messages}
 
 
 def is_chat_model(model: str) -> bool:
@@ -185,6 +229,8 @@ class GoogleProvider:
         traits: ModelTraits = google_traits(request.model)
         origin: str = f"google:{request.model}"
         body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, origin)
+        if checks_thought_signatures(request.model) or request.model in _SENT_ON:
+            body = _with_signatures(body)
         reply: ModelReply = await self._stream(body, request, sink)
         if not any(call.extra for call in reply.tool_calls):
             return reply

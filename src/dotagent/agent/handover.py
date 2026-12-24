@@ -8,14 +8,21 @@ message as Dot's own loop does (:func:`prompt_facts`, :func:`handed_notes`, item
 questions a run that ends still waits for (:func:`let_go`)."""
 
 import asyncio
+import hashlib
+import sqlite3
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from dotagent.agent.bounds import agent_tools as bounded_agent_tools
+from dotagent.agent.compact import unfinished_result
 from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.gate import RunGate
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.agent.loop import (
     NOT_FOR_DELEGATED_RUNS,
     AgentRun,
@@ -35,21 +42,26 @@ from dotagent.agent.prompt import PromptInputs, started_note, turn_note
 from dotagent.agent.prompt_pin import note_to_tell
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
 from dotagent.agent.verify import RunFacts, new_facts
-from dotagent.core.cancel import check_stop, until_stopped
+from dotagent.core.cancel import check_stop, uncancelled, until_stopped
+from dotagent.core.errors import DotError
+from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
+from dotagent.core.text import mask_held, redact_json, truncate_middle
 from dotagent.core.types import FrozenModel
+from dotagent.llm.images import without_omitted_note
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import Message, ToolCall, user_message
+from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, tool_message, user_message
 from dotagent.memory.service import Remembered
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
 from dotagent.skills.types import Skill, SkillCatalog
+from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
-from dotagent.tools.meta import REACT_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.meta import FINISH_TOOL, REACT_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.registry import ToolRegistry
 
 log = get_logger(__name__)
@@ -96,6 +108,8 @@ class SessionSummary(FrozenModel):
     covers: int
     tainted: bool
     model: str
+    # The mark of where it ends in the chat (:func:`message_mark`, item 4060); "" in a file kept before.
+    mark: str = ""
 
 
 class ChatSession(FrozenModel):
@@ -117,6 +131,64 @@ class ChatSession(FrozenModel):
     # The note of the chat's older part the session was started with when it was renewed, carried on while it lasts
     # so that the next renewal writes it again only when the part after it has grown (item 2474).
     summary: SessionSummary | None = None
+    # The newest run on the Claude plan whose message the session took in: a run that goes on from it is not told that
+    # its steps are missing (item 4059). "" for a session of OpenCode's and in a file kept before.
+    run_id: str = ""
+    # The mark of the last messages the session has seen (:func:`message_mark`), which finds its place again when the
+    # chat was written anew (item 4060); "" in a file kept before, whose ``seen`` is taken as it stands.
+    mark: str = ""
+
+
+def message_mark(message: Message) -> str:
+    """A digest of ``message`` that stays the same through what a run rewrites in a stored chat without changing what
+    was said (item 4060): an old tool result shortened (``shrink_old_tool_results``: a result is known by its call) and
+    pictures dropped into a counted note (``drop_old_images``)."""
+    said: str = "" if message.role == "tool" else without_omitted_note(message.content)[0].strip()
+    calls: list[JsonValue] = [call.id for call in message.tool_calls]
+    identity: str = dumps_compact([message.role, message.tool_call_id, message.tool_name, calls, said])
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+# How many messages a place is known by: the one at it and those before it, as one answer's words recur in a chat.
+_MARKED: int = 3
+
+
+def _mark_at(messages: Sequence[Message], count: int) -> str:
+    """The mark of the place after the first ``count`` of ``messages``, "" when that is none of them."""
+    if not 0 < count <= len(messages):
+        return ""
+    return "".join(message_mark(message) for message in messages[max(0, count - _MARKED) : count])
+
+
+def _place_of(messages: Sequence[Message], count: int, mark: str) -> int | None:
+    """How many of ``messages`` now come up to the place marked ``mark``, which was ``count``: ``count`` where it still
+    is, as in a chat that was only written on, and for no mark (a file kept before); else the place with that mark
+    nearest to it, looked for in the whole chat; ``None`` when there is none."""
+    if mark == "" or _mark_at(messages, count) == mark:
+        return count
+    places: list[int] = [at for at in range(1, len(messages) + 1) if _mark_at(messages, at) == mark]
+    return min(places, key=lambda at: (abs(at - count), at), default=None)
+
+
+def marked(chat: ChatSession, messages: Sequence[Message]) -> ChatSession:
+    """``chat`` with the marks of the places it names in ``messages``, the stored chat, as it is kept."""
+    summary: SessionSummary | None = chat.summary
+    if summary is not None:
+        summary = summary.model_copy(update={"mark": _mark_at(messages, summary.covers)})
+    return chat.model_copy(update={"mark": _mark_at(messages, chat.seen), "summary": summary})
+
+
+def placed(chat: ChatSession, messages: Sequence[Message]) -> ChatSession | None:
+    """``chat`` with its places found again in ``messages``, the chat as it is stored now (item 4060); ``None`` when
+    what the session saw last is gone from it. A note whose end is gone is dropped."""
+    seen: int | None = _place_of(messages, chat.seen, chat.mark)
+    if seen is None:
+        return None
+    summary: SessionSummary | None = chat.summary
+    if summary is not None:
+        covers: int | None = _place_of(messages, summary.covers, summary.mark)
+        summary = None if covers is None else summary.model_copy(update={"covers": covers})
+    return chat.model_copy(update={"seen": seen, "summary": summary})
 
 
 # What a session is told first, before the next message, when the run that last worked in it was stopped (item 2434):
@@ -155,6 +227,55 @@ def write_chat(path: Path, chat: ChatSession) -> None:
     staged: Path = path.with_suffix(".tmp")
     staged.write_text(chat.model_dump_json() + "\n", encoding="utf-8")
     staged.replace(path)
+
+
+@dataclass
+class ChatCalls:
+    """The calls of a run on another program's agent, kept in its chat as Dot's own loop keeps its steps (item 4061):
+    each call is a reply of no words that makes it, with its result, both stored as the call begins and the result
+    filled in as it ends, so that a run that does not end leaves them too and calls at once stay paired. The finish is
+    not among them: its answer is the chat's. ``rows`` counts the messages added."""
+
+    store: Store
+    thread_id: str
+    # The run's cap of a tool's output, and whether its model sees pictures: a result is kept as the loop keeps one.
+    output_chars: int
+    vision: bool
+    rows: int = 0
+
+    async def begins(self, call: ToolCall) -> None:
+        """Keep ``call``, its arguments masked, with no result yet."""
+        if call.name == FINISH_TOOL:
+            return
+        known, held = await _secrets()
+        shown: ToolCall = call.model_copy(update={"arguments": redact_json(call.arguments, (*known, *held))})
+
+        async def stored() -> None:
+            await self.store.append_messages(
+                self.thread_id, [assistant_message("", None, (shown,)), unfinished_result(shown)]
+            )
+            self.rows += 2
+
+        # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
+        await uncancelled(stored())
+
+    async def ended(self, call: ToolCall, text: str, images: tuple[ImageData, ...]) -> None:
+        """Fill in what ``call`` ended with: ``text`` masked and cut as the loop's results are."""
+        if call.name == FINISH_TOOL:
+            return
+        known, held = await _secrets()
+        kept: str = truncate_middle(mask_held(text, known, held), self.output_chars)
+        result: Message = tool_message(call, kept, images if self.vision else ())
+        try:
+            await uncancelled(self.store.fill_result(self.thread_id, unfinished_result(call), result))
+        except (DotError, sqlite3.Error, OSError) as error:
+            # The call ran: the model reads its result all the same, rather than an error that would have it run again.
+            log.warning("chat_call_result_not_kept", thread_id=self.thread_id, tool=call.name, error=str(error))
+
+
+async def _secrets() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The secrets Dot knows and the values it holds, which nothing it stores may show."""
+    return await asyncio.to_thread(known_secrets, filled=True), await asyncio.to_thread(all_held_values)
 
 
 async def let_go(runtime: Runtime, run_id: str, asks: tuple[asyncio.Task[None], ...]) -> None:

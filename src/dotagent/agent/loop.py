@@ -648,6 +648,16 @@ _SWITCH_NOTE: str = (
 )
 
 
+class TakenPlan(FrozenModel):
+    """The steps of the open plan of the run ``from_run_id``, which failed, was blocked or was cut off, taken by the run
+    of the owner's next message in its chat (item 4063); its targets stay behind. That run resumes nothing: it is held
+    to no outcome, proof check or ledger of the other, and it starts untrusted when that run ended so, as the plan's
+    words are its model's."""
+
+    from_run_id: str
+    plan: PlanPayload
+
+
 class RunOpening(FrozenModel):
     """How a run starts: ``text`` is its first message to the model (its goal, or the note of a resumed run), ``files``
     the attachments that came with it, ``resumed`` what a resumed run takes over from the run it resumes, ``once`` the
@@ -698,6 +708,8 @@ class RunOpening(FrozenModel):
     # A schedule's firing whose ``text`` begins with the note that the owner was asked already (item 1952): the
     # scheduler's word, which the run keeps (``OWNER_WAIT_NOTED_EVENT``).
     wait_noted: bool = False
+    # The plan the run of the owner's message takes from the run that ended before it (item 4063).
+    taken_plan: TakenPlan | None = None
 
 
 @dataclass(frozen=True)

@@ -56,7 +56,7 @@ from dotagent.proactive.brief import read_state
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.command import command_goal
 from dotagent.scheduler.idle import IdleSuggestion, dismiss, idle_suggestion, idle_suggestions, taken
-from dotagent.scheduler.loops import is_loop
+from dotagent.scheduler.loops import is_loop, renamed
 from dotagent.scheduler.notes import ScheduleNote, ScheduleNotes, notes_stored
 from dotagent.scheduler.plans import (
     ScheduleRequest,
@@ -81,6 +81,7 @@ from dotagent.server.routine_results import routine_results
 from dotagent.server.rule_replay import candidate_rule, preview_rule, rules_usage
 from dotagent.server.rule_shadow import rule_views
 from dotagent.server.views import (
+    SCHEDULE_NAME_CHARS,
     FiringsQuery,
     MemoriesQuery,
     MemoryEmbeddingsRequest,
@@ -711,7 +712,7 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
     sent: set[str] = request.model_fields_set
     goal: str = request.goal if command is None else command_goal(command)
     return ScheduleRequest(
-        name=request.name,
+        name=renamed(current, request.name, request.cron is not None, SCHEDULE_NAME_CHARS),
         goal=goal,
         cron=request.cron,
         at=request.at,

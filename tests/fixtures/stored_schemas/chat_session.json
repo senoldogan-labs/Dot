@@ -8,6 +8,11 @@
           "title": "Covers",
           "type": "integer"
         },
+        "mark": {
+          "default": "",
+          "title": "Mark",
+          "type": "string"
+        },
         "model": {
           "title": "Model",
           "type": "string"
@@ -34,6 +39,16 @@
   "additionalProperties": false,
   "description": "The session of a chat in another program's agent, how many of the chat's messages it has seen, and whether the\nrun that last worked in it was stopped before it ended (item 2434): the session holds that run's goal and its work,\nand its next run tells it the goal is no longer in force (:func:`after_stop`).",
   "properties": {
+    "mark": {
+      "default": "",
+      "title": "Mark",
+      "type": "string"
+    },
+    "run_id": {
+      "default": "",
+      "title": "Run Id",
+      "type": "string"
+    },
     "seen": {
       "title": "Seen",
       "type": "integer"

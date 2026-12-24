@@ -831,7 +831,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   does, and on none where nothing is routed: measured on 2026-11-28 with a scripted router that answers in 0.8 s, 808
   ms for a steer and 811 ms for a queued message (the median of 8 sends each), against 9 ms for a steer straight to
   the run. A held queue and a delegated run take the steer straight to their run (`POST /api/runs/{id}/steer`), as
-  before.
+  before. A message still waiting when a helper ends has no queue: a line on the helper's run says it was not read and
+  holds your words, you are told once for each such message (a tell made as the daemon stops may not arrive; the line
+  stays), and the words are sent to no other run (item 4085).
 - The tasks of a chat (item 2013, slice 3): the composer's capsule says *2 tasks* for a chat with a lane and opens the
   list of them in a sheet, **Tasks**, the chat's own first (*This chat*), each with how it stands (*Working*, *Waits
   for you*, *Done*, *Stopped*, *Failed*), a **Stop** for one at work and **Open** for another than the one on screen. A
@@ -1105,7 +1107,7 @@ answer to a question a run left and a message that reaches the run too late to b
 | Memory, time    | `memory_search`, `memory` (`action`: `save`, `update` or `forget`, item 2775), `schedule_create`, `schedule_list`, `schedule_delete`, `schedule_watch`, `todo_add` (Dot's own list, item 715), `todo_drop` (item 821) |
 | Orchestration   | `delegate`, `consult`, `update_plan`, `mark_plan_step`, `ask_user`, `notify` (item 3132: reaches the owner where they are, a tap opens the run), `ask_secret` (a key on a card, item 857), `close_question` (closes a question card it left open, item 2683), `react`, `finish`, `use_tools`, `recall` (a record a compaction named, read back, item 924) |
 | Team            | `create_agent`, `create_team` (a team of agents, item 864), `message_agent`, `assign_work`, `work_orders`, `review_work` (work orders the agents work on without the lead waiting, item 907) |
-| Office          | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
+| Chats           | `agents_now`, `read_agent_chat` (what the other agents do now and one's chat, item 890), `chats`, `read_chat` (the chats of this Mac, found and read, item 953), `search_chats` (what was said in any of them, found by its words, item 1740), `send_to_chat` (a note to the run at work in one, item 957) |
 | Worktrees       | `track_coding_work` |
 | Pages           | `show_page`, `show_cards` (item 1967)                                                                              |
 | Drafts          | `draft_message`                                                                                                    |
