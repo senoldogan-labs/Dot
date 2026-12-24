@@ -33,7 +33,14 @@ from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.chords import Chord, key_of, parse_chord
 from dotagent.desktop.cua import BackgroundDriver, CuaResult, DriverRefused
 from dotagent.desktop.input import EventSource
-from dotagent.desktop.safety import DESKTOP_CLICKABLE_ROLES, AppRole, StepContext, enters_text, step_role
+from dotagent.desktop.safety import (
+    DESKTOP_CLICKABLE_ROLES,
+    AppRole,
+    StepContext,
+    enters_text,
+    judged_element,
+    step_role,
+)
 from dotagent.desktop.types import (
     DEFAULT_SCROLL_PX,
     AppInfo,
@@ -334,7 +341,7 @@ def _window_title(element: AXElement | None, app: AXElement, pid: int) -> str | 
 def _default_button(element: AXElement | None, app: AXElement, pid: int) -> Element | None:
     """The button Return presses in the window or sheet ``element`` is in (item 555), as the control it is."""
     state: ElementState | None = ax.default_button_of(element, app, pid)
-    return None if state is None else Element(role=state.role, name=state.label)
+    return None if state is None else judged_element(state.role, state.label, state.value)
 
 
 def _app_window_title(env: StepEnv, owner: AppInfo) -> str | None:
@@ -462,7 +469,7 @@ def _context(target: Target, lines: Mapping[str, str]) -> StepContext:
     return StepContext(
         role=role,
         app=target.owner.name,
-        element=None if state is None else Element(role=state.role, name=state.label),
+        element=None if state is None else judged_element(state.role, state.label, state.value),
         secure=state is not None and state.secure(),
         line=lines.get(target.owner.name) if role == "terminal" else None,
         default_button=target.default_button,

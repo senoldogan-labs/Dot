@@ -7,7 +7,7 @@ are integers handed out by the caller and kept across snapshots for as long as t
 
 import time
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import ApplicationServices as AS
 import CoreFoundation as CF
@@ -18,7 +18,16 @@ from dotagent.core.logs import get_logger
 from dotagent.core.text import fold_menu_title
 from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.input import check_pasteable
-from dotagent.desktop.types import INTERACTIVE_ROLES, AXElement, Node, Point, Rect, Snapshot, SnapshotScope
+from dotagent.desktop.types import (
+    INTERACTIVE_ROLES,
+    VALUE_LABEL_ROLES,
+    AXElement,
+    Node,
+    Point,
+    Rect,
+    Snapshot,
+    SnapshotScope,
+)
 
 _log = get_logger("dotagent.desktop.ax")
 
@@ -161,6 +170,10 @@ class ElementState:
     enabled: bool
     focused: bool
     selected: bool
+    # The words in ``AXValue`` of a role that carries them there (item 4052), read by :func:`read_state` when the
+    # element has no label; empty otherwise, and in a snapshot walk: a page has thousands of groups, and each read is
+    # a call to its app. What a click pays is judged once more on the live read before it goes.
+    value: str = ""
 
     def secure(self) -> bool:
         return self.subrole == _SECURE_SUBROLE
@@ -317,11 +330,17 @@ def _read_core(element: AXElement) -> tuple[_Core | None, int]:
 
 
 def read_state(element: AXElement, pid: int) -> ElementState:
-    """What one element looks like right now (a live read, not the snapshot's copy)."""
+    """What one element looks like right now (a live read, not the snapshot's copy). An element with no label whose
+    role carries its words in ``AXValue`` (item 4052) is read for that value too, clipped past the length of a
+    label so a paragraph stays a paragraph; a secure field's value is never read."""
     core, code = _read_core(element)
     if core is None:
         raise failure(code, "cannot read the element", pid, "AXRole")
-    return core.state
+    state: ElementState = core.state
+    if state.label or state.role not in VALUE_LABEL_ROLES or state.secure():
+        return state
+    value: str = _text(read_optional(element, "AXValue", pid))[:_STATIC_TEXT_CLIP]
+    return replace(state, value=value)
 
 
 def _shortcut(element: AXElement, skipped: dict[int, int]) -> str:

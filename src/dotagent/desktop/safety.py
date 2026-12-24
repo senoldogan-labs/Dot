@@ -12,7 +12,7 @@ from typing import Literal
 from dotagent.core.text import fold_menu_title, redact_secrets
 from dotagent.core.types import FrozenModel
 from dotagent.desktop.chords import Chord, parse_chord
-from dotagent.desktop.types import Rect, Step, WindowInfo, presses_return
+from dotagent.desktop.types import VALUE_LABEL_ROLES, Rect, Step, WindowInfo, presses_return
 from dotagent.policy.elements import (
     Element,
     StepAssessment,
@@ -42,6 +42,15 @@ DESKTOP_CLICKABLE_ROLES: frozenset[str] = frozenset(
         "AXDisclosureTriangle",
     }
 )
+
+
+def judged_element(role: str, label: str, value: str) -> Element:
+    """The element a step is judged by (item 4052): its label, or, for a role whose words sit in its value
+    (:data:`VALUE_LABEL_ROLES`), that value when it has no label -- a static text's "Pay now" is its ``AXValue``,
+    and judged by its empty label it asked nothing. Both context builders (the live read and the preview of a
+    snapshot node) build the judged element here, so they cannot disagree."""
+    return Element(role=role, name=label or (value if role in VALUE_LABEL_ROLES else ""))
+
 
 _RISK_ORDER: tuple[Risk, ...] = ("safe", "low", "medium", "high")
 _QUIET_ACTIONS: frozenset[str] = frozenset({"hover", "scroll", "wait", "focus"})
