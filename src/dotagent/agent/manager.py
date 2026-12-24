@@ -3488,14 +3488,15 @@ class RunManager:
             target: RunHandle | None = self._top_run_on(chat_id)
             reached: str | None = None
             if target is not None:
+                # A result of a run started by voice, or of one that goes on from it, carries spoken words on (item
+                # 2652), as a chat's note does. Read before the note goes: nothing waits between it and the mark.
+                spoken: bool = await self._marked_spoken(run.id)
                 try:
                     self.note_task_result(target.run_id, await self._task_result_note(run, handed_by))
                     reached = target.run_id
                 except RunConflict:
                     reached = None
-                # A result of a run started by voice, or of one that goes on from it, carries spoken words on (item
-                # 2652), as a chat's note does.
-                if reached is not None and await self._marked_spoken(run.id):
+                if reached is not None and spoken:
                     await self._steered_by_voice(target)
             if reached is None:
                 await keep_untold(store, UntoldTaskResult(task_run_id=run.id, chat_id=chat_id, handed_by=handed_by))
@@ -3522,14 +3523,15 @@ class RunManager:
             except NotFoundError:
                 handed.append(entry.task_run_id)
                 continue
+            # A result of a run started by voice carries spoken words on (item 2652), as when it is steered in.
+            spoken: bool = await self._marked_spoken(task_run.id)
             try:
                 self.note_task_result(run_id, await self._task_result_note(task_run, entry.handed_by))
             except RunConflict:
                 break
             handed.append(entry.task_run_id)
-            # A result of a run started by voice carries spoken words on (item 2652), as when it is steered in.
             reader: RunHandle | None = self._handles.get(run_id)
-            if reader is not None and await self._marked_spoken(task_run.id):
+            if reader is not None and spoken:
                 await self._steered_by_voice(reader)
         if handed:
             await forget_untold(store, handed)
