@@ -26,6 +26,7 @@ struct ConnectAppsSheet: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.dismiss) private var dismiss: DismissAction
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession: WebAuthenticationSession
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var sources: Loadable<ConnectSources> = .loading
     @State private var reads = PageReads()
     /// The plugins installed on the Mac, which the search lists too (item 2460); empty until read.
@@ -68,6 +69,15 @@ struct ConnectAppsSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close) { dismiss() } label: { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                    }
+                    // The connected pill leaves the inline title little room; the title wraps rather than being cut.
+                    ToolbarItem(placement: .principal) {
+                        Text(String(localized: "Connect apps", comment: "Title of the Connect apps sheet"))
+                            .textRole(.headline).foregroundStyle(Tone.text)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     if let apps = sources.value.map(directory) {
                         ToolbarItem(placement: .primaryAction) { connectedPill(apps.filter(\.isConnected).count) }
@@ -155,7 +165,7 @@ struct ConnectAppsSheet: View {
                 chips(connectSections(apps))
                 if let refreshProblem {
                     FailureBanner(failure: refreshProblem, retry: { Task { await load() } })
-                        .padding(.horizontal, Space.gutter).padding(.bottom, 8)
+                        .padding(.horizontal, Space.gutter).padding(.bottom, Space.xs)
                 }
                 if words.isEmpty && !onlyConnected && (section == nil || section == phoneAppsSection) {
                     PhoneAppAccess().padding(.horizontal, Space.gutter).padding(.top, Space.xs)
@@ -331,9 +341,13 @@ struct ConnectAppsSheet: View {
             Text(String(localized: "\(count) connected", comment: "Connect apps: the pill that lists the connected services alone; the argument is how many"))
                 .textRole(.body).fontWeight(.medium)
                 .foregroundStyle(onlyConnected ? Tone.onAction : Tone.text)
+                .lineLimit(1)
+                // The toolbar would otherwise cut the count at the accessibility sizes ("6 b…").
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, ConnectMetric.inset)
                 .frame(minHeight: 36)
                 .background(onlyConnected ? Tone.action : Color.clear, in: Capsule())
+                .frame(minHeight: Metric.hit)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -344,7 +358,7 @@ struct ConnectAppsSheet: View {
 
     private func chips(_ sections: [String]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.xs) {
                 Chip(title: String(localized: "All", comment: "Connect apps: the chip of every section"), systemImage: nil, isSelected: section == nil && !onlyConnected) {
                     section = nil
                     onlyConnected = false
@@ -398,7 +412,10 @@ struct ConnectAppsSheet: View {
             LogoTile(logo: plugin.logo, glyph: nil, name: plugin.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(plugin.name).textRole(.body).foregroundStyle(Tone.text)
-                Text(plugin.does).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
+                // At the accessibility sizes the line wraps whole: two lines cut the words on a small phone.
+                Text(plugin.does).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -412,7 +429,9 @@ struct ConnectAppsSheet: View {
             LogoTile(logo: nil, glyph: nil, name: skill.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(skill.name).textRole(.body).foregroundStyle(Tone.text)
-                Text(skill.description).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
+                Text(skill.description).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if let example = skillExample(skill) {
@@ -458,7 +477,7 @@ struct ConnectAppsSheet: View {
         .frame(minHeight: 50)
         .interactiveGlass(in: Capsule())
         .padding(.horizontal, Space.gutter)
-        .padding(.bottom, 8)
+        .padding(.bottom, Space.xs)
     }
 
     // MARK: Reads and writes
@@ -923,6 +942,8 @@ private struct ConnectAppRow: View {
                     if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
                     Text(line).textRole(.footnote).foregroundStyle(finishing && !app.isConnected ? Tone.warn : Tone.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        // A nil line limit still truncated on a small phone at AX3 ("etkinliklerini g…").
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }

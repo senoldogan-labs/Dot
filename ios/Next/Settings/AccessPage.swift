@@ -187,7 +187,7 @@ private struct PhoneAppRow: View {
 /// A row of Access, read as the iOS Settings list the owner pointed to: the title and the state on one line, the state at
 /// the right, and the line under them cut to one line with an ellipsis, as the web cuts it. When the title and the state
 /// do not fit side by side (a long Turkish state, a large text size), the state goes under the title instead, so neither
-/// is ever cut; at the accessibility sizes the line under them may take two lines. A step the owner can take is in the
+/// is ever cut; at the accessibility sizes the line under them wraps whole. A step the owner can take is in the
 /// action's ink, a state in the secondary one. VoiceOver reads one sentence, the whole line in it.
 struct AccessRowView: View {
     let systemImage: String
@@ -218,8 +218,10 @@ struct AccessRowView: View {
                     }
                 }
                 Text(line).textRole(.footnote).foregroundStyle(Tone.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    // Two lines still cut a long Turkish line on a small phone at AX3.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)

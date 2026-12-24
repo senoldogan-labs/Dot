@@ -492,7 +492,8 @@ struct SchedulesPage: View {
             Text(offer.name).textRole(.body).foregroundStyle(Tone.text)
             Text(idleOfferWords(offer)).textRole(.footnote).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
             Text(idleSourceWords(offer)).textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.s) {
+            // Side by side while both titles fit; at the accessibility sizes the long title would otherwise be cut.
+            WrappingRow(spacing: Space.s) {
                 Button(String(localized: "Run only when it changes", comment: "Schedules: takes the offer to watch a source")) { Task { await watchIdle(offer) } }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("schedules.idle.watch")

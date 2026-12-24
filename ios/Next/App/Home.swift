@@ -671,27 +671,19 @@ struct FoldedRows<Item, ID: Hashable, Row: View>: View {
     }
 }
 
-/// Home's one empty state for every filter (item 3562): the filter's glyph in the quiet ink, a short title and one calm
-/// sentence, centred in the room the list leaves. The app's own type roles, inks and spacing; it grows with the chosen
-/// text size, and VoiceOver reads it as a single element.
+/// Home's one empty state for every filter (item 3562): the shared empty state, so a filter with nothing to show
+/// looks like every other empty list. VoiceOver reads it as a single element.
 struct HomeFilterEmptyState: View {
     let filter: HomeFilter
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Symbol(name: filter.emptySymbol, context: .empty)
-                .foregroundStyle(Tone.tertiary)
-                .padding(.bottom, Space.xxs)
-            Text(filter.emptyTitle).textRole(.headline).foregroundStyle(Tone.text)
-            Text(filter.emptySentence).textRole(.footnote).foregroundStyle(Tone.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, Space.xl)
-        .padding(.vertical, Space.xxl)
-        // The element wraps the state's own content, before the frame centres it in the empty area (item 3562).
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("home.filter.empty")
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyStateWords(
+            title: filter.emptyTitle, systemImage: filter.emptySymbol, detail: filter.emptySentence, actionTitle: nil,
+            action: {})
+            // The element wraps the words, before the frame centres it in the room the list leaves (item 3562).
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("home.filter.empty")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -1681,7 +1673,8 @@ struct BotRowView: View {
             LivingBotFace(id: bot.id, look: bot.record.look, size: 44, alive: stand.state.isLive)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(bot.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(bot.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .accessibilityIdentifier("home.botRowTitle")
                     if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
@@ -1731,8 +1724,8 @@ func botLabel(_ bot: Bot, stand: RowStand) -> String {
     return parts.joined(separator: ", ")
 }
 
-/// The chips over the search (the owner's ask of 2026-11-27, after Grok's): All, Messages, Bots, Files, in a row that
-/// scrolls sideways when the words are large; the chosen one in ink.
+/// The chips over the search: All, Messages, Bots, Files, in a row that scrolls sideways when the words are large.
+/// They are the same `Chip` as Home's filters, so a chosen chip is one look everywhere.
 struct SearchChips: View {
     @Binding var scope: SearchScope
 
@@ -1741,20 +1734,9 @@ struct SearchChips: View {
             HStack(spacing: Space.xs) {
                 ForEach(SearchScope.allCases, id: \.self) { chip in
                     let on: Bool = chip == scope
-                    Button { scope = chip } label: {
-                        Text(searchScopeTitle(chip))
-                            .textRole(.footnote).fontWeight(.medium)
-                            .foregroundStyle(on ? Tone.onAction : Tone.text)
-                            .padding(.horizontal, Space.m)
-                            .frame(minHeight: 34)
-                            .background(on ? Tone.action : Tone.nested, in: Capsule())
-                            .contentShape(HitArea())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minHeight: Metric.hit)
-                    .haptic(.selection, trigger: on)
-                    .accessibilityAddTraits(on ? [.isSelected] : [])
-                    .accessibilityIdentifier("search.chip.\(chip.rawValue)")
+                    Chip(title: searchScopeTitle(chip), systemImage: nil, isSelected: on) { scope = chip }
+                        .haptic(.selection, trigger: on)
+                        .accessibilityIdentifier("search.chip.\(chip.rawValue)")
                 }
             }
             .padding(.horizontal, Space.gutter)
@@ -1796,6 +1778,7 @@ struct HomeResults: View {
     let muted: Set<String>
     let open: (BotRoute) -> Void
     let pick: (SearchScope) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.groupedGutter) {
@@ -1843,9 +1826,11 @@ struct HomeResults: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 // A chat older than the ones the phone holds has no title here (the search names none).
                                 if !title(of: hit.threadId).isEmpty {
-                                    Text(title(of: hit.threadId)).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                                    Text(title(of: hit.threadId)).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                                 }
-                                Text(snippetText(hit.snippet)).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
+                                Text(snippetText(hit.snippet)).textRole(.footnote).foregroundStyle(Tone.secondary)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                             }
                             .frame(maxWidth: .infinity, minHeight: Metric.rowWithDescription, alignment: .leading)
                             .padding(.horizontal, Space.gutter)
@@ -2272,7 +2257,8 @@ struct TeamRowView: View {
                 .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(group.team.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(group.team.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .accessibilityIdentifier("home.teamRowTitle")
                     if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }

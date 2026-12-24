@@ -216,7 +216,8 @@ struct ExperimentalBadge: View {
             .foregroundStyle(Tone.secondary)
             .padding(.horizontal, Space.xs)
             .padding(.vertical, 1)
-            .background(Tone.nested, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            // A capsule, as every other small label of the app, not a corner of its own.
+            .background(Tone.nested, in: Capsule())
             .accessibilityLabel(String(localized: "Experimental: not yet proven, it may not work as described", comment: "VoiceOver: the Experimental badge"))
             .accessibilityIdentifier("experimental.badge")
     }
@@ -233,14 +234,16 @@ struct RadioRow: View {
     var body: some View {
         let row: ListRowMetrics = density.metrics
         Button(action: select) {
-            HStack(spacing: Space.s) {
+            HStack(alignment: .center, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(title).textRole(.body).foregroundStyle(Tone.text)
                     if let description {
                         Text(description).textRole(.footnote).foregroundStyle(Tone.secondary)
+                            // The check keeps its column: without this the words ran under it at the accessibility sizes.
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Spacer(minLength: Space.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark").font(.system(.callout, weight: .semibold))
                     .foregroundStyle(Tone.text)
                     .opacity(isSelected ? 1 : 0)

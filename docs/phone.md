@@ -367,7 +367,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    Routines, Manager review, Activity, an agent's approvals, reasoning effort, actions and instructions, and a Notifications switch that is the phone's own count of its unread chats and what waits
    on the owner on the home: the Mac has no push setting per bot; the bot and group profiles share a layout,
    `ProfileLayout` in `ios/Next/App/Profile.swift`, item 2289: the header (the face, a group's overlapping faces, the
-   name, one line, a bot's role or a group's purpose or "Group chat · N bots", and Edit), Chats (Start fresh and Chats,
+   name, a bot's role or a group's purpose (three lines at most for a bot, whole at the accessibility text sizes) or
+   "Group chat · N bots", and Edit), Chats (Start fresh and Chats,
    at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as the Chats button's sheet;
    no recent chats are listed on a profile, item 3505), the notices,
    Library and Computer, Configure and Notifications, in that order, with the
@@ -543,7 +544,7 @@ the bot's header.
 
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
    The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
-   using the time of the last successful contact. Home says it once under the Chats title in every
+   using the time of the last successful contact. Home says it once under its head in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
    open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
    seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
@@ -830,9 +831,9 @@ models without tools, marked "Chat only, no actions". The conversation scrolls u
 (item 360): a table or a block of code wider than the screen scrolls sideways in its own box, and a step's command or
 tool name stays on its row's one line, cut by an ellipsis (items 512 and 513). A helper's row, shown in the conversation
 only while it asks you something (item 2677), is two lines (items 1281 and 1331): its face, the job as its title, then
-what it does now, each cut by an ellipsis rather than wrapped, with the word of its
-state over its time at the right and the chevron; the way to its own page shows on the row once it is open. The group's
-own head is one line. The details rise from the foot
+what it does now, each cut by an ellipsis rather than wrapped (whole at the accessibility text sizes, item 4101), with
+the word of its state over its time at the right and the chevron; the way to its own page shows on the row once it is
+open. The group's own head is one line. The details rise from the foot
 as a sheet with a grabber, and a drag of its head down closes it, one card of sections (item 2173); its Lineage (item
 1332: the task and its helpers, each with how long it has worked and a dot for how it stands) and says of each agent its
 state, its model and what it does now, or did last for one that ended. Dot's computer stands in it
@@ -1485,7 +1486,7 @@ for the owner, as ever.
 Dot can reach on your Mac and iPhone". Three groups of rows: Plugins, Memory and How Dot asks; Mail, Calendar, Contacts
 and Passwords; Devices, Browser and Location. Each row has its name and where it stands on one line, the state at the
 right (under the name when the two do not fit, as at the accessibility text sizes, so neither is cut), and what Dot does
-with it in a line under them, cut with an ellipsis. The state is in grey for how it stands ("25 added", "Connected",
+with it in a line under them, cut with an ellipsis and whole at the accessibility text sizes. The state is in grey for how it stands ("25 added", "Connected",
 "Limited access", "While open", "Dot's own Chrome", the approval mode's own title or "Free
 mode"), in the accent a step the owner can take ("Connect", "Off in iPhone Settings", "Set up on your Mac"). A tap does
 that step. Access is the one place of those pages (item 2649, the owner's ask of 2026-12-05: one place per job):

@@ -1,7 +1,22 @@
 import SwiftUI
 
-/// The empty state of a list or screen: a still glyph, the title and one line, in the palette's ink.
+/// The empty state of a list or screen, in the middle of the room it is given.
 struct EmptyState: View {
+    let title: String
+    let systemImage: String
+    let detail: String?
+    let actionTitle: String?
+    let action: () -> Void
+
+    var body: some View {
+        EmptyStateWords(title: title, systemImage: systemImage, detail: detail, actionTitle: actionTitle, action: action)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// What an empty state says, no larger than its words: a still glyph, the title and one line, in the palette's ink.
+struct EmptyStateWords: View {
     let title: String
     let systemImage: String
     let detail: String?
@@ -26,8 +41,6 @@ struct EmptyState: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
     }
 }
 
