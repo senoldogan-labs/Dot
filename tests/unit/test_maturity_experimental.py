@@ -32,6 +32,7 @@ EXPERIMENTAL: dict[str, str] = {
     "Command schedules (item 2323)": "docs/memory-and-schedules.md",
     "Schedule pre-check scripts (item 1855)": "docs/memory-and-schedules.md",
     "Cua background driver (items 2007 and 2489)": "docs/browser-and-computer-use.md",
+    "Safari read and act (item 1959)": "docs/browser-and-computer-use.md",
     "Custom providers (`[providers.*]`, item 1949)": "docs/models.md",
     "Morning brief": "docs/proactive.md",
     "Evening check-in": "docs/proactive.md",

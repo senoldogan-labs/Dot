@@ -10,7 +10,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any, Literal
 
-from dotagent.core.errors import DesktopError
+from dotagent.core.errors import DesktopError, ScriptTimedOut
 from dotagent.core.logs import get_logger
 from dotagent.core.text import truncate_middle
 from dotagent.desktop import views
@@ -212,6 +212,7 @@ async def run_osascript(
     env: Mapping[str, str] | None = None,
     targets: tuple[str, ...] = (),
     owner_hold: RemoteHold | None = None,
+    given: str | None = None,
 ) -> str:
     """The script's result as text, ``osascript`` started by ``confinement`` (the words of a run's sandbox, or
     none) with the environment ``env`` (``None``: Dot's own). ``argv`` reaches the script's ``run`` handler as its
@@ -221,7 +222,9 @@ async def run_osascript(
     tool's own timeout) is killed, so it never goes on acting on the Mac without its run. What a run's script starts
     (``do shell script``) has ``env`` too, so a run's script is given the environment its commands are: without the
     variables that look like secrets (items 555 and 1293). ``targets`` are the applications the
-    script names: when it times out, the windows they show say what it may be waiting for (item 751)."""
+    script names: when it times out, the windows they show say what it may be waiting for (item 751). ``given`` reaches
+    the script on its standard input: every program of this Mac reads the arguments of another, and a text may hold
+    a password (item 4093)."""
     start = partial(
         asyncio.create_subprocess_exec,
         *confinement,
@@ -232,6 +235,7 @@ async def run_osascript(
         script,
         "--",
         *argv,
+        stdin=None if given is None else asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         env=env,
@@ -239,12 +243,14 @@ async def run_osascript(
     )
     process = await start() if owner_hold is None else await _owned_spawn(start, owner_hold)
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout_s)
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(None if given is None else given.encode("utf-8")), timeout_s
+        )
     except TimeoutError as error:
         _kill_group(process)
         await _reaped(process)
         shown: str = await _windows_of_targets(targets)
-        raise DesktopError(
+        raise ScriptTimedOut(
             f"osascript did not finish within {timeout_s:g} s"
             + (f"; {shown}" if shown else "")
             + ("; macOS may also be showing" if shown else "; macOS may be showing")

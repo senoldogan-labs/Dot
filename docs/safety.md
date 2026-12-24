@@ -289,7 +289,9 @@ left of the day. Over a cap, on a site not listed, or when the page does not sho
 in every mode, `yolo` and free mode too: Dot makes that payment only if you let it from the hand-off's card (below).
 A payment over the caps that you let it make counts against the site's day as well (item 3965).
 The caps make a question only of a payment Dot can check right before the click (the lone click of a named button with
-its amount, below); a batch or a click at a pixel is handed off. The caps are plain numbers compared with the number on
+its amount, below); a batch or a click at a pixel is handed off. A payment in Safari is always handed to you, who
+press the button yourself: no allowance, no typed yes and no one-click choice reaches `safari_act` (item 4093). The caps
+are plain numbers compared with the number on
 the page, whatever its currency, so list sites that bill in one currency. Empty by default.
 
 **What counts against a site's day** (item 3684). The amount is counted as the step goes ahead, before the click, so

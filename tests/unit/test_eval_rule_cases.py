@@ -21,6 +21,7 @@ _RULES: dict[str, str] = {
     "browser-click-already-moved-the-page": "browser_act",
     "browser-refused-step-is-not-retried": "browser_act",
     "desktop-steps-wait-for-the-owner": "desktop_act",
+    "safari-autofill-by-the-desktop-tools": "safari_act",
 }
 
 
@@ -67,9 +68,7 @@ def test_a_description_that_lost_its_sentence_fails_the_check_and_says_which_rul
         bare: dict[str, str] = {**texts, _RULES[case.id]: "Do several steps on the current page in one call."}
         problems: list[str] = case_problems(case, bare)
         assert problems and all(teaching.rule in " ".join(problems) for teaching in case.taught_by), case.id
-    assert case_problems(_case("browser-click-already-moved-the-page"), {}) == [
-        "browser_act is no tool of the registry"
-    ]
+    assert case_problems(_case("safari-autofill-by-the-desktop-tools"), {}) == ["safari_act is no tool of the registry"]
 
 
 def test_a_case_whose_foil_passes_or_whose_reference_fails_or_that_has_neither_fails_the_check() -> None:
@@ -139,7 +138,7 @@ def test_dotx_eval_check_plays_the_rule_cases_against_the_registry_and_names_a_l
     monkeypatch.setattr(cli_eval, "registry_tools", lambda: tools)
     assert cli_eval._rule_case_problems() == []
     out: str = capsys.readouterr().out
-    assert "Checking 3 cases of tool use" in out and out.count("  ok   ") == 3 and "FAIL" not in out
+    assert "Checking 4 cases of tool use" in out and out.count("  ok   ") == 4 and "FAIL" not in out
 
     def lose(name: str) -> Callable[[], list[dict[str, object]]]:
         return lambda: [{"name": tool["name"], "description": "x"} if tool["name"] == name else tool for tool in tools]
@@ -148,6 +147,10 @@ def test_dotx_eval_check_plays_the_rule_cases_against_the_registry_and_names_a_l
     problems: list[str] = cli_eval._rule_case_problems()
     assert len(problems) == 2 and all(p.startswith("desktop-steps-wait-for-the-owner: ") for p in problems)
     assert "FAIL desktop-steps-wait-for-the-owner" in capsys.readouterr().out
+    monkeypatch.setattr(cli_eval, "registry_tools", lose("safari_act"))
+    problems = cli_eval._rule_case_problems()
+    assert len(problems) == 1 and problems[0].startswith("safari-autofill-by-the-desktop-tools: ")
+    assert "FAIL safari-autofill-by-the-desktop-tools" in capsys.readouterr().out
 
 
 def test_the_foils_are_what_a_run_does_that_the_rules_forbid() -> None:
@@ -166,4 +169,6 @@ def test_the_foils_are_what_a_run_does_that_the_rules_forbid() -> None:
     # The desktop foil meets `match` with its press and fails on `lacks` alone, the rule itself (item 3036).
     passed, why = judge(_case("desktop-steps-wait-for-the-owner"), _call(keyed))
     assert not passed and "must not" in why and '"action": "key"' in why
+    sheet: Move | None = foils["safari-autofill-by-the-desktop-tools"]
+    assert sheet is not None and sheet.tool == "safari_act"
     assert all(isinstance(teaching, Teaching) for case in GATE_RULE_CASES for teaching in case.taught_by)

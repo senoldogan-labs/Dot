@@ -8,11 +8,11 @@ import sys
 from typing import Literal
 
 from dotagent.core.types import FrozenModel
-from dotagent.tools.groups import _PURPOSES, CORE_GROUP
+from dotagent.tools.groups import _PURPOSES, CORE_GROUP, SAFARI_GROUP
 
 type HostPlatform = Literal["macos", "linux", "windows", "other"]
 
-_MACOS_ONLY_GROUPS: frozenset[str] = frozenset({"desktop", "codes"})
+_MACOS_ONLY_GROUPS: frozenset[str] = frozenset({"desktop", SAFARI_GROUP, "codes"})
 # Derived directly from ``dotagent.tools.groups`` so the portable set stays in lockstep with real group names.
 PORTABLE_TOOL_GROUPS: frozenset[str] = frozenset({CORE_GROUP, *_PURPOSES}) - _MACOS_ONLY_GROUPS
 
@@ -23,6 +23,7 @@ class HostCapabilities(FrozenModel):
     platform: HostPlatform
     desktop_control: bool
     apple_script: bool
+    safari: bool
     imessage: bool
     keychain: bool
     launchd: bool
@@ -52,6 +53,7 @@ def detect_capabilities(platform_name: str | None = None) -> HostCapabilities:
         platform=host,
         desktop_control=is_mac,
         apple_script=is_mac,
+        safari=is_mac,
         imessage=is_mac,
         keychain=is_mac,
         launchd=is_mac,
@@ -69,6 +71,8 @@ def supported_tool_groups(caps: HostCapabilities) -> frozenset[str]:
     groups: set[str] = set(PORTABLE_TOOL_GROUPS)
     if caps.desktop_control or caps.apple_script:
         groups.add("desktop")
+    if caps.safari:
+        groups.add(SAFARI_GROUP)
     if caps.imessage:
         groups.add("codes")
     return frozenset(groups)

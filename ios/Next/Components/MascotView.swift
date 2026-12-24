@@ -214,7 +214,7 @@ func mascotToolWords(_ tool: String) -> String {
     case "memory", "memory_save", "memory_update": return String(localized: "🧠 Remembering", comment: "Chat header under Dot's name: Dot works on its notes (item 3009)")
     default: break
     }
-    if tool.hasPrefix("browser_") { return String(localized: "🌐 Browsing", comment: "Chat header under Dot's name: Dot works in the browser (item 3009)") }
+    if tool.hasPrefix("browser_") || tool.hasPrefix("safari_") { return String(localized: "🌐 Browsing", comment: "Chat header under Dot's name: Dot works in the browser (item 3009)") }
     if tool.hasPrefix("desktop_") { return String(localized: "🖥️ Using the Mac", comment: "Chat header under Dot's name: Dot works on the Mac's screen (item 3009)") }
     if tool.hasPrefix("schedule_") { return String(localized: "📅 Planning", comment: "Chat header under Dot's name: Dot sets up a schedule (item 3009)") }
     return String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")

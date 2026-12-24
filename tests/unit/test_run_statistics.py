@@ -24,6 +24,7 @@ from dotagent.store.db import Store
 from dotagent.store.endings import GOAL_CHECK_MARK, GOAL_CHECK_UNAVAILABLE, RESULT_STALLED, RESULT_STOPPED
 from dotagent.store.models import MemoryScore, RunRecord, RunStatus
 from dotagent.store.stats import (
+    ACT_TOOLS,
     ActStats,
     DayOutcomes,
     LearningStats,
@@ -285,6 +286,19 @@ def test_the_acts_the_slowdown_curve_and_the_sites_come_from_the_counted_events(
         ("x.com", 2, 1, 0),
         ("Safari", 1, 1, 1),
     ]
+
+
+@pytest.mark.parametrize("tool", sorted(ACT_TOOLS))
+async def test_the_calls_of_every_act_tool_are_counted(tmp_path: Path, tool: str) -> None:
+    """Item 4093: Safari's batches were an act by name and missing from the counts, which named two tools."""
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
+    thread = await store.create_thread("t", "test")
+    run: RunRecord = await _run(store, thread.id, "ollama:a", "done", "answer", 1, 10)
+    await _events(store, run.id, [_act_result(tool, "shop.example", 1, True, 2.0)])
+    await store.close()
+    stats: RunStatistics = collect_statistics(tmp_path / "dot.sqlite3", time.time() - DAY_S)
+    assert _by_model(stats)["ollama:a"].acts == ActStats(acts=1, single=1, failed=0, seconds_median=2.0)
+    assert [(entry.site, entry.acts.acts) for entry in stats.sites] == [("shop.example", 1)]
 
 
 def test_tool_health_lists_the_highest_failure_rate_first_and_names_the_share(database: Path) -> None:

@@ -65,6 +65,9 @@ AUTO: AgentConfig = DEFAULTS.model_copy(update={"tool_surface": "auto"})
         ("browser_open", "browser"),
         ("desktop_act", "desktop"),
         ("apple_script", "desktop"),
+        ("safari_open", "safari"),
+        ("safari_read", "safari"),
+        ("safari_act", "safari"),
         ("schedule_list", "schedule"),
         ("terminal_send", "terminal"),
         ("create_agent", "team"),
@@ -115,6 +118,7 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
         # The Dot Next app's calendars, reminders and location (item 2051).
         "phone_app",
         "desktop",
+        "safari",
     )
     # A research run makes no agent (item 307), so it has no team group; message_agent is core. It reads the owner's
     # mail and calendars (item 424).
@@ -132,6 +136,7 @@ def test_the_core_group_holds_what_most_runs_need_and_is_about_a_third_of_the_to
         "judge",
         "phone_app",
         "desktop",
+        "safari",
     )
     core: tuple[ToolSpec, ...] = offered_specs(TASK_SPECS, frozenset({CORE_GROUP}))
     assert {spec.name for spec in core} == {
@@ -189,6 +194,7 @@ def test_the_tools_of_the_groups_that_are_off_are_hidden_with_their_group() -> N
         "accounts",
         "browser",
         "desktop",
+        "safari",
         "drafts",
         "chats",
         "pages",
@@ -206,6 +212,19 @@ def test_the_tools_of_the_groups_that_are_off_are_hidden_with_their_group() -> N
         "video",
     }
     assert (hidden["apple_script"], hidden["browser_open"]) == ("desktop", "browser")
+
+
+def test_a_task_in_safari_does_not_carry_the_macs_schemas_and_a_task_on_the_mac_does_not_carry_safaris() -> None:
+    """Item 2841: Safari's three tools are a group of their own, so turning one group on brings the other's schemas
+    only when a run needs both."""
+    safari: frozenset[str] = frozenset(
+        spec.name for spec in offered_specs(TASK_SPECS, frozenset({CORE_GROUP, "safari"}))
+    )
+    mac: frozenset[str] = frozenset(spec.name for spec in offered_specs(TASK_SPECS, frozenset({CORE_GROUP, "desktop"})))
+    assert {"safari_open", "safari_read", "safari_act"} <= safari
+    assert not {name for name in safari if name.startswith("desktop_")} and "apple_script" not in safari
+    assert {"desktop_act", "desktop_snapshot", "apple_script"} <= mac
+    assert not {name for name in mac if name.startswith("safari_")}
 
 
 def _inputs(tool_names: list[str]) -> PromptInputs:
@@ -293,6 +312,8 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "(desktop_apps, desktop_open_app, "
         "desktop_snapshot, desktop_screenshot, desktop_act, desktop_read, desktop_clipboard_read, "
         "desktop_clipboard_write, apple_script)",
+        "- safari: the owner's own Safari, where they are signed in: open a page, read it and act on it "
+        "(safari_open, safari_read, safari_act)",
     ]
 
 
@@ -457,14 +478,6 @@ def test_use_tools_takes_a_group_as_a_model_writes_it() -> None:
     again: ToolOutcome = _outcome("1", "use_tools", {"group": "browser"}, ok("on"))
     near: list[str] = [*tools, "mcp__browser-use__open"]
     assert _turned_on([again], near, off, frozenset({CORE_GROUP, "browser"})) == ()
-
-
-async def test_a_stored_run_that_turns_on_the_safari_group_is_told_safari_control_was_removed() -> None:
-    """Item 3241: a run stored before the Safari tools left may still call ``use_tools("safari")``; it gets one sentence
-    that names the browser and desktop tools instead, and the group is no longer among any run's groups."""
-    refused: ToolResult = await _use_tools("safari", None)
-    assert refused.is_error and refused.text.startswith("Safari control was removed (item 3241)")
-    assert not any(group_of(name) == "safari" for name in REGISTRY.tools)
 
 
 async def test_a_stored_run_that_turns_on_the_proof_group_is_told_the_proof_tool_was_removed() -> None:

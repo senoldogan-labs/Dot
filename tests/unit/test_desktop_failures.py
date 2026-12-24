@@ -41,7 +41,7 @@ class _Osascript:
     returncode: int | None = None
     pid: int = 424242
 
-    async def communicate(self) -> tuple[bytes, bytes]:
+    async def communicate(self, given: bytes | None = None) -> tuple[bytes, bytes]:
         await asyncio.sleep(30)
         return b"", b""
 

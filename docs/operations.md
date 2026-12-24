@@ -230,12 +230,12 @@ at the full surface with the desktop on, may not grow. `tests/fixtures/tool_budg
 target (60 tools, 20,000 characters); `tests/unit/test_tool_budget.py` reads them against the checked-in
 `tests/fixtures/prompt_surface/tools.json`, so it runs on Linux, and `summary.txt` there says the two measured numbers. A
 change that merges or removes tools lowers the ceiling in the same pull request; one that needs a new tool deletes or
-merges another first. The one raise so far is item 4071: the owner asked for `browser_handoff` as a tool of its own,
-with the signatures of the other browser tools unchanged.
+merges another first. Two raises so far, both at the owner's word: item 4071, `browser_handoff` as a tool of its own
+with the signatures of the other browser tools unchanged, and item 4093, the three tools of the owner's own Safari.
 
 The twelve largest tool schemas (`show_cards`, `browser_act`, `desktop_act`, `schedule_create`, `memory`, `web_fetch`,
-`delegate`, `update_plan`, `finish`, `ask_secret`, `shell` and `show_page`) have a ceiling of their own in the same file,
-in the tokens the model is sent (`tool_wire_tokens`: each tool's name, description and parameters as compact JSON at 3.2
+`delegate`, `update_plan`, `finish`, `safari_act`, `shell` and `show_page`) have a ceiling of their own in the
+same file, in the tokens the model is sent (`tool_wire_tokens`: each tool's name, description and parameters as compact JSON at 3.2
 characters a token, 8,100 in all, down from 11,546; item 3007). Their words are what a model reads before its first
 step, so a shorter description is behaviour: `dotx eval tools` plays it before it merges, and a revert of one tool's
 file undoes only that tool's words. Page text, window text and a helper's report each reach a run inside a fence, and the
@@ -467,10 +467,11 @@ eval ab`. `eval ab` plays each case with arm B, A and A again, judges B against 
 and prints the noise band and the verdict like `eval ablate`, with each arm's passes and fresh input tokens; it asks for at
 least 40 cases. The commands to baseline a model are in the pull request that added them.
 
-**The gates for the rules a tool's description teaches** (item 3030). Three rules reach the model only in the description of a
-tool, and a change that shortens descriptions can drop one while every check stays green: a click that already moved the
-page is never sent twice and a step the browser refuses is not retried (`browser_act`), and pointer and key steps wait
-while the owner is using the Mac (`desktop_act`).
+**The gates for the rules a tool's description teaches** (item 3030). Four rules reach the model only in the
+description of a tool, and a change that shortens descriptions can drop one while every check stays green: a click that already moved the
+page is never sent twice and a step the browser refuses is not retried (`browser_act`), pointer and key steps wait while
+the owner is using the Mac (`desktop_act`), and Safari's AutoFill and passwords go through the desktop tools
+(`safari_act`).
 `GATE_RULE_CASES` in `evals/tool_cases.py` holds one case of tool use for each (played by `dotx eval tools --set gate`, one
 call each, a model on the Mac's side). A case brings its `reference` (a call that passes), its `foil` (the call the rule
 forbids) and `taught_by`, the sentences a description of the tool must hold. `dotx eval check` requires that the reference

@@ -67,7 +67,11 @@ public enum ToolKind: String, Sendable, Equatable, CaseIterable {
     public static func of(_ tool: String) -> ToolKind {
         let name: String = tool.lowercased()
         if name == "delegate" || name == "task" || name.hasPrefix("agent") { return .helper }
-        if name.hasPrefix("browser") || name.contains("fetch") || name.hasPrefix("web") || name.contains("url") { return .web }
+        if name.hasPrefix("browser") || name.hasPrefix("safari") || name.contains("fetch") || name.hasPrefix("web")
+            || name.contains("url")
+        {
+            return .web
+        }
         if name.hasPrefix("screen") || name.hasPrefix("computer") || name.contains("mouse") || name.contains("keyboard")
             || name.hasPrefix("desktop")
         {
