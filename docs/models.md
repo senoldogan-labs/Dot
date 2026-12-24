@@ -307,6 +307,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
 - **Ollama**: `[providers.ollama] base_url` is `http://localhost:11434` by default. Cloud models go through the local
   server, so nothing else is needed once you are signed in. `OLLAMA_API_KEY` is only for the hosted web search and for
   talking to ollama.com directly.
+  A call's tools and pictures go only to a model whose capabilities (`/api/show`) take them: a model that cannot
+  call tools refuses a call that needs them, in words, and a model that cannot see is sent no picture, with the
+  omission said in the message. A server too old to list capabilities says nothing either way, and its models are
+  sent what they were sent before (item 4121).
 - **Ollama on this Mac in every model list** (item 2203): while the local server answers, Ollama stays in each model
   list (the chat's settings, Settings › AI services, **Try another model** on a declined task), though it has no model
   the list can take. `GET /api/models` lists only the models that can chat: an embedding model (`bge-m3`, which the
@@ -363,6 +367,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   One read of the list runs at a time, and a model call waits for it only while Dot has no list yet, at most 20 seconds.
   A read that fails keeps the list Dot has and is tried again after a minute; with none read yet, a call takes its model
   as one the list does not name.
+  A call's tools and pictures go only to a model the list says takes them: a model that cannot call tools refuses a
+  call that needs them, in words, and a model that cannot see is sent no picture, with the omission said in the
+  message; a model the list does not name is sent what it was sent before (item 4121).
   `[providers.openrouter] routing` sets, by a model's id, how OpenRouter chooses the provider that serves it (item 737):
   the request carries it as OpenRouter's `provider` object
   (https://openrouter.ai/docs/guides/routing/provider-selection), with `sort` (`"price"`, `"throughput"` or

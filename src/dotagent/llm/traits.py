@@ -4,9 +4,9 @@ from collections.abc import Iterable
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import ConfigError
+from dotagent.core.errors import ConfigError, ProviderError
 from dotagent.core.types import FrozenModel
-from dotagent.llm.types import Effort, ModelInfo
+from dotagent.llm.types import ChatRequest, Effort, Message, ModelInfo
 
 # Meaning of every reasoning label on one scale, so a neutral effort can be matched to the closest label of a model.
 # ``none`` is the word OpenAI uses for ``off``; ``on`` stands for the default amount of thinking of a plain switch.
@@ -117,3 +117,35 @@ def info_from_traits(model: str, traits: ModelTraits, free: bool) -> ModelInfo:
         efforts=efforts_of(traits),
         free=free,
     )
+
+
+def _without_pictures(message: Message) -> Message:
+    """``message`` with its pictures left out and the omission said where they stood, as a history trimmed for a
+    model that cannot see says it (item 3463)."""
+    count: int = len(message.images)
+    note: str = f"[{count} picture{'s' if count != 1 else ''} omitted: this model cannot see pictures]"
+    content: str = f"{message.content}\n{note}" if message.content else note
+    return message.model_copy(update={"images": (), "content": content})
+
+
+def sent_as_model_can(request: ChatRequest, tools: bool | None, vision: bool | None) -> ChatRequest:
+    """``request`` as a model that can do ``tools``/``vision`` may be sent it (item 4121); ``None`` is not known.
+
+    A model known not to call tools refuses a call that needs them, before anything is sent: dropping the tools
+    would leave a plain answer standing for work that was never done, where the loop likewise refuses such a model
+    for a task. A model known not to see pictures is sent none, with the omission said in the message, as the loop
+    already leaves a blind model's pictures out. What is not known is sent as before: a list that could not be
+    read, or a server too old to say, must not break a model that works.
+    """
+    if request.tools and tools is False:
+        raise ProviderError(
+            f"{request.model} cannot call tools, so the tools this call needs were not sent to it. "
+            "Choose a model that calls tools.",
+            {"model": request.model},
+        )
+    if vision is not False or not any(message.images for message in request.messages):
+        return request
+    messages: tuple[Message, ...] = tuple(
+        _without_pictures(message) if message.images else message for message in request.messages
+    )
+    return request.model_copy(update={"messages": messages})

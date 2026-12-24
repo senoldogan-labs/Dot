@@ -46,7 +46,7 @@ from dotagent.llm.provider_errors import (
     classify_generic,
     classify_openrouter,
 )
-from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank
+from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank, sent_as_model_can
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, StreamDelta
 from dotagent.llm.wire import get_float, get_int, get_list, get_obj, get_str
 
@@ -348,7 +348,13 @@ class OpenRouterProvider:
             return await self._complete_once(request.model_copy(update={"max_output_tokens": lowered}), sink)
 
     async def _complete_once(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        traits: ModelTraits = await self._traits(request.model)
+        found: ListedModel | None = await self._found(request.model)
+        traits: ModelTraits = _UNLISTED if found is None else found.traits
+        # Tools and pictures go only to a model the list says takes them; one it does not name, or a list that
+        # could not be read, is sent as before (item 4121).
+        request = sent_as_model_can(
+            request, None if found is None else found.tools, None if found is None else found.traits.vision
+        )
         body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, f"openrouter:{request.model}")
         routing: OpenRouterRouting | None = routing_for(self._config.routing, request.model)
         classify: StatusClassifier = classify_openrouter

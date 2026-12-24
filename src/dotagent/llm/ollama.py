@@ -43,7 +43,7 @@ from dotagent.llm.ollama_local import ends_pull, full_name
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.sent_size import note_sent
-from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
+from dotagent.llm.traits import effort_ladder, is_known_label, label_rank, sent_as_model_can
 from dotagent.llm.types import (
     ChatRequest,
     DeltaSink,
@@ -206,11 +206,13 @@ def to_wire_messages(messages: tuple[Message, ...], origin: str) -> list[JsonObj
 
 class OllamaModelDetails(FrozenModel):
     """What ``/api/show`` tells us about a model, including which ``think`` values it accepts and whether it can
-    ``chat`` (an embedding model, which only turns text into numbers, cannot)."""
+    ``chat`` (an embedding model, which only turns text into numbers, cannot). ``capabilities_known`` is whether
+    the server listed capabilities at all: one too old to list them says nothing of tools or vision either way."""
 
     info: ModelInfo
     think_values: tuple[str | bool, ...]
     chat: bool
+    capabilities_known: bool
 
 
 def _advertised_levels(values: tuple[str | bool, ...]) -> list[str]:
@@ -269,7 +271,10 @@ def num_ctx_for(model: str, config: OllamaConfig) -> int:
 
 
 def build_chat_payload(request: ChatRequest, details: OllamaModelDetails, config: OllamaConfig) -> JsonObject:
-    """The body of a chat request, which asks Ollama for a window of ``num_ctx`` tokens (:func:`num_ctx_for`)."""
+    """The body of a chat request, which asks Ollama for a window of ``num_ctx`` tokens (:func:`num_ctx_for`).
+    Tools and pictures go only to a model whose listed capabilities take them (:func:`sent_as_model_can`)."""
+    known: bool = details.capabilities_known
+    request = sent_as_model_can(request, details.info.tools if known else None, details.info.vision if known else None)
     options: JsonObject = {"num_ctx": num_ctx_for(request.model, config)}
     if request.temperature is not None:
         options["temperature"] = request.temperature
@@ -434,7 +439,9 @@ def parse_model_details(model: str, shown: JsonObject) -> OllamaModelDetails:
     # A model that says it embeds and not that it completes is an embedding model; any other, one a server too old to
     # list capabilities says nothing of among them, is taken to chat, as before.
     chat: bool = "embedding" not in caps or "completion" in caps
-    return OllamaModelDetails(info=info, think_values=values, chat=chat)
+    return OllamaModelDetails(
+        info=info, think_values=values, chat=chat, capabilities_known=isinstance(capabilities, list)
+    )
 
 
 def _on_this_mac(base_url: str) -> bool:
