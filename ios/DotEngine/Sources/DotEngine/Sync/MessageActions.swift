@@ -37,10 +37,11 @@ public func endedWaitingOnOwner(
 /// `GOAL_CHECK_MARK`): the check's own words, the run inspector's, never the answer's (item 2130).
 let goalCheckMark: String = "\n\n---\nGoal check: "
 
-/// A run's answer as the owner reads it: its words before the goal check's note, if it has one. Pure.
+/// A run's answer as the owner reads it: its words before the goal check's note, if it has one, and without the markup
+/// of a tool call an older run stored in it (`withoutCallMarkup`). Pure.
 public func answerWords(_ result: String) -> String {
-    guard let mark: Range<String.Index> = result.range(of: goalCheckMark) else { return result }
-    return String(result[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let mark: Range<String.Index> = result.range(of: goalCheckMark) else { return withoutCallMarkup(result) }
+    return withoutCallMarkup(String(result[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
 /// The mark under which the owner's answer to a question of a run stands in the goal of the run that carries the work on

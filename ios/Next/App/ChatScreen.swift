@@ -159,10 +159,14 @@ private struct EndsUnderHead: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             if line > 0 {
-                VStack(spacing: 0) {
-                    Tone.chatGround.frame(height: max(0, line - Space.l))
-                    LinearGradient(colors: [Tone.chatGround, Tone.chatGround.opacity(0)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: min(line, Space.l))
+                GeometryReader { ground in
+                    // In a sheet the ground starts below the top of the screen, which `line` is measured from (item 4042).
+                    let height: CGFloat = max(0, line - ground.frame(in: .global).minY)
+                    VStack(spacing: 0) {
+                        Tone.chatGround.frame(height: max(0, height - Space.l))
+                        LinearGradient(colors: [Tone.chatGround, Tone.chatGround.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: min(height, Space.l))
+                    }
                 }
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
@@ -272,6 +276,8 @@ struct ChatScreen: View {
     @State private var stepsShown: Bool = false
     /// The task the tasks sheet or a toast opened (item 2013).
     @State private var openedTask: String?
+    /// The task whose result's line was tapped: the sheet over this chat shows its chat (item 4042).
+    @State private var resultTask: String?
     /// The arrival's one look at the chat's tasks is done (item 3602): the This chat's tasks sheet never opens by itself again.
     @State private var arrivalSettled: Bool = false
     /// Where the owner's last message went, when it went to another task than this screen's (item 2013).
@@ -1179,8 +1185,11 @@ struct ChatScreen: View {
             }
         case .workReport(_, let report):
             WorkReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
-        case .taskResult(_, let shown):
-            DotNoteRow(text: String(localized: "A task's result reached this chat: \(shown)", comment: "Chat: the result of a task the owner handled in another chat reached this one; the argument is the task, who did it and the result's start"))
+        case .taskResult(_, let title, let task):
+            TaskResultRow(title: title) {
+                resultTask = task
+                panel = .taskResult
+            }
         case .modelSwitched(_, let from, let to, let reason):
             ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
         case .condensed(_, let flaw):
@@ -1963,6 +1972,10 @@ struct ChatScreen: View {
             LiveAgentsSheet(thread: thread, members: botChat?.team != nil, close: { self.panel = nil })
         case .tasks:
             TasksSheet(thread: thread, open: { openTask($0) }, close: { self.panel = nil })
+        case .taskResult:
+            if let resultTask {
+                TaskChatSheet(thread: resultTask, from: thread, chatSwitch: chatSwitch, close: { self.panel = nil })
+            }
         case .chats:
             if let chatSwitch, chatsPlace != .elsewhere {
                 BotChatsSheet(chatSwitch: chatSwitch, close: { self.panel = nil })
@@ -2236,6 +2249,30 @@ private struct PushedTaskChat: View {
         ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
             .environment(\.pushedFrom, from)
             .environment(\.chatSwitch, chatSwitch?.leaving { dismiss() })
+    }
+}
+
+/// A task's chat in a sheet over the chat its result reached (item 4042), handed that chat's owner's chats by hand as a
+/// pushed task is: choosing a chat there closes the sheet and opens it on the owner's screen.
+private struct TaskChatSheet: View {
+    let thread: String
+    let from: String
+    let chatSwitch: ChatSwitch?
+    let close: @MainActor @Sendable () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
+                .environment(\.pushedFrom, from)
+                .environment(\.chatSwitch, chatSwitch?.leaving(close))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
+                    }
+                }
+        }
+        .environment(\.clearNestedPushes, false)
+        .presentationDragIndicator(.visible)
     }
 }
 

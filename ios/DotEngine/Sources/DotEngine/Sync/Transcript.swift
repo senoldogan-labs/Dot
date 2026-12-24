@@ -283,10 +283,9 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// A work order came back to the run that gave it (item 2451): who worked on it, its title and how it ended on one
     /// folded line, the agent's own words once opened; never the note's words to the model.
     case workReport(id: String, report: WorkReport)
-    /// The result of a task the owner handled beside this chat's run, handed to it (item 2759, the web's
-    /// `timeline.taskResult`): `shown` is the daemon's line for it, the task's title, who did it and its result's start;
-    /// never the note's words to the model.
-    case taskResult(id: String, shown: String)
+    /// The result of a task the owner handled beside this chat's run, handed to it (item 2759): one line with the task's
+    /// `title` alone, a tap opens its chat `thread` (item 4042); never the result nor the note's words to the model.
+    case taskResult(id: String, title: String, thread: String)
     /// The run's model could not answer and Dot went on with another (a `model_switched` event, item 2317): the model
     /// chosen, the one that answers now and why, as the daemon says it ("quota exhausted"). The web says it in the
     /// steps; without it the chat named the model chosen while another did the work.
@@ -349,7 +348,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
 
     public var id: String {
         switch self {
-        case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
+        case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
             .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _), .seen(let id, _):
             id
@@ -903,7 +902,8 @@ private func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [
                 let step: Int = event.data["step"]?.int ?? event.id
                 items.append(Built(item: .thought(id: "th:\(run.id):\(step)", text: thought, live: false), category: .thought, start: event.ts, end: event.ts))
             }
-            let text: String = event.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // Without a call's markup, as the answer is (item 4042): the end drops words that say the answer again.
+            let text: String = withoutCallMarkup(event.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
             guard !text.isEmpty else { continue }
             if let step: Int = event.data["step"]?.int { stepOf["a:\(event.id)"] = step }
             items.append(Built(item: .answer(id: "a:\(event.id)", text: text, writing: false, endedAt: nil), category: .answer(final: false), start: event.ts, end: event.ts))
@@ -1103,7 +1103,11 @@ private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
         return note(.helperReport(id: "n:\(event.id)", report: report))
     }
     if event.data["source"]?.string == taskResultSource {
-        return note(.taskResult(id: "n:\(event.id)", shown: event.data["shown"]?.string ?? text))
+        // The daemon writes both on every such note; without them there is no task to name or open.
+        guard let shown: String = event.data["shown"]?.string, let thread: String = event.data["task_thread_id"]?.string else {
+            return nil
+        }
+        return note(.taskResult(id: "n:\(event.id)", title: taskResultTitle(shown), thread: thread))
     }
     if let report: WorkReport = WorkReport(steer: event.data) {
         return note(.workReport(id: "n:\(event.id)", report: report))
@@ -1508,6 +1512,20 @@ public struct WorkReport: Sendable, Equatable, Hashable {
 
 /// The `source` of the `steer` event of a task's result handed to its chat (item 2759, `task_results.py`).
 public let taskResultSource: String = "task_result"
+
+/// The task's title out of the daemon's line for a task's result (`task_result_shown`): `“<title>” with <who>`, which a
+/// line stored before item 4042 follows with `: <the result's start>`, cut with `...[N more chars]`. The title alone, as
+/// plain words; a line cut inside the title loses the cut's mark. Pure.
+public func taskResultTitle(_ shown: String) -> String {
+    var title: Substring = Substring(shown)
+    if title.hasPrefix("“") { title = title.dropFirst() }
+    if let end: Range<Substring.Index> = title.range(of: "” with ") {
+        title = title[..<end.lowerBound]
+    } else if let cut: Range<Substring.Index> = title.range(of: "\n...[") {
+        title = title[..<cut.lowerBound]
+    }
+    return plainWords(String(title))
+}
 
 /// A helper's report that came back after the run that started it went on without it (item 2899, the daemon's
 /// `agent/reported_back.py`): the helper's own words, never fenced, and, when it is a bot's reply to a message

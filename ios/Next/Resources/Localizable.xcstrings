@@ -2607,17 +2607,6 @@
         }
       }
     },
-    "A task's result reached this chat: %@": {
-      "comment": "Chat: the result of a task the owner handled in another chat reached this one; the argument is the task, who did it and the result's start",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir görevin sonucu bu sohbete geldi: %@"
-          }
-        }
-      }
-    },
     "A verified result: %@ word pieces, %@": {
       "comment": "Usage: what one run that ended done cost; tokens, then dollars",
       "localizations": {
@@ -24160,6 +24149,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev tamamlandı."
+          }
+        }
+      }
+    },
+    "Task finished: %@": {
+      "comment": "Chat: a task handled beside this chat ended and its result reached it; the argument is the task's title; a tap opens the task's chat",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev bitti: %@"
           }
         }
       }

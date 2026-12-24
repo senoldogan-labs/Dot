@@ -578,6 +578,32 @@ struct DotNoteRow: View {
     }
 }
 
+/// The result of a task handled beside this chat reached it (item 2759): one short line under Dot's face, "Task
+/// finished: <title>", cut at its end; a tap opens the task's chat, where the result is (item 4042).
+struct TaskResultRow: View {
+    let title: String
+    let open: () -> Void
+
+    var body: some View {
+        let head: String = String(localized: "Task finished: \(title)", comment: "Chat: a task handled beside this chat ended and its result reached it; the argument is the task's title; a tap opens the task's chat")
+        Button(action: open) {
+            HStack(alignment: .center, spacing: Space.xs) {
+                DotFace(size: 18)
+                Text(head).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+            }
+            .frame(minHeight: Metric.hit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(head)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("taskResult.head")
+    }
+}
+
 /// A helper's report (item 2329): one line, "A helper reported back" under Dot's face, or "Scout reported back" under
 /// the bot's own when a bot's reply is the report (item 2899); a tap opens the report as the helper wrote it, drawn with
 /// the chat's Markdown. Folded at first, as a step is: the report is for the run that asked, and the answer that follows

@@ -334,7 +334,8 @@ private let fileWord: NSRegularExpression = regex(
         + wordSuffixes.uppercased() + #"))(?![\w/-])"#,
     caseless: false)
 
-private func regex(_ pattern: String, caseless: Bool) -> NSRegularExpression {
+/// A rule's constant pattern compiled; also `CallMarkup.swift`'s.
+func regex(_ pattern: String, caseless: Bool) -> NSRegularExpression {
     do {
         return try NSRegularExpression(pattern: pattern, options: caseless ? [.caseInsensitive] : [])
     } catch {
