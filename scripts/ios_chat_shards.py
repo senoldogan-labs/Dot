@@ -116,6 +116,9 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testStopTheTaskInTheMenuKeepsTheDraft",
         "testALoadedEmptyChatHasNoSyncingOverItsHero",
         "testEveryChatHasTheSameHeader",
+        "testOnePhotoKeepsItsTileAndTwoOrMoreStandAsAStack",
+        "testAStackOpensThePhotoBrowserAndTheFilmstripFollowsASwipe",
+        "testAPhotoStackCountIsLocalizedInTurkish",
     ),
 }
 

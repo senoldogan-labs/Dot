@@ -2953,3 +2953,6 @@ def _merge_translation_fragments() -> None:
 
 
 _merge_translation_fragments()
+
+# Item 4126: the count under a stack of chat pictures.
+EN_PLURALS.update({"%lld photos": ("%lld photo", "%lld photos")})

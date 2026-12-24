@@ -138,20 +138,23 @@ private struct GalleryPhotoPages: View {
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
-        TabView(selection: $selected) {
-            ForEach(photos) { item in
-                PhotoViewerScreen(name: item.name, load: {
-                    guard let address = item.downloadURL else { return nil }
-                    return await model.galleryPicture(.address(address), pixels: 3200)
-                }, close: close, allowsPaging: true)
-                .tag(item.id)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .background(Color.black.ignoresSafeArea())
-        .foregroundStyle(.white)
-        .overlay(alignment: .topTrailing) {
-            if let item = photos.first(where: { $0.id == selected }) {
+        PhotoPagesScreen(
+            pages: photos.map { item in
+                PhotoPage(
+                    id: item.id, name: item.name,
+                    load: {
+                        guard let address = item.downloadURL else { return nil }
+                        return await model.galleryPicture(.address(address), pixels: 3200)
+                    },
+                    loadThumb: {
+                        guard let address = item.thumbnailURL ?? item.downloadURL else { return nil }
+                        return await model.galleryPicture(.address(address), pixels: 350)
+                    })
+            },
+            selected: selected,
+            close: close
+        ) { current in
+            if let item = photos.first(where: { $0.id == current }) {
                 GalleryFileActions(thread: thread, item: item).id(item.id)
                     .padding(Space.s)
                     .background(.black.opacity(0.55), in: Circle())

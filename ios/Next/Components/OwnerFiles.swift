@@ -84,17 +84,22 @@ struct OwnerFilesView: View {
     let files: [AttachedFile]
 
     var body: some View {
-        let tiles: [AttachedFile] = files.filter { $0.kind == "image" || $0.kind == "video" }
+        let images: [AttachedFile] = chatImages(of: files)
+        let videos: [AttachedFile] = files.filter { $0.kind == "video" }
         let chips: [AttachedFile] = files.filter { $0.kind != "image" && $0.kind != "video" }
         VStack(alignment: .trailing, spacing: Space.xxs) {
-            if !tiles.isEmpty {
-                // Up to ten of them: in a row when they fit, else a row that scrolls.
+            if chatImagesStandAsStack(files) {
+                OwnerPictureStack(files: images)
+            } else if let image = images.first {
+                OwnerPictureTile(file: image)
+                    .modifier(GalleryBubbleMenu(source: .attachment, ref: image.id))
+            }
+            if !videos.isEmpty {
+                // Videos stay their own tiles beside any picture stack.
                 let row = HStack(spacing: Space.xxs) {
-                    ForEach(tiles, id: \.id) { file in
-                        Group {
-                            if file.kind == "video" { OwnerVideoTile(file: file) } else { OwnerPictureTile(file: file) }
-                        }
-                        .modifier(GalleryBubbleMenu(source: .attachment, ref: file.id))
+                    ForEach(videos, id: \.id) { file in
+                        OwnerVideoTile(file: file)
+                            .modifier(GalleryBubbleMenu(source: .attachment, ref: file.id))
                     }
                 }
                 ViewThatFits(in: .horizontal) {
