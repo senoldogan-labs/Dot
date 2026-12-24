@@ -1310,11 +1310,16 @@ be hidden (item 3770), which takes about 2 ms more a frame.
   closes or goes out of sight, so nothing is captured while nobody watches, and macOS shows its screen recording mark
   meanwhile. A viewer that falls behind (a slow network) drops frames until the next key frame and so shows the screen
   as it is now, not with a growing delay.
+- A screen that stops changing sends no frames, so what the encoder left coarse in a fast scroll would stay. In `hd` and
+  `sharp`, a quarter of a second after the screen stood still, a picture that took such a hurry is sent once more, whole
+  and sharp (item 4125). In every quality a viewer that waits for a key frame gets one of a still screen too.
 - `GET /api/screen/live` is read with the installation's token or a phone's key, like any other answer of the API: a
   plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652)
   and the one a phone steers the Mac by (item 4027).
   `?quality=light` (item 1837) is a capture of its own for a phone on a weak link: 1280 pixels, 30 frames a second, a
-  fifth of the bit rate and a key frame every 2 s rather than 4; `hd` is the default. Its format is in
+  fifth of the bit rate and a key frame every 2 s rather than 4; `?quality=sharp` (item 4125) is one for a phone that
+  zooms in: the display's own pixels (3840 on the longest side at most), 30 frames a second and twice the bit rate; `hd`
+  is the default. The format is in
   `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers 403 with that
   error and `context.reason` `permission`, and the phone stops reading and says so (item 3799).
 - A black picture is never shown as live (item 3779): frames that stay black (no pixel's luma over 20, every row read

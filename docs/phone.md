@@ -1325,7 +1325,7 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/stream` | any token | 1686 | the list's event stream |
 | `GET /api/threads/{id}/view?tail=&before=` | any token | 1686 | 200, the chat at its revision |
 | `GET /api/threads/{id}/stream?cursors=` | any token | 1686 | the chat's event stream |
-| `GET /api/screen/live?quality=hd\|light&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779 | the Mac's screen, H.264 frames and black notices |
+| `GET /api/screen/live?quality=hd\|light\|sharp&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779, 4125 | the Mac's screen, H.264 frames and black notices |
 | `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames |
 | `POST /api/runs/{id}/takeover/screen` | any token | 470, 1840 | 202, the run held for this screen |
 | `POST /api/runs/{id}/input` | any token | 470, 1840 | 200, what the page took |
@@ -1842,7 +1842,11 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
   frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row
-  came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
+  came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Where `hd` would be read, a
+  picture drawn at more than 1.15 times its 1920 pixels (zoomed in, or on a large screen) for 0.3 s is read in `sharp`
+  (item 4125), the Mac's own pixels, and back in `hd` below 1920. The running picture stays until the new stream's first
+  key frame, then the old stream ends; zoom, place and the hold of the Mac stay, and the status still says HD. A link
+  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header
