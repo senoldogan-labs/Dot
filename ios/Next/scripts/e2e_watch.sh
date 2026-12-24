@@ -38,12 +38,17 @@ echo "run $run"
 # A clean app: a cache of another daemon's chats would open one of those instead of this run's.
 xcrun simctl uninstall "$udid" dev.dotagent.phone.next 2>/dev/null || true
 
-TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" xcodebuild test -project "$ios/Dot.xcodeproj" -scheme DotNext \
+fail=0
+# xcodebuild's status is kept, not a filter's: behind a pipe its failure was lost (item 4110).
+if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" xcodebuild test -project "$ios/Dot.xcodeproj" -scheme DotNext \
     -destination "id=$udid" -configuration Debug CODE_SIGN_IDENTITY=- -derivedDataPath "$derived" -resultBundlePath "$t/watch.xcresult" \
-    -only-testing:DotNextUITests/WatchLiveUITests 2>&1 | grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)|skipped" | sort -u
+    -only-testing:DotNextUITests/WatchLiveUITests >"$t/xcodebuild.log" 2>&1; then
+    echo "FAIL  WatchLiveUITests (its log: $t/xcodebuild.log)" >&2
+    fail=1
+fi
+grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)|skipped" "$t/xcodebuild.log" | sort -u
 echo "result bundle: $t/watch.xcresult"
 
-fail=0
 curl -fsS -H "$main" "$base/api/runs/$run/events" >"$t/events.json"
 python3 - "$t/events.json" "$t/home/play-page.json" <<'PY' || fail=1
 import json, os, sys

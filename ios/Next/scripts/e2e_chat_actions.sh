@@ -46,13 +46,18 @@ write_run=${4% *}
 bg_thread=${5#* }
 sleep 8
 
+fail=0
 walk() {
     xcrun simctl spawn "$udid" defaults write dev.dotagent.phone.next colorScheme "$1"
     rm -rf "$t/$1.xcresult"
-    TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_W4_WRITES="$2" TEST_RUNNER_DOTNEXT_W4_LOOK="$1" \
+    # xcodebuild's status is kept, not a filter's: behind a pipe its failure was lost (item 4110).
+    if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" TEST_RUNNER_DOTNEXT_W4_WRITES="$2" TEST_RUNNER_DOTNEXT_W4_LOOK="$1" \
         xcodebuild test-without-building -project "$ios/Dot.xcodeproj" -scheme DotNext -destination "id=$udid" -configuration Debug \
-        -derivedDataPath "$derived" -resultBundlePath "$t/$1.xcresult" -only-testing:DotNextUITests/ChatActionsLiveUITests 2>&1 |
-        grep -E "error:|Executed|TEST (EXECUTE )?(SUCCEEDED|FAILED)|skipped" | sort -u
+        -derivedDataPath "$derived" -resultBundlePath "$t/$1.xcresult" -only-testing:DotNextUITests/ChatActionsLiveUITests >"$t/$1.log" 2>&1; then
+        echo "FAIL  ChatActionsLiveUITests ($1 look; its log: $t/$1.log)" >&2
+        fail=1
+    fi
+    grep -E "error:|Executed|TEST (EXECUTE )?(SUCCEEDED|FAILED)|skipped" "$t/$1.log" | sort -u
     mkdir -p "$shots"
     xcrun xcresulttool export attachments --path "$t/$1.xcresult" --output-path "$t/$1-attachments" >/dev/null
     python3 - "$t/$1-attachments" "$shots" <<'PY'
@@ -74,9 +79,10 @@ walk dark 0
 walk light 1
 xcrun simctl spawn "$udid" defaults delete dev.dotagent.phone.next colorScheme
 
-fail=0
+# A check runs at the end of a pipe, in a subshell, where fail=1 is lost: a failed check leaves a mark file instead,
+# read before the script exits (items 3310 and 4110, as e2e_chats.sh).
 check() {
-    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; fail=1; fi
+    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; touch "$t/check-failed"; fi
 }
 curl -fsS -H "$main" "$base/api/runs?thread_id=$hello_thread&limit=10" | check "Edit from here: the chat went back to before the message" 'd == []'
 curl -fsS -H "$main" "$base/api/runs?thread_id=$fail_thread&limit=10" | check "Retry: the failed run left, the message went again; Continue resumed it" \
@@ -89,4 +95,5 @@ curl -fsS -H "$main" "$base/api/drafts/$draft" | check "Draft: discarded, nothin
 curl -fsS -H "$main" "$base/api/runs/$write_run/actions" | check "Undo: the written file was taken back" 'all(e["state"] != "ready" for e in d["edits"])'
 curl -fsS -H "$main" "$base/api/runs/$write_run/recap" | check "Recap: one was written" 'd["recap"] is not None'
 curl -fsS -H "$main" "$base/api/threads/$bg_thread/terminals" | check "Background command: stopped" 'all(s["ended"] or not s["background"] for s in d)'
+if [ -e "$t/check-failed" ]; then fail=1; fi
 exit $fail

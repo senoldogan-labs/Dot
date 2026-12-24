@@ -70,8 +70,10 @@ elif ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" T
 fi
 grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)|skipped" "$t/xcodebuild.log" | sort -u
 
+# A check runs at the end of a pipe, in a subshell, where fail=1 is lost: a failed check leaves a mark file instead,
+# read before the script exits (items 3310 and 4110, as e2e_chats.sh).
 check() {
-    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; fail=1; fi
+    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; touch "$t/check-failed"; fi
 }
 curl -fsS -H "$phone" "$base/api/phone/push-settings" | check "Notifications: Done, failed or blocked is off" 'd["done"] is False and d["needs_you"] is True'
 curl -fsS -H "$main" "$base/api/assistant" | check "Profile: Dot's name is Nokta" 'd["name"] == "Nokta"'
@@ -89,4 +91,5 @@ curl -fsS -H "$main" "$base/api/memories?limit=10" | check "Memory: the proposed
     'any("commands written out in full" in (m.get("content") or m.get("record", {}).get("content", "")) for m in (d if isinstance(d, list) else d.get("items", [])))'
 curl -fsS -H "$main" "$base/api/status" | check "Maintenance: interrupted tasks are not resumed" 'd["resume"]["resume"] == "off"'
 grep -c "PhoneRefused\|a phone cannot" "$log" | sed 's/^/      refusals to the phone in the daemon log: /'
+if [ -e "$t/check-failed" ]; then fail=1; fi
 exit $fail

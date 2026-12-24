@@ -472,3 +472,32 @@ def test_a_change_to_the_selection_is_selected_by_the_selection() -> None:
     for path in ("scripts/ui_ci.py", ".github/workflows/ios.yml"):
         assert ui_ci.touches("ios.yml", [path]), path
         assert ui_ci.ios_parts([path]) == ["settings", "chat1"], path
+
+
+def test_a_pair_change_runs_its_swift_tests_in_the_gate_and_the_night_runs_them_whole() -> None:
+    """Item 4110: pair/Tests ran in no workflow. The gate's `engine` job (the Mac job a pull request
+    already spends on swift test) gains Dot Pair's, selected by the `changes` job as the engine's is:
+    pair/ or the gate's own file selects it, nothing else does, and each package's steps run only for
+    its own selection. The night (ios.yml's whole run) runs them in its `engine` job."""
+    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]
+    assert gate["changes"]["outputs"]["pair"] == "${{ steps.decide.outputs.pair }}"
+    decide = next(step["run"] for step in gate["changes"]["steps"] if step.get("id") == "decide")
+    pattern = re.search(r"grep -qE \\\n\s*'([^']*pair/[^']*)'", decide)
+    assert pattern is not None, decide
+    selects = re.compile(pattern.group(1))
+    for path in ("pair/Package.swift", "pair/Tests/PairCoreTests/PairCoreTests.swift", ".github/workflows/gate.yml"):
+        assert selects.search(path), path
+    for path in ("ios/DotEngine/Package.swift", "src/dotagent/x.py", "docs/phone.md"):
+        assert not selects.search(path), path
+    engine = gate["engine"]
+    assert "needs.changes.outputs.pair == 'true'" in engine["if"]
+    steps = {step.get("name"): step for step in engine["steps"]}
+    pair_step = steps["swift test (Dot Pair)"]
+    assert pair_step["working-directory"] == "pair" and pair_step["run"] == "swift test"
+    assert "needs.changes.outputs.pair == 'true'" in pair_step["if"]
+    for name in ("swift test", "DotLook for the iPhone", "swift test (DotLook)"):
+        assert "needs.changes.outputs.engine == 'true'" in steps[name]["if"], name
+    ios = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]
+    night = {step.get("name"): step for step in ios["engine"]["steps"]}["swift test (Dot Pair)"]
+    assert night["working-directory"] == "pair" and night["run"] == "swift test"
+    assert night["if"] == "${{ env.FULL == 'true' }}"
