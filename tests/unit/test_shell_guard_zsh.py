@@ -226,6 +226,14 @@ _RISKS: list[tuple[str, str]] = [
     ("d=sub; eval 'd=~; cd $d'; rm -rf Documents", "high"),
     ("d=sub; eval 'for d in ~; do cd $d; done'; rm -rf Documents", "high"),
     ("d=sub; eval 'd=~; ln -s $d h'; rm -rf h/Documents", "high"),
+    # The second reading of the line, with its variables put in, hides nothing that the first one shows.
+    ("p=~; eval 'p+=/.ssh; echo $HOME'; cat $p/id_rsa", "high"),
+    ("p=~; s=/.ssh; eval 'p+=$s'; cat $p/id_rsa", "high"),
+    ("p=~; s=/.ssh; eval 'p+=$s'; cd $p; cat id_rsa", "high"),
+    ("cd ~; x='ln -s sub h'; eval $x; ln -s ~ h; cat h/.ssh/id_rsa", "high"),
+    ("e=sub; x='d=$e'; e=~; eval $x; rm -rf $d/Documents", "high"),
+    ("d=sub; x='d=~/.ssh'; eval $x; cat $d/id_rsa", "high"),
+    ("d=sub; x='d=out'; eval $x; rm -rf $d/x", "low"),
     # In double quotes the backslash before a dollar and a backtick goes, so the inner shell expands them.
     ('bash -c "rm -rf \\"\\$HOME/Documents\\""', "high"),
     ('bash -c "rm -rf \\`echo ~\\`/Documents"', "high"),
