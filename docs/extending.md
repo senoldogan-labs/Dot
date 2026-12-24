@@ -334,9 +334,10 @@ The ways a service connects:
   Mac: its view in Dot Pair asks for it in a secure field, and the daemon's refusal is said there;
   Dot keeps each in its `.env` (mode 0600) under `MCP_<SERVICE>_<NAME>`, written once the add is accepted, and the
   server's headers or environment refer to it as `${...}`, so the value is in no record and leaves the daemon only to
-  the service; **Remove** takes the key out of `.env` with the service's own server, and nothing else does (`keep` in
-  `routes_mcp.py` says so): a try that fails leaves the key for **Try again**, an add after a failed one writes it
-  anew, and a daemon's restart forgets a failed try but not its key. The addresses, keys and commands are as the
+  the service; **Remove** takes the key out of `.env` with the service's own server, and nothing else does (Google's
+  client [stays](#googles-client)): a try that fails puts back the value each name held before, a name that held none
+  keeps the new one for **Try again**, and a daemon's restart forgets a failed try but not its key. The addresses, keys
+  and commands are as the
   services' own docs read on 2026-10-19, and item 505's on 2026-10-21 (`mcp/catalogue.py`). **Connect** (item
   2460) tries the server first and keeps it only once it answered with its tools, which go to the runs that start next,
   without a restart. A server that asks for a sign-in gets one in the service's own page, which sends you back to Dot's
@@ -359,9 +360,10 @@ The ways a service connects:
   `moves_money`), one whose sign-in only comes back to the Mac, a secret the service does not name, a name, address or
   client beside the service's id, or one in place of a server of that name set up otherwise (item 2483). A key is one
   word of printable characters, at most 1000 of them; Dot keeps it in its `.env` as the Mac does and puts it in no
-  answer or log line. Secrets Dot holds in its environment or its `.env` are not typed again; one that
-  only the Keychain holds is. A phone adds a connected app at most 5 times in 10 minutes, and you are told of each, and
-  of a removal from a phone that took a key out. An app removed and added again starts with the list's settings: GitHub's
+  answer or log line. Secrets Dot holds in its environment or its `.env` are not typed again (the sheet then shows
+  **Connect** alone, with the steps, the address and the fields folded away); one that only the Keychain holds is. A
+  phone adds and removes connected apps at most 5 times in 10 minutes together, and you are told of each add, and of a
+  removal from a phone that took a key out. An app removed and added again starts with the list's settings: GitHub's
   read-only switch and the actions you had chosen are set anew. For a service that signs in,
   the system's sign-in sheet opens the service's page. It comes back to `/oauth/callback` at the address the phone
   reaches Dot at (`[server] reach`), where the daemon trades the code, keeps the tokens and sends the sheet on to the
@@ -435,9 +437,23 @@ on Google's [page for an app of your own](https://console.cloud.google.com/auth/
 Pair shows (`http://127.0.0.1:<port>/oauth/callback`); connecting from the phone, add the one its sheet shows,
 `https://<the address it reaches Dot at>/oauth/callback` (one client takes both). Leave **Use this client for an
 AI-powered agent** ticked and choose Continue: Google turns its Workspace APIs and MCP servers on and shows the client's
-ID and secret. A project in Personal mode serves the Google account that made it alone, needs no verification, and its
+ID and secret. A client made before serves as well: add the redirect address to it on Google's
+[clients page](https://console.cloud.google.com/auth/clients); no new project is needed. A project in Personal mode
+serves the Google account that made it alone, needs no verification, and its
 sign-ins do not end after 7 days, as they do for an External app in Testing; a project that is External already cannot
-be changed to it. One client serves the three servers; Dot asks for it with each. The scopes Dot asks for are the fewest with which
+be changed to it.
+
+<a id="googles-client"></a>
+One client serves the three servers, and you give it once (item 4041): Dot keeps it in its `.env` as
+`DOT_GOOGLE_WEB_CLIENT_ID` and `DOT_GOOGLE_WEB_CLIENT_SECRET` (not the desktop client of the mail and calendar accounts
+below), offers it to all three, and keeps it when one of them is removed, its sign-in alone forgotten. A client typed
+for one of them replaces it once that app connects, and the others then ask you to sign in again, as a sign-in is bound
+to its client; one that does not connect leaves the old one. At each start a client Dot holds only under an app's own
+`MCP_<NAME>_CLIENT_*` names (before item 4041, or for a server added by one of the three addresses) moves to the shared
+names: that of an app that is connected, else Gmail's, Drive's or Calendar's. A server with another client is left as
+it is. No screen forgets the shared client: take the two lines out of `.env`.
+
+The scopes Dot asks for are the fewest with which
 the server's tools work, as its own metadata lists the scopes of each tool: Gmail `gmail.modify` alone (it reads,
 writes drafts, sends, labels and trashes), which every Gmail tool takes but `create_filter`, which needs
 `gmail.settings.basic`, not asked for, so it is refused; Drive `drive.readonly` and `drive.file` (changes to the files
@@ -463,7 +479,8 @@ of the client: it is read again from `.env` each time a token is renewed. A serv
 server its client was registered with (Google's: `accounts.google.com`), and Dot sends the secret to no other, whatever
 the server's metadata says; a token endpoint that is not https (or http on this Mac) is refused. A kept sign-in sends no
 request without a token: a token that cannot be renewed leaves the server out with **Authorize**, where a server that
-answers without one would have looked ready while every call failed. **Remove** takes the ID and the secret out of `.env`.
+answers without one would have looked ready while every call failed. **Remove** takes the ID and the secret out
+of `.env`, but for [Google's shared client](#googles-client).
 
 **GitHub's server** (item 2113) is reached in lockdown: Dot sends `X-MCP-Lockdown: true` to `api.githubcopilot.com`
 whatever set the server up (the catalogue, a server added before, `[[mcp]]`, a plugin), unless its headers name lockdown

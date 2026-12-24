@@ -52,6 +52,8 @@ class _GitHubStandIn:
 
     app: ASGIApp
     seen: list[str] = field(default_factory=list)
+    # Refuses in the protocol's own words, which Dot's error repeats, rather than by the status alone.
+    says_why: bool = False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -59,6 +61,15 @@ class _GitHubStandIn:
             return
         given: str = dict(scope["headers"]).get(b"authorization", b"").decode()
         self.seen.append(given)
+        if given != f"Bearer {KEY}" and self.says_why:
+            asked: dict[str, object] = json.loads((await receive())["body"])
+            why: dict[str, object] = {"code": -32000, "message": f"refused: {given}"}
+            await send(
+                {"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]}
+            )
+            answer: str = json.dumps({"jsonrpc": "2.0", "id": asked.get("id"), "error": why})
+            await send({"type": "http.response.body", "body": answer.encode()})
+            return
         if given != f"Bearer {KEY}":
             await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]})
             await send({"type": "http.response.body", "body": f"refused: {given}".encode()})
@@ -308,6 +319,78 @@ async def test_a_wrong_key_for_an_app_that_runs_leaves_the_one_that_works(
         kept: dict[str, object] = await _settled(world, phone, "github")
         assert kept["state"] == "ready" and kept["error"]
         assert KEPT not in _env()
+
+
+async def test_a_wrong_key_for_an_app_that_does_not_run_leaves_the_one_that_was_there(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _served(own_home, monkeypatch) as world:
+        phone: dict[str, str] = await _phone(world)
+        write_env_value(env_file_path(), KEPT, KEY)
+        await _add(world, phone, {"service": "github", "secrets": {"GITHUB_PAT": WRONG_KEY}})
+        refused: dict[str, object] = await _settled(world, phone, "github")
+        assert refused["state"] == "left_out" and refused["error"]
+        assert _env()[KEPT] == KEY
+        # Try again takes the key Dot keeps.
+        again: httpx.Response = await world.client.post(
+            "/mcp/servers/github/connect", json={"origin": PHONE_ORIGIN, "back": "app"}, headers=phone
+        )
+        assert again.status_code == 200, again.text
+        assert (await _settled(world, phone, "github"))["state"] == "ready"
+
+
+async def test_a_short_key_that_was_refused_stands_in_no_error_and_no_log_line(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short: str = "Qz7#k"
+    with capture_logs() as logs:
+        async with _served(own_home, monkeypatch) as world:
+            world.stand_in.says_why = True
+            phone: dict[str, str] = await _phone(world)
+            answer: httpx.Response = await _add(world, phone, {"service": "github", "secrets": {"GITHUB_PAT": short}})
+            assert answer.status_code == 200, answer.text
+            refused: dict[str, object] = await _settled(world, phone, "github")
+            assert refused["state"] == "left_out" and refused["error"]
+            shown: str = (await world.client.get("/mcp/servers", headers=phone)).text
+            assert f"Bearer {short}" in world.stand_in.seen
+            assert short not in shown + answer.text
+    (why,) = [line for line in logs if line["event"] == "mcp_server_not_added"]
+    assert "refused: Bearer ***" in str(why["context"])
+    assert not [line for line in logs if short in json.dumps(line, default=str)]
+
+
+async def test_a_client_held_for_calendar_is_offered_to_gmail_and_drive_from_the_start(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in (("CLIENT_ID", "held-client-id"), ("CLIENT_SECRET", "held-client-secret")):
+        write_env_value(env_file_path(), f"MCP_GOOGLE_CALENDAR_{name}", value)
+    async with _served(own_home, monkeypatch) as world:
+        phone: dict[str, str] = await _phone(world)
+        for service in ("gmail", "google-drive", "google-calendar"):
+            secrets: list[dict[str, object]] = (await _service(world, phone, service))["secrets"]  # type: ignore[assignment]  # a list of the view's secrets
+            assert [(one["set"], one["stays"]) for one in secrets] == [(True, True)] * 2, service
+    assert _env() == {
+        "DOT_GOOGLE_WEB_CLIENT_ID": "held-client-id",
+        "DOT_GOOGLE_WEB_CLIENT_SECRET": "held-client-secret",
+    }
+
+
+async def test_a_phones_removals_count_with_its_adds_and_the_mac_s_is_free(
+    own_home: Path, monkeypatch: pytest.MonkeyPatch, tells: list[tuple[str, str, str]]
+) -> None:
+    async with _served(own_home, monkeypatch) as world:
+        phone: dict[str, str] = await _phone(world)
+        body: dict[str, object] = {"service": "github", "secrets": {"GITHUB_PAT": KEY}}
+        for change in range(routes_mcp.PHONE_CHANGES):
+            if change % 2 == 0:
+                assert (await _add(world, phone, body)).status_code == 200
+                await _settled(world, phone, "github")
+            else:
+                assert (await world.client.delete("/mcp/servers/github", headers=phone)).status_code == 200
+        limited: httpx.Response = await world.client.delete("/mcp/servers/github", headers=phone)
+        assert limited.status_code == 429, limited.text
+        assert _env()[KEPT] == KEY
+        assert (await world.client.delete("/mcp/servers/github", headers=_mac())).status_code == 200
 
 
 async def test_what_stays_on_the_mac_is_refused_to_a_phone_and_nothing_is_written(

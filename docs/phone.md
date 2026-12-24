@@ -85,9 +85,10 @@ are added on the Mac, item 2483) is connected on the phone (items 2459 and 4010)
 client signs in in the system's sign-in sheet, whose code comes back to the Mac's daemon, which keeps the sign-in, and
 is authorized again there once its sign-in ran out. One that takes a key (GitHub) or a client of your own (Gmail,
 Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
-page, where the address the sheet shows is pasted), a secure field per value, and Connect. The values go to the Mac, which keeps
-them in Dot's `.env`; the phone keeps none, and you are told of each app a phone adds. A new key that an app running
-already refuses does not take the place of the one it has
+page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
+as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
+The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
+adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
 only there says so, with the words to copy for Dot Pair. Its row's pill says Connect, Connecting, Connected or
 Authorize, and the search lists apps, skills and

@@ -2228,12 +2228,14 @@ class McpAllow(FrozenModel):
 class ServiceSecretView(FrozenModel):
     """A secret a service asks the owner for on the page (item 408): its name, its label, where to get one (None for a
     value the owner knows, such as a site's address, item 413) and whether Dot holds a value of it already (``set``, in
-    its environment or its ``.env``), so that it need not be typed again. The value is never given."""
+    its environment or its ``.env``), so that it need not be typed again; ``stays``: it stays there when the app is
+    removed (item 4041). The value is never given."""
 
     name: str
     label: str
     help: str | None
     set: bool
+    stays: bool
 
 
 class ServiceStepView(FrozenModel):
@@ -2274,6 +2276,8 @@ class McpServiceView(FrozenModel):
     notice: str | None = None
     steps: tuple[ServiceStepView, ...] = ()
     redirect: str | None = None
+    # The service's page of the clients the owner already made (item 4041).
+    own_client_page: str | None = None
 
 
 class McpSettingView(FrozenModel):

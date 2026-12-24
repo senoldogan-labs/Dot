@@ -1169,7 +1169,9 @@ private struct ConnectAppDetail: View {
                 }
             }
         } message: {
-            if service?.secrets.isEmpty == false {
+            if service?.secrets.contains(where: \.stays) == true {
+                Text(String(localized: "Its actions leave the tasks that start after, and your Mac forgets its sign-in and keeps your Google client for next time.", comment: "Connect apps detail: what Disconnect does for a Google app, whose client stays"))
+            } else if service?.secrets.isEmpty == false {
                 Text(String(localized: "Its actions leave the tasks that start after, and your Mac forgets its sign-in and the key it kept.", comment: "Connect apps detail: what Disconnect does for a service with a key"))
             } else {
                 Text(String(localized: "Its actions leave the tasks that start after, and Dot forgets its sign-in.", comment: "Connect apps detail: what Disconnect does"))
@@ -1231,11 +1233,15 @@ private struct ConnectAppDetail: View {
                     : String(localized: "Sign in to \(app.name) here. Your Mac keeps the sign-in; this phone keeps nothing of it.", comment: "Connect apps detail: the service is signed in to from the phone; the argument is the service"),
                 dismiss: nil)
         case .keyHere:
+            // Nothing is typed when the Mac holds it all (item 4041), so neither is said how to make it.
+            let held: Bool = service?.secrets.allSatisfy(\.isSet) == true
             Notice(
                 tone: .info,
-                message: String(localized: "Connect \(app.name) here. Your Mac keeps what you type; this phone keeps nothing of it.", comment: "Connect apps detail: the service takes a key typed on the phone; the argument is the service"),
+                message: held
+                    ? String(localized: "Connect \(app.name) here. Your Mac already has what it needs.", comment: "Connect apps detail: the Mac holds every key of the service; the argument is the service")
+                    : String(localized: "Connect \(app.name) here. Your Mac keeps what you type; this phone keeps nothing of it.", comment: "Connect apps detail: the service takes a key typed on the phone; the argument is the service"),
                 dismiss: nil)
-            if let notice = service?.notice { Notice(tone: .info, message: macWords(notice), dismiss: nil) }
+            if !held, let notice = service?.notice { Notice(tone: .info, message: macWords(notice), dismiss: nil) }
         case .authorizeHere:
             Notice(tone: .warn, message: String(localized: "Its sign-in ran out. Authorize Dot again to use it.", comment: "Connect apps detail: the service's sign-in ran out"), dismiss: nil)
         case .onMacOnly:

@@ -346,8 +346,8 @@ def test_googles_workspace_servers_sign_in_with_the_owners_client_at_google_alon
         assert config.oauth and config.owner_client is not None and service.setup is not None
         assert config.owner_client.issuer == "https://accounts.google.com"
         assert config.owner_client.authorize_params == {"access_type": "offline", "prompt": "consent"}
-        stem: str = service_id.upper().replace("-", "_")
-        assert referenced_secrets(config) == [f"MCP_{stem}_CLIENT_ID", f"MCP_{stem}_CLIENT_SECRET"]
+        # The three share one client (item 4041).
+        assert referenced_secrets(config) == ["DOT_GOOGLE_WEB_CLIENT_ID", "DOT_GOOGLE_WEB_CLIENT_SECRET"]
         assert config.url is not None and config.url.endswith("mcp.googleapis.com/mcp/v1")
 
 
