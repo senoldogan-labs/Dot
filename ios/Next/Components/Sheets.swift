@@ -2,29 +2,44 @@ import DotEngine
 import DotLook
 import SwiftUI
 
-/// Dot's own face, in the look Dot wears (item 2983): its shape and its colour as the owner set them in Settings, or the
-/// ink circle of this app's mark before. Agents other than Dot get a neutral disc with a symbol; never a hue taken from an id.
+/// Dot wherever it stands as someone (items 2983 and 4108): the mascot's round portrait, at rest also while Dot works,
+/// which the row's own words say. A mark beside symbols and words is a sign, not a person: the drawn disc, in the shape
+/// and colour once saved for Dot or the ink circle of this app's mark. Agents other than Dot get a neutral disc with a
+/// symbol; never a hue taken from an id.
 struct DotFace: View {
     let size: CGFloat
-    /// A mark beside symbols and words (item 3970): the small treatment at every text size (`BotFaceDrawing.mark`).
-    var mark: Bool = false
-
-    var body: some View {
-        DotFaceDrawing(size: size, pose: .rest, mark: mark)
-    }
-}
-
-/// Dot's face in a pose (`LivingFace`): the eyes where it looks, as open as it says, in Dot's own look. It was drawn in
-/// the theme's accent, which is blue in some themes; Dot's colour is its own in every theme and on every screen.
-struct DotFaceDrawing: View {
-    let size: CGFloat
-    let pose: FacePose
     /// A mark beside symbols and words (item 3970): the small treatment at every text size (`BotFaceDrawing.mark`).
     var mark: Bool = false
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
-        BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId), size: size, pose: pose, mark: mark)
+        if mark {
+            BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId), size: size, pose: .rest, mark: true)
+        } else {
+            DotPortrait(size: size)
+        }
+    }
+}
+
+/// The sizes the portrait is cut at, smallest first; `scripts/dot_portraits.swift` cuts the same ones.
+let dotPortraitSizes: [Int] = [16, 20, 28, 32, 44, 72, 132]
+
+/// The asset a portrait of `size` points draws (pure): the smallest cut that holds it, else the largest.
+func dotPortraitName(size: CGFloat) -> String {
+    "DotPortrait\(dotPortraitSizes.first { CGFloat($0) >= size } ?? dotPortraitSizes[dotPortraitSizes.count - 1])"
+}
+
+/// The mascot's round portrait (item 4108): the head of DotLook's still on a quiet ground, cut and scaled ahead of time,
+/// so a row draws no large picture and loads no clip. Under 32 points the face fills the circle.
+struct DotPortrait: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(decorative: dotPortraitName(size: size))
+            .resizable()
+            .frame(width: size, height: size)
+            .background(Tone.nested, in: Circle())
+            .accessibilityHidden(true)
     }
 }
 

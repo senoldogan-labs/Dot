@@ -16,11 +16,13 @@ def _swift_struct(source: str, name: str) -> str:
 
 
 def test_dots_face_on_the_iphone_wears_dots_look_not_a_themes_accent() -> None:
+    """The sign takes Dot's saved look; the portrait (item 4108) is the mascot, on a ground of no accent."""
     sheets: str = (ROOT / "ios/Next/Components/Sheets.swift").read_text()
-    drawing: str = _swift_struct(sheets, "DotFaceDrawing")
-    assert "BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId)" in drawing
+    face: str = _swift_struct(sheets, "DotFace")
+    assert "BotFaceDrawing(id: dotAgentId, look: model.look(of: dotAgentId)" in face
     fixed: str = r"Tone\.(action|live)|0x[0-9a-fA-F]{6}|Color\.blue|\.blue\b"
-    assert not re.search(fixed, drawing), "no fixed blue on Dot's face"
+    for drawing in (face, _swift_struct(sheets, "DotPortrait")):
+        assert not re.search(fixed, drawing), "no fixed blue on Dot's face"
 
 
 def test_even_the_small_work_log_mark_uses_dots_own_static_face() -> None:

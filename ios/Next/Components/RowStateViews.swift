@@ -43,30 +43,3 @@ struct RowTrailing: View {
         Text(time).textRole(.label).foregroundStyle(Tone.tertiary).tabularNumbers()
     }
 }
-
-/// The ring around Dot's face on the home (item 1920): the accent while something waits on the owner, a slow quiet
-/// arc while one of its chats works, nothing otherwise.
-struct BotStateRing: View {
-    let state: RowState
-    let size: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-
-    var body: some View {
-        switch state {
-        case .needsYou:
-            Circle().stroke(Tone.action, lineWidth: 3).frame(width: size, height: size).accessibilityIdentifier("dot.ring.needsYou")
-        case .working, .waitingOnHelpers:
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
-                let turn: Double = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
-                Circle()
-                    .trim(from: 0, to: 0.28)
-                    .stroke(Tone.secondary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(turn * 360 - 90))
-                    .frame(width: size, height: size)
-            }
-            .accessibilityIdentifier("dot.ring.working")
-        case .waiting, .rest:
-            EmptyView()
-        }
-    }
-}

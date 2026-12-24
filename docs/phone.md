@@ -408,9 +408,10 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    an approval, a question or a secret waits, Working… shimmering while a run works, its time always shown (item 3519),
    Waiting for N helpers while the run waits on them, Waiting · what works in the background (a helper let go, a
    background command, its loop), else its last line, with the unread
-   dot; Dot's face wears a ring while one of its chats works or waits on the owner, and a bot's face lives while a chat
+   dot; a bot's face lives while a chat
    of it works, in its row, its profile, its chat's header and the live line, and a chat row of the whole list wears its
-   face, Dot's, its bot's or a team's avatar, living while that chat works (items 2129 and 3519; a bot's or a group's own list wears none) (a short bob, a glance to one side
+   face, Dot's, its bot's or a team's avatar, living while that chat works (items 2129 and 3519; Dot's portrait holds
+   still, item 4108; a bot's or a group's own list wears none) (a short bob, a glance to one side
    and back every few seconds, a blink, a flip about every 16 s, each face at its own moment; still at rest, waiting on
    the owner or failed; a slow glow instead under Reduce Motion; drawn only on screen and while the app is in front, all
    faces on one clock, at most 30 frames a second, which stops when no face moves); the home's search opens with chips over it (All, Messages, Bots, Files: the bots, and under their own heading
@@ -776,7 +777,15 @@ inside Settings and the bot profile keep it too, with no background of their own
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
 state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's
-profile. The profile and call screen also show the mascot (item 3067). The fifteen clips follow the connection,
+profile. The profile and call screen also show the mascot (item 3067).
+Dot is one character everywhere (item 4108). Wherever it stands as someone else than in those clips — its row in the
+chats list and in search, the pill of a chat, the `@` list and a mention's tag, a helper's or hand-off's line, the
+pairing screen, and the profile and the call with **Show Dot in chats** off — it is the mascot's round portrait: its head
+on a quiet ground, cut ahead of time from the mascot's still at each size, the face alone under 32 pt. It holds still,
+and the row's own words say that Dot works. The flat disc with two eyes is only Dot's sign: the mark of the chats
+list's head, the small mark beside a tool's row and the app icon. A shape and colour saved for Dot on the web, before
+item 3853, change that sign alone.
+The fifteen clips follow the connection,
 live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
 finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its
 history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
@@ -821,8 +830,8 @@ they were made, each once, swiped sideways and drawn only as they come into it; 
 hidden while the run works, shows in every way of showing the steps, and leaves out what the run only read and its
 screenshots.
 
-In the work log, the small mark beside Dot's own tools uses its saved shape and colour, or an ink circle if no
-look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
+In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink
+circle if no look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
 light and dark alike (item 3970). The tool name still identifies the row to
 VoiceOver (item 3627).
 The rows of the work log — a step, its group, a thought — stand 30 pt apart, each answering a tap over its whole
