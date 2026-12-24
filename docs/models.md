@@ -262,9 +262,12 @@ connection that breaks meanwhile (a Mac that wakes) is part of that wait. The ti
 waited for, whatever its provider calls it or the time it names (a gateway may name one on every answer): a month's plan
 (Ollama's "used all included Pro usage" and "reached your monthly usage limit", item 789; its hourly or weekly
 limit is a window, waited for; Anthropic's "reached your API usage limits", item 3964), spent credits, a spend limit,
-any other quota. A wait still not over when its
-time is ends the run with the provider's words. A waiting run keeps its place among `max_concurrent_runs`, as one
-waiting for a model out of reach does, and a stop ends the wait at once.
+any other quota. Nor is a window its provider says comes back only after the wait would be over (OpenCode Go's month, or
+its week, with days to go): the run ends at once with the provider's words, which say when (item 4107). A pre-push
+review and its helpers wait for no quota and no rate limit: its hook asks the next model of `[code_review]` as soon as
+one ends, and says so when none is left. A wait still not over when its time is ends the run with the provider's words.
+A waiting run keeps its place among `max_concurrent_runs`, as one waiting for a model out of reach does, and a stop ends
+the wait at once.
 
 **Retries inside a call** (item 1306). A connector retries a failed call a few times (`attempts` of its provider) with a
 pause that doubles up to 20 or 30 seconds. A provider's own `Retry-After` (seconds or a date) is held within those

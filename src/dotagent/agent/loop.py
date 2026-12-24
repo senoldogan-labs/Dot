@@ -4518,6 +4518,9 @@ def _wait_budget(
     if wait_s <= 0:
         raise error
     left_s: float = wait_s - (now - waiting_since)
+    # A window its provider says comes back only after the wait is over (a month with days to go) ends the run now.
+    if isinstance(error, ProviderWindowError) and (error.retry_after_s or 0.0) > left_s:
+        raise error
     if left_s <= 0:
         if spent is not None:
             raise error
@@ -4537,10 +4540,14 @@ async def _wait_unreachable_model(
     sink: StreamMask,
     state: _WaitState | None,
 ) -> _WaitState:
-    """Wait through a spent quota or lost connection, but not for a standby that never took the step."""
+    """Wait through a spent quota or lost connection, but not for a standby that never took the step, nor for the quota
+    or rate of a review's model or of its helpers': the push asks the next model of ``[code_review]`` once this one
+    ends."""
     if state is None:
         raise error
     spent: str | None = _spent(error)
+    if spent is not None and await agent.runtime.store.of_a_review(agent.run):
+        raise error
     if not (spent is not None or _connection_broke(error)):
         raise error
     now: float = time.monotonic()
