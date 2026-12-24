@@ -524,7 +524,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   for the ones it names (Zen's free tier answered with them on Big Pickle, measured 2026-12-22 on OpenCode 2.6.4); under your message come how the run
   was started, the notes of Dot's memory recalled for it and the skills that fit its goal; and it has Dot's `finish`,
   `update_plan` and `mark_plan_step`, so it keeps Dot's plan and the run ends as its `finish` says (done only when it
-  succeeded, with what it needs from you; a later call of a tool, Dot's or OpenCode's, drops it). What Dot's own
+  succeeded, with what it needs from you; a later call of a tool, Dot's or OpenCode's, or a message of yours drops it.
+  After a message the agent is sent back to finish the whole, and when it never does the run ends as the dropped finish
+  said, with its answer and the replies since; one that had not got there says nothing once the agent worked on. A ✋,
+  one taken back and a 👍 drop nothing). What Dot's own
   runs bring besides (the goal check of a finish and playbooks) a run here does not have,
   and a free model cannot be the main model, whose calls are Dot's own. Zen's terms of the free models
   apply: the providers of Big Pickle, Exo, MiMo, Muse Spark, Tidepool, Iceman and Flint may use what is sent to them to
@@ -718,7 +721,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   send it twice. A run here ends as Dot's own do (item 1076): the model calls `finish` with its answer (a chat-mode run, which has no `finish`, ends with its last reply), whether it succeeded and
   what it needs from you, so a run that could not do its work ends failed and one that waits on you says so (before,
   every run ended done with nothing it needed), and a call it makes after its `finish`, or your message, drops what
-  that `finish` said, while a reply it writes after it without a call shows no text: it says the answer again (item
+  that `finish` said (after a message, as for a run in OpenCode above), while a reply it writes after it without a call shows no text: it says the answer again (item
   1125), and while the `finish` stands no words of a step stream into the chat, where the step's end took them back
   (item 2574); a step that calls a tool after it shows its words as it ends; a ✋ holds it after its turn until you write or take the ✋ back, within
   `[reactions] hold_minutes` counted from the turn's end (a tool at work is never cut by it), the chat told as for Dot's

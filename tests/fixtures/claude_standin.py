@@ -9,8 +9,8 @@ first message on its input, and answers as the message says:
 - ``flagged``: an init line, then a ``result`` that is the API's error of a message the model's safeguards flagged
   (item 1761);
 - ``signed out``: an init line, then a ``result`` that says the sign-in to the plan ended (item 3753);
-- ``finish then talk``: as ``talk with me``, its first turn a call of ``finish`` that did not succeed (item 1076's
-  pre-push review: what comes after it decides the run's end);
+- ``finish then talk``: as ``talk with me``, its first turn a call of ``finish`` that did not succeed, and a call of
+  ``shell`` before the answer to a message (item 1076's pre-push review: what comes after it decides the run's end);
 - ``finish then check``: a call of ``finish`` that succeeded and found nothing new, then a call of ``shell`` and a
   plain answer that the work failed after all (item 1076's pre-push review: a call after a finish drops it);
 - ``finish then restate``: a call of ``finish`` that succeeded, then a plain answer that says it again in other words
@@ -419,9 +419,14 @@ async def _work(
                 }
             )
             loop = asyncio.get_running_loop()
+            works: bool = "finish then talk" in said
             while line := await loop.run_in_executor(None, sys.stdin.readline):
                 more: dict[str, object] = json.loads(line)["message"]
                 _say({"type": "user", "isReplay": True, "message": more, "session_id": SESSION})
+                if works:
+                    works = False
+                    _step([("tool_use", f"mcp__{door}__shell")], "tool_use")
+                    await client.call_tool("shell", {"command": "true"})
                 _step([("text", "Heard you again.")], "end_turn")
                 _say(
                     {

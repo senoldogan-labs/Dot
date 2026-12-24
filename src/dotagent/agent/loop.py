@@ -1964,6 +1964,22 @@ class SendBack(FrozenModel):
     note: str
 
 
+def uncalled_finish(
+    finished: FinishArgs | None, used_tools: bool, nudges: int, finish_nudges: int, last_text: str
+) -> RunOutcome | SendBack | None:
+    """What happens when a turn ended without calling ``finish`` after tool work (item 1694, shared by the runs
+    handed to another program since item 4104): a nudge while within ``finish_nudges``, ``RESULT_EMPTY_REPLIES``
+    when empty replies ran out of nudges, or ``None`` when the reply stands."""
+    if finished is not None or not used_tools:
+        return None
+    if nudges < finish_nudges:
+        return SendBack(note=NO_TOOL_NOTE if last_text else EMPTY_NOTE)
+    if not last_text:
+        # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
+        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+    return None
+
+
 def _delegated_closings(outcomes: Sequence[ToolOutcome]) -> list[tuple[int, ToolOutcome]]:
     """The delegate calls of one step that named a plan step the plan had and ran, with that step."""
     closings: list[tuple[int, ToolOutcome]] = []
