@@ -910,14 +910,16 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   authorization is refused, as are the ones Dot sets itself: a secret has no place in the config file. It is a check of
   the name: a secret under another name is still written into the file as typed.
 - **Models**: what a model can do is what its entry says, as such an API does not say it: `tools` (true by default),
-  `vision`, `thinking` with its reasoning labels in `efforts` (none on Messages sends the plain thinking switch),
+  `vision`, `thinking` with its reasoning labels in `efforts` (on Messages the thinking switch, with the chosen
+  label beside it when the labels offer a choice),
   and `max_output` (8,192); a `context` that an older Dot wrote is ignored, as every model has the one context. With
   `list_models = true` the models its `GET /models` lists join them, each taken to call tools and read no images; a
   model it neither lists nor names is refused before any call. At least one model, or `list_models`, is required.
 
 What is supported is the protocol and nothing beyond it: Dot sends what a run sends (the conversation, its tools, its
 images to a model marked `vision`, the reasoning level as `reasoning_effort` on Chat Completions, `reasoning` on
-Responses and the thinking switch on Messages, Messages' automatic prompt cache mark on a run's steps) and reads a
+Responses and the thinking switch on Messages, a thinking model's reasoning and a call's thought signature sent
+back to it on Chat Completions, Messages' automatic prompt cache mark on a run's steps) and reads a
 streamed answer, its tool calls and its token counts. Nothing of a particular service is known: no provider routing, no
 usage or balance page, no prices (a run's dollars are **unknown**, below), no web search relay, no fast mode, no
 embeddings, no OpenAI encrypted reasoning beyond what the Responses wire carries. An error is read as OpenAI's (Chat

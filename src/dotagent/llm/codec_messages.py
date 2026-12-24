@@ -218,7 +218,7 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     """The JSON object to POST. ``stream`` is the last key, which OpenCode's gateway relies on."""
     instructions, conversation = split_instructions(request.messages)
     adaptive: bool = options.adaptive_thinking and traits.reasoning
-    label: str | None = choose_effort(traits.efforts, request.effort) if adaptive else None
+    label: str | None = choose_effort(traits.efforts, request.effort) if traits.reasoning else None
     thinking_off: bool = (
         request.effort == "off" if traits.thinking_toggle else label is not None and label_rank(label) == 0
     )
@@ -240,6 +240,14 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
         body["thinking"] = {"type": "disabled"}
     elif adaptive:
         body.update(_adaptive_fields(label))
+    elif traits.reasoning and traits.efforts:
+        # A server without Anthropic's adaptive thinking whose model the owner marked as thinking with labels
+        # (item 4119): the plain switch, and the chosen level beside it when the labels offer a choice. Without
+        # this the model was sent no thinking field at all, at ``off`` not even ``disabled``. ``on`` is Dot's own
+        # word for the switch, not a level a server knows.
+        body["thinking"] = {"type": "adaptive"}
+        if label is not None and label != "on":
+            body["output_config"] = {"effort": label}
     if request.temperature is not None and traits.temperature:
         body["temperature"] = request.temperature
     body["stream"] = True
