@@ -54,6 +54,7 @@ nav:
       - Captcha and human checks: captcha.md
   - Development:
       - Development: development.md
+      - Writing a change: writing-a-change.md
       - Product principles: product.md
       - Design principles: design.md
       - Threat model: threat-model.md
