@@ -242,7 +242,9 @@ def _command_check(args: WaitArgs, ctx: ToolContext, command: str) -> Check:
 
     async def check(left_s: float) -> tuple[bool, str, bool]:
         limit_s: float = max(float(_LEAST_EVERY_S), left_s)
-        window: OutputWindow = OutputWindow()
+        # A check's output is read for what it holds, never kept whole: the first and last bytes it always
+        # buffered (64 KiB and 192 KiB), not a shell result's 8 MiB (item 4058).
+        window: OutputWindow = OutputWindow(keep_bytes=256 * 1024)
         # As a shell call's command (item 3773): none starts while the owner holds the Mac, one at work is stopped when
         # a hold begins, and the restart fence knows it.
         try:

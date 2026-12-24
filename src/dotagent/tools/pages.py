@@ -89,8 +89,9 @@ class ShowPageArgs(ToolArgs):
 
 def page_file(path: Path, workspace: Path) -> str:
     """The text of the page at the resolved ``path`` that a run shows by its path (item 598): a file of
-    :data:`PAGE_SUFFIXES` in ``workspace`` once its links are followed, which no third party wrote (a crawl's page, an
-    MCP answer: item 494), of :data:`PAGE_MAX_CHARS` at most. The page is drawn for the owner, sandboxed, and the run's
+    :data:`PAGE_SUFFIXES` in ``workspace`` once its links are followed, which no third party wrote (a crawl's page,
+    an MCP answer, what a command fetched: items 494 and 4058), of :data:`PAGE_MAX_CHARS` at most. The page
+    is drawn for the owner, sandboxed, and the run's
     browser may open it (item 601): it holds only what the run could read with read_file, so it can name no file outside
     its workspace, nor a page another wrote."""
     if not within(path, expand_path(str(workspace), workspace)):
@@ -100,7 +101,7 @@ def page_file(path: Path, workspace: Path) -> str:
         )
     if holds_third_party(path, workspace):
         raise ToolInputError(
-            f"{path} holds what a crawl or an MCP service wrote, not a page you made: it is not shown",
+            f"{path} holds what a crawl, an MCP service or a command fetched, not a page you made: it is not shown",
             {"path": str(path)},
         )
     if path.suffix.lower() not in PAGE_SUFFIXES:
@@ -148,7 +149,7 @@ def shown_words(page: ShownPage, address: str, files: PageFiles | None) -> str:
     if files.left_out:
         words += (
             f" Not written in, so not loaded: {', '.join(dict.fromkeys(files.left_out))} (outside the workspace, "
-            "protected, kept from a crawl or an MCP answer, or missing)."
+            "protected, kept from a crawl, an MCP answer or what a command fetched, or missing)."
         )
     if files.too_large:
         words += (

@@ -61,6 +61,8 @@ def _context(agent: AgentRun) -> ToolContext:
         tainted=lambda: agent.gate.tainted,
         ever_tainted=lambda: agent.gate.ever_tainted,
         unattended=agent.gate.unattended,
+        # No model reads this run's result, so a long output is not kept in a file nothing would name (item 4058).
+        keep_long_output=False,
     )
 
 

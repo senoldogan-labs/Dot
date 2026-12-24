@@ -762,7 +762,9 @@ What a shell command printed after it reached the network (`curl`, `ssh`, `git c
 read, an `osascript` that runs a script file or asks an application for what it holds: a mail, a note, a page; item
 3896), what a terminal program prints, and a find_help answer that lists skills or MCP servers that other agents of the
 Mac set up count the same way, unfenced, and so does reading back the files Dot keeps of such content when it is too
-long for one result, under `<workspace>/crawl/` and `<workspace>/mcp-results/` (item 494), and the files its browser
+long for one result, under `<workspace>/crawl/`, `<workspace>/mcp-results/` and `<workspace>/shell-output-web/` (what a
+command that reached the network printed, item 4058; what any other command printed is kept in
+`<workspace>/shell-output/`, which marks nothing, as the command itself marked nothing), and the files its browser
 downloaded (item 3896): `read_file` of one, a `search_files` match in one or a search of one, a `list_dir` or
 `find_files` that names one, a shell line that names one or runs in one, in any letter case (item 599); a failed
 `edit_file` of one names none of its lines. A file where macOS keeps your mail, messages or notes counts too, for the
@@ -1460,8 +1462,8 @@ checks hold for such a run, and neither asks you:
   takes a path and not a folder held open, they look for a link on that path before and after it runs and give nothing
   when there is one (item 3707), so only a link put there and taken away again while it runs is not seen.
   `browser_upload` hands the browser copies of the files it checked, which a link made after does not change,
-  and the files Dot keeps in the workspace (a crawl's pages, an MCP answer kept whole, an attachment) are made with no
-  link followed; an undo deletes or writes a file back that way too. A path is judged by the place it names (item 399):
+  and the files Dot keeps in the workspace (a crawl's pages, an MCP answer or a command's output kept whole, an
+  attachment) are made with no link followed; an undo deletes or writes a file back that way too. A path is judged by the place it names (item 399):
   through a link, in another letter case, through the Data volume (`/System/Volumes/Data/Users/…`, which macOS joins to
   `/Users/…`) or behind `/.nofollow` or `/.resolve/<flags>`, `~/.ssh` is `~/.ssh`, for the file tools and for the words
   and globs of a command line; a file named by its number (`/.vol/<device>/<inode>`), which can be any file, is refused

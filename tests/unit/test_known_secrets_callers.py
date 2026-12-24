@@ -145,6 +145,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/recall.py:_recall_tool.run": (True,),
     # What a command prints while it runs, shown live (item 4021).
     "tools/live_output.py:_judged": (True,),
+    # A command's long output, masked before it is kept in a file (item 4058).
+    "tools/shell.py:build_shell_tool.run": (True,),
     "agent/reactions.py:_holds_a_secret": (False,),
     # An agent is exported only if its words hold none; the file has the values masked.
     "server/routes_agents.py:agents_router.export_agent": (False,),

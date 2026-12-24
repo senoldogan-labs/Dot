@@ -1,7 +1,10 @@
-"""The folders whose files hold what third parties wrote (item 494): in the workspace the pages of a crawl too long for
-one result (``crawl``) and the MCP answers too long for one (``mcp-results``), and in Dot's home what its browser
-downloaded (item 3896). The call that wrote such a file marked the run untrusted; reading the file back marks it again,
-since a message of the owner may have cleared the mark in between."""
+"""The folders whose files are read back as what third parties wrote (item 494): in the workspace the pages of a crawl
+too long for one result (``crawl``), the MCP answers too long for one (``mcp-results``) and what a shell command that
+reached the network printed when it was too long for one (``shell-output-web``, item 4058), and in Dot's home what its
+browser downloaded (item 3896). What any other command printed is kept in ``shell-output``, which is none of them: the
+run that made it was not marked for it, and reading it back does not mark it either.
+The call that wrote such a file marked the run untrusted when what it held was third parties'; reading the file back
+marks it again, since a message of the owner may have cleared the mark in between."""
 
 import os
 import re
@@ -14,7 +17,10 @@ from dotagent.policy.shell import ansi_c_text
 
 CRAWL_FOLDER: str = "crawl"
 MCP_FOLDER: str = "mcp-results"
-THIRD_PARTY_FOLDERS: tuple[str, ...] = (CRAWL_FOLDER, MCP_FOLDER)
+# What a command printed that is too long for one result: what others may have written of it, and the rest.
+FETCHED_OUTPUT_FOLDER: str = "shell-output-web"
+SHELL_FOLDER: str = "shell-output"
+THIRD_PARTY_FOLDERS: tuple[str, ...] = (CRAWL_FOLDER, MCP_FOLDER, FETCHED_OUTPUT_FOLDER)
 # How many links in a row are followed by their words alone.
 _MOST_LINKS: int = 40
 

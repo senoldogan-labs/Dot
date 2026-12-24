@@ -241,6 +241,10 @@ class ToolContext:
     call_id: str | None = None
     # One model step's inbox checkpoint; uninterruptible final steps and other callers have none.
     superseded: Callable[[], bool] = bool
+    # Whether a shell command's output longer than one result holds is kept in a file the result names (item 4058).
+    # A command schedule's firing turns it off: no model reads the result, so the file would be written unnamed and
+    # nothing would read it back.
+    keep_long_output: bool = True
 
 
 def run_sandbox(ctx: ToolContext) -> Sandbox:

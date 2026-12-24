@@ -1162,7 +1162,21 @@ A shell command runs with the `PATH` of your login shell, in its own process
 group (cancelling a run ends the whole group) and under a timeout (`[shell] default_timeout_s`, at most
 `max_timeout_s`). A command that times out is said to be killed only once its whole group is gone; a group still there
 five seconds after the stop is answered as not confirmed gone, and Dot goes on stopping it until it is, a refused
-signal included (item 3686). An AppleScript (`apple_script`) ends with its call as well: one whose run is stopped or whose call
+signal included (item 3686). Output longer than one result holds is kept whole, up to 8 MiB of it, in
+`<workspace>/shell-output/shell-<time>-<id>.txt`, masked before it is written with the secrets Dot holds and the
+values the chats' cards hold, and the result shows its start and end and names the file and the line to read on from
+with `read_file`, in the words an MCP answer kept whole is named in (item 4058); a stopped or timed-out command keeps
+what it printed the same way. What is kept is the output as a result shows it: leading and trailing whitespace is
+stripped, as it always was, and a byte that is not UTF-8, or a NUL, is the replacement character, so the file of
+binary output can be larger than the 8 MiB printed. A result short enough to show whole writes no file; one a
+command schedule's firing printed writes none either, since no model reads its result and the file would go unnamed.
+Past 8 MiB the start and end are kept and the bytes omitted between them are counted in the result and in the file,
+which does not claim the whole, and a secret the cut divided is masked at the cut edges. A write that fails part
+way leaves no partial file. What a command that reached the network printed is kept in
+`<workspace>/shell-output-web/` instead, and reading it back counts as untrusted content, as a crawl's pages and an MCP
+answer kept whole do; reading any other output back does not. A kept output goes fourteen days after it was written,
+when the next one is kept. An AppleScript (`apple_script`) ends with its
+call as well: one whose run is stopped or whose call
 times out is killed with the commands it started (it runs as the leader of a process group of its own, which is what
 is killed, and a process that does not exit when killed is logged, never raised in place of the timeout's own error,
 item 1299), after `[desktop] osascript_timeout_s` or the `timeout_s` the run gives a script that starts an
@@ -1260,8 +1274,8 @@ that refuses the browser too is left out with both answers. `robots.txt` is read
 the addresses it disallows are named in the index but fetched, with `"obey"` they are left out. The crawl goes through
 the same client as `web_fetch`, so the address rules and the browser's host lists hold for every page. When the pages do
 not fit one result, each becomes a Markdown file under `<workspace>/crawl/<host>-<time>-<letters>/` (a long or unusual
-host is cut and made safe) with an `index.md`. When the files cannot be written, the half-written folder is removed and
-the result gives the error, the index and as many pages as fit (item 3714). The result of a crawl that was written says
+host is cut and made safe) with an `index.md`. When the files cannot be written, Dot takes away the files it made in the half-written folder and the
+folder if that left it empty (what it could not take away is logged and left), and the result gives the error, the index and as many pages as fit (item 3714). The result of a crawl that was written says
 where: the run reads the ones it needs with `read_file` or hands them to `web_fetch` mode `fields`, and reading them back
 counts as untrusted content as the crawl did (item 494).
 
@@ -1311,14 +1325,14 @@ draw themselves, rows that slide in, a 3D view that turns), with values on hover
 switch on and off, and still under `prefers-reduced-motion`. It names the libraries that fit, in pinned versions: Apache
 ECharts or Chart.js for charts, Mermaid for diagrams, D3 for a drawing of the run's own, three.js for 3D (item 521). A
 page the run made in its workspace (an `.html`, `.htm`, `.xhtml` or `.svg` file) is shown by its path instead of its
-HTML (item 598): the file must lie in the workspace once its links are followed and not among the pages a crawl or an
-MCP answer kept there, and the call is judged as a read of it, as `read_file`'s is. The files beside it that it names
+HTML (item 598): the file must lie in the workspace once its links are followed and not among the pages a crawl, an MCP answer or
+what a command fetched kept there, and the call is judged as a read of it, as `read_file`'s is. The files beside it that it names
 are written into it, since a shown page loads nothing of this Mac (item 600), and so are the workspace's files a page
 given as HTML names by a relative path, as if it stood in the workspace (item 1007: a picture Dot made, named
 `cv/shot.png`, left the page empty): a style sheet becomes a style block, a
 script its text, and a picture, a sound, a video or a font of the page, of its styles or of a tag's `style` a `data:`
 address, each when it is one `read_file` reads without a question (in the workspace, not protected, not Dot's own, not a
-crawl's or an MCP answer's) and the page with it stays one page (500,000 characters): a file that would not fit is
+crawl's, an MCP answer's or fetched by a command) and the page with it stays one page (500,000 characters): a file that would not fit is
 measured before it is read and left out, and the page is shown without it; a page that still comes out longer (a file
 that grew while it was read) is shown as it was written. A sheet a style imports (`@import`) is not written in. The
 answer names the files left out. What a script loads by itself (a module's imports, a fetch) does not load. What a page

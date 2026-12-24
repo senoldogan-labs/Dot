@@ -366,7 +366,8 @@ def _read_file_tool() -> RegisteredTool:
             desktop.screenshot_max_edge,
             desktop.jpeg_quality,
         )
-        # A page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
+        # A page a crawl kept, an MCP answer kept whole and what a command fetched are read back as third parties'
+        # (items 494 and 4058).
         return mark_untrusted(read) if holds_third_party(path, ctx.workspace) else read
 
     return make_path_tool(
@@ -1161,7 +1162,8 @@ def _search_files_result(searched: RgOutput, pattern: str, target: Path, workspa
         raise _search_rg_error(searched.code, searched.stderr, pattern, target)
     lines: list[str] = searched.stdout.splitlines()
     found: ToolResult = ok(_search_matches_text(lines, capped=searched.capped, unread=unread))
-    # A match in a page a crawl kept or an MCP answer kept whole was written by third parties (item 494).
+    # A match in a page a crawl kept, an MCP answer kept whole or what a command fetched is read back as third
+    # parties' (items 494 and 4058).
     return _marked_by_paths(found, lines, unread, target, workspace)
 
 

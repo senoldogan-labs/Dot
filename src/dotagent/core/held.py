@@ -102,6 +102,13 @@ def open_new(folder: int, name: str) -> BufferedWriter:
 
 def write_new(folder: int, name: str, data: bytes) -> None:
     """Make the file ``name`` in the open folder ``folder`` with ``data``: never over a file or a link that is there.
-    Blocking."""
-    with open_new(folder, name) as handle:
-        handle.write(data)
+    A write that fails part way (a full disk) takes the partial file away again through the held folder, so nothing
+    unnamed is left behind; a file that was already there is not this write's to take. Blocking."""
+    handle: BufferedWriter = open_new(folder, name)
+    try:
+        with handle:
+            handle.write(data)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(name, dir_fd=folder)
+        raise

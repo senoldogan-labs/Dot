@@ -108,7 +108,7 @@ async def test_a_page_made_in_the_workspace_is_shown_by_its_path_as_a_read_of_it
         ("../outside.html", "is not in the workspace"),
         ("ai-herald/../../outside.html", "is not in the workspace"),
         ("link.html", "is not in the workspace"),
-        (f"{CRAWL_FOLDER}/page.html", "holds what a crawl or an MCP service wrote"),
+        (f"{CRAWL_FOLDER}/page.html", "holds what a crawl, an MCP service or a command fetched"),
         ("notes.md", "is no page"),
         ("gone.html", "there is no page at"),
         ("empty.html", "is empty"),
