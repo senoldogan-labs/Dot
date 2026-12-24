@@ -255,6 +255,24 @@ async def test_the_summary_opencode_writes_of_a_full_conversation_is_neither_sho
     assert follow.answer == "Sıraladım." and follow.steps == 1
 
 
+async def test_a_call_written_into_the_words_is_neither_stored_nor_the_answer(room: Room, tmp_path: Path) -> None:
+    """Item 4042: OpenCode's replies do not pass Dot's router, so the markup of a call left in its words is cut here."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    shown: list[tuple[str, dict[str, object]]] = []
+
+    async def emit(kind: str, data: dict[str, object], persisted: bool) -> None:
+        shown.append((kind, data))
+
+    follow.emit = emit  # type: ignore[method-assign]
+    bar: str = "\uff5cDSML\uff5c"
+    written: str = f"All done.</{bar}parameter>\n</{bar}invoke>\n</{bar}tool_calls>"
+    await follow.seen(StepStarted(part_id="start", message_id="m1"))
+    await follow.seen(PartSeen(part_id="p1", message_id="m1", kind="text", text=written))
+    await follow.seen(_step("stop"))
+    assert [data["text"] for kind, data in shown if kind == "assistant"] == ["All done."]
+    assert follow.answer == "All done."
+
+
 def _seen(call_id: str, message_id: str, tool: str) -> ToolSeen:
     return ToolSeen(
         call_id=call_id,

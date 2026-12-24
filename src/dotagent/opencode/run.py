@@ -105,6 +105,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import opencode_dir
 from dotagent.core.text import redact_json, redact_known, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.llm.call_markup import call_without_markup, without_call_markup
 from dotagent.llm.opencode import OpenCodeProvider
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import ChatProvider, Message, ModelInfo, StreamDelta, ToolCall, assistant_message
@@ -920,7 +921,11 @@ class _Follow:
         await self.runtime.store.add_run_tokens(run_id, event.input_tokens, event.output_tokens)
         await self.runtime.store.set_run_steps(run_id, self.steps)
         thinking: str = step.text("thinking")
-        text: str = step.text("text")
+        written: str = step.text("text")
+        # OpenCode's replies do not pass Dot's router: a call written into the words is cut here (item 4042).
+        text: str = without_call_markup(written)
+        if text != written:
+            log.warning("model_call_markup_cut", model=self.agent.run.model, run_id=run_id)
         if text.strip():
             self.answer = text.strip()
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
@@ -1386,6 +1391,8 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
 async def _noting_finish(finished: list[FinishArgs], run: CallRunner, call: ToolCall) -> ToolResult:
     """A call of Dot's tool for the agent, its finish noted in ``finished`` (item 1695): the run ends as the agent's
     last finish says, unless it called another of Dot's tools after it, which drops it."""
+    # Cut before the call runs, so that its step's line holds no markup either (item 4042).
+    call = call_without_markup(call)
     result: ToolResult = await run(call)
     if call.name == FINISH_TOOL and not result.is_error:
         finished.append(FinishArgs.model_validate(call.arguments))
