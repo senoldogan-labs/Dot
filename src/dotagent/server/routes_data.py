@@ -712,7 +712,7 @@ def _update_plan(current: ScheduleRecord, request: ScheduleUpdateRequest) -> Sch
     sent: set[str] = request.model_fields_set
     goal: str = request.goal if command is None else command_goal(command)
     return ScheduleRequest(
-        name=renamed(current.name, request.name, SCHEDULE_NAME_CHARS),
+        name=renamed(current, request.name, SCHEDULE_NAME_CHARS),
         goal=goal,
         cron=request.cron,
         at=request.at,

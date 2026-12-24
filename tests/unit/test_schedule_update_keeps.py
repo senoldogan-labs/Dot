@@ -83,8 +83,8 @@ def test_an_edit_that_sends_null_clears_the_run_choices() -> None:
     assert plan.options.notify is None
 
 
-def _renamed(current: str, name: str) -> str:
-    record: ScheduleRecord = _CURRENT.model_copy(update={"name": current, "cron": "*/30 * * * *"})
+def _renamed(current: str, name: str, cron: str | None = "*/30 * * * *") -> str:
+    record: ScheduleRecord = _CURRENT.model_copy(update={"name": current, "cron": cron})
     sent: ScheduleUpdateRequest = ScheduleUpdateRequest.model_validate(_PHONE_EDIT | {"name": name})
     return _update_plan(record, sent).name
 
@@ -111,3 +111,14 @@ def test_a_rename_keeps_a_loop_a_loop_and_a_schedule_a_schedule(current: str, se
 def test_a_schedule_cannot_be_named_with_the_loops_mark_alone() -> None:
     with pytest.raises(InvalidValueError):
         _renamed("Digest", "Loop: ")
+
+
+def test_a_one_time_schedule_takes_no_loops_mark_and_an_unchanged_name_stays() -> None:
+    # A loop changed to run once is a schedule: a rename gives it the new name alone, and another edit leaves its name.
+    assert _renamed("Loop: check the build", "Dentist", None) == "Dentist"
+    assert _renamed("Loop: check the build", "Loop: check the build", None) == "Loop: check the build"
+
+
+def test_a_loop_cannot_be_named_with_its_mark_alone() -> None:
+    with pytest.raises(InvalidValueError):
+        _renamed("Loop: check the build", "Loop: ")

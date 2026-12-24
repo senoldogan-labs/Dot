@@ -387,7 +387,7 @@ says so once ("This schedule asked for medium reasoning, which its model does no
 DeepSeek does not offer, failed every firing of them to start; a model with no choice leaves the schedule as it is and
 runs at none); a level chosen for a chat's run is still refused at once. `/loop 30m <message>` in the message box of a
 run or of a new chat makes such a schedule (items 281 and 400; see [Runs](runs.md)).
-A loop is known by its name, which begins with `Loop: `, so a rename keeps which of the two a schedule is: a loop's new
+A loop is a repeating schedule whose name begins with `Loop: `, so a rename keeps which of the two a schedule is: a loop's new
 name keeps the mark (cut to 120 characters), and a schedule that is no loop loses a mark it is renamed with (item 4084).
 
 **A check first, no model** (item 1855). A repeating schedule may name a **check**: the file name of an executable
