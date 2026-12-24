@@ -28,6 +28,8 @@ playbooks).
 
 import asyncio
 import json
+import re
+import secrets
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -49,6 +51,7 @@ from dotagent.agent.authorization import Authorization, StepDecision
 from dotagent.agent.continuity import new_ledger
 from dotagent.agent.gate import masked_action
 from dotagent.agent.handover import (
+    ChatCalls,
     ChatSession,
     after_stop,
     agent_tools,
@@ -91,6 +94,7 @@ from dotagent.agent.narration import SameCall, opencode_call, tell_call
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
+from dotagent.browser.snapshot import fence_untrusted
 from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ApprovalRejected,
@@ -143,6 +147,7 @@ from dotagent.store.endings import PREFIX_CUT_SHORT
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.channels import Channel
+from dotagent.tools.context import ToolContext
 from dotagent.tools.files import read_action, write_action
 from dotagent.tools.groups import BROWSER_GROUP, group_of
 from dotagent.tools.meta import FINISH_TOOL, FinishArgs
@@ -153,6 +158,7 @@ log = get_logger(__name__)
 
 # The names of OpenCode's tools in Dot's timeline: ``opencode_shell``, ``opencode_edit``, ...
 TOOL_PREFIX: str = "opencode_"
+_UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_-]")
 _EVENT_TEXT_CHARS: int = 4000
 _RISK_RANK: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
 _THINKING_CHARS: int = 12_000
@@ -198,6 +204,7 @@ LOCAL_TARGET_NOTE: str = (
     "That address is on this Mac or its local network, which the web tools do not open ([web] allow_private_hosts)."
 )
 _WEB_TOOLS: frozenset[str] = frozenset({"webfetch", "websearch"})
+_FENCE_NONCE_BYTES: int = 8
 # Dot's tools the agent does not get although a run on Claude Code does (:func:`dotagent.agent.handover.door_tool`):
 # those of what the agent's own tools do (read, write, edit, glob and grep for the files, webfetch and websearch for
 # the web; item 284). Every other tool of Dot's is the agent's, as a run on Claude Code has it (item 1720): ``shell``,
@@ -477,6 +484,8 @@ class _Call:
     action: ActionInfo | None = None
     waited_s: float = 0.0
     decision: StepDecision | None = None
+    # The call as the chat keeps it, for a tool of OpenCode's own (item 4061).
+    stored: ToolCall | None = None
 
     def asked(self, action: ActionInfo) -> None:
         """The agent asks to act for this call. OpenCode may ask twice for one call (a folder outside the workspace,
@@ -567,6 +576,8 @@ class _Follow:
     # How long the session may say nothing while no tool works for it and no permission waits on the owner
     # (``[providers.opencode] silence_s``, item 1940).
     silence_s: float
+    # The run's calls as the chat keeps them (item 4061).
+    chat: ChatCalls
     # When the run began (monotonic seconds) and its limits (``[agent] run_max_minutes`` and ``run_max_tokens``, which
     # the loop of Dot's own runs reads between its steps too, item 552), the limit the agent was told of and how many
     # steps ended since, and the limit once the agent went on regardless: the run ends failed then.
@@ -602,6 +613,9 @@ class _Follow:
     calls: dict[tuple[str, str], _Call] = field(default_factory=dict)
     answer: str = ""
     added: int = 0
+    # ``added`` and the calls' rows as a message of the owner's was stored that OpenCode has not accepted yet: a Stop
+    # leaves the session short of it, however many calls were kept meanwhile (item 4061). ``None`` with none.
+    unaccepted: int | None = None
     unread_inputs: int = 0
     # The message :meth:`steer` took and the chat does not hold yet: the run's end gives it back (item 3849).
     unstored: UserInput | None = None
@@ -882,6 +896,8 @@ class _Follow:
             await self.emit(
                 "tool_call", {"call_id": event.call_id, "tool": name, "args": redact_json(event.input, known)}, True
             )
+            call.stored = _own_call(name, event.input)
+            await self.chat.begins(call.stored)
             # Told as the Dot tool that does the same (item 1976): its line then reads as one of Dot's.
             same: SameCall | None = opencode_call(event.tool, event.input)
             if same is not None:
@@ -899,10 +915,22 @@ class _Follow:
             if event.ended_ms is not None and call.started_ms is not None
             else 0.0
         )
-        result: JsonObject = step_result(
-            event, name, call, event.output if ok else event.error, seconds, self.agent.gate.tainted, known
-        )
+        said: str = event.output if ok else event.error
+        # Masked as the timeline's is: its own output never passed Dot's executor.
+        await self._keep_own_result(call, redact_known(said, known))
+        result: JsonObject = step_result(event, name, call, said, seconds, self.agent.gate.tainted, known)
         await self.emit("tool_result", result, True)
+
+    async def _keep_own_result(self, call: _Call, said: str) -> None:
+        """Keep what a call of OpenCode's own tool brought in the chat; a page's words in the fence Dot's own web tools
+        give them, which tells the next model that they are data."""
+        if call.stored is None:
+            return
+        if call.tool in _WEB_TOOLS:
+            said = fence_untrusted(
+                get_str(call.arguments, "url") or call.tool, said, secrets.token_hex(_FENCE_NONCE_BYTES)
+            )
+        await self.chat.ended(call.stored, said, ())
 
     async def step_ended(self, event: StepEnded) -> bool:
         # The same end told twice must not publish the step or charge its tokens twice.
@@ -1093,11 +1121,23 @@ class _Follow:
         )
         # As Dot's own loop takes it (item 902): one place for what a message does to the run's trust.
         self.agent.gate.take(sent)
+        self.unaccepted = self.since_opening
         # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
         await uncancelled(self._keep_steer(sent, note))
         await self.prompt(note.content, _prompt_files(sent.files, self.vision))
         # Counted once OpenCode accepted it: a stop meanwhile leaves it to the chat's next run to send (item 2434).
         self.added += 1
+        self.unaccepted = None
+
+    @property
+    def since_opening(self) -> int:
+        """The messages the chat holds after the run's goal and notes that the session has too."""
+        return self.added + self.chat.rows
+
+    @property
+    def heard_after_opening(self) -> int:
+        """:attr:`since_opening`, short of a message of the owner's that OpenCode has not accepted."""
+        return self.since_opening if self.unaccepted is None else self.unaccepted
 
     async def _keep_steer(self, sent: UserInput, note: Message) -> None:
         """Store ``note``, the message ``sent`` made, in the chat and tell the pages of it."""
@@ -1107,6 +1147,12 @@ class _Follow:
             await self.runtime.store.append_messages(self.agent.run.thread_id, [note], pending_steer=sent.pending_steer)
         self.unstored = None
         await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
+
+
+def _own_call(name: str, arguments: JsonObject) -> ToolCall:
+    """A call of OpenCode's own tool as the chat keeps it (item 4061): with an id of Dot's, as OpenCode's are its
+    model's own and may repeat, and the name in the letters every provider takes."""
+    return ToolCall(id=f"oc-{secrets.token_hex(6)}", name=_UNSAFE_NAME.sub("_", name)[:64], arguments=arguments)
 
 
 def _prompt_files(files: tuple[StoredAttachment, ...], vision: bool) -> tuple[PromptFile, ...]:
@@ -1279,6 +1325,8 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             tools={name: tool for name, tool in tools.tools.items() if group_of(name) != BROWSER_GROUP}
         )
     finished: list[FinishArgs] = []
+    context: ToolContext = await tool_context(agent, ref, frozenset(tools.tools), None)
+    calls: ChatCalls = ChatCalls(runtime.store, run.thread_id, context.output_chars, info.vision)
     door: Door = new_door(
         door_name(run.thread_id),
         tuple(tool.spec for tool in tools.tools.values()),
@@ -1287,7 +1335,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         partial(
             _noting_finish,
             finished,
-            partial(bridged_call, tools, await tool_context(agent, ref, frozenset(tools.tools), None), agent.gate),
+            partial(_kept_call, calls, partial(bridged_call, tools, context, agent.gate)),
         ),
     )
     async with server.hold():
@@ -1331,6 +1379,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             started=started,
             limits=limits_of(runtime.config.agent, run.mode),
             finishes=FINISH_TOOL in tools.tools,
+            chat=calls,
             finished_calls=finished,
         )
         async with _dot_tools(provider.bridge, server, directory, door), server.events() as stream:
@@ -1359,12 +1408,12 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                 if opened:
                     stopped: ChatSession = ChatSession(
                         session_id=chat.session_id,
-                        seen=len(earlier) + 2 + follow.added,
+                        seen=len(earlier) + 2 + follow.heard_after_opening,
                         stopped=True,
                         tainted=agent.gate.tainted,
                     )
-                    # To its end though a second cancel comes meanwhile.
-                    await asyncio.shield(_keep_marked(runtime.store, run, stopped))
+                    # To its end though a second cancel comes meanwhile, before the chat's next run reads it.
+                    await uncancelled(_keep_marked(runtime.store, run, stopped))
                 raise
             except Exception:
                 if opened:
@@ -1383,7 +1432,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
             ended_in: ChatSession = ChatSession(
                 session_id=chat.session_id,
-                seen=len(earlier) + 3 + follow.added,
+                seen=len(earlier) + 3 + follow.since_opening,
                 stopped=False,
                 tainted=agent.gate.tainted,
             )
@@ -1397,6 +1446,14 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     # A run that left the owner its questions waits on them, as on Dot's own loop and Claude Code (item 2130).
     # Its answers come as a new run, not into this one, so it does not hold for them (item 2888).
     return await asked_owner_end(agent, _outcome(follow, answer, run), False)
+
+
+async def _kept_call(chat: ChatCalls, run: CallRunner, call: ToolCall) -> ToolResult:
+    """A call of Dot's tool for the agent, kept in the chat with its result (item 4061)."""
+    await chat.begins(call)
+    result: ToolResult = await run(call)
+    await chat.ended(call, result.text, result.images)
+    return result
 
 
 async def _noting_finish(finished: list[FinishArgs], run: CallRunner, call: ToolCall) -> ToolResult:

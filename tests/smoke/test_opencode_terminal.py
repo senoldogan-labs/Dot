@@ -103,7 +103,9 @@ async def test_one_final_and_one_finished_run(replay: bool, monkeypatch: pytest.
             closing = [event for event in timeline if event.data.get("text") == ANSWER]
             history = await runtime.store.load_messages(run.thread_id, 0)
             assert (run.status, run.result, len(closing), run.steps) == ("done", ANSWER, 1, 2)
-            assert [m.content for m in history if m.role == "assistant"] == [ANSWER]
+            # The answer once, beside the one call the agent made, which the chat keeps with its result (item 4061).
+            assert [m.content for m in history if m.role == "assistant" and not m.tool_calls] == [ANSWER]
+            assert [m.role for m in history if m.tool_calls or m.role == "tool"] == ["assistant", "tool"]
             assert chosen == ["big-pickle"]
             assert len(prompts) == 1 and "Count the entries." in prompts[0]
             # Two recorded steps, each 7 tokens in beside 4 read from the cache, and 7 out.

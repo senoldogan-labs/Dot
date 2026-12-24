@@ -496,7 +496,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   again. When the chat was written anew, the session's last messages are found again, and without them a new session is
   started (item 4060); after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
   3752); a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
-  the Claude plan (item 2434). A run another run handed its work to (a helper, the work an agent is given) works in an
+  the Claude plan (item 2434). The calls its agent makes, of Dot's tools and its own, are kept in the chat with their
+  results, as on the Claude plan (item 4061), a page's words fenced as Dot's own web tools fence them. A run another run handed its work to (a helper, the work an agent is given) works in an
   OpenCode session of its own, sent the whole chat, and leaves the chat's kept session as it was (item 2718), as on the
   Claude plan: a bot's fresh job starts a new session. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind the agent as they bind Dot's own loop (item 552): the first step that ends
@@ -621,7 +622,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   read: when the run that left it was tainted (it read a page, a mail or other content others can write, and no word
   of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a note of Dot's)
   starts tainted, its steps checked as those after untrusted content are; your own message clears the
-  mark, as it does while a run works ([Safety](safety.md)). A kept session that had grown to
+  mark, as it does while a run works ([Safety](safety.md)). Each call a run there makes of a tool, with its result
+  (masked and cut as Dot's own loop keeps one), is kept in the chat as the call happens, so the next model, on any
+  service, reads what was done, also by a run that failed or was stopped; a call that never ended stands marked so
+  (item 4061). The finish is not kept again beside the answer. A kept session that had grown to
   `[providers.claude_code] renew_tokens` (150,000) tokens or more as its last run ended (the last step's input, which
   the chat keeps with the session) is not resumed (item 2474): the next run starts a new session, told the main model's
   note of the chat's older part (Dot's words and its tools' shortened, yours never restated: the note names a message
