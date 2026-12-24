@@ -5,6 +5,7 @@ from dataclasses import fields
 
 import pytest
 
+from dotagent.agent.manager import NOT_READ_TITLE
 from dotagent.agent.orders import NEEDS_YOU_TITLE
 from dotagent.channels.intake import Intake, Tell
 from dotagent.channels.pictures import TOO_BIG, TOO_MANY, Found, Left
@@ -159,7 +160,7 @@ def test_the_titles_dot_gives_its_tells_have_their_turkish() -> None:
     """Item 918: a tell on iMessage is titled in the owner's language; a watcher's name is theirs and stays."""
     given: set[str] = {DID_TITLE, LET_GO_SAID_TITLE, LET_GO_TITLE, NEEDS_YOU_TITLE, TELL_TITLE}
     given |= {PROBLEM_TITLE}
-    given |= {CHECKIN_TITLE, MONEY_TITLE, BLIND_TITLE, TOKEN_REFUSED_TITLE}
+    given |= {CHECKIN_TITLE, MONEY_TITLE, BLIND_TITLE, TOKEN_REFUSED_TITLE, NOT_READ_TITLE}
     for title in given:
         assert TURKISH.title(title) != title and ENGLISH.title(title) == title
     assert set(TURKISH.titles) == given

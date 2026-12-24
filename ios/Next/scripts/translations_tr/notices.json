@@ -1,5 +1,6 @@
 {
   "A connected app was changed from a phone": "Bağlı bir uygulama telefondan değiştirildi",
+  "A helper did not read your message": "Bir yardımcı mesajını okumadan bitti",
   "A model cannot answer: payment needed": "Bir model yanıt veremiyor: ödeme gerekiyor",
   "A new device asks to approve payments": "Yeni bir cihaz ödemeleri onaylamak istiyor",
   "A plugin's server waits for you": "Bir eklentinin sunucusu seni bekliyor",

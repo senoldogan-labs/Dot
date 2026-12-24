@@ -402,6 +402,8 @@ _CARRIED_SOURCES: frozenset[str] = frozenset({BACKGROUND_SOURCE, WORK_ORDER_SOUR
 _SAID_SOURCES: frozenset[str] = frozenset({*APP_MESSAGE_SOURCES, CLI_SOURCE})
 # How many of a chat's newest runs a run of :data:`_CARRIED_SOURCES` reads to find the run it goes on from.
 _CARRIED_RUNS_READ: int = 20
+# The title of the tell that a helper ended without reading a message of the owner's (item 4085).
+NOT_READ_TITLE: str = "A helper did not read your message"
 
 
 def unattended_origin(origin: str | None, opener: str | None) -> bool:
@@ -8352,22 +8354,17 @@ class RunManager:
         log.warning("late_input_kept_in_thread", run_id=run.id, approval_id=sent.question_id, of_dot=sent.of_dot)
 
     async def _queue_late_message(self, run: RunRecord, sent: UserInput) -> None:
-        """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's
-        queue (item 2737): it starts after a run that ended done or failed, and waits in the held queue after an
-        end that holds it (item 3129). It keeps the source it was sent from (a spoken one still asks for the
-        owner's tap, item 2652) and, for a reaction's queued follow-up the owner sent on, what it follows up.
-        Its choices are the run's, but for its level: the run's is the one it ran at, which a model without
-        levels gave by default and would refuse as a choice, so the message starts at the model's own. A
-        delegated run's thread is no chat and takes no queue, so a message to a helper is logged and dropped, as
-        before. Nothing here asks the router or a provider: one that fails must not lose the message nor keep
-        the end from being recorded."""
+        """Put a message of the owner's that reached ``run`` too late for it to read at the end of its chat's queue
+        (item 2737): it starts after a run that ended done or failed, and waits in the held queue after an end that
+        holds it (item 3129). It keeps the source it was sent from (a spoken one still asks for the owner's tap, item
+        2652) and, for a reaction's queued follow-up the owner sent on, what it follows up. Its choices are the run's,
+        but for its level: the run's is the one it ran at, which a model without levels gave by default and would refuse
+        as a choice, so the message starts at the model's own. A delegated run's thread is no chat and takes no queue:
+        the owner is told that their message to a helper was not read (:meth:`_tell_not_read`). Nothing here asks the
+        router or a provider: one that fails must not lose the message nor keep the end from being recorded."""
         text: str | None = late_message_text(run.parent_run_id, sent.owner_text, sent.text)
         if text is None:
-            log.warning(
-                "late_message_dropped",
-                run_id=run.id,
-                reason="the thread of a delegated run takes no queue",
-            )
+            await self._tell_not_read(run, sent)
             return
         if sent.pending_steer is not None:
             waiting = await self._runtime.store.queue_pending_steer(sent.pending_steer, run.thread_id)
@@ -8395,6 +8392,37 @@ class RunManager:
             thread_id=run.thread_id,
             message_id=waiting.id,
             source=sent.source,
+        )
+
+    async def _tell_not_read(self, run: RunRecord, sent: UserInput) -> None:
+        """The words of the owner's that reached the helper ``run`` too late for it to read (item 4085): kept on its
+        run as a line of Dot's, which no run reads as a message, and told to the owner once, with the way to that run
+        and with the secrets Dot holds masked. They are sent to no run, and nothing is started with them. The tell is
+        live only: one made as the daemon stops may not arrive."""
+        words: str = sent.owner_text if sent.owner_text != "" else sent.text
+        if sent.files:
+            count: str = "1 file" if len(sent.files) == 1 else f"{len(sent.files)} files"
+            words = f"{words}\n(with {count} you attached, which it did not read either)"
+        said: str = (
+            "Your message to this helper was not read: the helper had ended. It was sent to nothing else. "
+            f"You wrote:\n{words}"
+        )
+        note: UserInput = sent.model_copy(
+            update={"text": said, "owner_text": "", "vouches": False, "of_dot": True, "said": ""}
+        )
+        log.warning("late_message_not_read", run_id=run.id, source=sent.source)
+        try:
+            await self._runtime.bus.emit(run.id, "steer", steer_event(note, await self._ended_tainted(run.id)), True)
+        except (DotError, sqlite3.Error, OSError):
+            # The owner is still told, with the words.
+            log.exception("late_message_not_marked", run_id=run.id)
+        await tell_owner(
+            self._runtime.bus,
+            NOT_READ_TITLE,
+            _end_words(words, "", None, await _held_at_end(run.id)).result,
+            f"#/runs/{run.id}",
+            "system",
+            "",
         )
 
     async def _queue_late_answer(self, question_id: str, sent: UserInput) -> None:
