@@ -8,7 +8,7 @@ struct LibraryDay: Identifiable, Equatable {
     let items: [OwnerLibraryItem]
 }
 
-/// `items` under the day each was made, in the order they come, newest first. Pure.
+/// `items` under the day each was made, in the order they come. Pure.
 func libraryDays(_ items: [OwnerLibraryItem], calendar: Calendar) -> [LibraryDay] {
     var order: [Date] = []
     var days: [Date: [OwnerLibraryItem]] = [:]
@@ -69,6 +69,7 @@ func libraryKind(_ row: OwnerLibraryItem) -> LibraryKind {
 /// What the Mac is asked for.
 private struct LibraryAsk: Equatable {
     let shelf: LibraryShelf
+    let order: LibraryOrder
     let query: String
 }
 
@@ -92,6 +93,7 @@ struct LibraryScreen: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var shelf: LibraryShelf = .all
+    @State private var order: LibraryOrder = .newest
     @State private var search: String = ""
     @State private var shown: LibraryShown?
     @State private var failure: LibraryFailure?
@@ -102,7 +104,9 @@ struct LibraryScreen: View {
 
     private var title: String { String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made") }
 
-    private var ask: LibraryAsk { LibraryAsk(shelf: shelf, query: search.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private var ask: LibraryAsk {
+        LibraryAsk(shelf: shelf, order: order, query: search.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 
     /// The pictures listed, which the full-screen pages swipe through.
     private var pictures: [OwnerLibraryItem] { shown?.listing.items.filter { $0.item.isPhoto } ?? [] }
@@ -126,6 +130,7 @@ struct LibraryScreen: View {
             text: $search, placement: .navigationBarDrawer(displayMode: .always),
             prompt: String(localized: "Search by name", comment: "Library: the search field's placeholder"))
         .accessibilityIdentifier("library.screen")
+        .toolbar { ToolbarItem(placement: .primaryAction) { sorting } }
         .inspectorSheet(title: title, close: close)
         .task(id: ask) {
             let wanted: LibraryAsk = ask
@@ -136,8 +141,10 @@ struct LibraryScreen: View {
             if !Task.isCancelled { await read(wanted, after: LibraryListing()) }
         }
         .onChange(of: ask) { _, _ in failure = nil }
-        // Another filter's rows never stand under this one; a search keeps the last rows until the new ones are here.
+        // Another filter's or order's rows never stand under this one; a search keeps the last rows until the new ones
+        // are here.
         .onChange(of: shelf) { _, _ in shown = nil }
+        .onChange(of: order) { _, _ in shown = nil }
         .fullScreenCover(item: $photo) { start in
             GalleryPhotoPages(
                 photos: pictures.map(\.item),
@@ -159,16 +166,30 @@ struct LibraryScreen: View {
         .pickerStyle(.segmented)
     }
 
+    private var sorting: some View {
+        Menu {
+            Picker(String(localized: "Sort", comment: "Library: the menu of the order its rows stand in"), selection: $order) {
+                Text(String(localized: "Newest first", comment: "Library: an order of its rows")).tag(LibraryOrder.newest)
+                Text(String(localized: "Oldest first", comment: "Library: an order of its rows")).tag(LibraryOrder.oldest)
+                Text(String(localized: "By name", comment: "Library: an order of its rows")).tag(LibraryOrder.name)
+            }
+        } label: {
+            AppLabel(
+                String(localized: "Sort", comment: "Library: the menu of the order its rows stand in"),
+                systemImage: "arrow.up.arrow.down", textStyle: .body)
+        }
+        .accessibilityIdentifier("library.sort")
+    }
+
     @ViewBuilder private var list: some View {
         if let shown {
             if !shown.listing.items.isEmpty {
-                ForEach(libraryDays(shown.listing.items, calendar: .current)) { day in
-                    GroupedSection(header: libraryDayTitle(day.id, now: Date(), locale: locale, calendar: .current), footer: nil) {
-                        ForEach(day.items) { row in
-                            LibraryRow(
-                                row: row,
-                                open: { if row.item.isPhoto { photo = row } else { file = row } },
-                                show: { show(row) })
+                if shown.ask.order == .name {
+                    GroupedSection(header: nil, footer: nil) { rows(shown.listing.items) }
+                } else {
+                    ForEach(libraryDays(shown.listing.items, calendar: .current)) { day in
+                        GroupedSection(header: libraryDayTitle(day.id, now: Date(), locale: locale, calendar: .current), footer: nil) {
+                            rows(day.items)
                         }
                     }
                 }
@@ -179,6 +200,15 @@ struct LibraryScreen: View {
             } else {
                 SearchEmptyState(query: shown.ask.query)
             }
+        }
+    }
+
+    private func rows(_ items: [OwnerLibraryItem]) -> some View {
+        ForEach(items) { row in
+            LibraryRow(
+                row: row,
+                open: { if row.item.isPhoto { photo = row } else { file = row } },
+                show: { show(row) })
         }
     }
 
@@ -205,7 +235,8 @@ struct LibraryScreen: View {
         loading = true
         defer { if reads.isNewest(mine) { loading = false } }
         do throws(DaemonRequestError) {
-            let page: LibraryPage = try await api.library(shelf: wanted.shelf, query: wanted.query, before: kept.nextBefore)
+            let page: LibraryPage = try await api.library(
+                shelf: wanted.shelf, query: wanted.query, order: wanted.order, before: kept.nextBefore)
             guard reads.accepts(mine) else { return }
             var listing: LibraryListing = kept
             listing.append(page)

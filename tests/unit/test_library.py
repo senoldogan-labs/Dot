@@ -17,6 +17,7 @@ from PIL import Image
 from dotagent.agent.attachments import attachment_summary, store_attachment
 from dotagent.core.errors import NotFoundError
 from dotagent.server.context import ServerContext
+from dotagent.server.gallery import Gallery
 from dotagent.server.guard import LocalGuard
 from dotagent.server.library import library_router
 from dotagent.server.phones import PairedPhones
@@ -114,6 +115,40 @@ async def test_library_lists_every_chat_once_and_filters_media_links_and_files(t
                 before = answer["next_before"]
             assert paged == [item["id"] for item in listed["items"]]
             assert before is None, "a last page that is exactly full offers no more"
+            oldest = (await client.get("/api/library", params={"sort": "oldest"})).json()
+            assert [item["id"] for item in oldest["items"]] == paged[::-1]
+            named: list[str] = []
+            for _ in range(3):
+                query = {"limit": "2", "sort": "name"} | ({"before": before} if before else {})
+                answer = (await client.get("/api/library", params=query)).json()
+                named += [item["name"] for item in answer["items"]]
+                before = answer["next_before"]
+            assert named == ["blue.png", "holiday.mp4", "note.wav", "notes.txt", "red.png", "The plan"]
+            assert before is None
+    finally:
+        await store.close()
+
+
+async def test_a_pin_stands_on_the_file_it_was_put_on_and_not_on_its_namesake(tmp_path: Path) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        chat = await _run(store, "Here", "ui")
+        for folder in ("first", "second"):
+            (workspace / folder).mkdir()
+            await _wrote(store, chat.id, workspace / folder / "report.txt")
+        await store.end_run(chat.id, "done", "Done.", {})
+        async with _library(store, workspace, tmp_path) as client:
+            newest, older = (await client.get("/api/library")).json()["items"]
+            assert newest["name"] == older["name"] == "report.txt"
+            gallery = Gallery(store, workspace)
+            record = next(record for record in await gallery.records(chat.thread_id) if record.id == older["id"])
+            asset, _, _ = await gallery.describe(record)
+            kept = await store.save_gallery_asset(chat.thread_id, chat.id, older["id"], asset)
+            await store.pin_saved_output(kept.id, True)
+            listed = (await client.get("/api/library")).json()["items"]
+            assert [item["id"] for item in listed if item["pinned"]] == [older["id"]]
     finally:
         await store.close()
 

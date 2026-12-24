@@ -5,6 +5,11 @@ public enum LibraryShelf: String, Decodable, CaseIterable, Sendable {
     case all, media, links, files
 }
 
+/// The Library's orders; a Mac that knows none of them lists the newest first.
+public enum LibraryOrder: String, CaseIterable, Sendable {
+    case newest, oldest, name
+}
+
 /// One Library row: a gallery item and the chat it came from. The Mac sends the two as one flat object.
 public struct OwnerLibraryItem: Decodable, Hashable, Identifiable, Sendable {
     public let item: GalleryItem
@@ -40,7 +45,7 @@ public struct LibraryPage: Decodable, Sendable {
     }
 }
 
-/// Keeps newest-first order and drops a repeated id or cursor.
+/// Keeps the Mac's order and drops a repeated id or cursor.
 public struct LibraryListing: Sendable {
     public private(set) var items: [OwnerLibraryItem] = []
     public private(set) var nextBefore: String?
@@ -58,8 +63,10 @@ public struct LibraryListing: Sendable {
 }
 
 extension DaemonAPI {
-    public func library(shelf: LibraryShelf, query: String, before: String?) async throws(DaemonRequestError) -> LibraryPage {
-        var items: [URLQueryItem] = [URLQueryItem(name: "shelf", value: shelf.rawValue)]
+    public func library(shelf: LibraryShelf, query: String, order: LibraryOrder, before: String?) async throws(DaemonRequestError)
+        -> LibraryPage
+    {
+        var items: [URLQueryItem] = [URLQueryItem(name: "shelf", value: shelf.rawValue), URLQueryItem(name: "sort", value: order.rawValue)]
         if !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if let before { items.append(URLQueryItem(name: "before", value: before)) }
         return try await get("/api/library", query: items)

@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Query
 
 from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.core.text import fold_search
 from dotagent.core.types import FrozenModel
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery, GalleryItem, _before, _Record
@@ -16,8 +17,9 @@ from dotagent.store.models import GalleryKind, LibraryChat
 
 Shelf = Literal["all", "media", "links", "files"]
 ItemShelf = Literal["media", "links", "files"]
-_Pinned = frozenset[tuple[str, str]]
-"""The pinned saved outputs, each by its chat and title."""
+Order = Literal["newest", "oldest", "name"]
+_Pinned = frozenset[str]
+"""What the pinned saved outputs are of: a page's id, or ``asset_`` and a gallery item's."""
 
 
 class LibraryItem(GalleryItem):
@@ -40,15 +42,31 @@ def _shelf(source: str, kind: GalleryKind, media: str) -> ItemShelf:
     return "files"
 
 
+def _name(record: _Record) -> str:
+    return record.name or Path(record.path).name
+
+
 def _may_be_asked_for(record: _Record, shelf: Shelf, wanted: str) -> bool:
     """What the record alone rules out before its file is opened: Links are the pages, and the name is known."""
     if shelf != "all" and (shelf == "links") != (record.source == "page"):
         return False
-    return wanted in (record.name or Path(record.path).name).casefold()
+    return wanted in _name(record).casefold()
 
 
-def _key(item: LibraryItem) -> tuple[float, str]:
-    return item.at, item.id
+def _key(row: LibraryItem | _Record) -> tuple[float, str]:
+    return row.at, row.id
+
+
+async def _pinned(store: Store) -> _Pinned:
+    """A pinned page counts by each of its revisions, as every one of them was shown in a chat."""
+    return frozenset(
+        [
+            revision.page_id
+            for output in await store.list_saved_outputs()
+            if output.pinned_at is not None
+            for revision in await store.list_saved_revisions(output.id)
+        ]
+    )
 
 
 async def _item(gallery: Gallery, chat: LibraryChat, record: _Record, pinned: _Pinned) -> LibraryItem | None:
@@ -82,7 +100,7 @@ async def _item(gallery: Gallery, chat: LibraryChat, record: _Record, pinned: _P
         thread_id=chat.id,
         thread_title=chat.title,
         shelf=_shelf(record.source, kind, media),
-        pinned=(chat.id, name) in pinned,
+        pinned=(record.ref if record.source == "page" else f"asset_{record.id}") in pinned,
     )
 
 
@@ -117,6 +135,41 @@ async def _newest(
     return found
 
 
+async def _in_order(
+    gallery: Gallery,
+    chats: Sequence[LibraryChat],
+    shelf: Shelf,
+    wanted: str,
+    order: Literal["oldest", "name"],
+    after: tuple[float, str] | None,
+    limit: int,
+    pinned: _Pinned,
+) -> list[LibraryItem]:
+    """The matching rows that follow the one ``after`` names, the oldest first or by name: a page of ``limit`` and, when
+    there is one, the row after it. Only all the chats together tell this order, so every one is read; a file is opened
+    for its place on the page alone."""
+    rows: list[tuple[LibraryChat, _Record]] = [
+        (chat, record)
+        for chat in chats
+        for record in await gallery.records(chat.id)
+        if _may_be_asked_for(record, shelf, wanted)
+    ]
+    rows.sort(key=lambda row: _key(row[1]))
+    if order == "name":
+        rows.sort(key=lambda row: fold_search(_name(row[1])))
+    places: list[tuple[float, str]] = [_key(record) for _, record in rows]
+    if after is not None and after not in places:
+        raise NotFoundError("The Library changed. Read it again from the start.", {})
+    found: list[LibraryItem] = []
+    for chat, record in rows[0 if after is None else places.index(after) + 1 :]:
+        item = await _item(gallery, chat, record, pinned)
+        if item is not None and shelf in ("all", item.shelf):
+            found.append(item)
+        if len(found) > limit:
+            break
+    return found
+
+
 def library_router(ctx: ServerContext) -> APIRouter:
     router = APIRouter(prefix="/api")
     store: Store = ctx.runtime.store
@@ -128,19 +181,23 @@ def library_router(ctx: ServerContext) -> APIRouter:
         q: Annotated[str, Query(max_length=200)] = "",
         before: Annotated[str | None, Query(max_length=80)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 40,
+        sort: Order = "newest",
     ) -> LibraryPage:
-        """A page of the files of every listed chat and of its tasks, newest first; a file that is gone is left out.
+        """A page of the files of every listed chat and of its tasks; a file that is gone is left out.
 
-        The first page reads chats only until it is full. A later page reads every chat newer than where it ends, and a
-        filter with few hits or a search reads on until the page is full, at worst every chat. A read chat costs its
-        gallery's two queries, and each file that may be listed is opened for its first bytes."""
-        ceiling = _before(before)
-        pinned: _Pinned = frozenset(
-            (output.thread_id, output.title)
-            for output in await store.list_saved_outputs()
-            if output.pinned_at is not None
-        )
-        found = await _newest(gallery, await store.library_chats(), shelf, q.strip().casefold(), ceiling, limit, pinned)
+        Newest first, the first page reads chats only until it is full. A later page reads every chat newer than where
+        it ends, and a filter with few hits or a search reads on until the page is full, at worst every chat. The other
+        orders read every chat for each page. A read chat costs its gallery's two queries, and each file that may be
+        listed is opened for its first bytes."""
+        cursor = _before(before)
+        chats = await store.library_chats()
+        wanted: str = q.strip().casefold()
+        pinned: _Pinned = await _pinned(store)
+        if sort == "newest":
+            found = await _newest(gallery, chats, shelf, wanted, cursor, limit, pinned)
+        else:
+            after = cursor if before is not None else None
+            found = await _in_order(gallery, chats, shelf, wanted, sort, after, limit, pinned)
         page = found[:limit]
         next_before = f"{page[-1].at}:{page[-1].id}" if len(found) > limit else None
         return LibraryPage(items=tuple(page), next_before=next_before)

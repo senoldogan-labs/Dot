@@ -4751,6 +4751,17 @@
         }
       }
     },
+    "By name": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ada göre"
+          }
+        }
+      }
+    },
     "CPU": {
       "comment": "Mac at a glance: the Mac's processor load",
       "localizations": {
@@ -15435,6 +15446,17 @@
         }
       }
     },
+    "Newest first": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce en yeni"
+          }
+        }
+      }
+    },
     "Next": {
       "comment": "Find in chat: the find after",
       "localizations": {
@@ -17291,6 +17313,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eski sürüm"
+          }
+        }
+      }
+    },
+    "Oldest first": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce en eski"
           }
         }
       }
@@ -23706,6 +23739,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaptığın bir şey Mac'e ulaşmadı. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
+          }
+        }
+      }
+    },
+    "Sort": {
+      "comment": "Library: the menu of the order its rows stand in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sırala"
           }
         }
       }
