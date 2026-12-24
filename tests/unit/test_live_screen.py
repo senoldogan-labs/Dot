@@ -492,7 +492,8 @@ async def test_an_open_stream_ends_for_a_phone_that_may_no_longer_watch(
         await asyncio.wait_for(watching.task, _WAIT_S)
         return
     scope = HoldScope("main", frozenset({"pointer"}), 60)
-    env.ctx.remote_hold.lease = Lease(env.other_id, "held", scope, time.time(), time.time() + 60)
+    now: float = time.time()
+    env.ctx.remote_hold.lease = Lease(env.other_id, "held", scope, now, now + 60, now)
     await asyncio.wait_for(watching.task, _WAIT_S)  # no frame comes: the stream ends all the same
     refused = _Watching(env.app, owner_key)
     assert await refused.frame_from(encoders) == 403
