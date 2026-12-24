@@ -597,8 +597,8 @@ struct ChatScreen: View {
                 watchesMac = !watchesLive
                 watchesLive = false
             },
-            giveSecret: { ask, value in model.giveSecret(ask, value: value) },
-            giveSecrets: { ask, answers in model.giveSecrets(ask, answers: answers) },
+            giveSecret: { ask, value, keep in model.giveSecret(ask, value: value, keep: keep) },
+            giveSecrets: { ask, answers, keep in model.giveSecrets(ask, answers: answers, keep: keep) },
             showed: { id in seenAsks.insert(id) },
             dismiss: { id in dismissedAsks.insert(id) },
             stop: activeRun == nil ? nil : { stop() })
@@ -705,6 +705,7 @@ struct ChatScreen: View {
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
             }
+            .onChange(of: model.keyNotKept) { toast = keyNotKeptToast() }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
@@ -2165,6 +2166,13 @@ struct ChatScreen: View {
             charactersPerLine: ReadingWidth.current(readingWidthRaw).charactersPerLine, base: appTextSize ?? dynamicTypeSize,
             steps: chatTextSteps, face: TextFace(rawValue: chatTextFaceRaw) ?? .system)
     }
+}
+
+/// The chat's line for a secret card whose value was to be kept and was not (item 4079).
+func keyNotKeptToast() -> ToastMessage {
+    ToastMessage(
+        id: UUID(), text: String(localized: "Could not keep it. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and was not"),
+        systemImage: "exclamationmark.triangle", actionTitle: nil)
 }
 
 /// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,

@@ -76,6 +76,54 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(removed.id, "vlt_1")
     }
 
+    // MARK: Kept keys (item 4079)
+
+    func testASecretCardSendsKeepOnlyWhenItIsOnAndReadsWhatWasNotKept() async throws {
+        let line: String = "POST /api/approvals/apr_1/secret"
+        ActivityDaemon.answer(line, 200, #"{"id":"apr_1","status":"approved"}"#)
+        let older: SecretGiven = try await api().giveSecret(approval: "apr_1", value: "made-up-value", keep: false)
+        XCTAssertNil(older.notKept, "a Mac before the item names nothing")
+        XCTAssertEqual(Set(try sent(line).keys), ["value"], "a Mac before the item refuses a field it does not know")
+
+        ActivityDaemon.answer(line, 200, #"{"id":"apr_1","status":"approved","not_kept":[{"name":"DEMO_TOKEN","reason":"keychain"}]}"#)
+        let given: SecretGiven = try await api().giveSecret(approval: "apr_1", value: "made-up-value", keep: true)
+        XCTAssertEqual(given.notKept, [NotKept(name: "DEMO_TOKEN", reason: "keychain")])
+        XCTAssertEqual(try sent(line)["keep"] as? Bool, true)
+
+        _ = try await api().giveSecrets(approval: "apr_1", answers: [(name: "A", value: "made-up-value")], keep: false)
+        XCTAssertEqual(Set(try sent(line).keys), ["answers"])
+        _ = try await api().giveSecrets(approval: "apr_1", answers: [(name: "A", value: "made-up-value")], keep: true)
+        XCTAssertEqual(try sent(line)["keep"] as? Bool, true)
+    }
+
+    func testTheKeptKeysAreListedAndDeleted() async throws {
+        ActivityDaemon.answer(
+            "GET /api/vault/keys", 200,
+            #"{"keys":[{"id":"k1","name":"DEMO_TOKEN","label":"Demo token","kind":"secret","created_at":1,"last_used_at":2,"last_used_thread_id":"thr_1"}]}"#)
+        let keys: [SavedKey] = try await api().savedKeys()
+        XCTAssertEqual(
+            keys, [SavedKey(id: "k1", name: "DEMO_TOKEN", label: "Demo token", kind: "secret", createdAt: 1, lastUsedAt: 2, lastUsedThreadId: "thr_1")])
+        XCTAssertTrue(savedKeyMatches(keys[0], query: "demo"))
+        XCTAssertTrue(savedKeyMatches(keys[0], query: "token demo_"), "every word, in the label or the name")
+        XCTAssertFalse(savedKeyMatches(keys[0], query: "github"))
+        ActivityDaemon.answer("DELETE /api/vault/keys/k1", 200, #"{"id":"k1"}"#)
+        let removed: VaultRemoved = try await api().removeSavedKey("k1")
+        XCTAssertEqual(removed.id, "k1")
+    }
+
+    func testAMacWithoutTheKeysRouteHasNoKeysAndAnyOtherFailureIsSaid() async throws {
+        ActivityDaemon.answer("GET /api/vault/keys", 404, #"{"detail":"Not Found"}"#)
+        let none: [SavedKey] = try await api().savedKeys()
+        XCTAssertEqual(none, [])
+        ActivityDaemon.answer("GET /api/vault/keys", 500, #"{"message":"the list could not be read","context":{}}"#)
+        do {
+            _ = try await api().savedKeys()
+            XCTFail("a failed read is no empty list")
+        } catch {
+            XCTAssertEqual((error as? DaemonRequestError)?.statusCode, 500)
+        }
+    }
+
     /// A draft printed, dumped or logged names no secret.
     func testADraftNeverSaysItsSecrets() {
         let login: VaultLoginDraft = VaultLoginDraft(website: "github.com", username: "senol", password: "hunter2", notes: "pin 1234")

@@ -636,7 +636,7 @@ struct RunLiveScreen: View {
                     asks: [record], chatRuns: ["run_sample"], outbox: [], online: true, local: [:], shown: [], decided: [:], answeredHere: []),
                 actor: "Dot",
                 actions: AskDockActions(
-                    decide: { _, _, _, _ in }, allowPayment: { _ in }, openCheck: { _ in }, giveSecret: { _, _ in }, giveSecrets: { _, _ in },
+                    decide: { _, _, _, _ in }, allowPayment: { _ in }, openCheck: { _ in }, giveSecret: { _, _, _ in }, giveSecrets: { _, _, _ in },
                     showed: { _ in }, dismiss: { _ in }, stop: nil))
         }
 

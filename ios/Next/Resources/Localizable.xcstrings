@@ -760,6 +760,17 @@
         }
       }
     },
+    "%@ · last given %@": {
+      "comment": "Vault: under a kept key's name; the arguments are the variable's name and a time such as \"2 hours ago\"",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · en son %2$@ verildi"
+          }
+        }
+      }
+    },
     "%@ · waits for review": {
       "comment": "Chat: a work order that came back waits for the lead's review; the argument is how it ended",
       "localizations": {
@@ -6647,6 +6658,17 @@
         }
       }
     },
+    "Could not keep it. Dot has it for this chat for 24 hours.": {
+      "comment": "Toast: a secret card's value was to be kept for later and was not",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanamadı. Dot onu bu sohbette 24 saat tutuyor."
+          }
+        }
+      }
+    },
     "Could not prepare %@ as a video.": {
       "comment": "Composer attachment error; argument is the file name",
       "localizations": {
@@ -7094,6 +7116,17 @@
         }
       }
     },
+    "Delete key": {
+      "comment": "Vault: deletes a kept key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtarı sil"
+          }
+        }
+      }
+    },
     "Delete line": {
       "comment": "Memory: confirms removal of one owner line",
       "localizations": {
@@ -7123,6 +7156,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlamayı sil"
+          }
+        }
+      }
+    },
+    "Delete the key “%@”?": {
+      "comment": "Vault: confirm deleting a kept key; the argument is its label",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” anahtarı silinsin mi?"
           }
         }
       }
@@ -8339,6 +8383,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir e-posta taslağı yazdı"
+          }
+        }
+      }
+    },
+    "Dot forgets it, in every chat too. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.": {
+      "comment": "Vault: what deleting a kept key does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot onu her sohbette unutur. Bir programda ya da açık bir terminalde hâlâ durabilir: artık güvenmiyorsan, anahtarı aldığın hizmetten iptal et."
           }
         }
       }
@@ -12964,6 +13019,28 @@
         }
       }
     },
+    "Keep for later": {
+      "comment": "Ask dock: the switch that keeps a secret for later chats",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonrası için sakla"
+          }
+        }
+      }
+    },
+    "Keep for later, in place of the saved one": {
+      "comment": "Ask dock: the switch that keeps a secret for later chats, where one of its name is kept already",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonrası için sakla, kayıtlı olanın yerine"
+          }
+        }
+      }
+    },
     "Keep the Mac awake while it charges": {
       "comment": "This Mac: the switch that keeps the Mac awake while it charges (item 2209)",
       "localizations": {
@@ -13037,6 +13114,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senin için saklandı"
+          }
+        }
+      }
+    },
+    "Kept from a card. A chat gets one where you allow it, and never reads it out.": {
+      "comment": "Vault: what the kept keys are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kartlardan saklananlar. Bir sohbet, senin izin verdiğin yerde alır ve değerini asla söylemez."
+          }
+        }
+      }
+    },
+    "Kept in your Mac's Keychain. Never shown on this phone.": {
+      "comment": "Ask dock: where a secret kept for later goes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inin Anahtar Zinciri'nde saklanır. Bu telefonda asla gösterilmez."
           }
         }
       }
@@ -27920,6 +28019,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anahtarlar"
+          }
+        }
+      }
+    },
+    "Too long to keep.": {
+      "comment": "Ask dock: under the switch, a value longer than the Mac keeps",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklamak için çok uzun."
           }
         }
       }

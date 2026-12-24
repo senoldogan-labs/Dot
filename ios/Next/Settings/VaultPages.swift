@@ -71,9 +71,14 @@ enum VaultForm: Identifiable, Hashable {
 /// kind, with a search; + adds a login, a card or a contact; a row opens its form to change or delete it. A secret goes
 /// one way: what is typed here is kept in the Mac's Keychain and never read back to the phone (the daemon shows a
 /// saved one to the Mac's own page alone). Importing a CSV export stays on the Mac.
+/// Under them, the keys kept from secret cards (item 4079), which the phone only lists and deletes.
 struct VaultPage: View {
     @Environment(AppModel.self) private var model: AppModel
-    @State private var state: Loadable<VaultListing> = .loading
+    @Environment(\.locale) private var locale: Locale
+    @State private var state: Loadable<VaultContents> = .loading
+    @State private var askedKey: SavedKey?
+    /// When a key's row last moved under a swipe: the tap its release makes is the swipe's own.
+    @State private var swiped: Date?
     @State private var reads = PageReads()
     @State private var query: String = ""
     @State private var form: VaultForm?
@@ -88,8 +93,9 @@ struct VaultPage: View {
                 Text(notice).textRole(.footnote).foregroundStyle(Tone.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.groupedGutter)
                     .accessibilityIdentifier("vault.notice")
             }
-            LoadedPage(state: state, retry: { Task { await load() } }) { listing in
-                if listing.items.isEmpty {
+            LoadedPage(state: state, retry: { Task { await load() } }) { contents in
+                let listing: VaultListing = contents.listing
+                if listing.items.isEmpty && contents.keys.isEmpty {
                     EmptyState(
                         title: String(localized: "Nothing saved yet", comment: "Vault: no item"), systemImage: "lock",
                         detail: String(localized: "Add a login, a card or contact details with New item.", comment: "Vault: how an item is added"), actionTitle: nil, action: {}
@@ -99,7 +105,8 @@ struct VaultPage: View {
                         let words: (title: String, sub: String) = vaultRowWords(item)
                         return vaultItemMatches(item, query: query, shown: [words.title, words.sub, vaultBrandName(item.brand)])
                     }
-                    if found.isEmpty {
+                    let keys: [SavedKey] = contents.keys.filter { savedKeyMatches($0, query: query) }
+                    if found.isEmpty && keys.isEmpty {
                         SearchEmptyState(query: query)
                     } else {
                         ForEach(vaultGroups(found)) { group in
@@ -112,6 +119,7 @@ struct VaultPage: View {
                                 .probeVaultHeader(group.kind, count: group.items.count)
                             #endif
                         }
+                        if !keys.isEmpty { keysSection(keys) }
                     }
                     Text(
                         String(
@@ -143,6 +151,17 @@ struct VaultPage: View {
         } message: { item in
             Text(vaultDeleteWords(item))
         }
+        .confirmationDialog(
+            askedKey.map(deleteKeyTitle) ?? "",
+            isPresented: Binding(get: { askedKey != nil }, set: { if !$0 { askedKey = nil } }), titleVisibility: .visible, presenting: askedKey
+        ) { key in
+            Button(deleteKeyWords(), role: .destructive) { Task { problem = await remove(key) } }
+        } message: { _ in
+            Text(
+                String(
+                    localized: "Dot forgets it, in every chat too. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.",
+                    comment: "Vault: what deleting a kept key does"))
+        }
         .task { await load() }
         .pullsToRefresh { await load() }
     }
@@ -163,6 +182,29 @@ struct VaultPage: View {
         }
     }
 
+    private func keysSection(_ keys: [SavedKey]) -> some View {
+        GroupedSection(
+            header: String(localized: "Keys", comment: "Web search section: the search APIs' keys"),
+            footer: String(localized: "Kept from a card. A chat gets one where you allow it, and never reads it out.", comment: "Vault: what the kept keys are")
+        ) {
+            ForEach(keys) { key in keyRow(key) }
+        }
+    }
+
+    private func keyRow(_ key: SavedKey) -> some View {
+        Button {
+            if !swipedJustNow(swiped, now: Date()) { askedKey = key }
+        } label: {
+            ListRow(systemImage: "key", title: key.label, description: savedKeyWords(key, locale: locale), accessory: .none)
+        }
+        .buttonStyle(RowPressStyle())
+        .swipeToHide(deleteKeyWords(), systemImage: "trash", moved: { swiped = Date() }, act: { askedKey = key })
+        .accessibilityIdentifier("vault.key")
+        .contextMenu {
+            Button(role: .destructive) { askedKey = key } label: { AppMenuLabel(deleteKeyWords(), systemImage: "trash") }
+        }
+    }
+
     private func load() async {
         let mine: Int = reads.begin()
         #if DEBUG
@@ -170,7 +212,9 @@ struct VaultPage: View {
                 do { try await Task.sleep(for: .milliseconds(3250)) } catch { return }
             }
         #endif
-        let fresh: Loadable<VaultListing> = await model.read { api throws(DaemonRequestError) in try await api.vaultItems() }
+        let fresh: Loadable<VaultContents> = await model.read { api throws(DaemonRequestError) in
+            VaultContents(listing: try await api.vaultItems(), keys: try await api.savedKeys())
+        }
         guard reads.accepts(mine) else { return }
         state = fresh
     }
@@ -204,6 +248,41 @@ struct VaultPage: View {
         case .failure(let box): return box.failure
         }
     }
+
+    /// Deletes a kept key; `nil` when the Mac deleted it, else why not.
+    private func remove(_ key: SavedKey) async -> SettingsFailure? {
+        let id: String = key.id
+        switch await model.write({ api throws(DaemonRequestError) in try await api.removeSavedKey(id) }) {
+        case .success:
+            problem = nil
+            notice = String(localized: "Deleted.", comment: "Vault: an item was removed")
+            await load()
+            return nil
+        case .failure(let box): return box.failure
+        }
+    }
+}
+
+/// What the page reads: the vault's items and the kept keys (item 4079).
+private struct VaultContents: Sendable {
+    let listing: VaultListing
+    let keys: [SavedKey]
+}
+
+/// The line under a kept key's label: the name a command reads it as, and when a chat was last given it.
+func savedKeyWords(_ key: SavedKey, locale: Locale) -> String {
+    let when: String = Date(timeIntervalSince1970: key.lastUsedAt).formatted(.relative(presentation: .named).locale(locale))
+    return String(localized: "\(key.name) · last given \(when)", comment: "Vault: under a kept key's name; the arguments are the variable's name and a time such as \"2 hours ago\"")
+}
+
+/// The question before a kept key is deleted.
+private func deleteKeyTitle(_ key: SavedKey) -> String {
+    String(localized: "Delete the key “\(key.label)”?", comment: "Vault: confirm deleting a kept key; the argument is its label")
+}
+
+/// The words of a kept key's delete, on its swipe, its menu and its confirmation.
+private func deleteKeyWords() -> String {
+    String(localized: "Delete key", comment: "Vault: deletes a kept key")
 }
 
 /// What the page says once an item is kept (the web's toasts).

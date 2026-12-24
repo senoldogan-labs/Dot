@@ -44,6 +44,8 @@
         case memoryTrash = "settings-memory-trash"
         case vault = "settings-vault"
         case vaultEmpty = "settings-vault-empty"
+        /// Passwords with the two kept keys alone (item 4079), so their section shows at every text size.
+        case vaultKeys = "settings-vault-keys"
         /// Access over a vault of 200 items: the UI test opens the page from its Passwords row and measures the open.
         case vaultMany = "settings-vault-many"
         case agents = "settings-agents"
@@ -128,7 +130,7 @@
             case .memoryYes: .memoryWaiting
             case .memoryAbout: .memoryAbout
             case .memoryTrash: .memoryTrash
-            case .vault, .vaultEmpty: .vault
+            case .vault, .vaultEmpty, .vaultKeys: .vault
             case .saved, .savedWriteFailure: .saved
             case .agents, .agentsOrdersReadFailure, .agentsOrdersWriteFailure: .agents
             case .keys: .keys
@@ -187,7 +189,7 @@
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
             DecisionsFixture.seed(scene: self)
             SavedFixture.seed(failOnce: self == .savedWriteFailure)
-            VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty ? 0 : 3)
+            VaultFixture.seed(count: self == .vaultMany ? 200 : self == .vaultEmpty || self == .vaultKeys ? 0 : 3, keys: self == .vaultEmpty ? 0 : 2)
             let session: URLSession = URLSession(configuration: configuration)
             return DaemonAPI(host: Self.host, key: "phone.0123456789ab." + String(repeating: "A", count: 43), session: session, streamSession: session)
         }

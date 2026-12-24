@@ -563,6 +563,40 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(ownRuns(in: [runRecord("run_h1", parent: "run_b")], helperRunIds: []).map(\.id), ["run_h1"])
     }
 
+    /// Item 4079: a card offers to keep its values only where the Mac says how long one may be, and says so when one of
+    /// its names is kept already.
+    func testASecretCardOffersToKeepOnlyWhereTheMacSaysHowLong() {
+        func card(_ args: [String: JSONValue]) -> Ask {
+            ask(of: record("s", at: 1, severity: "secret", args: args, tool: "ask_secret"), chatRuns: ["run_a"])
+        }
+        func field(_ saved: Bool) -> JSONValue {
+            var made: [String: JSONValue] = ["name": .string("DEMO_TOKEN"), "label": .string("Demo"), "kind": .string("secret")]
+            if saved { made["saved"] = .bool(true) }
+            return .object(made)
+        }
+        XCTAssertNil(card(["label": .string("Demo"), "name": .string("DEMO_TOKEN")]).keep, "an older Mac: no switch")
+        XCTAssertEqual(
+            card(["label": .string("Demo"), "keep_max_chars": .int(2238), "fields": .array([field(false)])]).keep,
+            KeepOffer(most: 2238, replaces: false))
+        XCTAssertEqual(
+            card(["label": .string("Demo"), "keep_max_chars": .int(2238), "fields": .array([field(true)])]).keep,
+            KeepOffer(most: 2238, replaces: true), "a card of one field says it too, though it draws one box")
+        XCTAssertTrue(keepFits(["abcd", "  abcd \n"], most: 4), "the spaces around a value are not kept")
+        XCTAssertFalse(keepFits(["abcd", "abcde"], most: 4))
+        XCTAssertFalse(keepFits(["e\u{301}e\u{301}e\u{301}"], most: 4), "counted as the Mac counts: six code points")
+    }
+
+    /// Item 4079: the card that lets a chat use a saved key is an ordinary approval in the Mac's words, with no standing yes.
+    func testTheUseOfASavedKeyIsAnApprovalThatCannotBeRemembered() {
+        let card: Ask = ask(
+            of: record("u", at: 1, severity: "high", args: ["kind": .string("meta"), "target": .string(""), "flags": .array([.string("vault_fill")])], tool: "ask_secret"),
+            chatRuns: ["run_a"])
+        XCTAssertEqual(card.kind, .approval)
+        XCTAssertFalse(card.rememberable)
+        XCTAssertNil(card.keep)
+        XCTAssertEqual(card.target, "")
+    }
+
     /// Item 2040: a card of several secrets is read with each field's kind and the daemon's limits; one of one value keeps
     /// its one box. Save waits until every field holds a value long enough and not too long.
     func testACardOfSeveralSecretsIsReadWithItsFieldsAndSaveWaitsForEach() {

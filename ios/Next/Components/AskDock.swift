@@ -11,10 +11,10 @@ struct AskDockActions {
     let allowPayment: (_ ask: Ask) -> Void
     /// Opens the page of a human check for the owner, who is ready to pass it (item 4080), and shows them the Mac.
     let openCheck: (_ ask: Ask) -> Void
-    /// Sends a secret to its own route; the value is held only in the field.
-    let giveSecret: (_ ask: Ask, _ value: String) -> Void
-    /// Sends every field of a card of several secrets together (item 2040), in the card's order.
-    let giveSecrets: (_ ask: Ask, _ answers: [(name: String, value: String)]) -> Void
+    /// Sends a secret to its own route; the value is held only in the field. `keep`: the Mac keeps it for later (item 4079).
+    let giveSecret: (_ ask: Ask, _ value: String, _ keep: Bool) -> Void
+    /// Sends every field of a card of several secrets together (item 2040), in the card's order; `keep` as above.
+    let giveSecrets: (_ ask: Ask, _ answers: [(name: String, value: String)], _ keep: Bool) -> Void
     /// An ask stands open before the owner, the one shown of those the dock holds (item 3620: a typed yes may answer it).
     let showed: (_ id: String) -> Void
     /// Lets an ask that ended elsewhere go.
@@ -290,6 +290,8 @@ struct AskCard: View {
     @State private var choosingFile: String?
     /// The id fields the owner chose to see as they type.
     @State private var revealed: Set<String> = []
+    /// Keep for later (item 4079): off for every new card, as the card's own state goes with it.
+    @State private var keep: Bool = false
 
     private var ask: Ask { entry.ask }
 
@@ -475,7 +477,7 @@ struct AskCard: View {
         let value: String = secret.trimmingCharacters(in: .whitespacesAndNewlines)
         let short: Bool = !value.isEmpty && value.count < secretLeastCharacters
         let save: () -> Void = {
-            actions.giveSecret(ask, value)
+            actions.giveSecret(ask, value, keeps([value]))
             secret = ""
         }
         return VStack(alignment: .leading, spacing: Space.xs) {
@@ -486,8 +488,8 @@ struct AskCard: View {
                 .submitLabel(.send).onSubmit { if value.count >= secretLeastCharacters { save() } }
                 .textRole(.body).padding(Space.s).frame(minHeight: Metric.hit).background(Tone.nested, in: rounded(Radius.inner))
                 .accessibilityLabel(ask.text)
-            Text(String(localized: "Sent once to your Mac, held for this chat's commands; never kept on this phone.", comment: "Ask dock: where a secret goes"))
-                .textRole(.label).foregroundStyle(Tone.tertiary)
+            secretNote(keeping: keeps([value]))
+            keepSwitch(values: [value])
             if short {
                 Text(String(localized: "Use at least \(secretLeastCharacters) characters so Dot can hide the secret if a command prints it. A short code (an SMS code, a PIN) can go as a message, which Dot sees.", comment: "Ask dock: a secret that is too short; the argument is the least length"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
@@ -522,8 +524,8 @@ struct AskCard: View {
                     secretInput(field)
                 }
             }
-            Text(String(localized: "Sent once to your Mac, held for this chat's commands; never kept on this phone.", comment: "Ask dock: where a secret goes"))
-                .textRole(.label).foregroundStyle(Tone.tertiary)
+            secretNote(keeping: keeps(typedValues))
+            keepSwitch(values: typedValues)
             stacked(
                 primary: String(localized: "Save securely", comment: "Ask dock: sends a secret to the Mac"),
                 approve: saveSecrets, extra: nil,
@@ -598,9 +600,58 @@ struct AskCard: View {
         }
     }
 
+    private var typedValues: [String] { ask.secretFields.map { secrets[$0.name] ?? "" } }
+
+    /// Whether the card's answer says to keep `values` (item 4079): the switch on, on a card that offers it, and each
+    /// value short enough for the Mac to keep.
+    private func keeps(_ values: [String]) -> Bool {
+        guard keep, let offer = ask.keep else { return false }
+        return keepFits(values, most: offer.most)
+    }
+
+    /// Where what is typed goes.
+    private func secretNote(keeping: Bool) -> some View {
+        Text(
+            keeping
+                ? String(localized: "Kept in your Mac's Keychain. Never shown on this phone.", comment: "Ask dock: where a secret kept for later goes")
+                : String(localized: "Sent once to your Mac, held for this chat's commands; never kept on this phone.", comment: "Ask dock: where a secret goes")
+        )
+        .textRole(.label).foregroundStyle(Tone.tertiary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The card's one switch, Keep for later (item 4079), where the Mac offers it; a value too long to keep turns it off.
+    @ViewBuilder private func keepSwitch(values: [String]) -> some View {
+        if let offer = ask.keep {
+            let fits: Bool = keepFits(values, most: offer.most)
+            VStack(alignment: .leading, spacing: 0) {
+                Toggle(isOn: $keep) {
+                    Text(
+                        offer.replaces
+                            ? String(localized: "Keep for later, in place of the saved one", comment: "Ask dock: the switch that keeps a secret for later chats, where one of its name is kept already")
+                            : String(localized: "Keep for later", comment: "Ask dock: the switch that keeps a secret for later chats")
+                    )
+                    .textRole(.body).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .toggleStyle(InkSwitchStyle())
+                .frame(minHeight: Metric.hit)
+                .disabled(!fits)
+                .accessibilityIdentifier("secret.keep")
+                if !fits {
+                    Text(String(localized: "Too long to keep.", comment: "Ask dock: under the switch, a value longer than the Mac keeps"))
+                        .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .onChange(of: fits) { _, now in if !now { keep = false } }
+            #if DEBUG
+                // `-DotNextKeepOn YES`: the screenshots show the card with its switch on.
+                .onAppear { if UserDefaults.standard.bool(forKey: "DotNextKeepOn") { keep = true } }
+            #endif
+        }
+    }
+
     /// Sends every field of the card together and lets the values go, as Save securely does.
     private func saveSecrets() {
-        actions.giveSecrets(ask, ask.secretFields.map { (name: $0.name, value: secrets[$0.name] ?? "") })
+        actions.giveSecrets(ask, ask.secretFields.map { (name: $0.name, value: secrets[$0.name] ?? "") }, keeps(typedValues))
         secrets = [:]
         fileWords = [:]
     }

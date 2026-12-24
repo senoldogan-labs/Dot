@@ -195,8 +195,14 @@ go to the Mac's Keychain and are never read back (`POST /api/vault/items/<id>/re
 a saved one's box stands empty and keeps it unless something is written in it; a card's number is checked as it is typed
 and grouped in fours (an expiry takes its slash) as each key lands, however fast
 they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export
-stays on the Mac, as reading a saved password does: both are in Dot Pair. The keys kept from secret cards (item
-4079) are listed and deleted through `GET /api/vault/keys` and `DELETE /api/vault/keys/{id}`, which give no value.
+stays on the Mac, as reading a saved password does: both are in Dot Pair.
+A secret card has one switch, **Keep for later**, off (item 4079): on, the answer says `keep`, and the Mac keeps the
+value in its Keychain for later chats. A card shows it only when the Mac says how long a value may be
+(`keep_max_chars`); it says so when one of its names is kept already, and a longer value turns it off. A value the Mac
+could not keep (`not_kept`) is still the chat's for 24 hours, which the chat says once. The kept keys stand under the
+vault's groups, in **Keys**: the label, the name and when a chat was last given it; a tap or a swipe offers **Delete
+key**, after a confirmation. They are listed and deleted through `GET /api/vault/keys` and
+`DELETE /api/vault/keys/{id}`, which give no value; a Mac before the item has no such route, and the section is left out.
 Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
 the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,

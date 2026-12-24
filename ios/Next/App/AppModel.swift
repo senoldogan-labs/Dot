@@ -169,6 +169,8 @@ final class AppModel {
     /// The chats whose delete the daemon refused, with its words (item 1800).
     private(set) var refusedDeletes: [String: String] = [:]
     private(set) var refusedDoings: [RefusedDoing] = []
+    /// Set anew each time the Mac could not keep a secret card's value (item 4079), for the chat on screen to say.
+    private(set) var keyNotKept: UUID?
     /// The chats deleted here, on the Mac or on another phone, or on their way to be (`EngineSnapshot.goneChats`).
     private(set) var goneChats: Set<String> = []
     /// The deletions the list was told of at the last snapshot, so that only a new one reads the agents again.
@@ -607,6 +609,11 @@ final class AppModel {
 
     func noteAnswered(_ ask: String) {
         answeredAsks = Array((answeredAsks.filter { $0 != ask } + [ask]).suffix(Self.answeredKept))
+    }
+
+    /// A card whose value was to be kept and was not (item 4079): the chat says so once.
+    private func noteNotKept(_ given: SecretGiven) {
+        if given.notKept?.isEmpty == false { keyNotKept = UUID() }
     }
     /// Screenshots and pictures of messages, decoded, kept up to about 48 MB by their bytes (`imageCost`): a decoded
     /// screenshot of 1,600 px is up to 7.7 MB, and a browser run shows dozens; without a limit they were all kept until
@@ -1492,12 +1499,13 @@ extension AppModel {
     }
 
     /// Gives a secret at once (never through the outbox's file: a secret is kept nowhere on the phone).
-    func giveSecret(_ ask: Ask, value: String) {
+    func giveSecret(_ ask: Ask, value: String, keep: Bool) {
         guard let engine else { return }
         askPhases[ask.id] = .submitting
         Task {
             do throws(DaemonRequestError) {
-                _ = try await engine.giveSecret(approval: ask.id, value: value)
+                let given: SecretGiven = try await engine.giveSecret(approval: ask.id, value: value, keep: keep)
+                noteNotKept(given)
                 noteAnswered(ask.id)
                 await DeliveredNotices.remove(approval: ask.id)
             } catch {
@@ -1514,12 +1522,13 @@ extension AppModel {
     }
 
     /// Gives every field of a card of several secrets at once (item 2040), as `giveSecret`: never through the outbox.
-    func giveSecrets(_ ask: Ask, answers: [(name: String, value: String)]) {
+    func giveSecrets(_ ask: Ask, answers: [(name: String, value: String)], keep: Bool) {
         guard let engine else { return }
         askPhases[ask.id] = .submitting
         Task {
             do throws(DaemonRequestError) {
-                _ = try await engine.giveSecrets(approval: ask.id, answers: answers)
+                let given: SecretGiven = try await engine.giveSecrets(approval: ask.id, answers: answers, keep: keep)
+                noteNotKept(given)
                 noteAnswered(ask.id)
                 await DeliveredNotices.remove(approval: ask.id)
             } catch {

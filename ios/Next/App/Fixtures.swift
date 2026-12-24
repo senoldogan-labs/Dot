@@ -34,6 +34,10 @@
         case secret = "n2-secret"
         /// A card of several secrets (item 2040): an App Store Connect key's issuer id, key id and .p8 file.
         case secrets = "n2-secrets"
+        /// A secret card that offers Keep for later (item 4079); `-DotNextKeepOn YES` draws it with the switch on.
+        case secretKeep = "n2-secret-keep"
+        /// A card of two secrets, one kept already: the switch says that it replaces the saved one (item 4079).
+        case secretSaved = "n2-secret-saved"
         /// A hand-off.
         case handoff = "n2-handoff"
         /// A human check left on its card by a run that went on (item 4080).
@@ -363,6 +367,20 @@
                 [{"id":"apr_3","run_id":"run_b","created_at":1,"status":"pending","tool":"ask_secret","severity":"secret","summary":"s",
                   "args":{"name":"CLOUDFLARE_API_TOKEN","label":"Cloudflare API token (DNS edit only)",
                     "why":"To add the TXT record that proves the domain is yours. Make one at dash.cloudflare.com › My Profile › API Tokens."}}]
+                """#
+            case .secretKeep:
+                #"""
+                [{"id":"apr_6","run_id":"run_b","created_at":1,"status":"pending","tool":"ask_secret","severity":"secret","summary":"s",
+                  "args":{"name":"CLOUDFLARE_API_TOKEN","label":"Cloudflare API token (DNS edit only)",
+                    "why":"To add the TXT record that proves the domain is yours.","keep_max_chars":2238,
+                    "fields":[{"name":"CLOUDFLARE_API_TOKEN","label":"Cloudflare API token (DNS edit only)","kind":"secret","min_chars":4,"max_chars":8192}]}}]
+                """#
+            case .secretSaved:
+                #"""
+                [{"id":"apr_7","run_id":"run_b","created_at":1,"status":"pending","tool":"ask_secret","severity":"secret","summary":"s",
+                  "args":{"label":"The hosting login","why":"To publish the site.","keep_max_chars":2238,
+                    "fields":[{"name":"HOST_USER","label":"User name","kind":"text","min_chars":4,"max_chars":8192},
+                              {"name":"HOST_PASS","label":"Password","kind":"secret","min_chars":4,"max_chars":8192,"saved":true}]}}]
                 """#
             case .secrets:
                 #"""
