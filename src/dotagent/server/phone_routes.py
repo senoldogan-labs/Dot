@@ -92,6 +92,7 @@ DELETE /api/threads
 DELETE /api/threads/{thread_id}/terminals/{session_id}
 DELETE /api/vault
 DELETE /api/vault/items/{item_id}
+DELETE /api/vault/keys/{key_id}
 DELETE /api/voice/streams/{stream_id}
 DELETE /api/watchers/{watcher_id}
 DELETE /api/web/search/keys/{engine}
@@ -240,6 +241,7 @@ GET /api/usage
 GET /api/vault
 GET /api/vault/items
 GET /api/vault/items/{item_id}
+GET /api/vault/keys
 GET /api/voice
 GET /api/voice/talk
 GET /api/watchers

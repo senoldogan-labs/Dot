@@ -181,6 +181,12 @@ public func vaultItemMatches(_ item: VaultItem, query: String, shown: [String]) 
     return wanted.allSatisfy { haystack.contains($0) }
 }
 
+/// Whether a kept key holds every word of `query` in its label or its name.
+public func savedKeyMatches(_ key: SavedKey, query: String) -> Bool {
+    let haystack: String = searchWords([key.label, key.name].joined(separator: " ")).joined(separator: " ")
+    return searchWords(query).allSatisfy { haystack.contains($0) }
+}
+
 /// The items of one kind, in the order the daemon listed them.
 public struct VaultGroup: Sendable, Equatable, Identifiable {
     public let kind: VaultKind

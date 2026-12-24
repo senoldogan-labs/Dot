@@ -89,14 +89,16 @@ Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the
 page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
 as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
 When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the
-service's page shows the address to copy, opens the clients you made and has **Try again**. When Dot cannot tell,
+row says **Needs setup** (item 4147), and the service's page shows the address to copy, opens the clients you made and
+has **Try again**. When Dot cannot tell,
 Google's page opens, and the same stands under **Google shows an error?** while the sign-in waits (item 4135).
 The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
 adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
 only there gives the steps for Dot Pair under **How to set up on the Mac**, with **Copy steps**. A row's pill says what
 its tap comes to (item 4136): **Connect** where the phone finishes it, **Start setup** where the phone starts a step
-that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Connected or Authorize. A
+that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Needs setup, Connected
+or Authorize. A
 service's details name it once. The search lists apps, skills and installed plugins (items 2460 and 2473), a skill by a
 readable name ("Weekly summary" for `weekly-summary`, which the search also finds). A service connected there is offered to the
 next task without a restart of Dot. A plugin's server that is not approved yet stands above the services under
@@ -137,7 +139,7 @@ removed, write-only as AI services' keys are.
 there only when something waits, with how many. Then **About you**, and then what Dot learned, by heading (facts,
 preferences, commitments, resting, item 2996), 30 notes at a time: each note a row of at most two lines with a pin on a
 pinned one, and a tap opens it whole with when it last changed, **Edit**, **Pin** and **Forget**. **Trash** and
-**Memory embeddings** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
+**Search by meaning** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
 and helpers held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind
 of task proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**; the
 notes about you that a task saved from a page; and the changes a task proposes to a note you wrote, with **Use** or
@@ -194,6 +196,14 @@ a saved one's box stands empty and keeps it unless something is written in it; a
 and grouped in fours (an expiry takes its slash) as each key lands, however fast
 they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export
 stays on the Mac, as reading a saved password does: both are in Dot Pair.
+A secret card has one switch, **Keep for later**, off (item 4079): on, the answer says `keep`, and the Mac keeps the
+value in its Keychain for later chats. A card shows it only when the Mac says how long a value may be
+(`keep_max_chars`); it says so when one of its names is kept already, and a longer value turns it off. A value the Mac
+did not keep (`not_kept`: `too_short`, `too_long`, `taken` or `keychain`) is still the chat's for 24 hours, which the
+chat says once with why. The kept keys stand under the
+vault's groups, in **Keys**: the label, the name and when a chat was last given it; a tap or a swipe offers **Delete
+key**, after a confirmation. They are listed and deleted through `GET /api/vault/keys` and
+`DELETE /api/vault/keys/{id}`, which give no value; a Mac before the item has no such route, and the section is left out.
 Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
 the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,
@@ -589,6 +599,14 @@ the bot's header.
    makes a final check when connected and offers **Try again** if it cannot confirm delivery. See
    [the engine](https://github.com/senoldogann/Dot/blob/main/ios/Next/README.md#the-engine-iosdotengine) for the cache and outbox, and
    [push and Live Activities](#dotnext-push-and-live-activities) for notifications.
+
+   **Library** (items 4118 and 4149): a profile's **Library** holds the files of every
+   chat and task, newest first under the day each was made: **All**, **Media**, **Links** (pages shown in a chat) and
+   **Files**, with a search by name and **Load more**. The button at the top sorts them oldest first or by name. A tap on
+   a picture opens the pictures full screen, to swipe through; a page opens as a page; any other file opens as in
+   Gallery. A row names its chat and size, and its menu is Gallery's: **Show in chat** closes the Library and opens that
+   chat at the message. A file that is gone is not listed. A helper's or a sent bot's own chat is not listed: its
+   pictures show under the chat that asked, its other files do not.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
@@ -1630,7 +1648,7 @@ The card’s approval ID is the `id` in the decision routes:
 | ------ | ------ |
 | `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
 | `question` | The same route; `"note"` carries the answer: the label of the option chosen (several joined with `"; "` when the question takes several), then what was written on a line of its own. `{"approve": false}` skips it. |
-| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). |
+| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). A card whose `args` carry `keep_max_chars` (the most characters of plain text that can be kept) also takes `"keep": true` (item 4079; a client that sees no `keep_max_chars` sends no `keep`, which an older daemon refuses): each value is then kept as the saved key of its name, and a field with `"saved": true` replaces the one saved. The answer is the approval with `not_kept`, the fields held and not kept, each `{"name", "reason": "too_long" \| "keychain"}`. |
 | `handoff` | The decision route: `{"approve": true}` says you did it and the run goes on, `{"approve": false}` skips it. |
 
 **Hand-offs** (item 1423). A step only you can do is a hand-off: the policy hands a credential (a password or a code the

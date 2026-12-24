@@ -14,7 +14,9 @@ Dot runs with the owner's rights on their Mac. A change is judged by what it let
   [Freedom](freedom.md#the-exceptions-with-the-code-that-makes-each) says which runs that proof does not bound.
 - **Secrets.** Keys, passwords and tokens (`secrets.py`, `vault/`). A value given on a run's card is held for that chat
   for 24 hours and masked in what tools return: a guard against printing it by chance, not against a run that means
-  to send it. The desktop tools stay out of password managers.
+  to send it. A value the owner keeps stays in the Keychain, is given to a chat as a saved login is
+  ([Safety](safety.md)) and is masked for as long as it is kept, but for one the run asked for as text (a user name, an
+  id). It is bound to no chat and no host. The desktop tools stay out of password managers.
 - **Accounts.** What goes out in the owner's name. A message or a post is a question in `ask`, which the owner answers,
   and in `auto`, which the main model answers, but for a chat Dot opened itself. A vault login asks the owner in both
   ([the mode table](freedom.md#what-each-flag-does-in-each-way-a-run-stands)).
@@ -42,7 +44,7 @@ Dot runs with the owner's rights on their Mac. A change is judged by what it let
 - **A stolen phone key.** Each phone has its own key, stored as a hash, and Dot Pair removes it at once
   (`server/phones.py`). It cannot add or remove a way in, read a vault secret or use an undeclared route
   (`server/phone_routes.py`). The key alone is no yes to a payment. It can start runs, in `yolo` too
-  ([Phone](phone.md)).
+  ([Phone](phone.md)), so it can have a run use a saved key, as it can answer an approval; it reads none.
 - **A malicious plugin or MCP server.** A plugin's server starts only after the owner approves it
   (`plugins/approval.py`). What a server answers is untrusted content (`tools/mcp_result.py`). The word of a server Dot
   did not choose does not make a tool a read ([MCP servers](extending.md#mcp-servers)). A stdio server is confined as

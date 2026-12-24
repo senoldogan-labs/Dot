@@ -73,6 +73,15 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(scheduleEditFailure(.other("no room")), .other("no room"))
     }
 
+    /// Item 4147: a part of Waiting for your yes that the Mac is too old for holds nothing; an unread one is not known.
+    func testAPartTheMacIsTooOldForHoldsNothing() {
+        XCTAssertTrue(holdsNothing(Loadable<[Int]>.failed(.daemonTooOld), \.isEmpty))
+        XCTAssertTrue(holdsNothing(Loadable<[Int]>.loaded([]), \.isEmpty))
+        XCTAssertFalse(holdsNothing(Loadable<[Int]>.loaded([1]), \.isEmpty))
+        XCTAssertFalse(holdsNothing(Loadable<[Int]>.loading, \.isEmpty))
+        XCTAssertFalse(holdsNothing(Loadable<[Int]>.failed(.unreachable), \.isEmpty))
+    }
+
     /// Item 3695: Add waits for an https address with a server in it, and no first letter is called wrong.
     func testAnAppIsAddedOnlyAtAnHttpsAddressWithAServer() {
         for typed in ["", " ", "h", "https:", "https://"] { XCTAssertEqual(appAddress(typed), .unfinished, typed) }

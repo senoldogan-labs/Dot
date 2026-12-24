@@ -29,6 +29,12 @@ final class SpokenVoiceTests: XCTestCase {
         XCTAssertEqual(readingLanguage(.automatic, guessed: "en"), "en")
     }
 
+    func testOnAutomaticAnotherLanguageKeepsItsExactTag() {
+        XCTAssertEqual(scriptTag(.automatic, guessed: "zh-Hant"), "zh-Hant")
+        XCTAssertNil(scriptTag(.automatic, guessed: "en"), "a language alone is read by the best voice installed")
+        XCTAssertNil(scriptTag(.turkish, guessed: "zh-Hant"))
+    }
+
     func testWithoutADownloadedVoiceTheBasicOneReads() {
         let basic: [PhoneVoice] = voices.filter { $0.id != "tr.enhanced" }
         XCTAssertEqual(spokenVoice(basic, language: "tr-TR", chosen: nil)?.id, "tr.basic", "never the novelty one")

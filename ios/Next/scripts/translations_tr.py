@@ -366,7 +366,7 @@ TR: dict[str, str] = {
     "Notes about you": "Seninle ilgili notlar",
     "What tasks saved about who you are, newest first. A note saved from a page Dot read is not handed to tasks until you say it is right.": "Görevlerin kim olduğun hakkında kaydettikleri, en yenisi önce. Dot'un okuduğu bir sayfadan kaydedilen not, doğru olduğunu söyleyene kadar görevlere verilmez.",
     "No notes about you yet. Dot saves them as it learns who you are.": "Henüz seninle ilgili not yok. Dot kim olduğunu öğrendikçe kaydeder.",
-    "About you": "Hakkında",
+    "About you": "Senin hakkında",
     "Fact": "Bilgi",
     "Saved from a page Dot read — is it right?": "Dot'un okuduğu bir sayfadan kaydedildi — doğru mu?",
     "Right": "Doğru",
@@ -2826,8 +2826,8 @@ TR.update(
 )
 
 # Item 3398: memory embeddings switch on the phone.
-TR["Memory embeddings"] = "Bellek gömmeleri"
-TR["When off, search falls back to words only and nothing is deleted."] = "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
+TR["Search by meaning"] = "Anlama göre arama"
+TR["When off, only notes with the same words are found. Nothing is deleted."] = "Kapalıyken yalnızca aynı sözcüklerin geçtiği notlar bulunur. Hiçbir şey silinmez."
 TR["Changes take effect after Dot restarts."] = "Değişiklikler Dot yeniden başladıktan sonra geçerli olur."
 TR["Restart Dot on your Mac for this change to take effect."] = "Bu değişikliğin geçerli olması için Mac'inde Dot'u yeniden başlat."
 # Item 3415: the problems page and manual check results.

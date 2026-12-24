@@ -118,8 +118,13 @@ struct Symbol: View {
         _size = ScaledMetric(wrappedValue: context.iconSize, relativeTo: context.textStyle)
     }
 
+    /// The largest glyph of a toolbar's or the composer's button, whose disc is 44 pt at every text size (item 4147).
+    private static let largestInDisc: CGFloat = 28
+
     var body: some View {
-        AppGlyph(name: name, size: size, font: context.font)
+        let inDisc: Bool = context == .toolbar
+        AppGlyph(name: name, size: inDisc ? min(size, Self.largestInDisc) : size, font: context.font)
+            .dynamicTypeSize(DynamicTypeSize.xSmall...(inDisc ? DynamicTypeSize.xxxLarge : DynamicTypeSize.accessibility5))
     }
 }
 

@@ -88,6 +88,7 @@ final class MacControl: HandControl {
             UIApplication.shared.isIdleTimerDisabled = phase == .on
             // On either side of a lost link: what was typed while it was away never left the phone.
             keys?.forget()
+            canvas?.sayHint()
         }
     }
     /// Why the take failed, why it is over, or why the last touch did nothing.
@@ -104,6 +105,7 @@ final class MacControl: HandControl {
             guard oldValue != pictureIsLive else { return }
             if !pictureIsLive { letGo() }
             keys?.forget()
+            canvas?.sayHint()
         }
     }
     @ObservationIgnored weak var keys: KeyCatcherView?
@@ -544,7 +546,10 @@ final class MacControl: HandControl {
 
     var pressSeconds: TimeInterval { TrackpadTouch.holdSeconds }
     var spokenHint: String {
-        String(localized: "You are using the Mac. Tap to click, hold to drag.", comment: "VoiceOver hint: the phone holds the Mac and touches on the picture go to it")
+        // A touch is sent only over a live picture and a link that is up (`send`): no click is promised otherwise.
+        pictureIsLive && phase == .on
+            ? String(localized: "You are using the Mac. Tap to click, hold to drag.", comment: "VoiceOver hint: the phone holds the Mac and touches on the picture go to it")
+            : String(localized: "You are using the Mac. Touches do nothing until the picture is live again.", comment: "VoiceOver hint: the phone holds the Mac, but the picture stands still, is black or the link is down")
     }
 
     func attached(to canvas: LiveCanvas) {

@@ -597,8 +597,8 @@ struct ChatScreen: View {
                 watchesMac = !watchesLive
                 watchesLive = false
             },
-            giveSecret: { ask, value in model.giveSecret(ask, value: value) },
-            giveSecrets: { ask, answers in model.giveSecrets(ask, answers: answers) },
+            giveSecret: { ask, value, keep in model.giveSecret(ask, value: value, keep: keep) },
+            giveSecrets: { ask, answers, keep in model.giveSecrets(ask, answers: answers, keep: keep) },
             showed: { id in seenAsks.insert(id) },
             dismiss: { id in dismissedAsks.insert(id) },
             stop: activeRun == nil ? nil : { stop() })
@@ -671,9 +671,10 @@ struct ChatScreen: View {
             .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
     }
 
-    /// What happens to the chat while it stands. Apart from ``face(_:placeholder:work:drawings:)``, since one chain of both takes
-    /// the compiler longer than it allows itself.
-    private func moments(of face: some View, items: [TranscriptItem]) -> some View {
+    /// What the chat's own state changes on it: the mascot's feed, the dock, the gallery and what a toast says. Apart from
+    /// ``face(_:placeholder:work:drawings:)`` and ``moments(of:items:)``, since one chain of them takes the compiler longer
+    /// than it allows itself.
+    private func reactions(of face: some View) -> some View {
         face
             // The chat feeds its mascot session itself, not only through whichever player stands (item 3996):
             // while Talk covers the chat both players stand down, and a run ending then was only observed on
@@ -705,10 +706,16 @@ struct ChatScreen: View {
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
             }
+            .onChange(of: model.keyNotKept) { _, told in if let told { toast = keyNotKeptToast(told.reason) } }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
             .reportsSettingsChatPush()
+    }
+
+    /// What happens to the chat while it stands: it comes and goes, its thread, its files and its runs change.
+    private func moments(of face: some View, items: [TranscriptItem]) -> some View {
+        reactions(of: face)
             .onAppear {
                 PhaseMeter.enter("chat")
                 #if DEBUG
@@ -2167,6 +2174,25 @@ struct ChatScreen: View {
     }
 }
 
+/// A secret card's value that was to be kept and was not (item 4079), and the Mac's word for why.
+struct KeyNotKept: Equatable {
+    let id: UUID
+    let reason: String
+}
+
+/// The chat's line for a secret card whose value was to be kept and was not (item 4079).
+func keyNotKeptToast(_ reason: String) -> ToastMessage {
+    let words: String = switch reason {
+    case "too_short":
+        String(localized: "Too short to keep safely. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and is short enough to be guessed")
+    case "taken":
+        String(localized: "A key with this name is saved already, and stays. Dot has the new one for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept, but a key of its name was saved meanwhile")
+    default:
+        String(localized: "Could not keep it. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and was not")
+    }
+    return ToastMessage(id: UUID(), text: words, systemImage: "exclamationmark.triangle", actionTitle: nil)
+}
+
 /// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,
 /// item 3999). The helpers are rows of the stream again (item 1909). Pure.
 func streamItems(_ items: [TranscriptItem]) -> [TranscriptItem] {
@@ -2298,7 +2324,8 @@ private struct EndHoldFollow: ViewModifier {
     /// so the end is aligned again as it grows. It scrolls to the same 1 pt end mark the follow uses, with the
     /// stream's own bottom inset, so the opened box ends above the floating capsule and the composer. It does not
     /// require the follow to have been pinned before the tap: the chat screen pins it as the box opens. A finger on
-    /// the transcript skips a pass, as the follow waits for it.
+    /// the transcript skips a pass, as the follow waits for it, and a reader who scrolled away since ends the passes
+    /// (item 4147).
     private func showDetailEnd(_ reader: ScrollViewProxy) async {
         for pause in [0, 80, 200, 380, 520] {
             do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
@@ -2306,6 +2333,8 @@ private struct EndHoldFollow: ViewModifier {
             // A pass with a finger on the transcript is skipped, not the whole reveal: the tap's own touch can still be
             // ending its scroll phase when the first pass comes.
             if ownerScrolls { continue }
+            // Their move away unpinned the follow (`followsAfterScroll`): they stay where they read.
+            guard pinned else { return }
             reader.scrollTo(Self.endID, anchor: .bottom)
         }
     }

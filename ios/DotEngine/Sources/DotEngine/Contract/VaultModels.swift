@@ -62,9 +62,63 @@ public struct VaultListing: Codable, Sendable, Hashable {
     }
 }
 
-/// `DELETE /api/vault/items/{id}`: the id of the item removed.
+/// `DELETE /api/vault/items/{id}` and `…/keys/{id}`: the id of what was removed.
 public struct VaultRemoved: Codable, Sendable, Hashable {
     public let id: String
+}
+
+/// A field of a secret card that was to be kept (item 4079) and was not: `reason` is `too_short` (it could be guessed under
+/// its mask), `too_long`, `taken` (a key of its name was saved since the card was opened) or `keychain`.
+public struct NotKept: Codable, Sendable, Hashable {
+    public let name: String
+    public let reason: String
+}
+
+/// The answer to a secret card (item 4079): the fields that were to be kept and were not. A Mac before it names none.
+public struct SecretGiven: Codable, Sendable, Hashable {
+    public let notKept: [NotKept]?
+
+    enum CodingKeys: String, CodingKey {
+        case notKept = "not_kept"
+    }
+}
+
+/// A key or password kept from a secret card (item 4079), never its value: `name` is what a command reads it as,
+/// `lastUsedAt` when a chat was last given it.
+public struct SavedKey: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let label: String
+    public let kind: String
+    public let createdAt: Double
+    public let lastUsedAt: Double
+    public let lastUsedThreadId: String
+
+    public init(id: String, name: String, label: String, kind: String, createdAt: Double, lastUsedAt: Double, lastUsedThreadId: String) {
+        self.id = id
+        self.name = name
+        self.label = label
+        self.kind = kind
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+        self.lastUsedThreadId = lastUsedThreadId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, label, kind
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+        case lastUsedThreadId = "last_used_thread_id"
+    }
+}
+
+/// `GET /api/vault/keys`: every kept key, by name.
+public struct SavedKeyList: Codable, Sendable, Hashable {
+    public let keys: [SavedKey]
+
+    public init(keys: [SavedKey]) {
+        self.keys = keys
+    }
 }
 
 /// The details of a contact, and of a card's billing address, in the order the forms show them (the daemon's

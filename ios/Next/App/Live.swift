@@ -333,6 +333,9 @@ struct ChatListView: View {
     /// (item 3583: a search's Hidden row opens its matches alone; no search opens every hidden chat).
     @State private var showsHidden: Bool = false
     @State private var hiddenQuery: String = ""
+    /// The system's search field floats over the list's foot and does not inset the rows: the list keeps this much room
+    /// under its last row, growing with the text, so that every chat can be scrolled clear of it (item 4151).
+    @ScaledMetric(relativeTo: .body) private var searchFoot: CGFloat = 56
 
     var body: some View {
         list
@@ -515,6 +518,7 @@ struct ChatListView: View {
         .listStyle(.plain)
         .focusEffectDisabled()
         .pageGround()
+        .contentMargins(.bottom, searchFoot, for: .scrollContent)
         .overlay {
             // No empty state over a foot that acts: a search's hidden matches, or older chats still to read (item 3583).
             if rows.isEmpty && !query.isEmpty && footer.hiddenCount == nil && !footer.showsMoreChats {

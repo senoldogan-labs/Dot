@@ -225,6 +225,7 @@ async def test_the_secret_reaches_the_chats_command_and_nothing_else(
                 "max_chars": 8192,
             }
         ],
+        "keep_max_chars": 2238,
     }
     # A yes with no value is refused: it would tell the run a secret was given.
     plain = await client.post(f"/api/approvals/{card['id']}/decision", json={"approve": True, "note": VALUE})

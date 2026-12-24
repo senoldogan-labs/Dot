@@ -121,12 +121,12 @@ public struct Engine: Sendable {
 
     /// Gives a secret a card asks for: sent at once over the key, never written to the outbox's file (a secret is kept
     /// nowhere on the phone). A failure is thrown for the card to show.
-    public func giveSecret(approval: String, value: String) async throws(DaemonRequestError) -> ApprovalRecord {
-        try await api.giveSecret(approval: approval, value: value)
+    public func giveSecret(approval: String, value: String, keep: Bool) async throws(DaemonRequestError) -> SecretGiven {
+        try await api.giveSecret(approval: approval, value: value, keep: keep)
     }
 
     /// Gives every field of a card of several secrets (item 2040), as `giveSecret`: at once, never to the outbox's file.
-    public func giveSecrets(approval: String, answers: [(name: String, value: String)]) async throws(DaemonRequestError) -> ApprovalRecord {
-        try await api.giveSecrets(approval: approval, answers: answers)
+    public func giveSecrets(approval: String, answers: [(name: String, value: String)], keep: Bool) async throws(DaemonRequestError) -> SecretGiven {
+        try await api.giveSecrets(approval: approval, answers: answers, keep: keep)
     }
 }

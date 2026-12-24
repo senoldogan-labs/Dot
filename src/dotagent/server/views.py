@@ -815,6 +815,8 @@ class SecretRequest(FrozenModel):
 
     value: str | None = Field(default=None, max_length=32768)
     answers: list[SecretValue] | None = Field(default=None, min_length=1, max_length=4)
+    # Keep each field's value as the saved key of its name (item 4079): sent only for a card with ``keep_max_chars``.
+    keep: bool = False
 
     def answers_by_name(self) -> dict[str, str] | None:
         """``answers`` by field name, or None for a card of one field answered with ``value``; a name given twice is
@@ -825,6 +827,24 @@ class SecretRequest(FrozenModel):
         if len(set(names)) != len(names):
             raise InvalidValueError("each field is answered once", {"names": ", ".join(names)})
         return {answer.name: answer.value for answer in self.answers}
+
+
+NotKeptReason = Literal["too_short", "too_long", "taken", "keychain"]
+
+
+class NotKept(FrozenModel):
+    """A field of a card to be kept (item 4079) that was held for its chat and not kept: its value is too short to stay
+    secret under a mask or too long for the Keychain, a key of its name was saved since the card was opened, or the
+    Keychain did not take it."""
+
+    name: str
+    reason: NotKeptReason
+
+
+class SecretGiven(ApprovalRecord):
+    """The answered secret card, with what of it was to be kept and was not."""
+
+    not_kept: list[NotKept]
 
 
 class DecisionRequest(FrozenModel):

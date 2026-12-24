@@ -365,7 +365,8 @@ choices), `settings-rules`, `settings-memory`, `settings-memory-trash`, `setting
 `settings-stopped`, `settings-offline`, `settings-key-refused`, `settings-web`, `settings-browser` (the browser page; its Sign in row opens the sign-in sheet on the fixture's session, item 3646),
 `settings-connect-apps`, `settings-connect-apps-detail`, `settings-connect-apps-offline`, `settings-connect-apps-waiting`
 (a plugin's server waits for approval), `pairing`, `pairing-link`,
-`bot-profile` (a bot's profile as Settings › Agents pushes it, on the same daemon). `UITests/SettingsUITests.swift` runs on them, and `SettingsControlsUITests.swift` taps every row of
+`bot-profile` (a bot's profile as Settings › Agents pushes it, on the same daemon), `library` (a profile's Library on the
+same daemon). `UITests/SettingsUITests.swift` runs on them, and `SettingsControlsUITests.swift` taps every row of
 Settings and every control of each native page and fails on one after which nothing changed.
 `scripts/e2e_settings.sh <simulator udid> <derived data> [daemon checkout]` starts a throwaway daemon with a seeded
 proposal, pairs a phone, makes a schedule, runs `SettingsLiveUITests` (every page that writes) and reads on the

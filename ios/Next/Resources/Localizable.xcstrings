@@ -760,6 +760,17 @@
         }
       }
     },
+    "%@ · last given %@": {
+      "comment": "Vault: under a kept key's name; the arguments are the variable's name and a time such as \"2 hours ago\"",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · en son %2$@ verildi"
+          }
+        }
+      }
+    },
     "%@ · waits for review": {
       "comment": "Chat: a work order that came back waits for the lead's review; the argument is how it ended",
       "localizations": {
@@ -2232,6 +2243,17 @@
         }
       }
     },
+    "A key with this name is saved already, and stays. Dot has the new one for this chat for 24 hours.": {
+      "comment": "Toast: a secret card's value was to be kept, but a key of its name was saved meanwhile",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu adla kayıtlı bir anahtar zaten var ve duruyor. Dot yenisini bu sohbette 24 saat tutuyor."
+          }
+        }
+      }
+    },
     "A key you save or remove here is told on your Mac, so that a change you did not make is seen.": {
       "comment": "AI services: a phone's change is told to the owner",
       "localizations": {
@@ -2751,7 +2773,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hakkında"
+            "value": "Senin hakkında"
           }
         }
       }
@@ -4751,6 +4773,17 @@
         }
       }
     },
+    "By name": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ada göre"
+          }
+        }
+      }
+    },
     "CPU": {
       "comment": "Mac at a glance: the Mac's processor load",
       "localizations": {
@@ -6636,6 +6669,17 @@
         }
       }
     },
+    "Could not keep it. Dot has it for this chat for 24 hours.": {
+      "comment": "Toast: a secret card's value was to be kept for later and was not",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklanamadı. Dot onu bu sohbette 24 saat tutuyor."
+          }
+        }
+      }
+    },
     "Could not prepare %@ as a video.": {
       "comment": "Composer attachment error; argument is the file name",
       "localizations": {
@@ -7083,6 +7127,17 @@
         }
       }
     },
+    "Delete key": {
+      "comment": "Vault: deletes a kept key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtarı sil"
+          }
+        }
+      }
+    },
     "Delete line": {
       "comment": "Memory: confirms removal of one owner line",
       "localizations": {
@@ -7112,6 +7167,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlamayı sil"
+          }
+        }
+      }
+    },
+    "Delete the key “%@”?": {
+      "comment": "Vault: confirm deleting a kept key; the argument is its label",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” anahtarı silinsin mi?"
           }
         }
       }
@@ -8328,6 +8394,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir e-posta taslağı yazdı"
+          }
+        }
+      }
+    },
+    "Dot forgets it, also in the chats it gave it to. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.": {
+      "comment": "Vault: what deleting a kept key does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot onu, verdiği sohbetlerde de unutur. Bir programda ya da açık bir terminalde hâlâ durabilir: artık güvenmiyorsan, anahtarı aldığın hizmetten iptal et."
           }
         }
       }
@@ -10480,7 +10557,7 @@
       }
     },
     "File": {
-      "comment": "Home search: a result is a file in a chat",
+      "comment": "Home search: a result is a file in a chat\nLibrary: VoiceOver names a row's kind",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12953,6 +13030,28 @@
         }
       }
     },
+    "Keep for later": {
+      "comment": "Ask dock: the switch that keeps a secret for later chats",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonrası için sakla"
+          }
+        }
+      }
+    },
+    "Keep for later, in place of the saved one": {
+      "comment": "Ask dock: the switch that keeps a secret for later chats, where one of its name is kept already",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonrası için sakla, kayıtlı olanın yerine"
+          }
+        }
+      }
+    },
     "Keep the Mac awake while it charges": {
       "comment": "This Mac: the switch that keeps the Mac awake while it charges (item 2209)",
       "localizations": {
@@ -13026,6 +13125,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senin için saklandı"
+          }
+        }
+      }
+    },
+    "Kept from a card. A chat gets one where you allow it, and never reads it out.": {
+      "comment": "Vault: what the kept keys are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kartlardan saklananlar. Bir sohbet, senin izin verdiğin yerde alır ve değerini asla söylemez."
+          }
+        }
+      }
+    },
+    "Kept in your Mac's Keychain. Later chats can use it, never read it.": {
+      "comment": "Ask dock: where a secret kept for later goes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inin Anahtar Zinciri'nde saklanır. Sonraki sohbetler kullanabilir ama göremez."
           }
         }
       }
@@ -14337,17 +14458,6 @@
         }
       }
     },
-    "Memory embeddings": {
-      "comment": "Memory: switch for finding notes by meaning",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bellek gömmeleri"
-          }
-        }
-      }
-    },
     "Memory is on word search": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -15020,6 +15130,17 @@
         }
       }
     },
+    "Needs setup": {
+      "comment": "Connect apps: the pill and notice of a service whose sign-in waits until the owner adds its return address to their Google client",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum gerekli"
+          }
+        }
+      }
+    },
     "Needs the Google key first: Settings › AI services.": {
       "comment": "Rules: the extra checker cannot be switched on without its key",
       "localizations": {
@@ -15431,6 +15552,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "En yeni kopyalar"
+          }
+        }
+      }
+    },
+    "Newest first": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce en yeni"
           }
         }
       }
@@ -16817,7 +16949,7 @@
       }
     },
     "Nothing here yet": {
-      "comment": "Chat list empty state title",
+      "comment": "Chat list empty state title\nLibrary: a filter with nothing in it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -17291,6 +17423,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eski sürüm"
+          }
+        }
+      }
+    },
+    "Oldest first": {
+      "comment": "Library: an order of its rows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce en eski"
           }
         }
       }
@@ -18375,6 +18518,17 @@
         }
       }
     },
+    "Page": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfa"
+          }
+        }
+      }
+    },
     "Page couldn't load.": {
       "comment": "A page in the chat failed to load",
       "localizations": {
@@ -18910,6 +19064,17 @@
         }
       }
     },
+    "Picture": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resim"
+          }
+        }
+      }
+    },
     "Pictures": {
       "comment": "Problem report: header above the screen pictures (item 3138)",
       "localizations": {
@@ -18999,7 +19164,7 @@
       }
     },
     "Pinned": {
-      "comment": "Chat list section: the chats the owner pinned, on top\nMemory: a pinned note",
+      "comment": "Chat list section: the chats the owner pinned, on top\nLibrary: VoiceOver on a saved file that is pinned\nMemory: a pinned note",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21933,6 +22098,28 @@
         }
       }
     },
+    "Search by meaning": {
+      "comment": "Memory: switch for finding notes by meaning",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlama göre arama"
+          }
+        }
+      }
+    },
+    "Search by name": {
+      "comment": "Library: the search field's placeholder",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ada göre ara"
+          }
+        }
+      }
+    },
     "Search chats": {
       "comment": "Placeholder of the chat list's search field",
       "localizations": {
@@ -23662,6 +23849,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaptığın bir şey Mac'e ulaşmadı. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
+          }
+        }
+      }
+    },
+    "Sort": {
+      "comment": "Library: the menu of the order its rows stand in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sırala"
+          }
+        }
+      }
+    },
+    "Sound": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses"
           }
         }
       }
@@ -27280,17 +27489,6 @@
         }
       }
     },
-    "This file is no longer available.": {
-      "comment": "Library: a file the Mac proved is gone",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu dosya artık yok."
-          }
-        }
-      }
-    },
     "This iPhone": {
       "comment": "Devices: the phone that is using Dot Next",
       "localizations": {
@@ -27815,7 +28013,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: name of the section whose read failed\nActivity: the section of today's runs\nChat settings section: the day in a new chat and on Home",
+      "comment": "Activity: name of the section whose read failed\nActivity: the section of today's runs\nChat settings section: the day in a new chat and on Home\nLibrary: the heading of what was made today",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27836,6 +28034,17 @@
         }
       }
     },
+    "Too long to keep.": {
+      "comment": "Ask dock: under the switch, a value longer than the Mac keeps",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saklamak için çok uzun."
+          }
+        }
+      }
+    },
     "Too many tries. Wait a minute, then try again.": {
       "comment": "Pairing error: wrong tries backed off the source or the daemon for a short while",
       "localizations": {
@@ -27843,6 +28052,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çok fazla deneme yaptın. Bir dakika bekle, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Too short to keep safely. Dot has it for this chat for 24 hours.": {
+      "comment": "Toast: a secret card's value was to be kept for later and is short enough to be guessed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenle saklanamayacak kadar kısa. Dot onu bu sohbette 24 saat tutuyor."
           }
         }
       }
@@ -28870,6 +29090,17 @@
         }
       }
     },
+    "Video": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        }
+      }
+    },
     "Video %@": {
       "comment": "VoiceOver: a video in the composer that is being prepared; the argument is its name",
       "localizations": {
@@ -29845,13 +30076,13 @@
         }
       }
     },
-    "When off, search falls back to words only and nothing is deleted.": {
+    "When off, only notes with the same words are found. Nothing is deleted.": {
       "comment": "Memory: what turning off memory embeddings changes",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
+            "value": "Kapalıyken yalnızca aynı sözcüklerin geçtiği notlar bulunur. Hiçbir şey silinmez."
           }
         }
       }
@@ -30518,7 +30749,7 @@
       }
     },
     "Yesterday": {
-      "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
+      "comment": "Library: the heading of what was made yesterday\nSample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -30601,6 +30832,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'i sen kullanıyorsun. Tıklamak için dokun, sürüklemek için basılı tut."
+          }
+        }
+      }
+    },
+    "You are using the Mac. Touches do nothing until the picture is live again.": {
+      "comment": "VoiceOver hint: the phone holds the Mac, but the picture stands still, is black or the link is down",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i sen kullanıyorsun. Görüntü yeniden canlı olana kadar dokunuşlar bir şey yapmaz."
           }
         }
       }
@@ -31081,13 +31323,13 @@
         }
       }
     },
-    "Your iPhone writes down what you say and reads the answer aloud. For a more natural voice, download one in the iPhone's Settings › Accessibility.": {
+    "Your iPhone writes down what you say and reads the answer aloud.": {
       "comment": "Voice settings: what a call by the phone itself means",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'un söylediğini yazıya çevirir ve yanıtı sesli okur. Daha doğal bir ses için iPhone'un Ayarlar › Erişilebilirlik bölümünden ses indir."
+            "value": "Söylediklerini iPhone'un yazıya çevirir ve yanıtı sesli okur."
           }
         }
       }

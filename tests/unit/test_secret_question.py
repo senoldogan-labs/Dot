@@ -23,7 +23,13 @@ _STRIPE_QUESTION: str = (
 )
 
 
-def _context(runtime: object) -> ToolContext:
+async def _no_saved_keys() -> list[object]:
+    """``ask_secret`` looks for a saved key by the name it asks for (item 4079): none is saved here."""
+    return []
+
+
+def _context(runtime: SimpleNamespace) -> ToolContext:
+    runtime.saved_keys = SimpleNamespace(keys=_no_saved_keys)
     return ToolContext(
         browser=cast(Any, None),
         run_id="run-1",

@@ -167,6 +167,13 @@ func readingLanguage(_ choice: SpokenLanguage, guessed: String) -> String {
     }
 }
 
+/// The exact tag Read aloud asks the system's voice for (item 4147): the one `guessed` of a text whose tag names more
+/// than a language (`zh-Hant`), while the language is on Automatic, as the choice among the installed voices, by the
+/// language alone, would lose the script. `nil` when that choice decides. Pure.
+func scriptTag(_ choice: SpokenLanguage, guessed: String) -> String? {
+    choice == .automatic && guessed != languageCode(guessed) ? guessed : nil
+}
+
 /// How fast this iPhone's voice speaks at `pace`, as a share of its usual speed. Pure.
 func phonePaceShare(_ pace: TalkPace) -> Float {
     switch pace {

@@ -84,7 +84,7 @@ struct ChatWarmUp: View {
         case .liveChat: return false
         #if DEBUG
             case .chatFixture: return OpenMeter.rounds > 0
-            case .gallery, .sampleChat, .settingsFixture, .reportSent, .botProfile, .macScreen, .runScreen: return false
+            case .gallery, .sampleChat, .settingsFixture, .reportSent, .botProfile, .library, .macScreen, .runScreen: return false
         #endif
         }
     }

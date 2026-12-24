@@ -108,6 +108,7 @@ from dotagent.store.models import (
     FollowUpOf,
     GalleryAsset,
     GalleryEvent,
+    LibraryChat,
     ListedHelper,
     LiveActivity,
     MemoryOrder,
@@ -3047,10 +3048,19 @@ class Store:
         rows: list[aiosqlite.Row] = await self._all("SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?", (limit,))
         return [_thread(row) for row in rows]
 
-    async def all_thread_ids(self) -> list[str]:
-        """Every chat's id, newest first: the Library reads each chat's gallery, not a phone's loaded slice."""
-        rows: list[aiosqlite.Row] = await self._all("SELECT id FROM threads ORDER BY updated_at DESC", ())
-        return [str(row["id"]) for row in rows]
+    async def library_chats(self) -> list[LibraryChat]:
+        """The chats the Library reads, the one that may hold the newest thing first: those the chat list shows
+        (:data:`_UNLISTED_SQL`) and their tasks.
+
+        ``newest`` bounds what the chat's gallery holds. ``updated_at`` moves with the chat's messages, not when an
+        event is kept, so the end of its runs counts too, and a chat with a run still going has no bound."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT t.id, t.title, MAX(t.updated_at, COALESCE((SELECT MAX(COALESCE(r.finished_at, ?))"
+            " FROM runs AS r WHERE r.thread_id = t.id), 0)) AS newest"
+            f" FROM threads AS t WHERE 1{_UNLISTED_SQL} ORDER BY newest DESC, t.id",
+            (math.inf,),
+        )
+        return [LibraryChat(id=row["id"], title=row["title"], newest=row["newest"]) for row in rows]
 
     @_writing
     async def retitle_thread(self, thread_id: str, was: str, title: str) -> bool:

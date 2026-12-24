@@ -59,8 +59,10 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     let line: String?
     /// Opens the edit page; `nil` where the profile is not edited here (Dot's).
     let edit: (() -> Void)?
-    /// Its chats, the one that moved last first: the Library is the latest's, the Computer row follows their runs.
+    /// Its chats, the one that moved last first: Changes and files is the latest's, the Computer row follows their runs.
     let chats: [ThreadSummary]
+    /// Opens one of `chats` in the chat screen (and closes the profile).
+    let open: (String) -> Void
     let configureTitle: String
     let muteKey: String
     let notificationsFooter: String
@@ -82,6 +84,8 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var library: String?
     @State private var showsLibrary: Bool = false
+    /// A chat that is not one of `chats`, pushed for the Library's Show in chat.
+    @State private var elsewhere: BotRoute?
     @State private var showsGallery: Bool = false
 
     var body: some View {
@@ -132,8 +136,9 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
             .buttonStyle(RowPressStyle())
             .accessibilityIdentifier("profile.library")
             .sheet(isPresented: $showsLibrary) {
-                LibraryScreen(close: { showsLibrary = false })
+                LibraryScreen(close: { showsLibrary = false }, show: showInChat)
             }
+            .navigationDestination(item: $elsewhere) { route in PushedBotChat(route: route) { elsewhere = nil } }
             if let latest = chats.first {
                 Button { library = latest.id } label: {
                     ListRow(systemImage: "doc.text.magnifyingglass", title: String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), description: nil, accessory: .chevron)
@@ -164,6 +169,18 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
                 }
             }
             ComputerRow(chats: chats)
+        }
+    }
+
+    /// The Library's Show in chat, as the Gallery's (item 3781). The Library holds every chat's files: one of this
+    /// profile's chats opens as its rows do, any other is pushed under its own bot's header.
+    private func showInChat(_ row: OwnerLibraryItem) {
+        showsLibrary = false
+        model.galleryShow = GalleryShow(thread: row.threadId, item: row.item)
+        if chats.contains(where: { $0.id == row.threadId }) {
+            open(row.threadId)
+        } else {
+            elsewhere = model.route(for: row.threadId, knownOwner: nil)
         }
     }
 

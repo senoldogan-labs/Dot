@@ -1,5 +1,13 @@
 {
   "Media": "Ortam",
   "Links": "Bağlantılar",
-  "This file is no longer available.": "Bu dosya artık yok."
+  "Picture": "Resim",
+  "Video": "Video",
+  "Sound": "Ses",
+  "Page": "Sayfa",
+  "Search by name": "Ada göre ara",
+  "Sort": "Sırala",
+  "Newest first": "Önce en yeni",
+  "Oldest first": "Önce en eski",
+  "By name": "Ada göre"
 }

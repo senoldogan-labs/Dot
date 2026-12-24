@@ -366,12 +366,19 @@ private struct DecisionBody: Encodable {
     let note: String
     let remember: Bool
 }
-private struct SecretBody: Encodable { let value: String }
+// `keep` (item 4079) is sent only when it is on: a Mac before it refuses a field it does not know, so nil is left out.
+private struct SecretBody: Encodable {
+    let value: String
+    let keep: Bool?
+}
 private struct SecretAnswer: Encodable {
     let name: String
     let value: String
 }
-private struct SecretAnswersBody: Encodable { let answers: [SecretAnswer] }
+private struct SecretAnswersBody: Encodable {
+    let answers: [SecretAnswer]
+    let keep: Bool?
+}
 private struct ReactionBody: Encodable { let reaction: String }
 private struct AsideBody: Encodable { let text: String }
 private struct LoopBody: Encodable {
@@ -603,16 +610,18 @@ extension DaemonAPI {
         try await get("/api/approvals/\(id)", query: [])
     }
 
-    /// Gives every field of a card of several secrets at once (item 2040), in the card's order.
-    public func giveSecrets(approval: String, answers: [(name: String, value: String)]) async throws(DaemonRequestError) -> ApprovalRecord {
+    /// Gives every field of a card of several secrets at once (item 2040), in the card's order. With `keep` the Mac also
+    /// keeps them for later (item 4079); what it could not keep is in the answer.
+    public func giveSecrets(approval: String, answers: [(name: String, value: String)], keep: Bool) async throws(DaemonRequestError) -> SecretGiven {
         try await send(
             "POST", "/api/approvals/\(approval)/secret",
-            body: Self.json(SecretAnswersBody(answers: answers.map { SecretAnswer(name: $0.name, value: $0.value) })))
+            body: Self.json(SecretAnswersBody(answers: answers.map { SecretAnswer(name: $0.name, value: $0.value) }, keep: keep ? true : nil)))
     }
 
-    /// Gives the secret a card asks for (item 857); the value is sent once and kept nowhere on the phone.
-    public func giveSecret(approval: String, value: String) async throws(DaemonRequestError) -> ApprovalRecord {
-        try await send("POST", "/api/approvals/\(approval)/secret", body: Self.json(SecretBody(value: value)))
+    /// Gives the secret a card asks for (item 857); the value is sent once and kept nowhere on the phone. `keep` as in
+    /// `giveSecrets`.
+    public func giveSecret(approval: String, value: String, keep: Bool) async throws(DaemonRequestError) -> SecretGiven {
+        try await send("POST", "/api/approvals/\(approval)/secret", body: Self.json(SecretBody(value: value, keep: keep ? true : nil)))
     }
 
     /// Stops the run. `onTheWay` names the messages sent before this Stop that the Mac may get after it: it holds them.

@@ -22,4 +22,21 @@ extension DaemonAPI {
     public func removeVaultItem(_ id: String) async throws(DaemonRequestError) -> VaultRemoved {
         try await send("DELETE", "/api/vault/items/\(id)", body: nil)
     }
+
+    /// The keys kept from secret cards (item 4079), no value among them; none from a Mac before it, which has no such
+    /// route and answers 404.
+    public func savedKeys() async throws(DaemonRequestError) -> [SavedKey] {
+        do throws(DaemonRequestError) {
+            let list: SavedKeyList = try await get("/api/vault/keys", query: [])
+            return list.keys
+        } catch {
+            guard error.statusCode == 404 else { throw error }
+            return []
+        }
+    }
+
+    /// Deletes a kept key: its value in the Keychain, its record and every chat's hold that came from it.
+    public func removeSavedKey(_ id: String) async throws(DaemonRequestError) -> VaultRemoved {
+        try await send("DELETE", "/api/vault/keys/\(id)", body: nil)
+    }
 }

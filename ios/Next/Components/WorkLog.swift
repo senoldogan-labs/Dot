@@ -314,7 +314,10 @@ struct WorkToolRow: View {
                 if isDotTool(entry) { DotMark() } else { Symbol(name: toolSymbol(entry.kind), context: .tool) }
             }
             .iconSlot()
-            Text(toolLine(entry)).textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
+            Text(toolLine(entry)).textRole(.footnote)
+                // At the accessibility sizes a command wraps in full: four lines still cut a long one (item 4151).
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                 // A path keeps its file name at the end; words keep their start.
                 .truncationMode(entry.kind == .read || entry.kind == .edit || entry.kind == .web ? .middle : .tail)
             if isExperimentalTool(entry.tool) { ExperimentalBadge() }

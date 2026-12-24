@@ -55,6 +55,16 @@ struct WaitingNotesSection: View {
     }
 }
 
+/// Whether a part of the page is known to hold nothing (pure): one the Mac is too old for holds nothing (item 4147);
+/// one still loading, or that could not be read, is not known.
+func holdsNothing<Part: Sendable>(_ part: Loadable<Part>, _ isEmpty: (Part) -> Bool) -> Bool {
+    switch part {
+    case .loaded(let read): isEmpty(read)
+    case .failed(.daemonTooOld): true
+    case .loading, .failed: false
+    }
+}
+
 /// Memory › Waiting for your yes (item 4132): the notes tasks held back, the notes about the owner saved from a page,
 /// and the rewrites of the owner's notes that a task proposed, each whole with its buttons.
 struct MemoryWaitingPage: View {
@@ -130,8 +140,8 @@ struct MemoryWaitingPage: View {
     }
 
     private var nothingWaits: Bool {
-        guard let held = waiting.value, let proposed = proposals.value, let read = about.value else { return false }
-        return held.isEmpty && proposed.isEmpty && !read.notes.contains(where: \.tainted)
+        holdsNothing(waiting, \.isEmpty) && holdsNothing(proposals, \.isEmpty)
+            && holdsNothing(about) { !$0.notes.contains(where: \.tainted) }
     }
 
     private func load() async {

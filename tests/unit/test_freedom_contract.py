@@ -99,6 +99,7 @@ from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp import build_mcp_tools
 from dotagent.tools.meta import ASK_USER_TOOL
 from dotagent.tools.registry import ToolRegistry, build_registry
+from dotagent.vault.saved_keys import SavedKey
 
 ROOT: Path = Path(__file__).resolve().parents[2]
 WAIT_S: float = 15.0
@@ -323,6 +324,23 @@ class _Judge:
         return SimpleNamespace(reasons=(), note="")
 
 
+class _SavedKeys:
+    """One key the owner kept from a secret card (item 4079)."""
+
+    async def keys(self) -> list[SavedKey]:
+        return [
+            SavedKey(
+                id="key_1",
+                name="SAVED_TOKEN",
+                label="Saved token",
+                kind="secret",
+                created_at=0.0,
+                last_used_at=0.0,
+                last_used_thread_id="thr_earlier",
+            )
+        ]
+
+
 class _Items:
     """Dot's own vault, holding a login of one site."""
 
@@ -391,6 +409,7 @@ class World:
             judge=_Judge(),
             vault=_Missing("vault"),
             vault_items=_Items(),
+            saved_keys=_SavedKeys(),
             desktop=_Desk(),
             safari=_safari(),
             terminals=_Terminals(),
@@ -732,6 +751,7 @@ ROWS: tuple[Row, ...] = (
     _row("meta: finish", "finish", {"answer": "Done.", "success": True}),
     _row("meta: ask the owner", "ask_user", {"question": "Which one?"}),
     _row("meta: ask for a secret", "ask_secret", {"name": "API_TOKEN", "label": "A token", "why": "To call the API"}),
+    _row("meta: use a saved key", "ask_secret", {"name": "SAVED_TOKEN", "label": "A token", "why": "To call the API"}),
     _row("meta: close a question", "close_question", {"question": "Which one?", "reason": "Found it in the README"}),
     _row("meta: notify", "notify", {"title": "Done", "message": "The build is done"}),
     _row("meta: react", "react", {"reaction": "\N{THUMBS UP SIGN}"}),

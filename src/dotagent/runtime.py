@@ -160,6 +160,7 @@ from dotagent.tools.web import build_web_tools
 from dotagent.tools.work_orders import build_work_order_tools
 from dotagent.vault.items import VaultItems
 from dotagent.vault.onepassword import OnePassword
+from dotagent.vault.saved_keys import SavedKeys
 from dotagent.vault.secretstore import LoginKeychain
 from dotagent.voice.helper import Transcriber
 from dotagent.web.client import WebClient
@@ -243,6 +244,8 @@ class Runtime:
     # Dot's own vault of logins, cards and contacts (item 621): its records in the database, its secrets in the
     # Keychain.
     vault_items: VaultItems
+    # The keys the owner said to keep from a secret card (item 4079): records in the database, values in the Keychain.
+    saved_keys: SavedKeys
     terminals: Terminals
     web: WebClient
     # Whether the key of Ollama's hosted search (the first rung of web_search's ladder when [web] search_backend is
@@ -891,6 +894,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             accounts=Accounts(store, Keychain(keychain_file()), None),
             vault=OnePassword(None),
             vault_items=VaultItems(store, LoginKeychain(keychain_file())),
+            saved_keys=SavedKeys(store, LoginKeychain(keychain_file())),
             router=router,
             main_model=main_model,
             judge=judge_for(config, judge_service),
@@ -937,6 +941,8 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
         browsers.main.tell_reconnects(partial(show_notification, "Chrome asks to allow Dot", RECONNECT_NOTICE))
+        # The saved keys' values are read to be masked (item 4079), without holding the start for the Keychain.
+        runtime.saved_keys.mask_in_background()
         cleanup.pop_all()
     return runtime
 
@@ -947,6 +953,7 @@ async def close_runtime(runtime: Runtime) -> None:
     async with AsyncExitStack() as closing:
         # Callbacks run last pushed first.
         closing.push_async_callback(runtime.store.close)
+        closing.push_async_callback(runtime.saved_keys.aclose)
         closing.push_async_callback(close_memory_index, runtime.memory)
         if runtime.help_vectors is not None:
             closing.push_async_callback(runtime.help_vectors.aclose)

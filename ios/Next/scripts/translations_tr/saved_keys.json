@@ -1,0 +1,14 @@
+{
+  "Keep for later": "Sonrası için sakla",
+  "Keep for later, in place of the saved one": "Sonrası için sakla, kayıtlı olanın yerine",
+  "Too long to keep.": "Saklamak için çok uzun.",
+  "Could not keep it. Dot has it for this chat for 24 hours.": "Saklanamadı. Dot onu bu sohbette 24 saat tutuyor.",
+  "Delete the key “%@”?": "“%@” anahtarı silinsin mi?",
+  "Delete key": "Anahtarı sil",
+  "Kept from a card. A chat gets one where you allow it, and never reads it out.": "Kartlardan saklananlar. Bir sohbet, senin izin verdiğin yerde alır ve değerini asla söylemez.",
+  "%@ · last given %@": "%1$@ · en son %2$@ verildi",
+  "Kept in your Mac's Keychain. Later chats can use it, never read it.": "Mac'inin Anahtar Zinciri'nde saklanır. Sonraki sohbetler kullanabilir ama göremez.",
+  "Dot forgets it, also in the chats it gave it to. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.": "Dot onu, verdiği sohbetlerde de unutur. Bir programda ya da açık bir terminalde hâlâ durabilir: artık güvenmiyorsan, anahtarı aldığın hizmetten iptal et.",
+  "Too short to keep safely. Dot has it for this chat for 24 hours.": "Güvenle saklanamayacak kadar kısa. Dot onu bu sohbette 24 saat tutuyor.",
+  "A key with this name is saved already, and stays. Dot has the new one for this chat for 24 hours.": "Bu adla kayıtlı bir anahtar zaten var ve duruyor. Dot yenisini bu sohbette 24 saat tutuyor."
+}

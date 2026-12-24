@@ -80,6 +80,8 @@ enum LaunchScene: Equatable, Sendable {
         case reportSent
         /// A bot's profile with its Advanced section (item 3647), on the Settings fixture's daemon, for the harness.
         case botProfile
+        /// The Library (item 4149), on the Settings fixture's daemon, for the harness.
+        case library
         /// The Mac's screen on a drawn desktop (item 4028), watched or held (`MacSample`).
         case macScreen
         /// A run's live picture of a drawn page (item 4090), watched or held (`RunSample`).
@@ -92,7 +94,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "mac-screen", "mac-control"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "library", "mac-screen", "mac-control"]
                 + RunSample.allCases.map(\.rawValue)
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
@@ -112,6 +114,7 @@ enum LaunchScene: Equatable, Sendable {
             case "chat-agents": return .sampleChat(.agents)
             case "report-sent": return .reportSent
             case "bot-profile": return .botProfile
+            case "library": return .library
             case "mac-screen", "mac-control": return .macScreen
             default: break
             }
@@ -132,6 +135,7 @@ struct LaunchOptions: Equatable, Sendable {
             if case .chatFixture = scene { return true }
             if case .settingsFixture = scene { return true }
             if case .botProfile = scene { return true }
+            if case .library = scene { return true }
         #endif
         return false
     }
@@ -278,6 +282,11 @@ struct RootView: View {
                 case .macScreen: WatchMacScreen(close: {})
                 case .runScreen(let sample): RunSampleScreen(sample: sample)
                 case .botProfile: paired(BotProfileScene()).onAppear { model.showSettingsFixture(.agents) }
+                case .library:
+                    paired(LibraryScene()).onAppear {
+                        model.showSettingsFixture(.agents)
+                        model.holdPictures(LibraryScene.pictures)
+                    }
             #endif
             case .home(.activity): paired(ActivityTab())
             case .home(let scene):
@@ -455,6 +464,31 @@ struct RootView: View {
                 }
             }
             .task { await model.loadAgents() }
+        }
+    }
+
+    /// The `library` scene: the Library as a profile opens it, from the Settings fixture's daemon. The fixture serves
+    /// no file, so the photo's thumbnail is drawn here.
+    struct LibraryScene: View {
+        @Environment(AppModel.self) private var model: AppModel
+
+        static var pictures: [String: UIImage] {
+            let side: CGFloat = 132
+            let harbour: UIImage = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+                UIColor.systemIndigo.setFill()
+                context.fill(CGRect(x: 0, y: side * 0.6, width: side, height: side * 0.4))
+            }
+            return ["gallery:/api/files/thumbnail?item_id=lib_photo": harbour]
+        }
+
+        var body: some View {
+            if model.settingsAPI != nil {
+                LibraryScreen(close: {}, show: { _ in })
+            } else {
+                Tone.ground
+            }
         }
     }
 

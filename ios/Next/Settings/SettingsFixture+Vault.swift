@@ -9,12 +9,14 @@
         private static let lock: NSLock = NSLock()
         nonisolated(unsafe) private static var items: [VaultItem] = []
         nonisolated(unsafe) private static var serial: Int = 0
+        nonisolated(unsafe) private static var keys: [SavedKey] = []
 
         nonisolated(unsafe) private static var reads: Int = 0
         static var listReads: Int { lock.withLock { reads } }
 
-        /// Starts the vault with `count` items: three of each kind's look for a few, generated ones past that.
-        static func seed(count: Int) {
+        /// Starts the vault with `count` items: three of each kind's look for a few, generated ones past that, and `keys`
+        /// keys kept from cards (item 4079).
+        static func seed(count: Int, keys kept: Int) {
             let now: Double = Date().timeIntervalSince1970
             let few: [VaultItem] = [
                 VaultItem(
@@ -32,7 +34,16 @@
                     id: "vlt_\(index)", kind: .login, label: "site\(index).example.com", website: "https://site\(index).example.com", username: "owner\(index)@example.com",
                     brand: nil, last4: nil, nickname: nil, fields: [:], createdAt: now, updatedAt: now)
             }
+            let two: [SavedKey] = [
+                SavedKey(
+                    id: "key_cf", name: "CLOUDFLARE_API_TOKEN", label: "Cloudflare API token (DNS edit only)", kind: "secret", createdAt: now - 86400, lastUsedAt: now - 7200,
+                    lastUsedThreadId: "thr_brief"),
+                SavedKey(
+                    id: "key_gh", name: "GITHUB_TOKEN", label: "GitHub token", kind: "secret", createdAt: now - 864000, lastUsedAt: now - 172800,
+                    lastUsedThreadId: "thr_brief"),
+            ]
             lock.withLock {
+                keys = Array(two.prefix(kept))
                 items = Array((few + made).prefix(count))
                 serial = 0
                 reads = 0
@@ -40,6 +51,7 @@
         }
 
         static func answer(method: String, path: String, body: Data?) -> (Int, String)? {
+            if path == "/api/vault/keys" || path.hasPrefix("/api/vault/keys/") { return keyAnswer(method: method, path: path) }
             guard path == "/api/vault/items" || path.hasPrefix("/api/vault/items/") else { return nil }
             let id: String = String(path.dropFirst("/api/vault/items/".count))
             return lock.withLock {
@@ -60,6 +72,22 @@
                 case "DELETE":
                     guard items.contains(where: { $0.id == id }) else { return (404, #"{"message":"no such item","context":{}}"#) }
                     items.removeAll { $0.id == id }
+                    return (200, #"{"id":"\#(id)"}"#)
+                default:
+                    return nil
+                }
+            }
+        }
+
+        private static func keyAnswer(method: String, path: String) -> (Int, String)? {
+            let id: String = String(path.dropFirst("/api/vault/keys/".count))
+            return lock.withLock {
+                switch method {
+                case "GET" where id.isEmpty:
+                    return (200, encoded(SavedKeyList(keys: keys)))
+                case "DELETE":
+                    guard keys.contains(where: { $0.id == id }) else { return (404, #"{"message":"there is no saved key with this id","context":{}}"#) }
+                    keys.removeAll { $0.id == id }
                     return (200, #"{"id":"\#(id)"}"#)
                 default:
                     return nil

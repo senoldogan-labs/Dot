@@ -4,11 +4,13 @@ import asyncio
 import base64
 import binascii
 import time
+from collections.abc import Set
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import JsonValue
 
 from dotagent.agent.account import RunAccount, result_fact, run_account
 from dotagent.agent.aside import AsideAnswer, answer_aside
@@ -104,6 +106,8 @@ from dotagent.server.views import (
     DecisionRequest,
     EventsQuery,
     LoopRequest,
+    NotKept,
+    NotKeptReason,
     RecapRequest,
     RestartRequest,
     ResumeRunRequest,
@@ -113,6 +117,7 @@ from dotagent.server.views import (
     RunDetail,
     RunsQuery,
     SavedSkill,
+    SecretGiven,
     SecretRequest,
     StartRunRequest,
     SteerRequest,
@@ -158,6 +163,8 @@ from dotagent.store.stats import RunCosts, Usage, local_day_start
 from dotagent.tools.schedule import chat_options, schedule_mode
 from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
+from dotagent.vault.saved_keys import SavedKey, guessable, keychain_holds
+from dotagent.vault.secretstore import VaultStoreError
 
 # As many events as the Actions panel reads of a run: the acting steps are among them.
 _ACTION_EVENTS: int = 20_000
@@ -835,8 +842,45 @@ async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str
     return chat, kind
 
 
-async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> ApprovalRecord:
-    """Hold the secret a run's card asks for and answer the card (item 857)."""
+def _why_not_kept(answer: SecretAnswer) -> NotKeptReason | None:
+    """Why the value of ``answer`` may not be kept, whatever is saved; ``None`` when it may. Pure."""
+    if guessable(answer):
+        return "too_short"
+    return None if keychain_holds(answer.value) else "too_long"
+
+
+def _replaced_names(args: JsonObject) -> frozenset[str]:
+    """The names whose field on the secret card ``args`` said that a saved key has them. Pure."""
+    fields: JsonValue = args.get("fields")
+    listed: list[JsonValue] = fields if isinstance(fields, list) else []
+    return frozenset(str(field["name"]) for field in listed if isinstance(field, dict) and field.get("saved") is True)
+
+
+async def _keep_keys(
+    ctx: ServerContext, thread_id: str, answers: list[SecretAnswer], replaced: Set[str]
+) -> list[NotKept]:
+    """Keep each value of an answered card as the saved key of its name (item 4079); returns the ones not kept, which
+    the chat holds all the same: the card is answered, so a refusal here is told and not raised."""
+    not_kept: list[NotKept] = []
+    for answer in answers:
+        why: NotKeptReason | None = _why_not_kept(answer)
+        if why is not None:
+            not_kept.append(NotKept(name=answer.name, reason=why))
+            continue
+        try:
+            kept: SavedKey | None = await ctx.runtime.saved_keys.keep(answer, thread_id, answer.name in replaced)
+        except VaultStoreError as error:
+            log.warning("saved_key_not_kept", name=answer.name, error=error.message)
+            not_kept.append(NotKept(name=answer.name, reason="keychain"))
+            continue
+        if kept is None:
+            not_kept.append(NotKept(name=answer.name, reason="taken"))
+    return not_kept
+
+
+async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> SecretGiven:
+    """Hold the secret a run's card asks for and answer the card (item 857); with ``keep``, keep it as a saved key
+    once the card is answered (item 4079)."""
     store: Store = ctx.runtime.store
     record: ApprovalRecord = await store.get_approval(approval_id)
     if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
@@ -861,7 +905,10 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
         await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
         raise
     log.info("secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers])
-    return answered
+    not_kept: list[NotKept] = (
+        await _keep_keys(ctx, run.thread_id, answers, _replaced_names(record.args)) if request.keep else []
+    )
+    return SecretGiven.model_validate({**dict(answered), "not_kept": not_kept})
 
 
 def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
@@ -1154,11 +1201,12 @@ def _register_run_approvals(router: APIRouter, ctx: ServerContext) -> None:
         return await _decide_approval(ctx, approval_id, request)
 
     @router.post("/approvals/{approval_id}/secret")
-    async def give_secret(approval_id: str, request: SecretRequest) -> ApprovalRecord:
+    async def give_secret(approval_id: str, request: SecretRequest) -> SecretGiven:
         """Give the secret a run's card asks for (item 857): held for the run's chat, under the name the card names,
         for its commands, 24 hours; the card is then answered with no note, and nothing records the value. A card
         that is no secret's, or no longer open, is refused before anything is held. A card a run left and went on
-        without carries the work on (``RunManager.decide``)."""
+        without carries the work on (``RunManager.decide``). With ``keep`` each value is also kept as a saved key for
+        later chats (item 4079); what could not be kept is named in ``not_kept``."""
         return await _give_secret(ctx, approval_id, request)
 
 

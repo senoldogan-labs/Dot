@@ -1310,7 +1310,7 @@ class RunGate:
         )
         log.warning("taint_check_refused", run_id=self._run_id, tool=info.tool)
         raise ApprovalRejected(
-            f"this run read outside content, and {found}: {reason}",
+            f"this run read outside content, and {found}: {reason}{f' {info.instead}' if info.instead else ''}",
             {"action": _describe(shown), "note": reason},
         )
 

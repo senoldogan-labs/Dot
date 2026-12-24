@@ -1,11 +1,15 @@
 """The Library lists every chat's gallery items, pages and files, with no scan of only the chats a phone has loaded."""
 
+import asyncio
 import io
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import httpx
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from PIL import Image
@@ -13,18 +17,51 @@ from PIL import Image
 from dotagent.agent.attachments import attachment_summary, store_attachment
 from dotagent.core.errors import NotFoundError
 from dotagent.server.context import ServerContext
+from dotagent.server.gallery import Gallery
 from dotagent.server.guard import LocalGuard
 from dotagent.server.library import library_router
 from dotagent.server.phones import PairedPhones
 from dotagent.store.db import Store
-from dotagent.store.models import RunRecord
+from dotagent.store.models import GalleryEvent, RunRecord
 
 
-async def _run(store: Store, title: str) -> RunRecord:
-    chat = await store.create_thread(title, "ui")
+async def _run_in(store: Store, thread_id: str, parent: str | None) -> RunRecord:
     return await store.create_run(
-        chat.id, title, "task", "scripted:chat", None, "ui", "off", "standard", None, "ask", False, None, None
+        thread_id, "goal", "task", "scripted:chat", parent, "ui", "off", "standard", None, "ask", False, None, None
     )
+
+
+async def _run(store: Store, title: str, source: str) -> RunRecord:
+    return await _run_in(store, (await store.create_thread(title, source)).id, None)
+
+
+async def _wrote(store: Store, run_id: str, path: Path) -> None:
+    await asyncio.to_thread(path.write_text, "made here")
+    await store.add_event(
+        run_id, "tool_result", {"tool": "write_file", "kind": "write", "target": str(path), "ok": True, "ran": True}
+    )
+
+
+@asynccontextmanager
+async def _library(store: Store, workspace: Path, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    """The route behind the guard, asked as a paired phone."""
+    ctx = cast(ServerContext, SimpleNamespace(runtime=SimpleNamespace(store=store, workspace=workspace)))
+    app = FastAPI()
+    app.include_router(library_router(ctx))
+
+    @app.exception_handler(NotFoundError)
+    async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
+        return JSONResponse({"message": error.message}, status_code=404)
+
+    phones = PairedPhones.load(tmp_path / "phones.json")
+    _, key = await phones.pair("Dot Next", 1000)
+    app.add_middleware(
+        LocalGuard, token="test-installation-key", port=18767, reach=frozenset(), phones=phones, routes=app.routes
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:18767") as client:
+        assert (await client.get("/api/library")).status_code == 401
+        client.headers["Authorization"] = f"Bearer {key}"
+        yield client
 
 
 async def test_library_lists_every_chat_once_and_filters_media_links_and_files(tmp_path: Path) -> None:
@@ -32,7 +69,7 @@ async def test_library_lists_every_chat_once_and_filters_media_links_and_files(t
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     try:
-        ours, other = await _run(store, "Here"), await _run(store, "There")
+        ours, other = await _run(store, "Here", "ui"), await _run(store, "There", "ui")
         png = io.BytesIO()
         Image.new("RGB", (4, 4), "red").save(png, "PNG")
         photo = store_attachment(workspace, "red.png", "image/png", png.getvalue())
@@ -41,63 +78,134 @@ async def test_library_lists_every_chat_once_and_filters_media_links_and_files(t
         sound = store_attachment(workspace, "note.wav", "audio/wav", b"RIFF$\x00\x00\x00WAVEfmt ")
         await store.add_event(ours.id, "attachments", {"files": attachment_summary((photo, video, sound))})
         await store.add_event(other.id, "attachments", {"files": attachment_summary((other_photo,))})
-        report = workspace / "notes.txt"
-        report.write_text("Notes for this chat")
-        await store.add_event(
-            ours.id,
-            "tool_result",
-            {"tool": "write_file", "kind": "write", "target": str(report), "ok": True, "ran": True},
-        )
+        await _wrote(store, ours.id, workspace / "notes.txt")
         page = await store.add_shown_page(ours.id, "The plan", "<p>Today</p>")
         await store.add_event(ours.id, "page_shown", {"page_id": page.id})
         gone = workspace / "gone.txt"
-        gone.write_text("will vanish")
-        await store.add_event(
-            ours.id,
-            "tool_result",
-            {"tool": "write_file", "kind": "write", "target": str(gone), "ok": True, "ran": True},
-        )
+        await _wrote(store, ours.id, gone)
         gone.unlink()
+        saved = await store.save_page(page.id)
+        await store.pin_saved_output(saved.id, True)
         await store.end_run(ours.id, "done", "Here.", {})
         await store.end_run(other.id, "done", "There.", {})
 
-        ctx = cast(ServerContext, SimpleNamespace(runtime=SimpleNamespace(store=store, workspace=workspace)))
-        app = FastAPI()
-        app.include_router(library_router(ctx))
-
-        @app.exception_handler(NotFoundError)
-        async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
-            return JSONResponse({"message": error.message}, status_code=404)
-
-        phones = PairedPhones.load(tmp_path / "phones.json")
-        _, key = await phones.pair("Dot Next", 1000)
-        app.add_middleware(
-            LocalGuard, token="test-installation-key", port=18767, reach=frozenset(), phones=phones, routes=app.routes
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:18767"
-        ) as client:
-            assert (await client.get("/api/library")).status_code == 401
-            client.headers["Authorization"] = f"Bearer {key}"
+        async with _library(store, workspace, tmp_path) as client:
             listed = (await client.get("/api/library")).json()
-            names = [item["name"] for item in listed["items"]]
-            assert "red.png" in names and "blue.png" in names, "every chat's files, not only one loaded chat"
-            assert len(names) == len(set(item["id"] for item in listed["items"])), "one row per canonical id"
+            rows = {item["name"]: item for item in listed["items"]}
+            assert set(rows) == {"red.png", "blue.png", "holiday.mp4", "note.wav", "notes.txt", "The plan"}
+            assert len(listed["items"]) == len({item["id"] for item in listed["items"]}), "one row per canonical id"
+            assert listed["next_before"] is None
+            assert rows["red.png"]["thread_title"] == "Here" and rows["blue.png"]["thread_title"] == "There"
+            assert [name for name, item in rows.items() if item["pinned"]] == ["The plan"]
             media = (await client.get("/api/library", params={"shelf": "media"})).json()
-            assert {item["name"] for item in media["items"]} >= {"red.png", "blue.png", "holiday.mp4", "note.wav"}
+            assert {item["name"] for item in media["items"]} == {"red.png", "blue.png", "holiday.mp4", "note.wav"}
             assert all(item["shelf"] == "media" for item in media["items"])
             links = (await client.get("/api/library", params={"shelf": "links"})).json()
             assert [item["name"] for item in links["items"]] == ["The plan"]
             files = (await client.get("/api/library", params={"shelf": "files"})).json()
-            assert "notes.txt" in {item["name"] for item in files["items"]}
-            found = (await client.get("/api/library", params={"q": "blue"})).json()
+            assert [item["name"] for item in files["items"]] == ["notes.txt"]
+            found = (await client.get("/api/library", params={"q": "BLUE"})).json()
             assert [item["name"] for item in found["items"]] == ["blue.png"]
-            missing = next(item for item in listed["items"] if item["name"] == "gone.txt")
-            assert missing["missing"] is True
+            paged: list[str] = []
+            before: str | None = None
+            for _ in range(3):
+                query = {"limit": "2"} | ({"before": before} if before else {})
+                answer = (await client.get("/api/library", params=query)).json()
+                paged += [item["id"] for item in answer["items"]]
+                before = answer["next_before"]
+            assert paged == [item["id"] for item in listed["items"]]
+            assert before is None, "a last page that is exactly full offers no more"
+            oldest = (await client.get("/api/library", params={"sort": "oldest"})).json()
+            assert [item["id"] for item in oldest["items"]] == paged[::-1]
+            named: list[str] = []
+            for _ in range(3):
+                query = {"limit": "2", "sort": "name"} | ({"before": before} if before else {})
+                answer = (await client.get("/api/library", params=query)).json()
+                named += [item["name"] for item in answer["items"]]
+                before = answer["next_before"]
+            assert named == ["blue.png", "holiday.mp4", "note.wav", "notes.txt", "red.png", "The plan"]
+            assert before is None
+    finally:
+        await store.close()
+
+
+async def test_a_pin_stands_on_the_file_it_was_put_on_and_not_on_its_namesake(tmp_path: Path) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        chat = await _run(store, "Here", "ui")
+        for folder in ("first", "second"):
+            (workspace / folder).mkdir()
+            await _wrote(store, chat.id, workspace / folder / "report.txt")
+        await store.end_run(chat.id, "done", "Done.", {})
+        async with _library(store, workspace, tmp_path) as client:
+            newest, older = (await client.get("/api/library")).json()["items"]
+            assert newest["name"] == older["name"] == "report.txt"
+            gallery = Gallery(store, workspace)
+            record = next(record for record in await gallery.records(chat.thread_id) if record.id == older["id"])
+            asset, _, _ = await gallery.describe(record)
+            kept = await store.save_gallery_asset(chat.thread_id, chat.id, older["id"], asset)
+            await store.pin_saved_output(kept.id, True)
+            listed = (await client.get("/api/library")).json()["items"]
+            assert [item["id"] for item in listed if item["pinned"]] == [older["id"]]
+    finally:
+        await store.close()
+
+
+async def test_library_keeps_a_chats_tasks_and_leaves_out_a_helpers_chat(tmp_path: Path) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        chat = await _run(store, "Here", "ui")
+        lane = await store.create_lane(chat.thread_id, "A task", 3)
+        assert lane is not None
+        task = await _run_in(store, lane.id, None)
+        helper = await _run_in(store, (await store.create_thread("A helper", "delegate")).id, chat.id)
+        await _wrote(store, task.id, workspace / "task.txt")
+        await _wrote(store, helper.id, workspace / "helper.txt")
+        for run in (chat, task, helper):
+            await store.end_run(run.id, "done", "Done.", {})
+
+        async with _library(store, workspace, tmp_path) as client:
+            listed = (await client.get("/api/library")).json()
+            assert [(item["name"], item["thread_title"]) for item in listed["items"]] == [("task.txt", "A task")]
+    finally:
+        await store.close()
+
+
+async def test_library_reads_only_the_chats_that_can_reach_into_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        working = await _run(store, "Still working", "ui")
+        finished: list[RunRecord] = []
+        for number in range(4):
+            run = await _run(store, f"Chat {number}", "ui")
+            await _wrote(store, run.id, workspace / f"file{number}.txt")
+            await store.end_run(run.id, "done", "Done.", {})
+            finished.append(run)
+        # An event moves no chat's time: the run still going is read all the same.
+        await _wrote(store, working.id, workspace / "latest.txt")
+
+        read: list[str] = []
+        records = store.gallery_records
+
+        async def counted(
+            thread_id: str, run_id: str | None = None
+        ) -> tuple[list[GalleryEvent], list[tuple[str, str, float, str, int]]]:
+            read.append(thread_id)
+            return await records(thread_id, run_id)
+
+        monkeypatch.setattr(store, "gallery_records", counted)
+        async with _library(store, workspace, tmp_path) as client:
             first = (await client.get("/api/library", params={"limit": 2})).json()
-            second = (await client.get("/api/library", params={"limit": 20, "before": first["next_before"]})).json()
-            ids = [item["id"] for item in first["items"] + second["items"]]
-            assert len(ids) == len(set(ids))
+            assert [item["name"] for item in first["items"]] == ["latest.txt", "file3.txt"]
             assert first["next_before"]
+            assert read == [working.thread_id, finished[3].thread_id, finished[2].thread_id]
     finally:
         await store.close()

@@ -342,8 +342,13 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         }
         // While the page is used, one finger is the page's: the picture moves with two.
         panGestureRecognizer.minimumNumberOfTouches = controlling ? 2 : 1
-        // The zoom hint is only for watching: while the page is held, touches go to the page, not the picture. This
-        // runs on every SwiftUI update, so an unchanged hint is not rewritten under VoiceOver's finger.
+        sayHint()
+    }
+
+    /// The picture's VoiceOver hint. The zoom hint is only for watching: while the page is held, touches go to the page,
+    /// not the picture. This runs on every SwiftUI update and when the control's picture goes stale or comes back, so an
+    /// unchanged hint is not rewritten under VoiceOver's finger.
+    func sayHint() {
         let hint: String = control?.spokenHint
             ?? String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
         if picture.accessibilityHint != hint { picture.accessibilityHint = hint }

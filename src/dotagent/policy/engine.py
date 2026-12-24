@@ -40,11 +40,13 @@ _HARD_HANDOFF_FLAGS: frozenset[Flag] = frozenset({"financial", "credential"})
 # What waits for the user's yes in every mode that asks, whatever their rules say (item 429): a message sent for them,
 # a post in their name. A yolo run asks nothing and waives it (item 443).
 _GUARD_FLAGS: frozenset[Flag] = frozenset({"message_send", "public_post"})
-# A login filled from the owner's password manager (item 493) waits for the owner's own yes in every mode that asks,
-# whatever their rules say, as a message does; and, as money and credentials, it is never the main model's to answer.
+# A login filled from the owner's password manager (item 493), or a saved key given to a chat (item 4079), waits for the
+# owner's own yes in every mode that asks, whatever their rules say, as a message does; and, as money and credentials,
+# it is never the main model's to answer.
 _VAULT_FLAGS: frozenset[Flag] = frozenset({"vault_fill"})
 _VAULT_REASON: str = (
-    "Dot asks before it fills a login from your vault or password manager, or makes one, whatever your rules say"
+    "Dot asks before it fills a login from your vault or password manager, makes one or uses a saved key, whatever "
+    "your rules say"
 )
 # The sources of a question that only the owner answers, whatever the approval mode: a payment within the caps they
 # pre-approved (``spend``) among them, which the main model of ``auto`` answered before item 2140.
@@ -232,9 +234,10 @@ def payment_guard(info: ActionInfo) -> Decision | None:
 
 
 def vault_guard(info: ActionInfo) -> Decision | None:
-    """A login filled from the owner's password manager waits for their yes in every mode that asks, and no rule of
-    theirs lets it through (item 493): only a rule that hands it off is stricter. A yolo run asks nothing and waives
-    it (item 443); in ``auto`` the owner answers it, not the main model (:func:`route_for`)."""
+    """A login filled from the owner's password manager, or a saved key given to a chat (item 4079), waits for their yes
+    in every mode that asks, and no rule of theirs lets it through (item 493): only a rule that hands it off is
+    stricter. A yolo run asks nothing and waives it (item 443); in ``auto`` the owner answers it, not the main model
+    (:func:`route_for`)."""
     if not _intersect(info, _VAULT_FLAGS):
         return None
     return Decision(verdict="ask", source="vault", reason=_VAULT_REASON, rule_id=None)

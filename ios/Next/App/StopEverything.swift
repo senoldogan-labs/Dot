@@ -1,22 +1,34 @@
 import DotEngine
 import SwiftUI
 
-/// The Mac's emergency stop as a page last read it (items 3946 and 4131).
+/// The Mac's emergency stop as a page last read it (items 3946, 4131 and 4147).
 struct FailsafeRead {
     /// Set by a read (`take`) and by the owner's own press, which an answer already on its way must not undo.
-    var state: Loadable<FailsafeState> = .loading { didSet { asked += 1 } }
-    /// A count of the reads asked for and the changes made since: an answer counts only while its own is the newest.
-    private(set) var asked: Int = 0
+    var state: Loadable<FailsafeState> = .loading { didSet { changes += 1 } }
+    /// A count of the changes made: an answer counts only while none was made since it was asked for.
+    private var changes: Int = 0
+    /// One read is on its way at a time, and whatever asks meanwhile is owed one more after it, so that slow answers
+    /// under many updates still land.
+    private var reading: Bool = false
+    private var owed: Bool = false
 
-    mutating func ask() -> Int {
-        asked += 1
-        return asked
+    /// The number to read under, or `nil` while a read is on its way.
+    mutating func ask() -> Int? {
+        if reading {
+            owed = true
+            return nil
+        }
+        reading = true
+        return changes
     }
 
-    /// The answer of the read `number`. A failure leaves what an earlier read said.
-    mutating func take(_ read: Loadable<FailsafeState>, asked number: Int) {
-        guard number == asked, read.value != nil || state.value == nil else { return }
-        state = read
+    /// The answer of the read `number`; a failure leaves what an earlier read said. True when one more read is owed.
+    mutating func take(_ read: Loadable<FailsafeState>, asked number: Int) -> Bool {
+        if number == changes, read.value != nil || state.value == nil { state = read }
+        let again: Bool = owed
+        reading = false
+        owed = false
+        return again
     }
 }
 
@@ -29,10 +41,10 @@ struct FailsafeWake: Equatable {
 
 /// Reads the stop in a task of its own (item 3946): a page's own task is cancelled while the system changes the tab.
 @MainActor func readFailsafe(_ read: Binding<FailsafeRead>, on model: AppModel) {
-    let number: Int = read.wrappedValue.ask()
+    guard let number: Int = read.wrappedValue.ask() else { return }
     Task {
         let state: Loadable<FailsafeState> = await model.read { api throws(DaemonRequestError) in try await api.failsafe() }
-        read.wrappedValue.take(state, asked: number)
+        if read.wrappedValue.take(state, asked: number) { readFailsafe(read, on: model) }
     }
 }
 

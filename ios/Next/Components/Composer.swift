@@ -43,6 +43,7 @@ struct ComposerButton: View {
         Button { perform(buttons.primary) } label: {
             Image(systemName: glyph(buttons.primary))
                 .font(.system(.callout, weight: .semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(buttons.enabled ? Tone.onAction : Tone.tertiary)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .background(buttons.enabled ? Tone.action : Tone.nested, in: Circle())
@@ -1176,43 +1177,4 @@ func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAt
                 systemImage: "doc.on.clipboard"))
     }
     return actions
-}
-
-/// The + sheet: large tiles of the attach actions, on the sheet's own ground.
-struct ComposerAttachSheet: View {
-    let actions: [ComposerAttachAction]
-    let pick: (ComposerAttachAction) -> Void
-    let close: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
-
-    var body: some View {
-        let columns: [GridItem] = Array(
-            repeating: GridItem(.flexible(), spacing: Space.s), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: Space.s) {
-                ForEach(actions) { action in
-                    Button { pick(action) } label: {
-                        VStack(spacing: Space.s) {
-                            Symbol(name: action.systemImage, context: .toolbar)
-                                .foregroundStyle(Tone.text)
-                                .frame(width: Metric.hit, height: Metric.hit)
-                                .background(Tone.nested, in: Circle())
-                            Text(action.title).textRole(.footnote).foregroundStyle(Tone.text).multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: Metric.hit * 2)
-                        .padding(Space.m)
-                        .background(Tone.card, in: rounded(Radius.section))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(action.title)
-                    .accessibilityIdentifier("composer.attach.\(action.id)")
-                }
-            }
-            .padding(Space.gutter)
-        }
-        .background(Tone.sheet)
-        .accessibilityIdentifier("composer.attachSheet")
-        .inspectorSheet(title: String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"), close: close)
-        .presentationDetents([.medium, .large])
-    }
 }

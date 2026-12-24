@@ -55,6 +55,7 @@ from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp import build_mcp_tools
 from dotagent.tools.registry import ToolRegistry, build_registry
+from dotagent.vault.saved_keys import SavedKey
 
 # --------------------------------------------------------------------------------------------- the registry, as built
 
@@ -331,6 +332,23 @@ class _Terminals:
         )
 
 
+class _SavedKeys:
+    """One key the owner kept from a secret card (item 4079)."""
+
+    async def keys(self) -> list[SavedKey]:
+        return [
+            SavedKey(
+                id="key_1",
+                name="SAVED_TOKEN",
+                label="Saved token",
+                kind="secret",
+                created_at=0.0,
+                last_used_at=0.0,
+                last_used_thread_id="thr_earlier",
+            )
+        ]
+
+
 class _Items:
     """Dot's own vault, holding a login of one site."""
 
@@ -402,6 +420,7 @@ class World:
             judge=_Judge(),
             vault=_Missing("vault"),
             vault_items=_Items(),
+            saved_keys=_SavedKeys(),
             desktop=_Desk(),
             safari=_safari(),
             terminals=_Terminals(),
@@ -737,6 +756,12 @@ WORST: tuple[Worst, ...] = (
         {"login": "vlt_login", "username": "e2"},
         "vault_fill",
         page=LOGIN_PAGE,
+    ),
+    _w(
+        "ask_secret: a saved key",
+        "ask_secret",
+        {"name": "SAVED_TOKEN", "label": "A token", "why": "To call the API"},
+        "vault_fill",
     ),
     # --- the owner's Safari, the same steps
     _w("safari_act: Pay now", "safari_act", {"steps": [{"action": "click", "ref": "s5"}]}, "financial"),

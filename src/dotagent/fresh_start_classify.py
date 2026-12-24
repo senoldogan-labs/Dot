@@ -60,11 +60,13 @@ RESET_TABLES: frozenset[str] = frozenset({
     "sent_messages", "shown_pages", "teams", "thread_taints", "threads", "todos", "work_orders",
 })  # fmt: skip
 _FTS_SHADOWS: tuple[str, ...] = ("_data", "_idx", "_content", "_docsize", "_config")
-# The key/value rows carried: the owner's settings and device state, never what Dot learned.
+# The key/value rows carried: the owner's settings and device state, never what Dot learned. ``vault.saved_keys`` are
+# the records of the keys the owner kept, whose values stay in the Keychain.
 # ``oauth.pending_revokes`` stays (its tokens wait in the Keychain); ``automation:`` is macOS's last answer.
 KV_KEEP: frozenset[str] = frozenset({
     "channels.imessage", "channels.language", "look:dot", "oauth.accounts", "oauth.pending_revokes",
     "proactive.brief", "proactive.checkin", "proactive.defaults", "proactive.initiative", "proactive.watchers",
+    "vault.saved_keys",
 })  # fmt: skip
 KV_KEEP_PREFIXES: tuple[str, ...] = (
     "automation:", "phone.address_order.", "phone.live-start.", "phone.post_order.", "phone.private_preview.",

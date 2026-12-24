@@ -88,6 +88,24 @@ final class ScreenFeedSharpTests: XCTestCase {
         XCTAssertEqual(ScreenStandIn.asked("sharp"), 1)
     }
 
+    /// The way back to HD rests after a miss too, however often the late picture says that it is late.
+    func testALateSharpPictureDoesNotCutTheRestAfterAMissShort() async throws {
+        feed = ScreenFeed(handover: Handover(within: .seconds(10), rest: { _ in .seconds(60) }))
+        feed.choice = .hd
+        try await startLive()
+        feed.picture.shown(longestSide: 3000)
+        try await until("sharp is asked") { ScreenStandIn.asked("sharp") == 1 }
+        ScreenStandIn.send("sharp", Self.key(Self.large, late: 0))
+        try await until("sharp draws") { self.feed.quality == .sharp }
+        ScreenStandIn.refuse("hd", status: 422)
+        for _ in 0..<LagMeter.tooSlowAfter { ScreenStandIn.send("sharp", Self.key(Self.large, late: 5)) }
+        try await until("HD is asked again") { ScreenStandIn.asked("hd") == 2 }
+        for _ in 0..<behindAgainAfter * 2 { ScreenStandIn.send("sharp", Self.key(Self.large, late: 5)) }
+        try await Task.sleep(for: zoomSettles * 2)
+        XCTAssertEqual(ScreenStandIn.asked("hd"), 2)
+        XCTAssertEqual(feed.quality, .sharp, "the late picture is still a picture")
+    }
+
     func testAPinchThatPassesByAndLowDataOpenNothing() async throws {
         try await startLive()
         feed.picture.shown(longestSide: 3000)

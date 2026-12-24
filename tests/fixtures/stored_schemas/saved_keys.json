@@ -1,0 +1,58 @@
+{
+  "$defs": {
+    "SavedKey": {
+      "additionalProperties": false,
+      "description": "A kept key, without its value. ``name`` is the environment variable a command reads it as, ``label`` the words\nof the card it was saved on; ``last_used_at`` and ``last_used_thread_id`` when and to which chat it was last\ngiven.",
+      "properties": {
+        "created_at": {
+          "title": "Created At",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "secret",
+            "text",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "last_used_at": {
+          "title": "Last Used At",
+          "type": "number"
+        },
+        "last_used_thread_id": {
+          "title": "Last Used Thread Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "label",
+        "kind",
+        "created_at",
+        "last_used_at",
+        "last_used_thread_id"
+      ],
+      "title": "SavedKey",
+      "type": "object"
+    }
+  },
+  "items": {
+    "$ref": "#/$defs/SavedKey"
+  },
+  "type": "array"
+}

@@ -76,6 +76,32 @@ public func secretReturnSaves(_ field: SecretField, fields: [SecretField], value
     return secretFieldsReady(fields, values: values)
 }
 
+/// What a secret card may keep for later (item 4079): a Mac that keeps none says nothing, and the card shows no switch.
+public struct KeepOffer: Sendable, Equatable {
+    /// The longest value the Mac keeps, in characters (`keep_max_chars`).
+    public let most: Int
+    /// Whether keeping would replace a key already kept under a field's name (`fields[].saved`).
+    public let replaces: Bool
+
+    public init(most: Int, replaces: Bool) {
+        self.most = most
+        self.replaces = replaces
+    }
+}
+
+/// The offer to keep a secret card's values, from its record's args; nil from a Mac that keeps none. Pure.
+public func keepOffer(of args: [String: JSONValue]) -> KeepOffer? {
+    guard let most: Int = args["keep_max_chars"]?.int else { return nil }
+    let replaces: Bool = (args["fields"]?.array ?? []).contains { $0["saved"]?.bool == true }
+    return KeepOffer(most: most, replaces: replaces)
+}
+
+/// Whether the Mac keeps every one of `values`: each at most `most` characters without the spaces around it, counted as
+/// the Mac counts them (code points). Pure.
+public func keepFits(_ values: [String], most: Int) -> Bool {
+    values.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count <= most }
+}
+
 /// An option of a question (item 192).
 public struct AskOption: Sendable, Equatable, Hashable {
     public let label: String
@@ -119,6 +145,8 @@ public struct Ask: Sendable, Equatable, Identifiable {
     public let service: KnownService?
     /// The fields of a card of several secrets (item 2040); empty for a card of one value, as cards were before.
     public var secretFields: [SecretField] = []
+    /// What a secret card may keep for later (item 4079), nil for any other ask and from a Mac that keeps nothing.
+    public var keep: KeepOffer?
     /// A question asked while its run works, with options of which one is picked (item 2457): the conversation's choice
     /// card answers it, in the transcript where it was asked, and the dock leaves it out.
     public var choiceCard: Bool = false
@@ -233,7 +261,10 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
         fromHelper: !chatRuns.contains(record.runId), createdAt: record.createdAt, flags: kind == .approval ? flags : [],
         service: kind == .approval && !kept ? args["target"]?.string.flatMap { knownService(address: $0) } : nil)
     made.checkHost = checkHost
-    if kind == .secret { made.secretFields = secretFields(of: args) }
+    if kind == .secret {
+        made.secretFields = secretFields(of: args)
+        made.keep = keepOffer(of: args)
+    }
     made.choiceCard = !choiceOptions(severity: record.severity, args: args, kept: kept).isEmpty
     if kind == .handoff, !kept, args["allowable"]?.bool == true, let pays = args["pays"] {
         made.allowablePayment = AllowablePayment(
