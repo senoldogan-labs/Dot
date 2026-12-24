@@ -195,6 +195,8 @@ struct ComposerView: View {
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
     @State private var trimming: ComposerAttachment?
+    /// The + menu of glass rows (item 4127); closed by a pick or a tap outside.
+    @State private var attachMenuOpen: Bool = false
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -212,6 +214,14 @@ struct ComposerView: View {
         let compact: Bool = layout == .compact
         VStack(alignment: .leading, spacing: Space.xs) {
             suggestionList
+            // The + menu stands over the row, in the composer, so every action stays in sight (item 4127).
+            if attachMenuOpen {
+                ComposerAttachMenu(actions: attachActions) { action in
+                    attachMenuOpen = false
+                    take(action)
+                }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
             // A card of its own over the row (item 3863): the box keeps its size.
             if buttons.primary != .confirmEdit, let quoted = quote {
                 QuoteCard(quote: quoted, author: quoteAuthor, remove: { quote = nil })
@@ -251,6 +261,7 @@ struct ComposerView: View {
         }
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: layout)
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: quote)
+        .animation(motionAnimation(.enter, reduceMotion: reduceMotion), value: attachMenuOpen)
         .photosPicker(isPresented: shown(.photos), selection: $photoItems, maxSelectionCount: OutgoingAttachment.maximumCount, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -496,28 +507,36 @@ extension ComposerView {
         picking = .photos
     }
 
+    private var attachActions: [ComposerAttachAction] {
+        composerAttachActions(
+            camera: UIImagePickerController.isSourceTypeAvailable(.camera),
+            scan: VNDocumentCameraViewController.isSupported,
+            paste: UIPasteboard.general.hasImages)
+    }
+
     private var plusMenu: some View {
-        Menu {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { picking = .camera } label: { AppMenuLabel(String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"), systemImage: "camera") }
-            }
-            Button(action: choosePhotos) { AppMenuLabel(String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"), systemImage: "photo.on.rectangle") }
-            Button { picking = .files } label: { AppMenuLabel(String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder") }
-            if VNDocumentCameraViewController.isSupported {
-                Button { picking = .scan } label: { AppMenuLabel(String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"), systemImage: "doc.viewfinder") }
-            }
-            if UIPasteboard.general.hasImages {
-                Button {
-                    if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
-                } label: { AppMenuLabel(String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"), systemImage: "doc.on.clipboard") }
-            }
+        Button {
+            attachMenuOpen.toggle()
         } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
         .accessibilityLabel(String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"))
+        .accessibilityAddTraits(attachMenuOpen ? .isSelected : [])
+    }
+
+    private func take(_ action: ComposerAttachAction) {
+        switch action {
+        case .photos: choosePhotos()
+        case .camera: picking = .camera
+        case .scan: picking = .scan
+        case .files: picking = .files
+        case .paste:
+            if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
+        }
     }
 
     /// How much of the model the chip says: the one-line capsule has the provider's mark and a chevron alone; the
