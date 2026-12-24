@@ -60,7 +60,7 @@ with no "open run" to hop through. The work log is in event order. Two or more c
 row, folded by default, such as “Ran 2 commands and read 1 file” or “Took 2 steps on the Mac.” Open the row to see each
 call and open a call for its arguments and result. A running, failed or redirected call has its own row. Thinking has
 its own “Thought” disclosure between the calls or before a message. Pages and cards the run showed stand where they
-came. Settings › Chat › **Fold steps**, on until turned off, starts a finished task's steps and groups folded.
+came. Settings › Chat › **Fold steps**, on until turned off, starts a finished task's “Worked for …” line folded.
 
 How much of the work a chat shows is set in Dot Next ([Phone](phone.md)): Settings › Appearance › **Steps in chat**
 (**Show all**, **Hide successful**, **Hide all**, the default, or **Zen**), and Settings › Chat › **Show steps**, which
