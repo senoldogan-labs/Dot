@@ -64,10 +64,15 @@ async def approach(page: Page, x: float, y: float) -> None:
     await glide(page, _near((x, y)), (x, y))
 
 
-async def press_at(page: Page, x: float, y: float) -> None:
-    """:func:`approach` the pixel and click it, the button held for as long as a finger holds it."""
-    await approach(page, x, y)
+async def click(page: Page, x: float, y: float) -> None:
+    """Click the pixel the pointer was brought to, the button held for as long as a finger holds it."""
     await page.mouse.click(x, y, delay=random.uniform(*_HELD_MS))
+
+
+async def press_at(page: Page, x: float, y: float) -> None:
+    """:func:`approach` the pixel and :func:`click` it."""
+    await approach(page, x, y)
+    await click(page, x, y)
 
 
 async def drag(page: Page, start: Point, end: Point) -> None:

@@ -5095,11 +5095,12 @@ class BrowserSession:
                         "are done",
                         {"threads": busy},
                     )
+                seen: str | None = await self._challenge_title_seen(thread_id, url)
                 await self._let_go()
                 self._handed_over = url
             try:
                 await self._wait_profile_free()
-                how: str = await self._pass_in_window(url, timeout_s, tell)
+                how: str = await self._pass_in_window(url, timeout_s, tell, seen)
             finally:
                 self._handed_over = None
         view: PageView = await self.open_url(thread_id, url, hide_secrets)
@@ -5110,6 +5111,17 @@ class BrowserSession:
         if view.challenge:
             how = f"{how}, and Dot's browser is still shown the challenge"
         return HandoffOutcome(passed=not view.challenge, note=how, seconds=time.monotonic() - started, view=view)
+
+    async def _challenge_title_seen(self, thread_id: str, url: str) -> str | None:
+        """The title of the challenge page the chat's tab stands on for ``url``'s host, in whatever language Chrome
+        asked for it; ``None`` when it stands on none."""
+        thread: ThreadTabs | None = self._threads.get(thread_id)
+        if thread is None or not thread.tabs:
+            return None
+        tab: Tab = thread.tabs[thread.active]
+        if not tab.challenged or urlsplit(tab.page.url).hostname != urlsplit(url).hostname:
+            return None
+        return await self._tab_title(tab)
 
     async def _wait_profile_free(self) -> None:
         """Wait until the Chrome just closed has let go of the profile, so that no second Chrome opens on it."""
@@ -5122,7 +5134,9 @@ class BrowserSession:
             {"profile": str(self._profile)},
         )
 
-    async def _pass_in_window(self, url: str, timeout_s: float, tell: Callable[[], Awaitable[None]]) -> str:
+    async def _pass_in_window(
+        self, url: str, timeout_s: float, tell: Callable[[], Awaitable[None]], seen: str | None
+    ) -> str:
         """Open ``url`` in the plain window, tell the owner, wait, and quit the window so Chrome writes what it
         holds; how the wait ended."""
         since: float = time.time()
@@ -5130,7 +5144,7 @@ class BrowserSession:
             pid: int = await open_window(self._profile, url, self._config.channel)
         try:
             await tell()
-            _passed, how = await wait_passed(self._profile, url, since, pid, timeout_s)
+            _passed, how = await wait_passed(self._profile, url, since, pid, timeout_s, seen)
             _log.info("browser_handoff_ended", url=self._shown(url), how=how)
             return how
         finally:

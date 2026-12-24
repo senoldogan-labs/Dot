@@ -14,6 +14,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from structlog.testing import capture_logs
 
 from dotagent.agent.verify import new_facts
 from dotagent.browser import handoff, pointer
@@ -215,7 +216,7 @@ def _window(monkeypatch: pytest.MonkeyPatch, seen: list[str], *, quit_after: int
     ``quit_after`` reads; returns the reads made."""
     read: list[str] = []
 
-    def shows(profile: Path, url: str, since: float) -> str:
+    def shows(profile: Path, url: str, since: float, title: str | None) -> str:
         read.append(seen[min(len(read), len(seen) - 1)])
         return read[-1]
 
@@ -362,11 +363,12 @@ async def test_a_challenge_dots_browser_passes_by_itself_after_the_window_is_wai
     assert not outcome.view.challenge
 
 
+@pytest.mark.parametrize("stays", [False, True])
 async def test_a_call_stopped_while_the_window_comes_up_quits_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stays: bool
 ) -> None:
     up: list[bool] = []
-    close_window = AsyncMock()
+    close_window = AsyncMock(side_effect=BrowserError("the Chrome window did not quit", {}) if stays else None)
     monkeypatch.setattr(handoff, "_OPEN", "/usr/bin/true")
     monkeypatch.setattr(handoff, "_POLL_S", 0.05)
     monkeypatch.setattr(handoff, "chrome_app", lambda channel: tmp_path)
@@ -381,9 +383,37 @@ async def test_a_call_stopped_while_the_window_comes_up_quits_it(
     call.cancel()
     up.append(True)  # Chrome takes the profile after the call was stopped
 
-    with pytest.raises(asyncio.CancelledError):
+    with capture_logs() as logs, pytest.raises(asyncio.CancelledError):
         await call
     close_window.assert_awaited_once_with(tmp_path, 77)
+    # A window that stays holds the profile: the log says which.
+    left = [(one["pid"], one["profile"]) for one in logs if one["event"] == "browser_handoff_window_left"]
+    assert left == ([(77, str(tmp_path))] if stays else [])
+
+
+def test_the_title_dots_browser_saw_is_a_challenges_in_any_language(tmp_path: Path) -> None:
+    now: float = time.time()
+    _history(tmp_path, [(_URL, "Un instant…", now + 1)])
+
+    assert handoff.window_shows(tmp_path, _URL, now, "Un instant…") == "challenge"
+    assert handoff.window_shows(tmp_path, _URL, now) == "page"
+
+
+async def test_the_title_dots_browser_saw_goes_with_the_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _session(tmp_path)
+    tab = SimpleNamespace(challenged=True, page=SimpleNamespace(url=_URL))
+    session._threads = cast(Any, {_THREAD: SimpleNamespace(tabs=[tab], active=0, lock=asyncio.Lock())})
+    wait_passed = AsyncMock(return_value=(True, "the page opened past its check"))
+    monkeypatch.setattr(session, "_tab_title", AsyncMock(return_value="Un instant…"))
+    monkeypatch.setattr(session, "_let_go", AsyncMock())
+    monkeypatch.setattr(session, "open_url", AsyncMock(return_value=_view()))
+    monkeypatch.setattr(browser, "open_window", AsyncMock(return_value=77))
+    monkeypatch.setattr(browser, "wait_passed", wait_passed)
+    monkeypatch.setattr(browser, "close_window", AsyncMock())
+
+    await session.hand_off(_THREAD, _URL, 30.0, False, AsyncMock())
+
+    assert wait_passed.await_args is not None and wait_passed.await_args.args[-1] == "Un instant…"
 
 
 async def test_the_window_is_quit_also_when_the_wait_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

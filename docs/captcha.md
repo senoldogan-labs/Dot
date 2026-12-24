@@ -56,12 +56,14 @@ at once:
    keychain and sync off (without that switch Chrome deleted the history older than 30 days).
 3. The owner is told "Tarayıcıda doğrulamayı geç" and clicks the check.
 4. Dot watches the profile's cookie and history files, read only, for a `cf_clearance` cookie or a title of the site
-   that is no challenge's. Chrome writes them some seconds late.
+   that is no challenge's. A challenge page says its title in the language Chrome asks for, so the one Dot's browser
+   showed for it is a challenge's too. Chrome writes these files some seconds late.
 5. Dot quits that window, so Chrome writes its cookies out, starts its own Chrome on the profile again and opens the
    page.
 
 It works with Dot's own Chrome only: in the owner's Chrome the check is passed in its tab, and Incognito keeps no
-cookie to carry back.
+cookie to carry back. The plain window is Chrome as it is: Dot's URL rules are checked for the address it opens, not
+for what the page then loads or where it goes.
 
 ## What it is not
 

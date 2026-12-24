@@ -1534,9 +1534,11 @@ line, nothing more), and it closes with the card: when you say you did it or ski
 step's time kept for you is over, or when the run ends. The badge counts **one hand-off for a chat**: the newest (the
 ones kept before it wait behind it, and count once it is answered). Activity lists the card in the run's own chat.
 Answer it as before with `POST /api/approvals/{id}/decision`. What is **not** a hand-off here: a human check (a CAPTCHA,
-"Press & Hold", Turnstile), which Dot passes itself as a standing instruction ([Captcha](captcha.md)), and a login page
-that Dot meets without a step the policy hands over (it asks you with `ask_user`, a `question`, or with `ask_secret`, a
-`secret`): the browser tools give the daemon no sure sign that a page is one only you can pass, so none is recorded.
+"Press & Hold", Turnstile), which Dot passes itself as a standing instruction ([Captcha](captcha.md); a Cloudflare
+challenge page it cannot pass goes to you in a Chrome window on the Mac, with a notification and no card), and a
+login page that Dot meets without a step the policy hands over (it asks you with `ask_user`, a `question`, or with
+`ask_secret`, a `secret`): the browser tools give the daemon no sure sign that a page is one only you can pass, so none
+is recorded.
 
 ### POST /api/phone/live-start-token and DELETE /api/phone/live-start-token
 

@@ -646,20 +646,15 @@ async def _confirm_press(page: Page, front: Check, watched: set[Frame]) -> tuple
     return (_Press(now, point), reading, "")
 
 
-async def _hold(
-    page: Page, press: _Press, timeout_s: float, guard: PressGuard | None, watched: set[Frame]
-) -> tuple[float, str, Reading]:
-    """Press the button, hold it until the page says it took it, and let go. Returns how long it was held, what told
-    the hold to end, and the reading after it."""
+async def _hold(page: Page, press: _Press, timeout_s: float, watched: set[Frame]) -> tuple[float, str, Reading]:
+    """Press the button the pointer was brought to, hold it until the page says it took it, and let go. Returns how
+    long it was held, what told the hold to end, and the reading after it."""
     check: Check = press.check
     x, y = press.point
     limit: float = min(timeout_s, _HOLD_MOST_S)
     started: float = time.monotonic()
     note: str = "it was held as long as it may be"
     jiggled: bool = False
-    if guard is not None:
-        await guard(x, y)
-    await pointer.approach(page, x, y)
     await page.mouse.down()
     try:
         while time.monotonic() - started < limit:
@@ -833,18 +828,11 @@ def _hold_outcome(check: Check, held: float, note: str, reading: Reading, starte
 
 
 async def _click_check(
-    page: Page,
-    press: _Press,
-    timeout_s: float,
-    guard: PressGuard | None,
-    watched: set[Frame],
-    started: float,
+    page: Page, press: _Press, timeout_s: float, watched: set[Frame], started: float
 ) -> HumanCheckOutcome:
-    """Weigh, click, and poll a checkbox or widget check after its press point is confirmed."""
+    """Click a checkbox or widget check the pointer was brought to, and poll it."""
     point: tuple[float, float] = press.point
-    if guard is not None:
-        await guard(point[0], point[1])
-    await pointer.press_at(page, point[0], point[1])
+    await pointer.click(page, point[0], point[1])
     pressed: str = f"pressed the check at {point[0]:.0f},{point[1]:.0f}"
     return await _read_after(
         page,
@@ -865,14 +853,24 @@ async def _press_check(
     watched: set[Frame],
     started: float,
 ) -> HumanCheckOutcome:
-    """Confirm a pressable check's position, then hold or click it and read the result."""
+    """Confirm a pressable check's position, weigh the press, bring the pointer there, see that the pixel is still the
+    check's own, then hold or click it and read the result."""
     press, latest, why = await _confirm_press(page, front, watched)
+    if press is not None:
+        if guard is not None:
+            await guard(*press.point)
+        await pointer.approach(page, *press.point)
+        # What the pointer passed on its way may have opened over the check: a menu that opens on hover.
+        covering: str = await _covered_by(press.check, press.point)
+        if covering:
+            press, latest = None, await find_checks(page, watched)
+            why = f"{covering!r} came over it, so nothing was pressed"
     if press is None:
         return await _read_after(page, front, latest, started, (), why, why)
     if front.role == "hold":
-        held, note, held_after = await _hold(page, press, timeout_s, guard, watched)
+        held, note, held_after = await _hold(page, press, timeout_s, watched)
         return _hold_outcome(press.check, held, note, held_after, started)
-    return await _click_check(page, press, timeout_s, guard, watched, started)
+    return await _click_check(page, press, timeout_s, watched, started)
 
 
 # Whether a page is a Cloudflare challenge still, asked of the session that loaded it (item 4071).

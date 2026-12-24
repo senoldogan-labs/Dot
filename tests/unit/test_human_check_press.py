@@ -185,6 +185,26 @@ async def test_a_press_goes_to_where_the_check_stopped_and_the_guard_weighs_that
     assert weighed == [(315.0, 115.0)]
 
 
+async def test_what_the_pointer_opens_on_its_way_is_not_clicked() -> None:
+    """A menu that opens as the pointer passes can lie over the check by the time the pointer is there (item 4071)."""
+    main = _Frame([_reading(_CHECKBOX)])
+    page = _page_of(main)
+    move = page.mouse.move
+
+    async def opens_a_menu(x: float, y: float) -> None:
+        await move(x, y)
+        main.under = "div#menu"
+
+    page.mouse.move = opens_a_menu
+
+    outcome = await pass_human_check(page, 0.05)
+
+    assert outcome.result == "unfinished", outcome
+    assert "came over it" in outcome.note
+    assert outcome.did == ()
+    assert _presses(page) == []
+
+
 async def test_a_check_that_never_stops_moving_is_not_pressed() -> None:
     main = _Frame([_reading(_CHECKBOX)] + [_moved(100 + 40 * step) for step in range(1, 12)])
     page = _page_of(main)

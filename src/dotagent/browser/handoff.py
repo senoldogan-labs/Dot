@@ -65,9 +65,19 @@ async def open_window(profile: Path, url: str, channel: str) -> int:
         return await asyncio.shield(opening)
     except asyncio.CancelledError:
         # The Chrome asked for comes up whether or not anyone still waits for it, and nobody else would quit it.
-        with contextlib.suppress(BrowserError):
-            await close_window(profile, await opening)
+        await _quit_late(profile, opening)
         raise
+
+
+async def _quit_late(profile: Path, opening: asyncio.Task[int]) -> None:
+    """Quit the window of a call stopped while it came up. One that stays is written to the log: it holds the profile
+    until it is quit."""
+    pid: int | None = None
+    try:
+        pid = await opening
+        await close_window(profile, pid)
+    except BrowserError as error:
+        _log.warning("browser_handoff_window_left", pid=pid, profile=str(profile), error=error.message)
 
 
 async def _start(profile: Path, app: Path, switches: list[str]) -> int:
@@ -86,14 +96,17 @@ async def _start(profile: Path, app: Path, switches: list[str]) -> int:
     raise BrowserError("the Chrome window did not open on the profile", {"app": app.stem, "profile": str(profile)})
 
 
-async def wait_passed(profile: Path, url: str, since: float, pid: int, timeout_s: float) -> tuple[bool, str]:
+async def wait_passed(
+    profile: Path, url: str, since: float, pid: int, timeout_s: float, seen: str | None = None
+) -> tuple[bool, str]:
     """Wait until the check of ``url`` is passed in the window of the Chrome ``pid`` opened at ``since``, the user
-    quits it, or ``timeout_s`` passes: whether it passed, and how the wait ended."""
+    quits it, or ``timeout_s`` passes: whether it passed, and how the wait ended. ``seen`` is the title of the
+    challenge page as Dot's browser showed it (:func:`window_shows`)."""
     deadline: float = time.monotonic() + timeout_s
     challenged: bool = False
     page_since: float | None = None
     while True:
-        shown: Shown = await asyncio.to_thread(window_shows, profile, url, since)
+        shown: Shown = await asyncio.to_thread(window_shows, profile, url, since, seen)
         now: float = time.monotonic()
         challenged = challenged or shown == "challenge"
         page_since = (now if page_since is None else page_since) if shown == "page" else None
@@ -101,7 +114,7 @@ async def wait_passed(profile: Path, url: str, since: float, pid: int, timeout_s
             return True, _HOW[shown]
         if await asyncio.to_thread(profile_holder_pid, profile) != pid:
             # The user quit the window: what it held is in the profile's files now, and nothing in them is stale.
-            shown = await asyncio.to_thread(window_shows, profile, url, since)
+            shown = await asyncio.to_thread(window_shows, profile, url, since, seen)
             how: str = _HOW.get(shown, "")
             return bool(how), how or "the window was closed before the check was passed"
         if now >= deadline:
@@ -123,9 +136,11 @@ async def close_window(profile: Path, pid: int) -> None:
     raise BrowserError("the Chrome window did not quit; quit it, then use the browser again", {"pid": pid})
 
 
-def window_shows(profile: Path, url: str, since: float) -> Shown:
+def window_shows(profile: Path, url: str, since: float, seen: str | None = None) -> Shown:
     """What the files of ``profile`` say of the check of ``url`` since ``since`` (seconds since 1970): a
-    ``cf_clearance`` cookie written for the site, else the title of the site's page visited last."""
+    ``cf_clearance`` cookie written for the site, else the title of the site's page visited last. A challenge page
+    says its title in the language Chrome asks for, so the one Dot's browser showed for it, ``seen``, is a
+    challenge's in any language."""
     host: str = urlsplit(url).hostname or ""
     moment: int = chrome_time(since)
     for name in COOKIE_FILES:
@@ -147,7 +162,7 @@ def window_shows(profile: Path, url: str, since: float) -> Shown:
         if _covers(other, host) or _covers(host, other):
             if not title:
                 return "nothing"
-            return "challenge" if challenge_title(str(title)) else "page"
+            return "challenge" if str(title) == seen or challenge_title(str(title)) else "page"
     return "nothing"
 
 
