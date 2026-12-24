@@ -126,7 +126,7 @@ class _Hung:
     pid: int = 424242
     returncode: int | None = None
 
-    async def communicate(self) -> tuple[bytes, bytes]:
+    async def communicate(self, given: bytes | None = None) -> tuple[bytes, bytes]:
         await asyncio.sleep(30)
         return b"", b""
 

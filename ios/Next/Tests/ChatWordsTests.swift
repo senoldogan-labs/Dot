@@ -636,7 +636,8 @@ final class ChatWordsTests: XCTestCase {
     /// and the removed tools this once listed are not experimental, prefix kin included.
     func testOnlyStillUnprovenToolsAreExperimental() {
         XCTAssertTrue(isExperimentalTool("show_cards"))
-        for removed in ["add_proof", "browser_extension_load", "search_flights", "objective_lines", "safari_open", "theme_set"] {
+        XCTAssertTrue(isExperimentalTool("safari_open"), "Safari is back (item 4093) and still unproven")
+        for removed in ["add_proof", "browser_extension_load", "search_flights", "objective_lines", "theme_set"] {
             XCTAssertFalse(isExperimentalTool(removed), "\(removed) no longer exists")
         }
         XCTAssertFalse(isExperimentalTool("shell"))

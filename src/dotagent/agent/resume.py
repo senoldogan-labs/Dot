@@ -146,7 +146,8 @@ _ADDING_TOOLS: frozenset[str] = frozenset({SHOW_PAGE_TOOL})
 # are not classified again. None of their kinds only reads.
 # ``browser_act`` classifies a click by the element of the tab's last snapshot, which a daemon that has just started
 # does not hold: classified again, a click on "Pay now" would read as a click that raises nothing (item 1854).
-_SCREEN_CLASSIFIED: frozenset[str] = frozenset({DESKTOP_ACT_TOOL, "browser_act"})
+# ``safari_act`` reads the desk's last read of the tab, which a later read of another page replaced (item 4093).
+_SCREEN_CLASSIFIED: frozenset[str] = frozenset({DESKTOP_ACT_TOOL, "browser_act", "safari_act"})
 _STEP_EVENT: str = "assistant"
 _GROUP_NAMES: dict[GroupKind, str] = {
     "shell": "a shell command",

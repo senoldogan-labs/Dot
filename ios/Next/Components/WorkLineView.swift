@@ -79,7 +79,7 @@ func callPhrase(_ step: HelperStep) -> String {
             ? String(localized: "Handed to a helper", comment: "Work line: work handed to a helper (plain words: never 'subagent' or 'delegate')")
             : String(localized: "Handed to a helper: \(short(shortTitle(about)))", comment: "Tool row: work handed to a helper, at work; the argument is its title")
     }
-    if tool.hasPrefix("browser_") { return String(localized: "Working in the browser", comment: "Work line: a browser step") }
+    if tool.hasPrefix("browser_") || tool.hasPrefix("safari_") { return String(localized: "Working in the browser", comment: "Work line: a browser step") }
     if tool.hasPrefix("desktop_") { return String(localized: "Working on the Mac", comment: "Work line: a step on the Mac's screen") }
     if tool.hasPrefix("schedule_") { return String(localized: "Setting up a schedule", comment: "Work line: a schedule step") }
     if tool == "memory" || tool.hasPrefix("memory_") || tool == "recall" { return String(localized: "Checking its notes", comment: "Work line: a step on Dot's notes") }

@@ -10,7 +10,7 @@ The iPhone app connects to Dot running on a Mac. [Phone setup](phone.md)
 ## Host capabilities
 
 The authenticated daemon endpoint `GET /api/capabilities` reports the host platform and which OS-level integrations
-(desktop control, AppleScript, iMessage, Keychain, launchd, shell sandbox, native voice, keep-awake, and portable
-browser/schedules/MCP) are supported by the platform running the daemon (item 2933).
+(desktop control, AppleScript, Safari, iMessage, Keychain, launchd, shell sandbox, native voice, keep-awake, and
+portable browser/schedules/MCP) are supported by the platform running the daemon (item 2933).
 
 See [Maturity](maturity.md) for dated evidence from real runs and the gaps those runs leave open.
