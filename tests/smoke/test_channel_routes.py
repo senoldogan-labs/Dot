@@ -475,8 +475,10 @@ async def test_an_answer_naming_a_picture_sends_its_text_then_the_picture_and_th
     assert sent.path.parent.parent == world.staging and _all_exist(sent.path, shot)
     # The row Messages writes for the picture: flagged as the owner's, a file and no words, or only the object's mark.
     world.messages.message(own, None, attachment=True, at=time.time())
-    world.messages.message(own, "\ufffc", attachment=True, at=time.time())
-    await asyncio.sleep(0.5)
+    last: int = world.messages.message(own, "\ufffc", attachment=True, at=time.time())
+    # A poll waits for the one under way, so once this one returns both rows were read and dealt with.
+    await world.channels.poll_now()
+    assert _seen(await world.get("/api/channels"))["cursor"] == last
     assert len(await world.runs()) == runs_before + 1
     assert world.osascript.sent[words_before + 1 :] == [] and len(world.osascript.pictures) == pictures_before + 1
 
