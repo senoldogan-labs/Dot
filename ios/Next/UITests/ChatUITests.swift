@@ -2101,6 +2101,19 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(plain.scrollViews.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(plain.buttons["chat.loadEarlier"].exists)
     }
+
+    /// Item 4116: + opens a sheet of attach actions, not a compact menu. The same actions stay, with the same names.
+    @MainActor
+    func testThePlusOpensAnAttachSheet() {
+        let app: XCUIApplication = launch("n2-failed")
+        let attach: XCUIElement = app.buttons["composer.attach"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 10))
+        attach.tap()
+        let sheet: XCUIElement = app.descendants(matching: .any)["composer.attachSheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5) || app.staticTexts["Photos and videos"].exists)
+        XCTAssertTrue(app.buttons["Files"].exists || app.staticTexts["Files"].exists)
+    }
 }
 
 /// Item 2424: on the runner's iOS 26.5 simulator the chat stops answering XCUITest's queries mid-scroll (item 2355, open).
