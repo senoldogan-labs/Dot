@@ -407,7 +407,8 @@ model_wait_s = 900.0
 # How long a run waits when its model is rate limited or its subscription's usage window is spent (OpenCode Go's
 # limit) and no standby model can take the run over (item 713): it asks the same step again when the provider said,
 # else every 10 minutes (at least a minute apart, at most half an hour), and ends failed once this time is over. Any
-# other quota, spent credits and a month's plan end the run at once. 0 does not wait: the run ends at once, as before.
+# other quota, spent credits, a month's plan and a window that comes back only after this time end the run at once. 0
+# does not wait: the run ends at once, as before.
 quota_wait_s = 21600.0
 # How many runs go at once, the others waiting for a place; 0 sets no limit (the owner's ask of 2026-11-20).
 max_concurrent_runs = 0

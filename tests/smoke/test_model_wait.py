@@ -36,7 +36,9 @@ from dotagent.llm.reach import OFFLINE
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.server import REVIEW_SOURCE
+from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
+from dotagent.tools.delegate import DELEGATE_SOURCE
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -66,6 +68,10 @@ REFUSED_WITH_CONTEXT: ProviderHttpError = ProviderHttpError(
 RATE_LIMITED: ProviderRateLimitError = ProviderRateLimitError("the rate limit is reached", 429, 5.0, {})
 # A spent subscription window, as OpenCode Go words it (item 713), and a key the provider refuses, which no wait mends.
 SPENT: ProviderWindowError = ProviderWindowError("provider answered HTTP 429: Go usage limit exceeded", 429, None, {})
+# The same window with its month spent: it comes back by itself too, but long after any wait of a run is over.
+WINDOW_LATER: ProviderWindowError = ProviderWindowError(
+    "provider answered HTTP 429: usage limit reached (monthly, resets in 20d 8h)", 429, 20 * 86_400.0, {}
+)
 # A monthly plan spent, which no wait within hours mends, and a quota whose provider named when it comes back.
 MONTH_SPENT: ProviderQuotaError = ProviderQuotaError("You used all included Pro usage", 429, None, {})
 NAMED: ProviderQuotaError = ProviderQuotaError("quota exceeded, try again in 0.1 s", 429, 0.1, {})
@@ -152,6 +158,16 @@ def _left(subscription: Subscription, run_id: str) -> list[EventRecord]:
     return events
 
 
+async def _run_of(runtime: Runtime, source: str) -> str:
+    """A stored run of ``source`` that is at work, for a helper of its."""
+    thread: ThreadRecord = await runtime.store.create_thread("parent", source)
+    run: RunRecord = await runtime.store.create_run(
+        thread.id, GOAL, "research", SCRIPTED_MODEL, None, source, "medium", "standard", None, "ask", False, None, None
+    )
+    await runtime.store.set_run_status(run.id, "running")
+    return run.id
+
+
 async def _play(
     login_env: dict[str, str],
     wait_s: float,
@@ -159,9 +175,11 @@ async def _play(
     stop_when_waiting: bool,
     quota_wait_s: float = 0.0,
     check_s: float = 45.0,
+    source: str = EVAL_SOURCE,
+    helps: str | None = None,
 ) -> Played:
-    """``GOAL`` as an unattended run of ``model`` in a throw-away home; with ``stop_when_waiting`` the run is stopped
-    as soon as it says it waits for its model."""
+    """``GOAL`` as an unattended run of ``model`` in a throw-away home, a helper of a run of the source ``helps`` when
+    one is given; with ``stop_when_waiting`` the run is stopped as soon as it says it waits for its model."""
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(_config(wait_s, quota_wait_s, check_s), login_env)
         try:
@@ -171,8 +189,9 @@ async def _play(
             try:
                 async with runtime.bus.subscribe(None) as subscription:
                     started: float = time.monotonic()
+                    parent: str | None = None if helps is None else await _run_of(runtime, helps)
                     run: RunRecord = await manager.start(
-                        GOAL, "task", SCRIPTED_MODEL, None, EVAL_SOURCE, None, None, "standard", None, "ask", False, ()
+                        GOAL, "task", SCRIPTED_MODEL, None, source, parent, None, "standard", None, "ask", False, ()
                     )
                     async with asyncio.timeout(_TIME_LIMIT_S):
                         if stop_when_waiting:
@@ -343,8 +362,8 @@ async def test_a_connection_that_breaks_while_the_quota_is_waited_for_does_not_e
 @pytest.mark.usefixtures("quick_quota")
 @pytest.mark.parametrize(
     "error",
-    [MONTH_SPENT, KEY_REFUSED, CREDITS_NAMED, NEXT_MONTH, NAMED],
-    ids=["month-spent", "key-refused", "credits-named", "next-month", "quota-named-soon"],
+    [MONTH_SPENT, KEY_REFUSED, CREDITS_NAMED, NEXT_MONTH, NAMED, WINDOW_LATER],
+    ids=["month-spent", "key-refused", "credits-named", "next-month", "quota-named-soon", "window-back-later"],
 )
 async def test_a_quota_that_does_not_come_back_soon_ends_the_run_at_once(
     login_env: dict[str, str], error: ProviderError
@@ -356,6 +375,24 @@ async def test_a_quota_that_does_not_come_back_soon_ends_the_run_at_once(
         login_env, 600.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, error), False, quota_wait_s=600.0
     )
     assert played.record.status == "failed"
+    assert played.kind("model_waiting") == []
+
+
+@pytest.mark.usefixtures("quick_quota")
+@pytest.mark.parametrize(
+    ("error", "source", "helps"),
+    [(SPENT, REVIEW_SOURCE, None), (RATE_LIMITED, REVIEW_SOURCE, None), (SPENT, DELEGATE_SOURCE, REVIEW_SOURCE)],
+    ids=["window", "rate", "a review's helper"],
+)
+async def test_a_review_waits_for_no_quota(
+    login_env: dict[str, str], error: ProviderError, source: str, helps: str | None
+) -> None:
+    """Item 4107: the push asks the next model of its plan once this one ends; a review that waited for a spent window,
+    or for a helper that did, held the push for its whole quarter of an hour, and no model answered."""
+    model: Unreachable = Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, error)
+    played: Played = await _play(login_env, 600.0, model, False, quota_wait_s=600.0, source=source, helps=helps)
+    assert played.record.status == "failed"
+    assert error.message in played.record.result
     assert played.kind("model_waiting") == []
 
 
