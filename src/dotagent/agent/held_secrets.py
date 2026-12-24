@@ -281,6 +281,11 @@ def _card_fields(args: JsonObject) -> list[SecretAnswer]:
     return [SecretAnswer(name=name, label=label, kind="secret", value="")]
 
 
+def card_names(args: JsonObject) -> list[str]:
+    """The names a card (an approval's ``args``) asks for, which the chat's commands read its secrets as. Pure."""
+    return [field.name for field in _card_fields(args)]
+
+
 def masked_parts(value: str, kind: str) -> tuple[str, ...]:
     """What of a held value is masked where a command prints it: the value itself, and for a file's text each line long
     enough to be part of a key (a PEM's base64 lines), as a command may print one line alone. A PEM's first and last

@@ -9,7 +9,8 @@ import SwiftUI
 /// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`);
 /// - waiting on the owner (item 2070): "Waiting for you" and what it needs as a centred plain notice (item 3783),
 ///   nothing offered (item 2130): its question card stays answerable, and its answer carries the work on;
-/// - stopped by the owner: the line alone.
+/// - stopped by the owner: the line alone;
+/// - a result nothing verified (items 2096 and 2502): one quiet line, the rest behind Details (item 4040).
 /// Nothing is offered while a run of the chat works, and a card of an older run offers no Continue.
 struct RunEndCard: View {
     enum Ending: Equatable {
@@ -84,29 +85,13 @@ struct RunEndCard: View {
     var body: some View {
         let offer: EndOffer = offer
         let words: FailedEndWords? = endWords(offer)
-        let otherModel: Bool = otherModel
-        // One notice for every end that is not done (item 3806): a failure, a stop, a cut-off, a limit, a wait on the
-        // owner and a result nothing verified differ in their words, not in their drawing.
-        ChatNotice(
-            title: words?.title ?? title(offer), lines: lines(offer, words: words), titleIdentifier: "end.line", titleTraits: .isHeader
-        ) {
-            if let failure {
-                Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+        // A result nothing verified is no failure of the work: one quiet line says it (item 4040).
+        Group {
+            if let words, unverified {
+                quietNotice(offer, words: words)
+            } else {
+                notice(offer, words: words)
             }
-            if otherModel || offer.resume || offer.retry || words?.record != nil {
-                // Three buttons do not fit side by side.
-                let buttons: AnyLayout = buttonsLayout(stacked: otherModel && offer.retry && words?.record != nil)
-                buttons {
-                    if otherModel {
-                        Button(String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks")) { Task { await pickModel() } }
-                            .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.otherModel")
-                    }
-                    actions(offer)
-                    if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
-                }
-                .noticeActions()
-            }
-            if detailsOpen, let record = words?.record { RunEndRecord(text: record, runID: runID) }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: detailsOpen)
         .accessibilityElement(children: .contain)
@@ -124,15 +109,98 @@ struct RunEndCard: View {
         }
     }
 
+    /// One notice for every other end that is not done (item 3806): a failure, a stop, a cut-off, a limit and a wait on
+    /// the owner differ in their words, not in their drawing.
+    private func notice(_ offer: EndOffer, words: FailedEndWords?) -> some View {
+        let otherModel: Bool = otherModel
+        return ChatNotice(
+            title: words?.title ?? title(offer), lines: lines(offer, words: words), titleIdentifier: "end.line", titleTraits: .isHeader
+        ) {
+            failureLine
+            if otherModel || offer.resume || offer.retry || words?.record != nil {
+                // Three buttons do not fit side by side.
+                let buttons: AnyLayout = buttonsLayout(stacked: otherModel && offer.retry && words?.record != nil)
+                buttons {
+                    if otherModel {
+                        Button(String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks")) { Task { await pickModel() } }
+                            .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.otherModel")
+                    }
+                    actions(offer)
+                    if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
+                }
+                .noticeActions()
+            }
+            if detailsOpen, let record = words?.record { RunEndRecord(text: record, runID: runID) }
+        }
+    }
+
+    /// The end of a result nothing verified (item 4040): the state, Continue and Details on one centred quiet line, one
+    /// under the other at the accessibility sizes. Behind Details: which check it was (items 2096 and 2502), its reason,
+    /// what to look at before trying again (item 3594) and Retry.
+    private func quietNotice(_ offer: EndOffer, words: FailedEndWords) -> some View {
+        let suffix: String = runID.map { ".\($0)" } ?? ""
+        let row: AnyLayout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s))
+        return VStack(alignment: .center, spacing: Space.xxs) {
+            row {
+                Text(String(localized: "Not verified", comment: "Status word: the run ended, but Dot never checked part of what it did"))
+                    .textRole(.footnote).foregroundStyle(Tone.tertiary)
+                    .accessibilityLabel(words.title).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("end.line")
+                if offer.resume {
+                    dot
+                    resumeButton
+                }
+                dot
+                RunEndDetailsButton(open: $detailsOpen, runID: runID)
+                if busy { ProgressView().controlSize(.small) }
+            }
+            .noticeActions()
+            failureLine
+            if detailsOpen {
+                Text(verbatim: words.title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("end.cause\(suffix)")
+                if let record = words.record { RunEndRecord(text: record, runID: runID) }
+                if let advice = words.advice {
+                    Text(verbatim: advice).textRole(.footnote).foregroundStyle(Tone.tertiary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("end.advice\(suffix)")
+                }
+                if offer.retry { retryButton.noticeActions() }
+            }
+        }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.xxs)
+        .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    @ViewBuilder private var dot: some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            Text(verbatim: "·").textRole(.footnote).foregroundStyle(Tone.tertiary).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var failureLine: some View {
+        if let failure {
+            Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+        }
+    }
+
+    private var resumeButton: some View {
+        Button(resumeTitle, action: resume).buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.resume")
+    }
+
+    private var retryButton: some View {
+        Button(String(localized: "Retry", comment: "Run end card: takes the chat back to before the message and sends it again")) { confirmingRetry = true }
+            .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.retry")
+    }
+
     /// Continue and Retry, off while one of them is on its way.
     @ViewBuilder private func actions(_ offer: EndOffer) -> some View {
-        if offer.resume {
-            Button(resumeTitle, action: resume).buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.resume")
-        }
-        if offer.retry {
-            Button(String(localized: "Retry", comment: "Run end card: takes the chat back to before the message and sends it again")) { confirmingRetry = true }
-                .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.retry")
-        }
+        if offer.resume { resumeButton }
+        if offer.retry { retryButton }
         if busy { ProgressView().controlSize(.small) }
     }
 

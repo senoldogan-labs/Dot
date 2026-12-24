@@ -687,6 +687,9 @@ class RunOpening(FrozenModel):
     # posts, releases and deletions waiting for the owner's tap. False for every other start, which reads it from its
     # chain (``RunManager._spoken``).
     spoken: bool = False
+    # A run that goes on, by a press of the owner's that says nothing of the work, from a run nobody started (item 4040:
+    # a secret saved on the card a watcher's run left): its processes keep that run's sandbox.
+    unattended: bool = False
     # The kept helpers whose report ``text`` holds (item 3728): the run that wakes a chat to read them.
     helper_reports: tuple[DetachedHelper, ...] = ()
     # A schedule's firing whose ``text`` begins with the note that the owner was asked already (item 1952): the
@@ -2570,7 +2573,8 @@ def _held_blocked_note(reason: str) -> str:
         f"[system note] The goal check finds the way you took closed: {reason} The owner asked you not to come back "
         "before this is done, so a closed way changes the way, not the goal: take another tool, channel, source or "
         "method you have not tried, and call finish again once the owner's condition is met. What only the owner can "
-        "give (a password, a payment, a decision of theirs) you ask for with ask_user, and go on with the rest."
+        "give you ask for (a password or key with ask_secret, a payment or a decision with ask_user), and go on with "
+        "the rest."
     )
 
 

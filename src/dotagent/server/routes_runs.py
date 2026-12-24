@@ -830,7 +830,8 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
         raise
     ctx.runtime.approvals.forget_card_refusal(approval_id)
     try:
-        answered: ApprovalRecord = await ctx.runtime.approvals.resolve(approval_id, True, UI_SOURCE, "", None)
+        # A card a run left carries the work on in its chat (item 4040); one a run waits on wakes it, as before.
+        answered: ApprovalRecord = await ctx.manager.decide(approval_id, True, UI_SOURCE, "", None)
     except Exception:
         # Whatever kept the card from being answered (another answer, a run deleted meanwhile), the secrets are
         # not left held for the chat (the review of 2026-11-01).
@@ -1128,7 +1129,8 @@ def _register_run_approvals(router: APIRouter, ctx: ServerContext) -> None:
     async def give_secret(approval_id: str, request: SecretRequest) -> ApprovalRecord:
         """Give the secret a run's card asks for (item 857): held for the run's chat, under the name the card names,
         for its commands, 24 hours; the card is then answered with no note, and nothing records the value. A card
-        that is no secret's, or no longer open, is refused before anything is held."""
+        that is no secret's, or no longer open, is refused before anything is held. A card a run left and went on
+        without carries the work on (``RunManager.decide``)."""
         return await _give_secret(ctx, approval_id, request)
 
 

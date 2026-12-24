@@ -995,7 +995,15 @@ checks hold for such a run, and neither asks you:
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
     refused.
   - The terminal of `dotx run` takes no secret: it says to give it on its card in Dot, and Enter declines.
-  - A run nobody watches leaves the card for you; once saved, the chat's later runs read it.
+  - A run that asks for no answer (`yolo`, free mode, a schedule's) leaves the card and goes on, and a card you did
+    not answer within `[policy] approval_timeout_s` in the other modes stays on the chat the same way. **Saving on
+    such a card goes on with the work (item 4040):** the run at work in the chat is told, else a new run goes on from
+    the goal of the run that asked. It is told in Dot's words which names are saved, never a value; the words are no
+    instruction of yours and clear no mark of outside content, and the work of a schedule or a watcher keeps its
+    sandbox, a task asked for by voice its taps. The chat's later runs read the secret too. A short code you send in
+    words from such a card goes on with the work as your answer.
+  - Only commands read the value: no browser field is filled from a card. For a website's sign-in use a saved login,
+    or sign in yourself in the live view.
   - A delegated run asks for none, and its commands, in a chat of their own, do not get the chat's.
   - What a command does with the variable is the command's, judged as any command is (the guard reads `$NAME`, not
     the value): give a token the least it needs.
@@ -1736,7 +1744,7 @@ automated likes and bulk or aggressive following, and warn that scripting its we
 
 **Approvals.** An action that needs a yes becomes an approval: `allow? [y/N]` in the terminal, a card in the chat on the
 phone. The run waits (its status is `blocked`) for up to `[policy] approval_timeout_s`; an approval nobody answers
-expires and counts as a refusal, but a message, a post or a release, which is kept as a card with its draft until you
+expires and counts as a refusal (a card that asks for a secret stays on the chat instead, item 4040), but a message, a post or a release, which is kept as a card with its draft until you
 say yes, in every chat (item 922, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); a run of
 Dot's own initiative, which nobody watches, keeps such a step at once, and past the caps of kept steps (20 in a chat, 50
 in all) it is refused, its draft kept ([Proactive](proactive.md)). A public action's question is asked outside its

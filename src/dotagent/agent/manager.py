@@ -39,6 +39,7 @@ from dotagent.agent.first_words import tell_first_words, tells_first_words
 from dotagent.agent.gate import HANDBACK_EVENT, TAINT_EVENTS, TAKEOVER_EVENT, RunGate, tainted_after
 from dotagent.agent.group_talk import PeerLedger, answer_note, is_chatter, message_note
 from dotagent.agent.held_notes import dismiss_held_note, save_held_note
+from dotagent.agent.held_secrets import SECRET_SEVERITY, card_names
 from dotagent.agent.helper_reports import (
     HELPER_RELEASED_EVENT,
     HELPER_RESUMED_EVENT,
@@ -263,6 +264,7 @@ from dotagent.store.models import (
     NO_PICKS,
     OCCUPIED_STATUSES,
     SPOKEN_EVENT,
+    UNATTENDED_EVENT,
     UNTRUSTED_REPLAY_SOURCES,
     WORKING_STATUSES,
     AgentRecord,
@@ -607,6 +609,17 @@ def kept_answer_words(record: ApprovalRecord, note: str) -> tuple[str, str | Non
         exact: bool = record.args.get(EXACT_KEY) is True
         return allowed_send_text(record.id, record.summary, note, exact), record.digest if exact else None
     return allowed_text(record.id, note), None
+
+
+def saved_secret_words(record: ApprovalRecord) -> str:
+    """What the run is told when the owner saved the secrets of the card ``record`` a run left (item 4040): Dot's words,
+    which vouch for nothing, with the names the chat's commands read and never a value. Pure."""
+    names: list[str] = card_names(record.args)
+    them: str = "it" if len(names) == 1 else "them"
+    return (
+        f"[Dot] The user saved {', '.join(f'${name}' for name in names)} on the card: this chat's shell and terminal "
+        f"commands read {them} for 24 hours. Go on with what waited for {them}; do not repeat what is already done."
+    )
 
 
 def _still_open_note(questions: Sequence[ApprovalRecord]) -> str:
@@ -4673,7 +4686,7 @@ class RunManager:
                         {"message_id": message_id, "thread_id": taken.thread_id, "approval_id": question.id},
                     )
                 try:
-                    self._hand_answer(handle, question, asked, taken.text, taken.source)
+                    await self._hand_answer(handle, question, asked, taken.text, taken.source)
                 except asyncio.QueueShutDown as exc:
                     raise RunConflict("the run is not active", {"run_id": handle.run_id}) from exc
             elif taken.follow_up is None:
@@ -4800,7 +4813,9 @@ class RunManager:
         (``dotx run``) working on the thread cannot be steered from here, so the answer is refused until it has ended.
         The answer to a card left for the owner is stored first, and only the call that stored it delivers it, so that
         no failure after a delivery delivers it again (item 3730, :meth:`_carry_stored`); an empty answer is refused.
-        Skipping such a question only denies it.
+        Skipping such a question only denies it. A secret saved on a card a run left (item 4040, ``approve`` with no
+        note: the value is held for the chat already) carries the work on too, in Dot's words (:meth:`_carry_secret`),
+        and so does a short code sent in words from such a card, as an answer.
         """
         async with self._answering:
             record: ApprovalRecord = await self._runtime.store.get_approval(approval_id)
@@ -4830,7 +4845,12 @@ class RunManager:
             if record.kept_until is not None:
                 return await self._decide_kept(record, approve, source, note, proof)
             carry: Callable[[], Awaitable[str | None]]
-            if approve:
+            if approve and record.severity == SECRET_SEVERITY:
+                carry = partial(self._carry_secret, record, source)
+            elif record.severity == SECRET_SEVERITY and source == UI_SOURCE and note.strip():
+                # A code too short to hold, sent in words from the card (item 1073): the owner's answer to the run.
+                carry = partial(self._carry_on, record, source, note.strip())
+            elif approve:
                 if note.strip() == "":
                     raise InvalidValueError("the answer to the question is empty", {"approval_id": record.id})
                 carry = partial(self._carry_on, record, source, note)
@@ -5838,17 +5858,106 @@ class RunManager:
         )
         return run
 
+    async def _carry_secret(self, record: ApprovalRecord, source: str) -> str | None:
+        """Tell the chat of the run that left the secret card ``record`` that its secrets are saved (item 4040): the run
+        working there reads it as the next thing it is told, and otherwise a new run goes on from the goal of the run
+        that asked. The secrets are held for that run's chat, so it goes on there, also for a helper's card. The words
+        are Dot's: they clear no taint and are no instruction of the owner's. A run of another process working on the
+        thread reads the secrets with its next command and is told nothing: the save is never refused for it. It returns
+        and raises as :meth:`_carry_kept` does."""
+        asked: RunRecord = await self._runtime.store.get_run(record.run_id)
+        active: RunHandle | None = self._active_on(asked.thread_id)
+        if (
+            active is not None
+            and self._runtime.config.agent.chat_tasks > 1
+            and not await self._takes_answers_of(active, asked)
+        ):
+            # Another task works on the thread now: the task that asked goes on once it has ended (item 1984).
+            waiting: QueuedMessage = await self._runtime.store.add_queued_answer(asked, record.id, "", source)
+            log.info("secret_handed_back", approval_id=record.id, delivered="queue", message_id=waiting.id)
+            return asked.thread_id
+        if active is not None:
+            try:
+                await self._hand_secret(active, record, source)
+            except asyncio.QueueShutDown:
+                await active.finished.wait()
+                return await self._carry_secret(record, source)
+            log.info("secret_handed_back", approval_id=record.id, run_id=active.run_id, delivered="steer")
+            return None
+        newest: RunRecord = (await self._runtime.store.list_runs(1, asked.thread_id))[0]
+        if newest.status in WORKING_STATUSES:
+            log.info("secret_handed_back", approval_id=record.id, run_id=newest.id, delivered="held_only")
+            return None
+        run: RunRecord = await self._launch_secret(record, asked, newest, source)
+        log.info("secret_handed_back", approval_id=record.id, run_id=run.id, delivered="run")
+        return None
+
+    async def _hand_secret(self, handle: RunHandle, record: ApprovalRecord, source: str) -> None:
+        """Tell the run at work ``handle`` that the secrets of the card ``record`` are saved, in Dot's words. The card's
+        own line shows the owner's answer, so the pages draw no message for it. When what waited for the secret was
+        asked for by voice, the run that takes it on asks as that one did. Raises :class:`asyncio.QueueShutDown` when
+        the run reads nothing more."""
+        if await self._marked_spoken(record.run_id):
+            await self._steered_by_voice(handle)
+        handle.inbox.put_nowait(
+            UserInput(
+                text=saved_secret_words(record),
+                files=(),
+                question_id=record.id,
+                vouches=False,
+                said="",
+                answers_question=True,
+                answered_by=source,
+            )
+        )
+
+    async def _launch_secret(
+        self, record: ApprovalRecord, asked: RunRecord, newest: RunRecord, source: str
+    ) -> RunRecord:
+        """Start the run that goes on from the goal of the run ``asked`` once the secrets of its card ``record`` are
+        saved (item 4040), on its thread, whose newest run is ``newest``, with its choices. It starts tainted when the
+        run that asked, or the chat's last run, ended so, asks as a run started by voice when that one did, and keeps
+        the sandbox of one nobody started: the press gives a value, and no word on the work."""
+        run, _ = await self._launch(
+            asked.goal,
+            asked.mode,
+            model_to_go_on_with(asked.model),
+            asked.thread_id,
+            source,
+            None,
+            asked.effort,
+            asked.speed,
+            asked.approvals,
+            asked.goal_mode,
+            RunOpening(
+                text=f"{asked.goal}\n\n{saved_secret_words(record)}",
+                files=(),
+                resumed=None,
+                once=asked.once,
+                carried=tuple(dict.fromkeys((asked.id, newest.id))),
+                picks=NO_PICKS,
+                owner_words=asked.owner_words,
+                spoken=await self._marked_spoken(asked.id),
+                unattended=await self._works_unattended(asked),
+            ),
+            asked.agent_id,
+        )
+        return run
+
     async def _start_answer(self, message: QueuedMessage, question_id: str) -> RunRecord:
         """Start a queued answer to the card ``question_id`` as the continuation of the task it is for, now that the run
         before it on the thread has ended: the answer to a question (item 1984, :meth:`_carry_on`) goes on from the run
         that asked, the answer to a step kept for the owner (:meth:`_carry_kept`) from the run at the top of the one
-        that kept it, as each does when no run works there."""
+        that kept it, as each does when no run works there; a saved secret (:meth:`_carry_secret`) from the run that
+        asked for it."""
         store: Store = self._runtime.store
         card: ApprovalRecord = await store.get_approval(question_id)
         asked: RunRecord = await self._asker_of(card)
         newest: RunRecord = (await store.list_runs(1, asked.thread_id))[0]
         run: RunRecord
-        if card.kept_until is not None:
+        if card.severity == SECRET_SEVERITY and card.status == "approved":
+            run = await self._launch_secret(card, asked, newest, message.source)
+        elif card.kept_until is not None:
             run = await self._launch_kept(card, asked, newest, message.source, message.text)
         else:
             vouches: bool = not can_ask_user(asked.source, asked.parent_run_id, asked.approvals)
@@ -5882,12 +5991,16 @@ class RunManager:
             return await self._root_of(card.run_id)
         return await self._runtime.store.get_run(card.run_id)
 
-    def _hand_answer(self, handle: RunHandle, card: ApprovalRecord, asked: RunRecord, text: str, source: str) -> None:
+    async def _hand_answer(
+        self, handle: RunHandle, card: ApprovalRecord, asked: RunRecord, text: str, source: str
+    ) -> None:
         """Give the run at work ``handle``, which takes the answers of ``asked`` (:meth:`_takes_answers_of`), the
         owner's answer ``text`` to ``card`` that waited in the queue: as the answer to a question of ``asked`` (item
         2280), or as Dot's words of a step kept for them (:meth:`_hand_kept`), each with what it does to trust when it
         is given to the run at work at once. Raises :class:`asyncio.QueueShutDown` when the run reads nothing more."""
-        if card.kept_until is not None:
+        if card.severity == SECRET_SEVERITY and card.status == "approved":
+            await self._hand_secret(handle, card, source)
+        elif card.kept_until is not None:
             self._hand_kept(handle, card, text, source)
         else:
             handle.inbox.put_nowait(_answer_input(card, asked, text, source))
@@ -5914,7 +6027,7 @@ class RunManager:
                 log.info("queued_answer_not_handed", run_id=run.id, message_id=message.id, error=exc.message)
                 continue
             try:
-                self._hand_answer(handle, card, asked, taken.text, taken.source)
+                await self._hand_answer(handle, card, asked, taken.text, taken.source)
             except asyncio.QueueShutDown:
                 await store.put_back_queued(taken)
                 return
@@ -6052,6 +6165,28 @@ class RunManager:
             return True
         return origin in _CARRIED_SOURCES and await self._carried_unattended(thread_id, run_id)
 
+    async def _works_unattended(self, run: RunRecord) -> bool:
+        """Whether the work of the stored run ``run`` is work nobody started (item 4040): the run at the top of its
+        delegations is marked so, or is one by its origin (:meth:`_unattended`). So is one whose top is gone."""
+        top: RunRecord | None = await self._top_of(run)
+        if top is None or await self._marked_unattended(top.id):
+            return True
+        opener: str | None = await self._runtime.store.opened_by(top.thread_id)
+        return await self._unattended(top.thread_id, top.id, await origin_source(self._runtime, top), opener)
+
+    async def _goes_on_unattended(self, ended_parent: RunRecord | None, opening: RunOpening) -> bool:
+        """Whether a run goes on from one marked as work nobody started (:meth:`_marked_unattended`): the run at the top
+        of a resumed helper's ended parent, or the run it resumes or was handed on from (``opening.from_run_id``)."""
+        if ended_parent is not None:
+            top: RunRecord | None = await self._top_of(ended_parent)
+            return top is None or await self._marked_unattended(top.id)
+        return opening.from_run_id is not None and await self._marked_unattended(opening.from_run_id)
+
+    async def _marked_unattended(self, run_id: str) -> bool:
+        """Whether the run ``run_id`` went on with work nobody started, though its source and its chat do not say so
+        (item 4040): it left :data:`UNATTENDED_EVENT` when it started."""
+        return bool(await self._runtime.store.events_of_kind(run_id, UNATTENDED_EVENT, 1))
+
     async def _spoken(self, thread_id: str, run_id: str, origin: str) -> bool:
         """Whether the run ``run_id`` of the chat ``thread_id``, whose chain began with a run of the source ``origin``,
         carries on a task started by voice (item 2652): a run of the source ``voice``, or one that goes on in the chat
@@ -6104,10 +6239,12 @@ class RunManager:
                 marked.gate.spoken = True
                 await self._runtime.bus.emit(run_id, SPOKEN_EVENT, {"steered": True}, True)
 
-    async def _keep_start_marks(self, run_id: str, spoken: bool, wait_noted: bool) -> None:
+    async def _keep_start_marks(self, run_id: str, spoken: bool, unattended: bool, wait_noted: bool) -> None:
         """Keep with a run that starts what its end, and the runs that resume it or carry it on, read of its start:
-        that it asks as a run started by voice (:meth:`_marked_spoken`), and that it is a firing under the note of a
-        wait on the owner."""
+        that it asks as a run started by voice (:meth:`_marked_spoken`), that it goes on with work nobody started
+        (:meth:`_marked_unattended`), and that it is a firing under the note of a wait on the owner."""
+        if unattended:
+            await self._runtime.bus.emit(run_id, UNATTENDED_EVENT, {}, True)
         if spoken:
             await self._runtime.bus.emit(run_id, SPOKEN_EVENT, {}, True)
         if wait_noted:
@@ -6121,6 +6258,8 @@ class RunManager:
         for earlier in await self._runtime.store.list_runs(_CARRIED_RUNS_READ, thread_id):
             if earlier.id == run_id:
                 continue
+            if await self._marked_unattended(earlier.id):
+                return True
             origin: str | None = await origin_source(self._runtime, earlier)
             if origin not in _CARRIED_SOURCES:
                 return origin is None or origin in _NOBODY_STARTED
@@ -6760,11 +6899,13 @@ class RunManager:
                 else marked_source not in _NOBODY_WATCHES
             )
             # Whether nobody started the run (item 2016): its processes keep the sandbox in every mode. A delegated run
-            # is as its parent; a resumed one as the run its chain began with; one whose parent is not known is.
+            # is as its parent; a resumed one as the run its chain began with; one whose parent is not known is; one a
+            # saved secret starts as the run that asked for it (``opening.unattended``), and what goes on from it too.
+            still_unattended: bool = opening.unattended or await self._goes_on_unattended(ended_parent, opening)
             unattended: bool = (
                 (parent is None or parent.gate.unattended)
                 if marked_by is None
-                else await self._unattended(marked_by[0], run.id, origin, opener)
+                else still_unattended or await self._unattended(marked_by[0], run.id, origin, opener)
             )
             # Whether the run's work began with a request spoken to Dot (item 2652): its messages, posts, releases and
             # deletions wait for the owner's tap in every mode. A delegated run is as its parent; a resumed one as the
@@ -6810,7 +6951,10 @@ class RunManager:
             )
             if starts_tainted:
                 gate.taint()
-            await self._keep_start_marks(run.id, spoken, opening.wait_noted)
+            # Kept with a run whose own source and chat do not say it, so a later reader has not to work it out from
+            # the chat's runs again, among which newer ones may stand by then.
+            hidden: bool = marked_by is not None and unattended and not unattended_origin(origin, opener)
+            await self._keep_start_marks(run.id, spoken, hidden, opening.wait_noted)
             await self._keep_asks(gate, parent, parent_run_id, thread_id, source)
             # The owner wrote in the chat, and their run is about to start: what a deleted run left marked there is
             # theirs to have read now (item 952). Cleared before the run's task starts, as every write of its start is

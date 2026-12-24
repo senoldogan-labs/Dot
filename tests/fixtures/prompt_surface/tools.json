@@ -42,7 +42,7 @@
     }
   },
   {
-    "description": "Ask the user for a key, token or password on a card: kept out of the chat and your sight, this chat's commands read it as $name for 24 hours. Never ask for a secret in a message or with ask_user. A short code may come back in words.",
+    "description": "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A short code may come back in words.",
     "name": "ask_secret",
     "parameters": {
       "additionalProperties": false,

@@ -42,6 +42,10 @@ COMPARISONS_WITHOUT_VOICE: dict[tuple[str, str], str] = {
         "the owner's typed yes to a payment (item 2965): a spoken phrase may be the room's or a video's, and a payment "
         "is no step a voice moves on (item 2652), so only typed words turn a hand-off into the proven question"
     ),
+    ("agent/manager.py", "_decide_left"): (
+        "a short code sent in words from a secret card (item 4040): a voice never answers a card (item 2652, "
+        "``OWNER_DECIDERS``), so only the page's own decision carries the code on as the owner's answer"
+    ),
 }
 # The functions that compare a source they are given with another parameter, on purpose, by file and function. Every
 # check of the app's own message reads APP_MESSAGE_SOURCES itself, so this is empty and fails when one takes the

@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Self, get_args
 from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, StringConstraints, model_validator
 
 from dotagent.agent.account import ResultFact, StepProof, opened_after, proof_words, result_fact, step_proof, with_proof
-from dotagent.agent.approvals import ApprovalOutcome
+from dotagent.agent.approvals import TIMEOUT_DECIDER, ApprovalOutcome
 from dotagent.agent.held_secrets import (
     MOST_FILE_CHARS,
     MOST_VALUE_CHARS,
@@ -874,6 +874,33 @@ def _held_line(fields: list[SecretField]) -> str:
     )
 
 
+async def _secret_card_result(
+    label: str, fields: list[SecretField], one_field: bool, outcome: ApprovalOutcome, ctx: ToolContext
+) -> ToolResult:
+    """What the run is told of its secret card once the user answered it, or the wait for it was given up."""
+    refusal: str = ctx.runtime.approvals.card_refusal(outcome.approval_id)
+    held_now: set[str] = {one.name for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
+    if outcome.status == "approved" and all(field.name in held_now for field in fields):
+        return ok(_held_line(fields))
+    # A value too short for a card to hold (a code sent by SMS, a PIN: under 4 characters) the user may send as a
+    # message instead (item 1073), on a card of one field: it comes as the card's note, in their words, from the page
+    # alone (a command that cannot ask declines with a note of its own, which is no word of the user's).
+    if one_field and outcome.status == "denied" and outcome.decided_by == UI_SOURCE and outcome.note.strip():
+        # The user's own words, as an answer to a question of the run is (item 1289): a code they typed here may go
+        # into the page's one-time-code field, which outside yolo takes only text the user gave in this run.
+        ctx.gate.add_words((OwnerWord(kind="secret", text=outcome.note.strip()),))
+        return ok(
+            f"The user did not save {label} on the card and wrote instead: {outcome.note.strip()}\n"
+            "If that is what you asked for (a short code), use it as it is: type it into the field that asks for it. "
+            "It is in this chat now: do not save, print or send it anywhere it does not need to go."
+        )
+    why: str = f": the card refused the value: {refusal}" if refusal else ""
+    return ok(
+        f"The user did not give {label} ({outcome.status}){why}. Do not ask for it in a message; go on without it, or "
+        "call finish and say what it would have allowed."
+    )
+
+
 def _ask_secret_tool() -> RegisteredTool:
     def classify(args: AskSecretArgs, ctx: ToolContext) -> ActionInfo:
         return _meta_action(ASK_SECRET_TOOL, f"Ask the user for a secret: {args.label}")
@@ -901,55 +928,40 @@ def _ask_secret_tool() -> RegisteredTool:
         # such a client is told to update rather than answer part of it.
         if len(asked) == 1:
             details["name"] = asked[0].name
-        # Nobody watches the run (item 857): the card stays for the user, and the secrets, once given, hold for this
-        # chat's later runs.
-        if ctx.questions == "leave":
-            left: ApprovalRecord = await ctx.runtime.approvals.leave(
+        # A run that asks waits for the card. Nobody watches the others (item 857), and a card nobody answered in time
+        # stays too (item 4040): saving on it later carries the work on, and the secrets hold for the chat's later runs.
+        refusal: str = ""
+        if ctx.questions != "leave":
+            outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
                 ctx.run_id, ASK_SECRET_TOOL, args.label, SECRET_SEVERITY, details
             )
-            if left.status != "left":
-                # A code review's, denied at once (item 2761): nobody is told.
-                return fail(f"The card was not left: {left.note}.")
-            try:
-                await ctx.runtime.notify("Dot asks for a secret", args.label)
-            except Exception as error:  # noqa: BLE001 - a notification that fails must not fail the question
-                _log.warning("secret_notify_failed", run_id=ctx.run_id, error=str(error))
-            said: str = ", ".join(f"${field.name}" for field in asked)
-            return ok(
-                f"The card asking for {args.label} is left for the user, who does not answer during this run. Once "
-                f"they save it, this chat's commands read {said}. Go on with what does not need it."
-            )
-        outcome: ApprovalOutcome = await ctx.runtime.approvals.request(
+            if outcome.decided_by != TIMEOUT_DECIDER:
+                return await _secret_card_result(args.label, fields, len(asked) == 1, outcome, ctx)
+            refusal = ctx.runtime.approvals.card_refusal(outcome.approval_id)
+        left: ApprovalRecord = await ctx.runtime.approvals.leave(
             ctx.run_id, ASK_SECRET_TOOL, args.label, SECRET_SEVERITY, details
         )
-        refusal: str = ctx.runtime.approvals.card_refusal(outcome.approval_id)
-        held_now: set[str] = {one.name for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
-        if outcome.status == "approved" and all(name in held_now for name in names):
-            return ok(_held_line(fields))
-        # A value too short for a card to hold (a code sent by SMS, a PIN: under 4 characters) the user may send as a
-        # message instead (item 1073), on a card of one field: it comes as the card's note, in their words, from the
-        # page alone (a command that cannot ask declines with a note of its own, which is no word of the user's).
-        if len(asked) == 1 and outcome.status == "denied" and outcome.decided_by == UI_SOURCE and outcome.note.strip():
-            # The user's own words, as an answer to a question of the run is (item 1289): a code they typed here may go
-            # into the page's one-time-code field, which outside yolo takes only text the user gave in this run.
-            ctx.gate.add_words((OwnerWord(kind="secret", text=outcome.note.strip()),))
-            return ok(
-                f"The user did not save {args.label} on the card and wrote instead: {outcome.note.strip()}\n"
-                "If that is what you asked for (a short code), use it as it is: type it into the field that asks for "
-                "it. It is in this chat now: do not save, print or send it anywhere it does not need to go."
-            )
-        why: str = f": the card refused the value: {refusal}" if refusal else ""
+        if left.status != "left":
+            # A code review's, denied at once (item 2761): nobody is told.
+            return fail(f"The card was not left: {left.note}.")
+        try:
+            await ctx.runtime.notify("Dot asks for a secret", args.label)
+        except Exception as error:  # noqa: BLE001 - a notification that fails must not fail the question
+            _log.warning("secret_notify_failed", run_id=ctx.run_id, error=str(error))
+        said: str = ", ".join(f"${field.name}" for field in asked)
+        why: str = f" (it refused the value entered: {refusal})" if refusal else ""
         return ok(
-            f"The user did not give {args.label} ({outcome.status}){why}. Do not ask for it in a message; go on "
-            "without it, or call finish and say what it would have allowed."
+            f"The card asking for {args.label} is on the chat, not saved yet{why}. Once the user saves it you are "
+            f"told (or this task starts again) and this chat's commands read {said}. Go on with what does not need "
+            "it; if nothing can, call finish with success=false and one line saying what waits on the card."
         )
 
     return make_tool(
         name=ASK_SECRET_TOOL,
         description=(
-            "Ask the user for a key, token or password on a card: kept out of the chat and your sight, this chat's "
-            "commands read it as $name for 24 hours. Never ask for a secret in a message or with ask_user. A short "
-            "code may come back in words."
+            "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by "
+            "you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A "
+            "short code may come back in words."
         ),
         args_model=AskSecretArgs,
         modes=ALL_MODES,

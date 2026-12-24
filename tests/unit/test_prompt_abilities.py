@@ -243,3 +243,14 @@ def test_the_secrets_rule_names_only_the_asking_tools_offered(approvals: Approva
         assert "stop and report that the user must do that step" in only_secret
         assert "use ask_user with wait, or let the user do that step" in only_user
         assert "is never asked for in words: use ask_user with wait" in only_user
+
+
+@pytest.mark.parametrize("approvals", ["ask", "yolo"])
+def test_a_run_offered_the_secret_card_is_told_to_ask_when_it_sees_the_need(approvals: ApprovalMode) -> None:
+    # Item 4040: only a run with a browser heard of ask_secret, and only for a code, so a password it did not have
+    # was named at the end instead of asked for.
+    shell_only: str = _prompt(["shell", "finish", "ask_secret"], approvals=approvals)
+    assert "call ask_secret as soon as you see that" in shell_only and "A browser field cannot" not in shell_only
+    browsing: str = _prompt(["browser_act", "finish", "ask_secret"], approvals=approvals)
+    assert "call ask_secret as soon as you see that" in browsing and "A browser field cannot" in browsing
+    assert "ask_secret" not in _prompt(["shell", "finish"], approvals=approvals)

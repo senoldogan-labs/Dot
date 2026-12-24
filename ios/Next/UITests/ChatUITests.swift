@@ -1261,19 +1261,24 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the same count on both screens")
     }
 
-    /// Item 3594: `n2-failed-ends` shows both ends together: the unverified result says so with its advice and has no
-    /// raw record to fold, never a success mark; the ordinary failure shows the Mac's plain line first with its raw
-    /// record behind one closed Details fold.
+    /// Item 3594: `n2-failed-ends` shows both ends together: the unverified result is one quiet line, its advice behind
+    /// Details (item 4040) with no raw record, never a success mark; the ordinary failure shows the Mac's plain line
+    /// first with its raw record behind a closed Details fold.
     func testAFailedRunShowsTheDaemonReason() {
         let app: XCUIApplication = launch("n2-failed-ends", defaults: [])
+        let quiet: XCUIElement = app.buttons["end.details.run_u"]
+        XCTAssertTrue(quiet.waitForExistence(timeout: 10), "unverified: its Details")
+        for _ in 0..<4 where !quiet.isHittable { app.swipeDown() }
+        XCTAssertGreaterThanOrEqual(quiet.frame.height, 44)
         let advice: XCUIElement = app.staticTexts["end.advice.run_u"]
-        for _ in 0..<4 where !advice.exists { app.swipeUp() }
-        XCTAssertTrue(advice.waitForExistence(timeout: 10), "unverified: advice to check before retrying")
+        XCTAssertFalse(advice.exists, "unverified: one quiet line until Details")
+        quiet.tap()
+        XCTAssertTrue(advice.waitForExistence(timeout: 5), "unverified: advice to check before retrying")
         XCTAssertEqual(advice.label, "Check what already exists before you try again.")
+        XCTAssertFalse(app.staticTexts["end.record.run_u"].exists, "unverified: the fixture recorded no reason")
         let unverified = app.staticTexts.matching(identifier: "end.line")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Not verified:")).firstMatch
         XCTAssertTrue(unverified.exists, "unverified: its own title")
-        XCTAssertFalse(app.buttons["end.details.run_u"].exists, "unverified: no raw record to fold")
         let reason: XCUIElement = app.staticTexts["end.failureReason.run_b"]
         for _ in 0..<4 where !reason.exists { app.swipeUp() }
         XCTAssertTrue(reason.waitForExistence(timeout: 10), "failed: the Mac's plain line stands")
@@ -1285,7 +1290,7 @@ final class ChatUITests: XCTestCase {
         for _ in 0..<6 where !details.isHittable { app.swipeUp() }
         XCTAssertEqual(details.value as? String, "Collapsed")
         XCTAssertGreaterThanOrEqual(details.frame.height, 44)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 1, "one Details fold")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 2, "one Details fold each")
         details.tap()
         let record: XCUIElement = app.staticTexts["end.record.run_b"]
         XCTAssertTrue(record.waitForExistence(timeout: 5), "Details opens the record")
