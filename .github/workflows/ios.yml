@@ -230,7 +230,10 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary \
             CODE_SIGN_IDENTITY=- -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || {
-            grep -E "error:|warning: .*(fatal|failed)" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+            grep -E "error:|warning: .*(fatal|failed)" "$RUNNER_TEMP/build.log" | sort -u | head -60
+            # A compiler that crashed prints no `error:` line: its numbered notes name what it was compiling.
+            grep -A 20 "^Stack dump" "$RUNNER_TEMP/build.log" | cut -c1-600 | head -60
+            tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E "\*\* .* \*\*" "$RUNNER_TEMP/build.log"
           sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log" | grep -E "seconds" | head -8
       - name: String Catalog
