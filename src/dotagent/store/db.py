@@ -44,7 +44,7 @@ from dotagent.core.errors import (
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object, parse_json_value
 from dotagent.core.logs import get_logger
-from dotagent.core.text import fold_search, plain_line
+from dotagent.core.text import fold_search, plain_line, with_short_texts
 from dotagent.core.types import JsonArray, JsonObject
 from dotagent.llm.calls import CALL_EVENT, CallPurpose
 from dotagent.llm.images import recent_image_drops, with_omitted_note, without_omitted_note
@@ -1143,13 +1143,27 @@ def _object(text: object) -> JsonObject:
     return parse_json_object(text, "tool call arguments") if isinstance(text, str) else {}
 
 
+# The events of an approval hold its call's arguments, a mail's attachments among them: one was 5.5 MB, and each look
+# at its chat read and sent it (item 4165). A text in them is kept to this; the approval's own record has it whole.
+_APPROVAL_EVENTS: frozenset[str] = frozenset({"approval_auto", "approval_requested", "question_left"})
+_APPROVAL_TEXT_CHARS: int = 8_000
+
+
+def _event_data(kind: str, data: JsonObject) -> JsonObject:
+    """What an event of ``kind`` keeps and tells of ``data``."""
+    if kind not in _APPROVAL_EVENTS:
+        return data
+    return {key: with_short_texts(value, _APPROVAL_TEXT_CHARS) for key, value in data.items()}
+
+
 def _event(row: aiosqlite.Row) -> EventRecord:
     return EventRecord(
         id=row["id"],
         run_id=row["run_id"],
         ts=row["ts"],
         kind=row["kind"],
-        data=parse_json_object(row["data"], "event"),
+        # One stored before item 4165 is long yet.
+        data=_event_data(row["kind"], parse_json_object(row["data"], "event")),
     )
 
 
@@ -5716,13 +5730,14 @@ class Store:
         ]
 
     async def _insert_event(self, run_id: str, now: float, kind: str, data: JsonObject) -> EventRecord:
+        kept: JsonObject = _event_data(kind, data)
         cursor: aiosqlite.Cursor = await self._db.execute(
             "INSERT INTO events(run_id, ts, kind, data) VALUES(?, ?, ?, ?)",
-            (run_id, now, kind, dumps_compact(data)),
+            (run_id, now, kind, dumps_compact(kept)),
         )
         if cursor.lastrowid is None:
             raise StoreError("event insert returned no row id", {"run_id": run_id, "kind": kind})
-        return EventRecord(id=cursor.lastrowid, run_id=run_id, ts=now, kind=kind, data=data)
+        return EventRecord(id=cursor.lastrowid, run_id=run_id, ts=now, kind=kind, data=kept)
 
     async def picked_servers(self, thread_id: str, event_kind: str) -> frozenset[str]:
         """The MCP servers the owner picked for the messages of the chat ``thread_id`` (item 415), as the runs' events

@@ -288,6 +288,17 @@ def truncate_middle(text: str, max_chars: int) -> str:
     return truncate_middle_from_ends(text, text, len(text), max_chars)
 
 
+def with_short_texts(value: JsonValue, max_chars: int) -> JsonValue:
+    """``value`` with every text in it kept to ``max_chars`` (:func:`truncate_middle`); keys and the rest stay."""
+    if isinstance(value, str):
+        return truncate_middle(value, max_chars)
+    if isinstance(value, list):
+        return [with_short_texts(item, max_chars) for item in value]
+    if isinstance(value, dict):
+        return {key: with_short_texts(item, max_chars) for key, item in value.items()}
+    return value
+
+
 def truncate_middle_from_ends(prefix: str, suffix: str, length: int, max_chars: int) -> str:
     """Shorten text already known to be too long, with up to ``max_chars`` characters retained at each end."""
     # The count has at most as many digits as the length of the text, so a mark sized for that one fits.
