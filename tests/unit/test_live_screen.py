@@ -33,6 +33,7 @@ from dotagent.desktop.live import (
 from dotagent.desktop.remote_hold import Lease
 from dotagent.desktop.remote_hold import Scope as HoldScope
 from dotagent.desktop.types import Rect, WindowInfo
+from dotagent.server.routes_watch import WatchQuery, settings_of
 from dotagent.vault import shown
 
 _420V: int = 0x34323076
@@ -88,7 +89,9 @@ def test_a_black_notice_rides_the_same_header_and_reaches_only_viewers_that_aske
     kind, length, micros = struct.unpack(">BIQ", notice[:13])
     assert (kind, length, micros) == (NOTICE, len("display_asleep"), 0)
     assert notice[13:] == b"display_asleep"
-    screen: LiveScreen = LiveScreen(LiveSettings(max_edge=1920, fps=60, bitrate=8_000_000, key_every_s=4))
+    screen: LiveScreen = LiveScreen(
+        LiveSettings(max_edge=1920, fps=60, bitrate=8_000_000, key_every_s=4, sharpens_still=True)
+    )
     asked, plain = Viewer(notices=True), Viewer(notices=False)
     asked.needs_key = False  # mid-chain: the next frame it would read is a delta
     for _ in range(30):
@@ -215,7 +218,7 @@ def test_the_live_filter_excludes_hidden_windows_and_refreshes_in_place(monkeypa
             SCStreamOutputTypeScreen=0,
         ),
     )
-    capture: _Capture = _Capture(LiveSettings(1920, 60, 8_000_000, 4), noop, noop, noop)
+    capture: _Capture = _Capture(LiveSettings(1920, 60, 8_000_000, 4, True), noop, noop, noop)
     assert [one.windowID() for one in FakeFilter.made[0].excluded] == [1]
     assert len(FakeStream.made) == 1
     stream: FakeStream = FakeStream.made[0]
@@ -247,7 +250,7 @@ def test_the_live_filter_excludes_hidden_windows_and_refreshes_in_place(monkeypa
     encoders: list[int] = []
     monkeypatch.setattr(live, "_encoder", lambda width, height, settings: encoders.append(width))
     with pytest.raises(DesktopError, match="screenshot rule hides"):
-        _Capture(LiveSettings(1920, 60, 8_000_000, 4), noop, noop, noop)
+        _Capture(LiveSettings(1920, 60, 8_000_000, 4, True), noop, noop, noop)
     assert encoders == []
 
 
@@ -309,12 +312,20 @@ class _Rig:
         monkeypatch.setattr(live, "_main_content", lambda: (display, ()))
         monkeypatch.setattr(live, "_main_display", lambda: self.main)
         monkeypatch.setattr(live, "_display_pixels", lambda _display_id: (320, 200))
-        monkeypatch.setattr(live, "_encoder", lambda _width, _height, _settings: object())
         monkeypatch.setattr(live, "_excluded_windows", lambda _windows, _ids: [])
+        self.made: list[object] = []
+
+        def make(_width: int, _height: int, _settings: object) -> object:
+            self.made.append(object())
+            return self.made[-1]
+
+        monkeypatch.setattr(live, "_encoder", make)
         monkeypatch.setattr(
             live,
             "CM",
             SimpleNamespace(
+                CMClockGetHostTimeClock=lambda: None,
+                CMClockGetTime=lambda _clock: None,
                 CMSampleBufferGetSampleAttachmentsArray=lambda _sample, _make: None,
                 CMSampleBufferGetImageBuffer=lambda sample: sample,
                 CMSampleBufferGetPresentationTimeStamp=lambda _sample: None,
@@ -323,18 +334,31 @@ class _Rig:
             ),
         )
 
-        def encode(_session: object, pixels: object, *_rest: object) -> tuple[int, None]:
+        def encode(
+            session: object, pixels: object, _pts: object, _duration: object, options: object, *_rest: object
+        ) -> tuple[int, None]:
             self.encoded.append(pixels)
+            self.by.append((session, options is not None))
             return 0, None
 
-        monkeypatch.setattr(live, "VT", SimpleNamespace(VTCompressionSessionEncodeFrameWithOutputHandler=encode))
+        self.by: list[tuple[object, bool]] = []  # the encoder each picture went to, and whether a key was forced
+        monkeypatch.setattr(
+            live,
+            "VT",
+            SimpleNamespace(
+                VTCompressionSessionEncodeFrameWithOutputHandler=encode,
+                VTCompressionSessionCompleteFrames=lambda _session, _until: 0,
+                VTCompressionSessionInvalidate=lambda _session: None,
+                kVTEncodeFrameOptionKey_ForceKeyFrame="force",
+            ),
+        )
         monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=lambda: self.now))
         monkeypatch.setattr(screen, "windows_on_screen", lambda: tuple(self.windows))
         monkeypatch.setattr(apps, "bundle_ids", lambda: {10: "com.apple.keychainaccess", 20: "dev.dot.desktop"})
         monkeypatch.setattr(shown, "on_screen", lambda: self.own)
         monkeypatch.setattr(shown, "on_screen_since", self._own_since)
         self.capture: _Capture = _Capture(
-            LiveSettings(320, 60, 8_000_000, 4),
+            LiveSettings(320, 60, 8_000_000, 4, True),
             lambda *_: None,
             lambda _capture, reason: self.failures.append(reason),
             lambda *_: None,
@@ -399,6 +423,97 @@ def test_a_password_manager_listed_a_moment_after_its_window_is_painted_then(mon
     # Once every window's process is listed, or after a while, no frame lists them again.
     rig.now = 101.0
     assert _colour(rig.frame(), late) == _BLACK and len(listed) == 1
+
+
+def test_the_sharp_quality_is_the_displays_own_pixels_and_the_old_two_are_unchanged() -> None:
+    """Item 4125: the owner's Mac shows 1470 x 956 points at 2x, of which ``hd`` keeps 65 %."""
+    sharp, hd, light = settings_of("sharp"), settings_of("hd"), settings_of("light")
+    assert frame_size((1470.0, 956.0), (2940, 1912), sharp.max_edge) == (2940, 1912)
+    assert frame_size((3008.0, 1692.0), (6016, 3384), sharp.max_edge) == (3840, 2160)
+    assert (sharp.fps, sharp.bitrate) == (30, 16_000_000)
+    assert (hd.max_edge, hd.fps, hd.bitrate, hd.key_every_s) == (1920, 60, 8_000_000, 4)
+    assert (light.max_edge, light.fps, light.bitrate, light.key_every_s) == (1280, 30, 1_500_000, 2)
+
+
+async def test_sharp_is_a_quality_of_the_stream_and_one_nobody_knows_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = await _app(tmp_path, monkeypatch)
+    assert WatchQuery.model_validate({"quality": "sharp"}).quality == "sharp"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(env.app), base_url=f"http://127.0.0.1:{PORT}") as mac:
+        refused = await mac.get("/api/screen/live?quality=best", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert refused.status_code == 422, refused.text
+
+
+def test_a_still_screen_after_a_hurry_is_sent_once_more_through_a_new_encoder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4125: the running encoder skips a picture it had, however coarse the hurry left it."""
+    rig = _Rig(monkeypatch)
+    rig.frame()
+    rig.capture._key_wanted.clear()
+    rig.capture._note_sent(False, 300_000)
+    rig.now = 100.1
+    rig.capture._note_sent(False, 300_000)  # more than half a second's bits (500 KB) within a second
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 1, "the screen has not stood still yet"
+    rig.now = 100.3
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 2 and rig.encoded[1] is rig.encoded[0]  # what the viewer had, masks and all
+    assert len(rig.made) == 2 and rig.by[1] == (rig.made[1], False)
+    rig.now = 101.0
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 2, "once, not in a loop"
+    rig.frame()
+    assert rig.by[-1][0] is rig.made[1]  # the stream goes on with the new encoder
+
+
+@pytest.mark.parametrize("why", ["little changed", "spread over seconds", "key frames", "not sharpened", "black"])
+def test_a_still_screen_that_owes_nothing_is_not_sent_again(monkeypatch: pytest.MonkeyPatch, why: str) -> None:
+    rig = _Rig(monkeypatch)
+    rig.frame()
+    rig.capture._key_wanted.clear()
+    if why == "not sharpened":
+        rig.capture._settings = LiveSettings(320, 60, 8_000_000, 4, False)
+    if why == "black":
+        monkeypatch.setattr(live, "_luma_is_black", lambda _pixels: True)
+    for step in range(3):
+        rig.now = 100.0 + (step * 2.0 if why == "spread over seconds" else step * 0.1)
+        sizes: dict[str, int] = {"little changed": 30_000, "spread over seconds": 300_000}
+        rig.capture._note_sent(why == "key frames", sizes.get(why, 600_000))
+    rig.now += 0.5
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 1 and len(rig.made) == 1
+
+
+def test_a_viewer_that_waits_for_a_key_frame_on_a_still_screen_gets_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4125: a phone that takes over a new stream waits for its first key frame, and no frame comes while the
+    screen stands still."""
+    rig = _Rig(monkeypatch)
+    rig.frame()
+    rig.capture.want_key()
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 1
+    rig.now = 100.3
+    rig.capture.finish_still()
+    rig.capture.finish_still()
+    assert rig.by[1:] == [(rig.made[1], False)]  # a new encoder's first frame is a key frame, and whole
+
+
+def test_a_screen_that_went_blank_or_a_capture_that_closed_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = _Rig(monkeypatch)
+    rig.frame()
+    rig.capture._note_sent(False, 2_000_000)
+    rig.capture._no_new_picture(2)  # SCFrameStatusBlank
+    rig.now = 101.0
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 1
+    rig.frame()
+    rig.capture._note_sent(False, 2_000_000)
+    rig.capture.close()
+    rig.now = 102.0
+    rig.capture.finish_still()
+    assert len(rig.encoded) == 2 and len(rig.made) == 1
 
 
 @pytest.mark.parametrize("fault", ["the window list is refused", "the window list is empty", "the display changed"])

@@ -217,6 +217,33 @@ final class WatchRulesTests: XCTestCase {
         XCTAssertEqual(watchQuality(choice: .hd, costlyLink: true, fellBehindInHD: true), .hd)
         XCTAssertEqual(watchQuality(choice: .light, costlyLink: false, fellBehindInHD: false), .light)
     }
+
+    /// Item 4125: the Mac's own pixels are read once the picture is drawn at more than HD has, and only instead of HD.
+    func testAZoomedPictureReadsSharpInPlaceOfHDAlone() {
+        func read(_ base: WatchQuality, _ reading: WatchQuality, _ shown: Double) -> WatchQuality {
+            zoomedQuality(base: base, reading: reading, shown: shown, sharpOut: false)
+        }
+        // A phone held upright, fitted and zoomed: 402 points at 3x, then 2x and 5x.
+        XCTAssertEqual(read(.hd, .hd, 1206), .hd)
+        XCTAssertEqual(read(.hd, .hd, 2412), .sharp)
+        XCTAssertEqual(read(.hd, .sharp, 6030), .sharp)
+        // On its side and not zoomed it counts alike: 677 points at 3x stay HD, a large iPad's 1366 at 2x do not.
+        XCTAssertEqual(read(.hd, .hd, 2031), .hd)
+        XCTAssertEqual(read(.hd, .hd, 2732), .sharp)
+        // Back and forth at the edges: between HD's pixels and 1.15 of them, what is read stays.
+        XCTAssertEqual(read(.hd, .hd, 2208), .hd)
+        XCTAssertEqual(read(.hd, .hd, 2209), .sharp)
+        XCTAssertEqual(read(.hd, .sharp, 2000), .sharp)
+        XCTAssertEqual(read(.hd, .sharp, 1920), .sharp)
+        XCTAssertEqual(read(.hd, .sharp, 1919), .hd)
+        XCTAssertEqual(read(.hd, .hd, 2000), .hd)
+        XCTAssertEqual(read(.hd, .sharp, 0), .hd)  // no canvas draws it: the mini player
+        // Low data, the choice's or Auto's on a weak link, never reads more.
+        XCTAssertEqual(read(.light, .light, 6030), .light)
+        XCTAssertEqual(read(.light, .sharp, 6030), .light)
+        // A link that fell behind in sharp, or a Mac that does not know it, stays in HD.
+        XCTAssertEqual(zoomedQuality(base: .hd, reading: .sharp, shown: 6030, sharpOut: true), .hd)
+    }
 }
 
 final class RemoteInputTests: XCTestCase {

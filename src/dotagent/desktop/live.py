@@ -15,6 +15,11 @@ microseconds, all big-endian, then the frame in AVCC form (NAL units, each after
 payload starts with the decoder's configuration (the ``avcC`` record, after its 2-byte length), which is all a WebCodecs
 ``VideoDecoder`` needs.
 
+A screen that stops changing sends no frames, so what the encoder had to leave coarse in a hurry (a fast scroll) would
+stay. Once it has stood still, its last picture goes through a new encoder, whose first frame is whole and sharp (item
+4125): on made-up text the running encoder, given the picture again, skipped it, and a key frame forced on it came out
+coarser still. A viewer that waits for a key frame while the screen stands still gets one of that picture too.
+
 A black picture is never sent as if it were the screen (item 3779): sampled luma and blank/suspended frames tell
 viewers that asked (``?notices=1``) a ``NOTICE`` on the same header, its payload the reason or ``clear``.
 
@@ -54,6 +59,8 @@ DELTA: int = 2
 NOTICE: int = 3
 # Look at the luma at most this often, whatever the frame rate: about 1 ms a look, twice a second.
 _LOOK_EVERY_S: float = 0.5
+# A screen with no new frame for this long stands still.
+_STILL_S: float = 0.25
 # The longest a frame waits between being taken and being masked.
 _FRAME_WAITS_S: float = 1.0
 _LOCK_READ_ONLY: int = 1  # kCVPixelBufferLock_ReadOnly
@@ -85,12 +92,28 @@ objc.registerCFSignature(
 class LiveSettings:
     """What the capture delivers: the longest side of a frame in pixels, frames a second, the encoder's average bit rate
     and the longest time between two key frames, so that a frame lost on the way, or dropped for a viewer that fell
-    behind, heals by itself within it."""
+    behind, heals by itself within it; and whether a screen that stands still after a hurry is sent once more."""
 
     max_edge: int
     fps: int
     bitrate: int
     key_every_s: int
+    sharpens_still: bool
+
+
+# The delta frames of the last second, each with when it came and its bytes.
+type Sent = tuple[tuple[float, int], ...]
+
+
+def sent_lately(sent: Sent, at: float, size: int) -> Sent:
+    """``sent`` with a frame of ``size`` bytes that came ``at``, less what is a second older than it or more."""
+    return (*(one for one in sent if at - one[0] < 1.0), (at, size))
+
+
+def hurried(sent: Sent, bitrate: int) -> bool:
+    """Whether those frames took more than half a second of the bit rate: much moved, and the encoder may have had to
+    leave the picture coarse. Typing and a blinking caret stay below it; a gentle scroll takes about 0.8 of it."""
+    return sum(size for _, size in sent) * 16 > bitrate
 
 
 def frame_size(points: tuple[float, float], pixels: tuple[int, int], max_edge: int) -> tuple[int, int]:
@@ -149,6 +172,12 @@ class _Capture:
         self._last_black: bool = False
         self._black_check_failed: bool = False
         self._key_wanted: threading.Event = threading.Event()
+        # One at the encoder at a time: the stream's queue, or the watcher that finishes a still picture. It guards the
+        # session, the picture it had last (masks painted) and when.
+        self._encoding: threading.Lock = threading.Lock()
+        self._picture: object | None = None
+        self._picture_at: float = 0.0
+        self._sent: Sent = ()
         # Set once the capture failed (told once) and once macOS stopped its stream (which is then not stopped again).
         self.failed: threading.Event = threading.Event()
         self._stream_stopped: threading.Event = threading.Event()
@@ -177,6 +206,7 @@ class _Capture:
             _display_pixels(int(display.displayID())),  # type: ignore[attr-defined]
             settings.max_edge,
         )
+        self._settings: LiveSettings = settings
         self._session: object = _encoder(width, height, settings)
         config = SCK.SCStreamConfiguration.alloc().init()
         config.setWidth_(width)
@@ -202,7 +232,7 @@ class _Capture:
             _await_answer(self._stream.startCaptureWithCompletionHandler_, "startCapture")
             if self._hidden_thread is None:
                 self._hidden_thread = threading.Thread(
-                    target=self._watch_hidden, name="screen-watch-hidden", daemon=True
+                    target=self._watch_still_and_hidden, name="screen-watch-hidden", daemon=True
                 )
                 self._hidden_thread.start()
 
@@ -217,13 +247,16 @@ class _Capture:
                 if self._started and not self._stream_stopped.is_set():
                     _await_answer(self._stream.stopCaptureWithCompletionHandler_, "stopCapture")
             finally:
-                VT.VTCompressionSessionInvalidate(self._session)
+                with self._encoding:
+                    self._picture = None
+                    VT.VTCompressionSessionInvalidate(self._session)
 
     def want_key(self) -> None:
         self._key_wanted.set()
 
-    def _watch_hidden(self) -> None:
-        """Poll the window list off the frame path; update the filter in place, and fail closed when it cannot."""
+    def _watch_still_and_hidden(self) -> None:
+        """Off the frame path: poll the window list and update the filter in place, finish a still picture, and fail
+        closed when either cannot be done."""
         while not self._hidden_stop.wait(_HIDDEN_POLL_S):
             if self._closed or self.failed.is_set():
                 return
@@ -232,6 +265,33 @@ class _Capture:
             except Exception as error:  # noqa: BLE001 - a filter that cannot be refreshed must fail the capture closed
                 self._fail(f"the hidden-window filter could not be refreshed: {_why(error)}", 0)
                 return
+            try:
+                self.finish_still()
+            except Exception as error:  # noqa: BLE001 - a lost encoder ends the stream, which is then read again
+                self._fail(f"the still picture could not be encoded: {_why(error)}", 0)
+                return
+
+    def finish_still(self) -> None:
+        """Once the screen has stood still: the picture the viewers have, once more through a new encoder, after a
+        hurry (where the quality sharpens) or for a viewer that waits for a key frame. Never a black one."""
+        with self._lifecycle:
+            if self._closed or self.failed.is_set():
+                return
+            with self._encoding:
+                picture: object | None = self._picture
+                if picture is None or time.monotonic() - self._picture_at < _STILL_S:
+                    return
+                sharpen: bool = self._settings.sharpens_still and hurried(self._sent, self._settings.bitrate)
+                if not (sharpen or self._key_wanted.is_set()) or _luma_is_black(picture):
+                    return
+                fresh: object = _encoder(*self.size, self._settings)
+                # What the old one still holds goes out first; its callbacks take no lock of ours.
+                VT.VTCompressionSessionCompleteFrames(self._session, CM.kCMTimeInvalid)
+                VT.VTCompressionSessionInvalidate(self._session)
+                self._session = fresh
+                self._sent = ()
+                self._key_wanted.clear()  # a new encoder's first frame is a key frame
+                self._encode_picture(picture, CM.CMClockGetTime(CM.CMClockGetHostTimeClock()))
 
     def _refresh_hidden(self) -> None:
         """Change the running stream's filter to the hidden windows now, without restarting the stream. A close waits
@@ -271,27 +331,29 @@ class _Capture:
         except Exception as error:  # noqa: BLE001 - a frame whose hidden regions are not known is never sent
             self._fail(f"what the screen must hide could not be painted out: {_why(error)}", 0)
             return
+        with self._encoding:
+            if not self._encode_picture(covered, CM.CMSampleBufferGetPresentationTimeStamp(sample)):
+                return
+            self._picture, self._picture_at = covered, time.monotonic()
+        # Looked at after the encoder has it, so a look never holds a frame back.
+        self._unlooked = pixels
+        self._look()
+
+    def _encode_picture(self, picture: object, stamp: object) -> bool:
+        """Hand ``picture`` to the encoder, as a key frame when one is wanted; False, and the capture failed, when it
+        does not take it. The caller holds ``_encoding``."""
         options: dict[object, object] | None = None
         if self._key_wanted.is_set():
             self._key_wanted.clear()
             options = {VT.kVTEncodeFrameOptionKey_ForceKeyFrame: True}
         encoded: int = int(
             VT.VTCompressionSessionEncodeFrameWithOutputHandler(
-                self._session,
-                covered,
-                CM.CMSampleBufferGetPresentationTimeStamp(sample),
-                CM.kCMTimeInvalid,
-                options,
-                None,
-                self._encoded,
+                self._session, picture, stamp, CM.kCMTimeInvalid, options, None, self._encoded
             )[0]
         )
         if encoded != 0:
             self._fail("VideoToolbox did not take a frame", encoded)
-            return
-        # Looked at after the encoder has it, so a look never holds a frame back.
-        self._unlooked = pixels
-        self._look()
+        return encoded == 0
 
     def _covered(self, pixels: object) -> object:
         """``pixels`` with what a screenshot would hide now painted black: itself when nothing is."""
@@ -320,6 +382,8 @@ class _Capture:
         """A frame without new pixels: blank/suspended is the capture saying there is no picture, told at once; idle
         is the screen unchanged, so the last look (or the frame not looked at yet) still says whether it is black."""
         if status in _NO_PICTURE:
+            with self._encoding:
+                self._picture = None
             self._unlooked = None
             self._last_black = True
             if self._black.blank():
@@ -381,7 +445,13 @@ class _Capture:
                 CM.kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms,
             )
             config = bytes(atoms["avcC"])
+        self._note_sent(key, length)
         self._on_frame(self, key, avc_message(KEY if key else DELTA, micros, config, bytes(data)))
+
+    def _note_sent(self, key: bool, size: int) -> None:
+        """Count a delta frame towards the hurry. A key frame is as large when nothing moved."""
+        if not key:
+            self._sent = sent_lately(self._sent, time.monotonic(), size)
 
     def stream_stopped(self, reason: str) -> None:
         self._stream_stopped.set()

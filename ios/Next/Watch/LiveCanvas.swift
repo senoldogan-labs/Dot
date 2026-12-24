@@ -2,19 +2,41 @@ import AVFoundation
 import CoreMedia
 import DotEngine
 import SwiftUI
+import Synchronization
 import UIKit
 
 // The live picture's stage (items 1838-1840): the Mac's screen decoded by the phone's own H.264 decoder, or a run's
 // browser tab as JPEG frames, fitted to the stage, zoomed with two fingers and panned, and, while the owner holds the
 // run, turned into the page's input (a tap clicks, a drag scrolls, a press held drags).
 
-/// Draws H.264 frames of the live stream on its display layer. Fed by one reader at a time (its own task); the layer's
+/// Draws H.264 frames of the live stream on its display layer. Fed by one reader at a time (`PictureTurn`); the layer's
 /// renderer takes sample buffers from any thread.
 final class VideoPicture: UIView {
     override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
     var displayLayer: AVSampleBufferDisplayLayer {
         guard let layer = layer as? AVSampleBufferDisplayLayer else { preconditionFailure("the layer class is AVSampleBufferDisplayLayer") }
         return layer
+    }
+
+    /// Told how many pixels of the phone's screen the picture's longest side is drawn at on a canvas that zooms it, and
+    /// 0 once no canvas draws it (the mini player, a closed viewer), only when that changes.
+    var onShown: ((Double) -> Void)?
+    private var shownLongestSide: Double = 0
+
+    func shown(longestSide: Double) {
+        guard longestSide != shownLongestSide else { return }
+        shownLongestSide = longestSide
+        onShown?(longestSide)
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        if !(superview is LiveCanvas) { shown(longestSide: 0) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { shown(longestSide: 0) } else { superview?.setNeedsLayout() }
     }
 
     override init(frame: CGRect) {
@@ -30,6 +52,38 @@ final class VideoPicture: UIView {
 /// Why a frame could not be drawn: the stream's configuration or a frame is not one the decoder takes.
 struct VideoFeedError: Error, CustomStringConvertible {
     let description: String
+}
+
+/// Which of a feed's streams draws on its picture (item 4125): a newer one takes it with its first key frame, and an
+/// older one draws nothing from then on, so that two never feed one decoder.
+final class PictureTurn: Sendable {
+    private struct Turn {
+        var holder: Int = 0
+        var barred: Int = 0
+    }
+
+    private let turn: Mutex<Turn> = Mutex(Turn())
+
+    /// Runs `body` when `stream` has the picture, or takes it with this `key` frame; false when it is not its to draw.
+    /// One whose `body` fails has not taken it: the stream before it goes on.
+    func draw(stream: Int, key: Bool, _ body: () throws(VideoFeedError) -> Void) throws(VideoFeedError) -> Bool {
+        try turn.withLock { (turn: inout Turn) throws(VideoFeedError) -> Bool in
+            let takes: Bool = key && stream > turn.holder && stream != turn.barred
+            guard takes || stream == turn.holder else { return false }
+            try body()
+            turn.holder = stream
+            return true
+        }
+    }
+
+    /// Keeps a stream that has not drawn yet from ever drawing; false when the picture is its own already.
+    func bar(_ stream: Int) -> Bool {
+        turn.withLock { turn in
+            guard turn.holder != stream else { return false }
+            turn.barred = stream
+            return true
+        }
+    }
 }
 
 /// Turns the stream's frames into sample buffers for the layer: the decoder's format from each key frame's `avcC`, each
@@ -307,6 +361,13 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         laidOut = bounds.size
         centre()
         placePointer()
+        tellShown()
+    }
+
+    /// How large the picture is drawn now, told to a video picture: its feed reads more pixels for a larger one.
+    private func tellShown() {
+        guard let video = picture as? VideoPicture, picture.superview === self else { return }
+        video.shown(longestSide: Double(max(fitted.width, fitted.height) * zoomScale * traitCollection.displayScale))
     }
 
     /// Where the pointer is, drawn over the picture; `nil` takes the mark away.
@@ -349,6 +410,7 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         centre()
         placePointer()
         updateSpokenValue()
+        tellShown()
     }
 
     /// The picture's spoken value: the caller's words, then the zoom as a percentage of the fitted picture. With no
