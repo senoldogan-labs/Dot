@@ -1,5 +1,6 @@
 """When schedules fire: cron expressions and one-time moments read in one time zone, as pure functions."""
 
+import bisect
 import itertools
 import math
 import os
@@ -153,10 +154,6 @@ def daily_due(time_of_day: str, anchor: float, now: float, zone: ZoneInfo) -> bo
     return firing is not None and firing <= now
 
 
-# Only steps that divide an hour repeat at a fixed interval: */7 restarts at minute zero, four minutes after :56.
-_EVEN_MINUTES: dict[str, int] = {"*": 60, **{f"*/{n}": n * 60 for n in range(1, 60) if 60 % n == 0}}
-
-
 class MissedFirings(FrozenModel):
     """The firings of a repeating schedule that came due while it could not fire (item 1204): the newest of them, and
     how many came before it."""
@@ -165,30 +162,129 @@ class MissedFirings(FrozenModel):
     older: int
 
 
-def _fixed_minutes(cron: str, due: float, now: float, zone: ZoneInfo) -> MissedFirings | None:
+def _minute_seconds(field: str) -> tuple[int, ...] | None:
+    """The seconds of an hour at which a minute field fires (``*/7``, ``5-50/15``, ``0,30``), or ``None`` for a field
+    this reading does not cover, which the walk then counts as before. A range that does not rise (``5-5``,
+    ``50-10``) is left to the walk: croniter reads those as every minute, not as the empty set."""
+    minutes: set[int] = set()
+    for part in field.split(","):
+        base, slash, step_text = part.partition("/")
+        if slash and not (step_text.isascii() and step_text.isdigit()):
+            return None
+        step = int(step_text) if slash else 1
+        if step == 0:
+            return None
+        if base == "*":
+            low, high = 0, 59
+        elif "-" in base:
+            low_text, _, high_text = base.partition("-")
+            if not (low_text.isascii() and low_text.isdigit() and high_text.isascii() and high_text.isdigit()):
+                return None
+            low, high = int(low_text), int(high_text)
+            if low >= high:
+                return None
+        elif base.isascii() and base.isdigit():
+            low, high = int(base), 59 if slash else int(base)
+        else:
+            return None
+        if high > 59:
+            return None
+        minutes.update(range(low, high + 1, step))
+    return tuple(minute * 60 for minute in sorted(minutes)) or None
+
+
+def _up_to(seconds: tuple[int, ...], local: int) -> int:
+    """How many local seconds up to ``local`` fall on one of ``seconds`` within their hour, counted from a fixed
+    origin; only differences of two readings are used."""
+    hours, within = divmod(local, 3600)
+    return hours * len(seconds) + bisect.bisect_right(seconds, within)
+
+
+def _counted_span(seconds: tuple[int, ...], after: float, through: float, shift: int) -> tuple[int, float | None]:
+    """``(count, newest)`` of the firings in ``(after, through]`` of a minute pattern in a span whose zone offset is
+    ``shift`` seconds throughout: an instant fires when its local second of the hour is one of ``seconds``."""
+    first = math.floor(after) + shift
+    last = math.floor(through) + shift
+    count = _up_to(seconds, last) - _up_to(seconds, first)
+    if count == 0:
+        return 0, None
+    hours, within = divmod(last, 3600)
+    index = bisect.bisect_right(seconds, within) - 1
+    local = hours * 3600 + seconds[index] if index >= 0 else (hours - 1) * 3600 + seconds[-1]
+    return count, float(local - shift)
+
+
+def _offset_seconds(zone: ZoneInfo, moment: float) -> int | None:
+    offset: timedelta | None = datetime.fromtimestamp(moment, tz=zone).utcoffset()
+    if offset is None or offset != timedelta(seconds=int(offset.total_seconds())):
+        return None
+    return int(offset.total_seconds())
+
+
+# A span is counted directly in pieces of this length. A piece whose offset is the same at its start, its middle and
+# its end holds no clock change (changes in any zone a schedule can name are days apart at the closest), so its
+# firings are counted, not walked. Around a change the walk is kept continuous from the piece before it through a
+# day past it: where the clocks go back by less than an hour, a step pattern's second pass through the repeated
+# minutes is not fired at all when the walk reaches it from before the change, yet a walk restarted inside the
+# repeated stretch fires it, so neither counting that stretch nor restarting there keeps today's count.
+_COUNT_PIECE_S: float = 6 * 3600.0
+_WALK_PAST_CHANGE_S: float = 86400.0
+
+
+def _counted_minutes(cron: str, due: float, now: float, zone: ZoneInfo) -> MissedFirings | None:
+    """The missed firings of a schedule that fires at set minutes of every hour (``*/5 * * * *``, ``*/7 * * * *``),
+    counted piece by piece instead of walked (item 3734): after a year away the walk of a five-minute schedule in a
+    zone whose clocks change took seconds on the scheduler's loop. ``None`` for any other expression."""
     fields = cron.split()
     if len(fields) != _CRON_FIELDS or fields[1:] != ["*", "*", "*", "*"]:
         return None
-    step = _EVEN_MINUTES.get(fields[0])
-    offset: timedelta | None = zone.utcoffset(None)
-    if step is None or offset is None:
+    seconds = _minute_seconds(fields[0])
+    if seconds is None:
         return None
-    # A zone with an offset independent of the date has no clock changes. Use local seconds to keep the phase.
-    shift = int(offset.total_seconds())
-    # croniter's start is a datetime; it rounds the supplied due time to the nearest microsecond.
+    reject_random_cron(cron)
+    newest = due
+    older = 0
+    # The walk's start is a datetime; it rounds the supplied due time to the nearest microsecond.
     start = datetime.fromtimestamp(due, tz=zone).timestamp()
-    first = (math.floor(start) + shift) // step
-    last = (math.floor(now) + shift) // step
-    if last <= first:
-        return MissedFirings(newest=due, older=0)
-    return MissedFirings(newest=float(last * step - shift), older=last - first)
+    shift = _offset_seconds(zone, start)
+    # The piece before the current one: where it began, and the count and newest firing before it. A clock change
+    # discards that piece's counted result and walks from its start instead (see _COUNT_PIECE_S).
+    previous = (start, older, newest)
+    while start < now:
+        end = min(now, start + _COUNT_PIECE_S)
+        end_shift = _offset_seconds(zone, end)
+        if (
+            shift is None
+            or end_shift is None
+            or end_shift != shift
+            or _offset_seconds(zone, (start + end) / 2) != shift
+        ):
+            walk_from, older, newest = previous
+            end = min(now, end + _WALK_PAST_CHANGE_S)
+            for moment in _stream(cron, walk_from, zone):
+                if moment > end:
+                    break
+                newest = moment
+                older += 1
+            start, shift = end, _offset_seconds(zone, end)
+            previous = (start, older, newest)
+        else:
+            previous = (start, older, newest)
+            count, last = _counted_span(seconds, start, end, shift)
+            older += count
+            if last is not None:
+                newest = last
+            start, shift = end, end_shift
+    return MissedFirings(newest=newest, older=older)
 
 
 def newest_missed(cron: str, due: float, now: float, zone: ZoneInfo) -> MissedFirings:
     """The firings of ``cron`` from ``due`` (the schedule's next time, itself one, at or before ``now``) up to ``now``:
-    the newest, and how many came before it. The firings strictly after ``due`` are those of :func:`firings`."""
-    if fixed := _fixed_minutes(cron, due, now, zone):
-        return fixed
+    the newest, and how many came before it. The firings strictly after ``due`` are those of :func:`firings`. A
+    schedule that fires at set minutes of every hour is counted directly; any other expression is walked, so its
+    caller keeps that walk off the scheduler's loop."""
+    if counted := _counted_minutes(cron, due, now, zone):
+        return counted
     newest = due
     older = 0
     for moment in _stream(cron, due, zone):
