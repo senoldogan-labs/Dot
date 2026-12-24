@@ -70,7 +70,6 @@ from dotagent.desktop.types import (
     parse_ref,
 )
 from dotagent.desktop.views import ViewRequest
-from dotagent.policy.elements import Element
 from dotagent.vault import shown
 
 _log = get_logger("dotagent.desktop.session")
@@ -312,7 +311,7 @@ def _context_of(app: AppInfo, node: Node | None, lines: Mapping[str, str]) -> St
     return StepContext(
         role=role,
         app=app.name,
-        element=None if node is None else Element(role=node.role, name=node.label),
+        element=None if node is None else safety.judged_element(node.role, node.label, node.value),
         secure=node is not None and node.secure(),
         line=lines.get(app.name) if role == "terminal" else None,
     )

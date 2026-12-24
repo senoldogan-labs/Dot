@@ -433,7 +433,9 @@ yolo and free mode are what keep runs off those files.
    form it is in, else up to three levels up, as a chat's Send sits beside its box and a form's Pay a level above a
    button beside the field. Enter or a line break that names no field goes where the batch last put the focus (a fill, a
    click) and is judged there; where the batch named none, or a Tab moved the focus since, it sends what is not known
-   and asks as a send. A field whose surroundings show no button is judged by its name alone.
+   and asks as a send. A field whose surroundings show no button is judged by its name alone. In a Mac app a
+   heading, a group, a picture and a text, which no click presses by nature, count as paying when their words read as a
+   button's label ("Pay now", "Pay 24 €"), so a to-do line "Buy milk" asks nothing (item 4052).
 5. *The guard* (item 429): a message sent for you (`message_send`: an email, a chat or text message, a reply or a
    forward, through AppleScript, a messaging app, a Send button, an MCP tool whose name says it sends or posts, or a
    mailer of the command line; an MCP tool that invites, shares, answers an invitation or asks a person for access too,

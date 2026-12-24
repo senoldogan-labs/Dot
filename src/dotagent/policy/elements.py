@@ -38,9 +38,14 @@ _RECORD: str = r"(?!\s+(?:history|details|summary|status|number)\b)"
 FINANCIAL_ACTION: re.Pattern[str] = re.compile(
     rf"(?i)\b(?:buy now|buy it now|purchase{_RECORD}|place (?:your |my |the |a )?(?:order|bid)"
     rf"|(?:complete|confirm|submit|finish) (?:your |my |the )?(?:order|purchase{_RECORD}|payment|booking|checkout|bid)"
-    r"|order now|pay now|pay with|(?:continue|proceed|go) to pay|make (?:a )?payment|submit payment|bid now|donate"
+    r"|order now|pay now|pay with|(?:continue|proceed|go) to pay|make (?:a )?payment|(?:submit|send) payment|bid now"
+    r"|donate"
     r"|send money|wire transfer|add funds|top up"
-    r"|sat[ıi]n al|[şs]imdi [öo]de|[öo]deme yap|[öo]demeyi tamamla|al[ıi][şs]veri[şs]i tamamla"
+    r"|sat[ıi]n al(?:[ıi]n)?|(?:hemen|[şs]imdi) al|[şs]imdi [öo]de|[öo]deme yap|[öo]demeyi (?:tamamla|onayla)"
+    r"|al[ıi][şs]veri[şs]i tamamla"
+    r"|bestellung (?:abschlie(?:ß|ss)en|abschicken|aufgeben)|jetzt spenden"
+    r"|(?:jetzt|sofort|zahlungspflichtig|kostenpflichtig|verbindlich) (?:bestellen|buchen|kaufen|bezahlen)"
+    r"|(?:ile|g[üu]venle|hemen|kap[ıi]da) [öo]de(?:yin)?"
     r"|sipari[şs]i? (?:ver|onayla|tamamla)|ba[ğg][ıi][şs] yap|vahvista (?:tilaus|osto|maksu)|lahjoita)\b"
     # "Confirm and pay", "Agree & pay", "Onayla ve öde", "Tilaa ja maksa".
     r"|\s(?:and|&|ve|ja)\s+(?:pay|[öo]de|maksa)\b"
@@ -48,7 +53,12 @@ FINANCIAL_ACTION: re.Pattern[str] = re.compile(
     # "Order history" or "Ode to Joy" stay plain clicks.
     rf"|{_SENTENCE_START}(?:pay|buy|pre-?order|order(?=\s*$|\s+(?:now|today)\b)|öde|maksa|osta)\b"
     r"|^\s*[öo]de\s*$"
+    r"|^\s*mit (?:karte|kreditkarte|paypal|klarna|apple pay|google pay) bezahlen\s*$"
 )
+# A verb of paying that ends a label in Turkish and German. Beside an amount it is a call to pay on every control
+# ("249,90 TL öde"). Without one it leads somewhere ("Fatura öde", "Wo kaufen"), but for the small words that make a
+# button of it (:func:`_button_label_pays`). Finnish puts the verb first: "maksa" at the end is the liver.
+PAYING_END: re.Pattern[str] = re.compile(r"(?i)\b(?:öde(?:yin)?|bezahlen|kaufen)\s*$")
 # A verb that offers something for the amount of money its label names: "Rent HD $3.99", "Subscribe for €4.99/month",
 # "Upgrade · 99 TL". Without an amount, "Subscribe" stays a follow.
 PRICED_ACTION: re.Pattern[str] = re.compile(
@@ -131,7 +141,7 @@ def looks_like_key(text: str) -> bool:
 def _pays(text: str, booking: re.Pattern[str]) -> bool:
     if FINANCIAL_ACTION.search(text) is not None:
         return True
-    offers: bool = PRICED_ACTION.search(text) is not None or booking.search(text) is not None
+    offers: bool = any(pattern.search(text) is not None for pattern in (PRICED_ACTION, booking, PAYING_END))
     return offers and bool(find_amounts(text))
 
 
@@ -161,11 +171,66 @@ def typing_reasons(element: Element | None, text: str | None) -> list[str]:
     return list(dict.fromkeys(reasons))
 
 
+# The longest name that is read as a control's label whatever its role (item 4052): a heading, a group or a picture
+# named "Pay now" pays when it is clicked, but a paragraph that only speaks of paying is no control that pays, and a
+# paragraph is longer than a label. A control of a clickable role keeps its whole name read, as before.
+_LABEL_CHARS: int = 80
+# The small words a button adds to its paying words, in the four languages the patterns read: "Pay securely", "Pay
+# with PayPal", "Hemen satın al", "Kart ile öde", "Sicher bezahlen", "Maksa nyt". Anything else beside the paying
+# words is a text that speaks of paying ("Buy milk", "pay you back tomorrow"), not a button's label.
+_BUTTON_WORDS: frozenset[str] = frozenset(
+    (  # noqa: SIM905 - a word list reads as words, not as a list literal
+        "now today securely secure online here please with via by card credit debit your my the a an for from at "
+        "in full confirm agree accept continue proceed and month monthly year für fuer "
+        "annually apple google paypal visa mastercard amex klarna mobilepay vipps euro euros dollar dollars lira "
+        "eur usd gbp try tl chf jpy cad aud sek nok dkk pln şimdi simdi hemen güvenle guvenle güvenli guvenli ile "
+        "kart kredi kartı karti kartıyla kartiyla siparişi siparisi sipariş siparis ödemeyi odemeyi onayla kabul "
+        "et ve jetzt sofort sicher mit karte kreditkarte und kostenpflichtig nyt turvallisesti kortilla vahvista "
+        "tilaa ja pay hd per mo later sonra später spaeter myöhemmin zahlungspflichtig verbindlich"
+        " kapıda kapida taksitle havale masterpass swish twint ideal"
+    ).split()
+)
+_WORD: re.Pattern[str] = re.compile(r"[^\W\d_]+")
+
+
+def _button_label_pays(label: str) -> bool:
+    """Whether ``label`` reads as a button's label that pays (item 4052): paying words, with nothing beside them but an
+    amount and :data:`_BUTTON_WORDS` ("Kart ile öde", "Pay 24 €"). "Buy tickets" says more and is none. A priced or
+    booking verb still needs its amount, as in :func:`label_asks_to_pay`."""
+    amount: bool = bool(find_amounts(label))
+    patterns: tuple[re.Pattern[str], ...] = (
+        (FINANCIAL_ACTION, PAYING_END, PRICED_ACTION, BOOKING_LABEL) if amount else (FINANCIAL_ACTION, PAYING_END)
+    )
+    for pattern in patterns:
+        for match in pattern.finditer(label):
+            rest: str = label[: match.start()] + " " + label[match.end() :]
+            if not amount and any(char.isdigit() for char in rest):
+                continue
+            words: list[str] = _WORD.findall(rest.casefold().replace("\u0307", ""))
+            # A verb of paying alone ("Kaufen" over a list of flats) is a heading as well as a button.
+            bare: bool = pattern is PAYING_END and not amount and not words
+            if not bare and all(word in _BUTTON_WORDS for word in words):
+                return True
+    return False
+
+
 def clicking_reasons(element: Element | None, clickable_roles: Collection[str]) -> list[str]:
-    """Reasons a click on ``element`` is sensitive; only elements of ``clickable_roles`` are judged by their name."""
-    if element is None or element.role not in clickable_roles:
+    """Reasons a click on ``element`` is sensitive. Money is judged by the name whatever the role (item 4052: a
+    window's "Pay now" may be a heading, a group, a picture or a text, and clicking it pays all the same), but on a
+    role no click presses only when the name reads as a button's label (:func:`_button_label_pays`), within the
+    length of a label (:data:`_LABEL_CHARS`): a to-do line "Buy milk" is no payment. The other reasons (deleting,
+    sending, posting, following) stay with ``clickable_roles``: a heading "Sent" that asked a question would be
+    friction, not safety."""
+    if element is None:
         return []
-    return naming_reasons(element)
+    if element.role in clickable_roles:
+        return naming_reasons(element)
+    # Blanks inside the name count once: "Pay" and "now" a hundred blanks apart is the label it reads as, not a
+    # paragraph (item 4052).
+    label: str = " ".join(element.name.split())
+    if len(label) <= _LABEL_CHARS and _button_label_pays(label):
+        return ["financial"]
+    return []
 
 
 def naming_reasons(element: Element | None) -> list[str]:

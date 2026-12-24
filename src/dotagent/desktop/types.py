@@ -75,6 +75,13 @@ INTERACTIVE_ROLES: frozenset[str] = frozenset(
 )
 
 
+# The roles whose words may sit in ``AXValue`` rather than in a title or description (item 4052): a static text
+# carries its text there, and a heading, a group or a picture in web content may do the same, so a click on one is
+# judged by that value when it has no label. Here, of the types, so the pure judgement reads it without the
+# accessibility frameworks (item 1270).
+VALUE_LABEL_ROLES: frozenset[str] = frozenset({"AXStaticText", "AXHeading", "AXGroup", "AXImage"})
+
+
 @dataclass(frozen=True, slots=True)
 class Point:
     x: float

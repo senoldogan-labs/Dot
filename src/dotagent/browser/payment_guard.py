@@ -42,7 +42,7 @@ import re
 import secrets
 from typing import Final
 
-from dotagent.policy.elements import BOOKING_LABEL, FINANCIAL_ACTION, PRICED_ACTION
+from dotagent.policy.elements import BOOKING_LABEL, FINANCIAL_ACTION, PAYING_END, PRICED_ACTION
 from dotagent.policy.spend import CURRENCY_CODES, CURRENCY_SIGNS
 
 # What a page calls to tell Dot of a press it stopped.
@@ -345,7 +345,7 @@ PAYMENT_GUARD_SCRIPT: Final[str] = _GUARD_TEMPLATE.replace(
             "binding": PAYMENT_GUARD_BINDING,
             "marker": _GUARD_MARKER,
             "pays": [js_source(FINANCIAL_ACTION)],
-            "offers": [js_source(PRICED_ACTION), js_source(BOOKING_LABEL)],
+            "offers": [js_source(PRICED_ACTION), js_source(BOOKING_LABEL), js_source(PAYING_END)],
             "amount": _amount_source(),
             "events": list(_PRESS_EVENTS),
             "armedMs": ARMED_MS,
