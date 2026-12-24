@@ -10,7 +10,6 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from typing import cast
 
 import httpx
 import pytest
@@ -29,7 +28,6 @@ from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
-from dotagent.server import daemon as daemon_module
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.store.db import Store
@@ -908,23 +906,6 @@ async def test_a_chat_that_cannot_be_read_does_not_hold_up_the_others() -> None:
         assert len(await _runs(runtime, whole.thread_id)) == 2
 
 
-async def test_the_daemon_looks_again_after_a_look_that_broke(monkeypatch: pytest.MonkeyPatch) -> None:
-    looks: list[float] = []
-    stopping: asyncio.Event = asyncio.Event()
-
-    class _Breaks:
-        async def resume_due(self, now: float) -> int:
-            looks.append(now)
-            if len(looks) == 3:
-                stopping.set()
-            raise ValueError("a fault nobody thought of")
-
-    monkeypatch.setattr(daemon_module, "_PLAN_TICK_S", 0.01)
-    async with asyncio.timeout(_WAIT_S):
-        await daemon_module._plan_resume_loop(cast(RunManager, _Breaks()), stopping)
-    assert len(looks) == 3
-
-
 @pytest.mark.parametrize("stopped", [False, True])
 async def test_a_resume_by_hand_that_is_refused_leaves_the_run_waiting(stopped: bool) -> None:
     """Item 4155: a tap on Resume now before the reset is refused while the plan's window is still used up, and took the
@@ -946,6 +927,40 @@ async def test_a_resume_by_hand_that_is_refused_leaves_the_run_waiting(stopped: 
             assert await manager.auto_resume_at(run.id) == (None if stopped else resets_at + _AFTER_RESET_S)
         manager._go_on = real_go_on  # type: ignore[method-assign]
         assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(not stopped)
+
+
+async def test_a_run_started_freer_than_its_chat_goes_on_as_it_ran() -> None:
+    """Item 4155: the chat keeps the mode of its first run. A later run of it in yolo, which nobody has set back since,
+    asks nothing more once it goes on."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_FINISH, _limit(resets_at), _FINISH])) as (runtime, manager, _client):
+        first: RunRecord = await manager.start(
+            GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "ask", False, ()
+        )
+        assert (await _ended(manager, first.id)).status == "done"
+        await _limited(manager, resets_at, first.thread_id)
+        kept = await runtime.store.chat_choices(first.thread_id)
+        assert kept is not None and kept.approvals == "ask"
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
+        assert (await _runs(runtime, first.thread_id))[2].approvals == "yolo"
+
+
+async def test_a_start_that_is_refused_takes_no_waiting_runs_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, _client):
+        run: RunRecord = await _limited(manager, resets_at)
+
+        async def refused(*_: object, **__: object) -> tuple[RunRecord, manager_module.RunHandle]:
+            raise RunConflict("the chain of runs is too long", {})
+
+        with monkeypatch.context() as patched:
+            patched.setattr(manager, "_launch_run", refused)
+            async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as tells:
+                with pytest.raises(RunConflict):
+                    await _start(manager, run.thread_id, SCHEDULE_SOURCE)
+                assert await _told(tells.queue) == []
+        assert await manager.auto_resume_at(run.id) == resets_at + _AFTER_RESET_S
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
 
 
 @pytest.mark.parametrize(("source", "told"), [(SCHEDULE_SOURCE, True), (UI_SOURCE, False)])

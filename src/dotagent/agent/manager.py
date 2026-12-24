@@ -27,9 +27,11 @@ from dotagent.agent.attachments import (
 from dotagent.agent.bounds import bounded_tools
 from dotagent.agent.busy import OpenTask, RouteVerdict, is_separate, route_message
 from dotagent.agent.chat_choices import (
+    CHAT_APPROVALS,
     CHAT_MODEL,
     MessageChoices,
     ResumeChoices,
+    approvals_since,
     first_chat_mode,
     message_choices,
     picked_over,
@@ -5344,23 +5346,34 @@ class RunManager:
     async def _leave_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
         """Take out ``entry``, whose run does not go on by itself, and tell the owner ``why``: it waits for them."""
         await self._forget_plan_resume(entry)
+        await self._tell_not_resumed(entry, why)
+
+    async def _tell_not_resumed(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
         await tell_owner(self._runtime.bus, "Görev devam edemedi", why, f"#/runs/{entry.run_id}", "system", "")
 
-    async def _overtake_plan_resumes(self, thread_id: str, source: str) -> None:
-        """A run of ``source`` starts in the chat ``thread_id``: one that waits there for the plan's reset no longer
-        goes on by itself (4066), read from the store so another process's entry drops too. The owner is told when no
-        message of theirs started that run (item 4155): a schedule's in their chat, say."""
-        entries: list[plan_limit_resumes.PlanLimitResume] = [
-            entry
-            for entry in (await plan_limit_resumes.stored(self._runtime.store)).values()
-            if entry.thread_id == thread_id and not entry.dropped
-        ]
-        if not entries and thread_id not in self._plan_arming:
-            return
-        await self._drop_plan_resumes((), (thread_id,), False)
+    @asynccontextmanager
+    async def _overtaking_plan_resumes(self, thread_id: str | None, source: str) -> AsyncIterator[None]:
+        """While a run of ``source`` starts in the chat ``thread_id``: one that waits there for the plan's reset no
+        longer goes on by itself (4066), read from the store so another process's entry drops too. A start that is
+        refused leaves it waiting; else the owner is told when no message of theirs started the run (item 4155): a
+        schedule's in their chat, say. A resume is excepted, told by its source, not by what it resumes (a new message
+        after a failed run goes on from one too)."""
+        entries: list[plan_limit_resumes.PlanLimitResume] = []
+        if thread_id is not None and source != RESUME_SOURCE:
+            stored: dict[str, plan_limit_resumes.PlanLimitResume] = await plan_limit_resumes.stored(self._runtime.store)
+            entries = [entry for entry in stored.values() if entry.thread_id == thread_id and not entry.dropped]
+            if entries or thread_id in self._plan_arming:
+                await self._drop_plan_resumes((), (thread_id,), False)
+        before: list[tuple[int, ...]] = [self._plan_drops_of(entry.run_id, entry.thread_id) for entry in entries]
+        try:
+            yield
+        except DotError:
+            for entry, drops in zip(entries, before, strict=True):
+                await self._keep_plan_resume(entry, drops)
+            raise
         if source in _NOBODY_STARTED or source in _CARRIED_SOURCES:
             for entry in entries:
-                await self._leave_plan_resume(entry, _PLAN_OVERTAKEN)
+                await self._tell_not_resumed(entry, _PLAN_OVERTAKEN)
 
     async def _plan_resume_failed(self, entry: plan_limit_resumes.PlanLimitResume, now: float, error: DotError) -> None:
         """A start of ``entry`` that failed is tried again, :data:`MOST_RETRIES` times at most; then the entry goes
@@ -6573,8 +6586,10 @@ class RunManager:
         if reason is None:
             raise RunConflict("this run cannot be resumed", {"run_id": old.id, "status": old.status})
         resumption: Resumption = await self._resumption(old, reason, calls, automatic)
-        kept: ChatChoices | None = await self._runtime.store.chat_choices(old.thread_id)
-        shown: ApprovalMode | None = None if kept is None else kept.approvals
+        picked: ApprovalMode | None = approvals_since(
+            await self._runtime.store.last_event(old.id, "run_queued"),
+            await self._runtime.store.chat_choices(old.thread_id),
+        )
         cut_off: HandOff = reason
         run, _ = await self._launch(
             old.goal,
@@ -6585,7 +6600,7 @@ class RunManager:
             None,
             chosen.effort,
             chosen.speed,
-            old.approvals if shown is None else stricter_approvals(old.approvals, shown),
+            old.approvals if picked is None else stricter_approvals(old.approvals, picked),
             old.goal_mode,
             RunOpening(
                 text=resume_note(old.goal, resumption),
@@ -6893,30 +6908,27 @@ class RunManager:
         entered: StopMarks = self._entered_marks()
         # Here before a new chat is made for it; its thread's own stops are read where the run is stored.
         self._refuse_stopped_start(entered, (), thread_id)
-        # Something else goes on in the chat. A resume is excepted, told by its source, not ``opening.resumed`` (a new
-        # message after a failed run carries one too).
-        if thread_id is not None and source != RESUME_SOURCE:
-            await self._overtake_plan_resumes(thread_id, source)
         under_way: asyncio.Event = asyncio.Event()
         self._launches.add(under_way)
         try:
-            return await self._launch_run(
-                goal,
-                mode,
-                model,
-                thread_id,
-                source,
-                parent_run_id,
-                effort,
-                speed,
-                approvals,
-                goal_mode,
-                opening,
-                agent_id,
-                team_id,
-                entered,
-                sent_claim=sent_claim,
-            )
+            async with self._overtaking_plan_resumes(thread_id, source):
+                return await self._launch_run(
+                    goal,
+                    mode,
+                    model,
+                    thread_id,
+                    source,
+                    parent_run_id,
+                    effort,
+                    speed,
+                    approvals,
+                    goal_mode,
+                    opening,
+                    agent_id,
+                    team_id,
+                    entered,
+                    sent_claim=sent_claim,
+                )
         finally:
             self._launches.discard(under_way)
             under_way.set()
@@ -7308,6 +7320,7 @@ class RunManager:
                     **({} if opening.mode_audit is None else opening.mode_audit.event_data()),
                     "model": model_ref,
                     CHAT_MODEL: None if chats is None else chats.model,
+                    CHAT_APPROVALS: None if chats is None else chats.approvals,
                     "effort": asked_level,
                     "speed": speed,
                     "approvals": approval_mode,
