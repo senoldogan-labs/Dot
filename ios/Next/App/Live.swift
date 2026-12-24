@@ -519,6 +519,8 @@ struct ChatListView: View {
         .focusEffectDisabled()
         .pageGround()
         .contentMargins(.bottom, searchFoot, for: .scrollContent)
+        // The rows fade before they reach the field, whose glass let their words stand among its own (item 4159).
+        .overlay(alignment: .bottom) { FootFade(ground: Tone.ground).frame(height: searchFoot + FootFade.rise) }
         .overlay {
             // No empty state over a foot that acts: a search's hidden matches, or older chats still to read (item 3583).
             if rows.isEmpty && !query.isEmpty && footer.hiddenCount == nil && !footer.showsMoreChats {
