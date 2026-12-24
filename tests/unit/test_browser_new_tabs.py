@@ -253,16 +253,21 @@ async def test_a_new_tab_that_is_handed_over_is_returned_and_stays_open(ids: Non
 
 
 class _HeldDownload:
-    """A download a self-closing tab began before it was a tab (item 4012)."""
+    """A download a self-closing tab began before it was a tab (item 4012), held back while ``gate`` is unset."""
 
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, gate: asyncio.Event | None = None) -> None:
         self.page: Page = page
         self.url: str = "https://files.example/held.txt"
         self.suggested_filename: str = "held.txt"
+        self.gate: asyncio.Event | None = gate
+        self.saving: asyncio.Event = asyncio.Event()
         self.saved: asyncio.Event = asyncio.Event()
         self.cancelled: asyncio.Event = asyncio.Event()
 
     async def save_as(self, target: Path) -> None:
+        self.saving.set()
+        if self.gate is not None:
+            await self.gate.wait()
         target.write_bytes(b"held")  # noqa: ASYNC240 - a fake download, written at once
         self.saved.set()
 
@@ -456,4 +461,103 @@ async def test_tabs_made_clean_while_a_download_is_held_cancel_it(tmp_path: Path
     cast(Any, browser)._close_let_go = close_let_go
     await browser._take_in(page, Lineage(thread, thread.cleaned), None)
     await asyncio.wait_for(download.cancelled.wait(), 5)
+    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 - the folder a download would land in
+
+
+async def _told_tab_closes_during_the_save(
+    tmp_path: Path, keep_other: bool
+) -> tuple[BrowserSession, ThreadTabs, Tab, Tab | None]:
+    """Item 4024: a self-closing popup's download is noted on its opener, which closes while the file saves."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    opened: _ClosedPage = _ClosedPage("https://files.example/", closed=False)
+    opener: Tab = Tab(page=cast(Page, opened))
+    other: Tab = Tab(page=cast(Page, _ClosedPage("https://files.example/other", closed=False)))
+    thread: ThreadTabs = ThreadTabs(tabs=[opener, other] if keep_other else [opener])
+    browser._threads["chat"] = thread
+    page: Page = _closed_page("https://files.example/download-and-close")
+    gate: asyncio.Event = asyncio.Event()
+    download: _HeldDownload = _HeldDownload(page, gate)
+
+    async def register(tab: Tab) -> list[Any]:
+        return [download]
+
+    cast(Any, browser)._register = register
+    await browser._take_in(page, Lineage(thread, thread.cleaned), opener)
+    await asyncio.wait_for(download.saving.wait(), 5)
+    opened.closed = True
+    thread.remove(opener)
+    gate.set()
+    while browser._answering:
+        await asyncio.gather(*browser._answering)
+    assert (tmp_path / "held.txt").read_bytes() == b"held"
+    return browser, thread, opener, other if keep_other else None
+
+
+async def test_a_download_note_moves_when_the_tab_to_tell_closes_during_the_save(tmp_path: Path) -> None:
+    """Item 4024: the tab picked to carry the note closes while the file saves; a tab the chat still has is told,
+    once, and the closed tab keeps nothing unread."""
+    _browser, thread, opener, other = await _told_tab_closes_during_the_save(tmp_path, keep_other=True)
+    assert other is not None
+    told: list[str] = [note for note in other.notes if note.startswith("download saved to")]
+    assert len(told) == 1, other.notes
+    assert opener.notes == [] and list(thread.waiting_notes) == []
+
+
+async def test_a_download_note_waits_when_the_last_tab_closes_during_the_save(tmp_path: Path) -> None:
+    """Item 4024: no tab of the chat is left once the saving ends; the note waits for its next tab, once."""
+    _browser, thread, opener, _other = await _told_tab_closes_during_the_save(tmp_path, keep_other=False)
+    told: list[str] = [note for note in thread.waiting_notes if note.startswith("download saved to")]
+    assert len(told) == 1, list(thread.waiting_notes)
+    assert opener.notes == []
+
+
+async def test_a_waiting_note_is_kept_when_the_chats_tabs_are_released(tmp_path: Path) -> None:
+    """Item 4024: releasing a chat's tabs does not drop what waited to be told; its next tab carries it."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    thread: ThreadTabs = ThreadTabs()
+    thread.waiting_notes.append("download saved to held.txt")
+    browser._threads["chat"] = thread
+    await browser.release_thread("chat")
+
+    fresh: Page = _page("about:blank", "T-fresh")
+
+    async def context(_unattended: bool = False) -> Any:
+        return SimpleNamespace()
+
+    async def new_tab(_context: Any) -> Page:
+        return fresh
+
+    async def register(tab: Tab) -> list[Any]:
+        return []
+
+    async def no_cap(_thread: ThreadTabs) -> None:
+        return None
+
+    cast(Any, browser)._ensure_context = context
+    cast(Any, browser)._new_tab = new_tab
+    cast(Any, browser)._register = register
+    cast(Any, browser)._enforce_cap = no_cap
+    async with browser._locked("chat", opens=True) as reopened:
+        tab: Tab = await browser._create_tab(reopened)
+    assert tab.notes == ["download saved to held.txt"]
+
+
+async def test_a_held_download_of_a_page_no_chat_holds_is_cancelled_when_its_setup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4024: a page no chat holds whose setup fails has its held download cancelled, not saved for nobody."""
+    config = load_default_config()
+    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
+    page: Page = cast(Page, _ClosedPage("https://files.example/download", closed=False))
+    download: _HeldDownload = _HeldDownload(page)
+    early: EarlyEvents = EarlyEvents(page)
+    await early._hear_download(cast(Any, download))
+    browser._early[page] = early
+    await _setup_fails(browser, monkeypatch)
+    with pytest.raises(BrowserError, match="guard"):
+        await browser._register(Tab(page=page))
+    await asyncio.wait_for(download.cancelled.wait(), 5)
+    await asyncio.gather(*browser._answering)
     assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 - the folder a download would land in

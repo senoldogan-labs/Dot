@@ -16,7 +16,7 @@ import os
 import re
 import secrets
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -1397,6 +1397,9 @@ class BrowserSession:
         self._launch_lock: asyncio.Lock = asyncio.Lock()
         self._tab_lock: asyncio.Lock = asyncio.Lock()
         self._threads: dict[str, ThreadTabs] = {}
+        # What a chat is still to be told once its tabs are released, by chat (item 4024): a note that waited for
+        # its next tab (item 4017) is not dropped with the tabs, and its next tab carries it.
+        self._kept_waiting_notes: dict[str, deque[str]] = {}
         # The values filled into each thread's pages from the password manager (item 493), which no result of the
         # browser tools of the thread shows, each with the monotonic time it is let go at (:func:`values_to_keep`): kept
         # apart from its tabs, which an idle thread lets go of while its chat goes on.
@@ -2341,10 +2344,15 @@ class BrowserSession:
         return closing
 
     async def release_thread(self, thread_id: str) -> None:
-        """Close the tabs of a thread that is finished."""
+        """Close the tabs of a thread that is finished; what waited to be told on its next tab is kept for the
+        chat (item 4024), whose next tab carries it."""
         thread: ThreadTabs | None = self._threads.pop(thread_id, None)
         if thread is None:
             return
+        if thread.waiting_notes:
+            kept: deque[str] = self._kept_waiting_notes.setdefault(thread_id, deque(maxlen=thread.waiting_notes.maxlen))
+            kept.extend(thread.waiting_notes)
+            thread.waiting_notes.clear()
         for tab in list(thread.tabs):
             await self._close_tab_object(thread, tab)
 
@@ -2476,15 +2484,15 @@ class BrowserSession:
             if page.is_closed():
                 still_open: Tab | None = _tab_to_tell(thread, told)
                 if still_open is not None:
-                    self._save_held(still_open, downloads)
+                    self._save_held(still_open, downloads, thread)
                     add_note(still_open, closed_popup_note(page.url))
                 else:
                     # No tab of the chat is left to note it on (item 4017): the file is saved all the same, and
                     # what would be noted waits for the chat's next tab.
                     thread.waiting_notes.append(closed_popup_note(page.url))
-                    self._save_held_tabless(thread, tab, downloads)
+                    self._save_held(tab, downloads, thread)
                 return
-            self._save_held(tab, downloads)
+            self._save_held(tab, downloads, thread)
             if opener_tab is None:
                 # Its opener is gone: a script may have run in it, which a thread left with no tab has forgotten.
                 thread.scripted = thread.scripted or thread.ran_script
@@ -2655,7 +2663,7 @@ class BrowserSession:
         except Exception as error:  # noqa: BLE001 - _popup_lost raises it unless the page or the browser is gone
             self._popup_lost(error, page, None)
             return
-        self._save_held(tab, downloads)
+        self._save_held(tab, downloads, None)
         await self._check_orphan(page)
 
     def _on_orphan_navigated(self, page: Page, frame: PlaywrightFrame) -> None:
@@ -2731,33 +2739,38 @@ class BrowserSession:
             quota_bytes=self._config.download_quota_mb * 1024 * 1024,
         )
 
-    def _save_held(self, tab: Tab, downloads: Sequence[Download]) -> None:
+    def _save_held(self, tab: Tab, downloads: Sequence[Download], thread: ThreadTabs | None) -> None:
         """Save downloads a page began before it was a tab, noted on ``tab``: the tab itself, or the tab of its chat
-        that is still open when it closed itself (item 4012)."""
-        for download in downloads:
-            # A task, as Playwright's own handler of a download is: the tab does not wait for the file.
-            saving: asyncio.Task[None] = asyncio.create_task(
-                save_held(tab, self._downloads, self._download_limits(), download)
-            )
-            self._answering.add(saving)
-            saving.add_done_callback(self._answering.discard)
-
-    def _save_held_tabless(self, thread: ThreadTabs, tab: Tab, downloads: Sequence[Download]) -> None:
-        """Save downloads of a tab that closed itself while its chat has no other tab (item 4017): each note the
-        saving makes goes to a tab the chat has by then, or waits for its next one with the rest."""
+        that is still open when it closed itself (item 4012). ``thread`` is the chat the note belongs to, ``None``
+        for a page no chat holds. The tab to tell is picked before the file saves, so one that closes while it
+        saves would keep the note unread (item 4024): what is still unread on it once the saving ends moves to a
+        tab the chat has by then, or waits for its next one (item 4017), also when its tabs were released meanwhile.
+        Clearing the closed tab as the notes move keeps each told once, however many savings end together."""
+        thread_id: str | None = next((name for name, held in self._threads.items() if held is thread), None)
         for download in downloads:
 
             async def save_one(held: Download = download) -> None:
                 await save_held(tab, self._downloads, self._download_limits(), held)
+                if thread is None or not tab.notes:
+                    return
+                current: ThreadTabs | None = self._threads.get(thread_id) if thread_id is not None else thread
+                if current is not None and tab in current.tabs and not tab.page.is_closed():
+                    return  # the chat still reads this tab's notes where they are
                 notes: list[str] = tab.notes[:]
                 tab.notes.clear()
-                open_tab: Tab | None = _tab_to_tell(thread, None)
+                open_tab: Tab | None = _tab_to_tell(current, None) if current is not None else None
                 for text in notes:
                     if open_tab is not None:
                         add_note(open_tab, text)
-                    else:
-                        thread.waiting_notes.append(text)
+                    elif current is not None:
+                        current.waiting_notes.append(text)
+                    elif thread_id is not None:
+                        kept: deque[str] = self._kept_waiting_notes.setdefault(
+                            thread_id, deque(maxlen=thread.waiting_notes.maxlen)
+                        )
+                        kept.append(text)
 
+            # A task, as Playwright's own handler of a download is: the tab does not wait for the file.
             saving: asyncio.Task[None] = asyncio.create_task(save_one())
             self._answering.add(saving)
             saving.add_done_callback(self._answering.discard)
@@ -2807,23 +2820,18 @@ class BrowserSession:
     def _dispose_held(self, tab: Tab, downloads: Sequence[Download]) -> None:
         """Downloads a tab began before it was one, when its setup failed and no caller is handed them (item
         4017): saved when the page is still open and the tab still the chat's, noted where the chat can be told
-        (a tab it has, or its next one), and cancelled otherwise."""
+        (a tab it has, or its next one), and cancelled otherwise. A page no chat holds is cancelled too (item
+        4024): its setup failed, so it was never held to the page rules, and no chat could be told of the file."""
         if not downloads:
             return
         lineage: Lineage | None = tab.lineage
-        if tab.page.is_closed() or (lineage is not None and not self._lives(lineage)):
+        if tab.page.is_closed() or lineage is None or not self._lives(lineage):
             cancelling: asyncio.Task[None] = asyncio.create_task(cancel_held(downloads))
             self._answering.add(cancelling)
             cancelling.add_done_callback(self._answering.discard)
             return
-        if lineage is None:
-            self._save_held(tab, downloads)
-            return
         open_tab: Tab | None = _tab_to_tell(lineage.thread, None)
-        if open_tab is not None:
-            self._save_held(open_tab, downloads)
-        else:
-            self._save_held_tabless(lineage.thread, tab, downloads)
+        self._save_held(open_tab if open_tab is not None else tab, downloads, lineage.thread)
 
     def _note_birth(self, tab: Tab, target: str, opener: str) -> None:
         """Remember the tab Chrome just made for one of ours as of that one's thread (item 3993): once the opener
@@ -2893,7 +2901,7 @@ class BrowserSession:
                 with contextlib.suppress(Exception):
                     await page.close()
                 raise
-            self._save_held(tab, downloads)
+            self._save_held(tab, downloads, thread)
             if page.is_closed():
                 # Closed while it was registered, as registering it would have failed before item 4012.
                 raise BrowserError("opening a tab failed", {"error": "the tab closed itself while it was opened"})
@@ -2941,6 +2949,8 @@ class BrowserSession:
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None:
             thread = ThreadTabs()
+            # What waited to be told before the chat's tabs were released (item 4024) waits on this record now.
+            thread.waiting_notes.extend(self._kept_waiting_notes.pop(thread_id, ()))
             self._threads[thread_id] = thread
         async with thread.lock:
             await self._ensure_context(self._unattended(thread_id))
