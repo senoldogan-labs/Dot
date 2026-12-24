@@ -7686,6 +7686,8 @@ class RunManager:
             runtime.bus, runtime.store, run, None if opening.resumed is None else opening.resumed.from_run_id
         )
         await _start_side_tasks(runtime, run, side_tasks)
+        # No run works before the saved keys' values are masked (item 4079), so that none meets one in the open.
+        await runtime.saved_keys.masked()
         agent: AgentRun = AgentRun(runtime, run, gate, cancel, inbox, self, opening, len(gate.words))
         runtime.peers.begin(run.id, run.thread_id, run.goal)
         runtime.browsers.unattended(run.thread_id, await self._nobody_watches(run))

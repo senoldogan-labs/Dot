@@ -234,6 +234,8 @@ class SecretAnswer(FrozenModel):
     label: str
     kind: SecretKind
     value: str = Field(repr=False)
+    # The saved key the value was read from (item 4079), whose deletion ends the hold; None for a value the owner typed.
+    key_id: str | None = None
 
 
 def card_answers(args: JsonObject, value: str | None, answers: dict[str, str] | None) -> list[SecretAnswer]:
@@ -381,7 +383,15 @@ def save_secrets(thread_id: str, answers: Sequence[SecretAnswer], now: float | N
         entries: dict[str, dict[str, object]] = _live(_read(path), at)
         for answer, value in zip(answers, values, strict=True):
             replaced: dict[str, object] | None = entries.get(answer.name)
-            entries[answer.name] = {"value": value, "label": answer.label[:200], "kind": answer.kind, "until": until}
+            entry: dict[str, object] = {
+                "value": value,
+                "label": answer.label[:200],
+                "kind": answer.kind,
+                "until": until,
+            }
+            if answer.key_id is not None:
+                entry["key"] = answer.key_id
+            entries[answer.name] = entry
             saved.append(HeldSecret(name=answer.name, label=answer.label[:200], until=until, replaced=replaced))
         _write(path, entries)
     hold_filled(
@@ -421,6 +431,36 @@ def forget_secrets(
             changed = True
         if changed:
             _write(path, entries)
+
+
+def mark_held(thread_id: str, name: str, value: str, key_id: str) -> None:
+    """Mark the chat's hold of ``value`` under ``name`` as the saved key ``key_id`` (item 4079), when it still holds
+    it: a value given since is the owner's own and stays unmarked."""
+    path: Path = _path(thread_id)
+    with _lock:
+        entries: dict[str, dict[str, object]] = _live(_read(path), time.time())
+        entry: dict[str, object] | None = entries.get(name)
+        if entry is None or entry["value"] != value:
+            return
+        entries[name] = {**entry, "key": key_id}
+        _write(path, entries)
+
+
+def forget_key_holds(key_id: str) -> None:
+    """Drop, in every chat, each hold that came from the saved key ``key_id`` (item 4079), and no other: a value of the
+    same name that the owner typed stays."""
+    folder: Path = held_dir()
+    if not folder.is_dir():
+        return
+    now: float = time.time()
+    with _lock:
+        for path in folder.glob("*.json"):
+            entries: dict[str, dict[str, object]] = _live(_read(path), now)
+            left: dict[str, dict[str, object]] = {
+                name: entry for name, entry in entries.items() if entry.get("key") != key_id
+            }
+            if len(left) != len(entries):
+                _write(path, left)
 
 
 def held_secrets(thread_id: str, now: float | None = None) -> list[HeldSecret]:

@@ -1,7 +1,7 @@
 """Routes of Dot's own vault (item 621), Settings › Access › Passwords: the list of the logins, cards and contacts the
-owner saved,
-one item, and saving, changing and removing one; the eye, which shows one secret part to Dot Pair on this Mac; its note
-that it shows a value (item 3772); and an import of the logins of a CSV export.
+owner saved, one item, and saving, changing and removing one; the eye, which shows one secret part to Dot Pair on this
+Mac; its note that it shows a value (item 3772); and an import of the logins of a CSV export. Also the list and the
+deletion of the keys kept from secret cards (item 4079, :mod:`dotagent.vault.saved_keys`): no route gives a value.
 
 What a ``GET`` answers holds no secret: the database's records, which never do. ``POST`` and ``PUT`` take the values
 (the models of the requests hold them as ``SecretStr``, so that no repr, log line or error shows one), ``DELETE``
@@ -22,6 +22,7 @@ from dotagent.server.guard import DOT_PAIR, mac_only_context
 from dotagent.server.routes_accounts import on_this_mac
 from dotagent.store.models import VaultRecord
 from dotagent.vault.items import ITEM_DRAFT, ImportReport
+from dotagent.vault.saved_keys import SavedKey
 from dotagent.vault.shown import NOTE_HELD_MOST_S, note_shown
 
 # The most answers to a page's note held at once.
@@ -39,6 +40,12 @@ class VaultList(FrozenModel):
 
 class Removed(FrozenModel):
     id: str
+
+
+class SavedKeyList(FrozenModel):
+    """The keys the owner kept from secret cards (item 4079), never their values."""
+
+    keys: list[SavedKey]
 
 
 class RevealRequest(FrozenModel):
@@ -180,10 +187,26 @@ def _register_card_photo_route(router: APIRouter) -> None:
     """Register the card photo route, after the item routes as before."""
 
 
+def _register_key_routes(router: APIRouter, ctx: ServerContext) -> None:
+    """Register the list and delete routes of the saved keys."""
+
+    @router.get("/keys")
+    async def saved_keys() -> SavedKeyList:
+        """The saved keys by name: no value is among them, and no route gives one."""
+        return SavedKeyList(keys=await ctx.runtime.saved_keys.keys())
+
+    @router.delete("/keys/{key_id}")
+    async def remove_saved_key(key_id: str) -> Removed:
+        """Delete a saved key: its Keychain item, its record and every chat's hold that came from it."""
+        await ctx.runtime.saved_keys.remove(key_id)
+        return Removed(id=key_id)
+
+
 def vault_items_router(ctx: ServerContext) -> APIRouter:
     router: APIRouter = APIRouter(prefix="/api/vault")
     _register_item_routes(router, ctx)
     _register_one_item_routes(router, ctx)
     _register_shown_route(router)
     _register_card_photo_route(router)
+    _register_key_routes(router, ctx)
     return router

@@ -54,7 +54,8 @@ Flag = Literal[
     # The action changes Dot's own files: what it loads and runs, or its emergency stop (item 398).
     "self_change",
     # The action fills a login of the owner's password manager into a page (item 493): the values never reach the
-    # model, and the owner says yes to each fill in every mode but yolo (``policy.engine.vault_guard``).
+    # model, and the owner says yes to each fill in every mode but yolo (``policy.engine.vault_guard``). The action
+    # that gives a chat a saved key (item 4079, ``ask_secret``) carries it too.
     "vault_fill",
     # The action puts a project's change live (item 850): a deploy to production, a merge of a pull request, a push
     # that names the main branch, as the shell guard reads their names. It asks the owner in a chat Dot opened on its

@@ -195,7 +195,8 @@ go to the Mac's Keychain and are never read back (`POST /api/vault/items/<id>/re
 a saved one's box stands empty and keeps it unless something is written in it; a card's number is checked as it is typed
 and grouped in fours (an expiry takes its slash) as each key lands, however fast
 they come (item 2279); VoiceOver hears the brand with the box's name ("Card number, Visa"). Importing a CSV export
-stays on the Mac, as reading a saved password does: both are in Dot Pair.
+stays on the Mac, as reading a saved password does: both are in Dot Pair. The keys kept from secret cards (item
+4079) are listed and deleted through `GET /api/vault/keys` and `DELETE /api/vault/keys/{id}`, which give no value.
 Its **AI services** (item 2054) starts with **Default model**, the model a task takes when it names none, chosen with
 the chats' picker (item 3856, `POST /api/models/main`), then lists each model provider with
 the state of its key (connected with its last four characters, none, refused at its last check) and adds, replaces,
@@ -1640,7 +1641,7 @@ The card’s approval ID is the `id` in the decision routes:
 | ------ | ------ |
 | `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
 | `question` | The same route; `"note"` carries the answer: the label of the option chosen (several joined with `"; "` when the question takes several), then what was written on a line of its own. `{"approve": false}` skips it. |
-| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). |
+| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). A card whose `args` carry `keep_max_chars` (the most characters of plain text that can be kept) also takes `"keep": true` (item 4079; a client that sees no `keep_max_chars` sends no `keep`, which an older daemon refuses): each value is then kept as the saved key of its name, and a field with `"saved": true` replaces the one saved. The answer is the approval with `not_kept`, the fields held and not kept, each `{"name", "reason": "too_long" \| "keychain"}`. |
 | `handoff` | The decision route: `{"approve": true}` says you did it and the run goes on, `{"approve": false}` skips it. |
 
 **Hand-offs** (item 1423). A step only you can do is a hand-off: the policy hands a credential (a password or a code the

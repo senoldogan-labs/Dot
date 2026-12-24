@@ -55,6 +55,9 @@ FILLED_KEPT_S: float = 24 * 3600.0
 # replaced under the lock: the worker threads that read it never iterate one that another thread is adding to.
 _filled: frozenset[tuple[str, float]] = frozenset()
 _filled_lock: threading.Lock = threading.Lock()
+# The values of the keys the owner keeps (item 4079), by the key's id: masked for as long as the key is saved. Replaced
+# under the same lock, never changed, as ``_filled`` is.
+_saved: dict[str, frozenset[str]] = {}
 
 
 # Stat-keyed cache for ``<home>/.env`` (item 2926): avoids re-reading and re-parsing the file on every tool call while
@@ -305,6 +308,25 @@ def hold_filled(*values: str) -> None:
         _filled = frozenset(pair for pair in _filled if pair[0] not in fresh) | {(value, until) for value in fresh}
 
 
+def hold_saved(key_id: str, *values: str) -> None:
+    """Note values of the saved key ``key_id`` (item 4079): masked as the filled ones are (:func:`hold_filled`), with no
+    end while the key is saved (:func:`release_saved`). A value it had before stays masked with them, as a chat may
+    still hold it."""
+    global _saved
+    with _filled_lock:
+        _saved = {**_saved, key_id: _saved.get(key_id, frozenset()) | frozenset(value for value in values if value)}
+
+
+def release_saved(key_id: str) -> None:
+    """The key ``key_id`` is deleted: its values are masked for :data:`FILLED_KEPT_S` more, as a terminal that is open
+    or a file a command wrote may still print them."""
+    global _saved
+    with _filled_lock:
+        gone: frozenset[str] = _saved.get(key_id, frozenset())
+        _saved = {other: values for other, values in _saved.items() if other != key_id}
+    hold_filled(*gone)
+
+
 def _filled_values() -> tuple[str, ...]:
     """The filled values still masked. Those whose time ran out are let go here, with every cache of their forms, so
     that the process keeps them no longer than it masks them."""
@@ -315,7 +337,7 @@ def _filled_values() -> tuple[str, ...]:
         with _filled_lock:
             _filled = held = frozenset(pair for pair in _filled if pair[1] > now)
             forget_forms()
-    return tuple(value for value, _ in held)
+    return (*(value for value, _ in held), *(value for values in _saved.values() for value in values))
 
 
 def known_secrets(*, filled: bool) -> tuple[str, ...]:

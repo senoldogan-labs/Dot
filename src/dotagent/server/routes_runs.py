@@ -103,6 +103,7 @@ from dotagent.server.views import (
     DecisionRequest,
     EventsQuery,
     LoopRequest,
+    NotKept,
     RecapRequest,
     RestartRequest,
     ResumeRunRequest,
@@ -112,6 +113,7 @@ from dotagent.server.views import (
     RunDetail,
     RunsQuery,
     SavedSkill,
+    SecretGiven,
     SecretRequest,
     StartRunRequest,
     SteerRequest,
@@ -157,6 +159,8 @@ from dotagent.store.stats import RunCosts, Usage, local_day_start
 from dotagent.tools.schedule import chat_options, schedule_mode
 from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
+from dotagent.vault.saved_keys import keychain_holds
+from dotagent.vault.secretstore import VaultStoreError
 
 # As many events as the Actions panel reads of a run: the acting steps are among them.
 _ACTION_EVENTS: int = 20_000
@@ -824,8 +828,25 @@ async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str
     return chat, kind
 
 
-async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> ApprovalRecord:
-    """Hold the secret a run's card asks for and answer the card (item 857)."""
+async def _keep_keys(ctx: ServerContext, thread_id: str, answers: list[SecretAnswer]) -> list[NotKept]:
+    """Keep each value of an answered card as the saved key of its name (item 4079); returns the ones not kept, which
+    the chat holds all the same: the card is answered, so a refusal here is told and not raised."""
+    not_kept: list[NotKept] = []
+    for answer in answers:
+        if not keychain_holds(answer.value):
+            not_kept.append(NotKept(name=answer.name, reason="too_long"))
+            continue
+        try:
+            await ctx.runtime.saved_keys.keep(answer, thread_id)
+        except VaultStoreError as error:
+            log.warning("saved_key_not_kept", name=answer.name, error=error.message)
+            not_kept.append(NotKept(name=answer.name, reason="keychain"))
+    return not_kept
+
+
+async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequest) -> SecretGiven:
+    """Hold the secret a run's card asks for and answer the card (item 857); with ``keep``, keep it as a saved key
+    once the card is answered (item 4079)."""
     store: Store = ctx.runtime.store
     record: ApprovalRecord = await store.get_approval(approval_id)
     if record.severity != SECRET_SEVERITY or record.status not in ("pending", "left"):
@@ -850,7 +871,8 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
         await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
         raise
     log.info("secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers])
-    return answered
+    not_kept: list[NotKept] = await _keep_keys(ctx, run.thread_id, answers) if request.keep else []
+    return SecretGiven.model_validate({**dict(answered), "not_kept": not_kept})
 
 
 def _register_run_reads(router: APIRouter, ctx: ServerContext) -> None:
@@ -1143,11 +1165,12 @@ def _register_run_approvals(router: APIRouter, ctx: ServerContext) -> None:
         return await _decide_approval(ctx, approval_id, request)
 
     @router.post("/approvals/{approval_id}/secret")
-    async def give_secret(approval_id: str, request: SecretRequest) -> ApprovalRecord:
+    async def give_secret(approval_id: str, request: SecretRequest) -> SecretGiven:
         """Give the secret a run's card asks for (item 857): held for the run's chat, under the name the card names,
         for its commands, 24 hours; the card is then answered with no note, and nothing records the value. A card
         that is no secret's, or no longer open, is refused before anything is held. A card a run left and went on
-        without carries the work on (``RunManager.decide``)."""
+        without carries the work on (``RunManager.decide``). With ``keep`` each value is also kept as a saved key for
+        later chats (item 4079); what could not be kept is named in ``not_kept``."""
         return await _give_secret(ctx, approval_id, request)
 
 

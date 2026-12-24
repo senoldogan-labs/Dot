@@ -99,6 +99,7 @@ from dotagent.store.models import (
 )
 from dotagent.undo.journal import JournalEntry
 from dotagent.updates.state import UpdatesState
+from dotagent.vault.saved_keys import SavedKey
 from dotagent.watchdog import WatchdogState
 
 # The folder of the checked-in files, from the repository's root.
@@ -215,6 +216,7 @@ STORED: tuple[Stored, ...] = (
         TypeAdapter(list[PendingRevoke]),
     ),
     Stored("oauth_tokens", "Tokens", "the login Keychain's item of a signed-in account", Tokens),
+    Stored("saved_keys", "SavedKey", "the `vault.saved_keys` key of the store's kv table", TypeAdapter(list[SavedKey])),
     # The files Dot writes in its home and reads back.
     Stored("added_servers", "AddedServers", "the `added-servers.json` file in Dot's home", AddedServers),
     Stored(
