@@ -297,7 +297,8 @@ Both modes share what follows.
   (item 1153): Playwright's own trial of it, which sends nothing and lets the cookie banner's decliner run, twice for at
   most 1.5 s. The same thing still in front of the element on both looks is said at once, named, with how to close it
   (on the owner's Dot such a press waited its whole 8 s to be told, 24 times in a week); a cover that goes or changes
-  between the looks (an animation, a toast, a loading mask) leaves the press to wait its own time, what is left of it.
+  between the looks (an animation, a toast, a loading mask) leaves the press to wait its own time, which the looks are
+  not taken out of (item 4076).
   When what lies in front is the element's own label (a styled checkbox or radio whose field hides under it, as
   Shopify's and Okta's do), a click, check or uncheck lands on the label, as a person's would, and the box is read
   back; a link or a button inside that label is never pressed in the field's place.

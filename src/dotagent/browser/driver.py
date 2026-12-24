@@ -509,8 +509,6 @@ _LABEL_PRESSES: frozenset[str] = frozenset({"click", "check", "uncheck"})
 # animation, a toast, a loading mask, a cookie banner its decliner closes) leaves the press to wait as before.
 _COVER_LOOK_MS: int = 1500
 _COVER_LOOKS: int = 2
-# The least time a press keeps after its looks, so that one whose looks took its whole time still makes its own.
-_LEAST_PRESS_MS: int = 1000
 # Whether what lies in front of the middle of an element is its own label (``target`` the element): a styled checkbox or
 # radio, whose field hides under the label drawn over it. Only the label whose control the element is, and only where
 # no other control (a link of the label's text, a button) is the point's: a press there would go to that one. Looked up
@@ -2019,9 +2017,18 @@ async def _through_own_label(page: Page, locator: Locator, step: Step, ref: str,
                 last = error
         if last is None:
             return False
-        own: object = step.action in _LABEL_PRESSES and await locator.evaluate(
-            _OWN_LABEL_SCRIPT, timeout=_FIELD_PROBE_TIMEOUT_MS
-        )
+        # Whether the cover is the element's own label is asked with the press's whole time, not a probe's
+        # (item 4076): a page that answers late queued this question behind its work and the step died of the
+        # question's timeout before the press had any of its time, though the page answered inside it. A page
+        # that does not answer within that time fails naming the cover both looks saw, as before, and the log
+        # says that it was not asked.
+        try:
+            own: object = step.action in _LABEL_PRESSES and await _asked(
+                locator.evaluate(_OWN_LABEL_SCRIPT, timeout=timeout_ms), timeout_ms
+            )
+        except (TimeoutError, PlaywrightTimeoutError):
+            _log.warning("browser_own_label_unasked", url=truncate_middle(page.url, _ERROR_CHARS), ref=ref)
+            raise _failure(f"{step.action} failed", page, {"ref": ref}, last) from last
     except PlaywrightError as error:
         # The looks send nothing: what ended them (the page went on, the element left it) ended a press not sent.
         failed: BrowserError = _failure(f"{step.action} failed", page, {"ref": ref}, error)
@@ -2063,11 +2070,6 @@ def _click_point(step: Step, url: str) -> tuple[float, float]:
     return step.x, step.y
 
 
-def _remaining_press_ms(timeout_ms: int, started: float, now: float) -> int:
-    """The time a press keeps after a preliminary check (``started`` to ``now``), at least :data:`_LEAST_PRESS_MS`."""
-    return max(timeout_ms - round((now - started) * 1000), _LEAST_PRESS_MS)
-
-
 def _holds_replaced(reading: FieldReading, wanted: str) -> bool:
     """Whether ``reading`` already holds ``wanted`` as a fill checks it (:func:`judge_replaced`)."""
     return judge_replaced(reading.value, reading.value, wanted).status == "verified"
@@ -2103,30 +2105,31 @@ async def _press_page_key(page: Page, step: Step, secret_field: SecretFieldCheck
 
 
 async def _click_ref(locator: Locator, timeout_ms: int, force: bool) -> StepResult:
-    asked: float = time.monotonic()
+    # Whether the click sends its form is only said of the step afterwards, so asking (:func:`_submits_form`, bounded
+    # by its own probe time) is not taken out of the press's time (item 4076): on a page that answers late the
+    # question timed out and the click then failed in what was left of its time, though it had the whole of it coming.
     submits: bool = await _submits_form(locator)
-    # The press keeps what is left of its time after that question too.
-    left_ms: int = _remaining_press_ms(timeout_ms, asked, time.monotonic())
-    await locator.click(timeout=left_ms, force=force)
+    await locator.click(timeout=timeout_ms, force=force)
     return StepResult(checks=(), note="", submits=submits)
 
 
 async def _run_press_step(page: Page, locator: Locator, step: Step, ref: str, timeout_ms: int) -> StepResult:
-    started: float = time.monotonic()
+    # The looks before the press (:func:`_through_own_label`, each bounded by ``_COVER_LOOK_MS``) are not taken out of
+    # the press's time either (item 4076): they and the form question together took up to three seconds of it on a
+    # slow page, and the press itself, which needs the page to answer, failed in the rest. The press keeps its whole
+    # ``timeout_ms``; a page that never answers still fails the step, after the bounded looks and that time.
     force: bool = await _through_own_label(page, locator, step, ref, timeout_ms)
-    # A press keeps what is left of its time after its looks.
-    left_ms: int = _remaining_press_ms(timeout_ms, started, time.monotonic())
     match step.action:
         case "click":
-            return await _click_ref(locator, left_ms, force)
+            return await _click_ref(locator, timeout_ms, force)
         case "double_click":
-            await locator.dblclick(timeout=left_ms, force=force)
+            await locator.dblclick(timeout=timeout_ms, force=force)
         case "right_click":
-            await locator.click(button="right", timeout=left_ms, force=force)
+            await locator.click(button="right", timeout=timeout_ms, force=force)
         case "check":
-            return await _tick(locator, True, left_ms, force)
+            return await _tick(locator, True, timeout_ms, force)
         case "uncheck":
-            return await _tick(locator, False, left_ms, force)
+            return await _tick(locator, False, timeout_ms, force)
     return _NO_CHECK
 
 
