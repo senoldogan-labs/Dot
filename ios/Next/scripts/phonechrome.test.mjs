@@ -88,8 +88,8 @@ test("the composer's @ rows wear each agent's own coloured face (item 3508)", ()
   assert.match(words, /owner: \.group\(id: team\.record\.id\)/, "a group row names its group");
   const composer = source("Components/Composer");
   const mark = composer.split("func pickerMark")[1].split("\n}")[0];
-  assert.match(mark, /case \.bot\(let id\) where id == dotAgentId:\s*\n\s*DotFace\(size: Metric\.iconSlot\)/);
-  assert.match(mark, /BotFace\(id: id, look: app\.agents\.first \{ \$0\.record\.id == id \}\?\.record\.look, size: Metric\.iconSlot\)/);
+  assert.match(mark, /case \.bot\(let id\) where id == dotAgentId:\s*\n\s*DotFace\(size: Metric\.slotFace\)/);
+  assert.match(mark, /BotFace\(id: id, look: app\.agents\.first \{ \$0\.record\.id == id \}\?\.record\.look, size: Metric\.slotFace\)/);
   assert.match(mark, /TeamFaces\(members: app\.teams\.first \{ \$0\.record\.id == id \}\?\.members \?\? \[\]/);
   assert.match(composer, /pickerMark\(item\)\.iconSlot\(\)/, "the face keeps the row's mark slot");
   const list = composer.split("var suggestionList")[1].split("extension ComposerView")[0];

@@ -195,7 +195,7 @@ struct WorkLineView: View {
             Button(action: toggle) {
                 HStack(spacing: Space.xs) {
                     // The face, never a tool's mark: the words say what the work is (item 2472).
-                    LivingBotFace(id: face.id, look: face.look, size: Metric.iconSlot, alive: workLineMoves(now))
+                    LivingBotFace(id: face.id, look: face.look, size: Metric.slotFace, alive: workLineMoves(now))
                         .iconSlot()
                     Group {
                         if workLineMoves(now) {
