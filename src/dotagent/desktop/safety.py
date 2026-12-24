@@ -155,10 +155,8 @@ _PROMPT_NAMES: frozenset[str] = frozenset(
 # Dot's own Mac apps: Dot Pair, which shows a saved password and pairs phones (item 3881), and the app Dot had until
 # item 3851, a copy of which may still be installed and shows the settings that decide what a run may do.
 _DOT_BUNDLES: frozenset[str] = frozenset({"dev.dotagent.pair", "dev.dot.desktop"})
+# What says so where macOS gives no bundle id; another application may bear the name.
 _DOT_NAME: str = "dot"
-# The title Dot's web UI gives its page ("Dot", "<page> · Dot", "(2) Dot" while two things wait for the user), as a
-# window shows it: a browser may put its own name or the profile's after a dash.
-_DOT_TITLE: re.Pattern[str] = re.compile(r"(?:\(\d+\) )?(?:.* · )?Dot(?: [-–—] .*)?")
 # Where Chrome lets a program take control of it (item 343): the remote-debugging switch of chrome://inspect ("Allow
 # remote debugging for this browser instance", on the page "Inspect with Chrome Developer Tools") and the Allow Chrome
 # asks before a connection. Both are the owner's to give, so a run never works there, in every mode but yolo (item 433).
@@ -266,7 +264,7 @@ def app_role(name: str, bundle_id: str | None) -> AppRole:
     bundle: str = _key(bundle_id or "")
     if is_secrets_app(name, bundle_id):
         return "secrets"
-    if bundle in _DOT_BUNDLES or _key(name) == _DOT_NAME:
+    if bundle in _DOT_BUNDLES or (not bundle and _key(name) == _DOT_NAME):
         return "dot"
     if bundle in _SETTINGS_BUNDLES:
         return "system_settings"
@@ -281,38 +279,22 @@ def app_role(name: str, bundle_id: str | None) -> AppRole:
     return "other"
 
 
-def window_role(name: str, bundle_id: str | None, title: str | None) -> AppRole:
-    """The kind of window a step acts in: that of its application (:func:`app_role`), or Dot's own when the window of
-    any other application shows Dot's web UI (a browser, an installed web app), which holds the same approvals, rules
-    and settings as the desktop app. A page that only takes such a title is refused as well: a refusal is the safe
-    side of a guess."""
-    role: AppRole = app_role(name, bundle_id)
-    if role == "other" and title is not None and _DOT_TITLE.fullmatch(title) is not None:
-        return "dot"
-    return role
-
-
-def shows_own_window(name: str, bundle_id: str | None, pid: int, windows: Sequence[WindowInfo]) -> bool:
-    """Whether the application is Dot's own (the desktop app), or has a window that shows Dot's web UI
-    (:func:`window_role`: a browser, an installed web app): what the owner's vault shows in the eye is in the
-    accessibility tree of such a window, and in no other (item 621). A window that is minimized, on another Space or
-    hidden counts as well: the window list says it is not on the screen, but the desktop tools read the windows of an
-    application through its accessibility tree (``AXWindows``), which lists a minimized window and may list one the
-    list calls hidden. The window being Dot's decides, and not where it is."""
-    if app_role(name, bundle_id) == "dot":
-        return True
-    return any(window.pid == pid and window_role(name, bundle_id, window.title) == "dot" for window in windows)
+def shows_own_window(name: str, bundle_id: str | None) -> bool:
+    """Whether the application is one of Dot's own apps: what the owner's vault shows in the eye is in the accessibility
+    tree of such a window, and in no other (item 621). A browser window never is, whatever its title says: Dot has no
+    web page any more (item 3992)."""
+    return app_role(name, bundle_id) == "dot"
 
 
 def step_role(name: str, bundle_id: str | None, title: str | None, label: str | None) -> AppRole:
-    """The kind of window a step acts in (:func:`window_role`), or Chrome's grant of remote debugging when the step is
+    """The kind of window a step acts in (:func:`app_role`), or Chrome's grant of remote debugging when the step is
     on a Chrome window or control that is about it (item 343): what an error tells the owner to do there ("click
     Allow", "switch it on") is not the run's to do."""
     if _key(bundle_id or "").startswith(_CHROME_BUNDLE) and any(
         text is not None and _CHROME_GRANT.search(text) is not None for text in (title, label)
     ):
         return "chrome_grant"
-    return window_role(name, bundle_id, title)
+    return app_role(name, bundle_id)
 
 
 def merged_windows(before: Sequence[WindowInfo], after: Sequence[WindowInfo]) -> tuple[WindowInfo, ...]:
@@ -332,15 +314,15 @@ def hidden_windows(
     these from its live capture (item 3798). A window is known by the bundle id of its application (``bundles``, by
     pid) as well as by the name the window server gives it, which is the application's name in the language of the
     Mac: Keychain Access is Schlüsselbundverwaltung in German (item 555). With ``own``, Dot's own windows too
-    (:func:`window_role`: the desktop app's, and any that shows the web UI), while the owner has a secret of Dot's
-    vault on the screen (item 621, :mod:`dotagent.vault.shown`)."""
+    (those of its own apps), while the owner has a secret of Dot's vault on the screen (item 621,
+    :mod:`dotagent.vault.shown`)."""
     return tuple(
         window
         for window in windows
         if window.on_screen
         and (
             is_secrets_app(window.owner, bundles.get(window.pid))
-            or (own and window_role(window.owner, bundles.get(window.pid), window.title) == "dot")
+            or (own and shows_own_window(window.owner, bundles.get(window.pid)))
         )
     )
 

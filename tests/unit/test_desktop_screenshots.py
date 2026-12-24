@@ -80,15 +80,15 @@ def _titled(pid: int, owner: str, title: str) -> WindowInfo:
 
 
 def test_dots_own_windows_are_blacked_out_only_while_a_secret_of_its_vault_may_be_on_the_screen() -> None:
-    """The eye shows a saved password or card number in Dot's own window, which no password manager's rule covers: the
-    desktop app's window, and a window of any application that shows the web UI (known by the title the UI gives its
-    page), are left out of a screenshot of the Mac while a secret may be on the screen (item 621)."""
+    """The eye shows a saved password in Dot's own app's window, which no password manager's rule covers: that
+    window is left out of a screenshot while a secret may be on the screen (item 621); a browser window titled as
+    Dot's page was is not (item 3992)."""
     app: WindowInfo = _titled(1, "Dot", "Dot")
     browser: WindowInfo = _titled(2, "Google Chrome", "Vault \N{MIDDLE DOT} Dot - Google Chrome")
     other: WindowInfo = _titled(3, "Google Chrome", "News of the day - Google Chrome")
     bundles: dict[int, str | None] = {1: "dev.dot.desktop", 2: "com.google.Chrome", 3: "com.google.Chrome"}
     assert hidden_regions((app, browser, other), bundles) == ()
-    assert hidden_regions((app, browser, other), bundles, own=True) == (_BOUNDS, _BOUNDS)
+    assert hidden_regions((app, browser, other), bundles, own=True) == (_BOUNDS,)
     assert hidden_regions((other,), bundles, own=True) == ()
     # A password manager's window is blacked out whether or not Dot's are.
     manager: WindowInfo = _titled(4, "1Password", "Vault")
