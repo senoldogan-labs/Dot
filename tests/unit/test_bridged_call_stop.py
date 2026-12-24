@@ -45,7 +45,7 @@ async def test_stopping_one_run_joins_its_wait_and_not_another_runs(monkeypatch:
     first, other = Script("first"), Script("other")
 
     async def execute(*args: object) -> list[ToolOutcome]:
-        context = cast(ToolContext, args[3])
+        context = cast(ToolContext, args[5])
         return await (first if context.cancel is first.stop else other).execute()
 
     monkeypatch.setattr(handover, "execute_calls", execute)

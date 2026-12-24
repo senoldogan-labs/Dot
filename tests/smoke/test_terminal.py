@@ -475,7 +475,15 @@ async def test_a_command_in_the_background_needs_a_chat_to_tell(runtime: Runtime
     call: ToolCall = ToolCall(id="call_1", name="terminal_open", arguments=background)
     for run_id, steered in ((helper.id, True), (ctx.run_id, False)):
         outcomes: list[ToolOutcome] = await execute_calls(
-            (call,), runtime.registry, {}, dataclasses.replace(ctx, run_id=run_id), ctx.gate, 1, lambda outcome: None
+            (call,),
+            runtime.registry,
+            {},
+            tuple(runtime.registry.tools),
+            False,
+            dataclasses.replace(ctx, run_id=run_id),
+            ctx.gate,
+            1,
+            lambda outcome: None,
         )
         assert outcomes[0].result.is_error and outcomes[0].result.steered is steered
         recorded: list[EventRecord] = await runtime.store.events_of_kind(run_id, "tool_result", 5)

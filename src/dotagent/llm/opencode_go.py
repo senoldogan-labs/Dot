@@ -37,6 +37,7 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 # OpenAI models behind the gateway take full-size screenshots inline; the other Responses models get them hoisted.
 _OPENAI_RESPONSES: ResponsesOptions = ResponsesOptions(image_detail="original", tool_output_images=True)
@@ -56,6 +57,9 @@ _MESSAGES_OPTIONS: MessagesOptions = MessagesOptions(
 # OpenCode names the models it serves at no cost with this ending (Go's list on 2026-10-12: `longcat-2.5-preview-free`,
 # `step-5-preview-free`).
 _FREE_SUFFIX: str = "-free"
+# Go's list also names models that do not chat (decision and embedding models, 2026-12-24); they are not offered
+# as chat models. A listed model with no type stated is kept: an older list must not empty the picker.
+_NOT_CHAT_TYPES: frozenset[str] = frozenset({"decision", "embedding"})
 
 
 class GoModel(FrozenModel):
@@ -99,7 +103,7 @@ CATALOG: dict[str, GoModel] = {
     "glm-5.3-flash": _model("chat", True, 131_072, _NO_EFFORT, False, True),
     "glm-5.3": _model("chat", False, 131_072, _NO_EFFORT, False, True),
     "glm-5.2": _model("chat", False, 131_072, ("high", "max"), False, True),
-    "kimi-k3": _model("chat", True, 131_072, _NO_EFFORT, False, False),
+    "kimi-k3": _model("chat", True, 1_048_576, _NO_EFFORT, False, False),
     "kimi-k2.7-code": _model("chat", True, 262_144, _NO_EFFORT, False, False),
     "kimi-k2.6": _model("chat", True, 65_536, _NO_EFFORT, False, False),
     "longcat-2.0": _model("chat", False, 131_072, _LMH, False, True),
@@ -130,7 +134,7 @@ CATALOG: dict[str, GoModel] = {
     "muse-spark-1.2-contributor": _model(
         "responses", True, 131_072, ("minimal", "low", "medium", "high", "xhigh"), False, True
     ),
-    "minimax-m3": _model("messages", False, 131_072, _NO_EFFORT, True, True),
+    "minimax-m3": _model("messages", True, 131_072, _NO_EFFORT, True, True),
     "minimax-m2.7": _model("messages", False, 131_072, _NO_EFFORT, False, True),
     "qwen3.8-max": _model("messages", True, 131_072, _NO_EFFORT, False, True),
     "qwen3.8-flash": _model("messages", True, 131_072, _NO_EFFORT, False, True),
@@ -140,6 +144,30 @@ CATALOG: dict[str, GoModel] = {
     # Claude is served on the Messages route only (the chat route answers 400, measured 2026-10-12); its thinking is a
     # switch here, adaptive when on, and it takes no temperature.
     "claude-haiku-5-5": _model("messages", True, 128_000, _NO_EFFORT, True, False),
+    # The chat models Go's list named on 2026-12-24 (https://opencode.ai/inference/go/v1/models), with the route,
+    # pictures, output limit and temperature the list states. They offer no reasoning level: the list's labels are
+    # not proof the gateway honours them (item 258), and GLM, Kimi, MiniMax and Qwen keep the official client's
+    # no-label rule above. Qwen4 Max's thinking switch is sent on the Messages route; LongCat 2.5 and DeepSeek
+    # V4.1 Flash Fast are listed with a switch the Chat route cannot send, so they offer none rather than a
+    # switch that does nothing. Left out: gemini-4-argon (served only over routes Dot does not speak) and
+    # iceman-contributor-free (the list does not say whether it takes temperature).
+    "beam-contributor": _model("chat", False, 131_072, _NO_EFFORT, False, True),
+    "deepseek-v4.1-flash-fast": _model("chat", True, 384_000, _NO_EFFORT, False, True),
+    "glm-5.3-fast": _model("chat", False, 131_072, _NO_EFFORT, False, True),
+    "glm-5.4": _model("chat", True, 131_072, _NO_EFFORT, False, True),
+    "hy4": _model("chat", True, 65_536, _NO_EFFORT, False, True),
+    "hy4-flash": _model("chat", True, 65_536, _NO_EFFORT, False, True),
+    "kimi-k3.1-pro": _model("chat", True, 1_048_576, _NO_EFFORT, False, False),
+    "kimi-k3.1-pro-fast": _model("chat", True, 1_048_576, _NO_EFFORT, False, False),
+    "kimi-k3.2-flash": _model("chat", True, 1_048_576, _NO_EFFORT, False, False),
+    "longcat-2.5": _model("chat", True, 262_144, _NO_EFFORT, False, False),
+    "minimax-m3.1-flash": _model("chat", True, 524_288, _NO_EFFORT, False, True),
+    "minimax-m4": _model("chat", True, 262_144, _NO_EFFORT, False, False),
+    "muse-ember-1.1": _model("responses", True, 270_000, _NO_EFFORT, False, True),
+    "qwen4-max": _model("messages", True, 262_144, _NO_EFFORT, True, True),
+    "step-5": _model("chat", True, 65_536, _NO_EFFORT, False, True),
+    "subq-savant-1.4": _model("responses", True, 4_194_304, _NO_EFFORT, False, False),
+    "subq-savant-1.5": _model("responses", True, 4_194_304, _NO_EFFORT, False, False),
 }
 
 # A model the catalog does not know: assume nothing optional (no images, no effort labels, no thinking switch).
@@ -281,7 +309,14 @@ class OpenCodeGoProvider:
             self._policy,
             "opencode_go.models",
         )
-        identifiers: list[str] = sorted({get_str(entry, "id") for entry in get_objects(listed, "data")} - {""})
+        identifiers: list[str] = sorted(
+            {
+                get_str(entry, "id")
+                for entry in get_objects(listed, "data")
+                if get_str(entry, "type") not in _NOT_CHAT_TYPES
+            }
+            - {""}
+        )
         return tuple(info_from_traits(model, go_traits(model), go_free(model)) for model in identifiers)
 
     async def usage(self) -> GoUsage:

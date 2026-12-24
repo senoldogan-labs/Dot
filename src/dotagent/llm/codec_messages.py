@@ -218,7 +218,7 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     """The JSON object to POST. ``stream`` is the last key, which OpenCode's gateway relies on."""
     instructions, conversation = split_instructions(request.messages)
     adaptive: bool = options.adaptive_thinking and traits.reasoning
-    label: str | None = choose_effort(traits.efforts, request.effort) if adaptive else None
+    label: str | None = choose_effort(traits.efforts, request.effort) if traits.reasoning else None
     thinking_off: bool = (
         request.effort == "off" if traits.thinking_toggle else label is not None and label_rank(label) == 0
     )
@@ -240,6 +240,14 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
         body["thinking"] = {"type": "disabled"}
     elif adaptive:
         body.update(_adaptive_fields(label))
+    elif traits.reasoning and traits.efforts:
+        # A server without Anthropic's adaptive thinking whose model the owner marked as thinking with labels
+        # (item 4119): the plain switch, and the chosen level beside it when the labels offer a choice. Without
+        # this the model was sent no thinking field at all, at ``off`` not even ``disabled``. ``on`` is Dot's own
+        # word for the switch, not a level a server knows.
+        body["thinking"] = {"type": "adaptive"}
+        if label is not None and label != "on":
+            body["output_config"] = {"effort": label}
     if request.temperature is not None and traits.temperature:
         body["temperature"] = request.temperature
     body["stream"] = True
@@ -510,15 +518,31 @@ def messages_reply(state: MessagesState) -> ModelReply:
             raw.append(entry)
     texts: list[str] = [text for block in ordered if block.kind == "text" and (text := joined(block.text))]
     thoughts: list[str] = [text for block in ordered if block.kind == "thinking" and (text := joined(block.text))]
+    # A filter that stopped the reply with no words declined it, as a refusal stop does (item 4139); one that
+    # stopped a reply holding words and calls drops the calls and the run goes on with the words.
+    filtered: bool = state.stop_reason == "content_filter"
+    if filtered and not "\n\n".join(texts).strip():
+        return ModelReply(
+            model=state.model,
+            text="",
+            thinking="",
+            tool_calls=(),
+            usage=state.usage,
+            finish="other",
+            raw_finish="refusal",
+            raw=(),
+        )
+    dropped: bool = filtered and bool(calls)
     return ModelReply(
         model=state.model,
         text="\n\n".join(texts),
         thinking="\n\n".join(thoughts),
-        tool_calls=tuple(calls),
+        tool_calls=() if dropped else tuple(calls),
         usage=state.usage,
-        finish=_finish_of(state.stop_reason, bool(calls)),
+        finish="other" if dropped else _finish_of(state.stop_reason, bool(calls)),
         raw_finish=state.stop_reason,
-        raw=tuple(raw),
+        raw=tuple(entry for entry in raw if get_str(entry, "type") != "tool_use") if dropped else tuple(raw),
+        filtered_calls_dropped=dropped,
     )
 
 

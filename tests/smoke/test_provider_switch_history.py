@@ -66,6 +66,7 @@ _OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 _STAND_IN_KEY: str = "stand-in-key-of-the-test"
 _TIME_LIMIT_S: float = 60.0

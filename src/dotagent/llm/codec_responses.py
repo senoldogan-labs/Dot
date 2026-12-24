@@ -28,6 +28,7 @@ from dotagent.llm.types import (
     Usage,
     arguments_for_wire,
     empty_usage,
+    own_call_name,
 )
 from dotagent.llm.wire import (
     Gathered,
@@ -256,7 +257,8 @@ def _with_text(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple
 def _with_refusal(state: ResponsesState, piece: str) -> tuple[ResponsesState, tuple[StreamDelta, ...]]:
     # Its words reach the owner as an answer's do, and the reply says the model declined (item 552).
     declined, deltas = _with_text(state, piece)
-    return declined.model_copy(update={"refused": state.refused or bool(deltas)}), deltas
+    # A refusal with no words still declines: the delta came, empty (item 4139).
+    return declined.model_copy(update={"refused": True}), deltas
 
 
 def _index_of(data: JsonObject) -> int | None:
@@ -453,6 +455,15 @@ def fold_responses_event(
     return _fold_item_event(state, kind, data)
 
 
+def _cut_call(state: ResponsesState, item: JsonObject) -> JsonObject:
+    """``item``, or a call the output limit cut as one with no arguments: the run refuses the last call of a cut reply
+    and tells the model (item 4098), and what stands in the replay is whole JSON."""
+    cut: bool = state.stop_reason == "max_output_tokens" and get_str(item, "status") == "incomplete"
+    if get_str(item, "type") != "function_call" or not cut or not get_str(item, "name"):
+        return item
+    return {**item, "arguments": "{}", "status": "completed"}
+
+
 def _keep(item: JsonObject) -> bool:
     kind: str = get_str(item, "type")
     if kind not in _REPLAY_TYPES:
@@ -476,11 +487,8 @@ def _message_text(item: JsonObject) -> str:
 
 
 def _refusal_of(item: JsonObject) -> bool:
-    """Whether a message of the output holds a refusal: the model declined, in the words of that part."""
-    return any(
-        get_str(part, "type") == "refusal" and get_str(part, "refusal").strip() != ""
-        for part in get_objects(item, "content")
-    )
+    """Whether a message of the output holds a refusal part, worded or empty: the model declined (item 4139)."""
+    return any(get_str(part, "type") == "refusal" for part in get_objects(item, "content"))
 
 
 def _reasoning_text(item: JsonObject) -> str:
@@ -609,10 +617,11 @@ def _with_missing_text(state: ResponsesState, kept: tuple[JsonObject, ...]) -> t
     return tuple(item for _, item in sorted(slotted, key=lambda pair: pair[0]))
 
 
-def _with_own_call_ids(items: Sequence[JsonObject]) -> tuple[JsonObject, ...]:
+def _with_own_calls(items: Sequence[JsonObject]) -> tuple[JsonObject, ...]:
     """``items`` with every function call's id its own: one the provider left empty or gave twice gets a new one, as
-    the chat codec does (item 386), written into the item itself. The next request sends these items back as they are
-    (``store`` is off), and each result by the id of its call, so the call and its result keep one id there too."""
+    the chat codec does (item 386), and a call it left without a name gets one (item 4139), both written into the item
+    itself. The next request sends these items back as they are (``store`` is off), and each result by the id of its
+    call, so the call and its result keep one id there too."""
     used: set[str] = set()
     kept: list[JsonObject] = []
     for item in items:
@@ -622,7 +631,9 @@ def _with_own_call_ids(items: Sequence[JsonObject]) -> tuple[JsonObject, ...]:
         given: str = get_str(item, "call_id")
         identifier: str = given if given and given not in used else new_id("call")
         used.add(identifier)
-        kept.append(item if identifier == given else {**item, "call_id": identifier})
+        name: str = get_str(item, "name")
+        whole: bool = identifier == given and own_call_name(name) == name
+        kept.append(item if whole else {**item, "call_id": identifier, "name": own_call_name(name)})
     return tuple(kept)
 
 
@@ -647,29 +658,38 @@ def _finish_of(state: ResponsesState, has_calls: bool) -> FinishReason:
 def responses_reply(state: ResponsesState) -> ModelReply:
     """The finished reply: the terminal list wins for items it holds, and finished items or streamed words it
     leaves out are put back once, so the raw replay holds every visible word and call (item 3653)."""
-    kept: tuple[JsonObject, ...] = _with_missing_text(
-        state, _with_own_call_ids([item for item in _merged_output(state) if _keep(item)])
-    )
+    merged: list[JsonObject] = [_cut_call(state, item) for item in _merged_output(state)]
+    kept: tuple[JsonObject, ...] = _with_missing_text(state, _with_own_calls([item for item in merged if _keep(item)]))
     calls: tuple[ToolCall, ...] = tuple(
         _tool_call_of(item) for item in kept if get_str(item, "type") == "function_call"
     )
     texts: list[str] = [_message_text(item) for item in kept if get_str(item, "type") == "message"]
     thoughts: list[str] = [_reasoning_text(item) for item in kept if get_str(item, "type") == "reasoning"]
-    # A model that declined and made no call has not answered: its reply ends as the Messages codec ends Anthropic's
-    # refusal, so that a run does not end done with a refusal for its result and the main model's refusal is known
-    # for one (item 552).
-    declined: bool = not calls and (
-        state.refused or any(_refusal_of(item) for item in kept if get_str(item, "type") == "message")
+    text: str = "\n\n".join(text for text in texts if text) or joined(state.text)
+    filtered: bool = state.stop_reason == "content_filter"
+    # A refusal wins beside a call, and a filter that stopped the reply with no words declined it: no call of
+    # either runs, and the reply ends as the Messages codec ends a refusal (items 552 and 4139), so a wordless
+    # one goes the way item 4048 made. A filter that stopped a reply holding words and calls drops the calls and
+    # the run goes on with the words. An empty refusal part is read in the merged output, as the kept list leaves
+    # a wordless message out.
+    declined: bool = (
+        state.refused
+        or any(_refusal_of(item) for item in merged if get_str(item, "type") == "message")
+        or (filtered and not text.strip())
     )
+    dropped: bool = filtered and bool(calls) and bool(text.strip()) and not declined
+    if declined or dropped:
+        kept = tuple(item for item in kept if get_str(item, "type") != "function_call")
     return ModelReply(
         model=state.model,
-        text="\n\n".join(text for text in texts if text) or joined(state.text),
+        text=text,
         thinking="\n\n".join(text for text in thoughts if text) or joined(state.thinking),
-        tool_calls=calls,
+        tool_calls=() if declined or dropped else calls,
         usage=bounded_usage(state.usage),
-        finish="other" if declined else _finish_of(state, bool(calls)),
+        finish="other" if declined or dropped else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.stop_reason or state.status,
         raw=kept,
+        filtered_calls_dropped=dropped,
     )
 
 

@@ -49,6 +49,7 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=True,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 
 

@@ -43,7 +43,7 @@ from dotagent.llm.ollama_local import ends_pull, full_name
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import WireError, classify_ollama, error_from_ollama_stream, wire_error_from_object
 from dotagent.llm.sent_size import note_sent
-from dotagent.llm.traits import effort_ladder, is_known_label, label_rank
+from dotagent.llm.traits import effort_ladder, is_known_label, label_rank, sent_as_model_can
 from dotagent.llm.types import (
     ChatRequest,
     DeltaSink,
@@ -206,11 +206,13 @@ def to_wire_messages(messages: tuple[Message, ...], origin: str) -> list[JsonObj
 
 class OllamaModelDetails(FrozenModel):
     """What ``/api/show`` tells us about a model, including which ``think`` values it accepts and whether it can
-    ``chat`` (an embedding model, which only turns text into numbers, cannot)."""
+    ``chat`` (an embedding model, which only turns text into numbers, cannot). ``capabilities_known`` is whether
+    the server listed capabilities at all: one too old to list them says nothing of tools or vision either way."""
 
     info: ModelInfo
     think_values: tuple[str | bool, ...]
     chat: bool
+    capabilities_known: bool
 
 
 def _advertised_levels(values: tuple[str | bool, ...]) -> list[str]:
@@ -269,7 +271,10 @@ def num_ctx_for(model: str, config: OllamaConfig) -> int:
 
 
 def build_chat_payload(request: ChatRequest, details: OllamaModelDetails, config: OllamaConfig) -> JsonObject:
-    """The body of a chat request, which asks Ollama for a window of ``num_ctx`` tokens (:func:`num_ctx_for`)."""
+    """The body of a chat request, which asks Ollama for a window of ``num_ctx`` tokens (:func:`num_ctx_for`).
+    Tools and pictures go only to a model whose listed capabilities take them (:func:`sent_as_model_can`)."""
+    known: bool = details.capabilities_known
+    request = sent_as_model_can(request, details.info.tools if known else None, details.info.vision if known else None)
     options: JsonObject = {"num_ctx": num_ctx_for(request.model, config)}
     if request.temperature is not None:
         options["temperature"] = request.temperature
@@ -313,14 +318,15 @@ def _parse_tool_calls(raw: JsonValue, context: JsonObject, used: set[str]) -> tu
         if not isinstance(entry, dict):
             raise ProviderProtocolError("tool call entry is not an object", {**context, "entry": str(entry)[:500]})
         function: JsonValue = entry.get("function")
-        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
-            raise ProviderProtocolError("tool call has no function name", {**context, "entry": str(entry)[:500]})
+        # A call without a name stays a call (``NAMELESS_CALL``): the executor fails it saying so, and the reply
+        # stands (item 4139).
+        name: JsonValue = function.get("name") if isinstance(function, dict) else None
         identifier: JsonValue = entry.get("id")
         calls.append(
             ToolCall(
                 id=own_call_id(identifier if isinstance(identifier, str) else "", used),
-                name=str(function["name"]),
-                arguments=_parse_arguments(function.get("arguments"), context),
+                name=name if isinstance(name, str) else "",
+                arguments=_parse_arguments(function.get("arguments"), context) if isinstance(function, dict) else {},
             )
         )
     return tuple(calls)
@@ -389,15 +395,21 @@ def finish_reason(state: StreamState) -> FinishReason:
 
 
 def to_reply(state: StreamState) -> ModelReply:
+    # A filter that stopped the reply with no words declined it (item 4139); one that stopped a reply holding
+    # words and calls drops the calls and the run goes on with the words.
+    filtered: bool = state.done_reason == "content_filter"
+    declined: bool = filtered and not state.text.strip()
+    dropped: bool = filtered and bool(state.tool_calls) and bool(state.text.strip())
     return ModelReply(
         model=state.model,
-        text=state.text,
-        thinking=state.thinking,
-        tool_calls=state.tool_calls,
+        text="" if declined else state.text,
+        thinking="" if declined else state.thinking,
+        tool_calls=() if declined or dropped else state.tool_calls,
         usage=state.usage,
-        finish=finish_reason(state),
-        raw_finish=state.done_reason or "",
+        finish="other" if declined or dropped else finish_reason(state),
+        raw_finish="refusal" if declined else state.done_reason or "",
         raw=(),
+        filtered_calls_dropped=dropped,
     )
 
 
@@ -427,7 +439,9 @@ def parse_model_details(model: str, shown: JsonObject) -> OllamaModelDetails:
     # A model that says it embeds and not that it completes is an embedding model; any other, one a server too old to
     # list capabilities says nothing of among them, is taken to chat, as before.
     chat: bool = "embedding" not in caps or "completion" in caps
-    return OllamaModelDetails(info=info, think_values=values, chat=chat)
+    return OllamaModelDetails(
+        info=info, think_values=values, chat=chat, capabilities_known=isinstance(capabilities, list)
+    )
 
 
 def _on_this_mac(base_url: str) -> bool:

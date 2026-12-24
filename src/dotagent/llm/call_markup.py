@@ -7,7 +7,10 @@ is cut; a tag that prose or code talks about stays. A call written as words is n
 answers stored before (``CallMarkup.swift``).
 """
 
+import json
 import re
+from collections.abc import Collection
+from typing import TypeGuard
 
 from pydantic import JsonValue
 
@@ -63,6 +66,65 @@ def _cut(text: str, markup: re.Pattern[str]) -> str:
         return text
     kept.append(text[start:])
     return "\n\n".join(part.strip() for part in kept if part.strip())
+
+
+# A call written whole as words, and nothing else (item 4098): the tags models write calls in, or one JSON object
+# naming a tool and its arguments. It is never run and never guessed at; the loop tells the model it was not a call.
+# Each body ends at its first closing tag: what stands after it is the model's answer.
+def _tagged(opens: str, closes: str) -> str:
+    return rf"(?:{opens}(?:(?!{closes})[\s\S])*(?:{closes}|\Z)\s*)+"
+
+
+_WRITTEN_TAGS: re.Pattern[str] = re.compile(
+    "|".join(
+        (
+            _tagged("<tool_call>", "</tool_call>"),
+            _tagged("<function_calls>", "</function_calls>"),
+            _tagged(r"<invoke\b[^<>]*>", "</invoke>"),
+            _tagged(r"<function=[\w.-]+>", "</function>"),
+            r"\[TOOL_CALLS\]\s*(?:[\w.-]+\s*)?[\[{][\s\S]*[\]}]\s*",
+        )
+    )
+)
+_FENCE: re.Pattern[str] = re.compile(r"^```(?:json)?\s*([\s\S]*?)```$")
+
+
+def _json_call(text: str, tools: Collection[str]) -> bool:
+    """Whether ``text`` is a JSON object that calls one of ``tools``: any other object is an answer in JSON."""
+    try:
+        parsed: object = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    if set(parsed) == {"tool_calls"} and isinstance(parsed["tool_calls"], list):
+        calls: list[object] = parsed["tool_calls"]
+        return bool(calls) and all(_is_object(call) and _calls_one(call.get("function", call), tools) for call in calls)
+    return _calls_one(parsed, tools)
+
+
+def _is_object(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def _calls_one(value: object, tools: Collection[str]) -> bool:
+    if not _is_object(value):
+        return False
+    names: set[str] = {"name", "tool", "function"}
+    arguments: set[str] = {"arguments", "parameters", "args", "input"}
+    called: bool = any(value.get(key) in tools for key in names if isinstance(value.get(key), str))
+    return called and bool(arguments & set(value)) and set(value) <= names | arguments | {"id", "type"}
+
+
+def written_call_only(text: str, tools: Collection[str]) -> bool:
+    """Whether ``text`` holds nothing but a call of one of ``tools`` written as words (item 4098)."""
+    stripped: str = text.strip()
+    if not stripped:
+        return False
+    fenced: re.Match[str] | None = _FENCE.match(stripped)
+    if fenced is not None:
+        stripped = fenced.group(1).strip()
+    return _WRITTEN_TAGS.fullmatch(stripped) is not None or _json_call(stripped, tools)
 
 
 def without_call_markup(text: str) -> str:
@@ -122,7 +184,9 @@ def reply_without_call_markup(reply: ModelReply) -> ModelReply:
     raw: tuple[JsonObject, ...] = _blocks_without_markup(reply.raw)
     if text == reply.text and calls == reply.tool_calls and raw == reply.raw:
         return reply
-    return reply.model_copy(update={"text": text, "tool_calls": calls, "raw": raw})
+    # A reply that held nothing but the markup was a call written as words (item 4098).
+    written: bool = not text.strip() and not calls and bool(reply.text.strip())
+    return reply.model_copy(update={"text": text, "tool_calls": calls, "raw": raw, "written_call": written})
 
 
 def message_without_call_markup(message: Message) -> Message:

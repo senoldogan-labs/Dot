@@ -47,6 +47,7 @@ _CHAT: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 _ONE_RETRY: RetryPolicy = RetryPolicy(attempts=2, base_delay_s=0.0, max_delay_s=0.0)
 

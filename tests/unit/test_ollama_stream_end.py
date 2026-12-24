@@ -6,10 +6,10 @@ import httpx
 import pytest
 
 from dotagent.config import load_default_config
-from dotagent.core.errors import ProviderHttpError, ProviderProtocolError, ProviderTransportError
+from dotagent.core.errors import ProviderHttpError, ProviderTransportError
 from dotagent.llm import ollama
 from dotagent.llm.ollama import OllamaProvider
-from dotagent.llm.types import ModelReply, StreamDelta
+from dotagent.llm.types import NAMELESS_CALL, ModelReply, StreamDelta
 
 _OPENING = b'{"message":{"content":"Let me "},"done":false}\n'
 _FINAL = (
@@ -96,10 +96,12 @@ async def test_an_unfinished_tool_stream_does_not_return_a_tool_call(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_done_cannot_hide_a_malformed_final_call(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_nameless_final_call_is_a_call_not_a_dead_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Item 4139: the executor fails a nameless call saying so; the reply and its words stand.
     invalid = b'{"done":true,"message":{"tool_calls":[{"function":{}}]}}\n'
-    with pytest.raises(ProviderProtocolError, match="tool call has no function name"):
-        await _read(httpx.Response(200, content=_OPENING + invalid), [], monkeypatch)
+    reply = await _read(httpx.Response(200, content=_OPENING + invalid), [], monkeypatch)
+    assert reply.text == "Let me "
+    assert [call.name for call in reply.tool_calls] == [NAMELESS_CALL]
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,9 @@ as OpenRouter's ``provider`` object, a variant's request its model's (item 737).
 spent and may spend, and costs nothing. An answer of either that is not shaped as
 OpenRouter documents it is a :class:`ProviderProtocolError`, not an empty list or nothing spent.
 
+A Claude model here takes explicit prompt-cache marks (item 4120): its request carries them as a Claude request
+on the messages format does, where another lab's model, whose cache needs no mark, is sent none.
+
 A model call does not wait long for the list (item 3748). One read runs at a time, with a short time limit of its own.
 While a list is held, it answers, also while it is read again and after a read that failed. While none could be read, a
 call takes its model as an unlisted one.
@@ -46,7 +49,7 @@ from dotagent.llm.provider_errors import (
     classify_generic,
     classify_openrouter,
 )
-from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank
+from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank, sent_as_model_can
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, StreamDelta
 from dotagent.llm.wire import get_float, get_int, get_list, get_obj, get_str
 
@@ -61,6 +64,7 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=True,
     replay_details=True,
+    cache_marks=False,
 )
 # The shortest answer worth asking for again when OpenRouter says the credits pay for no more: a shorter one is cut off
 # before it says anything, so the 402 stands.
@@ -82,6 +86,17 @@ _UNLISTED: ModelTraits = ModelTraits(
     thinking_toggle=False,
     temperature=True,
 )
+
+
+def takes_cache_marks(model: str) -> bool:
+    """Whether ``model`` takes the explicit cache marks of item 4120: a Claude model (``anthropic/...``, a variant or a
+    ``~`` alias of one too) does, another lab's model does not."""
+    return model.removeprefix("~").startswith("anthropic/")
+
+
+def chat_options_for(model: str) -> ChatOptions:
+    """How a request to ``model`` fills in the chat format."""
+    return _CHAT_OPTIONS.model_copy(update={"cache_marks": takes_cache_marks(model)})
 
 
 class ListedModel(FrozenModel):
@@ -348,8 +363,15 @@ class OpenRouterProvider:
             return await self._complete_once(request.model_copy(update={"max_output_tokens": lowered}), sink)
 
     async def _complete_once(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        traits: ModelTraits = await self._traits(request.model)
-        body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, f"openrouter:{request.model}")
+        found: ListedModel | None = await self._found(request.model)
+        traits: ModelTraits = _UNLISTED if found is None else found.traits
+        # Tools and pictures go only to a model the list says takes them; one it does not name, or a list that
+        # could not be read, is sent as before (item 4121).
+        request = sent_as_model_can(
+            request, None if found is None else found.tools, None if found is None else found.traits.vision
+        )
+        options: ChatOptions = chat_options_for(request.model)
+        body: JsonObject = build_chat_body(request, traits, options, f"openrouter:{request.model}")
         routing: OpenRouterRouting | None = routing_for(self._config.routing, request.model)
         classify: StatusClassifier = classify_openrouter
         if routing is not None:
@@ -358,7 +380,7 @@ class OpenRouterProvider:
         url: str = self._url("/chat/completions")
         payload: str = dumps_compact(body)
         context: JsonObject = request_context(url, body)
-        codec = chat_codec(classify, _CHAT_OPTIONS)
+        codec = chat_codec(classify, options)
 
         async def attempt() -> ModelReply:
             return await stream_model_reply(

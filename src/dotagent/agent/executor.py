@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pydantic import JsonValue
+
 from dotagent.agent.attachments import StepGuard
 from dotagent.agent.authorization import Authorization, StepDecision, StepSuperseded
 from dotagent.agent.gate import RunGate, hold_note, masked_action
@@ -44,7 +46,7 @@ from dotagent.core.text import (
     truncate_middle,
 )
 from dotagent.core.types import JsonObject
-from dotagent.llm.types import ImageData, ToolCall, ToolSpec, invalid_arguments_text
+from dotagent.llm.types import NAMELESS_CALL, ImageData, ToolCall, ToolSpec, invalid_arguments_text
 from dotagent.mcp.masking import masked_error
 from dotagent.policy.types import TAINTING_KINDS, ActionInfo, ApprovalMode
 from dotagent.secrets import known_secrets
@@ -132,6 +134,8 @@ class ToolOutcome:
     refused: bool = False
     nested: tuple["ToolOutcome", ...] = ()
     superseded: bool = False
+    # Whether the call was really let through to its tool (item 4098): only such a call turns its group on.
+    let_through: bool = False
 
 
 def with_nested(outcomes: Sequence[ToolOutcome]) -> list[ToolOutcome]:
@@ -430,7 +434,7 @@ class _Nesting:
         _raise_if_cancelled()
         made: ToolCall = ToolCall(id=f"{self._parent}.{len(self.outcomes) + 1}", name=name, arguments=arguments)
         outcome: ToolOutcome = await _execute_one(
-            made, self._registry, {}, self._ctx, self._gate, None, self._parent, self._via
+            made, self._registry, {}, tuple(self.specs()), self._ctx, self._gate, None, self._parent, self._via
         )
         self.outcomes.append(outcome)
         return NestedResult(
@@ -972,10 +976,50 @@ def _group_turned_on_note(tool: str, group: str) -> str:
     )
 
 
+def _missing_required(call: ToolCall, tool: RegisteredTool) -> tuple[str, ...]:
+    """The required arguments an empty call left out (item 4098): absent, null and empty-string arguments reach
+    here as ``{}``, which runs a tool that needs nothing and fails one that needs something, naming it."""
+    if call.arguments:
+        return ()
+    required: JsonValue = tool.spec.parameters.get("required")
+    if not isinstance(required, list):
+        return ()
+    return tuple(name for name in required if isinstance(name, str))
+
+
+def _not_run_result(
+    call: ToolCall, tool: RegisteredTool | None, offered: Sequence[str], mode: str, refused: str | None
+) -> ToolResult | None:
+    """Why ``call`` does not run, as the model reads it (item 4098); ``None`` when it may run."""
+    if refused is not None:
+        return fail(refused)
+    if call.name == NAMELESS_CALL:
+        return fail("The tool call had no name, so nothing ran. Send it again with the tool's name.")
+    if tool is None:
+        # Only the tools this run was offered are named: a group that is off and a tool never offered are not the
+        # model's to pick from.
+        return fail(f"Unknown tool '{call.name}'. Available tools: {', '.join(sorted(offered))}.")
+    if mode not in tool.modes:
+        return fail(f"Tool '{call.name}' is not available in {mode} mode.")
+    if missing := _missing_required(call, tool):
+        return fail(
+            f"The call of {call.name} gave no arguments, so nothing ran. "
+            f"It needs: {', '.join(missing)}. Send the call again with them."
+        )
+    if (broken := invalid_arguments_text(call.arguments)) is not None:
+        return fail(
+            f"The arguments of {call.name} were not valid JSON, so nothing ran. "
+            f"Send the call again with one well-formed JSON object. What you sent: "
+            f"{truncate_middle(broken, _BROKEN_ARGUMENTS_CHARS)}"
+        )
+    return None
+
+
 async def _execute_one(
     call: ToolCall,
     registry: ToolRegistry,
     hidden: Mapping[str, str],
+    offered: Sequence[str],
     ctx: ToolContext,
     gate: RunGate,
     refused: str | None = None,
@@ -1013,22 +1057,13 @@ async def _execute_one(
     decision: StepDecision | None = None
     group: str | None = hidden.get(call.name)
     superseded = ctx.superseded()
+    not_run: ToolResult | None = _not_run_result(call, tool, offered, ctx.mode, refused)
     if superseded:
         result: ToolResult = _superseded_result()
-    elif refused is not None:
-        result = fail(refused)
-    elif tool is None:
-        available: str = ", ".join(sorted(name for name, entry in registry.tools.items() if ctx.mode in entry.modes))
-        result = fail(f"Unknown tool '{call.name}'. Available tools: {available}.")
-    elif ctx.mode not in tool.modes:
-        result = fail(f"Tool '{call.name}' is not available in {ctx.mode} mode.")
-    elif (broken := invalid_arguments_text(call.arguments)) is not None:
-        result = fail(
-            f"The arguments of {call.name} were not valid JSON, so nothing ran. "
-            f"Send the call again with one well-formed JSON object. What you sent: "
-            f"{truncate_middle(broken, _BROKEN_ARGUMENTS_CHARS)}"
-        )
+    elif not_run is not None:
+        result = not_run
     else:
+        assert tool is not None
         if parent is None:
             # The call told as a line of the conversation when it turns the run to other work (item 1976), once it is
             # one that can run (a refused, unknown or broken call is not); a call a code makes is part of the code's.
@@ -1040,9 +1075,11 @@ async def _execute_one(
         result, action, waited_s, decision = checked.result, checked.action, checked.waited_s, checked.decision
         ran_s, ran, was_refused = checked.ran_s, checked.ran, checked.refused
         superseded = checked.superseded
-    if group is not None and not superseded:
-        # A call of a tool whose group was off ran as any call does (its arguments, the policy, the approval): the loop
-        # turns the group on for the next step, and the result says so, since the model chose the call blind.
+    let_through: bool = ran and not was_refused and not superseded
+    if group is not None and let_through:
+        # A call of a tool whose group was off and that was really let through (item 4098) ran as any call does: the
+        # loop turns the group on for the next step, and the result says so, since the model chose the call blind. A
+        # refused, unknown or broken-arguments call turns nothing on.
         result = result.model_copy(update={"text": f"{_group_turned_on_note(call.name, group)}\n\n{result.text}"})
     # Every secret Dot holds is masked in what any tool returns, before the run, its history or a later prompt reads it
     # (item 857): a command that prints one the owner gave a chat on a card, or writes it to a file another tool reads,
@@ -1115,6 +1152,7 @@ async def _execute_one(
         refused=was_refused,
         nested=() if nesting is None else tuple(one for one in nesting.outcomes if not one.superseded),
         superseded=superseded,
+        let_through=let_through,
     )
 
 
@@ -1146,6 +1184,8 @@ async def execute_calls(
     calls: Sequence[ToolCall],
     registry: ToolRegistry,
     hidden: Mapping[str, str],
+    offered: Sequence[str],
+    cut_last: bool,
     ctx: ToolContext,
     gate: RunGate,
     parallelism: int,
@@ -1164,10 +1204,17 @@ async def execute_calls(
         for index, call in enumerate(calls[:-1])
         if call.name == FINISH_TOOL
     }
+    if cut_last and calls:
+        # The reply was cut at its limit (item 4098): the calls before the last that parse run, the last may be
+        # half-written, so it does not run and the model is told to send it again whole.
+        refused[id(calls[-1])] = (
+            f"Your reply was cut off at its output limit, so this last call of {calls[-1].name} did not run: "
+            "it may be half-written. Send it again whole if it is still needed."
+        )
     slots: asyncio.Semaphore = asyncio.Semaphore(parallelism)
 
     async def one(call: ToolCall) -> ToolOutcome:
-        outcome: ToolOutcome = await _execute_one(call, registry, hidden, ctx, gate, refused.get(id(call)))
+        outcome: ToolOutcome = await _execute_one(call, registry, hidden, offered, ctx, gate, refused.get(id(call)))
         ended(outcome)
         return outcome
 

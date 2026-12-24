@@ -26,8 +26,9 @@ def _sse(data: JsonObject, event: str | None) -> SseEvent:
 
 def test_refusal_and_reasoning_part_helpers_preserve_empty_and_non_empty_transitions() -> None:
     initial: ResponsesState = initial_responses_state("gpt-test")
+    # A refusal delta with no words still declines (item 4139).
     unchanged, deltas = _with_refusal(initial, "")
-    assert not unchanged.refused and deltas == ()
+    assert unchanged.refused and deltas == ()
 
     declined, deltas = _with_refusal(initial, "No.")
     assert declined.refused and joined(declined.text) == "No."

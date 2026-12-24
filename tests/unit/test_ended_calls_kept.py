@@ -53,7 +53,17 @@ async def _emit(*args: object) -> None:
     return None
 
 
-async def _cut(calls: Any, registry: Any, hidden: Any, context: Any, gate: Any, parallelism: int, ended: Any) -> Any:
+async def _cut(
+    calls: Any,
+    registry: Any,
+    hidden: Any,
+    offered: Any,
+    cut_last: bool,
+    context: Any,
+    gate: Any,
+    parallelism: int,
+    ended: Any,
+) -> Any:
     """One call ends, then the run is stopped before the next one does."""
     ended(
         ToolOutcome(

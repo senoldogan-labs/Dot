@@ -14,6 +14,7 @@ def test_deepseek_offers_no_reasoning_level_but_on_v4_1_flash() -> None:
         "deepseek-v4-flash": (),
         "deepseek-v4-pro": (),
         "deepseek-v4-flash-vision-exp": (),
+        "deepseek-v4.1-flash-fast": (),
     }
 
 

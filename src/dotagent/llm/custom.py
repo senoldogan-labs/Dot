@@ -41,15 +41,23 @@ from dotagent.secrets import diagnostic_mask
 _ANTHROPIC_VERSION: str = "2023-06-01"
 # The output limit of a model the provider lists and the configuration does not describe.
 _ASSUMED_OUTPUT: int = 8_192
-# The plain Chat Completions most OpenAI-compatible servers take: usage asked for in the stream, nothing of a gateway's.
-_CHAT_OPTIONS: ChatOptions = ChatOptions(
-    max_tokens_field="max_tokens",
-    request_usage=True,
-    replay_reasoning=False,
-    cache_key_in_body=False,
-    reasoning_object=False,
-    replay_details=False,
-)
+
+
+def chat_options(model: CustomModel) -> ChatOptions:
+    """The plain Chat Completions most OpenAI-compatible servers take: usage asked for in the stream, nothing of a
+    gateway's. A model the owner marked as thinking gets its reasoning back on the next step (item 4119), as the
+    servers that stream it beside tool calls ask; a model not marked thinking is sent no reasoning field."""
+    return ChatOptions(
+        max_tokens_field="max_tokens",
+        request_usage=True,
+        replay_reasoning=model.thinking,
+        cache_key_in_body=False,
+        reasoning_object=False,
+        replay_details=False,
+        cache_marks=False,
+    )
+
+
 # How long a check of a provider may take, its retries included, and how much of its answer is told.
 CHECK_TIMEOUT_S: float = 60.0
 _SAID_CHARS: int = 200
@@ -331,8 +339,21 @@ class CustomProvider:
         origin: str = f"{self._name}:{request.model}"
         match self._config.protocol:
             case "chat":
-                chat_body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, origin)
-                return await self._stream(chat_body, chat_codec(self._classify, _CHAT_OPTIONS), request, sink)
+                chat: ChatOptions = chat_options(model)
+                chat_body: JsonObject = build_chat_body(request, traits, chat, origin)
+                reply: ModelReply = await self._stream(chat_body, chat_codec(self._classify, chat), request, sink)
+                if not any(call.extra for call in reply.tool_calls):
+                    return reply
+                # What the server sent beside a call (a thought signature) goes back only to the model that sent
+                # it, so the calls remember where they came from (item 4119); an empty field is no state at all
+                # and was already read as none.
+                return reply.model_copy(
+                    update={
+                        "tool_calls": tuple(
+                            call.model_copy(update={"extra_origin": origin}) for call in reply.tool_calls
+                        )
+                    }
+                )
             case "responses":
                 responses_body: JsonObject = build_responses_body(request, traits, origin, _RESPONSES_OPTIONS)
                 return await self._stream(responses_body, responses_codec(self._classify), request, sink)

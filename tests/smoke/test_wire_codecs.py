@@ -89,6 +89,7 @@ GO_CHAT: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 
 TEMPERATURE_TOOL: ToolSpec = ToolSpec(
@@ -286,7 +287,7 @@ def test_a_refusal_the_responses_stream_only_streams_is_a_refusal_too() -> None:
     assert (reply.finish, reply.raw_finish, reply.text) == ("other", "refusal", "No.")
 
 
-def test_an_answer_and_a_call_of_the_responses_wire_are_not_taken_for_a_refusal() -> None:
+def test_an_answer_of_the_responses_wire_is_no_refusal_and_a_refusal_beside_a_call_wins() -> None:
     answer: JsonObject = {
         "type": "message",
         "id": "msg_2",
@@ -297,7 +298,7 @@ def test_an_answer_and_a_call_of_the_responses_wire_are_not_taken_for_a_refusal(
     call: JsonObject = {"type": "function_call", "call_id": "c", "name": "t", "arguments": "{}", "status": "completed"}
     for output, finish, raw in (
         ([answer], "stop", "completed"),
-        ([_refusal_message("No."), call], "tool_calls", "completed"),
+        ([_refusal_message("No."), call], "other", "refusal"),
     ):
         events: list[SseEvent] = [
             sse(
@@ -306,7 +307,7 @@ def test_an_answer_and_a_call_of_the_responses_wire_are_not_taken_for_a_refusal(
             )
         ]
         reply, _ = replay(responses_codec(classify_openai), "m", events)
-        assert (reply.finish, reply.raw_finish) == (finish, raw)
+        assert (reply.finish, reply.raw_finish, reply.tool_calls) == (finish, raw, ())
 
 
 def test_a_refusal_of_the_chat_wire_is_kept_in_the_reply_and_ends_it_as_declined() -> None:
@@ -510,6 +511,7 @@ def test_request_bodies_end_with_stream_and_follow_each_gateway_flavour() -> Non
             cache_key_in_body=False,
             reasoning_object=False,
             replay_details=False,
+            cache_marks=False,
         ),
         "opencode_go:glm-5.2",
     )
@@ -526,6 +528,7 @@ def test_request_bodies_end_with_stream_and_follow_each_gateway_flavour() -> Non
             cache_key_in_body=True,
             reasoning_object=False,
             replay_details=False,
+            cache_marks=False,
         ),
         "openai:gpt-6.1-sol",
     )

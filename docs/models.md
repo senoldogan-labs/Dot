@@ -117,10 +117,12 @@ With no such model, the same model is given that note once. A model that decline
 with no lecture, which part it will not do, and to do every part it can; a third no, or the refusal of a task with no
 such grounds (one Dot began itself, a part another run handed on), ends the run: failed, with the model's own words
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
-again). Dot does not word the model's answer for it. A reply that ends as a refusal with no words at all moves to an
-available standby or main model of another family when the task has grounds (item 4048); with no such model, or none
-that can take the run over, it ends the run at once the same way, failed under "The model declined this task" and saying
-the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no
+again). Dot does not word the model's answer for it. A refusal beside a tool call wins over the call on every service.
+A reply its service's content filter stopped with no words reads as a refusal, and one that held words and calls loses
+the calls while the run goes on with the words (item 4139); on Antigravity a filter's stop moves the run whatever the
+reply held, as below. A reply that ends as a refusal with no words at all moves to an available standby or main model of another family when the task has grounds (item 4048); with
+no such model, or none that can take the run over, it ends the run at once the same way, failed under "The model
+declined this task" and saying the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no
 words was one a step was routed to, the step goes back to the run's own model instead, and no later step is routed there
 (item 4106). A run that moved to the main model has its finish checked by that same model, as a run on a standby model
 may (below). The end of
@@ -144,7 +146,7 @@ and the end of a long one) and the newest screenshot, which only a helper that c
 the run's own model is never its helper.
 
 `standby` (the fallbacks, set in `config.toml` only: there is no page for them) lists the models a run moves to when its own model's credits, usage window, quota or rate are spent (item
-1225), or when a technical block stops it: its service's content filter stopped a reply, or its replies stayed empty
+1225), or when a technical block stops it: its service's content filter stopped a reply after some words (on Antigravity any reply), or its replies stayed empty
 after the nudges (item 1889, the owner's word of 2026-11-25), or when it declines the task (item 2201: to a model of
 another family only, above). A refused key or access and a missing key end the run on its own model, saying why, and a
 run that needs you asks you first. On a spent credit, a limit or a technical block the run goes on from the same step, with the tools
@@ -305,6 +307,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
 - **Ollama**: `[providers.ollama] base_url` is `http://localhost:11434` by default. Cloud models go through the local
   server, so nothing else is needed once you are signed in. `OLLAMA_API_KEY` is only for the hosted web search and for
   talking to ollama.com directly.
+  A call's tools and pictures go only to a model whose capabilities (`/api/show`) take them: a model that cannot
+  call tools refuses a call that needs them, in words, and a model that cannot see is sent no picture, with the
+  omission said in the message. A server too old to list capabilities says nothing either way, and its models are
+  sent what they were sent before (item 4121).
 - **Ollama on this Mac in every model list** (item 2203): while the local server answers, Ollama stays in each model
   list (the chat's settings, Settings › AI services, **Try another model** on a declined task), though it has no model
   the list can take. `GET /api/models` lists only the models that can chat: an embedding model (`bge-m3`, which the
@@ -361,6 +367,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   One read of the list runs at a time, and a model call waits for it only while Dot has no list yet, at most 20 seconds.
   A read that fails keeps the list Dot has and is tried again after a minute; with none read yet, a call takes its model
   as one the list does not name.
+  A call's tools and pictures go only to a model the list says takes them: a model that cannot call tools refuses a
+  call that needs them, in words, and a model that cannot see is sent no picture, with the omission said in the
+  message; a model the list does not name is sent what it was sent before (item 4121).
   `[providers.openrouter] routing` sets, by a model's id, how OpenRouter chooses the provider that serves it (item 737):
   the request carries it as OpenRouter's `provider` object
   (https://openrouter.ai/docs/guides/routing/provider-selection), with `sort` (`"price"`, `"throughput"` or
@@ -378,8 +387,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   asks beside tool calls, so a model that thinks keeps its thread across a run's tool calls. A model whose id ends in
   `:free`, or whose prices are both zero, says Free; OpenRouter limits the free ones to a few requests a minute and a
   day. Dot sends no `HTTP-Referer` or `X-OpenRouter-Title`, so its requests do not count Dot in OpenRouter's rankings.
-  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; the cache marks Claude
-  would need through OpenRouter are not sent. A model that the account's privacy settings leave no provider of, as a
+  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; a Claude model is sent
+  the cache marks it needs, as one reached at Anthropic is (item 4120). A model that the account's privacy settings leave no provider of, as a
   model whose providers keep what they are sent is under Zero Data Retention, is answered 404; Dot reads that as a
   refused access: the error names what excluded the providers and where to change it
   (https://openrouter.ai/settings/privacy), or to choose another model. As after a 403, a run whose own model it is
@@ -389,7 +398,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   "chat" }` in `[providers.opencode_go]` adds or corrects one (`chat`, `responses` or `messages`). The Messages route
   marks the prompt for caching, so Claude, Qwen and MiniMax read a run's prompt back from the cache from its second step
   on, at a tenth of the price and with a faster first token (Claude caches only so); the Chat Completions models cache
-  it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
+  it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. Go's list also names
+  decision and embedding models, which do not chat; they are not offered as chat models (item 4140). The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
   programs and answers any other with a 403 (checked on 2026-10-12 and 2026-10-15, with and without a key), so they
   run as OpenCode's own agent (**OpenCode**, below). The reasoning levels offered are the
   ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
@@ -438,12 +448,12 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   every hour, which the five minutes lose every time. The hour's write is billed at twice the price of input (the five
   minutes' at a quarter more), and every step of a run writes what it adds while only the next run's first step reads
   it back, so every other run writes the five minutes: on the owner's metered runs of 2026-11-28 to 12-04 the hour
-  cost a chat of theirs or a review $13.83 in writes for $0.82 read back (item 2636). Only Anthropic's own API takes
-  the hour and the mark on the instructions (OpenCode Go's messages route is sent neither);
-  what was written is in `dotx stats --run ID` ([Measuring the agent](operations.md#measuring-the-agent)). A request
-  may use the model's whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has
-  changed since (a run drops an old screenshot, a compaction folds the history, a new day changes the instructions) is
-  dropped by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
+  cost a chat of theirs or a review $13.83 in writes for $0.82 read back (item 2636). Anthropic's own API and a Claude
+  model on OpenRouter take the hour and the mark on the instructions; OpenCode Go's messages route is sent neither. What
+  was written is in `dotx stats --run ID` ([Measuring the agent](operations.md#measuring-the-agent)). A request may use
+  the model's whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has changed
+  since (a run drops an old screenshot, a compaction folds the history, a new day changes the instructions) is dropped
+  by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
 - **OpenCode** (Zen's free models, item 283): a free model of OpenCode Zen (Big Pickle, Nemotron, Step, Space Bunny and
   the others the day's list has) answers OpenCode's own agent only, so a run on one goes to that agent whole. It needs
   no key and the `opencode` program of OpenCode 2, 2.6.4 or newer (`npm install -g @opencode/cli`; an OpenCode 1 from
@@ -901,14 +911,16 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   authorization is refused, as are the ones Dot sets itself: a secret has no place in the config file. It is a check of
   the name: a secret under another name is still written into the file as typed.
 - **Models**: what a model can do is what its entry says, as such an API does not say it: `tools` (true by default),
-  `vision`, `thinking` with its reasoning labels in `efforts` (none on Messages sends the plain thinking switch),
+  `vision`, `thinking` with its reasoning labels in `efforts` (on Messages the thinking switch, with the chosen
+  label beside it when the labels offer a choice),
   and `max_output` (8,192); a `context` that an older Dot wrote is ignored, as every model has the one context. With
   `list_models = true` the models its `GET /models` lists join them, each taken to call tools and read no images; a
   model it neither lists nor names is refused before any call. At least one model, or `list_models`, is required.
 
 What is supported is the protocol and nothing beyond it: Dot sends what a run sends (the conversation, its tools, its
 images to a model marked `vision`, the reasoning level as `reasoning_effort` on Chat Completions, `reasoning` on
-Responses and the thinking switch on Messages, Messages' automatic prompt cache mark on a run's steps) and reads a
+Responses and the thinking switch on Messages, a thinking model's reasoning and a call's thought signature sent
+back to it on Chat Completions, Messages' automatic prompt cache mark on a run's steps) and reads a
 streamed answer, its tool calls and its token counts. Nothing of a particular service is known: no provider routing, no
 usage or balance page, no prices (a run's dollars are **unknown**, below), no web search relay, no fast mode, no
 embeddings, no OpenAI encrypted reasoning beyond what the Responses wire carries. An error is read as OpenAI's (Chat
@@ -931,11 +943,11 @@ written to the disk are used until Dot ends. `DOT_PRICES_URL` sets another addre
 
 Each model call a run made is priced on its own model (its `model_call` event: the main model, a standby model, the
 summaries), at the list's dollars per million tokens of input, output, cache reads and cache writes; a cached or
-cache-written token the list gives no price for is billed as input. For the direct Messages route, an hour's write is
-priced at twice input. The reported split takes precedence; with no split, the conversation's requested cache time
-applies. Older call records with no hour count keep their original estimate. A call whose input is above a dearer
-tier's context size is priced at that tier. Tokens a run counts beyond its calls (OpenCode's own agent records none, a deleted
-chat's run keeps only its totals) are its own model's, with no cache.
+cache-written token the list gives no price for is billed as input. For the direct Messages route and a Claude model on
+OpenRouter, an hour's write is priced at twice input. The reported split takes precedence; with no split, the
+conversation's requested cache time applies. Older call records with no hour count keep their original estimate. A call
+whose input is above a dearer tier's context size is priced at that tier. Tokens a run counts beyond its calls
+(OpenCode's own agent records none, a deleted chat's run keeps only its totals) are its own model's, with no cache.
 
 How a model's tokens are paid for decides what is shown:
 

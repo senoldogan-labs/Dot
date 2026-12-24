@@ -504,18 +504,24 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - The markup a model writes its tool calls in (DeepSeek's `DSML` tags between full-width bars) is cut out of a reply
   and of a `finish`'s answer before anything is stored, shown or sent to the model again, and the daemon logs
   `model_call_markup_cut` (item 4042). Only markup that stands as a call goes: a call written whole as words, or its
-  closing half at the end. A tag that prose or a code block talks about stays. A call written as words is not run, and
-  a reply that was nothing else counts as an empty one. Words streamed while a reply is written are not cut. The phone
-  cuts the same from answers stored before.
+  closing half at the end. A tag that prose or a code block talks about stays. A call written as words is not run. A
+  reply that was nothing else, in tags or as a JSON call of a tool the run has, is told once that it was no call, and
+  a second one in a row counts as an empty reply (item 4098). Words streamed while a reply is written are not cut. The
+  phone cuts the same from answers stored before.
+- A call that cannot run tells the model why in one sentence: the arguments its tool needs and did not get, a name no
+  tool of the run has, no name at all, or a reply cut at its limit, whose last call may be half-written. Only a call
+  that went through to its tool turns the tool's group on (items 4098 and 4139).
 - A `finish` in the same reply as a call that did not work (an error, a refusal of the policy, a step kept for you; the
   plan's bookkeeping apart) does not end the run: its answer was written before the model saw the result. The run is
   sent back once with a note naming the call, and the timeline's data has a `finish_after_failure` event (item 552).
 - A `finish` that is not the last call of its reply does not end the run either: it gets an error result saying that
   `finish` must come last, the calls after it run as any call does, and the model calls `finish` again once it has read
   their results (item 685).
-- A reply the service's content filter stopped (it ends with `content_filter`) is no nudge: asked again with the same
-  conversation the model is stopped again (item 437). The run moves to its first standby model that can take it over,
-  as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails
+- A reply the service's content filter stopped (it ends with `content_filter`) while it held words and calls loses the
+  calls, and the run goes on with the words; one with no words is a refusal, above (item 4139). One with words and no
+  call, and any on Antigravity, is no nudge: asked again with the same conversation the model is stopped again (item
+  437). The run then moves to
+  its first standby model that can take it over, as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails
   on its own model, saying that the filter stopped it and that another model would answer (see [Helpers and
   standby](models.md#models-and-providers)); the model is not paused for other runs. A final answer that declines a
   task in scope moves the run, with the task's grounds, to the first standby model, else the main model, whose family

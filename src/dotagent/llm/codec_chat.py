@@ -4,10 +4,11 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import JsonParseError, ProviderProtocolError
+from dotagent.core.errors import JsonParseError
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.llm.codec_messages import cache_mark
 from dotagent.llm.connector import StreamCodec, parse_event_object
 from dotagent.llm.http import SseEvent
 from dotagent.llm.provider_errors import StatusClassifier, WireError, error_from_stream, wire_error_from_object
@@ -53,7 +54,11 @@ class ChatOptions(FrozenModel):
     a ``reasoning`` object (OpenRouter's: ``{"effort": label}``, or ``{"enabled": ...}`` for a model whose reasoning is
     a switch) instead of ``reasoning_effort``. ``replay_details``: a reply keeps the ``reasoning_details`` the server
     sent (and takes the words of its thinking from them when no string carries them), and an assistant turn of the
-    same model carries them back, unchanged, as OpenRouter asks beside tool calls; without it they are not read."""
+    same model carries them back, unchanged, as OpenRouter asks beside tool calls; without it they are not read.
+    ``cache_marks``: the model takes explicit prompt-cache marks (a Claude model on OpenRouter, item 4120), written
+    as the messages format writes them (:class:`~dotagent.llm.codec_messages.MessagesOptions`): the instructions
+    and the end of a conversation a later call starts from, and the request's ``cache_mark`` and ``cache_read``,
+    each on the last content part of its message, for the time the request asks (``cache_ttl``)."""
 
     max_tokens_field: str
     request_usage: bool
@@ -61,6 +66,7 @@ class ChatOptions(FrozenModel):
     cache_key_in_body: bool
     reasoning_object: bool
     replay_details: bool
+    cache_marks: bool
 
 
 # --------------------------------------------------------------------------------------------- request
@@ -127,6 +133,44 @@ def encode_messages(messages: Sequence[Message], options: ChatOptions, origin: s
     return wire
 
 
+def _with_cache_mark(entry: JsonObject, mark: JsonObject) -> JsonObject:
+    """``entry`` with the cache ``mark`` on its last content part: a plain string content becomes the one text
+    part that carries it, and a turn with no content (tool calls alone) carries none, as no part can hold it."""
+    content: JsonValue = entry.get("content")
+    if isinstance(content, str):
+        return {**entry, "content": [{"type": "text", "text": content, "cache_control": mark}]}
+    if isinstance(content, list) and content and isinstance(content[-1], dict):
+        return {**entry, "content": [*content[:-1], {**content[-1], "cache_control": mark}]}
+    return entry
+
+
+def _marked_wire_indexes(request: ChatRequest, conversation: Sequence[Message]) -> frozenset[int]:
+    """The indexes in the encoded conversation (after tool screenshots are hoisted out of their results, which
+    inserts a user message after each run of them) of the messages that end with a cache mark of their own, the
+    request's ``cache_mark`` and ``cache_read``: none for a message outside the conversation or for its last one,
+    which a conversation's automatic mark already ends. With the instructions' mark and the automatic one, four
+    marks at most, as Anthropic allows."""
+    offset: int = len(request.messages) - len(conversation)
+    named: set[int] = {
+        index - offset
+        for index in (request.cache_mark, request.cache_read)
+        if index is not None and 0 <= index - offset < len(conversation) - 1
+    }
+    # A conversation index stands further on in the wire by the hoisted screenshot messages before it.
+    wire: set[int] = set()
+    hoisted: int = 0
+    pending: bool = False
+    for index, message in enumerate(conversation):
+        if message.role != "tool" and pending:
+            hoisted += 1
+            pending = False
+        if index in named:
+            wire.add(index + hoisted)
+        if message.role == "tool" and message.images:
+            pending = True
+    return frozenset(wire)
+
+
 def _reasoning_object(traits: ModelTraits, label: str | None, request: ChatRequest) -> JsonObject | None:
     """OpenRouter's ``reasoning`` object: the level's label, the switch of a model that offers no levels, or none."""
     if label == "off":
@@ -139,15 +183,25 @@ def _reasoning_object(traits: ModelTraits, label: str | None, request: ChatReque
     return None
 
 
+def _wire_messages(request: ChatRequest, options: ChatOptions, origin: str) -> list[JsonObject]:
+    """The instructions and the conversation in the wire format, with the cache marks of a model that takes them."""
+    instructions, conversation = split_instructions(request.messages)
+    system: list[JsonObject] = [{"role": "system", "content": instructions}] if instructions else []
+    wire: list[JsonObject] = encode_messages(conversation, options, origin)
+    if not options.cache_marks:
+        return [*system, *wire]
+    mark: JsonObject = cache_mark(request.cache_ttl)
+    marked: set[int] = set(_marked_wire_indexes(request, conversation))
+    if request.prompt_reuse == "conversation":
+        system = [_with_cache_mark(entry, mark) for entry in system]
+        marked.add(len(wire) - 1)
+    return [*system, *(_with_cache_mark(entry, mark) if at in marked else entry for at, entry in enumerate(wire))]
+
+
 def build_chat_body(request: ChatRequest, traits: ModelTraits, options: ChatOptions, origin: str) -> JsonObject:
     """The JSON object to POST. ``stream`` is the last key, which OpenCode's gateway relies on."""
-    instructions, conversation = split_instructions(request.messages)
     label: str | None = choose_effort(traits.efforts, request.effort) if traits.reasoning else None
-    messages: list[JsonValue] = []
-    if instructions:
-        messages.append({"role": "system", "content": instructions})
-    messages.extend(encode_messages(conversation, options, origin))
-    body: JsonObject = {"model": request.model, "messages": messages}
+    body: JsonObject = {"model": request.model, "messages": list(_wire_messages(request, options, origin))}
     if request.tools:
         body["tools"] = list(function_tools(request.tools))
     if options.reasoning_object:
@@ -389,6 +443,7 @@ def fold_chat_event(
             if usage_object
             else state.usage,
             "finish": get_str(choice, "finish_reason") or state.finish,
+            # Some servers send the field empty with every piece: only words in it decline.
             "refused": state.refused or bool(refusal),
         }
     )
@@ -410,11 +465,8 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
     used: set[str] = set()
     for slot in slots:
         arguments: str = joined(slot.arguments)
-        if not slot.name:
-            raise ProviderProtocolError(
-                "stream carried a tool call without a function name",
-                {"call_id": slot.id, "arguments": arguments[:300]},
-            )
+        # A call without a name stays a call (``NAMELESS_CALL``): the executor fails it saying so, and the reply
+        # stands (item 4139).
         identifier: str = slot.id if slot.id and slot.id not in used else new_id("call")
         used.add(identifier)
         calls.append(
@@ -425,18 +477,24 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
 
 def chat_reply(state: ChatState) -> ModelReply:
     calls: tuple[ToolCall, ...] = _tool_calls_of(state.calls)
-    # A model that declined and made no call has not answered: its reply ends as the Messages codec ends Anthropic's
-    # refusal (item 552).
-    declined: bool = state.refused and not calls
+    text: str = joined(state.text)
+    filtered: bool = state.finish == "content_filter"
+    # A refusal wins beside a call, and a filter that stopped the reply with no words declined it: no call of
+    # either runs, and the reply ends as the Messages codec ends a refusal (items 552 and 4139), so a wordless
+    # one goes the way item 4048 made. A filter that stopped a reply holding words and calls drops the calls and
+    # the run goes on with the words.
+    declined: bool = state.refused or (filtered and not text.strip())
+    dropped: bool = filtered and bool(calls) and bool(text.strip()) and not declined
     return ModelReply(
         model=state.model,
-        text=joined(state.text),
+        text=text,
         thinking=joined(state.thinking),
-        tool_calls=calls,
+        tool_calls=() if declined or dropped else calls,
         usage=bounded_usage(state.usage),
-        finish="other" if declined else _finish_of(state, bool(calls)),
+        finish="other" if declined or dropped else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.finish,
         raw=merge_details((), state.details.pieces()),
+        filtered_calls_dropped=dropped,
     )
 
 
