@@ -117,6 +117,9 @@ class ChatSession(FrozenModel):
     # The note of the chat's older part the session was started with when it was renewed, carried on while it lasts
     # so that the next renewal writes it again only when the part after it has grown (item 2474).
     summary: SessionSummary | None = None
+    # The newest run on the Claude plan whose message the session took in: a run that goes on from it is not told that
+    # its steps are missing (item 4059). "" for a session of OpenCode's and in a file kept before.
+    run_id: str = ""
 
 
 # What a session is told first, before the next message, when the run that last worked in it was stopped (item 2434):
