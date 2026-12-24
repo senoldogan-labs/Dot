@@ -135,6 +135,30 @@ final class MediaExportTests: XCTestCase {
     }
 
     /// Item 3694: the copies an app left behind go at its next start, and one made since stays.
+    /// Two cards of a chat may copy at once (item 4057): the sheet that is up stands until it is put away.
+    func testASecondCopyOfAChatWaitsForTheSheetThatIsUp() async throws {
+        let folder: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let shelf: MediaCardShelf = MediaCardShelf()
+        let asked: [MediaCardSlot] = ["large.mp4", "small.mp4"].map { MediaCardSlot(key: MediaCardKey(thread: "t", name: $0)) }
+        asked.forEach(shelf.copies)
+        let (whole, arrive) = AsyncStream<Void>.makeStream()
+        let large = asked[0].export.start(.share) {
+            for await _ in whole { break }
+            return .success(folder.appendingPathComponent("large.mp4"))
+        }
+        await asked[1].export.start(.share) { .success(folder.appendingPathComponent("small.mp4")) }?.value
+        XCTAssertTrue(shelf.presenting("t") === asked[1].export)
+        arrive.yield()
+        await large?.value
+        XCTAssertNotNil(asked[0].export.presentation)
+        XCTAssertTrue(shelf.presenting("t") === asked[1].export, "the sheet that is up stays")
+        asked[1].export.presentationWillDismiss(try XCTUnwrap(asked[1].export.presentation))
+        XCTAssertTrue(shelf.presenting("t") === asked[0].export)
+        XCTAssertNil(shelf.presenting("another chat"))
+    }
+
     func testCopiesLeftFromBeforeTheStartAreRemoved() throws {
         let files = FileManager.default
         let folder = files.temporaryDirectory.appending(path: UUID().uuidString)

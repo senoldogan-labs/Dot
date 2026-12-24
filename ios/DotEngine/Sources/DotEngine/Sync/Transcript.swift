@@ -649,7 +649,7 @@ public func madeImages(of run: String, events: [EventRecord]) -> [String] {
 }
 
 /// The runs `run` delegated to, theirs too, among `helpers`. Pure.
-func delegatedRuns(of run: String, helpers: [HelperView]) -> [String] {
+public func delegatedRuns(of run: String, helpers: [HelperView]) -> [String] {
     var found: [String] = []
     var parents: Set<String> = [run]
     while true {

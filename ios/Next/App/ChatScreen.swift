@@ -321,6 +321,8 @@ struct ChatScreen: View {
     @State private var openedTask: String?
     /// The task whose result's line was tapped: the sheet over this chat shows its chat (item 4042).
     @State private var resultTask: String?
+    /// The videos and pictures the answers name (item 4057), asked about before their rows are drawn.
+    @State private var mediaNames: [String] = []
     /// The arrival's one look at the chat's tasks is done (item 3602): the This chat's tasks sheet never opens by itself again.
     @State private var arrivalSettled: Bool = false
     /// Where the owner's last message went, when it went to another task than this screen's (item 2013).
@@ -731,10 +733,14 @@ struct ChatScreen: View {
             .onDisappear {
                 PhaseMeter.enter("list")
                 model.leftSight(thread)
+                model.mediaCards.leave(thread)
                 if chatHasStream(thread, starting: model.startingChats) { model.close(thread) }
                 talk.stop()
                 heard = [:]
             }
+            .modifier(MediaCardSheets(thread: thread))
+            .onChange(of: items.count, initial: true) { _, _ in mediaNames = namedMedia(items) }
+            .modifier(AsksAboutFiles(names: mediaNames))
             .onChange(of: NewsMoment(version: model.chatVersion(thread), voiceOver: voiceOver)) { _, _ in sayNews() }
             .onChange(of: CallMoment(version: model.chatVersion(thread), phase: talk.phase)) { _, _ in
                 guard talk.isPhoneCall, talk.phase == .live else { return }
@@ -1258,7 +1264,10 @@ struct ChatScreen: View {
         case .helperReport(_, let report):
             // A member's reply in a group chat is the member's own message (item 2912); a helper's report a folded line.
             if report.isMemberMessage {
-                MemberMessageRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    MemberMessageRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
+                    AnswerMediaCards(markdown: report.report, shown: { madePicturePaths(chat?.runs.values.flatMap(\.events) ?? []) })
+                }
             } else {
                 HelperReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
             }
@@ -1292,6 +1301,7 @@ struct ChatScreen: View {
                         on: reactionsOn(target),
                         toggle: { reaction in react(reaction, target: target) })
                 }
+                if !writing { AnswerMediaCards(markdown: text, shown: { madePictures(under: id) }) }
             }
             .swipeToQuote(text, quote: quoteMessage)
         case .page(_, let page):
@@ -1354,6 +1364,13 @@ struct ChatScreen: View {
         case .limit(let id, let resetsAt):
             RunEndCard(item: id, ending: .limit(resetsAt: resetsAt), thread: thread, toComposer: toComposer, tell: { toast = $0 })
         }
+    }
+
+    /// The pictures the run of the answer `id` made, which the strip under it shows.
+    private func madePictures(under id: String) -> [String] {
+        guard let chat, let run: String = reactionTarget(of: id, in: chat)?.run else { return [] }
+        let runs: [String] = [run] + delegatedRuns(of: run, helpers: chat.view?.helpers ?? [])
+        return madePicturePaths(runs.flatMap { chat.runs[$0]?.events ?? [] })
     }
 
     /// The time and the ticks of a block that is a message; `nil` for any other. A message still on the phone has the time

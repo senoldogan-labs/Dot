@@ -204,7 +204,7 @@ struct FilePreviewSheet: View {
                             }
                             if let notice = mediaExport.notice {
                                 Notice(tone: notice.tone, message: notice.words, dismiss: mediaExport.dismissNotice)
-                                if let remedy = notice.remedy { exportRemedy(remedy) }
+                                if let remedy = notice.remedy { MediaExportRemedyButton(export: mediaExport, remedy: remedy) }
                             }
                         }
                         .padding(.horizontal, Space.gutter).padding(.vertical, Space.xs)
@@ -234,29 +234,7 @@ struct FilePreviewSheet: View {
         .sheet(item: Binding(get: { saving.map { OpenedFile(path: $0.path) } }, set: { if $0 == nil { saving = nil } })) { _ in
             if let saving { SaveToFiles(url: saving).ignoresSafeArea() }
         }
-        .sheet(item: mediaSheetBinding) { copy in
-            // The share sheet stands at half height, as the system's own does.
-            MediaExportSheet(export: mediaExport, copy: copy).ignoresSafeArea()
-                .presentationDetents(copy.action == .share ? [.medium, .large] : [.large])
-        }
-    }
-
-    @ViewBuilder private func exportRemedy(_ remedy: MediaExportRemedy) -> some View {
-        switch remedy {
-        case .settings:
-            Button(String(localized: "Open iOS Settings", comment: "Opens the app's page in iOS Settings")) {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            }
-            .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.openSettings")
-        case .files:
-            Button(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), action: mediaExport.saveInstead)
-                .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.saveInstead")
-        }
-    }
-
-    private var mediaSheetBinding: Binding<MediaExportPresentation?> {
-        let copy = mediaExport.presentation
-        return Binding(get: { mediaExport.presentation }, set: { if $0 == nil, let copy { mediaExport.presentationWillDismiss(copy) } })
+        .mediaExportSheet(mediaExport)
     }
 
     private var title: String {
@@ -413,11 +391,8 @@ struct FilePreviewSheet: View {
     private func revealOnMac(_ file: ShownFile) {
         opening = true
         Task {
-            let failure: String? = await model.revealOnMac(file.path, thread: thread)
+            notice = await model.revealNotice(file.path, thread: thread)
             opening = false
-            notice =
-                failure.map { (.failure, $0) }
-                ?? (.info, String(localized: "Shown in the Finder on your Mac.", comment: "File preview: the file was shown in the Finder on the Mac"))
         }
     }
 
@@ -449,11 +424,8 @@ struct FilePreviewSheet: View {
     private func openOnMac(_ file: ShownFile) {
         opening = true
         Task {
-            let failure: String? = await model.openOnMac(file.path, thread: thread)
+            notice = await model.openNotice(file.path, thread: thread)
             opening = false
-            notice =
-                failure.map { (.failure, $0) }
-                ?? (.info, String(localized: "Opened on your Mac.", comment: "File preview: the file opened in its application on the Mac"))
         }
     }
 }
@@ -577,6 +549,18 @@ extension AppModel {
         }
     }
 
+    /// Opens the file at `path` on the Mac and says how that went.
+    func openNotice(_ path: String, thread: String?) async -> (tone: NoticeTone, words: String) {
+        if let failure: String = await openOnMac(path, thread: thread) { return (.failure, failure) }
+        return (.info, String(localized: "Opened on your Mac.", comment: "File preview: the file opened in its application on the Mac"))
+    }
+
+    /// Shows the file at `path` in the Finder on the Mac and says how that went.
+    func revealNotice(_ path: String, thread: String?) async -> (tone: NoticeTone, words: String) {
+        if let failure: String = await revealOnMac(path, thread: thread) { return (.failure, failure) }
+        return (.info, String(localized: "Shown in the Finder on your Mac.", comment: "File preview: the file was shown in the Finder on the Mac"))
+    }
+
     /// Opens the file at `path` in its application on the Mac: nil when it opened, else why not.
     func openOnMac(_ path: String, thread: String? = nil) async -> String? {
         guard let api: DaemonAPI = settingsAPI else { return fileFailureWords(.transport(path: path, underlying: URLError(.notConnectedToInternet))) }
@@ -589,7 +573,13 @@ extension AppModel {
         }
     }
 
-    private func shownFile(_ path: String, attachment: String?, thread: String?) async -> Result<ShownFile, FileFailure> {
+    /// Lets go of the facts held of `path`, so the next look asks the Mac again.
+    func forgetFacts(_ path: String, thread: String) {
+        heldFacts[thread + "\n" + path] = nil
+    }
+
+    /// The Mac's facts of the file at `path`, or of the file a message carried (`attachment`).
+    func shownFile(_ path: String, attachment: String?, thread: String?) async -> Result<ShownFile, FileFailure> {
         if attachment == nil, let held = heldFacts[(thread ?? "") + "\n" + path], held.at.timeIntervalSinceNow > -60 { return .success(held.file) }
         guard let api: DaemonAPI = settingsAPI else { return .failure(FileFailure(words: fileFailureWords(.transport(path: path, underlying: URLError(.notConnectedToInternet))))) }
         do throws(DaemonRequestError) {
@@ -656,7 +646,7 @@ extension AppModel {
         return AVURLAsset(url: media.url, options: ["AVURLAssetHTTPHeaderFieldsKey": media.headers])
     }
 
-    private var tooLargeWords: String {
+    var tooLargeWords: String {
         String(localized: "The file is too large for the phone; open it on the Mac.", comment: "File preview: an image or a PDF too large to show")
     }
 }
