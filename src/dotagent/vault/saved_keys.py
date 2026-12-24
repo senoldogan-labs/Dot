@@ -80,7 +80,7 @@ def _masked_while_saved(value: str, kind: SecretKind) -> tuple[str, ...]:
 
 
 def _tell_fault(reading: "asyncio.Task[bool]") -> None:
-    """Log a fault of a read nobody waits for any more, by its kind alone."""
+    """Log a fault that ended a read of the kept values, by its kind alone: a run may not wait for it, or no longer."""
     if not reading.cancelled() and (fault := reading.exception()) is not None:
         log.error("saved_keys_read_failed", error=type(fault).__name__)
 
@@ -200,6 +200,7 @@ class SavedKeys:
             return done
         self._reads += 1
         self._masking = asyncio.create_task(self._mask_all(), name="saved-key-masks")
+        self._masking.add_done_callback(_tell_fault)
         return self._masking
 
     async def masked(self) -> None:
@@ -210,8 +211,6 @@ class SavedKeys:
         await asyncio.wait({reading}, timeout=None if self._reads == 1 else _READ_AGAIN_S)
         if reading.done():
             reading.result()  # a fault of its own stops the run's start, as nothing says what stands unmasked
-        else:
-            reading.add_done_callback(_tell_fault)
 
     async def aclose(self) -> None:
         if self._masking is not None:

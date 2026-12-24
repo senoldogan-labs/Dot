@@ -16,6 +16,7 @@ import httpx
 import pytest
 from phone_stand_ins import MAC, TAILNET_NAME, TOKEN, pair_phone
 from pydantic import SecretStr
+from structlog.testing import capture_logs
 from vault_stand_ins import MemorySecretStore, RefusingSecretStore
 
 from dotagent import secrets
@@ -38,6 +39,7 @@ from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.store.models import ApprovalRecord, EventRecord, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
+from dotagent.vault.saved_keys import SavedKeys
 from dotagent.vault.secretstore import Parts, VaultStoreError
 
 VALUE: str = "made-up-cloud-token-0123456789-item-4079"
@@ -571,18 +573,21 @@ async def test_a_fresh_start_carries_the_saved_key(home: Path, keychain: MemoryS
 
 
 class _SlowKeychain(MemorySecretStore):
-    """A Keychain that answers late, or, while ``locked``, not at all."""
+    """A Keychain that answers late, or, while ``locked``, not at all; ``broken``, it fails as no Keychain should."""
 
     def __init__(self, kept: dict[str, dict[str, str]]) -> None:
         super().__init__()
         self.kept = kept
         self.locked: bool = False
+        self.broken: bool = False
         self.delay_s: float = 0.5
 
     async def get(self, account: str) -> dict[str, SecretStr] | None:
         await asyncio.sleep(self.delay_s)
         if self.locked:
             raise VaultStoreError("the Keychain did not give the item", {"returncode": 36})
+        if self.broken:
+            raise RuntimeError("made up")
         return await super().get(account)
 
     async def put(self, account: str, parts: Parts) -> None:
@@ -654,7 +659,7 @@ async def test_a_value_unread_while_the_keychain_was_locked_is_masked_from_the_n
         assert "token=" in said and VALUE not in said, said
 
 
-async def test_a_keychain_that_stays_locked_holds_each_run_for_a_moment_and_no_fault_is_lost(
+async def test_a_keychain_that_stays_locked_holds_each_run_for_a_moment(
     home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with _daemon(home, [_ASK, _FINISH]) as daemon:
@@ -664,22 +669,35 @@ async def test_a_keychain_that_stays_locked_holds_each_run_for_a_moment_and_no_f
     _restarted(home, monkeypatch, slow)
     monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 0.1)
     async with _daemon(home, [_FINISH, _FINISH]) as daemon:
-        keys = daemon.runtime.saved_keys
         await _end(daemon, await _start(daemon, "yolo"))
         slow.delay_s = 60.0
+        reading: asyncio.Task[bool] = daemon.runtime.saved_keys.mask_in_background()
         await _end(daemon, await _start(daemon, "yolo"))
-        reading: asyncio.Task[bool] = keys.mask_in_background()
-        assert not reading.done(), "the run did not wait for the read to end"
-        reading.cancel()
-        await asyncio.gather(reading, return_exceptions=True)
+        assert not reading.done(), "the run waited for the read to end"
+        assert daemon.runtime.saved_keys.mask_in_background() is reading, "one read at a time"
 
-        async def broken(account: str) -> None:
-            raise RuntimeError("made up")
 
-        monkeypatch.setattr(slow, "get", broken)
-        monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 5.0)
-        with pytest.raises(RuntimeError, match="made up"):
+async def test_every_fault_of_a_read_is_logged_and_stops_the_run_that_waits_for_it(
+    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _daemon(home, [_ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        slow: _SlowKeychain = _SlowKeychain(keychain.kept)
+        slow.broken = True
+        slow.delay_s = 0.2
+        keys: SavedKeys = SavedKeys(daemon.runtime.store, slow)
+        with capture_logs() as logs:
+            # The opening read, which ends before any run waits.
+            await asyncio.wait({keys.mask_in_background()})
+            # The read a run waits for.
+            with pytest.raises(RuntimeError, match="made up"):
+                await keys.masked()
+            # A read that ends after the run stopped waiting.
+            monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 0.01)
             await keys.masked()
+            await asyncio.wait({keys.mask_in_background()})
+        told: list[str] = [entry["error"] for entry in logs if entry["event"] == "saved_keys_read_failed"]
+        assert told == ["RuntimeError"] * 3
 
 
 async def test_records_that_cannot_be_read_stop_no_run(home: Path, keychain: MemorySecretStore) -> None:
