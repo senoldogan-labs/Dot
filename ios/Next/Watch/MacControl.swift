@@ -83,7 +83,12 @@ final class MacControl: HandControl {
     }
 
     private(set) var phase: Phase = .off {
-        didSet { if phase != oldValue { UIApplication.shared.isIdleTimerDisabled = phase == .on } }
+        didSet {
+            guard phase != oldValue else { return }
+            UIApplication.shared.isIdleTimerDisabled = phase == .on
+            // On either side of a lost link: what was typed while it was away never left the phone.
+            keys?.forget()
+        }
     }
     /// Why the take failed, why it is over, or why the last touch did nothing.
     private(set) var notice: String?
@@ -94,8 +99,14 @@ final class MacControl: HandControl {
     /// Whether the picture is one to act on: a touch on a frozen or a black one would hit what nobody sees.
     @ObservationIgnored var pictureIsLive: Bool = false {
         // A button this phone holds down is let go with the picture: the Mac hears the phone and would keep it down.
-        didSet { if oldValue, !pictureIsLive { letGo() } }
+        // The keyboard's field is emptied on both sides of it: what it was given meanwhile was not sent.
+        didSet {
+            guard oldValue != pictureIsLive else { return }
+            if !pictureIsLive { letGo() }
+            keys?.forget()
+        }
     }
+    @ObservationIgnored weak var keys: KeyCatcherView?
 
     @ObservationIgnored private var held: Held?
     /// The Mac that was asked for and is not taken yet.
@@ -396,6 +407,8 @@ final class MacControl: HandControl {
                 unansweredSince = queue.unanswered > 0 ? heardAt : nil
                 flush()
             case .refused(let why):
+                // What the Mac did not take is not at its caret, so no later correction may erase it there.
+                keys?.forget()
                 if let words: String = Self.words(why) { say(words, stays: false) }
             case .ended(let why):
                 finish(saying: Self.words(why))
@@ -471,7 +484,10 @@ final class MacControl: HandControl {
 
     private var down: [MacModifier] { latches.down }
 
-    func latch(_ modifier: MacModifier) { latches = latches.tapped(modifier, atMs: Self.nowMs()) }
+    func latch(_ modifier: MacModifier) {
+        keys?.sendAndForget()
+        latches = latches.tapped(modifier, atMs: Self.nowMs())
+    }
 
     /// The modifiers of one key or click, which lets go of those tapped once.
     private func using() -> [MacModifier] {
@@ -480,20 +496,28 @@ final class MacControl: HandControl {
         return now
     }
 
-    func press(_ key: RowKey) { press(key: key.rawValue) }
+    func press(_ key: RowKey) {
+        keys?.sendAndForget()
+        press(key: key.rawValue)
+    }
 
     func press(key: String) { send([.key(macChord(key, modifiers: using()))]) }
 
-    func press(chord: String) { send([.key(chord)]) }
+    func press(chord: String) {
+        keys?.sendAndForget()
+        send([.key(chord)])
+    }
 
-    func type(_ text: String) {
-        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(text)
+    func type(_ key: String) {
+        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(key)
         latches = typing.after
         for part in typing.parts {
             switch part {
             case .text(let words):
                 send(macTextEvents(words))
             case .chord(let character, let modifiers):
+                // A shortcut writes nothing: the keyboard's field no longer says what stands at the Mac's caret.
+                keys?.forget()
                 guard let key: String = macChordKey(of: character) else {
                     say(Self.words(.noSuchKey) ?? "", stays: false)
                     continue
@@ -503,8 +527,18 @@ final class MacControl: HandControl {
         }
     }
 
+    func write(_ change: FieldChange) {
+        latches = latches.used
+        send(macChangeEvents(change))
+    }
+
     func enter() { press(key: "return") }
-    func backspace() { press(key: "delete") }
+
+    func backspace() {
+        // With ⌘, ⌥ or ⌃ down, Delete erases more than the one character the keyboard's field lost.
+        if latches.down.contains(where: { $0 != .shift }) { keys?.forget() }
+        press(key: "delete")
+    }
 
     // MARK: Fingers on the picture
 
@@ -525,6 +559,7 @@ final class MacControl: HandControl {
     }
 
     private func click(at place: PictureFraction, button: RemoteButton, clicks: Int) {
+        keys?.sendAndForget()
         point(place, pulse: true)
         send(macClick(at: place, button: button, clicks: clicks, modifiers: using()))
     }
@@ -539,6 +574,7 @@ final class MacControl: HandControl {
     func secondTap(at place: PictureFraction) { click(at: place, button: .right, clicks: 1) }
 
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {
+        keys?.sendAndForget()
         // The window under the finger's first place scrolls on, wherever the finger goes.
         let at: PictureFraction = scrollPlace ?? place
         if scrollPlace == nil { point(at, pulse: false) }
@@ -582,6 +618,7 @@ final class MacControl: HandControl {
     }
 
     private func beginDrag(at place: PictureFraction) {
+        keys?.sendAndForget()
         let modifiers: [MacModifier] = using()
         dragging = modifiers
         point(place, pulse: true)
@@ -615,6 +652,7 @@ final class MacControl: HandControl {
             case .dragBegan: beginDrag(at: pointer)
             case .dragEnded: endDrag(at: pointer)
             case .scroll(let dx, let dy):
+                keys?.sendAndForget()
                 send([macWheel(at: pointer, dx: dx, dy: dy, scale: macPadScrollGain, modifiers: down)])
             case .scrollEnded(let vx, let vy):
                 if let fling = macFling(at: pointer, vx: vx, vy: vy, scale: macPadScrollGain, modifiers: down) { send([fling]) }

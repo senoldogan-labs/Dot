@@ -23,7 +23,10 @@ final class RunControl: HandControl {
     }
 
     let run: String
-    private(set) var phase: Phase = .watching
+    private(set) var phase: Phase = .watching {
+        didSet { if phase != oldValue { keys?.forget() } }
+    }
+    @ObservationIgnored weak var keys: KeyCatcherView?
     /// Why the last input of this hold did nothing: a step still ends, or a key no chord takes.
     private(set) var note: String?
     static let busyNote: String = String(
@@ -126,11 +129,15 @@ final class RunControl: HandControl {
     }
 
     /// Back, Forward or Reload of the page.
-    func go(_ step: PageStep) { send([.go(step)], now: true) }
+    func go(_ step: PageStep) {
+        keys?.sendAndForget()
+        send([.go(step)], now: true)
+    }
 
     // MARK: Modifiers and keys
 
     func latch(_ modifier: MacModifier) {
+        keys?.sendAndForget()
         latches = latches.tapped(modifier, atMs: Int(ProcessInfo.processInfo.systemUptime * 1000))
     }
 
@@ -141,18 +148,24 @@ final class RunControl: HandControl {
         return now
     }
 
-    func press(_ key: RowKey) { chord(key.pageName) }
+    func press(_ key: RowKey) {
+        keys?.sendAndForget()
+        chord(key.pageName)
+    }
+
     private func chord(_ name: String) { send([.key(pageChord(name, modifiers: using()))], now: true) }
 
-    /// Text typed on the phone's keyboard; with a modifier latched, a character is a chord.
-    func type(_ text: String) {
-        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(text)
+    /// One key typed on the phone's keyboard; with a modifier latched, it is a chord.
+    func type(_ key: String) {
+        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(key)
         latches = typing.after
         for part in typing.parts {
             switch part {
             case .text(let words):
                 send(textEvents(words), now: false)
             case .chord(let character, let modifiers):
+                // A shortcut writes nothing: the keyboard's field no longer says what stands at the page's caret.
+                keys?.forget()
                 guard let name: String = pageChordKey(of: character) else {
                     note = MacControl.words(.noSuchKey)
                     continue
@@ -162,8 +175,18 @@ final class RunControl: HandControl {
         }
     }
 
-    func enter() { press(.enter) }
-    func backspace() { press(.delete) }
+    func write(_ change: FieldChange) {
+        latches = latches.used
+        send(pageChangeEvents(change), now: false)
+    }
+
+    func enter() { chord(RowKey.enter.pageName) }
+
+    func backspace() {
+        // With ⌘, ⌥ or ⌃ down, Delete erases more than the one character the keyboard's field lost.
+        if latches.down.contains(where: { $0 != .shift }) { keys?.forget() }
+        chord(RowKey.delete.pageName)
+    }
 
     // MARK: Fingers on the picture
 
@@ -178,6 +201,7 @@ final class RunControl: HandControl {
     }
 
     private func click(at place: PictureFraction, button: RemoteButton, clicks: Int) {
+        keys?.sendAndForget()
         point(place)
         canvas?.pulsePointer()
         send(tapEvents(at: place, button: button, clicks: clicks, modifiers: using()), now: true)
@@ -189,6 +213,7 @@ final class RunControl: HandControl {
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {
         let wheel = scrollFor(dx: Double(points.dx), dy: Double(points.dy), drawnWidth: Double(drawnWidth), pageWidth: pageWidth)
         guard wheel.dx != 0 || wheel.dy != 0 else { return }
+        keys?.sendAndForget()
         point(place)
         send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false)
     }
@@ -196,6 +221,7 @@ final class RunControl: HandControl {
     func press(_ state: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {
         switch state {
         case .began:
+            keys?.sendAndForget()
             let modifiers: [MacModifier] = using()
             pressed = (place, modifiers)
             point(place)
@@ -221,6 +247,10 @@ final class RunControl: HandControl {
 
     func pad(_ actions: [PadAction]) {
         for action in actions {
+            switch action {
+            case .click, .rightClick, .dragBegan, .scroll: keys?.sendAndForget()
+            case .move, .armed, .dragEnded, .scrollEnded: break
+            }
             let step: PagePadStep = pagePad(action, pointer: pointer, width: pageWidth, height: pageHeight, modifiers: latches.down)
             pointer = step.pointer
             if step.usedModifiers {
@@ -289,6 +319,7 @@ final class RunControl: HandControl {
 
     private func refused(_ error: DaemonRequestError) {
         queue.removeAll()
+        keys?.forget()
         if error.statusCode == 409, error.detail.contains("still going") {
             note = Self.busyNote
             return

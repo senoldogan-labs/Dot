@@ -94,6 +94,8 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { width = $0 })
         .background(Color.black.ignoresSafeArea())
         .background { KeyCatcher(active: typing, taker: control).frame(width: 1, height: 1).opacity(0.01) }
+        // What was dictated and not sent as the link goes, or while it is away, is dropped, never sent once it is back.
+        .onChange(of: reconnecting) { _, _ in control.keys?.forget() }
         .environment(\.colorScheme, .dark)
         .statusBarHidden(control.holding || wide)
         .persistentSystemOverlays(control.holding ? .hidden : .automatic)
@@ -211,7 +213,11 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
     }
 
     private var closeButton: some View {
-        ChromeButton(systemImage: "xmark", label: String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), action: close)
+        ChromeButton(systemImage: "xmark", label: String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet")) {
+            // Closing gives the screen back: words that still wait are dropped with it.
+            control.keys?.forget()
+            close()
+        }
     }
 
     private var rotateButton: some View {

@@ -943,6 +943,13 @@ Forward, Reload, turning the screen and, when a chat has more than one run at wo
 browser step handed to you offers it too, and **Hand back** gives the run back (item 491). A tab a tap opens is not the
 one the picture shows.
 
+What the phone's keyboard types goes out key by key. What it dictates, composes with an input method or pastes goes as
+one text once it is final or has stood still for 0.7 seconds, and is written as it is: a modifier of the row makes no
+shortcut of it, and a line break in it is a space, so that only Return presses Return. What the phone corrects
+afterwards is corrected on the Mac too, with Delete. A key of the row, a click, tap, drag or scroll, and hiding the
+keyboard send what waits and start anew; what has not gone when the Mac is given back, the screen is closed or the link
+is lost is dropped. A run's page and the sign-in window take the keyboard the same way (item 4123).
+
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before; wrong tries leave a live code good, and after five from one source (or ten
