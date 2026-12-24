@@ -6,6 +6,8 @@ uv run playwright install chromium chromium-headless-shell webkit   # the browse
 scripts/check.sh                   # the gate's checks that run on this machine
 ```
 
+How a change gets good, before it lands: [Writing a change](writing-a-change.md).
+
 A guard that fails says what to do; its message is the rule. What no check holds:
 - A batch of items is one pull request, opened from the items' records: `gh pr create --title "$(uv run python
   scripts/pr_body.py N M --title)" --body "$(uv run python scripts/pr_body.py N M)"`.

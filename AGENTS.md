@@ -1,6 +1,7 @@
 # Dot
 
-Read [CLAUDE.md](CLAUDE.md) and [docs/development.md](docs/development.md) first; they hold this repository's rules.
+Read [CLAUDE.md](CLAUDE.md), [docs/writing-a-change.md](docs/writing-a-change.md) and
+[docs/development.md](docs/development.md) first; they hold this repository's rules.
 Where your own global instructions differ, this repository wins:
 
 - A commit's subject starts `Item <n>: ` with the number from `uv run python scripts/next_item.py`, not a

@@ -1,5 +1,6 @@
 # Dot
 
+- Before you change anything, read [docs/writing-a-change.md](docs/writing-a-change.md).
 - `scripts/check.sh` runs the gate's checks that run on this machine; [docs/development.md](docs/development.md) says
   how a change lands.
 - Point `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR` at throwaway folders for every test run and every `dotx` you run.
