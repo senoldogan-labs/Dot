@@ -29,12 +29,19 @@ final class MediaCardsTests: XCTestCase {
         for names in ways {
             XCTAssertEqual(mediaCards(names, files: .every, shown: [], most: 3), [MediaCardName(name: whole, kind: .video)], "\(names)")
         }
-        XCTAssertEqual(mediaCards(["out/a.mp4", "raw/a.mp4"], files: .every, shown: [], most: 3).count, 2, "two folders")
-        XCTAssertEqual(mediaCards(["/a.mp4", "out/a.mp4"], files: .every, shown: [], most: 3).count, 2, "a whole path is the end of no other")
     }
 
-    func testAPictureOfTheSameNameInAnotherFolderIsAnotherPicture() {
+    func testFilesOfOneNameInTwoFoldersAreTwo() {
+        let two: [[String]] = [
+            ["out/a.mp4", "raw/a.mp4"], ["/a.mp4", "out/a.mp4"], ["/w/a.mp4", "/w/old/a.mp4"], ["~/a.mp4", "~/old/a.mp4"],
+            ["~/a.mp4", "/Users/me/work/a.mp4"], ["/Volumes/disk/work/a.mp4", "~/work/a.mp4"], ["~/a.mp4", "old/a.mp4"],
+        ]
+        for names in two {
+            XCTAssertEqual(mediaCards(names, files: .every, shown: [], most: 3).map(\.name), names, "\(names)")
+            XCTAssertEqual(mediaCards(names.reversed(), files: .every, shown: [], most: 3).count, 2, "\(names)")
+        }
         XCTAssertEqual(mediaCards(["/w/shots/a.png", "/w/art/a.png"], files: .every, shown: ["art/a.png"], most: 3).map(\.name), ["/w/shots/a.png"])
+        XCTAssertEqual(mediaCards(["~/a.png"], files: .every, shown: ["/w/art/a.png"], most: 3).count, 1, "another one of the name is shown")
     }
 
     func testOnlyWhatTheMacCanShowAndTheChatDoesNotShowAlreadyGetsACard() {

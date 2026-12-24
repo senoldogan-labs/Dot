@@ -32,7 +32,7 @@ final class SettingsUITests: XCTestCase {
             for id in ["signIn.back", "signIn.reload", "signIn.done", "signIn.keyboard"] {
                 let control: XCUIElement = app.buttons[id]
                 XCTAssertTrue(control.exists, "\(scheme): \(id) stands")
-                XCTAssertGreaterThanOrEqual(control.frame.width, 44 - 0.01, "\(scheme): \(id) is 44 pt wide")
+                XCTAssertGreaterThanOrEqual(control.frame.width, leastTarget, "\(scheme): \(id) is 44 pt wide")
                 XCTAssertGreaterThanOrEqual(control.frame.height, leastTarget, "\(scheme): \(id) is 44 pt tall")
             }
             XCTAssertGreaterThanOrEqual(app.textFields["signIn.address"].frame.height, leastTarget, "\(scheme): the address field is 44 pt tall")

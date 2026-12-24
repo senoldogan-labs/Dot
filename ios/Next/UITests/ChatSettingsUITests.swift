@@ -83,7 +83,7 @@ final class ChatSettingsUITests: XCTestCase {
         let send: XCUIElement = app.buttons["composer.send"]
         let plus: XCUIElement = app.buttons["Attach"]
         for part in [chip, mic, send, plus] {
-            XCTAssertGreaterThanOrEqual(part.frame.width, 44, "\(part.identifier) is a 44 pt target")
+            XCTAssertGreaterThanOrEqual(part.frame.width, leastTarget, "\(part.identifier) is a 44 pt target")
             XCTAssertGreaterThanOrEqual(part.frame.height, leastTarget)
         }
         print("composer capsule: plus \(plus.frame) chip \(chip.frame) mic \(mic.frame) send \(send.frame)")
@@ -120,7 +120,7 @@ final class ChatSettingsUITests: XCTestCase {
             app.launch()
             let chip: XCUIElement = app.buttons["composer.model"]
             XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(name): the chip")
-            XCTAssertGreaterThanOrEqual(chip.frame.width, 44, name)
+            XCTAssertGreaterThanOrEqual(chip.frame.width, leastTarget, name)
             XCTAssertGreaterThanOrEqual(chip.frame.height, leastTarget, name)
             XCTAssertLessThanOrEqual(chip.frame.maxX, app.windows.firstMatch.frame.maxX, "\(name): nothing pushed off the edge")
             XCTAssertLessThanOrEqual(app.buttons["composer.send"].frame.maxX, app.windows.firstMatch.frame.maxX, name)
@@ -374,7 +374,7 @@ final class ChatSettingsUITests: XCTestCase {
         let heights = rows.map { $0.frame.height }
         XCTAssertLessThanOrEqual((heights.max() ?? 0) - (heights.min() ?? 0), 1)
         let rail = app.buttons["modelCatalog.favourites"]
-        XCTAssertGreaterThanOrEqual(rail.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(rail.frame.width, leastTarget)
         let panel = app.scrollViews["modelCatalog.results"]
         XCTAssertLessThanOrEqual(abs((rail.frame.minX - window.minX) - (window.maxX - panel.frame.maxX)), 1, "equal outer insets")
         for row in rows {

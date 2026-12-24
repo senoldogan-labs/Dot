@@ -81,7 +81,7 @@ final class ChatUITests: XCTestCase {
             XCTAssertTrue(chip.label.contains("Book me the dentist"), chip.label)
             let remove: XCUIElement = app.buttons["composer.quote.remove"]
             XCTAssertGreaterThanOrEqual(remove.frame.height, leastTarget)
-            XCTAssertGreaterThanOrEqual(remove.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(remove.frame.width, leastTarget)
             let attachment: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = extra.isEmpty ? "quote-chip" : "quote-chip-ax3"
             attachment.lifetime = .keepAlways
@@ -146,7 +146,7 @@ final class ChatUITests: XCTestCase {
         let scroll: XCUIElement = app.scrollViews["chat.transcript"]
         for _ in 0..<3 { scroll.swipeDown(velocity: .fast) }
         XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolled up, the button comes")
-        XCTAssertGreaterThanOrEqual(jump.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(jump.frame.width, leastTarget)
         XCTAssertGreaterThanOrEqual(jump.frame.height, leastTarget)
         let attachment: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "jump-button"

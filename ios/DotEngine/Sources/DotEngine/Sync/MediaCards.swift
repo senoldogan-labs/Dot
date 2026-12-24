@@ -62,16 +62,24 @@ public func mediaCards(_ names: [String], files: FileChips, shown: [String], mos
     return cards
 }
 
-/// Whether two names may be one file (pure): one is the end of the other, as `~/work/a.mp4` is of `/Users/me/work/a.mp4`
-/// and `a.mp4` of both. The phone does not know the Mac's home folder nor its workspace, so it cannot spell a name out.
-/// A whole path is the end of no longer one, and two of them are one file only when they are the same.
+/// Whether two names may be one file (pure). The phone does not know the Mac's workspace, so a name with no place of its
+/// own (`out/a.mp4`, `a.mp4`) may be any file whose path ends so. A whole path and one from the home folder say their
+/// place: two of a kind are one file only when they are the same, and `~/work/a.mp4` is `/Users/me/work/a.mp4`.
 func mayBeOneFile(_ one: String, _ other: String) -> Bool {
     let first: [Substring] = pathParts(one)
     let second: [Substring] = pathParts(other)
-    if one.hasPrefix("/"), other.hasPrefix("/") || first.count < second.count { return first == second }
-    if other.hasPrefix("/"), second.count < first.count { return false }
-    let (short, long): ([Substring], [Substring]) = first.count <= second.count ? (first, second) : (second, first)
-    return long.suffix(short.count).elementsEqual(short)
+    switch (one.first, other.first) {
+    case ("/", "/"), ("~", "~"): return first == second
+    case ("/", "~"): return first.first == "Users" && first.count == second.count + 2 && ends(first, with: second)
+    case ("~", "/"): return mayBeOneFile(other, one)
+    case ("/", _), ("~", _): return ends(first, with: second)
+    case (_, "/"), (_, "~"): return ends(second, with: first)
+    default: return ends(first, with: second) || ends(second, with: first)
+    }
+}
+
+private func ends(_ path: [Substring], with name: [Substring]) -> Bool {
+    path.count >= name.count && path.suffix(name.count).elementsEqual(name)
 }
 
 private func pathParts(_ path: String) -> [Substring] {
