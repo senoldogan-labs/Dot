@@ -113,6 +113,19 @@ public struct PalettePrompt: Codable, Sendable, Hashable {
     public let prompt: McpPromptView
 }
 
+/// What a sign-in with a Google client of the owner's needs of that client (item 4135): `address`, which it has to hold
+/// as an authorized redirect URI, `clientsPage`, where it is added, and `refused`: Google said it is not there yet.
+public struct McpGoogleReturn: Codable, Sendable, Hashable {
+    public let address: String
+    public let clientsPage: String
+    public let refused: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case address, refused
+        case clientsPage = "clients_page"
+    }
+}
+
 /// An MCP server Dot has (`GET /api/mcp/servers`): `origin` where it is set up (`connected` on Connect apps,
 /// `elsewhere` from another agent, `config`, `plugin`, `builtin`), `service` the catalogue's service it serves, `state`
 /// `ready`, `left_out`, `disabled`, `trying` or `signing_in`. `readOnly` (item 2113): whether GitHub's server, added on
@@ -130,6 +143,8 @@ public struct McpServerView: Codable, Sendable, Hashable {
     /// daemon before them, and `link` while no sign-in waits.
     public let signsIn: Bool?
     public let link: String?
+    /// While a sign-in on Google's page waits (item 4135); `nil` otherwise, and from a daemon before it.
+    public let googleReturn: McpGoogleReturn?
 
     public let resources: [McpResourceView]?
     public let prompts: [McpPromptView]?
@@ -139,7 +154,7 @@ public struct McpServerView: Codable, Sendable, Hashable {
     public init(
         name: String, origin: String, service: String?, state: String, error: String?, readOnly: Bool?,
         signsIn: Bool? = nil, link: String? = nil, resources: [McpResourceView]? = nil, prompts: [McpPromptView]? = nil, address: String? = nil,
-        picksTools: Bool? = nil
+        picksTools: Bool? = nil, googleReturn: McpGoogleReturn? = nil
     ) {
         self.name = name
         self.origin = origin
@@ -153,6 +168,7 @@ public struct McpServerView: Codable, Sendable, Hashable {
         self.resources = resources
         self.prompts = prompts
         self.picksTools = picksTools
+        self.googleReturn = googleReturn
     }
 
     enum CodingKeys: String, CodingKey {
@@ -160,6 +176,7 @@ public struct McpServerView: Codable, Sendable, Hashable {
         case readOnly = "read_only"
         case signsIn = "signs_in"
         case picksTools = "picks_tools"
+        case googleReturn = "google_return"
     }
 }
 

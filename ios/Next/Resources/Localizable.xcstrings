@@ -11289,6 +11289,28 @@
         }
       }
     },
+    "Google does not have the address this sign-in comes back to yet.": {
+      "comment": "Connect apps detail: Google said the owner's client lacks the sign-in's return address",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google'da bu oturum açmanın döneceği adres henüz yok."
+          }
+        }
+      }
+    },
+    "Google shows an error?": {
+      "comment": "Connect apps detail: opens what to add to the owner's Google client when its sign-in page shows an error",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google hata mı gösteriyor?"
+          }
+        }
+      }
+    },
     "Granted": {
       "comment": "Mac permission: the program has access",
       "localizations": {
@@ -17831,6 +17853,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Daha önce oluşturduğun istemcileri aç"
+          }
+        }
+      }
+    },
+    "Open the clients you made, choose yours, add this address under Authorized redirect URIs and choose Save. Google can take a few minutes to take it in.": {
+      "comment": "Connect apps: how to add the sign-in's return address to the owner's Google client",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturduğun istemcileri aç, seninkini seç, bu adresi Authorized redirect URIs altına ekle ve Save'i seç. Google'ın bunu alması birkaç dakika sürebilir."
           }
         }
       }

@@ -15,8 +15,10 @@ import UIKit
 /// code comes back to the daemon, which keeps the sign-in (item 2459); one whose sign-in ran out is authorized again
 /// the same way; a Mac application's step is started from here (Start setup) and answered on the Mac; a service that
 /// runs on the Mac, moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac
-/// (item 678), so the pill says How to set up on the Mac and the detail gives the steps to copy. "For you" is not shown:
-/// the daemon gives no suggestion for services.
+/// (item 678), so the pill says How to set up on the Mac and the detail gives the steps to copy. When Google says the
+/// owner's client lacks the address the sign-in comes back to, the service's detail shows what to add in place of
+/// Google's page, and keeps it one tap away otherwise (item 4135). "For you" is not shown: the daemon gives no
+/// suggestion for services.
 struct ConnectAppsSheet: View {
     /// The service whose detail opens at once (screenshot fixtures); `nil` opens the list.
     let opensDetail: String?
@@ -99,7 +101,8 @@ struct ConnectAppsSheet: View {
         .sheet(item: $shown) { app in
             ConnectAppDetail(
                 app: current(app), finishing: finishing.contains(app.id), signingIn: signingIn.contains(app.id),
-                signInLink: signInLinks[app.id], problem: stepProblem,
+                signInLink: signInLinks[app.id] ?? waitingOnGoogle(app)?.link.flatMap { URL(string: $0) },
+                google: waitingOnGoogle(app)?.googleReturn, problem: stepProblem,
                 service: listed(app), failure: failure(app), customAddress: customAddress(app),
                 continueSignIn: { link in await openSignIn(current(app), link: link) },
                 connect: { action in await connect(current(app), action) },
@@ -405,7 +408,8 @@ struct ConnectAppsSheet: View {
 
     private func row(_ app: ConnectApp) -> some View {
         ConnectAppRow(
-            app: app, finishing: finishing.contains(app.id) || app.action == .waiting, signingIn: signingIn.contains(app.id),
+            app: app, finishing: finishing.contains(app.id) || (app.action == .waiting && waitingOnGoogle(app) == nil),
+            signingIn: signingIn.contains(app.id),
             open: { shown = app }, connect: { Task { await connect(app, app.action) } })
     }
 
@@ -506,6 +510,12 @@ struct ConnectAppsSheet: View {
         return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "left_out" }?.error
     }
 
+    /// The server of `app` whose sign-in waits on Google's page, with what it needs of the owner's client (item 4135).
+    private func waitingOnGoogle(_ app: ConnectApp) -> McpServerView? {
+        let ref: String? = app.ways.first { $0.kind == "mcp" }?.ref
+        return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "signing_in" && $0.googleReturn != nil }
+    }
+
     /// The server of `app` whose actions the owner may choose (item 3858).
     private func pickedServer(_ app: ConnectApp) -> String? {
         let own: [String] = current(app).removals.compactMap { if case .server(let name) = $0 { name } else { nil } }
@@ -590,9 +600,9 @@ struct ConnectAppsSheet: View {
     private func addedByAddress(_ started: McpServerView) async {
         showsAddByAddress = false
         await load()
-        if let link = await signInLink(started),
+        if let waiting = await signInPage(started),
            let app = sources.value.flatMap({ directory($0).first { $0.id == "server:\(started.name)" } }) {
-            await openSignIn(app, link: link)
+            await openSignIn(app, link: waiting.link)
         }
         await load()
     }
@@ -606,9 +616,7 @@ struct ConnectAppsSheet: View {
         signingIn.insert(app.id)
         defer { signingIn.remove(app.id) }
         await load()
-        if let link = await signInLink(started) {
-            await openSignIn(app, link: link)
-        }
+        await openWaitingSignIn(app, started)
         await load()
         showWhyItFailed(app)
     }
@@ -628,9 +636,7 @@ struct ConnectAppsSheet: View {
         defer { signingIn.remove(app.id) }
         switch await model.write(start) {
         case .success(let started):
-            if let link = await signInLink(started) {
-                await openSignIn(app, link: link)
-            }
+            await openWaitingSignIn(app, started)
             await load()
             showWhyItFailed(app)
         case .failure(let box):
@@ -639,12 +645,26 @@ struct ConnectAppsSheet: View {
         }
     }
 
-    /// The page `started` waits on: in the add's answer, or read again while Dot is still finding it (the daemon
-    /// answers after a few seconds whatever it found); `nil` once the server is connected or left out without one.
-    private func signInLink(_ started: McpServerView) async -> URL? {
+    /// Opens the sign-in page `started` waits on, unless Google said its client lacks the address it comes back to
+    /// (item 4135): then the service's detail shows what to add, and its Try again opens the page.
+    private func openWaitingSignIn(_ app: ConnectApp, _ started: McpServerView) async {
+        guard let waiting = await signInPage(started) else { return }
+        guard waiting.server.googleReturn?.refused == true else {
+            await openSignIn(app, link: waiting.link)
+            return
+        }
+        signInLinks[app.id] = waiting.link
+        await load()
+        shown = current(app)
+    }
+
+    /// The page `started` waits on, and the server as read with it: in the add's answer, or read again while Dot is still
+    /// finding it (the daemon answers after a few seconds whatever it found); `nil` once the server is connected or left
+    /// out without one.
+    private func signInPage(_ started: McpServerView) async -> (server: McpServerView, link: URL)? {
         var now: McpServerView = started
         for _ in 0..<signInReads {
-            if now.state == "signing_in", let word = now.link, let link = URL(string: word) { return link }
+            if now.state == "signing_in", let word = now.link, let link = URL(string: word) { return (now, link) }
             guard now.state == "trying" else { return nil }
             do {
                 try await Task.sleep(for: .seconds(1))
@@ -675,6 +695,8 @@ struct ConnectAppsSheet: View {
             shown = app
         }
         await load()
+        // The sheet closed on a page of Google's that may have shown an error: what to add is one tap away (item 4135).
+        if signInLinks[app.id] != nil && waitingOnGoogle(app) != nil { shown = current(app) }
     }
 
     /// Takes away every connection of `app` Dot can take back; the first refusal stops and is shown. A sign-in the
@@ -1141,6 +1163,8 @@ private struct ConnectAppDetail: View {
     let signingIn: Bool
     /// The sign-in page this phone opened and closed before it came back (item 2459).
     let signInLink: URL?
+    /// What the sign-in that waits needs of the owner's Google client (item 4135).
+    let google: McpGoogleReturn?
     let problem: SettingsFailure?
     /// The list's entry of its connected app (item 4010), and why that did not connect.
     let service: McpServiceView?
@@ -1284,12 +1308,20 @@ private struct ConnectAppDetail: View {
         case .connected:
             Notice(tone: .info, message: String(localized: "Connected: Dot can use it in its tasks.", comment: "Connect apps detail: the service is connected"), dismiss: nil)
         case .waiting:
-            if signInLink != nil {
+            if let google, google.refused {
+                Notice(tone: .warn, message: String(localized: "Google does not have the address this sign-in comes back to yet.", comment: "Connect apps detail: Google said the owner's client lacks the sign-in's return address"), dismiss: nil)
+                GoogleReturnStep(google: google)
+            } else if signInLink != nil {
                 Notice(tone: .info, message: String(localized: "Dot waits for your sign-in. Continue it here.", comment: "Connect apps detail: a sign-in this phone started waits"), dismiss: nil)
             } else if signingIn {
                 Notice(tone: .info, message: String(localized: "Dot is connecting it.", comment: "Connect apps detail: the server is being tried"), dismiss: nil)
             } else {
                 Notice(tone: .warn, message: String(localized: "Finish on your Mac: Dot waits for your answer there.", comment: "Connect apps detail: Dot is connecting or macOS asks on the Mac"), dismiss: nil)
+            }
+            if let google, !google.refused {
+                DisclosureGroup(String(localized: "Google shows an error?", comment: "Connect apps detail: opens what to add to the owner's Google client when its sign-in page shows an error")) {
+                    GoogleReturnStep(google: google)
+                }
             }
         case .signInHere:
             Notice(
@@ -1380,7 +1412,9 @@ private struct ConnectAppDetail: View {
             }
             .frame(maxWidth: .infinity, minHeight: Metric.hit)
         } else if app.action == .waiting, let signInLink {
-            Button(String(localized: "Continue signing in", comment: "Connect apps detail: opens the sign-in page this phone closed again")) {
+            Button(google?.refused == true
+                ? String(localized: "Try again", comment: "Settings: repeats a read or write that failed")
+                : String(localized: "Continue signing in", comment: "Connect apps detail: opens the sign-in page this phone closed again")) {
                 Task { await continueSignIn(signInLink) }
             }
             .buttonStyle(PrimaryButtonStyle())

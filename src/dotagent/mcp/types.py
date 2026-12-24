@@ -75,6 +75,16 @@ class McpPurpose(FrozenModel):
     claimed: bool
 
 
+class McpGoogleReturn(FrozenModel):
+    """What a sign-in with a Google client of the owner's needs of that client (item 4135): ``address``, which it has
+    to hold as an authorized redirect URI, ``clients_page``, where the owner adds it, and ``refused``: Google said it is
+    not there yet. ``False`` says nothing either way."""
+
+    address: str
+    clients_page: str
+    refused: bool
+
+
 # Where the running daemon answers the tools it left out (``dotx doctor`` asks it there, item 1001).
 LEFT_OUT_PATH: str = "/api/mcp/left-out"
 

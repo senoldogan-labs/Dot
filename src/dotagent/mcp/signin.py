@@ -59,7 +59,9 @@ from dotagent.core.paths import mcp_sign_ins_dir
 from dotagent.core.retry import RetryPolicy, retry_async
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import FrozenModel
+from dotagent.mcp.google_return import google_return
 from dotagent.mcp.launch import SECRET_REFERENCE
+from dotagent.mcp.types import McpGoogleReturn
 from dotagent.oauth.pkce import challenge_of, new_state, new_verifier
 from dotagent.secrets import resolve_secret
 
@@ -666,6 +668,8 @@ async def exchange_owner_code(
 class _Waiting(FrozenModel):
     server: str
     link: str
+    # For a sign-in on Google's page with a client of the owner's (item 4135).
+    returns: McpGoogleReturn | None
 
 
 # The hosts of this Mac, where an authorization server of one's own may answer over plain http.
@@ -728,7 +732,7 @@ class SignIns:
         async def redirect(link: str) -> None:
             link = without_refused_prompt(link)
             state: str = _state_of(checked_link(link))
-            self._expect(state, config.name, link)
+            self._expect(state, config.name, link, None)
             pending["state"] = state
             on_link(link)
 
@@ -745,11 +749,15 @@ class SignIns:
             stored,
         )
 
-    def _expect(self, state: str, server: str, link: str) -> None:
+    def _expect(self, state: str, server: str, link: str, returns: McpGoogleReturn | None) -> None:
         """Wait for the browser to come back with ``state`` from ``link``, the sign-in page of ``server``."""
         self._codes[state] = asyncio.get_running_loop().create_future()
-        self._waiting[state] = _Waiting(server=server, link=link)
+        self._waiting[state] = _Waiting(server=server, link=link, returns=returns)
         log.info("mcp_sign_in_link", server=server)
+
+    def return_of(self, link: str) -> McpGoogleReturn | None:
+        """What the waiting sign-in on ``link`` needs of the owner's Google client; ``None`` for any other sign-in."""
+        return self._waiting[_state_of(link)].returns
 
     async def _code_of(self, state: str, server: str) -> AuthorizationCodeResult:
         """What the browser brought back with ``state``, within :data:`SIGN_IN_WAIT_S`."""
@@ -790,7 +798,8 @@ class SignIns:
                     found, config.owner_client, info.client_id, redirect_uri, resource, state, challenge_of(verifier)
                 )
             )
-            self._expect(state, config.name, link)
+            returns: McpGoogleReturn | None = await google_return(link, redirect_uri, client)
+            self._expect(state, config.name, link, returns)
             on_link(link)
             came: AuthorizationCodeResult = await self._code_of(state, config.name)
             try:
