@@ -2,7 +2,7 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-// The live views (items 1838-1840): Watch the Mac (full screen, from Activity), a run's live picture in its chat (a
+// The live views (items 1838-1840): the Mac's screen (full screen, from Activity), a run's live picture in its chat (a
 // floating mini player while the chat scrolls, full screen on a tap, with what the run does over the picture), and the
 // takeover of the run's page from the full screen. Black ground and dark glass chrome whatever the appearance, as a
 // photo or video viewer: the picture is the content.
@@ -312,80 +312,5 @@ struct FeedPlaceholder: View {
             .padding(Space.xxl)
             .accessibilityElement(children: .combine)
         }
-    }
-}
-
-// MARK: Watch the Mac
-
-/// The row that opens the Mac's live screen full screen (item 1838): in Activity and in Dot's profile.
-struct WatchMacRow: View {
-    @State private var watching: Bool = false
-
-    var body: some View {
-        Button {
-            watching = true
-        } label: {
-            ListRow(
-                systemImage: "play.display", title: String(localized: "Watch the Mac", comment: "Activity screen row: opens the Mac's live screen"), description: nil,
-                accessory: .chevron)
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityIdentifier("activity.watchMac")
-        .fullScreenCover(isPresented: $watching) { WatchMacScreen(close: { watching = false }) }
-    }
-}
-
-/// The Mac's screen, full screen, whether a task works or not (item 1838; web `views/watch.js`). Nothing is read while
-/// it is closed or the app is away.
-struct WatchMacScreen: View {
-    let close: () -> Void
-    @Environment(AppModel.self) private var model: AppModel
-    @Environment(\.scenePhase) private var scenePhase: ScenePhase
-    @AppStorage("watchQuality") private var choiceRaw: String = WatchQualityChoice.auto.rawValue
-    @State private var feed: ScreenFeed = ScreenFeed()
-
-    private var connecting: String { String(localized: "Connecting to the Mac's screen…", comment: "Watch: the live screen is being opened (web watch.connecting)") }
-
-    var body: some View {
-        LiveViewer(
-            title: model.macName ?? String(localized: "Your Mac", comment: "Watch: title when the Mac's name is not known"),
-            state: feed.state,
-            status: feed.blackReason.map(blackWords) ?? feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality),
-            connecting: connecting, retry: start, picture: feed.picture, pictureSize: feed.pictureSize, control: nil, fitToken: 0,
-            menu: qualityMenu, menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"),
-            notice: feed.blackReason.map(blackWords), close: close
-        ) {
-            EmptyView()
-        }
-        .onAppear {
-            feed.choice = WatchQualityChoice(rawValue: choiceRaw) ?? .auto
-            start()
-        }
-        .onDisappear { feed.stop() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { start() } else { feed.stop() }
-        }
-    }
-
-    private var qualityMenu: [LiveMenuItem] {
-        WatchQualityChoice.allCases.map { choice in
-            LiveMenuItem(id: choice.rawValue, title: qualityTitle(choice), chosen: feed.choice == choice) {
-                choiceRaw = choice.rawValue
-                feed.choice = choice
-            }
-        }
-    }
-
-    private func start() {
-        guard let api = model.settingsAPI, !feed.running else { return }
-        feed.start(api: api)
-    }
-}
-
-func qualityTitle(_ choice: WatchQualityChoice) -> String {
-    switch choice {
-    case .auto: String(localized: "Automatic", comment: "Live viewer menu: the link decides HD or light")
-    case .hd: String(localized: "HD", comment: "Live picture status: the full HD quality")
-    case .light: String(localized: "Low data", comment: "Live picture status: the phone-sized quality for a weak link")
     }
 }

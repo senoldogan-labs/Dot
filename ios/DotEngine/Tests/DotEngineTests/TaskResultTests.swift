@@ -3,7 +3,8 @@ import XCTest
 @testable import DotEngine
 
 /// The result of a task the owner handled beside a chat's run, handed to that chat (item 2759): its `steer` event is
-/// drawn as Dot's line from the daemon's `shown`, never as the owner's message nor the note's words to the model.
+/// one line with the task's title, read out of the daemon's `shown`, never its result, the owner's message nor the
+/// note's words to the model (item 4042).
 final class TaskResultTests: XCTestCase {
     private func chat(_ events: [EventRecord]) -> ChatProjection {
         var chat: ChatProjection = ChatProjection(threadId: "thr_1")
@@ -29,9 +30,10 @@ final class TaskResultTests: XCTestCase {
         Dr. Mehta's clinic is open on Saturday from 9 to 13.
         </task_result nonce="0a1b2c3d4e5f6071">
         """
-    private let shown: String = "“Find a dentist” with Dot: Dr. Mehta's clinic is open on Saturday from 9 to 13."
+    /// A line stored before item 4042, with the start of the result's Markdown after it.
+    private let shown: String = "“Find a dentist” with Dot: ## Dr. Mehta **clinic** is open on Saturday\n...[698 more chars]"
 
-    func testATasksResultIsDotsLineFromItsShownWords() {
+    func testATasksResultIsOneLineWithItsTitle() {
         let steer: EventRecord = EventRecord(
             id: 501, runId: "run_a", ts: 501, kind: "steer",
             data: [
@@ -39,7 +41,7 @@ final class TaskResultTests: XCTestCase {
                 "of_dot": .bool(true), "source": .string(taskResultSource), "task_run_id": .string("run_b"), "task_thread_id": .string("thr_2"),
                 "shown": .string(shown),
             ])
-        let expected: TranscriptItem = .taskResult(id: "n:501", shown: shown)
+        let expected: TranscriptItem = .taskResult(id: "n:501", title: "Find a dentist", thread: "thr_2")
         for mode in ToolCallMode.allCases {
             let items: [TranscriptItem] = transcript(of: chat([steer]), pending: [], mode: mode, streaming: true, context: .none)
             XCTAssertTrue(items.contains(expected), "\(mode): \(items.map(\.id))")
@@ -48,5 +50,13 @@ final class TaskResultTests: XCTestCase {
         }
         let told: [TranscriptItem] = conversation(of: chat([steer]), pending: [], streaming: true, context: .none)
         XCTAssertTrue(told.contains(expected), "\(told.map(\.id))")
+    }
+
+    func testTheTitleIsReadOutOfEveryStoredForm() {
+        XCTAssertEqual(taskResultTitle("“Find a dentist” with Dot"), "Find a dentist")
+        XCTAssertEqual(taskResultTitle(shown), "Find a dentist")
+        XCTAssertEqual(taskResultTitle("“Read “Dune” again” with Scout: it says ” with no end"), "Read “Dune” again")
+        XCTAssertEqual(taskResultTitle("“**Dentist** `list`” with Dot"), "Dentist list")
+        XCTAssertEqual(taskResultTitle("“A very long title\n...[12 more chars]"), "A very long title")
     }
 }

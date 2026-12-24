@@ -81,6 +81,8 @@ enum LaunchScene: Equatable, Sendable {
         case reportSent
         /// A bot's profile with its Advanced section (item 3647), on the Settings fixture's daemon, for the harness.
         case botProfile
+        /// The Mac's screen on a drawn desktop (item 4028), watched or held (`MacSample`).
+        case macScreen
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -89,7 +91,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "mac-screen", "mac-control"]
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -107,6 +109,7 @@ enum LaunchScene: Equatable, Sendable {
             case "chat-agents": return .sampleChat(.agents)
             case "report-sent": return .reportSent
             case "bot-profile": return .botProfile
+            case "mac-screen", "mac-control": return .macScreen
             default: break
             }
         #endif
@@ -265,6 +268,7 @@ struct RootView: View {
                             .padding(.vertical, Space.groupedGutter)
                     }
                     .background(Tone.ground)
+                case .macScreen: WatchMacScreen(close: {})
                 case .botProfile: paired(BotProfileScene()).onAppear { model.showSettingsFixture(.agents) }
             #endif
             case .home(.activity): paired(ActivityTab())

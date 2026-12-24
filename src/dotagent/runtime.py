@@ -85,6 +85,7 @@ from dotagent.llm.router import ModelRouter
 from dotagent.mcp.builtin import builtin_servers
 from dotagent.mcp.confinement import mcp_sandboxes
 from dotagent.mcp.connected import ConnectedServers, read_connected
+from dotagent.mcp.google_client import share_google_client
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
 from dotagent.memory.watch import WatchedEmbedder
@@ -810,6 +811,8 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         cleanup.push_async_callback(store.close)
         added: tuple[McpServerConfig, ...] = await asyncio.to_thread(_added_servers, config, plugins)
         others: tuple[McpServerConfig, ...] = (*config.mcp, *plugins.servers(), *added)
+        # Before the servers of Connect apps are read, as it may change what they refer to (item 4041).
+        await asyncio.to_thread(share_google_client, connected_servers_path(), env_file_path(), others)
         connected: tuple[McpServerConfig, ...] = await asyncio.to_thread(
             _connected_servers, frozenset(server.name for server in others)
         )

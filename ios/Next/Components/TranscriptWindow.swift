@@ -16,6 +16,9 @@ enum TranscriptWindow: Equatable {
     static let first: Int = 30
     /// How many older blocks each "Load earlier activity" adds.
     static let step: Int = 40
+    /// How many of the last blocks drawn are never lazy (item 4038): about a screen or more of them, so that the chat's
+    /// end has its rows laid out whatever height the lazy stack above them estimates.
+    static let tail: Int = 20
 
     /// The blocks drawn. Pure.
     func drawn(_ blocks: [TranscriptBlock]) -> ArraySlice<TranscriptBlock> {
@@ -28,6 +31,16 @@ enum TranscriptWindow: Equatable {
         case .newest:
             return Self.newest(blocks)
         }
+    }
+
+    /// Where the rows that are never lazy start among the blocks drawn, `ids` their ids (item 4038): at the block
+    /// `held`, so that a block that comes at the end moves no row from the one stack to the other, which the owner would
+    /// see. The last `tail` once no block has that id, and while the chat follows its end with more than three times
+    /// `tail` blocks from the held one on: the rows that move then are far above the screen. Pure.
+    static func tailStart(_ ids: [String], held: String?, following: Bool) -> Int {
+        let last: Int = max(0, ids.count - tail)
+        guard let held, let at = ids.firstIndex(of: held) else { return last }
+        return following && ids.count - at > 3 * tail ? last : at
     }
 
     private static func newest(_ blocks: [TranscriptBlock]) -> ArraySlice<TranscriptBlock> {

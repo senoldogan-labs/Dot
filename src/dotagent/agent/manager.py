@@ -3507,7 +3507,7 @@ class RunManager:
         mark: TaskResultMark = TaskResultMark(
             task_run_id=run.id,
             task_thread_id=thread.id,
-            shown=task_result_shown(thread.title, agent, run.result),
+            shown=task_result_shown(thread.title, agent),
             handed_by=handed_by,
         )
         return _TaskResultNote(text=text, tainted=await self._ended_tainted(run.id), mark=mark)

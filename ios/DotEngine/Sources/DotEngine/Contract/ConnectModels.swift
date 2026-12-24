@@ -180,11 +180,13 @@ public struct McpSecretView: Codable, Sendable, Hashable, Identifiable {
     public let label: String
     public let help: String?
     public let isSet: Bool
+    /// It stays on the Mac when the app is disconnected (item 4041: the Google client three apps share).
+    public let stays: Bool
 
     public var id: String { name }
 
     enum CodingKeys: String, CodingKey {
-        case name, label, help
+        case name, label, help, stays
         case isSet = "set"
     }
 
@@ -194,6 +196,7 @@ public struct McpSecretView: Codable, Sendable, Hashable, Identifiable {
         label = try container.decode(String.self, forKey: .label)
         help = try container.decodeIfPresent(String.self, forKey: .help)
         isSet = try container.decodeIfPresent(Bool.self, forKey: .isSet) ?? false
+        stays = try container.decodeIfPresent(Bool.self, forKey: .stays) ?? false
     }
 }
 
@@ -222,9 +225,12 @@ public struct McpServiceView: Codable, Sendable, Hashable {
     public let steps: [McpServiceStep]
     /// The address to register for a sign-in started from this phone, for a service that takes the owner's client.
     public let redirect: String?
+    /// The service's page of the clients the owner already made (item 4041).
+    public let ownClientPage: String?
 
     enum CodingKeys: String, CodingKey {
         case id, added, phone, secrets, notice, steps, redirect
+        case ownClientPage = "own_client_page"
         case phoneAdd = "phone_add"
         case macOnly = "mac_only"
         case signsIn = "signs_in"
@@ -242,6 +248,7 @@ public struct McpServiceView: Codable, Sendable, Hashable {
         notice = try container.decodeIfPresent(String.self, forKey: .notice)
         steps = try container.decodeIfPresent([McpServiceStep].self, forKey: .steps) ?? []
         redirect = try container.decodeIfPresent(String.self, forKey: .redirect)
+        ownClientPage = try container.decodeIfPresent(String.self, forKey: .ownClientPage)
     }
 }
 

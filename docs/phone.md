@@ -85,9 +85,10 @@ are added on the Mac, item 2483) is connected on the phone (items 2459 and 4010)
 client signs in in the system's sign-in sheet, whose code comes back to the Mac's daemon, which keeps the sign-in, and
 is authorized again there once its sign-in ran out. One that takes a key (GitHub) or a client of your own (Gmail,
 Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
-page, where the address the sheet shows is pasted), a secure field per value, and Connect. The values go to the Mac, which keeps
-them in Dot's `.env`; the phone keeps none, and you are told of each app a phone adds. A new key that an app running
-already refuses does not take the place of the one it has
+page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
+as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
+The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
+adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
 only there says so, with the words to copy for Dot Pair. Its row's pill says Connect, Connecting, Connected or
 Authorize, and the search lists apps, skills and
@@ -472,7 +473,7 @@ the bot's header.
    plain text that wraps), a CSV or TSV file as a grid whose header stays in sight, or a file's facts (for a kind
    neither shows, "Files of this kind are not shown here." in the phone's language), each drawn as it
    scrolls into sight so a file of 200 KB or 5,000 rows opens at once, its end scrolling clear of the floating Open on
-   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it, so a file made outside the workspace opens too, under the same place rules (item 3307): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
+   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it and then looked for in the folders its commands ran in or named, so a file made outside the workspace opens too, under the same place rules (items 3307 and 4037); a name is drawn as a file to tap only once the Mac said it can show it, asked for the answers and messages drawn and again once a run ends, and stands as the words or the code it was written as until then and when it cannot (item 4037; a Mac from before it draws every name as before): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
@@ -652,13 +653,16 @@ the bot's header.
 While a run writes, the conversation follows its new words only while the reader is at its end (item 2110, DotNext's
 `followsAfterScroll`): their own move up stops it at once, and only the end itself or the way down starts it again. A
 chat opens at its newest message, whatever message it was left on (item 2748), also when its messages reach the screen
-after it was first drawn, a slow phone or a chat not yet on the phone (item 2618); and a row measured after the opening
-(a picture, a card, a work log group) brings a chat that follows back to its end, once the height has stopped moving for
-120 ms, at most 24 times for a chat (`EndHold`, item 2770), never while a finger is on it. A long chat draws its newest
-messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds, then reads older
-turns from the Mac, and Find in chat looks through all of them. Typing in a chat redraws the composer alone, never the
-conversation (item 2633). The first chat opened after the app starts opens as fast as the ones after it: half a second
-after launch the app makes the chat screen once, unseen (item 2637).
+after it was first drawn, a slow phone or a chat not yet on the phone (item 2618). Its last 20 messages and steps are
+laid out whatever height the rows above them are estimated at, so a scroll to its end lands on drawn rows, and a tap on
+a notification or a link opens the chat anew, also the one already open and read further up, with the words half typed
+kept (item 4038). A row measured after the opening (a picture, a card, a work log group) brings a chat that follows back
+to its end, once the height has stopped moving for 120 ms, at most 24 times for a chat (`EndHold`, item 2770), never
+while a finger is on it. A long chat draws its newest messages and steps first; scrolling up to Load earlier activity
+draws the older ones the phone holds, then reads older turns from the Mac, and Find in chat looks through all of them.
+Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
+starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
+2637).
 
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
@@ -834,9 +838,25 @@ shows or hides one, a row's handle moves it, Reset to default brings them all ba
 over), and goes back to where it was opened from when it closes. **Zoom** beside the address, or a tap on the page while
 it is only watched, opens the view in the full-screen viewer, live (item 1071): two fingers, a double tap or − and +
 zoom it, to read a page's small print; the frames come at JPEG quality 80 (50 before), so the print holds when zoomed.
-**Watch the Mac** (Activity) shows the Mac's whole screen live, at any moment, with no task needed
+**See and use the Mac** (Settings and Activity) shows the Mac's whole screen live, at any moment, with no task needed
 ([Watch](browser-and-computer-use.md#watch-the-macs-screen-live), item 1264); turn the phone sideways for a
-larger picture.
+larger picture. **Use the Mac** under it makes the phone the Mac's mouse and keyboard after one Face ID (item 4028):
+
+| On the phone | On the Mac |
+| ------------ | ---------- |
+| Tap the picture, twice for a double click | Clicks there |
+| Tap with two fingers, or hold a finger still and lift it | Right click |
+| Hold a finger still, then move it | Drags |
+| Move one finger over the picture | Scrolls what is under it, and lets it run out |
+| Two fingers on the picture | Zoom and move the picture; the Mac is not touched |
+| Slide on the trackpad under the picture | Moves the pointer: finely when slow, across the screen when quick |
+| Tap, two-finger slide and two-finger tap on the trackpad | Click, scroll and right click at the pointer |
+
+The row of keys has the keyboard and the keys a phone lacks (esc, tab, the arrows). ⌘, ⌥, ⌃ and ⇧ stay down for the
+next key or click, and until tapped again after a double tap. **⋯** has Spotlight, Mission Control and turning the
+screen. **Finish**, closing the screen or locking the phone gives the Mac back; so does a touch of the Mac's own mouse
+or keyboard. A locked phone gives it back about ten seconds later, when iOS tells the app, and at the latest after the
+minute that the Mac waits while the app is away.
 **Take over** holds the run and uses its page from the phone (item 475): a tap clicks, a drag scrolls the page, a finger
 held still and then dragged drags on it, two fingers zoom
 the picture, and **Keyboard** types into the page; the card of a browser step handed to you offers it too, and **Hand
@@ -1752,7 +1772,7 @@ clock.
 
 Dot Next shows the Mac's screen and a run's browser live, and lets the owner take a run's page over, with these routes:
 
-- **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
+- **See and use the Mac** (Settings and Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `notices=1` (item 3779) adds frames of kind 3
   on the same 13-byte header, never decoded or metered: a black notice whose payload names why the picture is black
   (`locked`, `display_asleep`, `screensaver`, `permission`, `hidden`, `black_unknown`), which the viewer shows instead
@@ -1847,6 +1867,13 @@ hold ends when the Mac locks, the login window has the keyboard, the main displa
 failsafe is engaged; after five minutes without a press, a scroll or a key; and an hour after it began at the latest.
 The log keeps how many events of each kind there were, for how long, which phone and why it ended, never the input. A
 daemon that is killed outright while a button is down cannot let go of it: a click at the Mac does.
+
+**The app's side (item 4028).** One Face ID signs both messages. The socket takes at most one message a frame and
+twelve unanswered at a time; on a slower link moves and scrolls wait in the app and become one. A message goes each
+second, and a link that leaves one unanswered for four seconds, or for as long as a long text takes to type, is opened again
+within the hold's minute; nothing of before is sent again, and `at_ms` is a clock that goes on while the phone sleeps.
+Touches do nothing while the picture is black, stopped or not there yet, and a button held down is let go when it
+stops.
 
 A hold's minute and hard cap, a challenge's minute and a waiting hold's two minutes are measured on a clock that a
 change of the Mac's date or time does not move and that goes on while the Mac sleeps, so none lasts longer than the

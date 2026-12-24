@@ -1078,11 +1078,14 @@ checks hold for such a run, and neither asks you:
   item 3881), or, for a service of the list reached at its address, on a paired phone (item 4010,
   [what a phone may add](extending.md#connect-from-the-phone)). A phone sends the value to the Mac and keeps none; the
   Mac keeps it in Dot's `.env` (mode 0600), puts it in no answer, log line or notice, and tells you that a key was
-  saved. A phone types none for an app that runs a command, moves money or is added by its address (item 678).
+  saved. A value that did not connect its app never takes the place of one that was there, and a phone adds and removes
+  apps at most 5 times in 10 minutes. A phone types none for an app that runs a command, moves money or is added by its
+  address (item 678).
   Dot Pair empties the field as you press,
   sends the value once to the engine on this Mac with the installation's token, after the engine proved it holds that
   token, and writes it to no file, preference or log; a refusal it shows has the value cut out. The engine keeps it in
-  Dot's `.env` (mode 0600) and takes it out when the app is removed. A server that prints its own key writes it into
+  Dot's `.env` (mode 0600) and takes it out when the app is removed, but for the one Google client that Gmail, Drive and
+  Calendar share (item 4041), which stays. A server that prints its own key writes it into
   that server's log on the Mac (`mcp-<name>.log` in Dot's log folder); Dot's own log hides it. A command you add is
   shown whole before **Add**: it runs on the Mac as you, outside the sandbox of a run's commands.
 - A login of your 1Password is filled by Dot, never by the run's model (item 493). Once you connect 1Password

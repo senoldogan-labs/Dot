@@ -1,0 +1,8 @@
+{
+  "Your Mac already has it. Tap Connect to use it.": "Gereken anahtarlar Mac'inde zaten var. Bağlan'a dokunman yeterli.",
+  "It did not work, or use another one": "Olmadıysa ya da başka bir istemci kullanacaksan",
+  "With another Google client, your other Google apps ask you to sign in again.": "Başka bir Google istemcisi yazarsan diğer Google uygulamaların senden yeniden oturum açmanı ister.",
+  "Open the clients you made": "Daha önce oluşturduğun istemcileri aç",
+  "Its actions leave the tasks that start after, and your Mac forgets its sign-in and keeps your Google client for next time.": "Eylemleri bundan sonra başlayan görevlerden çıkar; Mac'in oturumunu unutur, Google istemcini ise bir dahaki sefere saklar.",
+  "Connect %@ here. Your Mac already has what it needs.": "%@ bağlantısını buradan kur. Gerekenler Mac'inde zaten var."
+}

@@ -78,6 +78,28 @@ final class RunRequestTests: XCTestCase {
         XCTAssertEqual(model.route(forRunOf: nil, in: "thr_a"), BotRoute(bot: "dot", thread: "thr_a", find: nil))
     }
 
+    /// Item 4038: two taps on one chat are two routes, so the second makes its screen again, which opens at its end.
+    func testTwoArrivalsOfOneChatAreDifferentRoutes() {
+        let first = current.arriving(UUID())
+        let second = current.arriving(UUID())
+        XCTAssertNotEqual(first, second)
+        XCTAssertNotEqual(first, current, "a chat opened inside the app, then tapped on a notification")
+        XCTAssertEqual(first, current.arriving(first.arrival), "one tap is one route however often it is drawn")
+        XCTAssertEqual(first.thread, "thr_current")
+    }
+
+    /// Item 4038: the screen made again for the same chat leaves it open, whichever of the two comes first.
+    func testAChatLeavesTheScreenOnlyWhenItsLastScreenClosedIt() {
+        let one = ChatScreens().opening("thr_a")
+        XCTAssertTrue(one.holds("thr_a"))
+        XCTAssertFalse(one.holds("thr_b"))
+        XCTAssertTrue(one.opening("thr_a").closing("thr_a").holds("thr_a"), "the new screen appeared first")
+        XCTAssertFalse(one.closing("thr_a").holds("thr_a"))
+        XCTAssertTrue(one.closing("thr_a").opening("thr_a").holds("thr_a"), "the old screen left first")
+        XCTAssertFalse(one.closing("thr_a").closing("thr_a").holds("thr_a"), "a close of no screen is not counted")
+        XCTAssertTrue(one.closing("thr_a").closing("thr_a").opening("thr_a").holds("thr_a"))
+    }
+
     func testALateAnswerDoesNotTakeTheOwnerAwayFromWhereTheyWent() {
         let other = BotRoute(bot: "dot", thread: "thr_other", find: nil)
         let before = HomePlace(tab: .chats, chat: current, sheet: false)

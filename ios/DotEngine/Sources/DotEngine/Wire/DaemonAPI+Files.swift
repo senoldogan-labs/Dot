@@ -91,6 +91,8 @@ public struct ShownFile: Decodable, Sendable, Hashable {
 }
 
 private struct OpenFileBody: Encodable { let path: String; let thread: String? }
+private struct OpenableBody: Encodable { let paths: [String]; let thread: String }
+private struct OpenableAnswer: Decodable { let openable: [Bool] }
 
 /// Why a copy of a video or a sound was not kept (`DaemonAPI.saveFileMedia`).
 public enum MediaSaveFailure: Error, Equatable, Sendable {
@@ -113,6 +115,19 @@ extension DaemonAPI {
     /// no such file; 422 when it is outside the places the panel shows.
     public func shownFile(path: String, thread: String? = nil) async throws(DaemonRequestError) -> ShownFile {
         try await get("/api/files/preview", query: fileQuery(path, thread))
+    }
+
+    /// Which of `paths` (at most `openableNamesPerAsk`), named in the chat `thread`, the Mac can show, in their order;
+    /// `nil` for a Mac from before item 4037, which has no route to ask.
+    public func openableFiles(paths: [String], thread: String) async throws(DaemonRequestError) -> [Bool]? {
+        let route: String = "/api/files/openable"
+        do throws(DaemonRequestError) {
+            let answer: OpenableAnswer = try await send("POST", route, body: Self.json(OpenableBody(paths: paths, thread: thread)))
+            return answer.openable
+        } catch {
+            if case .status(let asked, 404, _) = error, asked == route, error.detail == "Not Found" { return nil }
+            throw error
+        }
     }
 
     /// The bytes of the image at `path`.

@@ -294,6 +294,7 @@ POST /api/drafts/{draft_id}/discard
 POST /api/drafts/{draft_id}/send
 POST /api/failsafe
 POST /api/files/open
+POST /api/files/openable
 POST /api/files/reveal
 POST /api/initiative/todos
 POST /api/initiative/todos/{todo_id}/again

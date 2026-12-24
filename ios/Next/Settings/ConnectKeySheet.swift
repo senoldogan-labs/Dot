@@ -4,8 +4,9 @@ import UIKit
 
 /// Connecting a service that takes a key, or an OAuth client of the owner's, from the phone (item 4010): one thing per
 /// step, in order: the page where the key is made, a field for each secret, and Connect. For Google the Mac sends the
-/// console's steps and the address to register. What is typed goes into the add's request and nowhere else: the fields
-/// are this sheet's own, emptied once sent and when it closes.
+/// console's steps and the address to register. When the Mac holds them all (item 4041: a Google client given once), the
+/// sheet shows Connect alone, with the steps, the address and the fields folded away. What is typed goes into the add's
+/// request and nowhere else: the fields are this sheet's own, emptied once sent and when it closes.
 struct ConnectKeySheet: View {
     let name: String
     let service: McpServiceView
@@ -18,6 +19,7 @@ struct ConnectKeySheet: View {
     @State private var busy: Bool = false
     @State private var problem: SettingsFailure?
     @State private var copied: Bool = false
+    @State private var showsSetup: Bool = false
 
     /// A console page or the page that makes a key: an https address alone.
     private func page(_ link: String?) -> URL? {
@@ -41,30 +43,32 @@ struct ConnectKeySheet: View {
             // It scrolls, so each step and the button stay in reach over the keyboard at the largest text.
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.groupedGutter) {
-                    if let notice = service.notice { Notice(tone: .info, message: macWords(notice), dismiss: nil) }
                     if allSet {
                         Notice(
                             tone: .info,
-                            message: String(localized: "Your Mac already has it. Tap Connect to use it, or type a new one.", comment: "Connect apps key sheet: the Mac holds every key of the service"),
+                            message: String(localized: "Your Mac already has it. Tap Connect to use it.", comment: "Connect apps key sheet: the Mac holds every key of the service"),
                             dismiss: nil)
+                        // Folded, nothing stands between the notice and what it asks for.
+                        if !showsSetup { connectPill }
+                        DisclosureGroup(String(localized: "It did not work, or use another one", comment: "Connect apps key sheet: opens the steps, the address and the fields when the Mac already holds the keys"), isExpanded: $showsSetup) {
+                            VStack(alignment: .leading, spacing: Space.groupedGutter) {
+                                if service.secrets.contains(where: \.stays) {
+                                    Text(String(localized: "With another Google client, your other Google apps ask you to sign in again.", comment: "Connect apps key sheet: what typing another Google client does to the other Google apps"))
+                                        .textRole(.footnote).foregroundStyle(Tone.warn)
+                                }
+                                setup
+                            }
+                            .padding(.top, Space.s)
+                        }
+                        .textRole(.body)
+                    } else {
+                        setup
                     }
-                    ForEach(Array(service.steps.enumerated()), id: \.offset) { index, step in consoleStep(index + 1, step) }
-                    ForEach(Array(keyPages.enumerated()), id: \.offset) { index, url in pageStep(index + 1, url) }
-                    ForEach(Array(service.secrets.enumerated()), id: \.element.id) { index, secret in
-                        fieldStep(service.steps.isEmpty ? keyPages.count + index + 1 : nil, secret)
+                    if !allSet || showsSetup {
+                        connectPill
+                        Text(String(localized: "Your Mac keeps what you type here, in a file only you can read. This phone keeps nothing of it.", comment: "Connect apps key sheet: where a key typed on the phone is kept"))
+                            .textRole(.footnote).foregroundStyle(Tone.tertiary)
                     }
-                    if let problem { FailureBanner(failure: problem, retry: nil) }
-                    Button { Task { await connect() } } label: {
-                        WorkingLabel(
-                            title: String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service"),
-                            working: busy ? String(localized: "Connecting", comment: "Connect apps: the pill of a service Dot is connecting or macOS asks about") : nil)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .frame(maxWidth: .infinity)
-                    .disabled(busy || connectSecrets(service.secrets, typed: typed) == nil)
-                    .accessibilityIdentifier("connect.key.connect")
-                    Text(String(localized: "Your Mac keeps what you type here, in a file only you can read. This phone keeps nothing of it.", comment: "Connect apps key sheet: where a key typed on the phone is kept"))
-                        .textRole(.footnote).foregroundStyle(Tone.tertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Space.gutter)
@@ -86,6 +90,35 @@ struct ConnectKeySheet: View {
         .tint(Tone.text)
         .interactiveDismissDisabled(busy)
         .onDisappear { typed = [:] }
+    }
+
+    /// Connect, with what went wrong at the last tap over it.
+    @ViewBuilder private var connectPill: some View {
+        if let problem { FailureBanner(failure: problem, retry: nil) }
+        Button { Task { await connect() } } label: {
+            WorkingLabel(
+                title: String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service"),
+                working: busy ? String(localized: "Connecting", comment: "Connect apps: the pill of a service Dot is connecting or macOS asks about") : nil)
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .frame(maxWidth: .infinity)
+        .disabled(busy || connectSecrets(service.secrets, typed: typed) == nil)
+        .accessibilityIdentifier("connect.key.connect")
+    }
+
+    /// What to do before Connect when the Mac does not hold the keys: the notice, the steps with the address to register,
+    /// and the fields.
+    @ViewBuilder private var setup: some View {
+        if let notice = service.notice { Notice(tone: .info, message: macWords(notice), dismiss: nil) }
+        if let url = page(service.ownClientPage) {
+            Button(String(localized: "Open the clients you made", comment: "Connect apps key sheet: opens Google's page of the OAuth clients made before")) { openURL(url) }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+        ForEach(Array(service.steps.enumerated()), id: \.offset) { index, step in consoleStep(index + 1, step) }
+        ForEach(Array(keyPages.enumerated()), id: \.offset) { index, url in pageStep(index + 1, url) }
+        ForEach(Array(service.secrets.enumerated()), id: \.element.id) { index, secret in
+            fieldStep(service.steps.isEmpty ? keyPages.count + index + 1 : nil, secret)
+        }
     }
 
     /// One step's card: its number (when it has one), what to do, and what to do it with.

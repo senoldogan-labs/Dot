@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import CHARS_PER_TOKEN, redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.llm.call_markup import message_without_call_markup
 from dotagent.llm.images import recent_image_drops, with_omitted_note
 from dotagent.llm.types import Message, ToolCall, ToolSpec, own_call_id
 from dotagent.llm.wire import get_str
@@ -161,7 +162,8 @@ def repair_history(messages: Sequence[Message]) -> list[Message]:
     A tool result whose call is missing is dropped; a call without a result gets a placeholder result
     directly after its assistant message. Calls of one turn that repeat an id are given ids of their own and their
     results re-paired in order (item 3652), so no result is dropped for sharing an id; the same id in a later turn
-    pairs with that turn's own result as before.
+    pairs with that turn's own result as before. A turn of the model's stored before its replies were cut of call
+    markup is cut here (item 4042).
     """
     repaired: list[Message] = []
     # The calls of the newest assistant turn still awaiting a result, each under the id it was stored with.
@@ -197,9 +199,9 @@ def repair_history(messages: Sequence[Message]) -> list[Message]:
             continue
         if open_calls:
             flush_pending()
-        kept: Message = message
-        if message.role == "assistant" and message.tool_calls:
-            kept, open_calls = _with_own_call_ids(message)
+        kept: Message = message_without_call_markup(message) if message.role == "assistant" else message
+        if kept.role == "assistant" and kept.tool_calls:
+            kept, open_calls = _with_own_call_ids(kept)
         repaired.append(kept)
     if open_calls:
         flush_pending()

@@ -1,5 +1,22 @@
 import XCTest
 
+/// What the test reads of a run of the throwaway daemon.
+private struct DaemonRun: Decodable {
+    let id: String
+    let goal: String
+    let threadId: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, goal
+        case threadId = "thread_id"
+    }
+}
+
+/// Whether a run of the throwaway daemon still works.
+private struct DaemonRunState: Decodable {
+    let active: Bool
+}
+
 /// A chat opens at its newest message (the owner's report of 2026-12-07, item 2748: a chat, or a helper's chat from the
 /// Agents sheet, often opened in the middle, and switching to another chat showed a black transcript until a scroll).
 /// Against a throwaway daemon holding three long chats of Dot's (`scripts/e2e_chat_open.sh`): Dot's chat, the others
@@ -122,6 +139,92 @@ final class ChatOpenLiveUITests: XCTestCase {
         XCTAssertTrue(helper.waitForExistence(timeout: 15), "a helper in the Agents sheet")
         helper.tap()
         assertOpensAtItsEnd(app, "helper-chat")
+    }
+
+    /// One call of the throwaway daemon with the phone's key; what it answered.
+    private func daemon(_ method: String, _ path: String, _ body: Data?) throws -> Data {
+        let environment: [String: String] = ProcessInfo.processInfo.environment
+        let host: String = try XCTUnwrap(environment["DOTNEXT_E2E_HOST"])
+        let key: String = try XCTUnwrap(environment["DOTNEXT_E2E_KEY"])
+        var request: URLRequest = URLRequest(url: try XCTUnwrap(URL(string: host + path)))
+        request.httpMethod = method
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let done: XCTestExpectation = expectation(description: "\(method) \(path)")
+        nonisolated(unsafe) var answer: Data = Data()
+        nonisolated(unsafe) var status: Int = 0
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            if let data { answer = data }
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 15)
+        XCTAssertTrue((200..<300).contains(status), "\(method) \(path): \(status)")
+        return answer
+    }
+
+    /// Asks `words` in the chat `thread`, as the Mac would, and waits for the run to end; the run's id.
+    private func ask(_ words: String, in thread: String) throws -> String {
+        let body: [String: Any] = [
+            "goal": words, "thread_id": thread, "key": "k-\(UUID().uuidString)", "attachments": [String](), "mode": "task", "goal_mode": false,
+            "standing": false, "speed": "standard", "plan_first": false,
+        ]
+        let run: DaemonRun = try JSONDecoder().decode(DaemonRun.self, from: daemon("POST", "/api/runs", JSONSerialization.data(withJSONObject: body)))
+        let deadline: Date = Date().addingTimeInterval(120)
+        while try JSONDecoder().decode(DaemonRunState.self, from: daemon("GET", "/api/runs/\(run.id)", nil)).active {
+            XCTAssertLessThan(Date(), deadline, "the run of \(words.prefix(40)) ends")
+            if Date() >= deadline { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return run.id
+    }
+
+    /// Adds to the chat `thread` what came while the owner was away: tall messages, then `last` as its newest; its run.
+    private func addWhileAway(to thread: String, last: String) throws -> String {
+        for n in 0..<4 {
+            let lines: [String] = (0..<20).map { (line: Int) -> String in "Note \(n) of \(last), line \(line): kept in full." }
+            _ = try ask(lines.joined(separator: "\n"), in: thread)
+        }
+        return try ask(last, in: thread)
+    }
+
+    private func openRun(_ app: XCUIApplication, _ run: String) throws {
+        app.open(try XCTUnwrap(URL(string: "dotnext://run/\(run)")))
+    }
+
+    /// Item 4038: a tap on a notification (here its link, which takes the same path) is a new arrival, so it shows the
+    /// chat's newest message with nothing scrolled: at the chat already open and read up, whose half-typed words stay;
+    /// after the app was ended; and with another chat chosen on that screen, where the tap used to leave that one.
+    func testATappedRunOfTheOpenChatShowsItsNewestMessage() throws {
+        let app: XCUIApplication = try launch()
+        XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 60), "Dot on the home")
+        let runs: [DaemonRun] = try JSONDecoder().decode([DaemonRun].self, from: daemon("GET", "/api/runs?limit=200", nil))
+        let seeded: DaemonRun = try XCTUnwrap(runs.first { $0.goal == "last words of chat A" }, "chat A is seeded")
+        try openRun(app, seeded.id)
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A", "tapped-first")
+
+        for _ in 0..<3 { transcript(app).swipeDown() }
+        XCTAssertTrue(app.buttons["chat.scrollToBottom"].waitForExistence(timeout: 5), "scrolled up, the way down is there")
+        let field: XCUIElement = app.descendants(matching: .any).matching(identifier: "composer.field").firstMatch
+        field.tap()
+        field.typeText("half a thought")
+        XCUIDevice.shared.press(.home)
+        // One very tall answer among what came, as a finished run often is.
+        _ = try ask("heavy: the report that came while away", in: seeded.threadId)
+        try openRun(app, addWhileAway(to: seeded.threadId, last: "last words of chat A, tap 1"))
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A, tap 1", "tapped-same-chat")
+        XCTAssertTrue(((field.value as? String) ?? "").contains("half a thought"), "the draft stays: \(String(describing: field.value))")
+
+        app.terminate()
+        try openRun(app, addWhileAway(to: seeded.threadId, last: "last words of chat A, tap 2"))
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A, tap 2", "tapped-cold")
+
+        switchTo(app, chat: "Long chat B")
+        assertOpensAtTheEnd(app, newest: "Done: helpers: the reports of chat B", "tapped-other-chosen")
+        XCUIDevice.shared.press(.home)
+        try openRun(app, addWhileAway(to: seeded.threadId, last: "last words of chat A, tap 3"))
+        assertOpensAtTheEnd(app, newest: "Echo: last words of chat A, tap 3", "tapped-back-to-a")
     }
 
     /// The phone opens where the owner left off (item 3444): a chat left open is the one a relaunch opens, with no

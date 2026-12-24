@@ -36,8 +36,6 @@ TASK_RESULT_SENT_EVENT: str = "result_sent_to_chat"
 TASK_RESULTS_KEY: str = "task_results_untold"
 # The most characters of a task's result the note carries: the task's own chat keeps the whole.
 _RESULT_CHARS: int = 4000
-# The most characters of the line a page draws for the note.
-_SHOWN_CHARS: int = 300
 
 type HandedBy = Literal["auto", "owner"]
 
@@ -53,8 +51,8 @@ class UntoldTaskResult(FrozenModel):
 
 class TaskResultMark(FrozenModel):
     """What the ``steer`` event of a task's result carries for the pages: the task's run and chat, ``shown``, the line
-    drawn for it (the task's title, who did it and the start of its result), and ``handed_by``, so that a note the run
-    did not read before its end is kept for the chat's next run as it was handed."""
+    for it (the task's title and who did it), and ``handed_by``, so that a note the run did not read before its end is
+    kept for the chat's next run as it was handed."""
 
     task_run_id: str
     task_thread_id: str
@@ -137,7 +135,7 @@ def task_result_note(
     )
 
 
-def task_result_shown(title: str, agent: str, result: str) -> str:
-    """The line a page draws for a task's result that reached the chat: the task, who did it and its result's start."""
-    words: str = " ".join(result.split())
-    return truncate_tail(f"“{title}” with {agent}: {words}", _SHOWN_CHARS)
+def task_result_shown(title: str, agent: str) -> str:
+    """The line a page reads for a task's result that reached the chat: the task and who did it. The result stays
+    in the task's chat (item 4042). The phone takes the title out of this form (``taskResultTitle``)."""
+    return f"“{title}” with {agent}"

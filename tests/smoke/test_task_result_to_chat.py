@@ -46,7 +46,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 TOKEN: str = "task-result-test-token"
 WAIT_S: float = 30.0
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
-_DENTIST: str = "Dr. Mehta's clinic is open on Saturday from 9 to 13."
+_DENTIST: str = "## Dentist\n\n**Dr. Mehta's** clinic is open on Saturday from 9 to 13."
 
 
 def _finish(answer: str) -> ScriptedTurn:
@@ -202,7 +202,10 @@ async def test_a_lane_that_ends_while_the_chat_works_hands_its_result_to_the_run
         (read,) = await _results_read(runtime, main.id)
         assert read["of_dot"] is True and read["task_run_id"] == task.id and read["task_thread_id"] == task.thread_id
         assert isinstance(read["text"], str) and "While this chat's run worked, the owner handled" in read["text"]
-        assert _DENTIST in read["text"] and isinstance(read["shown"], str) and "Dr. Mehta" in read["shown"]
+        assert _DENTIST in read["text"]
+        # The page's line names the task and who did it, and holds none of the result (item 4042).
+        title: str = (await runtime.store.get_thread(task.thread_id)).title
+        assert read["shown"] == f"“{title}” with Dot"
         sent: EventRecord | None = await runtime.store.last_event(task.id, TASK_RESULT_SENT_EVENT)
         assert sent is not None and sent.data == {
             "chat_id": main.thread_id,
