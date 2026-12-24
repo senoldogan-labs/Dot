@@ -33,8 +33,6 @@ SOURCE_OF_RUN: dict[str, TaskSource] = {
     "initiative": "initiative",
     "reply": "initiative",
 }
-# The ends of a run that is over; a run at work or queued is not counted yet.
-ENDED_STATUSES: tuple[str, ...] = ("done", "blocked", "failed", "cancelled")
 # Who answers a question without a person: an answer of theirs is no question put to the owner. A question decided
 # the moment it was made is not one either, whoever decided it.
 MACHINE_DECIDERS: frozenset[str] = frozenset({"yolo", "reviewer", "eval", "permit", "chat-permit"})
