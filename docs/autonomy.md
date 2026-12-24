@@ -613,9 +613,9 @@ on each run whose change went back, the run that first changed the file: the aut
 `dotx autonomy report [--days N]` (7 by default; item 2425) says how autonomous Dot was, from what its tasks really did,
 reading the store only:
 
-- **A task** is a run no other run started (no parent run) that ended (done, blocked, failed or cancelled), from one of
-  the sources: **chat** (`ui`, `cli`, `imessage`), **routine** (`schedule`, `watcher`) and **initiative** (`initiative`,
-  `reply`, `mention`). Evals, code reviews, resumed and delegated runs,
+- **A task** is a run no other run started (no parent run) whose end is stored (a run at work, queued or waiting for
+  your answer is not counted yet), from one of the sources: **chat** (`ui`, `cli`, `imessage`), **routine**
+  (`schedule`, `watcher`) and **initiative** (`initiative`, `reply`). Evals, code reviews, resumed and delegated runs,
   helpers' reports and notes are no task.
 - **Verified completion**: the share of tasks that ended done with a check that passed: the last look at the run's proof
   commands passed every one of them, or its goal check found the goal achieved.
