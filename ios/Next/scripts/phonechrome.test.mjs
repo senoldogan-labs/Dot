@@ -120,3 +120,14 @@ test("every page pulled down reads to its end (item 3953)", () => {
     .filter((path) => path.endsWith(".swift") && /\.refreshable\b/.test(readFileSync(new URL(path, root), "utf8")));
   assert.deepEqual(bare, [], "SwiftUI cancels a bare pull when its read redraws the page: use pullsToRefresh");
 });
+
+test("a group of steps starts folded and opens flush with its own line, while a run works and after (item 4075)", () => {
+  const log = source("Components/WorkLog");
+  const run = log.split("struct StepRun")[1].split("struct ToolGroupRow")[0];
+  assert.doesNotMatch(run, /foldSteps/, "Fold steps folds a finished run's \"Worked for\" line, never opens a group");
+  const group = log.split("struct ToolGroupRow")[1].split("func groupSymbol")[0];
+  assert.match(group, /@State private var open: Bool = false/);
+  assert.doesNotMatch(group, /\.padding\(\.leading/, "the rows stand under the line's own icon and words");
+  const fold = log.split("struct WorkFoldView")[1].split("enum PlanRunState")[0];
+  assert.doesNotMatch(fold, /\.padding\(\.leading/, "so do the rows under \"Worked for\"");
+});

@@ -87,17 +87,16 @@ enum StepGroup: Identifiable, Equatable {
     }
 }
 
-/// A stretch of steps, no gap between them. A group of steps that went through starts folded while Fold steps is
-/// on (item 3575, as on the web), open once it is off; the owner's own tap on it stays until the row is made again.
+/// A stretch of steps, no gap between them. A group of steps that went through starts folded, while the run works and
+/// after (item 4075); the owner's own tap on it stays while steps go on coming in.
 struct StepRun: View {
     let rows: [TranscriptItem]
-    @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(StepGroup.of(rows)) { group in
                 switch group {
-                case .tools(let entries): ToolGroupRow(entries: entries, startsOpen: !foldSteps).id(group.id)
+                case .tools(let entries): ToolGroupRow(entries: entries).id(group.id)
                 case .row(.tool(let entry)): WorkToolRow(entry: entry).id(entry.id)
                 case .row(.thought(let id, let text, let live)): ThoughtRow(text: text, live: live).id(id)
                 case .row: EmptyView()
@@ -111,15 +110,10 @@ struct StepRun: View {
 /// symbol of what they all did and a hammer when they did several things; a tap opens each of them as its own row (item 1909).
 struct ToolGroupRow: View {
     let entries: [ToolEntry]
-    @State private var open: Bool
+    @State private var open: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.locale) private var locale: Locale
     @Environment(\.transcriptPinned) private var transcriptPinned
-
-    init(entries: [ToolEntry], startsOpen: Bool) {
-        self.entries = entries
-        _open = State(initialValue: startsOpen)
-    }
 
     var body: some View {
         let words: String = toolGroupWords(entries, locale: locale)
@@ -149,7 +143,6 @@ struct ToolGroupRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(entries, id: \.id) { entry in WorkToolRow(entry: entry) }
                 }
-                .padding(.leading, Space.xs)
                 .transition(.opacity)
             } else {
                 // A folded group never hides a picture (item 3999).
@@ -443,7 +436,6 @@ struct WorkFoldView: View {
                         }
                     }
                 }
-                .padding(.leading, Space.xs)
                 .transition(.opacity)
             } else {
                 // The fold hides steps, never their pictures (item 3999).

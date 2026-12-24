@@ -1388,8 +1388,9 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 3575: with Fold steps on, as it starts, a finished run's steps start folded under their "Worked for"
-    /// line in Show all and open on a tap; with it off they start open. The scene is `n2-chat` with the switch given
-    /// as a launch argument (`-foldSteps YES` / `NO`), as the other phone switches are.
+    /// line in Show all and open on a tap; with it off they start open. A group of steps starts folded either way
+    /// (item 4075). The scene is `n2-chat` with the switch given as a launch argument (`-foldSteps YES` / `NO`), as
+    /// the other phone switches are.
     func testFoldStepsStartsAFinishedRunsStepsFoldedAndATapOpensThem() {
         let on: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-foldSteps", "YES"])
         let fold: XCUIElement = on.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
@@ -1414,7 +1415,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(openFold.value as? String, "Expanded", "Fold steps off: the steps start open")
         let openGroup: XCUIElement = off.buttons.matching(NSPredicate(format: "label == %@", "Read 2 files and ran 2 commands")).firstMatch
         XCTAssertTrue(openGroup.waitForExistence(timeout: 5), "the steps stand open")
-        XCTAssertEqual(openGroup.value as? String, "Expanded", "the group starts open too")
+        XCTAssertEqual(openGroup.value as? String, "Collapsed", "a group starts folded with the switch off too")
     }
 
     /// Item 1909, after another coding agent's work log: consecutive tool calls are one line in plain words, the helpers
