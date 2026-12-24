@@ -14,10 +14,11 @@ from typing import cast
 import pytest
 import pytest_asyncio
 
-from dotagent.agent.attachments import RunInbox, UserInput
+from dotagent.agent import loop
+from dotagent.agent.attachments import ReactionAct, RunInbox, UserInput
 from dotagent.agent.handover import ChatCalls
 from dotagent.agent.limits import LIMIT_EVENT, RunLimits
-from dotagent.agent.loop import AgentRun, RunOutcome
+from dotagent.agent.loop import NO_TOOL_NOTE, AgentRun, RunOutcome
 from dotagent.core.errors import OpenCodeError
 from dotagent.core.types import JsonObject
 from dotagent.events import EventBus
@@ -36,6 +37,7 @@ from dotagent.opencode.events import (
 )
 from dotagent.opencode.run import _Follow, _outcome, _Step
 from dotagent.opencode.server import OpenCodeServer, PromptFile
+from dotagent.store import endings
 from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_LIMIT, classify_ending
 from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
@@ -82,7 +84,13 @@ def _follow(room: Room, server: _Server, limits: RunLimits | None, worked_s: flo
     """The following of a run that began ``worked_s`` seconds ago, with ``limits``; ``m1`` is the agent's message."""
     agent: AgentRun = cast(
         AgentRun,
-        SimpleNamespace(inbox=RunInbox(), run=room.run, runtime=SimpleNamespace(store=room.store, bus=room.bus)),
+        SimpleNamespace(
+            inbox=RunInbox(),
+            run=room.run,
+            runtime=SimpleNamespace(
+                store=room.store, bus=room.bus, config=SimpleNamespace(agent=SimpleNamespace(finish_nudges=2))
+            ),
+        ),
     )
     follow: _Follow = _Follow(
         agent=agent,
@@ -313,6 +321,191 @@ async def test_a_call_of_opencodes_own_tool_after_a_finish_drops_it(room: Room, 
         )
     )
     assert follow.finished_calls == []
+
+
+async def _steer(follow: _Follow, text: str, reaction: ReactionAct | None = None) -> None:
+    follow.agent.gate = SimpleNamespace(take=lambda sent: None, tainted=False)  # type: ignore[assignment,misc]
+    await follow.steer(UserInput(text=text, files=(), question_id=None, vouches=True, said=text, reaction=reaction))
+
+
+async def _finish_in(
+    follow: _Follow, message_id: str, answer: str, success: bool = True, needs: str | None = None
+) -> None:
+    await follow.seen(StepStarted(part_id=f"start-{message_id}", message_id=message_id))
+    await follow.tool(_seen(f"finish-{message_id}", message_id, "dot_1a2b3c4d_finish"))
+    follow.finished_calls.append(FinishArgs(answer=answer, success=success, needs_from_user=needs))
+    await follow.tool(
+        _seen(f"finish-{message_id}", message_id, "dot_1a2b3c4d_finish").model_copy(update={"status": "completed"})
+    )
+    await follow.seen(_step("tool-calls").model_copy(update={"message_id": message_id}))
+
+
+async def _plain_reply(follow: _Follow, message_id: str, text: str) -> None:
+    await follow.seen(StepStarted(part_id=f"start-{message_id}", message_id=message_id))
+    await follow.seen(PartSeen(part_id=f"text-{message_id}", message_id=message_id, kind="text", text=text))
+    await follow.seen(_step("stop").model_copy(update={"message_id": message_id}))
+
+
+async def test_a_message_after_a_finish_gets_its_own_answer(room: Room, tmp_path: Path) -> None:
+    """Item 4104: the agent called finish with answer A, the owner then sent message B while the run was still
+    open, and the agent answered B in plain text with no tool call: the run kept A and B's answer was lost."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "Answer A.")
+    await _steer(follow, "And B?")
+    await _plain_reply(follow, "m2", "Answer B.")
+    assert follow.finished_calls == [] and follow.answer == "Answer B."
+    # A finish called again after B wins.
+    await _finish_in(follow, "m3", "Answer B, finished.")
+    assert follow.finished_calls == [FinishArgs(answer="Answer B, finished.", success=True)]
+
+
+async def _idle(follow: _Follow, server: _Server) -> bool:
+    """The session took every prompt sent and went idle: whether the run ends there."""
+    for number in range(1, len(server.prompts) + 1):
+        await follow.seen(Delivered(inbox_id=f"in_{number}"))
+    return await follow.seen(events.SessionIdle(session_id="ses_1"))
+
+
+async def test_a_message_that_dropped_a_finish_sends_the_agent_back_to_finish_the_whole(
+    room: Room, tmp_path: Path
+) -> None:
+    """Item 4104, second round (a): finish with report A, the owner writes "thanks, and what time is it?", the
+    agent answers only the new message in plain text. Nothing asked it to finish again, so the run ended with
+    the short reply and A was nowhere."""
+    server: _Server = _Server()
+    follow: _Follow = _follow(room, server, None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "Report A.")
+    await _steer(follow, "Thanks, and what time is it?")
+    await _plain_reply(follow, "m2", "It is noon.")
+    assert not await _idle(follow, server)
+    assert server.prompts[-1] == NO_TOOL_NOTE
+    await _finish_in(follow, "m3", "Report A. It is noon.")
+    assert await _idle(follow, server)
+    follow.finished = follow.finished_calls[-1]
+    ended: RunOutcome = _outcome(follow, follow.answer, room.run)
+    assert ended == RunOutcome(status="done", result="Report A. It is noon.", needs="")
+
+
+async def test_a_dropped_failed_finish_never_ends_done_when_the_agent_will_not_finish(
+    room: Room, tmp_path: Path
+) -> None:
+    """Item 4104, second round (b): finish(success=false, needs the API token), the owner asks "why?", a plain
+    explanation follows and, nudged twice, still no new finish: the run ends failed with its needs and both
+    texts, not done with the explanation alone."""
+    server: _Server = _Server()
+    follow: _Follow = _follow(room, server, None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "I could not log in.", success=False, needs="the API token")
+    await _steer(follow, "Why?")
+    await _plain_reply(follow, "m2", "The token is missing.")
+    assert not await _idle(follow, server)
+    assert server.prompts[-1] == NO_TOOL_NOTE
+    await _plain_reply(follow, "m3", "The token is missing.")
+    assert not await _idle(follow, server)
+    assert server.prompts[-1] == NO_TOOL_NOTE
+    await _plain_reply(follow, "m4", "The token is missing.")
+    assert await _idle(follow, server)
+    ended: RunOutcome = _outcome(follow, follow.answer, room.run)
+    assert ended == RunOutcome(
+        status="failed", result="I could not log in.\n\nThe token is missing.", needs="the API token"
+    )
+
+
+async def test_the_replies_since_a_dropped_finish_are_kept_through_a_second_one(room: Room, tmp_path: Path) -> None:
+    """Item 4104: the reply to B stays owed when the next finish leaves it out and C came while it was called. Words
+    beside a call of a tool say what comes next, and are no part of the end."""
+    server: _Server = _Server()
+    follow: _Follow = _follow(room, server, None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "Report A.")
+    await _steer(follow, "And B?")
+    await follow.seen(StepStarted(part_id="start-m2", message_id="m2"))
+    await follow.seen(PartSeen(part_id="text-m2", message_id="m2", kind="text", text="I look at B."))
+    await follow.tool(_seen("plan-m2", "m2", "dot_1a2b3c4d_update_plan"))
+    await follow.tool(_seen("plan-m2", "m2", "dot_1a2b3c4d_update_plan").model_copy(update={"status": "completed"}))
+    await follow.seen(_step("tool-calls").model_copy(update={"message_id": "m2"}))
+    await _plain_reply(follow, "m3", "Answer B.")
+    assert not await _idle(follow, server)
+    await follow.seen(StepStarted(part_id="start-m4", message_id="m4"))
+    await _steer(follow, "And C?")
+    await follow.tool(_seen("finish-m4", "m4", "dot_1a2b3c4d_finish"))
+    follow.finished_calls.append(FinishArgs(answer="Report A.", success=True))
+    await follow.tool(_seen("finish-m4", "m4", "dot_1a2b3c4d_finish").model_copy(update={"status": "completed"}))
+    await follow.seen(_step("tool-calls").model_copy(update={"message_id": "m4"}))
+    for message in ("m5", "m6", "m7"):
+        await _plain_reply(follow, message, "Answer C.")
+        ended_idle: bool = await _idle(follow, server)
+    assert ended_idle
+    ended: RunOutcome = _outcome(follow, follow.answer, room.run)
+    assert ended == RunOutcome(status="done", result="Report A.\n\nAnswer B.\n\nAnswer C.", needs="")
+
+
+async def test_a_message_that_gets_empty_replies_or_a_cut_one_ends_the_run_failed(room: Room, tmp_path: Path) -> None:
+    """Item 4104: the report stands and the owner's message is not answered, so the run does not end done. A reply cut
+    at the model's limit fails the run as it did, and is not sent back over."""
+    server: _Server = _Server()
+    follow: _Follow = _follow(room, server, None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "Report A.")
+    await _steer(follow, "And B?")
+    for message in ("m2", "m3", "m4"):
+        await _plain_reply(follow, message, "")
+        ended_idle: bool = await _idle(follow, server)
+    assert ended_idle and server.prompts[-1] == loop.EMPTY_NOTE
+    empty: RunOutcome = _outcome(follow, follow.answer, room.run)
+    assert empty == RunOutcome(status="failed", result=f"Report A.\n\n{endings.RESULT_EMPTY_REPLIES}", needs="")
+
+    cut_short: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    await _finish_in(cut_short, "n1", "Report A.")
+    await _steer(cut_short, "And B?")
+    await cut_short.seen(StepStarted(part_id="start-n2", message_id="n2"))
+    await cut_short.seen(PartSeen(part_id="text-n2", message_id="n2", kind="text", text="It is a long"))
+    await cut_short.seen(_step("length").model_copy(update={"message_id": "n2"}))
+    assert _outcome(cut_short, cut_short.answer, room.run).status == "failed"
+
+
+async def test_a_run_whose_owner_gave_what_its_finish_lacked_ends_as_the_words_after_the_work(
+    room: Room, tmp_path: Path
+) -> None:
+    """Item 4104: finish(success=false, needs a code), the owner writes the code, the agent enters it with a tool and
+    says so in plain text: the old finish no longer says how the run ends."""
+    server: _Server = _Server()
+    follow: _Follow = _follow(room, server, None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "It asks for a code.", success=False, needs="the code")
+    await _steer(follow, "It is 8087.")
+    await follow.seen(StepStarted(part_id="start-m2", message_id="m2"))
+    await follow.tool(_seen("act-m2", "m2", "dot_1a2b3c4d_browser_act"))
+    await follow.tool(_seen("act-m2", "m2", "dot_1a2b3c4d_browser_act").model_copy(update={"status": "completed"}))
+    await follow.seen(_step("tool-calls").model_copy(update={"message_id": "m2"}))
+    await _plain_reply(follow, "m3", "Signed in.")
+    assert await _idle(follow, server)
+    ended: RunOutcome = _outcome(follow, follow.answer, room.run)
+    assert ended == RunOutcome(status="done", result="Signed in.", needs="")
+
+
+@pytest.mark.parametrize(
+    ("reaction", "drops"),
+    [(None, True), ("note", True), ("quiet", False), ("hold", False), ("release", False)],
+)
+async def test_what_each_kind_of_message_does_to_a_finish(
+    room: Room, tmp_path: Path, reaction: ReactionAct | None, drops: bool
+) -> None:
+    """Item 4104: a raised hand (``hold``), one taken back (``release``) and a thumbs-up (``quiet``) are no new work and
+    drop no finish; the owner's message and a note about a reaction that asks for a change do."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    await _finish_in(follow, "m1", "Answer A.")
+    await _steer(follow, "A word from the owner.", reaction)
+    assert (follow.finished_calls == []) is drops
+
+
+async def test_a_message_sent_during_the_finish_step_gets_its_own_answer(room: Room, tmp_path: Path) -> None:
+    """Item 4104: message B went in while the step that called finish was under way, so that step had not read
+    B when it finished with answer A; the plain reply to B is the run's answer, not A."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    await follow.seen(StepStarted(part_id="start-m1", message_id="m1"))
+    await _steer(follow, "And B?")
+    await follow.tool(_seen("finish-m1", "m1", "dot_1a2b3c4d_finish"))
+    follow.finished_calls.append(FinishArgs(answer="Answer A.", success=True))
+    await follow.seen(_step("tool-calls").model_copy(update={"message_id": "m1"}))
+    await _plain_reply(follow, "m2", "Answer B.")
+    assert follow.finished_calls == [] and follow.answer == "Answer B."
 
 
 def _running(call_id: str, tool: str) -> ToolSeen:

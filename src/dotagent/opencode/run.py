@@ -49,6 +49,14 @@ from dotagent.agent.attachments import (
 )
 from dotagent.agent.authorization import Authorization, StepDecision
 from dotagent.agent.continuity import new_ledger
+from dotagent.agent.dropped_finish import (
+    DroppedFinish,
+    after_work,
+    dropped_by_message,
+    dropped_outcome,
+    ended_as,
+    with_reply,
+)
 from dotagent.agent.gate import masked_action
 from dotagent.agent.handover import (
     ChatCalls,
@@ -82,6 +90,7 @@ from dotagent.agent.loop import (
     AgentRun,
     PromptFacts,
     RunOutcome,
+    SendBack,
     asked_owner_end,
     free_mode_line,
     handed_back_end,
@@ -89,6 +98,7 @@ from dotagent.agent.loop import (
     owners_words,
     run_prompt_inputs,
     turn_skills,
+    uncalled_finish,
 )
 from dotagent.agent.narration import SameCall, opencode_call, tell_call
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
@@ -524,6 +534,8 @@ class _Step:
     parts: dict[str, PieceKind] = field(default_factory=dict)
     texts: dict[str, str] = field(default_factory=dict)
     tools: list[str] = field(default_factory=list)
+    # How many of the owner's messages had been sent to the session when the step began (item 4104).
+    owner_messages: int = 0
 
     def text(self, kind: PieceKind) -> str:
         return "".join(text for part, text in self.texts.items() if self.parts.get(part) == kind)
@@ -582,11 +594,21 @@ class _Follow:
     finishes: bool = False
     # The agent's finishes since its last other call (item 1695): the run ends as the newest says.
     finished_calls: list[FinishArgs] = field(default_factory=list)
+    # The owner's messages sent to the session while the run is open (item 4104).
+    owner_messages: int = 0
     # The step (its message) that called Dot's finish last: a call of OpenCode's own in that same step ran beside it,
     # not after it, and drops nothing.
     finish_step: str | None = None
     # What the agent's finish said (item 1695), ``None`` until it calls it, and again after a later call of Dot's tools.
     finished: FinishArgs | None = None
+    # The finish that a message of the owner's dropped, until one stands again (item 4104), and how many times the agent
+    # was sent back to finish the whole.
+    dropped: DroppedFinish | None = None
+    nudges: int = 0
+    # How the run fails when that message got nothing but empty replies.
+    unanswered: RunOutcome | None = None
+    # The text of the newest step, empty when it wrote none: which nudge an uncalled finish gets.
+    last_text: str = ""
     # How the newest step ended, in OpenCode's words.
     finish: str = ""
     steps: int = 0
@@ -678,6 +700,39 @@ class _Follow:
             and self.agent.inbox.empty()
         )
 
+    def _drop_finish(self) -> None:
+        """A message of the owner's drops the finish that stands, if one does (item 4104): it is kept as
+        :attr:`dropped`, so that the agent is sent back to finish the whole."""
+        if self.finished_calls:
+            self.dropped = dropped_by_message(self.finished_calls[-1], self.dropped)
+            self.finished_calls.clear()
+
+    def end_text(self, answer: str) -> str:
+        """What the run ends with and the chat keeps as its closing message (item 4104): the answer of the finish that
+        stands, else a dropped one's with the replies since, else ``answer``, the agent's last."""
+        if self.finished_calls:
+            return self.finished_calls[-1].answer
+        return answer if self.dropped is None else dropped_outcome(self.dropped, None).result
+
+    async def _settled_or_nudge(self) -> bool:
+        """Whether the run ends now that the session settled: an agent whose finish a message of the owner's dropped,
+        and that ended its turn without a new one, is sent back to finish the whole, as on the plan's run
+        (:func:`uncalled_finish`, item 4104); once its nudges are spent the run ends as the dropped finish said
+        (:func:`_outcome`)."""
+        if not self.settled():
+            return False
+        if self.dropped is None or self.finished_calls or self.finish in _CUT_SHORT:
+            return True
+        decision: RunOutcome | SendBack | None = uncalled_finish(
+            None, True, self.nudges, self.runtime.config.agent.finish_nudges, self.last_text
+        )
+        if isinstance(decision, SendBack):
+            self.nudges += 1
+            await self.prompt(decision.note, ())
+            return False
+        self.unanswered = decision
+        return True
+
     async def follow(self) -> str:
         """Read the session's events until the agent has nothing left to do; the agent's last answer."""
         try:
@@ -704,7 +759,7 @@ class _Follow:
                     self.unread_inputs -= 1
                     await self.steer(item)
                 case _Answered():
-                    if self.settled():
+                    if await self._settled_or_nudge():
                         return self.answer
                 case _:
                     event: SessionEvent | None = read_event(item, self.session_id)
@@ -786,7 +841,7 @@ class _Follow:
                 self.idle = False
             case SessionIdle():
                 self.idle = True
-                return self.settled()
+                return await self._settled_or_nudge()
             case _:
                 return await self._step_event(event)
         return False
@@ -815,7 +870,9 @@ class _Follow:
         self.idle = False
         self.open_steps.add(event.message_id)
         self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
-        self.assistants.setdefault(event.message_id, _Step(started=time.monotonic()))
+        self.assistants.setdefault(
+            event.message_id, _Step(started=time.monotonic(), owner_messages=self.owner_messages)
+        )
 
     async def part(self, event: PartSeen) -> None:
         step: _Step | None = self.step_of(event.message_id)
@@ -854,6 +911,8 @@ class _Follow:
         else:
             call.ended = True
             self.running.discard(key)
+        if not call.announced and call.tool != f"{self.door}{FINISH_TOOL}":
+            self.dropped = after_work(self.dropped)
         return True
 
     async def tool(self, event: ToolSeen) -> None:
@@ -870,6 +929,8 @@ class _Follow:
             # A tool of Dot's: the call runs as Dot's loop runs one, which shows it in the timeline under its own name.
             if not call.announced:
                 call.announced = True
+                # A step that acts starts the count of replies told to finish again, as on the plan's run.
+                self.nudges = 0
                 step.tools.append(event.tool.removeprefix(self.door))
                 if event.tool.removeprefix(self.door) == FINISH_TOOL:
                     self.finish_step = event.message_id
@@ -883,6 +944,7 @@ class _Follow:
             if event.message_id != self.finish_step:
                 self.finished_calls.clear()
             call.announced = True
+            self.nudges = 0
             step.tools.append(name)
             await self.emit(
                 "tool_call", {"call_id": event.call_id, "tool": name, "args": redact_json(event.input, known)}, True
@@ -933,6 +995,14 @@ class _Follow:
         step: _Step | None = self.step_of(event.message_id)
         if step is None:
             return False
+        # A finish called in a step the owner's message arrived during was called before that step read it, so it does
+        # not stand over the reply to the message (item 4104); by the step's end its call has been noted. One that
+        # stands is the whole the agent was sent back for.
+        if event.message_id == self.finish_step and step.owner_messages != self.owner_messages:
+            self._drop_finish()
+        elif event.message_id == self.finish_step and self.finished_calls:
+            self.dropped = None
+            self.nudges = 0
         # What the stream still holds of the step (the word being written, item 551) goes out under the step's own
         # number: let go after the step was counted, it came under the next one, and the page drew it as a message of
         # its own and left the step's message streaming, the answer under both (item 660).
@@ -948,8 +1018,12 @@ class _Follow:
         text: str = without_call_markup(written)
         if text != written:
             log.warning("model_call_markup_cut", model=self.agent.run.model, run_id=run_id)
+        self.last_text = text.strip()
         if text.strip():
             self.answer = text.strip()
+            # A plain reply after a dropped finish is kept with it (item 4104); words beside a call say what comes next.
+            if self.dropped is not None and not step.tools:
+                self.dropped = with_reply(self.dropped, self.last_text)
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         await self.emit(
             "assistant",
@@ -971,7 +1045,7 @@ class _Follow:
             self.idle = False
             await self.keep_to_limits()
             return self.over is not None
-        return self.settled()
+        return await self._settled_or_nudge()
 
     async def keep_to_limits(self) -> None:
         """Read the run's limits after a step that the agent goes on from, as the loop reads them between its steps
@@ -1104,6 +1178,12 @@ class _Follow:
     async def steer(self, sent: UserInput) -> None:
         """The owner's message while the agent works: kept in the chat and handed to the agent, which reads it once
         its step ends."""
+        # What comes after a finish goes on with the work: the run ends as the agent's next finish says, not as the one
+        # before the message did (item 4104, as on the plan's run).
+        if sent.reopens_work():
+            self.owner_messages += 1
+            self._drop_finish()
+            self.nudges = 0
         self.unstored = sent
         runtime: Runtime = self.runtime
         run_id: str = self.agent.run.id
@@ -1280,16 +1360,14 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord) -> RunOutcome:
     if follow.finish in _CUT_SHORT:
         cut: str = f"{PREFIX_CUT_SHORT} and the run did not finish (the last one ended with '{follow.finish}')."
         return RunOutcome(status="failed", result=cut, needs="")
+    ended: RunOutcome | None = None
     if follow.finished is not None:
-        # As the agent's finish says (item 1695): done only when it succeeded, with what it needs from the owner; a part
-        # a run asked for and not reached is handed back to that run (item 2243).
-        ended: RunOutcome = RunOutcome(
-            status="done" if follow.finished.success else "failed",
-            result=follow.finished.answer,
-            needs=follow.finished.needs_from_user or "",
-            # The questions it named: a claim of success is not reached while they are pending (item 2502).
-            owner_questions=len(follow.finished.questions or []),
-        )
+        ended = ended_as(follow.finished, follow.finished.answer)
+    elif follow.dropped is not None:
+        ended = dropped_outcome(follow.dropped, follow.unanswered)
+    if ended is not None:
+        # As the agent's finish says (item 1695); a part a run asked for and not reached is handed back to that run
+        # (item 2243).
         return handed_back_end(ended) if hands_back(ended, run) else ended
     return RunOutcome(status="done", result=answer or "OpenCode's agent finished without a closing message.", needs="")
 
@@ -1420,9 +1498,11 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                 if not ended:
                     await asyncio.shield(_stop_agent(server, chat.session_id))
                 await let_go(runtime, run.id, tuple(follow.asks))
-        # The chat keeps the answer of the agent's finish when it called one, as a run on the plan's does: a line it
-        # wrote after it is often empty, and a later run would read nothing of the answer (the pre-push review).
-        closing: str = finished[-1].answer if finished else answer
+        # The chat keeps what the run ends with (:meth:`_Follow.end_text`): the answer of the agent's finish when it
+        # called one, as a run on the plan's does, a dropped finish's answer with the replies since it, else its
+        # last answer; a line it wrote after a finish is often empty, and a later run would read nothing of the
+        # answer (the pre-push review).
+        closing: str = follow.end_text(answer)
         try:
             await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
             ended_in: ChatSession = ChatSession(

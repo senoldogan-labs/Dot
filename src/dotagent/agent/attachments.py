@@ -183,6 +183,12 @@ class UserInput(FrozenModel):
         the next step and does not turn back what the model already chose (item 1685 pins that a wait goes on)."""
         return self.interrupts_step() and not self.of_dot
 
+    def reopens_work(self) -> bool:
+        """Whether the run goes on with its work for it, so that what a finish said before is old (item 4104): a
+        message, an answer, or a note with something to do or to know, another agent's quiet one among them. Not a ✋,
+        one taken back, or a reaction that asks nothing."""
+        return self.of_peer or self.reaction in (None, "note")
+
     def owners_own(self) -> bool:
         """Whether these are the owner's own words: a message, the answer to a question, or a queued message they sent
         on; not a note about a reaction nor a note of Dot's from another run (a helper's report, a work order). Only

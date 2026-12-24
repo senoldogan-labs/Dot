@@ -386,8 +386,8 @@ async def _replies(room: Room, run_id: str) -> int:
 
 async def test_a_finish_then_a_message_ends_as_the_reply_after_it(room: Room) -> None:
     """Item 1076's pre-push review: a finish before the owner's next message does not decide the run's end once the
-    model went on after it. The model finishes needing a code, the owner holds the run and writes the code, and the
-    model answers plainly: the run ends done with that answer, not failed with the old one."""
+    model worked on after it. The model finishes needing a code, the owner holds the run and writes the code, and the
+    model uses it and answers plainly: the run ends done with that answer, not failed with the old one."""
     started: RunRecord = await room.manager.start(
         "Pay it: finish then talk.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
     )

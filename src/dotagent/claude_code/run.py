@@ -63,6 +63,14 @@ from dotagent.agent.attachments import (
     steer_event,
 )
 from dotagent.agent.continuity import RunLedger, new_ledger, with_actions
+from dotagent.agent.dropped_finish import (
+    DroppedFinish,
+    after_work,
+    dropped_by_message,
+    dropped_outcome,
+    ended_as,
+    with_reply,
+)
 from dotagent.agent.executor import ToolOutcome
 from dotagent.agent.goal_chain import goal_checker_for_run
 from dotagent.agent.handover import (
@@ -95,7 +103,6 @@ from dotagent.agent.limits import (
     limits_of,
 )
 from dotagent.agent.loop import (
-    EMPTY_NOTE,
     NO_TOOL_NOTE,
     AgentRun,
     PromptFacts,
@@ -117,6 +124,7 @@ from dotagent.agent.loop import (
     run_prompt_inputs,
     run_skills,
     turn_skills,
+    uncalled_finish,
     with_restated,
 )
 from dotagent.agent.owed import OwedCheck, emit_outcome_reminder, missing_of, outcome_note, waits_on_owner
@@ -233,7 +241,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server import REVIEW_SOURCE
 from dotagent.skills.types import Skill
 from dotagent.store.db import Store
-from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
+from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED
 from dotagent.store.models import NO_PICKS, EventRecord, RunMode, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.context import ToolContext
@@ -667,6 +675,12 @@ class _Quiet:
     outward: list[str] = field(default_factory=list)
     # What the model's finish said (item 1076): how the run ends, its answer and what it needs from the owner.
     finished: FinishArgs | None = None
+    # The messages sent on while the run is open, and how many had been sent when the step at work began: a finish
+    # called in a step a message arrived during was called before that step read it (item 4104).
+    steered: int = 0
+    step_steered: int = 0
+    # The finish that a message of the owner's dropped, until one stands again (item 4104).
+    dropped: DroppedFinish | None = None
     # Since when the owner holds the run with a ✋ (item 1076), None while they do not. ``resting_since`` is when its
     # turn ended while held: the program waits for the owner then, its silence is no fault, and the hold's time counts
     # from it, so a turn at work (a tool, an approval) is never cut by it, unlike Dot's own loop, which counts from the
@@ -675,6 +689,13 @@ class _Quiet:
     resting_since: float | None = None
     # The owner's own messages the program has not taken in, which end a wait of Dot's (item 1685).
     owner: OwnerUnread = field(default_factory=OwnerUnread)
+
+    def end_text(self, answer: str) -> str:
+        """What the run ends with and the chat keeps as its closing message: the answer of the finish that stands, else
+        a dropped one's with the replies since, else ``answer``, the model's last."""
+        if self.finished is not None:
+            return self.finished.answer
+        return answer if self.dropped is None else dropped_outcome(self.dropped, None).result
 
 
 type _OutcomeRunner = Callable[[ToolCall], Awaitable[ToolOutcome]]
@@ -735,6 +756,7 @@ async def _watched_call(
     # check that fails, a fix) is newer than what the finish said: a later call drops it, as a message does.
     if call.name != FINISH_TOOL:
         quiet.finished = None
+        quiet.dropped = after_work(quiet.dropped)
     try:
         await chat.begins(call)
         outcome: ToolOutcome = await run(call)
@@ -744,7 +766,12 @@ async def _watched_call(
         # The model's finish, as Dot's own loop reads its own (item 1076): the run ends as it says, not "done" whatever
         # it said; a finish the gate refused or that did not parse says nothing.
         if call.name == FINISH_TOOL and not result.is_error:
-            quiet.finished = FinishArgs.model_validate(call.arguments)
+            finish: FinishArgs = FinishArgs.model_validate(call.arguments)
+            if quiet.steered == quiet.step_steered:
+                quiet.finished, quiet.dropped = finish, None
+            else:
+                # Called in a step that a message arrived during: the model had not read it, so the finish is old.
+                quiet.dropped = dropped_by_message(finish, quiet.dropped)
         return result
     except FailSafeTriggered as error:
         quiet.queue.put_nowait(_Broke(error))
@@ -1049,7 +1076,7 @@ class _Follow:
             record.restating = restating_of_run(self.agent, record.noted, record.said, record.beside, finished.answer)
             record.noted = []
             record.beside = None
-        uncalled: RunOutcome | SendBack | None = _uncalled_finish(
+        uncalled: RunOutcome | SendBack | None = uncalled_finish(
             finished, record.used_tools, record.nudges, config.finish_nudges, self.last_text
         )
         if isinstance(uncalled, SendBack):
@@ -1058,10 +1085,11 @@ class _Follow:
                 record.noted.append(record.said)
             await self.note(uncalled.note)
             return False
+        dropped: RunOutcome | None = self._end_of_dropped(record, uncalled)
         if isinstance(uncalled, RunOutcome):
-            record.settled = uncalled
+            record.settled = dropped or uncalled
             return True
-        ended: RunOutcome = _turn_outcome(finished, self.last_text, self.answer)
+        ended: RunOutcome = dropped or _turn_outcome(finished, self.last_text, self.answer)
         handed_back: RunOutcome | None = _hand_back_outcome(ended, self.agent.run, self.agent.inbox.asks())
         if handed_back is not None:
             record.settled = handed_back
@@ -1076,6 +1104,15 @@ class _Follow:
         if owed is not None:
             return owed
         return await _settle_goal(self, record, ended, unclosed)
+
+    def _end_of_dropped(self, record: _Record, unanswered: RunOutcome | None) -> RunOutcome | None:
+        """The end of a run whose finish a message dropped and whose model never finished again (item 4104), ``None``
+        for any other. The chat shows the replies since, so the end that says them again names them in ``record``."""
+        if self.quiet.finished is not None or self.quiet.dropped is None:
+            return None
+        ended: RunOutcome = dropped_outcome(self.quiet.dropped, unanswered)
+        record.restating = restating_of_run(self.agent, record.noted, record.said, record.beside, ended.result)
+        return ended
 
     async def seen(self, event: ClaudeEvent) -> bool:
         """Show ``event``; whether the run is over after it."""
@@ -1131,6 +1168,7 @@ class _Follow:
                     # Before the step writes a word: every call before it ran to its end and the model read its result.
                     raise _SessionFull(event.input_tokens, self.steps)
                 self.taken_since_step = False
+                self.quiet.step_steered = self.quiet.steered
                 # The model read the results of the calls before this step: none of them is in flight now (item 1581).
                 self.quiet.outward.clear()
                 self.stream.begin(await asyncio.to_thread(known_secrets, filled=True))
@@ -1185,6 +1223,9 @@ class _Follow:
         self.last_text = text.strip()
         if text.strip():
             self.answer = text.strip()
+            # A plain reply after a dropped finish is kept with it (item 4104); words beside a call say what comes next.
+            if self.quiet.dropped is not None and "tool" not in step.kinds.values():
+                self.quiet.dropped = with_reply(self.quiet.dropped, self.last_text)
             if self.record is not None:
                 self.record.history.append(assistant_message(text.strip(), None, ()))
         if self.record is not None and shown.strip():
@@ -1352,9 +1393,11 @@ class _Follow:
         self.unstored = sent
         await self._mind_hold(sent)
         # What comes after a finish (the owner's message, a note) goes on with the work: the run ends as the model's
-        # next finish says, or with its last reply, not as the finish before it did (the pre-push review). A ✋ changes
-        # nothing of the work.
-        if sent.reaction != "hold":
+        # next finish says, or with its last reply, not as the finish before it did (the pre-push review).
+        if sent.reopens_work():
+            self.quiet.steered += 1
+            if self.quiet.finished is not None:
+                self.quiet.dropped = dropped_by_message(self.quiet.finished, self.quiet.dropped)
             self.quiet.finished = None
             if self.record is not None:
                 self.record.nudges = 0
@@ -1393,22 +1436,6 @@ class _Follow:
         await self.emit("steer", steer_event(sent, self.agent.gate.tainted), True)
 
 
-def _uncalled_finish(
-    finished: FinishArgs | None, used_tools: bool, nudges: int, finish_nudges: int, last_text: str
-) -> RunOutcome | SendBack | None:
-    """What happens when a turn ended without calling ``finish`` after tool work (item 1694): a nudge while within
-    ``finish_nudges``, ``RESULT_EMPTY_REPLIES`` when empty replies ran out of nudges, or ``None`` when the reply
-    stands."""
-    if finished is not None or not used_tools:
-        return None
-    if nudges < finish_nudges:
-        return SendBack(note=NO_TOOL_NOTE if last_text else EMPTY_NOTE)
-    if not last_text:
-        # Empty again and again: the run ends failed, as Dot's own loop ends it (the pre-push review).
-        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
-    return None
-
-
 def _turn_outcome(finished: FinishArgs | None, last_text: str, answer: str) -> RunOutcome:
     """The candidate outcome of the turn that just ended: its ``finish`` call's status, answer, needs and question
     count (item 2502), or ``done`` with the turn's reply (else the run's answer so far) when ``finish`` was not
@@ -1416,13 +1443,7 @@ def _turn_outcome(finished: FinishArgs | None, last_text: str, answer: str) -> R
     if finished is None:
         # The reply that ended the turn is the answer, not an earlier step's words (the pre-push review).
         return RunOutcome(status="done", result=last_text or answer, needs="")
-    return RunOutcome(
-        status="done" if finished.success else "failed",
-        result=finished.answer,
-        needs=finished.needs_from_user or "",
-        # The questions it named: a claim of success is not reached while they are pending (item 2502).
-        owner_questions=len(finished.questions or []),
-    )
+    return ended_as(finished, finished.answer)
 
 
 def _hand_back_outcome(ended: RunOutcome, run: RunRecord, inbox_asks: bool) -> RunOutcome | None:
@@ -1745,7 +1766,7 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord, finished: FinishArgs 
         return RunOutcome(status="failed", result=cut, needs="")
     settled: RunOutcome | None = None if follow.record is None else follow.record.settled
     restating: Restating = NOTHING_RESTATED if follow.record is None else follow.record.restating
-    closing: str = finished.answer if finished is not None else answer
+    closing: str = follow.quiet.end_text(answer)
     said: str = (
         settled.result if settled is not None else closing
     ) or "Claude Code finished without a closing message."
@@ -1757,10 +1778,10 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord, finished: FinishArgs 
         # validated a wait on the owner (item 2502). Only the words change, and the replies the finish restates are
         # named against them (item 3503), so the pages show the answer once.
         return with_restated(restating, settled.model_copy(update={"result": said}))
-    if finished is not None:
-        ended: RunOutcome = RunOutcome(
-            status="done" if finished.success else "failed", result=said, needs=finished.needs_from_user or ""
-        )
+    dropped: DroppedFinish | None = follow.quiet.dropped
+    chosen: FinishArgs | None = finished if finished is not None or dropped is None else dropped.finish
+    if chosen is not None:
+        ended: RunOutcome = ended_as(chosen, said)
         return with_restated(restating, handed_back_end(ended) if hands_back(ended, run) else ended)
     return RunOutcome(status="done", result=said, needs="")
 
@@ -2573,7 +2594,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             answer, clean = await _run_until_answer(agent, follow, cuts, current, first)
         # The chat keeps the run's answer, its finish's when it called one (the pre-push review: the reply after a
         # finish is often empty, and a later run read nothing of the answer).
-        closing: str = answer if quiet.finished is None else quiet.finished.answer
+        closing: str = quiet.end_text(answer)
         await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
         session: ChatSession | None = kept_session(
             follow,
