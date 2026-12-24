@@ -54,7 +54,8 @@ registry on 2026-10-26: ``npx`` and ``uvx`` otherwise run whatever is newest at 
 
 Google's Workspace servers (Gmail, Drive, Calendar; item 2112) register no client: each signs in with an OAuth client
 the owner makes in their own Google Cloud project (``owner_client``), whose id and secret the page asks for as it asks
-for a key. Their addresses, scopes and console steps are as Google's guide reads on 2026-11-28
+for a key. A phone adds them too, the steps one at a time (item 4010). Their addresses and scopes are as Google's guide
+reads on 2026-11-28
 (developers.google.com/workspace/guides/configure-mcp-servers); each server's protected resource metadata names
 ``https://accounts.google.com/`` and the scopes each tool takes (read by GET on 2026-11-28), and the scopes below are
 the fewest that let every tool of the server work, but Gmail's filters (``gmail.settings.basic``): Gmail's
@@ -90,6 +91,9 @@ from dotagent.config import McpOwnerClient, McpServerConfig
 from dotagent.core.types import FrozenModel
 
 type ServiceKind = Literal["remote", "local"]
+# Why the Mac alone adds a service: it runs a program there, it can move the owner's money, or its sign-in only comes
+# back to the Mac.
+type MacOnly = Literal["runs_on_mac", "moves_money", "signs_in_on_mac"]
 
 
 class ServiceSecret(FrozenModel):
@@ -102,14 +106,25 @@ class ServiceSecret(FrozenModel):
     help: str | None
 
 
+class SetupStep(FrozenModel):
+    """One thing to do in another company's console before a service takes the owner's client (item 4010): the
+    ``text`` of it, ``link`` the page where it is done (None when it is done on the page of the step before), and
+    ``redirect`` whether the address a sign-in comes back to is pasted there."""
+
+    text: str
+    link: str | None = None
+    redirect: bool = False
+
+
 class McpService(FrozenModel):
     """A service of the catalogue: its id is the name of its server in Dot. A remote service has a ``url`` (and
     ``headers``, which may refer to its ``secrets``); a local one a ``command`` with ``args`` and ``env`` that may
     refer to them. ``signs_in``: Dot signs in to it in the owner's browser; with ``owner_client``, with an OAuth client
     the owner registers with the service (its id and secret are among ``secrets``). The credential dialog shows
-    ``setup`` when supplied. ``allow`` selects the initial set of tools available to Dot. ``mac_callback_only``: its
-    authorization server sends the browser back to this Mac's own address alone (``http://127.0.0.1``), and refuses the
-    address a phone reaches Dot at, so a sign-in for it starts on the Mac (item 2459)."""
+    ``setup`` when supplied; a phone shows ``notice`` and then ``steps``, which say the same one thing at a time.
+    ``allow`` selects the initial set of tools available to Dot. ``mac_callback_only``: its authorization server sends
+    the browser back to this Mac's own address alone (``http://127.0.0.1``), and refuses the address a phone reaches Dot
+    at, so a sign-in for it starts on the Mac (item 2459)."""
 
     id: str
     name: str
@@ -123,6 +138,8 @@ class McpService(FrozenModel):
     signs_in: bool = False
     owner_client: McpOwnerClient | None = None
     setup: str | None = None
+    notice: str | None = None
+    steps: tuple[SetupStep, ...] = ()
     allow: tuple[str, ...] = ()
     mac_callback_only: bool = False
     # A service that can move the owner's money (payments, banking, cards): a paired phone may not add it, as a phone
@@ -147,9 +164,9 @@ class McpService(FrozenModel):
             raise ValueError("only a service that signs in has an address its sign-in comes back to")
         if self.owner_client is not None and not self.signs_in:
             raise ValueError("a service with a client of the owner's signs in")
-        if self.owner_client is not None and self.setup is None:
-            raise ValueError("a service that takes a client of the owner's says how to make one (setup)")
-        if self.setup is not None and not self.secrets:
+        if self.owner_client is not None and (self.setup is None or not self.steps):
+            raise ValueError("a service that takes a client of the owner's says how to make one (setup and steps)")
+        if (self.setup is not None or self.steps) and not self.secrets:
             raise ValueError("setup instructions appear in the service's credential dialog")
         names: set[str] = {secret.name for secret in self.secrets}
         used: set[str] = set()
@@ -164,20 +181,26 @@ class McpService(FrozenModel):
         return self
 
 
+def mac_only(service: McpService) -> MacOnly | None:
+    """Why the Mac alone adds ``service`` (items 678 and 4010), ``None`` when a paired phone may add it too."""
+    if service.command is not None:
+        return "runs_on_mac"
+    if service.moves_money:
+        return "moves_money"
+    return "signs_in_on_mac" if service.mac_callback_only else None
+
+
 def phone_may_add(service: McpService) -> bool:
-    """Whether a paired phone may add ``service`` (item 2459): one reached at its address, that signs in in the owner's
-    browser with the client Dot registers itself, and takes no key and no client of the owner's. Its server runs no
-    command on this Mac and nothing the phone sends is kept but the service's name; the sign-in's code is traded for
-    tokens by the daemon, which keeps them. A service whose sign-in comes back to this Mac alone, one that moves money,
-    a key, a client of the owner's, a command and an address of the owner's own are added on the Mac (item 678)."""
-    return (
-        service.url is not None
-        and service.signs_in
-        and not service.secrets
-        and service.owner_client is None
-        and not service.mac_callback_only
-        and not service.moves_money
-    )
+    """Whether a paired phone may add ``service`` (items 2459 and 4010): one of this list reached at its address, with
+    the secrets it names and nothing else. Its server runs no command on this Mac. One whose sign-in comes back to this
+    Mac alone, one that moves money, a command and an address of the owner's own are added on the Mac (item 678)."""
+    return mac_only(service) is None
+
+
+def phone_adds_by_name_alone(service: McpService) -> bool:
+    """Whether a phone adds ``service`` by its name alone and then signs in, with no key to type: what the ``phone`` of
+    the listing has meant since item 2459, which an older app and Dot Pair read."""
+    return phone_may_add(service) and service.signs_in and not service.secrets
 
 
 type Registry = Literal["npm", "pypi"]
@@ -258,11 +281,16 @@ def unversioned(word: str) -> str:
     return matched.group(0) if _VERSION_OR_TAG.match(after) else word
 
 
-# Google's guide to its Workspace MCP servers, which says how to make the OAuth client and turn the servers on.
-GOOGLE_MCP_GUIDE: str = "https://developers.google.com/workspace/guides/configure-mcp-servers"
+# Google's page that makes, in one step, a project in Personal mode with its Workspace APIs and MCP services on and a
+# web client marked for an AI agent. Personal mode serves the Google account that made it alone, asks for no
+# verification and ends no sign-in after 7 days, as an app in Testing does; only a new project can take it (Google's
+# guide to its Workspace MCP servers and support.google.com/cloud/answer/15549945, read on 2026-12-23).
+GOOGLE_PERSONAL_SETUP: str = (
+    "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true"
+)
 _GOOGLE_CLIENT_SECRETS: tuple[ServiceSecret, ...] = (
-    ServiceSecret(name="CLIENT_ID", label="OAuth client ID", help=GOOGLE_MCP_GUIDE),
-    ServiceSecret(name="CLIENT_SECRET", label="OAuth client secret", help=GOOGLE_MCP_GUIDE),
+    ServiceSecret(name="CLIENT_ID", label="OAuth client ID", help=GOOGLE_PERSONAL_SETUP),
+    ServiceSecret(name="CLIENT_SECRET", label="OAuth client secret", help=GOOGLE_PERSONAL_SETUP),
 )
 
 
@@ -278,15 +306,26 @@ def _google_client(scopes: tuple[str, ...]) -> McpOwnerClient:
     )
 
 
-def _google_setup(apis: str) -> str:
-    """How to make the OAuth client a Google Workspace server signs in with, as Google's guide says (2026-11-28)."""
-    return (
-        f"In the Google Cloud console, in a project of yours, turn on the {apis}. Under Google Auth Platform, set up "
-        "the consent screen (as an External app in Testing, add your own address as a test user). Then under Clients, "
-        "create a client of type Web application, add the redirect address Dot shows as an authorized redirect URI, "
-        "tick Use this client for an AI-powered agent, and copy its client ID and secret here. In Testing, Google "
-        "ends a sign-in after 7 days, and Dot asks you to sign in again."
-    )
+# How to make the client on that page, whole for Dot Pair and one thing at a time for a phone.
+_GOOGLE_SETUP: str = (
+    "On Google's page for an app of your own, choose Create a new project and give the client a name. Under Authorized "
+    "redirect URIs, add the redirect address Dot shows. Leave Use this client for an AI-powered agent ticked, agree to "
+    "Google's policy and choose Continue, then copy the client ID and secret here. The client works for your Google "
+    "account alone, and the same one connects Gmail, Drive and Calendar."
+)
+_GOOGLE_NOTICE: str = (
+    "Google asks for an OAuth client of your own. You make it once, on one page; it works for your Google account "
+    "alone, and the same client connects Gmail, Drive and Calendar."
+)
+_GOOGLE_STEPS: tuple[SetupStep, ...] = (
+    SetupStep(
+        text="Open Google's setup page, choose Create a new project and give the client a name.",
+        link=GOOGLE_PERSONAL_SETUP,
+    ),
+    SetupStep(text="Under Authorized redirect URIs, choose Add URI and paste this address.", redirect=True),
+    SetupStep(text="Agree to Google's policy, then choose Continue."),
+    SetupStep(text="Copy the client ID and the client secret into the two fields below."),
+)
 
 
 def reads_are_believed(url: str | None) -> bool:
@@ -409,7 +448,9 @@ MCP_SERVICES: tuple[McpService, ...] = (
         signs_in=True,
         secrets=_GOOGLE_CLIENT_SECRETS,
         owner_client=_google_client(("https://www.googleapis.com/auth/gmail.modify",)),
-        setup=_google_setup("Gmail API and Gmail MCP API"),
+        setup=_GOOGLE_SETUP,
+        notice=_GOOGLE_NOTICE,
+        steps=_GOOGLE_STEPS,
     ),
     McpService(
         id="google-drive",
@@ -421,7 +462,9 @@ MCP_SERVICES: tuple[McpService, ...] = (
         owner_client=_google_client(
             ("https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file")
         ),
-        setup=_google_setup("Google Drive API and Drive MCP API"),
+        setup=_GOOGLE_SETUP,
+        notice=_GOOGLE_NOTICE,
+        steps=_GOOGLE_STEPS,
     ),
     McpService(
         id="google-calendar",
@@ -436,7 +479,9 @@ MCP_SERVICES: tuple[McpService, ...] = (
                 "https://www.googleapis.com/auth/calendar.events",
             )
         ),
-        setup=_google_setup("Google Calendar API and Calendar MCP API"),
+        setup=_GOOGLE_SETUP,
+        notice=_GOOGLE_NOTICE,
+        steps=_GOOGLE_STEPS,
     ),
     McpService(
         id="supabase",

@@ -41,14 +41,14 @@ from pydantic import AnyUrl
 from starlette.types import ASGIApp
 
 from dotagent.agent.manager import RunManager
-from dotagent.config import load_config
+from dotagent.config import McpOwnerClient, load_config
 from dotagent.core.paths import connected_servers_path, env_file_path
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
+from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret, SetupStep
 from dotagent.mcp.connected import read_connected
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.mcp.signin import SIGN_IN_AGAIN, kept_sign_in, read_sign_in, sign_in_path
@@ -741,8 +741,8 @@ async def test_a_phone_adds_a_service_of_the_list_signs_in_on_its_own_and_is_sen
     """Item 2459: a phone adds a service of the list that signs in with Dot's own client, and nothing else. Its sign-in
     comes back to the daemon at the tailnet address the phone reaches it at, which trades the code and keeps the
     tokens, and sends the phone's sign-in sheet on to Dot Next's own address with the server and how it came out, no
-    code and no token. A service whose sign-in comes back to the Mac alone, one that takes a key and a server by its
-    address are still refused to a phone."""
+    code and no token. A service whose sign-in comes back to the Mac alone, a secret a service does not name and a
+    server by its address are still refused to a phone."""
     phoned: McpService = McpService(
         id="phoned", name="Phoned", does="A service a phone adds.", url=f"{world.signed}/mcp", signs_in=True
     )
@@ -768,12 +768,17 @@ async def test_a_phone_adds_a_service_of_the_list_signs_in_on_its_own_and_is_sen
             True,
             False,
         )
+        # What a phone may add (item 4010) takes in the service that asks for a key.
+        adds: dict[object, object] = {one["id"]: one["phone_add"] for one in services}
+        assert (adds["phoned"], adds["mac-alone"], adds["keyed-remote"], adds["money"]) == (True, False, True, False)
+        why: dict[object, object] = {one["id"]: one["mac_only"] for one in services}
+        assert (why["phoned"], why["mac-alone"], why["money"]) == (None, "signs_in_on_mac", "moves_money")
         # The payment services of the list are added on the Mac alone (Plaid left the catalogue in item 3417).
         assert not any(flags[name] for name in ("stripe", "paypal", "mercury", "ramp"))
         assert "plaid" not in flags
         refused: list[dict[str, object]] = [
             {"service": "mac-alone", "name": None, "address": None},
-            {"service": "keyed-remote", "name": None, "address": None, "secrets": {"KEYED_TOKEN": "k"}},
+            {"service": "keyed-remote", "name": None, "address": None, "secrets": {"OTHER": "k"}},
             {"service": None, "name": "mine", "address": f"{world.open}/mcp"},
             {"service": "phoned", "name": "renamed", "address": None},
             {"service": "money", "name": None, "address": None},
@@ -827,3 +832,76 @@ async def test_a_phone_adds_a_service_of_the_list_signs_in_on_its_own_and_is_sen
         assert stored.redirect_uri == f"{PHONE_ORIGIN}/oauth/callback"
         removed: httpx.Response = await client.delete("/api/mcp/servers/phoned", headers=phone)
         assert removed.status_code == 200, removed.text
+
+
+async def test_a_phone_adds_a_service_that_takes_the_owners_client_at_the_address_it_was_shown(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4010: the list says to a phone which address to register for a sign-in it starts, and the sign-in then
+    comes back to that one. The client's id and secret typed on the phone are kept as the Mac's are, not asked for
+    again once Dot holds them, and go with the server."""
+    own: McpService = McpService(
+        id="own-phone",
+        name="Own",
+        does="A service that takes a client of the owner's.",
+        url=f"{world.owned}/mcp",
+        signs_in=True,
+        secrets=(
+            ServiceSecret(name="CLIENT_ID", label="OAuth client ID", help=None),
+            ServiceSecret(name="CLIENT_SECRET", label="OAuth client secret", help=None),
+        ),
+        owner_client=McpOwnerClient(
+            client_id="${CLIENT_ID}",
+            client_secret="${CLIENT_SECRET}",
+            scopes=[SCOPE],
+            authorize_params={},
+            issuer=None,
+        ),
+        setup="Make a client.",
+        steps=(SetupStep(text="Make a client.", redirect=True),),
+    )
+    monkeypatch.setattr(routes_mcp, "MCP_SERVICES", (*MCP_SERVICES, own))
+    world.owned_provider.clients["phone-client"] = OAuthClientInformationFull(
+        client_id="phone-client",
+        client_secret=OWNED_SECRET,
+        token_endpoint_auth_method="client_secret_basic",
+        redirect_uris=[AnyUrl(f"{PHONE_ORIGIN}/oauth/callback")],
+        grant_types=["authorization_code", "refresh_token"],
+        scope=SCOPE,
+    )
+    async with _client(world) as client:
+        phone: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
+
+        async def listed(query: dict[str, str]) -> dict[str, object]:
+            answer: httpx.Response = await client.get("/api/mcp/servers", params=query, headers=phone)
+            assert answer.status_code == 200, answer.text
+            return next(one for one in answer.json()["services"] if one["id"] == "own-phone")
+
+        assert (await listed({}))["redirect"] is None
+        assert (await listed({"origin": "https://else.example"}))["redirect"] is None
+        shown: dict[str, object] = await listed({"origin": PHONE_ORIGIN})
+        assert (shown["phone_add"], shown["redirect"]) == (True, f"{PHONE_ORIGIN}/oauth/callback")
+        assert shown["steps"] == [{"text": "Make a client.", "link": None, "redirect": True}]
+        given: dict[str, str] = {"CLIENT_ID": "phone-client", "CLIENT_SECRET": OWNED_SECRET}
+        body: dict[str, object] = {"service": "own-phone", "origin": PHONE_ORIGIN, "back": "app"}
+        for secrets_given in (given, {}):
+            added: httpx.Response = await client.post(
+                "/api/mcp/servers", json={**body, "secrets": secrets_given}, headers=phone
+            )
+            assert added.status_code == 200, added.text
+            assert OWNED_SECRET not in added.text
+            link: str = added.json()["link"]
+            assert parse_qs(urlsplit(link).query)["redirect_uri"] == [shown["redirect"]]
+            async with httpx.AsyncClient(timeout=30.0) as sheet:
+                said_yes: httpx.Response = await sheet.get(link)
+            callback = urlsplit(said_yes.headers["location"])
+            async with httpx.AsyncClient(base_url=world.dot, timeout=30.0) as sheet:
+                back: httpx.Response = await sheet.get(
+                    f"{callback.path}?{callback.query}", headers={"Host": TAILNET_NAME}
+                )
+            assert back.headers["location"] == "dotnext://connect-apps/signed-in?server=own-phone&outcome=back"
+            assert (await _ready(client, "own-phone"))["state"] == "ready"
+        assert [one["set"] for one in (await listed({}))["secrets"]] == [True, True]
+        assert (await client.delete("/api/mcp/servers/own-phone", headers=phone)).status_code == 200
+    env: dict[str, str] = parse_env_file(env_file_path().read_text(encoding="utf-8"))
+    assert not [name for name in env if name.startswith("MCP_OWN_PHONE_")]

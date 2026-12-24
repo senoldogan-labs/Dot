@@ -313,7 +313,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(team_hiding_router(ctx))
     app.include_router(browser_router(ctx))
     app.include_router(connections_router(ctx))
-    app.include_router(mcp_router(ctx))
+    app.include_router(mcp_router(ctx, phones))
     app.include_router(gallery_router(ctx))
     app.include_router(keys_router(ctx, phones))
     app.include_router(prompt_router(ctx))

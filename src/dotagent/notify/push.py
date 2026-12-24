@@ -86,6 +86,8 @@ class PushMessage(FrozenModel):
     body: str
     route: str
     state: PushState
+    # Sent to every phone, whatever kinds of push it has switched off (a tell of the kind ``guard``, item 4010).
+    unmutable: bool = False
     title_tr: str | None = None
     body_tr: str | None = None
 
@@ -246,7 +248,10 @@ async def followed_end(store: Store, event: EventRecord, run: RunRecord) -> bool
 def message_group(kind: str, message: PushMessage) -> PushGroup | None:
     """The kind of push ``message``, made of an event of ``kind``, is told as: the end of a run that is blocked or
     waits on the owner (item 2070; its state ``waiting``) with what waits on them, so that the switch of that kind
-    decides it; any other as :func:`push_group` says."""
+    decides it; any other as :func:`push_group` says. ``None``, which no switch decides, for one that is not to be
+    silenced (``unmutable``)."""
+    if message.unmutable:
+        return None
     if kind == "run_finished" and message.state == "waiting":
         return "needs_you"
     return push_group(kind)
@@ -264,6 +269,7 @@ def notice_message(event: EventRecord) -> PushMessage | None:
             body=_shorten(owner.text),
             route=owner.url,
             state="idle",
+            unmutable=owner.kind == "guard",
         )
     if event.kind == SCHEDULE_MISSED_EVENT:
         missed: ScheduleMissed = ScheduleMissed.model_validate(event.data)

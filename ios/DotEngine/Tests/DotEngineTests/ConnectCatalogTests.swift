@@ -89,6 +89,84 @@ final class ConnectCatalogTests: XCTestCase {
         XCTAssertEqual(try app(older, "sentry").action, .onMacOnly, "a daemon before item 2459 marks nothing")
     }
 
+    /// `sources` without Dot's browser and the Mac's applications, so that a service stands by its connected app alone.
+    private func withoutApplications(_ sources: ConnectSources) throws -> ConnectSources {
+        ConnectSources(
+            plugins: sources.plugins, connections: try decode(ConnectionsView.self, #"{"apps":[],"browser_mode":"own","headless":false,"runner":"Dot"}"#),
+            servers: sources.servers, vault: sources.vault, providers: sources.providers)
+    }
+
+    /// A service of the list as a daemon since item 4010 says it, one key `GITHUB_PAT` or none.
+    private func listed(_ id: String, added: Bool, signsIn: Bool, keySet: Bool?) -> String {
+        let secrets: String = keySet.map { #"[{"name":"KEY","label":"Key","help":"https://example.com/keys","set":\#($0)}]"# } ?? "[]"
+        return #"{"id":"\#(id)","name":"\#(id)","added":\#(added),"phone":false,"phone_add":true,"signs_in":\#(signsIn),"secrets":\#(secrets),"notice":null,"steps":[],"redirect":null}"#
+    }
+
+    private func served(_ name: String, state: String, signsIn: Bool) -> String {
+        #"{"name":"\#(name)","origin":"connected","service":"\#(name)","state":"\#(state)","error":null,"read_only":null,"signs_in":\#(signsIn),"link":null}"#
+    }
+
+    private func connected(_ servers: [String], _ services: [String]) throws -> [ConnectApp] {
+        let listing: String = #"{"servers":[\#(servers.joined(separator: ","))],"services":[\#(services.joined(separator: ","))]}"#
+        return connectApps(try withoutApplications(sources(servers: listing, vault: noVault, accounts: noAccounts)), words: { $0 })
+    }
+
+    /// Item 4010: GitHub takes a key, so after its Disconnect the phone asks for the key again, or takes the one the
+    /// Mac still holds.
+    func testAfterGitHubIsDisconnectedThePhoneStillOffersToConnectIt() throws {
+        let running: ConnectApp = try app(connected([served("github", state: "ready", signsIn: false)], [listed("github", added: true, signsIn: false, keySet: true)]), "github")
+        XCTAssertEqual(running.action, .connected)
+        XCTAssertEqual(running.removals, [.server("github")])
+        XCTAssertNil(running.offer)
+        let removed: ConnectApp = try app(connected([], [listed("github", added: false, signsIn: false, keySet: false)]), "github")
+        XCTAssertEqual(removed.action, .keyHere(service: "github"))
+        XCTAssertEqual(removed.removals, [])
+        XCTAssertNil(removed.offer)
+    }
+
+    /// Item 4010: GitHub signed in to in Dot's browser is connected, and its connected app, which is not, is still
+    /// offered on its page.
+    func testAServiceConnectedAnotherWayStillOffersItsConnectedApp() throws {
+        let listing: String = #"{"servers":[],"services":[\#(listed("github", added: false, signsIn: false, keySet: false))]}"#
+        let github: ConnectApp = try app(connectApps(try sources(servers: listing, vault: noVault, accounts: noAccounts), words: { $0 }), "github")
+        XCTAssertEqual(github.action, .connected, "its web way is signed in")
+        XCTAssertEqual(github.offer, .keyHere(service: "github"))
+    }
+
+    /// Item 4010: what a phone does with a service of each kind, as it is not added yet or its server is left out.
+    func testAServiceWithAKeyOrItsOwnClientIsAddedAndTakenUpFromThePhone() throws {
+        func action(_ server: String?, _ service: String) throws -> (ConnectAction, ConnectAction?) {
+            let found: ConnectApp = try app(connected(server.map { [$0] } ?? [], [service]), "notion")
+            return (found.action, found.offer)
+        }
+        let open: (ConnectAction, ConnectAction?) = try action(nil, listed("notion", added: false, signsIn: false, keySet: nil))
+        XCTAssertEqual(open.0, .signInHere(service: "notion"), "open to all: added by its name alone")
+        let client: (ConnectAction, ConnectAction?) = try action(nil, listed("notion", added: false, signsIn: true, keySet: false))
+        XCTAssertEqual(client.0, .keyHere(service: "notion"), "the owner's client is typed first")
+        let ranOut: (ConnectAction, ConnectAction?) = try action(served("notion", state: "left_out", signsIn: true), listed("notion", added: true, signsIn: true, keySet: true))
+        XCTAssertEqual(ranOut.0, .authorizeHere(server: "notion"), "the Mac holds its client: sign in again")
+        XCTAssertEqual(ranOut.1, .keyHere(service: "notion"), "or type the client again")
+        let refused: (ConnectAction, ConnectAction?) = try action(served("notion", state: "left_out", signsIn: false), listed("notion", added: true, signsIn: false, keySet: true))
+        XCTAssertEqual(refused.0, .keyHere(service: "notion"), "a key that no longer works is typed again")
+        let trying: (ConnectAction, ConnectAction?) = try action(served("notion", state: "trying", signsIn: false), listed("notion", added: true, signsIn: false, keySet: true))
+        XCTAssertEqual(trying.0, .waiting)
+        XCTAssertNil(trying.1)
+        let failed: (ConnectAction, ConnectAction?) = try action(served("notion", state: "left_out", signsIn: false), listed("notion", added: true, signsIn: false, keySet: nil))
+        XCTAssertEqual(failed.0, .signInHere(service: "notion"), "an open one that did not answer is added again")
+    }
+
+    /// Item 4010: what Connect sends for a service's secrets; nothing typed is taken only when the Mac holds them all.
+    func testWhatConnectSendsForASecretTheMacHoldsOrThatIsTyped() throws {
+        func secrets(_ first: Bool, _ second: Bool) throws -> [McpSecretView] {
+            try decode([McpSecretView].self, #"[{"name":"A","label":"a","help":null,"set":\#(first)},{"name":"B","label":"b","help":null,"set":\#(second)}]"#)
+        }
+        XCTAssertEqual(connectSecrets(try secrets(true, true), typed: [:]), [:])
+        XCTAssertNil(connectSecrets(try secrets(true, false), typed: [:]))
+        XCTAssertNil(connectSecrets(try secrets(true, true), typed: ["A": "new"]), "one typed asks for both")
+        XCTAssertEqual(connectSecrets(try secrets(false, false), typed: ["A": " key-1\n", "B": "key-2"]), ["A": "key-1", "B": "key-2"])
+        XCTAssertNil(connectSecrets(try secrets(false, false), typed: ["A": "two words", "B": "key-2"]))
+    }
+
     /// Item 2460: the search lists the installed plugins whose words it begins, not the gallery's others.
     func testTheSearchListsTheInstalledPluginsItMatchesAlone() throws {
         let gallery: String =
@@ -167,7 +245,7 @@ final class ConnectCatalogTests: XCTestCase {
     /// sheet's own step otherwise; a setting's card always opens, and an app the list does not hold has nothing to press.
     func testAnActionCardsButtonFollowsWhereItsAppStands() {
         func app(_ action: ConnectAction) -> ConnectApp {
-            ConnectApp(id: "github", name: "GitHub", section: "popular", does: "does", logo: nil, glyph: nil, ways: [], action: action, accounts: [], removals: [], readOnly: nil)
+            ConnectApp(id: "github", name: "GitHub", section: "popular", does: "does", logo: nil, glyph: nil, ways: [], action: action, offer: nil, accounts: [], removals: [], readOnly: nil)
         }
         let connect: ShownAction = ShownAction(kind: .connectConnector, target: "github")
         let choose: ShownAction = ShownAction(kind: .chooseScope, target: "github")

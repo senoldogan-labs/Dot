@@ -70,7 +70,7 @@ public func actionCardStanding(_ card: ShownAction, app: ConnectApp?) -> ActionC
     case .connected: return card.kind == .chooseScope ? .choose : .connected
     case .waiting: return .connecting
     case .authorizeHere: return .authorize
-    case .stepOnMac, .signInHere, .onMacOnly: return .connect
+    case .stepOnMac, .signInHere, .keyHere, .onMacOnly: return .connect
     case .nothing: return .nothing
     }
 }

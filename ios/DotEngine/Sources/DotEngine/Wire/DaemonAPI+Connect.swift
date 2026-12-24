@@ -1,20 +1,22 @@
 import Foundation
 
 // The Connectors routes the Connect apps sheet reads and writes (item 1861). Each call is made once; the sheet shows a
-// failure with its Retry. A service of the list the daemon marks `phone` is added from here by its name alone and
-// signed in to in the phone's sign-in sheet, which comes back to the daemon at this phone's address of it (item
-// 2459); any other connected app, an official sign-in and 1Password's token are added on the Mac alone (the daemon
-// refuses a phone's key there), so no call here sends a key or a token.
+// failure with its Retry. A service of the list the daemon lets a phone add is added from here by its name, with the
+// secrets it names when it takes some (items 2459 and 4010), and signed in to in the phone's sign-in sheet when it
+// signs in, which comes back to the daemon at this phone's address of it; any other connected app, an official sign-in
+// and 1Password's token are added on the Mac alone (the daemon refuses a phone's key there). A secret typed here is
+// sent in that one request and kept nowhere on the phone.
 
-/// `POST /api/mcp/servers` for a service of the list (item 2459): its name alone, the origin the sign-in comes back to
+/// `POST /api/mcp/servers` for a service of the list (items 2459 and 4010): its name, the secrets typed for it, the origin the sign-in comes back to
 /// (this phone's address of the daemon) and Dot Next's own address after it (`back`). The daemon's model names every
 /// field, so the absent ones are sent as `null`.
 private struct McpServiceAdd: Encodable {
     let service: String
+    let secrets: [String: String]
     let origin: String
 
     enum CodingKeys: String, CodingKey {
-        case service, name, address, origin, back
+        case service, name, address, origin, back, secrets
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -24,6 +26,7 @@ private struct McpServiceAdd: Encodable {
         try container.encodeNil(forKey: .address)
         try container.encode(origin, forKey: .origin)
         try container.encode(McpBack.app, forKey: .back)
+        try container.encode(secrets, forKey: .secrets)
     }
 }
 
@@ -97,7 +100,7 @@ extension DaemonAPI {
     public func connectSources() async throws(DaemonRequestError) -> ConnectSources {
         async let plugins: Result<PluginsView, DaemonRequestError> = result { () throws(DaemonRequestError) in try await get("/api/plugins", query: []) }
         async let connections: Result<ConnectionsView, DaemonRequestError> = result { () throws(DaemonRequestError) in try await get("/api/connections", query: []) }
-        async let servers: Result<McpServersView, DaemonRequestError> = result { () throws(DaemonRequestError) in try await get("/api/mcp/servers", query: []) }
+        async let servers: Result<McpServersView, DaemonRequestError> = result { () throws(DaemonRequestError) in try await mcpServers() }
         async let vault: Result<VaultStateView, DaemonRequestError> = result { () throws(DaemonRequestError) in try await get("/api/vault", query: []) }
         async let providers: Result<[AccountProviderView], DaemonRequestError> = result { () throws(DaemonRequestError) in try await get("/api/accounts", query: []) }
         return ConnectSources(
@@ -111,10 +114,11 @@ extension DaemonAPI {
         try await send("POST", "/api/connections/\(app)", body: nil)
     }
 
-    /// `POST /api/mcp/servers` (item 2459): adds the service `id` of the list, which the daemon tries at once; the
-    /// answer's `link` is the authorization server's page once its server asks for a sign-in.
-    public func addMcpService(_ id: String) async throws(DaemonRequestError) -> McpServerView {
-        try await send("POST", "/api/mcp/servers", body: Self.json(McpServiceAdd(service: id, origin: originWord)))
+    /// `POST /api/mcp/servers` (items 2459 and 4010): adds the service `id` of the list with the `secrets` typed for it
+    /// (none when it takes none, or the Mac holds them already), which the daemon tries at once; the answer's `link` is
+    /// the authorization server's page once its server asks for a sign-in.
+    public func addMcpService(_ id: String, secrets: [String: String]) async throws(DaemonRequestError) -> McpServerView {
+        try await send("POST", "/api/mcp/servers", body: Self.json(McpServiceAdd(service: id, secrets: secrets, origin: originWord)))
     }
 
     /// `POST /api/mcp/servers/challenge` (item 3511): the challenge to sign to add `name` at `address`.
@@ -136,7 +140,10 @@ extension DaemonAPI {
     }
 
     /// `GET /api/mcp/servers`.
-    public func mcpServers() async throws(DaemonRequestError) -> McpServersView { try await get("/api/mcp/servers", query: []) }
+    public func mcpServers() async throws(DaemonRequestError) -> McpServersView {
+        // With this phone's address: the daemon then says which address to register for a sign-in started here.
+        try await get("/api/mcp/servers", query: [URLQueryItem(name: "origin", value: originWord)])
+    }
 
     /// `POST /api/plugin-servers/{name}/approve`: the owner's yes to the waiting server as it was shown, which the
     /// daemon starts at once; answers with the listing.

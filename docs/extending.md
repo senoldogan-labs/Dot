@@ -349,13 +349,23 @@ The ways a service connects:
   **Connect**, **Connecting** while Dot adds or tries the server, and **Authorize** once the server's sign-in ran out
   and it was left out (item 2460).
 
-  From the phone (item 2459) a service of the list that signs in with Dot's own client and takes no key, no client of
-  yours and no address (`phone` in `GET /api/mcp/servers`) is added too, but never one that moves money (Stripe, PayPal,
-  Mercury, Ramp: `moves_money`, added on the Mac) nor in place of a server of that name you added on the Mac
-  (item 2483); from Connect apps: the system's sign-in sheet
-  opens the service's page, which comes back to `/oauth/callback` at the address the phone reaches Dot at
-  (`[server] reach`), where the daemon trades the code and keeps the tokens, and the daemon then sends the sheet on to the app's
-  own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
+  <a id="connect-from-the-phone"></a>
+  From the phone (items 2459 and 4010), from Connect apps, a service of the list reached at its address is added too,
+  with the secrets that service names: its key (GitHub), or the client ID and secret of an OAuth client of yours
+  (Gmail, Google Drive, Google Calendar). `GET /api/mcp/servers` says it for each (`phone_add`, or `mac_only` with why
+  not), with its `secrets` (a label, the page that makes it, and whether Dot holds it; never a value), the `notice` and
+  `steps` to take and, asked with `?origin=`, the `redirect` address to register for a sign-in from that phone. Never
+  added from a phone: a service that runs a command on the Mac, one that moves money (Stripe, PayPal, Mercury, Ramp:
+  `moves_money`), one whose sign-in only comes back to the Mac, a secret the service does not name, a name, address or
+  client beside the service's id, or one in place of a server of that name set up otherwise (item 2483). A key is one
+  word of printable characters, at most 1000 of them; Dot keeps it in its `.env` as the Mac does and puts it in no
+  answer or log line. Secrets Dot holds in its environment or its `.env` are not typed again; one that
+  only the Keychain holds is. A phone adds a connected app at most 5 times in 10 minutes, and you are told of each, and
+  of a removal from a phone that took a key out. An app removed and added again starts with the list's settings: GitHub's
+  read-only switch and the actions you had chosen are set anew. For a service that signs in,
+  the system's sign-in sheet opens the service's page. It comes back to `/oauth/callback` at the address the phone
+  reaches Dot at (`[server] reach`), where the daemon trades the code, keeps the tokens and sends the sheet on to the
+  app's own `dotnext://connect-apps/signed-in?server=…&outcome=…` (`back: "app"`), which ends it and carries no code and no
   token; the daemon logs `mcp_server_added_from_phone` with the phone. A service whose authorization server takes this
   Mac's own address alone (`mac_callback_only`: Semrush, New Relic, Vercel, Stytch, Dropbox and Shortcut, as
   Dot's client found on 2026-12-02) is signed in to on the Mac;
@@ -420,12 +430,14 @@ Standard tier, 5,000 requests a day per project and product, unless it is moved 
 of a person's own client used by their own agent; Dot reads them as covering it. Dot's REST mail and calendar tools
 (below) keep working beside these servers until they move to them (`roadmap/2112.md` says how and when). Google's
 servers register no client, so each asks, as a key is asked, for the client ID and secret of an OAuth client you make:
-in the Google Cloud console, in a project of yours, turn on the product's API and its MCP API (Gmail API and Gmail MCP
-API, and so on), set up the consent screen under Google Auth Platform (an External app in Testing, with your own
-address as a test user), and under Clients create a client of type Web application with the redirect address Dot Pair
-shows (`http://127.0.0.1:<port>/oauth/callback`) as an authorized redirect URI and **Use this client for an AI-powered
-agent** ticked. One client serves the three servers; Dot Pair asks for it with each. In Testing, Google ends a sign-in
-after 7 days, and the server is then left out with **Authorize**. The scopes Dot asks for are the fewest with which
+on Google's [page for an app of your own](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true)
+(Personal mode), choose Create a new project, name the client, and add as an authorized redirect URI the address Dot
+Pair shows (`http://127.0.0.1:<port>/oauth/callback`); connecting from the phone, add the one its sheet shows,
+`https://<the address it reaches Dot at>/oauth/callback` (one client takes both). Leave **Use this client for an
+AI-powered agent** ticked and choose Continue: Google turns its Workspace APIs and MCP servers on and shows the client's
+ID and secret. A project in Personal mode serves the Google account that made it alone, needs no verification, and its
+sign-ins do not end after 7 days, as they do for an External app in Testing; a project that is External already cannot
+be changed to it. One client serves the three servers; Dot asks for it with each. The scopes Dot asks for are the fewest with which
 the server's tools work, as its own metadata lists the scopes of each tool: Gmail `gmail.modify` alone (it reads,
 writes drafts, sends, labels and trashes), which every Gmail tool takes but `create_filter`, which needs
 `gmail.settings.basic`, not asked for, so it is refused; Drive `drive.readonly` and `drive.file` (changes to the files
@@ -440,7 +452,9 @@ empty asks for every scope the server's metadata lists, as MCP's authorization s
 Pair shows the redirect address to register with the client, `http://127.0.0.1:<port>/oauth/callback`, exactly. Dot
 keeps the ID and the secret in its `.env` (mode 0600) as
 `MCP_<NAME>_CLIENT_ID` and `MCP_<NAME>_CLIENT_SECRET`, and the server's record refers to them as `${...}`
-(`owner_client`, [below](#mcp-servers)); a phone cannot add one (item 678). Dot signs in before it tries the server, not
+(`owner_client`, [below](#mcp-servers)). A phone types them for a service of the list alone
+([from the phone](#connect-from-the-phone)); for a server added by its address they are typed on the Mac (item 678). Dot
+signs in before it tries the server, not
 when the server answers 401 (Google's answer `initialize` and list their tools without a token): it reads the server's
 protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), opens the authorization page
 with PKCE (S256), the scopes and the resource (RFC 8707), and trades the code with the secret, sent with HTTP Basic
@@ -468,7 +482,8 @@ it asks for a name and the address and adds it after Face ID (item 3511). An add
 server is said before Face ID; a command, a typed key and a local address stay on the Mac. Connect apps lists, besides
 the services, every server Dot has from its config, a plugin or another agent.
 
-Dot Pair connects what a phone cannot, under **Set up on this Mac** › **Connected apps**
+Dot Pair connects what a phone cannot, and what takes a key or a client of yours, under **Set up on this Mac** ›
+**Connected apps**
 ([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137), item 3881): a service's key goes into its secure
 field there, and **Add another** takes a server's address or command line, with your own OAuth client if it takes one.
 The redirect address to register with that client is the one Dot Pair shows, `http://127.0.0.1:<port>/oauth/callback`.

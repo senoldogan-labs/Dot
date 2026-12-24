@@ -9,15 +9,18 @@ import UIKit
 /// catalogue's sections as chips (All first); Featured (the web's Popular, at most eight), then each section; a row per
 /// service with its logo, name, one line and its pill (Connect, Connecting, Connected or Authorize, item 2460); a
 /// floating search over apps, skills and plugins. A row opens the service's detail. Connect takes the daemon's own
-/// step: a service the daemon lets a phone add is added and signed in to here, in the system's sign-in sheet, whose
-/// code comes back to the daemon, which keeps the sign-in (item 2459), and one whose sign-in ran out is authorized
-/// again the same way; a Mac application's step is started from here and answered on the Mac; any other connected
-/// app, an official sign-in and 1Password's token are taken on the Mac alone (the daemon refuses a phone's key, item
-/// 678), so the row says "Finish on your Mac". "For you" is not shown: the daemon gives no suggestion for services.
+/// step: a service the daemon lets a phone add is added here, with its key or the owner's OAuth client typed in the
+/// key sheet when it takes one (item 4010), and signed in to in the system's sign-in sheet when it signs in, whose
+/// code comes back to the daemon, which keeps the sign-in (item 2459); one whose sign-in ran out is authorized again
+/// the same way; a Mac application's step is started from here and answered on the Mac; a service that runs on the Mac,
+/// moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac (item 678), so
+/// the row says "Finish on your Mac". "For you" is not shown: the daemon gives no suggestion for services.
 struct ConnectAppsSheet: View {
     /// The service whose detail opens at once (screenshot fixtures); `nil` opens the list.
     let opensDetail: String?
     var opensPhoneApps: Bool = false
+    /// The service whose key sheet opens at once (screenshot fixtures).
+    var opensKey: String? = nil
     /// The draft Try on a skill puts its example in (item 2865): the new chat's, or the one of the chat the sheet opened from.
     var draftKey: String = AppModel.newChatDraft
     @Environment(AppModel.self) private var model: AppModel
@@ -37,6 +40,9 @@ struct ConnectAppsSheet: View {
     @State private var onlyConnected: Bool = false
     @State private var query: String = ""
     @State private var shown: ConnectApp?
+    /// The service whose key sheet a row's Connect opened (item 4010).
+    @State private var keying: ConnectApp?
+    @State private var openedKey: Bool = false
     /// The services whose step the owner started here and finishes on the Mac.
     @State private var finishing: Set<String> = []
     @State private var stepProblem: SettingsFailure?
@@ -53,6 +59,11 @@ struct ConnectAppsSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showsAddByAddress) {
                     AddByAddressSheet { started in await addedByAddress(started) }
+                }
+                .sheet(item: $keying) { app in
+                    if let service = listed(app) {
+                        ConnectKeySheet(name: app.name, service: service) { started in await addedWithKey(app, started) }
+                    }
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -77,9 +88,10 @@ struct ConnectAppsSheet: View {
             ConnectAppDetail(
                 app: current(app), finishing: finishing.contains(app.id), signingIn: signingIn.contains(app.id),
                 signInLink: signInLinks[app.id], problem: stepProblem,
-                customAddress: customAddress(app),
+                service: listed(app), failure: failure(app), customAddress: customAddress(app),
                 continueSignIn: { link in await openSignIn(current(app), link: link) },
-                connect: { await connect(current(app)) },
+                connect: { action in await connect(current(app), action) },
+                addedWithKey: { started in await addedWithKey(current(app), started) },
                 disconnect: { await disconnect(current(app)) },
                 setReadOnly: { found, on in await setReadOnly(found, on) },
                 pickedServer: pickedServer(app), reload: { await load() })
@@ -378,7 +390,7 @@ struct ConnectAppsSheet: View {
     private func row(_ app: ConnectApp) -> some View {
         ConnectAppRow(
             app: app, finishing: finishing.contains(app.id) || app.action == .waiting, signingIn: signingIn.contains(app.id),
-            open: { shown = app }, connect: { Task { await connect(app) } })
+            open: { shown = app }, connect: { Task { await connect(app, app.action) } })
     }
 
     private func pluginRow(_ plugin: GalleryPlugin) -> some View {
@@ -461,6 +473,18 @@ struct ConnectAppsSheet: View {
         return sources.value?.servers.servers.first { $0.name == app.name && $0.service == nil }?.address
     }
 
+    /// The list's entry of `app`'s connected app, as the Mac describes it to this phone.
+    private func listed(_ app: ConnectApp) -> McpServiceView? {
+        let ref: String? = app.ways.first { $0.kind == "mcp" }?.ref
+        return sources.value?.servers.services.first { $0.id == ref }
+    }
+
+    /// Why `app`'s connected app did not connect, when the Mac left it out.
+    private func failure(_ app: ConnectApp) -> String? {
+        let ref: String? = app.ways.first { $0.kind == "mcp" }?.ref
+        return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "left_out" }?.error
+    }
+
     /// The server of `app` whose actions the owner may choose (item 3858).
     private func pickedServer(_ app: ConnectApp) -> String? {
         let own: [String] = current(app).removals.compactMap { if case .server(let name) = $0 { name } else { nil } }
@@ -478,7 +502,7 @@ struct ConnectAppsSheet: View {
             return ConnectApp(
                 id: "server:\(server.name)", name: server.name, section: "other-apps",
                 does: String(localized: "Use actions from this app.", comment: "Connect apps: the line under a custom connection"),
-                logo: nil, glyph: "puzzlepiece.extension", ways: [], action: action, accounts: [],
+                logo: nil, glyph: "puzzlepiece.extension", ways: [], action: action, offer: nil, accounts: [],
                 removals: canRemove ? [.server(server.name)] : [], readOnly: nil)
         }
         return connectApps(sources, words: macWords) + custom
@@ -508,11 +532,16 @@ struct ConnectAppsSheet: View {
         }
         guard reads.accepts(mine) else { return }
         if let opensDetail, shown == nil, let found = sources.value.flatMap({ connectApps($0, words: macWords).first { $0.id == opensDetail } }) { shown = found }
+        if let opensKey, !openedKey, let found = sources.value.flatMap({ connectApps($0, words: macWords).first { $0.id == opensKey } }) {
+            openedKey = true
+            keying = found
+        }
     }
 
-    private func connect(_ app: ConnectApp) async {
+    /// Takes `action` for `app`: its own step, or the other one it offers.
+    private func connect(_ app: ConnectApp, _ action: ConnectAction) async {
         stepProblem = nil
-        switch app.action {
+        switch action {
         case .stepOnMac(let id):
             switch await model.write({ api throws(DaemonRequestError) in try await api.takeConnectionStep(app: id) }) {
             case .success:
@@ -523,9 +552,11 @@ struct ConnectAppsSheet: View {
                 shown = app
             }
         case .signInHere(let service):
-            await signIn(app) { api throws(DaemonRequestError) in try await api.addMcpService(service) }
+            await signIn(app) { api throws(DaemonRequestError) in try await api.addMcpService(service, secrets: [:]) }
         case .authorizeHere(let server):
             await signIn(app) { api throws(DaemonRequestError) in try await api.connectMcpServerAgain(server) }
+        case .keyHere:
+            keying = app
         case .onMacOnly:
             finishing.insert(app.id)
             shown = app
@@ -545,6 +576,27 @@ struct ConnectAppsSheet: View {
         await load()
     }
 
+    /// Item 4010: the key sheet added `app`'s server, which the daemon tries; its sign-in page opens when it asks.
+    private func addedWithKey(_ app: ConnectApp, _ started: McpServerView) async {
+        keying = nil
+        stepProblem = nil
+        finishing.remove(app.id)
+        signInLinks[app.id] = nil
+        signingIn.insert(app.id)
+        defer { signingIn.remove(app.id) }
+        await load()
+        if let link = await signInLink(started) {
+            await openSignIn(app, link: link)
+        }
+        await load()
+        showWhyItFailed(app)
+    }
+
+    /// A server the Mac could not connect opens the service's page, which says why.
+    private func showWhyItFailed(_ app: ConnectApp) {
+        if failure(app) != nil { shown = current(app) }
+    }
+
     /// Item 2459: the daemon adds or tries `app`'s server again (`start`); once its server asks for a sign-in, the
     /// authorization server's page opens in the system's sign-in sheet, which comes back to the daemon, which trades
     /// the code and keeps the tokens, and then to the app's own address, which ends the sheet. A server that needs no
@@ -559,6 +611,7 @@ struct ConnectAppsSheet: View {
                 await openSignIn(app, link: link)
             }
             await load()
+            showWhyItFailed(app)
         case .failure(let box):
             stepProblem = box.failure
             shown = app
@@ -630,6 +683,8 @@ struct ConnectAppsSheet: View {
             }
         }
         finishing.remove(app.id)
+        signInLinks[app.id] = nil
+        stepProblem = nil
         await load()
         if app.section == "other-apps", let loaded = sources.value, !directory(loaded).contains(where: { $0.id == app.id }) { shown = nil }
         return DisconnectOutcome(failure: nil, notices: notices)
@@ -660,9 +715,9 @@ struct ConnectAppsSheet: View {
                 sources = .loaded(ConnectSources(
                     plugins: loaded.plugins, connections: loaded.connections, servers: updated,
                     vault: loaded.vault, providers: loaded.providers))
-            } else {
-                await load()
             }
+            // The switch's answer says no sign-in address; the read does.
+            await load()
         case .failure(let box):
             builtinProblem = box.failure
             await load()
@@ -894,7 +949,7 @@ private struct ConnectAppRow: View {
                 ConnectPill(title: connectingWord, style: .working, action: open)
             case .authorizeHere:
                 ConnectPill(title: authorizeWord, style: .accent, action: connect)
-            case .stepOnMac, .onMacOnly, .signInHere:
+            case .stepOnMac, .onMacOnly, .signInHere, .keyHere:
                 ConnectPill(title: String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service"), style: .ink, action: connect)
             case .nothing:
                 EmptyView()
@@ -1022,15 +1077,20 @@ private struct ConnectAppDetail: View {
     /// The sign-in page this phone opened and closed before it came back (item 2459).
     let signInLink: URL?
     let problem: SettingsFailure?
+    /// The list's entry of its connected app (item 4010), and why that did not connect.
+    let service: McpServiceView?
+    let failure: String?
     let customAddress: String?
     let continueSignIn: (URL) async -> Void
-    let connect: () async -> Void
+    let connect: (ConnectAction) async -> Void
+    let addedWithKey: (McpServerView) async -> Void
     let disconnect: () async -> DisconnectOutcome
     let setReadOnly: (ReadOnlySwitch, Bool) async -> SettingsFailure?
     /// The server whose actions the owner may choose, and what reads the services again once they did (item 3858).
     let pickedServer: String?
     let reload: () async -> Void
     @State private var choosesActions: Bool = false
+    @State private var typesKey: Bool = false
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var asksDisconnect: Bool = false
     @State private var working: Bool = false
@@ -1074,7 +1134,7 @@ private struct ConnectAppDetail: View {
                 if !app.ways.isEmpty {
                     GroupedSection(header: String(localized: "What it can do", comment: "Connect apps detail: the ways Dot reaches the service"), footer: nil) {
                         ForEach(app.ways, id: \.self) { way in
-                            ListRow(systemImage: wayGlyph(way.kind), title: wayName(way.kind), description: way.does == app.does ? way.how : "\(way.does) \(way.how)", accessory: .none)
+                            ListRow(systemImage: wayGlyph(way.kind), title: wayName(way.kind), description: whatItDoes(way), accessory: .none)
                         }
                     }
                 }
@@ -1092,6 +1152,9 @@ private struct ConnectAppDetail: View {
         .sheet(isPresented: $choosesActions) {
             if let pickedServer { AppActionsSheet(server: pickedServer, saved: reload) }
         }
+        .sheet(isPresented: $typesKey) {
+            if let service { ConnectKeySheet(name: app.name, service: service, added: addedWithKey) }
+        }
         .confirmationDialog(
             String(localized: "Disconnect \(app.name)?", comment: "Connect apps detail: confirmation of Disconnect; the argument is the service"),
             isPresented: $asksDisconnect, titleVisibility: .visible
@@ -1106,7 +1169,11 @@ private struct ConnectAppDetail: View {
                 }
             }
         } message: {
-            Text(String(localized: "Its actions leave the tasks that start after, and Dot forgets its sign-in.", comment: "Connect apps detail: what Disconnect does"))
+            if service?.secrets.isEmpty == false {
+                Text(String(localized: "Its actions leave the tasks that start after, and your Mac forgets its sign-in and the key it kept.", comment: "Connect apps detail: what Disconnect does for a service with a key"))
+            } else {
+                Text(String(localized: "Its actions leave the tasks that start after, and Dot forgets its sign-in.", comment: "Connect apps detail: what Disconnect does"))
+            }
         }
     }
 
@@ -1149,25 +1216,30 @@ private struct ConnectAppDetail: View {
         case .connected:
             Notice(tone: .info, message: String(localized: "Connected: Dot can use it in its tasks.", comment: "Connect apps detail: the service is connected"), dismiss: nil)
         case .waiting:
-            if signInLink != nil || signingIn {
+            if signInLink != nil {
                 Notice(tone: .info, message: String(localized: "Dot waits for your sign-in. Continue it here.", comment: "Connect apps detail: a sign-in this phone started waits"), dismiss: nil)
+            } else if signingIn {
+                Notice(tone: .info, message: String(localized: "Dot is connecting it.", comment: "Connect apps detail: the server is being tried"), dismiss: nil)
             } else {
                 Notice(tone: .warn, message: String(localized: "Finish on your Mac: Dot waits for your answer there.", comment: "Connect apps detail: Dot is connecting or macOS asks on the Mac"), dismiss: nil)
             }
         case .signInHere:
             Notice(
                 tone: .info,
-                message: String(localized: "Sign in to \(app.name) here. Your Mac keeps the sign-in; this phone keeps nothing of it.", comment: "Connect apps detail: the service is signed in to from the phone; the argument is the service"),
+                message: service?.signsIn == false
+                    ? String(localized: "Connect \(app.name) here. It needs no sign-in.", comment: "Connect apps detail: a service open to all is added from the phone; the argument is the service")
+                    : String(localized: "Sign in to \(app.name) here. Your Mac keeps the sign-in; this phone keeps nothing of it.", comment: "Connect apps detail: the service is signed in to from the phone; the argument is the service"),
                 dismiss: nil)
+        case .keyHere:
+            Notice(
+                tone: .info,
+                message: String(localized: "Connect \(app.name) here. Your Mac keeps what you type; this phone keeps nothing of it.", comment: "Connect apps detail: the service takes a key typed on the phone; the argument is the service"),
+                dismiss: nil)
+            if let notice = service?.notice { Notice(tone: .info, message: macWords(notice), dismiss: nil) }
         case .authorizeHere:
             Notice(tone: .warn, message: String(localized: "Its sign-in ran out. Authorize Dot again to use it.", comment: "Connect apps detail: the service's sign-in ran out"), dismiss: nil)
         case .onMacOnly:
-            Notice(
-                tone: finishing ? .warn : .info,
-                message: String(
-                    localized: "Finish on your Mac: connect \(app.name) in Dot Pair, under Set up on this Mac. Your Mac takes a sign-in, a key or an access code there, not from a phone.",
-                    comment: "Connect apps detail: the service is connected on the Mac alone; the argument is the service"),
-                dismiss: nil)
+            Notice(tone: finishing ? .warn : .info, message: finishOnTheMac, dismiss: nil)
         case .stepOnMac:
             if finishing {
                 Notice(
@@ -1177,6 +1249,45 @@ private struct ConnectAppDetail: View {
             }
         case .nothing:
             Notice(tone: .info, message: String(localized: "Nothing to connect from here: on your Mac, its app may not be installed or its folder may not sync.", comment: "Connect apps detail: no way of the service has a step"), dismiss: nil)
+        }
+        if let failure, app.action != .connected, app.action != .waiting {
+            Notice(tone: .warn, message: String(localized: "It did not connect. Check what you entered and try again.", comment: "Connect apps detail: the Mac could not connect the service"), dismiss: nil)
+            DisclosureGroup(String(localized: "Details", comment: "Connect apps: shows the connection's address or command")) {
+                Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
+            }
+        }
+    }
+
+    /// Where to finish a service the Mac alone adds, and why.
+    private var finishOnTheMac: String {
+        let reason: String
+        switch service?.macOnly {
+        case "runs_on_mac":
+            reason = String(localized: "It runs a program on your Mac, so it is added there.", comment: "Connect apps detail: why the Mac alone adds it")
+        case "moves_money":
+            reason = String(localized: "It can move your money, so it is added on your Mac.", comment: "Connect apps detail: why the Mac alone adds it")
+        case "signs_in_on_mac":
+            reason = String(localized: "Its sign-in only comes back to your Mac, so it is connected there.", comment: "Connect apps detail: why the Mac alone adds it")
+        default:
+            reason = String(localized: "Your Mac takes a sign-in, a key or an access code there, not from a phone.", comment: "Connect apps detail: why the Mac alone adds it")
+        }
+        let place: String = String(localized: "Finish on your Mac: connect \(app.name) in Dot Pair, under Set up on this Mac.", comment: "Connect apps detail: where a service of the Mac alone is connected; the argument is the service")
+        return "\(place) \(reason)"
+    }
+
+    /// What a way does, for "What it can do": a connected app's long connecting words stand on its own steps.
+    private func whatItDoes(_ way: PluginWayView) -> String {
+        if way.kind == "mcp" { return way.does }
+        return way.does == app.does ? way.how : "\(way.does) \(way.how)"
+    }
+
+    /// The words of the other step the service offers.
+    private func offerWords(_ offer: ConnectAction) -> String {
+        switch app.action {
+        case .authorizeHere:
+            String(localized: "Type the key again", comment: "Connect apps detail: replaces the key the Mac holds")
+        default:
+            String(localized: "Also connect the \(app.name) app", comment: "Connect apps detail: connects its connected app beside another way; the argument is the service")
         }
     }
 
@@ -1195,20 +1306,34 @@ private struct ConnectAppDetail: View {
             .frame(maxWidth: .infinity)
         }
         if !signingIn, case .signInHere = app.action {
-            Button(String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) { Task { await connect() } }
+            Button(String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) { Task { await connect(app.action) } }
                 .buttonStyle(PrimaryButtonStyle())
                 .frame(maxWidth: .infinity)
         }
-        if !signingIn, case .authorizeHere = app.action {
-            Button(authorizeWord) { Task { await connect() } }
+        if !signingIn, case .keyHere = app.action {
+            Button(String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) { typesKey = true }
                 .buttonStyle(PrimaryButtonStyle())
                 .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("connect.detail.key")
+        }
+        if !signingIn, case .authorizeHere = app.action {
+            Button(authorizeWord) { Task { await connect(app.action) } }
+                .buttonStyle(PrimaryButtonStyle())
+                .frame(maxWidth: .infinity)
+        }
+        if !signingIn, let offer = app.offer {
+            Button(offerWords(offer)) {
+                if case .keyHere = offer { typesKey = true } else { Task { await connect(offer) } }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("connect.detail.offer")
         }
         if case .stepOnMac = app.action {
             Button(finishing ? String(localized: "Start again on the Mac", comment: "Connect apps detail: takes the Mac's step once more") : String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) {
                 Task {
                     working = true
-                    await connect()
+                    await connect(app.action)
                     working = false
                 }
             }
@@ -1218,9 +1343,7 @@ private struct ConnectAppDetail: View {
         }
         if case .onMacOnly = app.action {
             Button(String(localized: "Copy instructions", comment: "Settings: copies where to do a refused thing on the Mac")) {
-                UIPasteboard.general.string = String(
-                    localized: "Finish on your Mac: connect \(app.name) in Dot Pair, under Set up on this Mac. Your Mac takes a sign-in, a key or an access code there, not from a phone.",
-                    comment: "Connect apps detail: the service is connected on the Mac alone; the argument is the service")
+                UIPasteboard.general.string = finishOnTheMac
             }
             .buttonStyle(SecondaryButtonStyle())
             .frame(maxWidth: .infinity)

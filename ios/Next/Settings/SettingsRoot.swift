@@ -77,7 +77,7 @@ struct SettingsSheet: View {
         .task { await readToCheck() }
         .onChange(of: path) { if path.isEmpty { Task { await readToCheck() } } }
         .sheet(isPresented: Binding(get: { connectApps != .closed }, set: { if !$0 { connectApps = .closed } })) {
-            ConnectAppsSheet(opensDetail: connectApps.detail)
+            ConnectAppsSheet(opensDetail: connectApps.detail, opensKey: connectApps.key)
         }
     }
 
@@ -273,14 +273,20 @@ struct SettingsStart: Equatable, Sendable {
     var showsInstalledPlugins: Bool = false
 }
 
-/// Whether Settings opens with Connect apps shown, and on which service's detail.
+/// Whether Settings opens with Connect apps shown, and on which service's detail or key sheet.
 enum ConnectAppsOpening: Equatable, Sendable {
     case closed
     case list
     case detail(String)
+    case key(String)
 
     var detail: String? {
         if case .detail(let id) = self { return id }
+        return nil
+    }
+
+    var key: String? {
+        if case .key(let id) = self { return id }
         return nil
     }
 }

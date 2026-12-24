@@ -18,6 +18,7 @@ _OF_KIND: dict[TellKind, str] = {
 # The titles of Dot's own words that say what happened, shown as they are.
 _AS_SAID: frozenset[str] = frozenset(
     {
+        "A connected app was changed from a phone",
         "A model cannot answer: payment needed",
         "A new device asks to approve payments",
         "A plugin's server waits for you",
