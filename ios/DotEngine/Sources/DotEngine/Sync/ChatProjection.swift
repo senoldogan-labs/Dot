@@ -626,9 +626,11 @@ public enum ChatReducer {
     /// Whether `call` of a run has its result, or the run its end: the chat's view may bring either before the stream's
     /// last live text, which then says nothing new.
     private static func hasEnded(_ call: String, in timeline: RunTimeline?) -> Bool {
-        timeline?.events.contains { event in
-            event.kind == "run_finished" || event.kind == "tool_result" && event.data["call_id"]?.string == call
-        } ?? false
+        guard let timeline else { return false }
+        if timeline.replyBounds.finished { return true }
+        // The newest of the call's own events says it, and a command at work is among the run's newest.
+        let newest: EventRecord? = timeline.events.last { $0.data["call_id"]?.string == call && ["tool_call", "tool_result"].contains($0.kind) }
+        return newest?.kind == "tool_result"
     }
 
     /// The steps whose model writes a call, once `event` told: one begins only on the run's open step, and an end that
