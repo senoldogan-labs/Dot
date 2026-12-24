@@ -7,7 +7,7 @@ does for a saved login (``vault_fill``); it is then held for the chat as a card'
 A value is masked (:func:`dotagent.secrets.hold_saved`) for as long as it is saved, but for a text field's, which is
 an id and no secret: a runtime reads them all as it opens, in the background, and a run does not start before that read
 ended (:meth:`SavedKeys.masked`). A Keychain that does not give one is logged without a value and asked again as the
-next run starts. Nothing here logs or raises with a value."""
+next run starts, which waits for that read for a moment only. Nothing here logs or raises with a value."""
 
 import asyncio
 import secrets
@@ -77,6 +77,12 @@ def _masked_while_saved(value: str, kind: SecretKind) -> tuple[str, ...]:
     """What of a saved value is masked everywhere: nothing of a text field's, a user name or another id that would then
     be masked wherever it stands."""
     return () if kind == "text" else masked_parts(value, kind)
+
+
+def _tell_fault(reading: "asyncio.Task[bool]") -> None:
+    """Log a fault of a read nobody waits for any more, by its kind alone."""
+    if not reading.cancelled() and (fault := reading.exception()) is not None:
+        log.error("saved_keys_read_failed", error=type(fault).__name__)
 
 
 def keychain_holds(value: str) -> bool:
@@ -202,6 +208,10 @@ class SavedKeys:
         reading: asyncio.Task[bool] = self.mask_in_background()
         # ``wait`` never cancels it: a run stopped while it waits must not end the read the other runs wait on.
         await asyncio.wait({reading}, timeout=None if self._reads == 1 else _READ_AGAIN_S)
+        if reading.done():
+            reading.result()  # a fault of its own stops the run's start, as nothing says what stands unmasked
+        else:
+            reading.add_done_callback(_tell_fault)
 
     async def aclose(self) -> None:
         if self._masking is not None:

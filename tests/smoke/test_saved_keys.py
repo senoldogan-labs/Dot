@@ -577,9 +577,10 @@ class _SlowKeychain(MemorySecretStore):
         super().__init__()
         self.kept = kept
         self.locked: bool = False
+        self.delay_s: float = 0.5
 
     async def get(self, account: str) -> dict[str, SecretStr] | None:
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(self.delay_s)
         if self.locked:
             raise VaultStoreError("the Keychain did not give the item", {"returncode": 36})
         return await super().get(account)
@@ -651,6 +652,34 @@ async def test_a_value_unread_while_the_keychain_was_locked_is_masked_from_the_n
         await _end(daemon, run)
         (said,) = await _results(daemon, run, "shell")
         assert "token=" in said and VALUE not in said, said
+
+
+async def test_a_keychain_that_stays_locked_holds_each_run_for_a_moment_and_no_fault_is_lost(
+    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _daemon(home, [_ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+    slow: _SlowKeychain = _SlowKeychain(keychain.kept)
+    slow.locked = True
+    _restarted(home, monkeypatch, slow)
+    monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 0.1)
+    async with _daemon(home, [_FINISH, _FINISH]) as daemon:
+        keys = daemon.runtime.saved_keys
+        await _end(daemon, await _start(daemon, "yolo"))
+        slow.delay_s = 60.0
+        await _end(daemon, await _start(daemon, "yolo"))
+        reading: asyncio.Task[bool] = keys.mask_in_background()
+        assert not reading.done(), "the run did not wait for the read to end"
+        reading.cancel()
+        await asyncio.gather(reading, return_exceptions=True)
+
+        async def broken(account: str) -> None:
+            raise RuntimeError("made up")
+
+        monkeypatch.setattr(slow, "get", broken)
+        monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 5.0)
+        with pytest.raises(RuntimeError, match="made up"):
+            await keys.masked()
 
 
 async def test_records_that_cannot_be_read_stop_no_run(home: Path, keychain: MemorySecretStore) -> None:
