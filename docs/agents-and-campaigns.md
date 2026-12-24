@@ -565,6 +565,10 @@ the look for work. A try starts as untrusted as the run that gave it, and answer
 does. A run of a `dotx` command's own process cannot hand out orders (its runs end with the process); the daemon can, a
 `dotx run` it was handed too (item 1203).
 
+**The chat shows how the job goes** (item 4095). The chat whose runs gave the orders shows one card: how many are
+done, and each order with its bot and how it stands, the one that waits for you first ([Phone](phone.md)). The phone
+reads it in the chat's view (`orders`). A title of an order that read outside content is not on it.
+
 `GET /api/work-orders` gives the orders (the open ones first, each with its bot's name). The phone lists the ones that
 wait for you, in Settings › Agents; a bot's profile has no Work section (item 2734), and the hand-offs of the day are
 under **Handoffs**.

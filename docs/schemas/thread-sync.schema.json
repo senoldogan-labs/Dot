@@ -1084,6 +1084,91 @@
       "type": "object"
     },
     "JsonValue": {},
+    "OrderRow": {
+      "additionalProperties": false,
+      "description": "A work order a run of the chat handed out, as the chat's card lists it (item 4095): where it stands, who has it\nand ``try_thread_id``, the chat of its newest attempt (``None`` before the first, or once that run is gone).\n``title`` is ``None`` for an order that read outside content: its words are not shown as Dot's own, as the manager\nreview's card does not show them. ``run_id`` is the run that handed it out; ``handed_at`` and ``changed_at`` when\nit was handed out and last moved.",
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "agent_name": {
+          "title": "Agent Name",
+          "type": "string"
+        },
+        "changed_at": {
+          "title": "Changed At",
+          "type": "number"
+        },
+        "handed_at": {
+          "title": "Handed At",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "status": {
+          "enum": [
+            "assigned",
+            "working",
+            "in_review",
+            "returned",
+            "accepted",
+            "escalated",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "try_thread_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Try Thread Id"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "agent_id",
+        "agent_name",
+        "run_id",
+        "try_thread_id",
+        "handed_at",
+        "changed_at"
+      ],
+      "title": "OrderRow",
+      "type": "object"
+    },
     "OwnerWord": {
       "additionalProperties": false,
       "description": "A piece of what the owner told a run, which a reviewer takes as authority (items 2610, 2611): ``typed``, text\nthe owner wrote (a message, a steer, a note, the words of an answer); ``pick``, the label of an option of a question\nDot wrote, which the owner tapped (Dot's wording: the reviewers are told so, and no code check reads it); and\n``secret``, a short code the owner wrote on a secret card (item 1073), which the reviewers and a secret field read\nas typed text but which is never recorded nor copied into a schedule.",
@@ -3206,6 +3291,13 @@
         "older": {
           "title": "Older",
           "type": "boolean"
+        },
+        "orders": {
+          "items": {
+            "$ref": "#/$defs/OrderRow"
+          },
+          "title": "Orders",
+          "type": "array"
         },
         "queue": {
           "$ref": "#/$defs/QueueView"

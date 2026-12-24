@@ -360,12 +360,14 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     case ended(id: String, status: String, detail: String)
     /// A run the Claude plan's usage limit stopped; `resetsAt` when the plan said (epoch seconds).
     case limit(id: String, resetsAt: Double?)
+    /// The work orders a batch of the chat's runs handed out, as one card (item 4095, `placingOrders`).
+    case workOrders(id: String, card: OrderCard)
 
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
             .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
-            .images(let id, _), .seen(let id, _):
+            .images(let id, _), .seen(let id, _), .workOrders(let id, _):
             id
         case .tool(let entry): entry.id
         case .decision(let anchor): anchor.id
