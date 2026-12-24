@@ -56,20 +56,22 @@ the next page, the upload.
 
 An `unfinished` answer comes with the check's picture as it stands: look at it. A widget whose inside could not be read
 (rare), a grid that opened without a prompt, a spinner that never ended - solve it from the picture with `click_at` or
-`drag_at`, then call `browser_captcha` again. Three honest attempts per widget is the limit; then leave the tab open
-and say in the result what is left. Do not ask the owner to solve it and do not sit on the page until it times out.
+`drag_at`, then call `browser_captcha` again. Three honest tries for a check is the limit.
 
-A **Cloudflare challenge page** (the page's header says "a challenge page") is the one exception, and needs no asking
-either: the third `browser_captcha` call that leaves it standing hands it to the owner by itself - the profile opens in
-a plain Chrome window with no automation, the owner is told to pass the check there, and Dot's browser then opens the
-page again with what the window kept. `browser_handoff` with the page's address does that at once, for a challenge that
-shows nothing to press. It closes Dot's tabs, so it is refused while another chat works in the browser.
+The third try that does not pass **leaves the check to the owner on a card**, and you go on: do the rest of the work,
+or get what the page held from another source, and do not open that page again by yourself. Do not sit on it and do not
+ask. `browser_handoff` with the page's address leaves the card at once, for a check that shows nothing to press.
+
+When you are told that the owner is ready, call `browser_handoff` with that address as your next step. The profile
+opens in a plain Chrome window, they pass the check there themselves, and Dot's browser then opens the page again with
+what the window kept. A check inside a form is not carried over; what the owner sent or signed in to there is, so look
+at the page before you go on. It closes Dot's tabs, so it is refused while another chat works in the browser.
 
 ## The details that decide it
 
 - **Cloudflare judges the whole browser, not the click.** Dot's own Chrome is a persistent, visible profile and passes
   most managed checks with no puzzle. `browser_captcha` waits for it and stops as soon as the page goes on; if it
-  answers `unfinished`, call it again, and on a challenge page the third try hands it to the owner. Never reload in a
+  answers `unfinished`, call it again; the third try leaves it to the owner. Never reload in a
   loop: a reload is a new challenge and looks like a bot.
 - **Never** ship the challenge to a solving service, paste its images into a chat, or use a CAPTCHA farm. The check is
   solved here, in the owner's own session, by looking at it.

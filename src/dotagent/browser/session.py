@@ -103,7 +103,7 @@ from dotagent.browser.driver import (
     wait_for_text_or_dialog,
 )
 from dotagent.browser.extract import ExtractedRecords, extract_records, render_records
-from dotagent.browser.handoff import close_window, open_window, wait_passed
+from dotagent.browser.handoff import WindowEnd, close_window, open_window, wait_passed
 from dotagent.browser.human_check import PressGuard, pass_human_check, went_on
 from dotagent.browser.keychain import KeychainMode, keychain_switches, playwright_defaults_to_drop, read_keychain_mode
 from dotagent.browser.labels import mark_screenshot
@@ -488,6 +488,8 @@ _REMARKED_PARTS: frozenset[VaultFieldKind] = frozenset({"password", "otp"})
 # Chrome exits by itself a few seconds after the driver that started it died.
 _CHROME_EXIT_WAIT_S: float = 10.0
 _CHROME_EXIT_POLL_S: float = 0.2
+# How long Dot's browser waits, after the window of a check ended, for the owner to give the Mac back (item 4080).
+_GIVEN_BACK_WAIT_S: float = 120.0
 # How often Dot's own Chrome looks whether another Dot process asks for its profile (item 1198), and how long a start
 # waits for that process to let go of it: it looks each second, and closing its Chrome takes a few more.
 _HANDOVER_POLL_S: float = 1.0
@@ -955,6 +957,19 @@ class _Went:
     result: StepResult
     went_at: float
     named: _Sights
+
+
+@dataclass(frozen=True, slots=True)
+class _CheckTries:
+    """The tries in a row that left a check of a site standing for a chat (items 4071, 4080): how many, whether the
+    last one handed back a picture to solve, and whether the whole page was the check (a challenge page)."""
+
+    failures: int
+    asked: bool
+    whole_page: bool
+
+
+_NO_TRIES: _CheckTries = _CheckTries(failures=0, asked=False, whole_page=False)
 
 
 # The check a step that went out takes when looking at the page after it failed (a review of 2026-11-19).
@@ -1477,10 +1492,10 @@ class BrowserSession:
         self._lost: bool = False
         self._waiting_allow: bool = False
         # The address Dot's Chrome was closed for, to be opened in a plain window the owner passes its check in
-        # (:meth:`hand_off`, item 4071), and how many ``browser_captcha`` calls in a row left the challenge page of a
-        # chat and a host standing.
+        # (:meth:`hand_off`, item 4071), and the ``browser_captcha`` calls in a row that left a check of a chat and a
+        # host standing.
         self._handed_over: str | None = None
-        self._check_failures: dict[tuple[str, str], int] = {}
+        self._check_tries: dict[tuple[str, str], _CheckTries] = {}
         # When a wait for that Allow last ran out (item 699): for ``UNANSWERED_HOLD_S`` from then a connection for a
         # chat whose run nobody watches (``_unattended``, a schedule's or a watcher's) fails at once instead of waiting
         # ``attach_timeout_s`` again.
@@ -2312,8 +2327,8 @@ class BrowserSession:
         own tabs are closed: those of other chats and tasks, at work or not, and the owner's tabs are not touched.
         While the owner holds the Mac from the phone nothing is closed (item 3773): the idle reaper releases the tabs
         once the hold is over and ``keep_s`` is past."""
-        for key in [key for key in self._check_failures if key[0] == thread_id]:
-            del self._check_failures[key]
+        for key in [key for key in self._check_tries if key[0] == thread_id]:
+            del self._check_tries[key]
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or thread_id in self._kept():
             return
@@ -4985,17 +5000,17 @@ class BrowserSession:
     ) -> HumanCheckOutcome:
         """Find the human check in front of the tab and pass the part of it a press can pass (item 1288).
 
-        ``guard`` is put to before every press, with the pixel it would land on, so that its caller weighs the click as
-        the policy weighs a ``click_at`` (item 1252)."""
+        ``guard`` is put to before every press, with the pixel it would land on and what the check says, so that its
+        caller weighs the click as the policy weighs a ``click_at`` (item 1252)."""
         async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
             await self._enforce_landing(tab)
 
-            async def still_ours(x: float, y: float) -> None:
+            async def still_ours(x: float, y: float, said: str, around: str) -> None:
                 self._owner_hold.ticket()
                 if guard is not None:
                     with self._owner_hold.set_aside():
-                        await guard(x, y)
+                        await guard(x, y, said, around)
 
             challenged = partial(self._is_challenge, tab)
             # Answered as a challenge (by the site's own words, not only the title): a new page is to come.
@@ -5044,25 +5059,29 @@ class BrowserSession:
         return tab.challenged or challenge_title(await self._tab_title(tab))
 
     def _counted(self, thread_id: str, url: str, outcome: HumanCheckOutcome, challenged: bool) -> HumanCheckOutcome:
-        """``outcome`` with how many calls in a row have left the challenge page of ``url``'s host standing for the
-        chat, this one counted. A page that is no challenge starts the count again; an image to solve is no failed
-        try (item 4071)."""
+        """``outcome`` with how many tries in a row have left a check of ``url``'s host standing for the chat, this one
+        counted (items 4071, 4080). A check that passed or is gone starts the count again, unless the page is still a
+        challenge page. A picture to solve is the check going on, no failed try; the next one says that the answer to
+        it did not pass."""
         key: tuple[str, str] = (thread_id, urlsplit(url).hostname or "")
-        if not challenged:
-            self._check_failures.pop(key, None)
+        if outcome.result in ("none", "passed") and not challenged:
+            self._check_tries.pop(key, None)
             return outcome
-        if outcome.result == "challenge":
-            return outcome
-        failures: int = self._check_failures.get(key, 0) + 1
-        self._check_failures[key] = failures
-        return outcome.model_copy(update={"failures": failures})
+        before: _CheckTries = self._check_tries.get(key, _NO_TRIES)
+        asks: bool = outcome.result == "challenge"
+        failed: bool = not asks or before.asked
+        failures: int = before.failures + 1 if failed else before.failures
+        self._check_tries[key] = _CheckTries(failures=failures, asked=asks, whole_page=challenged)
+        return outcome.model_copy(update={"failures": failures}) if failed else outcome
 
     def _read_unchallenged(self, thread: ThreadTabs, url: str) -> None:
-        """A page of ``url``'s host was read with no challenge: the count of the tries that left one standing there
-        starts again, however the page got past it (item 4071)."""
+        """A page of ``url``'s host was read with no challenge: the count of the tries that left a challenge page
+        standing there starts again, however the page got past it (item 4071). A check inside a page is not known to be
+        gone by that."""
         host: str = urlsplit(url).hostname or ""
-        for key in [key for key in self._check_failures if key[1] == host and self._threads.get(key[0]) is thread]:
-            del self._check_failures[key]
+        for key, tries in list(self._check_tries.items()):
+            if tries.whole_page and key[1] == host and self._threads.get(key[0]) is thread:
+                del self._check_tries[key]
 
     def _require_not_handed_over(self) -> None:
         """Refuse what would start or take Dot's Chrome while a plain window of the owner's has its profile."""
@@ -5073,15 +5092,10 @@ class BrowserSession:
                 {"url": self._shown(self._handed_over)},
             )
 
-    async def hand_off(
-        self, thread_id: str, url: str, timeout_s: float, hide_secrets: bool, tell: Callable[[], Awaitable[None]]
-    ) -> HandoffOutcome:
-        """Hand ``url`` to the owner in a plain Chrome window on Dot's profile (:mod:`dotagent.browser.handoff`)
-        until its check is passed, they close the window or ``timeout_s`` passes; then open it in Dot's browser again
-        (item 4071). ``tell`` tells the owner once the window is up. Dot's Chrome is closed meanwhile, so the call is
-        refused while another chat's run works in it, and every tab of Dot's is gone after it."""
+    def require_window(self, url: str) -> None:
+        """Refuse a page that no plain window can take to the owner (:meth:`hand_off`): an address the rules forbid,
+        and any page of a browser that is not Dot's own Chrome on a profile it keeps."""
         self._require_allowed(url)
-        self._owner_hold.ticket()
         if self._config.mode != "own":
             raise BrowserError(
                 "browser_handoff opens Dot's own Chrome in a plain window; in your Chrome, pass the check in its tab",
@@ -5089,6 +5103,27 @@ class BrowserSession:
             )
         if self._config.profile == INCOGNITO_PROFILE:
             raise BrowserError("Incognito keeps nothing, so a check passed in a plain window would be forgotten", {})
+
+    async def hand_off(
+        self,
+        thread_id: str,
+        url: str,
+        timeout_s: float,
+        hide_secrets: bool,
+        tell: Callable[[], Awaitable[None]],
+        challenge: str | None,
+        owner_wrote: Callable[[], bool],
+    ) -> HandoffOutcome:
+        """Open ``url`` for the owner, who is ready for it, in a plain Chrome window on Dot's profile
+        (:mod:`dotagent.browser.handoff`) until its check is passed, they close the window or write in the chat
+        (``owner_wrote``), or ``timeout_s`` passes; then open it in Dot's browser again (items 4071, 4080). ``tell``
+        tells the owner once the window is up; ``challenge`` is the title of the challenge page that was left to them,
+        ``None`` for a check inside a page, which is passed when the window ended in time (its page says nothing). Dot's
+        Chrome is closed meanwhile, so the call is refused while another chat's run works in it, and every tab of Dot's
+        is gone after it. The owner may hold the Mac from the phone all along: the window is for their hand. While they
+        go on holding it after the window, Dot's browser opens nothing, and the outcome has no view."""
+        self.require_window(url)
+        self._owner_hold.refuse_while_unfinished()
         started: float = time.monotonic()
         with self._in_use():
             async with self._launch_lock:
@@ -5104,24 +5139,46 @@ class BrowserSession:
                         "are done",
                         {"threads": busy},
                     )
-                seen: str | None = await self._challenge_title_seen(thread_id, url)
+                seen: str | None = await self.challenge_title_at(thread_id, url) or challenge
                 await self._let_go()
                 self._handed_over = url
             try:
                 await self._wait_profile_free()
-                how: str = await self._pass_in_window(url, timeout_s, tell, seen)
+                ended: WindowEnd = await self._pass_in_window(url, timeout_s, tell, seen, owner_wrote)
             finally:
                 self._handed_over = None
+        self._check_tries.pop((thread_id, urlsplit(url).hostname or ""), None)
+        if not await self._given_back():
+            return HandoffOutcome(
+                passed=ended.passed,
+                note=ended.how,
+                timed_out=ended.timed_out,
+                seconds=time.monotonic() - started,
+                view=None,
+            )
         view: PageView = await self.open_url(thread_id, url, hide_secrets)
         if view.challenge:
             # Dot's browser may pass it by itself some seconds later, now that the profile holds what the window kept.
             view = await self._view_once_gone_on(thread_id, hide_secrets)
-        self._check_failures.pop((thread_id, urlsplit(url).hostname or ""), None)
-        if view.challenge:
-            how = f"{how}, and Dot's browser is still shown the challenge"
-        return HandoffOutcome(passed=not view.challenge, note=how, seconds=time.monotonic() - started, view=view)
+        return HandoffOutcome(
+            passed=not view.challenge and (ended.passed or seen is not None),
+            note=f"{ended.how}, and Dot's browser is still shown the challenge" if view.challenge else ended.how,
+            timed_out=ended.timed_out,
+            seconds=time.monotonic() - started,
+            view=view,
+        )
 
-    async def _challenge_title_seen(self, thread_id: str, url: str) -> str | None:
+    async def _given_back(self) -> bool:
+        """Wait, ``_GIVEN_BACK_WAIT_S`` at most, while the owner holds the Mac from the phone, from where they may have
+        passed the check (item 4080): Dot's Chrome opens nothing under their hand. Whether they gave it back."""
+        deadline: float = time.monotonic() + _GIVEN_BACK_WAIT_S
+        while not self._owner_hold.agent_may_send_input:
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(_CHROME_EXIT_POLL_S)
+        return True
+
+    async def challenge_title_at(self, thread_id: str, url: str) -> str | None:
         """The title of the challenge page the chat's tab stands on for ``url``'s host, in whatever language Chrome
         asked for it; ``None`` when it stands on none."""
         thread: ThreadTabs | None = self._threads.get(thread_id)
@@ -5144,18 +5201,22 @@ class BrowserSession:
         )
 
     async def _pass_in_window(
-        self, url: str, timeout_s: float, tell: Callable[[], Awaitable[None]], seen: str | None
-    ) -> str:
+        self,
+        url: str,
+        timeout_s: float,
+        tell: Callable[[], Awaitable[None]],
+        seen: str | None,
+        owner_wrote: Callable[[], bool],
+    ) -> WindowEnd:
         """Open ``url`` in the plain window, tell the owner, wait, and quit the window so Chrome writes what it
         holds; how the wait ended."""
         since: float = time.time()
-        with self._owner_hold.admit(self._owner_hold.ticket()):
-            pid: int = await open_window(self._profile, url, self._config.channel)
+        pid: int = await open_window(self._profile, url, self._config.channel)
         try:
             await tell()
-            _passed, how = await wait_passed(self._profile, url, since, pid, timeout_s, seen)
-            _log.info("browser_handoff_ended", url=self._shown(url), how=how)
-            return how
+            ended: WindowEnd = await wait_passed(self._profile, url, since, pid, timeout_s, seen, owner_wrote)
+            _log.info("browser_handoff_ended", url=self._shown(url), how=ended.how)
+            return ended
         finally:
             await close_window(self._profile, pid)
 

@@ -13,6 +13,7 @@ from dotagent.agent.attachments import StepGuard
 from dotagent.agent.authorization import Authorization, StepDecision, StepSuperseded
 from dotagent.agent.gate import RunGate, hold_note, masked_action
 from dotagent.agent.held_secrets import all_held_values
+from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.narration import tell_call
 from dotagent.agent.playbooks import arguments_name_dot, daemon_addresses, dot_names
 from dotagent.agent.yolo_log import note_checkpoint
@@ -341,6 +342,15 @@ class _PausedClock:
 
     def lasting(self) -> tuple[OwnerWord, ...]:
         return self._inner.lasting()
+
+    async def leave_check(self, info: ActionInfo, check: CheckToPass) -> LeftCheck:
+        return await self._inner.leave_check(info, check)
+
+    def ready_check(self, host: str) -> CheckToPass | None:
+        return self._inner.ready_check(host)
+
+    def check_window_opened(self, host: str) -> None:
+        self._inner.check_window_opened(host)
 
 
 def _with_approval_note(result: ToolResult, note: str) -> ToolResult:

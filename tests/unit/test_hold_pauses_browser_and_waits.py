@@ -83,7 +83,8 @@ async def test_every_browser_tool_that_is_not_a_read_is_refused_during_a_hold() 
     ctx = cast(ToolContext, MagicMock(runtime=runtime, browser=MagicMock(current_url=lambda _: "")))
     tools = {tool.spec.name: tool for tool in (*build_browser_tools(), *build_browser_action_tools())}
     assert tools.keys() >= _READS
-    for name in tools.keys() - _READS:
+    # The window of a human check opens at the owner's word, for their hand (item 4080).
+    for name in tools.keys() - _READS - {"browser_handoff"}:
         with pytest.raises(DesktopInputPaused):
             await tools[name].prepare({}, ctx)
     for name in ("browser_snapshot", "browser_screenshot"):

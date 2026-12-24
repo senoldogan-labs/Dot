@@ -223,6 +223,9 @@ public enum AskDecider: Sendable, Equatable, Hashable {
 
 /// An ask left in the transcript where it was asked (plan §13 B1): pending while the dock holds it, then what was decided
 /// and by whom.
+/// The severity an anchor of a human check left to the owner has (item 4080), whose record is a hand-off's.
+public let humanCheckSeverity: String = "human_check"
+
 public struct AskAnchor: Sendable, Equatable, Hashable {
     public let id: String
     public let approvalId: String
@@ -1119,9 +1122,9 @@ private func askedAnchor(_ event: EventRecord, autoLines: Bool) -> AskAnchor? {
     let status: String =
         auto ? (event.data["status"]?.string ?? "approved") : (event.kind == "question_left" ? "left" : "pending")
     let decider: AskDecider? = auto ? .automatic(event.data["decided_by"]?.string ?? "") : nil
-    let severity: String = event.data["severity"]?.string ?? ""
-    let choices: [AskOption] = choiceOptions(
-        severity: severity, args: event.data["args"]?.object ?? [:], kept: event.data["kept_until"]?.double != nil)
+    let args: [String: JSONValue] = event.data["args"]?.object ?? [:]
+    let severity: String = humanCheckHost(args) == nil ? event.data["severity"]?.string ?? "" : humanCheckSeverity
+    let choices: [AskOption] = choiceOptions(severity: severity, args: args, kept: event.data["kept_until"]?.double != nil)
     return AskAnchor(
         id: "ask:\(approval)", approvalId: approval, severity: severity, summary: askLine(event.data), status: status,
         decider: decider, note: event.data["note"]?.string ?? "", choices: choices,
@@ -1305,8 +1308,9 @@ private func settledRunItems(
     return items
 }
 
-/// An ask's line: a question's own words, else its summary.
+/// An ask's line: a question's own words, the site of a human check, else its summary.
 private func askLine(_ data: [String: JSONValue]) -> String {
+    if let host: String = humanCheckHost(data["args"]?.object ?? [:]) { return host }
     if data["severity"]?.string == "question", let question: String = data["args"]?["question"]?.string, !question.isEmpty { return question }
     if data["severity"]?.string == "secret", let label: String = data["args"]?["label"]?.string, !label.isEmpty { return label }
     return data["summary"]?.string ?? ""

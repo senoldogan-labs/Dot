@@ -172,7 +172,7 @@ async def test_a_press_goes_to_where_the_check_stopped_and_the_guard_weighs_that
     page = _page_of(main)
     weighed: list[tuple[float, float]] = []
 
-    async def guard(x: float, y: float) -> None:
+    async def guard(x: float, y: float, said: str, around: str) -> None:
         weighed.append((x, y))
 
     outcome = await pass_human_check(page, 5.0, guard)
@@ -223,7 +223,7 @@ async def test_a_pixel_with_another_element_over_it_is_not_pressed_and_is_not_we
     page = _page_of(main)
     weighed: list[tuple[float, float]] = []
 
-    async def guard(x: float, y: float) -> None:
+    async def guard(x: float, y: float, said: str, around: str) -> None:
         weighed.append((x, y))
 
     outcome = await pass_human_check(page, 5.0, guard)
@@ -250,7 +250,7 @@ async def test_a_check_gone_between_the_read_and_the_press_is_not_pressed_at_its
 async def test_a_refusal_of_the_guard_stops_the_press() -> None:
     page = _page_of(_Frame([_reading(_CHECKBOX)]))
 
-    async def refuse(x: float, y: float) -> None:
+    async def refuse(x: float, y: float, said: str, around: str) -> None:
         raise ToolExecutionError("Nothing was pressed: a button that pays is there.", {"x": x, "y": y})
 
     with pytest.raises(ToolExecutionError):
@@ -259,7 +259,13 @@ async def test_a_refusal_of_the_guard_stops_the_press() -> None:
     assert page.mouse.calls == []
 
 
-_HOLD = {"kind": "human_check", "role": "hold", "box": [100, 100, 200, 48], "text": "Press & Hold"}
+_HOLD = {
+    "kind": "human_check",
+    "role": "hold",
+    "box": [100, 100, 200, 48],
+    "text": "Press & Hold",
+    "around": "Press & Hold to confirm you are a human",
+}
 
 
 async def test_a_hold_whose_page_stops_answering_is_not_ended_as_a_button_that_went_away() -> None:

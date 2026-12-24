@@ -262,6 +262,13 @@ class RemoteHold:
             with self.mutex:
                 self._writers -= 1
 
+    @_serialized
+    def refuse_while_unfinished(self) -> None:
+        """Refuse while earlier work of the agent's may still act on the Mac, but not for the owner's own hold: for what
+        opens at their word and for their hand (the window of a human check, item 4080)."""
+        if (reason := self._unfinished_reason()) is not None:
+            raise DesktopInputPaused(reason)
+
     def refuse_while_held(self) -> None:
         """Refuse what must not even begin under a live hold and may take minutes before it changes anything (a Chrome
         that waits for the owner's Allow): no admission is taken, so a hold asked for meanwhile is given at once."""
@@ -679,10 +686,14 @@ class RemoteHold:
 
     def _agent_pause_reason(self) -> str | None:
         self._expire(hold_clock())
+        if self._shell_restart is None and (self.lease is not None or self._pending is not None):
+            return "for owner control"
+        return self._unfinished_reason()
+
+    def _unfinished_reason(self) -> str | None:
+        """Which earlier work of the agent's may still act on the Mac, and pauses it whoever holds the Mac."""
         if self._shell_restart is not None:
             return "until managed shell clearance after restart is confirmed"
-        if self.lease is not None or self._pending is not None:
-            return "for owner control"
         if any(stop.is_set() or q.is_set() for stop, q in self._shells.items()):
             return "until a managed shell group is confirmed stopped; check its processes on the Mac"
         if any(worker.quarantined for worker in self._workers.values()):

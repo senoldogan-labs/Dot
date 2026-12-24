@@ -77,6 +77,29 @@ _BIG_HOLD_PAGE: str = _HOLD_PAGE.replace(
     "<h1>Access starts here</h1>", "<h1>Access starts here</h1>" + "<div><span>row of a long feed</span></div>" * 12000
 )
 
+# A bank's own button to hold: nothing around it asks whether anybody is human. What is pressed is counted in the title.
+_BANK_HOLD_PAGE: str = """<!doctype html><html><head><title>0</title></head><body>
+<h1>Send money</h1>
+<div style="width:400px;padding:20px"><p>To Ada Lovelace, today. This site is protected by reCAPTCHA.</p>
+<button style="width:200px;height:48px">Hold to confirm</button></div>
+<script>document.querySelector('button').addEventListener('pointerdown', () => { document.title = '1'; });</script>
+</body></html>"""
+
+# A widget's button in a frame of another site, and the question beside the frame, as such checks are drawn.
+_HOLD_WIDGET_PAGE: str = """<!doctype html><html><head><title>Widget</title></head><body style="margin:0">
+<div role="button" style="width:253px;height:50px;border:1px solid #333">Press &amp; Hold</div>
+<script>
+const b = document.querySelector('div');
+b.addEventListener('pointerdown', () => setTimeout(() => parent.postMessage({done: true}, '*'), 600));
+</script></body></html>"""
+
+_FRAMED_HOLD_PAGE: str = """<!doctype html><html><head><title>Before we continue</title></head><body>
+<h1>Before we continue...</h1>
+<div id="ask"><p>Robot or human? Activate and hold the button to confirm that you\u2019re human.</p>
+<iframe src="http://localhost:%(widget)s/hold_widget" width="310" height="100" style="border:0"></iframe></div>
+<script>addEventListener('message', () => { document.getElementById('ask').remove(); });</script>
+</body></html>"""
+
 _WIDGET_PAGE: str = """<!doctype html><html><head><title>hCaptcha</title></head><body style="margin:0">
 <div id="checkbox" role="checkbox" aria-checked="false"
      style="width:24px;height:24px;margin:24px;border:1px solid #333"></div>
@@ -151,6 +174,9 @@ class _Handler(BaseHTTPRequestHandler):
             "/covered_hold": _COVERED_HOLD_PAGE,
             "/sliding_hold": _SLIDING_HOLD_PAGE,
             "/big_hold": _BIG_HOLD_PAGE,
+            "/bank_hold": _BANK_HOLD_PAGE,
+            "/hold_widget": _HOLD_WIDGET_PAGE,
+            "/framed_hold": _FRAMED_HOLD_PAGE % {"widget": self.widget_port},
             "/covered_checkbox": _COVERED_CHECKBOX_PAGE % {"widget": self.widget_port},
             "/widget": _WIDGET_PAGE,
             "/checkbox": _CHECKBOX_PAGE % {"widget": self.widget_port},
@@ -230,6 +256,24 @@ async def test_a_press_and_hold_button_is_held_until_the_widget_lets_the_page_go
     # The page's modal goes only if the page's own 1 s timer ran to its end while the pointer was down.
     assert "Press & Hold" not in (outcome.view.body if outcome.view else "")
     assert took < 4.0, took
+
+
+async def test_a_button_to_hold_that_asks_nobody_whether_they_are_human_is_no_check(
+    browser: BrowserSession, site: str
+) -> None:
+    """This tool presses without asking, so a bank's "Hold to confirm" was held for it (item 4080)."""
+    outcome, _ = await _check(browser, "bank_hold", f"{site}/bank_hold")
+
+    assert outcome.result == "none" and outcome.did == (), outcome
+    assert (await browser.run_script("bank_hold", "document.title", 5.0, False)).text == '"0"'
+
+
+async def test_a_button_to_hold_in_a_frame_is_a_check_by_the_question_beside_the_frame(
+    browser: BrowserSession, site: str
+) -> None:
+    outcome, _ = await _check(browser, "framed_hold", f"{site}/framed_hold")
+
+    assert outcome.result == "passed" and outcome.role == "hold", outcome
 
 
 async def test_a_checkbox_in_another_origin_is_pressed_at_its_own_pixels(browser: BrowserSession, site: str) -> None:

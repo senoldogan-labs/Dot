@@ -282,6 +282,10 @@ struct ChatScreen: View {
     /// The chat's run can be watched live, and the owner watches it (item 4039).
     @State private var offersLive: Bool = false
     @State private var watchesLive: Bool = false
+    /// The Mac's screen over the chat, where the owner passes a human check Dot left to them (item 4080). One cover
+    /// stands over a chat at a time: asked for from the live view's card, it waits until that has closed.
+    @State private var watchesMac: Bool = false
+    @State private var macAfterLive: Bool = false
     @State private var panel: ChatPanel?
     @State private var galleryFocus: GalleryItem?
     @State private var dockFolded: Bool = false
@@ -577,6 +581,12 @@ struct ChatScreen: View {
         AskDockActions(
             decide: { ask, approve, note, remember in model.decide(ask, approve: approve, note: note, remember: remember, thread: thread) },
             allowPayment: { ask in model.approvePayment(ask, allowing: true) },
+            openCheck: { ask in
+                model.decide(ask, approve: true, note: "", remember: false, thread: thread)
+                macAfterLive = watchesLive
+                watchesMac = !watchesLive
+                watchesLive = false
+            },
             giveSecret: { ask, value in model.giveSecret(ask, value: value) },
             giveSecrets: { ask, answers in model.giveSecrets(ask, answers: answers) },
             showed: { id in seenAsks.insert(id) },
@@ -641,9 +651,14 @@ struct ChatScreen: View {
                     entries: dockWithChoices, actor: actorName,
                     actions: askActions),
                 headRoom: headerClearance(work, hero: mascotHero(items: drawn.items, placeholder: placeholder != nil)),
-                offered: $offersLive, fullScreen: $watchesLive)
+                offered: $offersLive, fullScreen: $watchesLive,
+                closed: {
+                    watchesMac = watchesMac || macAfterLive
+                    macAfterLive = false
+                })
             .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
+            .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
     }
 
     /// What happens to the chat while it stands. Apart from ``face(_:placeholder:work:drawings:)``, since one chain of both takes

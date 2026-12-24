@@ -121,7 +121,7 @@ def _view_header(view: PageView) -> str:
         parts.append(f"HTTP {view.status}")
     parts.append("changes only" if view.mode == "delta" else "full view")
     if view.challenge:
-        parts.append("a challenge page: browser_captcha presses its check, browser_handoff hands it to the owner")
+        parts.append("a challenge page: browser_captcha presses its check, browser_handoff leaves it to the owner")
     if view.overlays > 0:
         boxes: str = "a dialog is" if view.overlays == 1 else f"{view.overlays} dialogs are"
         parts.append(f"{boxes} open in front of the page; answer or close it before acting on the page behind")

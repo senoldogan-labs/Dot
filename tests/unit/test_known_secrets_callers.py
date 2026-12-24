@@ -41,6 +41,9 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "agent/executor.py:_record_yolo": (True,),
     "agent/loop_state.py:remember_loop_state": (True,),
     "agent/gate.py:_shown": (True,),
+    # The card of a human check left for the owner (item 4080), and the address it is left with.
+    "agent/gate.py:RunGate.leave_check": (True,),
+    "tools/browser.py:_left": (True,),
     "agent/loop.py:_compact": (True,),
     # The open acts of a run sent back to look at them (item 2096), masked as a call's own event masks its action.
     "agent/loop.py:emit_evidence_reminder": (True,),

@@ -36,6 +36,8 @@
         case secrets = "n2-secrets"
         /// A hand-off.
         case handoff = "n2-handoff"
+        /// A human check left on its card by a run that went on (item 4080).
+        case check = "n2-check"
         /// The asks a finished run left and went on without (item 2223: the phone once showed only "Dot asked and went
         /// on"): a question with options, one of free text, a secret, a card of several secrets and a kept step.
         case left = "n2-left"
@@ -384,6 +386,13 @@
                   "args":{"header":"Appointment","question":"Which day suits you for the dentist?","multiple":false,
                     "options":[{"label":"Tuesday afternoon","recommended":true},{"label":"Thursday morning"}]}}]
                 """#
+            case .check:
+                #"""
+                [{"id":"apr_c","run_id":"run_b","created_at":1,"status":"left","tool":"browser_handoff","severity":"handoff",
+                  "summary":"shop.example asks whether you are human","kept_until":9999999999,
+                  "args":{"target":"https://shop.example/users/sign_in",
+                    "human_check":{"url":"https://shop.example/users/sign_in","challenge":"Just a moment..."}}}]
+                """#
             case .handoff:
                 #"""
                 [{"id":"apr_4","run_id":"run_b","created_at":1,"status":"pending","tool":"browser_click","severity":"handoff",
@@ -397,7 +406,7 @@
             switch self {
             case .failed, .failedEnds, .runEnds: "failed"
             case .stoppedAsk: "cancelled"
-            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote:
+            case .deleted, .restated, .shownPage, .charts, .products, .postCards, .left, .check, .queueIdle, .editedFile, .recovered, .lines, .notices, .quote:
                 "done"
             default: "running"
             }

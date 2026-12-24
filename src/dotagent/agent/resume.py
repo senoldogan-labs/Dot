@@ -33,6 +33,7 @@ from pydantic import JsonValue
 
 from dotagent.agent.compact import pending_calls
 from dotagent.agent.continuity import named_ids
+from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.owner_words import said_text
 from dotagent.agent.plan import PlanPayload, plan_lines
 from dotagent.agent.progress import can_ask_user, question_mode
@@ -661,6 +662,15 @@ class _NoAnswers:
 
     def lasting(self) -> tuple[OwnerWord, ...]:
         raise PolicyDenied("a call that is only classified holds no words of the owner", {})
+
+    async def leave_check(self, info: ActionInfo, check: CheckToPass) -> LeftCheck:
+        raise PolicyDenied("a call that is only classified leaves nothing to the owner", {"tool": info.tool})
+
+    def ready_check(self, host: str) -> CheckToPass | None:
+        raise PolicyDenied("a call that is only classified opens no window", {"host": host})
+
+    def check_window_opened(self, host: str) -> None:
+        raise PolicyDenied("a call that is only classified opens no window", {"host": host})
 
 
 async def _action_of(call: ToolCall, context: ToolContext) -> ActionInfo | None:

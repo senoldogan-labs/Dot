@@ -19,6 +19,14 @@ from dotagent.agent.declined import (
     refusal_text,
     still_declined,
 )
+from dotagent.agent.human_checks import (
+    READY_TTL_S,
+    CheckToPass,
+    LeftCheck,
+    check_args,
+    check_digest,
+    check_summary,
+)
 from dotagent.agent.owner_words import checked_text, lasting, reviewed, typed
 from dotagent.agent.parking import (
     EXACT_KEY,
@@ -422,6 +430,10 @@ class RunGate:
         self._sends_allowed: frozenset[str] = frozenset()
         self._owner_answers_sends: bool = False
         self._owner_away: bool = False
+        # Where a human check the run could not pass is left to the owner (item 4080), None where nobody is asked; and
+        # the checks they said they are ready to pass now, by site, whose window this run may open.
+        self._check_parking: Parking | None = None
+        self._ready_checks: dict[str, tuple[CheckToPass, float]] = {}
 
     @property
     def instructions(self) -> tuple[str, ...]:
@@ -544,6 +556,58 @@ class RunGate:
         """Keep the sends of a chat of Dot's own initiative for the owner's yes where ``parking`` says (item 922), and
         let a yes given to one through there; None for a run of any other chat."""
         self._send_parking = parking
+
+    @property
+    def check_parking(self) -> Parking | None:
+        """Where this run leaves a human check it could not pass (item 4080); a run it delegates leaves its there."""
+        return self._check_parking
+
+    def leave_checks_for(self, parking: Parking | None) -> None:
+        """Leave the human checks the run cannot pass to the owner where ``parking`` says (item 4080); None for a run
+        that asks nobody (an eval's)."""
+        self._check_parking = parking
+
+    async def leave_check(self, info: ActionInfo, check: CheckToPass) -> LeftCheck:
+        """Leave ``check``, which the step ``info`` hands over, to the owner on a card, one for its site in the chat
+        (item 4080). Nothing waits for it, in any mode: it is no question about what the run may do. One they skipped
+        stays skipped until they write in the chat again."""
+        parking: Parking | None = self._check_parking
+        if parking is None:
+            return LeftCheck(how="unkept", approval_id=None)
+        digest: str = check_digest(check.host)
+        skipped: ApprovalRecord | None = await self._approvals.skipped(digest, parking)
+        if skipped is not None:
+            return LeftCheck(how="skipped", approval_id=skipped.id)
+        known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+        kept: Kept | None = await self._approvals.keep(
+            self._run_id,
+            info.tool,
+            check_summary(check.host),
+            "handoff",
+            {**_describe(masked_action(info, known)), **check_args(check)},
+            digest,
+            parking,
+        )
+        if kept is None:
+            return LeftCheck(how="unkept", approval_id=None)
+        log.info("human_check_left", run_id=self._run_id, approval_id=kept.record.id, created=kept.created)
+        return LeftCheck(how="left" if kept.created else "waits", approval_id=kept.record.id)
+
+    def ready_for_check(self, check: CheckToPass, said_at: float) -> None:
+        """The owner said at ``said_at`` that they are ready to pass ``check`` (item 4080): this run may open its
+        window, until it did, for as long as they can be thought to wait for it (:data:`READY_TTL_S`). Their word may
+        have waited in the chat's queue before it reached the run."""
+        self._ready_checks[check.host] = (check, said_at + READY_TTL_S)
+
+    def ready_check(self, host: str) -> CheckToPass | None:
+        """The check of ``host`` the owner is ready to pass now; ``None`` when they have not said so to this run, or
+        said it too long ago."""
+        check, until = self._ready_checks.get(host, (None, 0.0))
+        return check if time.time() < until else None
+
+    def check_window_opened(self, host: str) -> None:
+        """The window for the check of ``host`` is open: another one needs the owner's word again."""
+        self._ready_checks.pop(host, None)
 
     def keep_for(self, parking: Parking | None) -> None:
         """Keep the steps the run hands to the owner that nobody answers in time, as ``parking`` says (item 482); None

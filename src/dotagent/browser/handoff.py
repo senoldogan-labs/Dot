@@ -2,8 +2,10 @@
 
 A Cloudflare challenge can tell a Chrome that speaks DevTools from one that does not. So Dot's browser closes, the same
 profile opens in an ordinary window of the same Chrome, with none of the automation switches and with the profile's own
-keychain, and the user passes the check there. Dot sees it in the profile's cookie and history files, quits the window,
-so that Chrome writes its cookies (``cf_clearance``) into the profile, and starts its own browser on it again
+keychain, and the user passes the check there. It opens once they said they are ready (item 4080), and they do the
+passing. Dot sees a challenge page passed in the profile's cookie and history files; a check inside a page leaves no
+mark there, so its window ends when the user closes it or writes in the chat. Dot then quits the window, so that Chrome
+writes its cookies (``cf_clearance``) into the profile, and starts its own browser on it again
 (:meth:`dotagent.browser.session.BrowserSession.hand_off`).
 """
 
@@ -13,8 +15,9 @@ import os
 import signal
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from dotagent.browser.challenge import challenge_title
@@ -46,6 +49,15 @@ _HOW: dict[Shown, str] = {
     "clearance": "the site gave a cf_clearance cookie",
     "page": "the page opened past its check",
 }
+
+
+class WindowEnd(NamedTuple):
+    """How the wait at the window ended: whether the check of its page is over, in words, and whether the wait's time
+    ran out."""
+
+    passed: bool
+    how: str
+    timed_out: bool
 
 
 async def open_window(profile: Path, url: str, channel: str) -> int:
@@ -97,11 +109,19 @@ async def _start(profile: Path, app: Path, switches: list[str]) -> int:
 
 
 async def wait_passed(
-    profile: Path, url: str, since: float, pid: int, timeout_s: float, seen: str | None = None
-) -> tuple[bool, str]:
+    profile: Path,
+    url: str,
+    since: float,
+    pid: int,
+    timeout_s: float,
+    seen: str | None,
+    owner_wrote: Callable[[], bool],
+) -> WindowEnd:
     """Wait until the check of ``url`` is passed in the window of the Chrome ``pid`` opened at ``since``, the user
-    quits it, or ``timeout_s`` passes: whether it passed, and how the wait ended. ``seen`` is the title of the
-    challenge page as Dot's browser showed it (:func:`window_shows`)."""
+    quits it or writes in the chat (``owner_wrote``), or ``timeout_s`` passes. ``seen`` is the title of the challenge
+    page as Dot's browser showed it (:func:`window_shows`), ``None`` for a check inside a page: neither the title of
+    such a page nor a clearance cookie, which Cloudflare also gives for a page view alone, says anything of its check,
+    so until a challenge was read in the window only the user ends the wait."""
     deadline: float = time.monotonic() + timeout_s
     challenged: bool = False
     page_since: float | None = None
@@ -109,17 +129,29 @@ async def wait_passed(
         shown: Shown = await asyncio.to_thread(window_shows, profile, url, since, seen)
         now: float = time.monotonic()
         challenged = challenged or shown == "challenge"
+        whole_page: bool = challenged or seen is not None
         page_since = (now if page_since is None else page_since) if shown == "page" else None
-        if shown == "clearance" or (page_since is not None and (challenged or now - page_since >= _SETTLE_S)):
-            return True, _HOW[shown]
+        stood: bool = page_since is not None and seen is not None and now - page_since >= _SETTLE_S
+        if (shown == "clearance" and whole_page) or (shown == "page" and challenged) or stood:
+            return WindowEnd(True, _HOW[shown], False)
         if await asyncio.to_thread(profile_holder_pid, profile) != pid:
             # The user quit the window: what it held is in the profile's files now, and nothing in them is stale.
             shown = await asyncio.to_thread(window_shows, profile, url, since, seen)
-            how: str = _HOW.get(shown, "")
-            return bool(how), how or "the window was closed before the check was passed"
+            return _closed_by_user(shown, whole_page)
+        if owner_wrote():
+            return WindowEnd(shown != "challenge", "the user wrote in the chat", False)
         if now >= deadline:
-            return False, f"the check was not passed within {timeout_s:.0f} s"
+            return WindowEnd(False, f"the check was not passed within {timeout_s:.0f} s", True)
         await asyncio.sleep(_POLL_S)
+
+
+def _closed_by_user(shown: Shown, whole_page: bool) -> WindowEnd:
+    """What a window the user closed says of its check, by what it last showed: a challenge page (``whole_page``) says
+    itself whether it was passed, and a check inside a page is over when they say so by closing it."""
+    if not whole_page:
+        return WindowEnd(True, "the user closed the window", False)
+    how: str = _HOW.get(shown, "")
+    return WindowEnd(bool(how), how or "the window was closed before the check was passed", False)
 
 
 async def close_window(profile: Path, pid: int) -> None:
@@ -136,7 +168,7 @@ async def close_window(profile: Path, pid: int) -> None:
     raise BrowserError("the Chrome window did not quit; quit it, then use the browser again", {"pid": pid})
 
 
-def window_shows(profile: Path, url: str, since: float, seen: str | None = None) -> Shown:
+def window_shows(profile: Path, url: str, since: float, seen: str | None) -> Shown:
     """What the files of ``profile`` say of the check of ``url`` since ``since`` (seconds since 1970): a
     ``cf_clearance`` cookie written for the site, else the title of the site's page visited last. A challenge page
     says its title in the language Chrome asks for, so the one Dot's browser showed for it, ``seen``, is a

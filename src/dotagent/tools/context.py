@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.policy.payment_allow import PaymentAllowance
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode
@@ -44,6 +45,18 @@ class Gate(Protocol):
         """The owner's words the run holds that may be kept beyond it (item 2611): all but their secret notes."""
         ...
 
+    async def leave_check(self, info: ActionInfo, check: CheckToPass) -> LeftCheck:
+        """Leave a human check the run could not pass to the owner on a card (item 4080); the run goes on."""
+        ...
+
+    def ready_check(self, host: str) -> CheckToPass | None:
+        """The check of ``host`` the owner said they are ready to pass now, for this run to open its window."""
+        ...
+
+    def check_window_opened(self, host: str) -> None:
+        """The window for the check of ``host`` is open: another one needs the owner's word again."""
+        ...
+
 
 def _untainted() -> bool:
     """A context outside a run of the loop, which has read nothing third parties can author."""
@@ -59,9 +72,12 @@ class OwnerWords(Protocol):
     """The owner's own messages that reached a run and that its model has not read yet (item 1685): a tool that waits
     (``wait_until``) gives way to one, so that the model reads it at once rather than when the wait ends. Only the
     owner's own words count, not a note about a reaction nor one of Dot's from another run. A wait gives way to a
-    message once: :meth:`heed_owner` says it did, and a later wait does not end on the same message again."""
+    message once: :meth:`heed_owner` says it did, and a later wait does not end on the same message again.
+    :meth:`owner_messages` counts those they wrote of their own accord, without their answers to cards."""
 
     def owner_unread(self) -> bool: ...
+
+    def owner_messages(self) -> int: ...
 
     def heed_owner(self) -> None: ...
 

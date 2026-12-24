@@ -124,6 +124,16 @@ public struct Ask: Sendable, Equatable, Identifiable {
     public var choiceCard: Bool = false
     /// The payment click of a hand-off that Dot may make itself if the owner allows it (item 2965), nil for any other ask.
     public var allowablePayment: AllowablePayment?
+    /// The site whose human check Dot could not pass (item 4080), nil for any other ask. Nothing waits for its card, and a
+    /// yes says that the owner is ready: the page then opens for them on the Mac.
+    public var checkHost: String?
+}
+
+/// The site of a human check left to the owner (item 4080), from its record's or event's `args`; nil for any other ask.
+/// Pure.
+public func humanCheckHost(_ args: [String: JSONValue]) -> String? {
+    guard let url: String = args["human_check"]?["url"]?.string else { return nil }
+    return URL(string: url)?.host() ?? url
 }
 
 /// A question's options from its record's or event's `args` (item 192); a question stored before options had
@@ -201,6 +211,7 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
         default: .approval
         }
     let kept: Bool = record.keptUntil != nil
+    let checkHost: String? = kind == .handoff ? humanCheckHost(args) : nil
     let options: [AskOption] = askOptions(args)
     let flags: [String] = (args["flags"]?.array ?? []).compactMap(\.string)
     let typedShell: Bool = args["kind"]?.string == "shell" && record.tool != "shell"
@@ -211,15 +222,17 @@ public func ask(of record: ApprovalRecord, chatRuns: Set<String>) -> Ask {
         switch kind {
         case .question: args["question"]?.string ?? record.summary
         case .secret: args["label"]?.string ?? record.summary
-        case .approval, .handoff: record.summary
+        case .approval, .handoff: checkHost ?? record.summary
         }
     var made: Ask = Ask(
         id: record.id, runId: record.runId, kind: kind, tool: record.tool, text: text,
         why: kind == .secret ? (args["why"]?.string ?? "") : "",
-        target: [args["target"]?.string, args["body"]?.string].compactMap { $0 }.filter { !$0.isEmpty && !text.contains($0) }.joined(separator: "\n\n"),
+        target: checkHost != nil
+            ? "" : [args["target"]?.string, args["body"]?.string].compactMap { $0 }.filter { !$0.isEmpty && !text.contains($0) }.joined(separator: "\n\n"),
         options: options, topic: args["header"]?.string ?? "", multiple: args["multiple"]?.bool == true, rememberable: rememberable, kept: kept,
         fromHelper: !chatRuns.contains(record.runId), createdAt: record.createdAt, flags: kind == .approval ? flags : [],
         service: kind == .approval && !kept ? args["target"]?.string.flatMap { knownService(address: $0) } : nil)
+    made.checkHost = checkHost
     if kind == .secret { made.secretFields = secretFields(of: args) }
     made.choiceCard = !choiceOptions(severity: record.severity, args: args, kept: kept).isEmpty
     if kind == .handoff, !kept, args["allowable"]?.bool == true, let pays = args["pays"] {

@@ -52,6 +52,7 @@ final class ChatNoticesTests: XCTestCase {
         XCTAssertTrue(anchorStandsAsNotice(status: "denied", severity: "high"))
         XCTAssertFalse(anchorStandsAsNotice(status: "denied", severity: "question"))
         XCTAssertFalse(anchorStandsAsNotice(status: "denied", severity: "handoff"))
+        XCTAssertFalse(anchorStandsAsNotice(status: "denied", severity: humanCheckSeverity), "a skipped check is no refusal")
         XCTAssertFalse(anchorStandsAsNotice(status: "approved", severity: "secret"))
         XCTAssertFalse(anchorStandsAsNotice(status: "pending", severity: "secret"))
         XCTAssertFalse(anchorStandsAsNotice(status: "left", severity: "question"))

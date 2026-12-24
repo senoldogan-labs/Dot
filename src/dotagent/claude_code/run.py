@@ -617,11 +617,14 @@ class OwnerUnread:
         self._sent: int = 0
         self._taken: int = 0
         self._heeded: int = 0
+        self._written: int = 0
         self._changed: asyncio.Event = asyncio.Event()
 
-    def sent(self) -> None:
-        """An owner's own message went to the program."""
+    def sent(self, written: bool) -> None:
+        """An owner's own message went to the program: one they had ``written`` of their own accord, or their answer to
+        a card."""
         self._sent += 1
+        self._written += written
         self._changed.set()
 
     def taken(self) -> None:
@@ -630,6 +633,9 @@ class OwnerUnread:
 
     def owner_unread(self) -> bool:
         return self._sent > max(self._taken, self._heeded)
+
+    def owner_messages(self) -> int:
+        return self._written
 
     def heed_owner(self) -> None:
         self._heeded = self._sent
@@ -1418,7 +1424,7 @@ class _Follow:
         await uncancelled(self._keep_steer(sent, note))
         own: bool = sent.owners_own()
         if own:
-            self.quiet.owner.sent()
+            self.quiet.owner.sent(sent.unasked())
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
         await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.length))

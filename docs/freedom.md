@@ -33,14 +33,16 @@ keyboard while the owner is at the Mac waits for them to step away (item 1890, t
 2007 and 2489, `"auto"` by default) changes how such a step is sent, not what the gate answers about it
 (`test_freedom_contract.py` classifies every desktop row alike with it "auto" and "cua" as with it off).
 
-The other wait outside the gate is a Cloudflare challenge page (item 4071). The third `browser_captcha` call in a row
-that leaves one standing hands it to the owner, as `browser_handoff` does when the run calls it: Dot's browser closes,
-the page opens in a plain Chrome window, the owner is notified, and the run waits until the check is passed there, 300 s
-at most (600 s when `browser_handoff` is asked to wait longer). No approval is asked and no card is left: it waits in
-every mode, a run nobody watches too, and it is refused at once while another chat works in Dot's browser. It is the
-owner's word of 2026-12-24: "3 başarısız denemeden sonra handoff'a düş ve kullanıcıyı bekletmeden bildirim
-gönder" (after three failed tries fall back to the hand-over, and send the notification without keeping the owner
-waiting).
+The other place outside the gate is a human check Dot could not pass (items 4071 and 4080). The third try of
+`browser_captcha` in a row that leaves one standing leaves it to the owner, as `browser_handoff` does when the run calls
+it: a card on the chat, one for each site, and a notification, in every mode. **Nothing waits for that card**, and it is
+no question about what the run may do: the run goes on without the page. Only the owner's yes, which says that they are
+ready, opens the page in a plain Chrome window, and the run that yes reaches waits there until they passed the check,
+closed the window or wrote in the chat, 300 s at most (600 s when `browser_handoff` is asked to wait longer); it is
+refused at once while another chat works in Dot's browser. It is the owner's word of 2026-12-24: "3 başarısız denemeden
+sonra handoff'a düş ve kullanıcıyı bekletmeden bildirim gönder" (after three failed tries fall back to the hand-over,
+and send the notification without keeping the owner waiting), and later that day "recaptcha ve cloudflare sistem kendi
+cözebilmeli beni beklemesin" (the system must be able to pass reCAPTCHA and Cloudflare itself, and not wait for me).
 
 ## The exceptions, with the code that makes each
 

@@ -209,6 +209,26 @@ final class ChatRulesTests: XCTestCase {
                 .map(\.answer), ["Pro", "Dot"])
     }
 
+    /// Item 4080: a human check the run left has its site for its words, whatever language the daemon's summary is in, and
+    /// no box with the address; a hand-off with no check is as it was.
+    func testAHumanCheckTheRunLeftNamesItsSite() throws {
+        let json = #"""
+            [
+              {"id":"check","run_id":"run_a","created_at":1,"status":"left","tool":"browser_handoff","summary":"shop.example asks","severity":"handoff",
+               "args":{"target":"https://shop.example/users/sign_in","human_check":{"url":"https://shop.example/users/sign_in","challenge":null}},
+               "note":"","kept_until":99},
+              {"id":"hand","run_id":"run_a","created_at":2,"status":"left","tool":"handoff","summary":"File the invoice","severity":"handoff",
+               "args":{"target":"file it"},"note":"","kept_until":99}
+            ]
+            """#
+        let records: [ApprovalRecord] = try JSONDecoder().decode([ApprovalRecord].self, from: Data(json.utf8))
+        let asks: [Ask] = records.map { ask(of: $0, chatRuns: ["run_a"]) }
+        XCTAssertEqual(asks.map(\.checkHost), ["shop.example", nil])
+        XCTAssertEqual(asks.map(\.text), ["shop.example", "File the invoice"])
+        XCTAssertEqual(asks.map(\.target), ["", "file it"])
+        XCTAssertEqual(asks.map(\.kept), [true, true])
+    }
+
     /// Item 2982 (the owner's decision of 2026-12-09): the composer's button is the Stop over an empty box while a run
     /// works, and the Send again as soon as there are words; with no run at work it is the Send, and an edit of a queued
     /// message is confirmed, never a Stop.

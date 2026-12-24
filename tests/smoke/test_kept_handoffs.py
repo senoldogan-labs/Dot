@@ -12,21 +12,28 @@ A question whose card shows all of the step is kept for the owner's yes (item 48
 conversation is taken back; one that does lets the run do that exact step once, the next time asks again; a Skip
 refuses the step at once in that chat until the owner writes there; and what the policy decides now beats a yes given
 earlier.
+
+A human check the run could not pass is left on such a card too (item 4080), one for each site, in every mode: the run
+goes on, and only the owner's yes, which says that they are ready, opens the page for them in a window.
 """
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Literal
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
 from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.agent.gate import TAINT_EVENTS, tainted_after
+from dotagent.agent.human_checks import CHECK_KEY, HANDOFF_TOOL, CheckToPass, ready_text
 from dotagent.agent.manager import RunManager
 from dotagent.agent.parking import KEPT_HERE, handed_back_text
+from dotagent.browser.session import BrowserSession
+from dotagent.browser.types import HandoffOutcome, HumanCheckOutcome, PageView
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import RunConflict
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
@@ -523,3 +530,150 @@ async def test_with_refuse_and_in_yolo_nothing_is_kept(login_env: dict[str, str]
         assert (await _ended(manager, run.id)).status == "done"
         assert all(record.status != "left" for record in await _approvals(runtime, run.id))
         assert (runtime.workspace / "invoice-yolo.txt").read_text() == "filed\n"
+
+
+_SIGN_IN: str = "https://shop.example/users/sign_in"
+_CHALLENGE: str = "Just a moment..."
+_CAPTCHA_TOOL: str = "browser_captcha"
+
+
+def _page(url: str) -> PageView:
+    return PageView(
+        tab_index=1,
+        url=url,
+        title="Sign in",
+        status=200,
+        mode="full",
+        body="- main",
+        overlay="",
+        overlays=0,
+        offscreen_refs=0,
+        tabs=(),
+        notes=(),
+        challenge=False,
+    )
+
+
+@pytest.fixture
+def no_browser(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """Dot's browser on a challenge page that three tries did not pass, with no Chrome behind it; the calls that open
+    the owner's window."""
+    unpassed: HumanCheckOutcome = HumanCheckOutcome(
+        result="unfinished", kind="turnstile", role="checkbox", box=None, text="", seconds=1.0, failures=3
+    )
+
+    async def passed(
+        thread_id: str, url: str, timeout_s: float, hide_secrets: bool, tell: Callable[[], Awaitable[None]], *_: object
+    ) -> HandoffOutcome:
+        await tell()  # the window is up
+        return HandoffOutcome(passed=True, note="it opened", timed_out=False, seconds=9.0, view=_page(url))
+
+    window: AsyncMock = AsyncMock(side_effect=passed)
+    monkeypatch.setattr(BrowserSession, "human_check", AsyncMock(return_value=unpassed))
+    monkeypatch.setattr(BrowserSession, "hand_off", window)
+    monkeypatch.setattr(BrowserSession, "current_url", lambda self, thread_id: _SIGN_IN)
+    monkeypatch.setattr(BrowserSession, "challenge_title_at", AsyncMock(return_value=_CHALLENGE))
+    return window
+
+
+def _browser_on() -> ScriptedTurn:
+    return _turn(ScriptedCall(tool="use_tools", arguments={"group": "browser"}))
+
+
+def _captcha() -> ScriptedTurn:
+    return _turn(ScriptedCall(tool=_CAPTCHA_TOOL, arguments={}))
+
+
+def _hand_off(url: str) -> ScriptedTurn:
+    return _turn(ScriptedCall(tool=HANDOFF_TOOL, arguments={"url": url}))
+
+
+@pytest.mark.parametrize("approvals", ["ask", "yolo"])
+async def test_a_check_dot_cannot_pass_waits_on_one_card_and_the_run_goes_on(
+    login_env: dict[str, str], no_browser: AsyncMock, approvals: ApprovalMode
+) -> None:
+    model: _HeldModel = _HeldModel(
+        [
+            _browser_on(),
+            _captcha(),
+            _hand_off("https://shop.example/cart"),
+            _file("list.txt"),
+            _finish("The list is there; the shop waits for you."),
+            # The run the owner's yes starts: the window opens once, another needs their word again.
+            _hand_off(_SIGN_IN),
+            _hand_off(_SIGN_IN),
+            _finish("Signed in."),
+            # A firing after they skipped it.
+            _captcha(),
+            _finish("Skipped."),
+        ],
+        held=0,
+    )
+    async with _session(login_env, model, "refuse") as (runtime, manager):
+        run: RunRecord = await _start(manager, UI_SOURCE, approvals)
+        ended: RunRecord = await _ended(manager, run.id)
+        assert ended.status == "done", ended
+        no_browser.assert_not_awaited()
+        left: list[ApprovalRecord] = [one for one in await _approvals(runtime, run.id) if one.status == "left"]
+        assert len(left) == 1, left  # one for the site, whichever of its pages asks
+        card: ApprovalRecord = left[0]
+        assert (card.severity, card.tool) == ("handoff", HANDOFF_TOOL)
+        assert card.args[CHECK_KEY] == {"url": _SIGN_IN, "challenge": _CHALLENGE}
+        events: list[EventRecord] = await _events(runtime, run.id)
+        assert f"waits for the user on a card ({card.id})" in _results(events, _CAPTCHA_TOOL)[0]
+        assert f"on a card already ({card.id})" in _results(events, HANDOFF_TOOL)[0]
+
+        await manager.decide(card.id, True, UI_SOURCE, "At the Mac.", None)
+        follow: RunRecord = (await runtime.store.list_runs(1, run.thread_id))[0]
+        assert follow.id != run.id
+        assert (await _ended(manager, follow.id)).status == "done"
+        said: str = ready_text(card.id, CheckToPass(url=_SIGN_IN, challenge=_CHALLENGE), "At the Mac.")
+        messages: list[str] = [message.content for message in await runtime.store.load_messages(run.thread_id, 0)]
+        assert any(said in message for message in messages), messages
+        no_browser.assert_awaited_once()
+        assert no_browser.await_args is not None and no_browser.await_args.args[5] == _CHALLENGE
+        opened, again = _results(await _events(runtime, follow.id), HANDOFF_TOOL)
+        assert "Dot's browser is on the page again" in opened
+        assert "waits for the user on a card" in again
+
+        second: ApprovalRecord = next(one for one in await _approvals(runtime, follow.id) if one.status == "left")
+        await manager.decide(second.id, False, UI_SOURCE, "", None)
+        firing: RunRecord = await manager.start(
+            GOAL,
+            "task",
+            SCRIPTED_MODEL,
+            run.thread_id,
+            SCHEDULE_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            approvals,
+            False,
+            (),
+        )
+        assert (await _ended(manager, firing.id)).status == "done"
+        assert [one for one in await _approvals(runtime, firing.id) if one.status == "left"] == []
+        assert "skipped the check" in _results(await _events(runtime, firing.id), _CAPTCHA_TOOL)[0]
+
+
+async def test_the_owners_yes_reaches_the_run_that_left_the_check_while_it_works(
+    login_env: dict[str, str], no_browser: AsyncMock
+) -> None:
+    model: _HeldModel = _HeldModel(
+        [_browser_on(), _captcha(), _file("list.txt"), _hand_off(_SIGN_IN), _finish("Signed in.")], held=4
+    )
+    async with _session(login_env, model, "refuse") as (runtime, manager):
+        run: RunRecord = await _start(manager, UI_SOURCE, "ask")
+        async with asyncio.timeout(_TIME_LIMIT_S):
+            await model.entered.wait()
+        card: ApprovalRecord = next(one for one in await _approvals(runtime, run.id) if one.status == "left")
+        await manager.decide(card.id, True, UI_SOURCE, "", None)
+        model.release.set()
+        assert (await _ended(manager, run.id)).status == "done"
+        no_browser.assert_awaited_once()
+        assert len(await _runs_of(runtime, run.thread_id)) == 1
+        steers: list[EventRecord] = [event for event in await _events(runtime, run.id) if event.kind == "steer"]
+        assert [(event.data["text"], event.data["vouches"]) for event in steers] == [
+            (ready_text(card.id, CheckToPass(url=_SIGN_IN, challenge=_CHALLENGE), ""), False)
+        ]

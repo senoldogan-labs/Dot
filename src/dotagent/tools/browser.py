@@ -26,6 +26,14 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 
+from dotagent.agent.human_checks import (
+    CAPTCHA_TOOL,
+    HANDOFF_TOOL,
+    CheckToPass,
+    check_address,
+    host_of_check,
+    left_check_text,
+)
 from dotagent.agent.judge import ClickFacts, ClickJudgment, PageCheck, PageFacts, render_page_check
 from dotagent.agent.pages import LIBRARY_HOSTS
 from dotagent.agent.parking import kept_digest
@@ -101,6 +109,7 @@ from dotagent.core.outcomes import (
     tally_of,
 )
 from dotagent.core.paths import uploads_dir, workspace_dir
+from dotagent.core.text import redact_known
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
 from dotagent.notify.owner import tell_owner
@@ -108,9 +117,9 @@ from dotagent.policy.elements import Element, StepAssessment, assessment_for, co
 from dotagent.policy.pace import pace_class, paced_in_batch
 from dotagent.policy.paths import PathClass, classify_path, expand_path
 from dotagent.policy.payment_allow import PaymentAllowance, refusal
-from dotagent.policy.spend import amount_in_label, render_amount, total_on_page
+from dotagent.policy.spend import amount_in_label, find_amounts, render_amount, total_on_page
 from dotagent.policy.types import ActionInfo, ActionKind, Amount, Flag, PaceClass, Risk
-from dotagent.secrets import hold_filled
+from dotagent.secrets import hold_filled, known_secrets
 from dotagent.store.models import VaultRecord
 from dotagent.tools.base import (
     ACTING_MODES,
@@ -131,7 +140,7 @@ from dotagent.tools.base import (
 )
 from dotagent.tools.batch import batch_cut_note, first_steps
 from dotagent.tools.contacts import CONTACTS_TOOL
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.groups import group_of
 from dotagent.tools.meta import USE_TOOLS_TOOL
@@ -175,12 +184,14 @@ _DEFAULT_CONSOLE_LIMIT: int = 30
 _DEFAULT_WAIT_S: float = 10.0
 _QUICK_TIMEOUT_S: float = 45.0
 _SLOW_TIMEOUT_S: float = 120.0
-# A challenge page that browser_captcha left standing this many calls in a row is handed to the owner (item 4071), who
-# gets this long to pass it; a call of browser_handoff may ask for up to the most.
+# A check that this many tries of browser_captcha in a row left standing is left to the owner on a card (items 4071,
+# 4080). Once they are ready, their window stays open this long; a call of browser_handoff may ask for up to the most.
 _HANDOFF_AFTER: int = 3
 _HANDOFF_WAIT_S: float = 300.0
 _MOST_HANDOFF_WAIT_S: float = 600.0
 _HANDOFF_TITLE: str = "Tarayıcıda doğrulamayı geç"
+# The longest title a challenge page is left with; a longer one is a text of the page's own, and no such title.
+_CHALLENGE_TITLE_CHARS: int = 120
 # browser_eval (item 263): the wait for a script's value, by default and at most, the longest script it takes, and how
 # much of the script the summary of the action shows.
 _DEFAULT_SCRIPT_S: float = 30.0
@@ -1282,19 +1293,26 @@ def render_human_check(outcome: HumanCheckOutcome) -> str:
     )
 
 
-def _refuse_a_flagged_press(x: float, y: float, ctx: ToolContext) -> None:
-    """Refuse to press a pixel the last snapshot shows something sensitive under (item 1252), without asking anyone:
-    a check drawn over a button that pays is left to ``browser_act``, which weighs it and asks the user, while this
-    tool runs under the browser's own lock and may not wait for an approval inside it (item 1288).
+# What comes before the words that say what a button to hold does.
+_HELD_TO: re.Pattern[str] = re.compile(r"(?i)^.*\bhold(?:\s+down)?\s+(?:to|and)\s+")
+
+
+def _refuse_a_flagged_press(x: float, y: float, said: str, around: str, ctx: ToolContext) -> None:
+    """Refuse to press a pixel the last snapshot shows something sensitive under (item 1252), a check whose own words
+    (``said``) are, and a button to hold with an amount of money ``around`` it (item 4080), without asking anyone: a
+    check drawn over a button that pays is left to ``browser_act``, which weighs it and asks the user, while this tool
+    runs under the browser's own lock and may not wait for an approval inside it (item 1288).
 
     Only the snapshot's cached lines are read, so nothing here takes the lock the tool already holds."""
     step: Step = Step(action="click_at", x=x, y=y)
-    for ref in _refs_at(x, y, ctx):
-        element: Element | None = _element_at(ref, ctx)
+    shown: list[Element | None] = [_element_at(ref, ctx) for ref in _refs_at(x, y, ctx)]
+    # "Hold to pay" is judged as "pay" is too.
+    named: list[Element] = [Element(role="button", name=words) for words in (said, _HELD_TO.sub("", said))]
+    for element in (*shown, *named):
         if element is None:
             continue
         assessment: StepAssessment = assess_step(step, element, None)
-        if assessment.flags:
+        if assessment.flags or find_amounts(around):
             raise ToolExecutionError(
                 f"Nothing was pressed at {x:.0f},{y:.0f}: the page shows {element.name or element.role!r} there, and "
                 "this tool presses only a check. Press it yourself with browser_act - click_at at that point - which "
@@ -1317,7 +1335,7 @@ def _captcha_tool() -> RegisteredTool:
         target: str = ctx.browser.current_url(ctx.thread_id) or ""
         summary: str = "Find the human check in front of the page and pass it" if args.timeout_s == 8.0 else ""
         return _action(
-            "browser_captcha",
+            CAPTCHA_TOOL,
             "browser_click",
             "low",
             summary or "Find the human check in front of the page",
@@ -1326,20 +1344,20 @@ def _captcha_tool() -> RegisteredTool:
         )
 
     async def run(args: CaptchaArgs, ctx: ToolContext) -> ToolResult:
-        async def press(x: float, y: float) -> None:
+        async def press(x: float, y: float, said: str, around: str) -> None:
             # Whatever this call presses is weighed one pixel at a time, as a click_at of browser_act is.
-            _refuse_a_flagged_press(x, y, ctx)
+            _refuse_a_flagged_press(x, y, said, around, ctx)
 
         outcome: HumanCheckOutcome = await ctx.browser.human_check(
             ctx.thread_id, args.timeout_s, hides_secrets(ctx.approvals), press
         )
         if outcome.failures >= _HANDOFF_AFTER:
-            return await _hand_over_unpassed(outcome, ctx)
+            return await _leave_unpassed(outcome, ctx)
         text: str = render_human_check(outcome)
         if outcome.failures:
             text = (
-                f"{text}\nTry {outcome.failures} of {_HANDOFF_AFTER} on this challenge page: after the last it is "
-                "handed to the owner in a plain window."
+                f"{text}\nTry {outcome.failures} of {_HANDOFF_AFTER} on this check: after the last it is left to the "
+                "owner on a card, and you go on without this page."
             )
         if outcome.view is not None:
             text = f"{text}\n\n{render_page_view(outcome.view, _nonce(), _body_budget(ctx))}"
@@ -1349,103 +1367,158 @@ def _captcha_tool() -> RegisteredTool:
         return result if outcome.result == "none" else mark_untrusted(result)
 
     return make_tool(
-        name="browser_captcha",
+        name=CAPTCHA_TOOL,
         description=(
             "Pass the human check in front of the page: hCaptcha, reCAPTCHA, Cloudflare Turnstile, or the site's own "
             "'Press & Hold' or 'Verify you are human'. It finds the widget in any frame of the page, presses its "
             "checkbox or holds its button down until the widget says it is done, and reads the page again a few times "
             "a second instead of sleeping - one call where a screenshot, a guess at a pixel and a wait used to go. "
             "Call it the moment a page shows a check, and again after acting on an image challenge. A check that needs "
-            "eyes comes back with its own picture at twice its size and the box to click in. A challenge page still "
-            "standing after three calls goes to the owner."
+            "eyes comes back with its own picture at twice its size and the box to click in. A check still standing "
+            "after three tries is left to the owner on a card."
         ),
         args_model=CaptchaArgs,
         modes=ALL_MODES,
         parallel_safe=False,
-        # The third call that does not pass waits for the owner.
-        timeout_s=_HANDOFF_WAIT_S + 2 * _SLOW_TIMEOUT_S,
+        timeout_s=_SLOW_TIMEOUT_S,
         classify=classify,
         run=run,
     )
 
 
-def _tell_to_pass(ctx: ToolContext, url: str) -> Callable[[], Awaitable[None]]:
-    """Tell the owner that a plain window of Dot's browser waits for them to pass the check of ``url``."""
+def _tell_to_pass(ctx: ToolContext, check: CheckToPass) -> Callable[[], Awaitable[None]]:
+    """Tell the owner that the plain window they said they are ready for is open on the page of ``check``, and what
+    ends it: a challenge page's closes by itself once it is passed, any other when they say so. Their word is used
+    with it: one yes opens one window."""
+    ends: str = (
+        "geçince pencere kendiliğinden kapanır."
+        if check.challenge is not None
+        else "bitince pencereyi kapat ya da sohbete yaz."
+    )
 
     async def tell() -> None:
-        host: str = urlsplit(url).hostname or url
-        text: str = f"{host}: açılan Chrome penceresinde doğrulamayı tamamla; geçince pencere kendiliğinden kapanır."
+        ctx.gate.check_window_opened(check.host)
+        text: str = f"{check.host}: açılan Chrome penceresinde doğrulamayı tamamla; {ends}"
         await tell_owner(ctx.runtime.bus, _HANDOFF_TITLE, text, f"#/runs/{ctx.run_id}", "system", "")
 
     return tell
 
 
+def _owner_wrote(ctx: ToolContext) -> Callable[[], bool]:
+    """Whether the owner wrote in the chat since the window opened, which ends its wait. Their answer to another card
+    says nothing of this check."""
+    owner: OwnerWords | None = ctx.owner_words
+    before: int = 0 if owner is None else owner.owner_messages()
+
+    def wrote() -> bool:
+        if owner is None or owner.owner_messages() == before:
+            return False
+        owner.heed_owner()
+        return True
+
+    return wrote
+
+
 def render_handoff(outcome: HandoffOutcome) -> str:
-    """What the run reads of a page handed to the owner: whether Dot's browser now opens it past its check."""
+    """What the run reads of a page the owner had in their window: how that ended, and what Dot's browser shows now."""
+    if outcome.view is None:
+        said: str = "The owner's window ended" if outcome.passed else "The check is not passed"
+        return (
+            f"{said}: {outcome.note}, after {outcome.seconds:.0f} s. They still use the Mac from the phone, so Dot's "
+            "browser has not opened the page: go on with what needs no browser, and open it later, which shows whether "
+            "the check is passed."
+        )
     if outcome.passed:
         return (
             f"The owner's window ended: {outcome.note}, after {outcome.seconds:.0f} s. Dot's browser is on the page "
-            "again, with what the window kept. Go on with the task."
+            "again, with what the window kept (a clearance, a sign-in). Look at the page below: a check inside a form "
+            "is not carried over, what the owner did in the window is. Go on from what it shows."
         )
     return (
         f"The check is not passed: {outcome.note}, after {outcome.seconds:.0f} s. The page below is what Dot's browser "
-        "is shown now: tell the owner it waits for them, or go on another way."
+        "is shown now."
     )
 
 
-def _handed_result(said: str, outcome: HandoffOutcome, ctx: ToolContext) -> ToolResult:
-    page: str = render_page_view(outcome.view, _nonce(), _body_budget(ctx))
-    return mark_untrusted(ok(f"{said}{render_handoff(outcome)}\n\n{page}"))
+def _handoff_action(url: str) -> ActionInfo:
+    """The step that hands the page at ``url`` to the owner."""
+    summary: str = f"Leave the check of {url} to the owner, in a plain Chrome window once they are ready"
+    return _action(HANDOFF_TOOL, "browser_navigate", "low", summary, url, url_flags(url))
 
 
-async def _hand_over_unpassed(outcome: HumanCheckOutcome, ctx: ToolContext) -> ToolResult:
-    """Hand the challenge page that the last ``_HANDOFF_AFTER`` calls left standing to the owner (item 4071)."""
+async def _left(url: str, challenge: str | None, ctx: ToolContext) -> str:
+    """Leave the check of the page at ``url`` to the owner on a card (item 4080), with no secret in its address
+    (:func:`check_address`) or in the title of the ``challenge``, which the page chose; what the run is told of it.
+    Raises :class:`BrowserError` where no plain window can take the page to them."""
+    ctx.browser.require_window(url)
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    title: str | None = challenge
+    if title is not None and (len(title) > _CHALLENGE_TITLE_CHARS or redact_known(title, known) != title):
+        title = None
+    check: CheckToPass = CheckToPass(url=check_address(url, known), challenge=title)
+    return left_check_text(await ctx.gate.leave_check(_handoff_action(check.url), check), check.host)
+
+
+async def _leave_unpassed(outcome: HumanCheckOutcome, ctx: ToolContext) -> ToolResult:
+    """Leave the check that the last ``_HANDOFF_AFTER`` tries did not pass to the owner (items 4071, 4080)."""
     url: str = ctx.browser.current_url(ctx.thread_id) or ""
-    said: str = (
-        f"Human check: {outcome.failures} tries in a row did not pass the challenge page (the last: "
-        f"{outcome.note or outcome.result}), so it was handed to the owner. "
-    )
     try:
-        handed: HandoffOutcome = await ctx.browser.hand_off(
-            ctx.thread_id, url, _HANDOFF_WAIT_S, hides_secrets(ctx.approvals), _tell_to_pass(ctx, url)
-        )
+        left: str = await _left(url, await ctx.browser.challenge_title_at(ctx.thread_id, url), ctx)
     except BrowserError as error:
-        return mark_untrusted(
-            ok(f"{render_human_check(outcome)}\nIt could not be handed to the owner: {error.message}")
+        return mark_untrusted(ok(f"{render_human_check(outcome)}\nIt could not be left to the owner: {error.message}"))
+    return mark_untrusted(
+        ok(
+            f"Human check: {outcome.failures} tries in a row did not pass it (the last: "
+            f"{outcome.note or outcome.result}). {left}"
         )
-    return _handed_result(said, handed, ctx)
+    )
+
+
+async def _open_for_owner(ready: CheckToPass, timeout_s: float, ctx: ToolContext) -> ToolResult:
+    """Open the page of the card for the owner, who said they are ready to pass its check (item 4080): that page and no
+    other of its site. A window whose time ran out leaves the check on a card again."""
+    outcome: HandoffOutcome = await ctx.browser.hand_off(
+        ctx.thread_id,
+        ready.url,
+        timeout_s,
+        hides_secrets(ctx.approvals),
+        _tell_to_pass(ctx, ready),
+        ready.challenge,
+        _owner_wrote(ctx),
+    )
+    again: str = f" {await _left(ready.url, ready.challenge, ctx)}" if outcome.timed_out and not outcome.passed else ""
+    page: str = "" if outcome.view is None else f"\n\n{render_page_view(outcome.view, _nonce(), _body_budget(ctx))}"
+    return mark_untrusted(ok(f"{render_handoff(outcome)}{again}{page}"))
 
 
 class HandoffArgs(ToolArgs):
-    url: str = Field(description="Address of the challenge page. A bare host such as example.com gets https://.")
+    url: str = Field(description="Address of the page with the check. A bare host such as example.com gets https://.")
     timeout_s: Annotated[float, at_most(_MOST_HANDOFF_WAIT_S)] = Field(
         default=_HANDOFF_WAIT_S,
         ge=30.0,
         le=_MOST_HANDOFF_WAIT_S,
-        description="How long to wait for the owner to pass the check (default 300 s).",
+        description="How long the window waits once the owner is ready (default 300 s).",
     )
 
 
 def _handoff_tool() -> RegisteredTool:
     def classify(args: HandoffArgs, ctx: ToolContext) -> ActionInfo:
-        url: str = checked_url(args.url, ctx.runtime.config)
-        summary: str = f"Open {url} in a plain Chrome window for the owner to pass its check"
-        return _action("browser_handoff", "browser_navigate", "low", summary, url, url_flags(url))
+        return _handoff_action(checked_url(args.url, ctx.runtime.config))
 
     async def run(args: HandoffArgs, ctx: ToolContext) -> ToolResult:
         url: str = checked_url(args.url, ctx.runtime.config)
-        outcome: HandoffOutcome = await ctx.browser.hand_off(
-            ctx.thread_id, url, args.timeout_s, hides_secrets(ctx.approvals), _tell_to_pass(ctx, url)
-        )
-        return _handed_result("", outcome, ctx)
+        ready: CheckToPass | None = ctx.gate.ready_check(host_of_check(url))
+        if ready is not None:
+            return await _open_for_owner(ready, args.timeout_s, ctx)
+        return ok(await _left(url, await ctx.browser.challenge_title_at(ctx.thread_id, url), ctx))
 
     return make_tool(
-        name="browser_handoff",
+        name=HANDOFF_TOOL,
         description=(
-            "Hand a challenge page Dot's browser does not pass to the owner: the same profile opens in a plain Chrome "
-            "window with no automation, the owner passes the check there, then Dot's browser opens the page again. "
-            "Closes Dot's tabs, so refused while another chat works there. browser_captcha does this itself after "
-            "three tries; use this when there is nothing to press."
+            "Leave a human check Dot does not pass to the owner on a card, and go on without that page. Told that they "
+            "are ready, call it again: it opens the page in a plain Chrome window on Dot's profile, they pass it "
+            "there, and Dot's browser opens it again. It closes Dot's tabs, so it is refused while another chat works "
+            "there."
         ),
         args_model=HandoffArgs,
         modes=ALL_MODES,
@@ -2694,9 +2767,11 @@ PAGE_READING_TOOLS: frozenset[str] = frozenset(
 
 
 def browser_tool(tool: RegisteredTool) -> RegisteredTool:
-    """``tool`` as the registry holds it: masked, and, unless it only reads, paused with the desktop's input."""
+    """``tool`` as the registry holds it: masked, and, unless it only reads, paused with the desktop's input.
+    ``browser_handoff`` goes on while the owner holds the Mac from the phone (item 4080): its window opens at their
+    word, for their hand, and the phone may be how they reach it."""
     masked_one: RegisteredTool = masked_tool(tool)
-    return masked_one if tool.spec.name in PAGE_READING_TOOLS else planned_input(masked_one)
+    return masked_one if tool.spec.name in PAGE_READING_TOOLS | {HANDOFF_TOOL} else planned_input(masked_one)
 
 
 def build_browser_tools() -> tuple[RegisteredTool, ...]:
