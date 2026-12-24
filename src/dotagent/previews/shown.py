@@ -16,7 +16,7 @@ from pydantic import Field
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.types import FrozenModel
 from dotagent.office import DocumentContent, PresentationContent, Sheet, SheetCell, WorkbookContent, office_content
-from dotagent.previews.paths import HEAD_BYTES, TABLE_DELIMITERS, ShownKind, opens_on_mac, shown_kind
+from dotagent.previews.paths import HEAD_BYTES, TABLE_DELIMITERS, ShownKind, opens_on_mac, relative_in, shown_kind
 from dotagent.previews.pdfpages import PAGE_WIDTHS, PageSize, page_sizes, pdf_text
 
 # An Office file larger than this is not read for the panel: the reading would take long.
@@ -106,10 +106,12 @@ type FilePreview = Annotated[
 
 
 class ShownFile(FrozenModel):
-    """A file for the panel: where it is (its links followed), its name, its size in bytes, when it changed (seconds
-    since the epoch), whether it may open in its application on the Mac, and what the panel shows of it."""
+    """A file for the panel: where it is (its links followed), its path inside the chat's own folder when it is
+    there (item 4056, else ``None``), its name, its size in bytes, when it changed (seconds since the epoch), whether
+    it may open in its application on the Mac, and what the panel shows of it."""
 
     path: str
+    relative: str | None
     name: str
     size: int
     modified: float
@@ -202,9 +204,11 @@ def _preview(path: Path, head: bytes, size: int) -> FilePreview:
             return OtherPreview(kind="other")
 
 
-def shown_file(path: Path) -> ShownFile:
-    """What the panel shows of the file at ``path``, one that ``located_file`` found: when it cannot be shown, why.
-    Blocking file work: call it off the event loop."""
+def shown_file(path: Path, folder: Path | None) -> ShownFile:
+    """What the panel shows of the file at ``path``, one that ``located_file`` found, told with its path and, when
+    it is in ``folder`` (the chat's own, ``None`` when the chat has none), its path inside it (item 4056): when it
+    cannot be shown, why. Blocking file work: call it off the event loop."""
+    relative: str | None = None if folder is None else relative_in(path, folder)
     status: os.stat_result = path.stat()
     with path.open("rb") as file:
         head: bytes = file.read(HEAD_BYTES)
@@ -214,6 +218,7 @@ def shown_file(path: Path) -> ShownFile:
         preview = UnshownPreview(kind="unshown", reason=error.message)
     return ShownFile(
         path=str(path),
+        relative=relative,
         name=path.name,
         size=status.st_size,
         modified=status.st_mtime,

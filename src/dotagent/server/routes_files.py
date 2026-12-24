@@ -20,6 +20,7 @@ from pydantic import Field
 
 from dotagent.agent.attachments import StoredAttachment, load_attachment
 from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.core.paths import agent_folder
 from dotagent.core.types import FrozenModel
 from dotagent.policy.paths import expand_path
 from dotagent.previews.delivery import download_name, serve_asset, serve_thumbnail
@@ -187,8 +188,16 @@ async def _openable(store: Store, home: Path, workspace: Path, request: Openable
     )
 
 
-def _shown(home: Path, workspace: Path, raw: str) -> ShownFile:
-    return shown_file(_located(home, workspace, raw))
+async def _chat_folder(store: Store, workspace: Path, thread: str | None) -> Path | None:
+    """The chat ``thread``'s own folder, its agent's (item 877), for the facts' relative path (item 4056): ``None``
+    when no chat is named, the chat is unknown, or it is no agent's."""
+    if thread is None:
+        return None
+    try:
+        agent_id: str | None = (await store.get_thread(thread)).agent_id
+    except NotFoundError:
+        return None
+    return None if agent_id is None else agent_folder(workspace, agent_id)
 
 
 async def _attachment(workspace: Path, attachment_id: str) -> StoredAttachment:
@@ -197,7 +206,9 @@ async def _attachment(workspace: Path, attachment_id: str) -> StoredAttachment:
 
 async def _preview_attachment(home: Path, workspace: Path, attachment_id: str) -> ShownFile:
     stored: StoredAttachment = await _attachment(workspace, attachment_id)
-    return await asyncio.to_thread(_shown, home, workspace, stored.path)
+    found: Path = await asyncio.to_thread(_located, home, workspace, stored.path)
+    # A kept copy keeps its path, as installed phone apps ask for its PDF pages by it; only relative is none.
+    return await asyncio.to_thread(shown_file, found, None)
 
 
 async def _file_page(
@@ -273,7 +284,9 @@ def _register_preview_routes(router: APIRouter, store: Store, home: Path, worksp
         """What the panel shows of the file at ``path``: absolute, under ``~/``, or relative (in the workspace,
         or, with ``thread``, first where that chat's runs wrote or read it, item 3307)."""
         found: Path = await _located_named(store, home, workspace, thread, path)
-        return await asyncio.to_thread(shown_file, found)
+        # The facts are read only once the file is found in a place the panel shows (item 4056).
+        folder: Path | None = await _chat_folder(store, workspace, thread)
+        return await asyncio.to_thread(shown_file, found, folder)
 
     @router.post("/files/openable")
     async def openable_files(request: OpenableRequest) -> OpenableView:

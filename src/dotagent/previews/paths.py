@@ -238,6 +238,13 @@ def _within(path: Path, root: Path) -> tuple[str, ...] | None:
     return path.parts[count:]
 
 
+def relative_in(path: Path, folder: Path) -> str | None:
+    """``path`` (its links followed, as ``located_file`` gives it) named from ``folder``, or ``None`` when it is not
+    in that folder: never a path that climbs out of it (item 4056)."""
+    parts: tuple[str, ...] | None = _within(path, folder.resolve())
+    return "/".join(parts) if parts else None
+
+
 def _from_home(word: str) -> str:
     """``word`` with a leading ``$HOME/`` read as ``~/``."""
     return next((f"~/{word.removeprefix(name)}" for name in _HOME_VARIABLE if word.startswith(name)), word)
