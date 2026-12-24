@@ -1201,7 +1201,8 @@ empty; the microphone then stands in the box. While nothing works, the empty box
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills
 (item 1992). In the chat the owner's message shows what it carried above its words: a photo as its picture, a video as a
-tile with its length that plays full screen on a tap, a sound or any other file as a chip with its name and size. The
+tile with its length that plays full screen on a tap, a sound or any other file as a chip with its name and size. A tap
+on the empty room beside a tile, or beside a video's or a picture's card, does nothing (item 4130). The
 files come from the run's `attachments` event (the first message) and the `steer` event (a message sent into a run),
 and a video is played from `GET /api/attachments/{id}/media`, which serves it in ranges so that it starts at once and
 can be moved through. The chat of a run older than the newest the phone holds shows no tiles until it is opened. The

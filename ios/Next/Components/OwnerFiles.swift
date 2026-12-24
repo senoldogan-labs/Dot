@@ -40,7 +40,8 @@ struct MediaTile: View {
         ZStack {
             Tone.nested
             if let preview {
-                Image(uiImage: preview).resizable().scaledToFill()
+                // Filling the tile, a wide picture hangs over its sides, where it takes no tap (item 4130).
+                Image(uiImage: preview).resizable().scaledToFill().allowsHitTesting(false)
             } else {
                 AppGlyph(name: icon, size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
             }
@@ -78,6 +79,15 @@ struct MediaTile: View {
     }
 }
 
+extension View {
+    /// The room beside a tile or a card takes its own taps and does nothing with them: a tap on empty room up to about
+    /// 28 pt outside a button was given to the button, and opened the video (item 4130). `alignment` is where the view
+    /// stands in that room.
+    func takesTapsBeside(alignment: Alignment) -> some View {
+        frame(maxWidth: .infinity, alignment: alignment).contentShape(Rectangle()).onTapGesture {}
+    }
+}
+
 /// What the owner's message carried, above its words (item 1992): a photo as its picture, a video as a tile that plays
 /// full screen on a tap, a sound or any other file as a chip with its name and size.
 struct OwnerFilesView: View {
@@ -111,6 +121,7 @@ struct OwnerFilesView: View {
                 OwnerFileChip(file: file).modifier(GalleryBubbleMenu(source: .attachment, ref: file.id))
             }
         }
+        .takesTapsBeside(alignment: .trailing)
     }
 }
 
@@ -139,8 +150,7 @@ private struct OwnerVideoTile: View {
     let file: AttachedFile
     @Environment(AppModel.self) private var model: AppModel
     @State private var preview: VideoPreview?
-    @State private var playing: Bool = false
-    @State private var asset: AVURLAsset?
+    @State private var playing: PlayedMedia?
     @State private var failure: String?
 
     var body: some View {
@@ -153,19 +163,14 @@ private struct OwnerVideoTile: View {
         .accessibilityLabel(String(localized: "Play video \(file.name)", comment: "VoiceOver: a video the owner's message carried; the argument is its name"))
         .accessibilityIdentifier("owner.file.video")
         .task(id: file.id) { preview = await model.attachmentVideo(file.id) }
-        .fullScreenCover(isPresented: $playing) {
-            if let asset {
-                MediaPlayerScreen(asset: asset, kind: .video, label: file.name, reload: { await model.attachmentAsset(file.id) }, close: { playing = false })
-            }
-        }
+        .playsMedia($playing)
         .openFailure($failure)
     }
 
     private func open(_ opened: Result<AVURLAsset, FileFailure>) {
         switch opened {
         case .success(let made):
-            asset = made
-            playing = true
+            playing = PlayedMedia(asset: made, kind: .video, label: file.name, reload: { await model.attachmentAsset(file.id) })
         case .failure(let why): failure = why.words
         }
     }
@@ -174,8 +179,7 @@ private struct OwnerVideoTile: View {
 private struct OwnerFileChip: View {
     let file: AttachedFile
     @Environment(AppModel.self) private var model: AppModel
-    @State private var playing: Bool = false
-    @State private var asset: AVURLAsset?
+    @State private var playing: PlayedMedia?
     @State private var failure: String?
 
     @State private var showing: Bool = false
@@ -200,9 +204,7 @@ private struct OwnerFileChip: View {
             } label: { chip }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("owner.file.sound")
-                .fullScreenCover(isPresented: $playing) {
-                    if let asset { MediaPlayerScreen(asset: asset, kind: .audio, label: file.name, reload: { await model.attachmentAsset(file.id) }, close: { playing = false }) }
-                }
+                .playsMedia($playing)
                 .openFailure($failure)
         } else {
             // A document, a table, a page or any other file: its preview in the sheet (item 2781), as a path an answer names.
@@ -218,8 +220,7 @@ extension OwnerFileChip {
     fileprivate func open(_ opened: Result<AVURLAsset, FileFailure>) {
         switch opened {
         case .success(let made):
-            asset = made
-            playing = true
+            playing = PlayedMedia(asset: made, kind: .audio, label: file.name, reload: { await model.attachmentAsset(file.id) })
         case .failure(let why): failure = why.words
         }
     }
@@ -235,6 +236,25 @@ extension View {
             Button(String(localized: "OK", comment: "Button that dismisses an alert"), role: .cancel) {}
         } message: {
             Text(words.wrappedValue ?? "")
+        }
+    }
+}
+
+/// A video or a sound to play full screen. The cover is made from it, so it never shows before the player has one: a
+/// cover opened by a flag, its asset kept beside it, was drawn without it and stayed white (item 4130).
+struct PlayedMedia: Identifiable {
+    let id: UUID = UUID()
+    let asset: AVURLAsset
+    let kind: MediaPlaybackKind
+    let label: String
+    let reload: @MainActor () async -> Result<AVURLAsset, FileFailure>
+}
+
+extension View {
+    /// The full-screen player over this view while `playing` holds something to play.
+    func playsMedia(_ playing: Binding<PlayedMedia?>) -> some View {
+        fullScreenCover(item: playing) { shown in
+            MediaPlayerScreen(asset: shown.asset, kind: shown.kind, label: shown.label, reload: shown.reload, close: { playing.wrappedValue = nil })
         }
     }
 }

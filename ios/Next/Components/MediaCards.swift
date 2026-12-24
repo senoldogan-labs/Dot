@@ -212,15 +212,8 @@ private struct MediaCardView: View {
     @ScaledMetric(relativeTo: .body) private var height: CGFloat = 220
     @State private var preview: VideoPreview?
     @State private var attempt: Int = 0
-    @State private var playing: Playing?
+    @State private var playing: PlayedMedia?
     @State private var viewing: Bool = false
-
-    /// The video being played full screen; the cover is made from it, so it never shows before the player has one.
-    private struct Playing: Identifiable {
-        let id: UUID = UUID()
-        let asset: AVURLAsset
-        let file: ShownFile
-    }
 
     private struct Reading: Hashable {
         let after: String?
@@ -236,15 +229,12 @@ private struct MediaCardView: View {
             if card.kind == .video { MediaCardButtons(slot: slot) }
         }
         .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 320, alignment: .leading)
+        .takesTapsBeside(alignment: .leading)
         .task(id: Reading(after: after, online: model.online, attempt: attempt)) {
             let read: VideoPreview? = await slot.read(model, after: after)
             if !Task.isCancelled { preview = read }
         }
-        .fullScreenCover(item: $playing) { shown in
-            MediaPlayerScreen(
-                asset: shown.asset, kind: .video, label: shown.file.name, reload: { await model.freshFileAsset(shown.file, thread: slot.key.thread) },
-                close: { playing = nil })
-        }
+        .playsMedia($playing)
         .fullScreenCover(isPresented: $viewing) {
             if let file = slot.file {
                 PhotoViewerScreen(
@@ -342,7 +332,8 @@ private struct MediaCardView: View {
         }
         Task {
             switch await model.freshFileAsset(file, thread: slot.key.thread) {
-            case .success(let made): playing = Playing(asset: made, file: file)
+            case .success(let made):
+                playing = PlayedMedia(asset: made, kind: .video, label: file.name, reload: { await model.freshFileAsset(file, thread: slot.key.thread) })
             case .failure(let why): slot.notice = (.failure, why.words)
             }
         }
