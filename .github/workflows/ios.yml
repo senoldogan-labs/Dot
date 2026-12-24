@@ -2,9 +2,9 @@
 # GitHub's macOS runners (free for a public repository), so the owner's Mac no longer queues helpers behind one Xcode
 # and is left the final screenshots. ios/Next/README.md "CI" says how to read a run and fetch its screenshots.
 #
-# The jobs: `engine` runs `swift test` of the engine; `build` makes the project with XcodeGen, builds DotNext and its
-# tests once (build-for-testing), runs the String Catalog check on that build and checks that the chat UI tests' shards
-# hold every ChatUITests test (scripts/ios_chat_shards.py, item 2680); `tests` runs the unit and UI tests from that
+# The jobs: `engine` runs `swift test` of the engine (and, in the whole run, Dot Pair's: item 4110); `build` makes
+# the project with XcodeGen, builds DotNext and its tests once (build-for-testing), runs the String Catalog check
+# on that build and checks that the chat UI tests' shards hold every ChatUITests test (scripts/ios_chat_shards.py, item 2680); `tests` runs the unit and UI tests from that
 # build, the chat's in three shards; `e2e` runs Settings end to end against a throwaway daemon of this checkout
 # (scripts/e2e_settings.sh); `ios` is the one check that says all of them passed. Each test job keeps its .xcresult and
 # the screenshots in it for 7 days.
@@ -180,6 +180,12 @@ jobs:
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
         # icons would not load. The gate's DotLook step names it too.
         run: swift test --build-system swiftbuild
+      # Dot Pair's tests (item 4110): a pull request that changes pair/ runs them in the gate's `engine` job; the
+      # night's whole run (and one asked for) runs them here, on this job's Mac, so no runner is spent twice.
+      - name: swift test (Dot Pair)
+        if: ${{ env.FULL == 'true' }}
+        working-directory: pair
+        run: swift test
 
   build:
     needs: [select]

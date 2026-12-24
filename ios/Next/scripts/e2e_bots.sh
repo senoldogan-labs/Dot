@@ -43,8 +43,10 @@ if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" xco
 fi
 grep -E "error:|Executed|TEST (SUCCEEDED|FAILED)|skipped" "$t/xcodebuild.log" | sort -u
 
+# A check runs at the end of a pipe, in a subshell, where fail=1 is lost: a failed check leaves a mark file instead,
+# read before the script exits (items 3310 and 4110, as e2e_chats.sh).
 check() {
-    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; fail=1; fi
+    if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then echo "ok    $1"; else echo "FAIL  $1" >&2; touch "$t/check-failed"; fi
 }
 case "$only" in
 */BotsLiveUITests | *testABotMade*)
@@ -98,4 +100,5 @@ case "$only" in
         'not any(a["record"]["name"] == "Inbox triager" for a in d)'
     ;;
 esac
+if [ -e "$t/check-failed" ]; then fail=1; fi
 exit $fail
