@@ -195,8 +195,8 @@ struct ComposerView: View {
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
     @State private var trimming: ComposerAttachment?
-    /// The + sheet of attach actions (item 4116).
-    @State private var showingAttach: Bool = false
+    /// The + menu of glass rows (item 4127); closed by a pick or a tap outside.
+    @State private var attachMenuOpen: Bool = false
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -214,6 +214,14 @@ struct ComposerView: View {
         let compact: Bool = layout == .compact
         VStack(alignment: .leading, spacing: Space.xs) {
             suggestionList
+            // The + menu stands over the row, in the composer, so every action stays in sight (item 4127).
+            if attachMenuOpen {
+                ComposerAttachMenu(actions: attachActions) { action in
+                    attachMenuOpen = false
+                    take(action)
+                }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
             // A card of its own over the row (item 3863): the box keeps its size.
             if buttons.primary != .confirmEdit, let quoted = quote {
                 QuoteCard(quote: quoted, author: quoteAuthor, remove: { quote = nil })
@@ -253,6 +261,7 @@ struct ComposerView: View {
         }
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: layout)
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: quote)
+        .animation(motionAnimation(.enter, reduceMotion: reduceMotion), value: attachMenuOpen)
         .photosPicker(isPresented: shown(.photos), selection: $photoItems, maxSelectionCount: OutgoingAttachment.maximumCount, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -308,18 +317,6 @@ struct ComposerView: View {
                 }
                 .ignoresSafeArea()
             }
-        }
-        .sheet(isPresented: $showingAttach) {
-            ComposerAttachSheet(
-                actions: composerAttachActions(
-                    camera: UIImagePickerController.isSourceTypeAvailable(.camera),
-                    scan: VNDocumentCameraViewController.isSupported,
-                    paste: UIPasteboard.general.hasImages),
-                pick: { action in
-                    showingAttach = false
-                    takeAttach(action)
-                },
-                close: { showingAttach = false })
         }
         .alert(String(localized: "Could not add attachment", comment: "Composer attachment error title"), isPresented: Binding(
             get: { mediaError != nil }, set: { if !$0 { mediaError = nil } }
@@ -510,8 +507,17 @@ extension ComposerView {
         picking = .photos
     }
 
+    private var attachActions: [ComposerAttachAction] {
+        composerAttachActions(
+            camera: UIImagePickerController.isSourceTypeAvailable(.camera),
+            scan: VNDocumentCameraViewController.isSupported,
+            paste: UIPasteboard.general.hasImages)
+    }
+
     private var plusMenu: some View {
-        Button { showingAttach = true } label: {
+        Button {
+            attachMenuOpen.toggle()
+        } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
         }
@@ -519,15 +525,15 @@ extension ComposerView {
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
         .accessibilityLabel(String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"))
+        .accessibilityAddTraits(attachMenuOpen ? .isSelected : [])
     }
 
-    /// Carries out one attach action of the + sheet, the same doing the old menu had.
-    private func takeAttach(_ action: ComposerAttachAction) {
+    private func take(_ action: ComposerAttachAction) {
         switch action.kind {
-        case .camera: picking = .camera
         case .photos: choosePhotos()
-        case .files: picking = .files
+        case .camera: picking = .camera
         case .scan: picking = .scan
+        case .files: picking = .files
         case .paste:
             if let images = UIPasteboard.general.images { prepare(images, load: ComposerAttachment.photo) }
         }

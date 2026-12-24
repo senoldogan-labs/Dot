@@ -606,7 +606,9 @@ the bot's header.
    other stand close together, and the last of them has a small tail at the bottom corner of its side (`BubbleShape`,
    `bubblePlaces`); a step or a card between two bubbles ends the run. Your own message has ticks beside the time
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
-   handed it, and two blue ones once the task has read it.
+   handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
+   into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
+   rows already held.
 
    **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
@@ -694,7 +696,7 @@ also with **Show steps** off (item 3999); a second tap, or the end of the task, 
 read as one line ("Ran 3 commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
 gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
 helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
-the chat whether the steps show or not. The live line says what the task is doing,
+the chat whether the steps show or not. The live line says what the task is doing, as one quiet row of the face and the current activity (item 4127),
 with no arrow and no time beside it (item 4138), and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
 and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
@@ -1136,9 +1138,8 @@ It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next
 
-In a new or existing Dot Next chat, tap **+** to open a sheet of attach actions: take a photo or record a video with
-Camera, open the photo library for photos and videos, or choose a document with Files — in that order (items 3620 and
-4116). The phone re-encodes video for a target size, not a preset
+In a new or existing Dot Next chat, tap **+** to open a glass menu of attach actions: take a photo or record a video with
+Camera, open the photo library for photos and videos, or choose a document with Files (items 3620, 4116 and 4127). The phone re-encodes video for a target size, not a preset
 (item 1933): H.264 at 1.8 Mbps with 80 kbps AAC sound, its longest side at most 1280 pixels, at most 30 frames a
 second, so a minute is about 14 MB and a quarter of an hour fits the limit. It shows the video's thumbnail, duration and
 upload size. Every file goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's key, written
@@ -1150,6 +1151,9 @@ with a message.
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
 empty; the microphone then stands in the box. While nothing works, the empty box has the camera there, one tap away.
+The **+** opens a glass menu of the actions this phone can take (item 4127): **Photos and videos**, **Camera**,
+**Scan a document**, **Files**, and **Paste image** when the clipboard holds a picture. Each row is a circular glyph
+and its name, at least 44 pt; a tap outside closes it.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills

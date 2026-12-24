@@ -11,7 +11,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 - Each bot and each group chat has one chat. Start fresh leaves it for an empty one, and the old chat stays listed.
 - Build a page from the shared parts: `SettingsScroll` and `GroupedSection` for settings, `EmptyState` for nothing to
   show. A page brings no look of its own.
-- One typing sign: the three dots (`TypingDots`).
+- One typing sign: the three dots (`TypingDots`). While a run works, the live line is one quiet row: the face and
+  the current activity (item 4127).
 - Dot is one character. Where it stands as someone it is the mascot: its clips in the chat's head, the empty chat, the
   profile and the call, else its round portrait (`DotFace`). The disc with two eyes is only its sign: the app icon, the
   mark of the chats list's head and the mark beside a tool's words (item 4108).
@@ -36,7 +37,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 - Text takes a role, not a size of its own: `textRole(_:)` or `dotRole(_:)` (`Typography.swift`).
 - Spacing takes `Space` and corners take `Radius`, drawn continuous (`Tokens.swift`).
 - What answers a tap is at least 44 pt (`Metric.hit`).
-- Motion uses `MotionToken` and stops under Reduce Motion (`Motion.swift`).
+- Motion uses `MotionToken` and stops under Reduce Motion (`Motion.swift`). A message that arrives after the chat
+  has opened rises into the stream on a soft spring; Reduce Motion shows it at once (item 4127).
 
 ## Symbols
 
