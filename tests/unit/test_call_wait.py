@@ -244,7 +244,9 @@ async def test_told_waits_the_whole_wait_and_ends_however_it_ends(monkeypatch: p
     ], "no sink, no telling"
 
 
-async def test_a_stop_while_the_sink_is_told_leaves_the_line_and_gives_nothing_away(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_stop_while_the_sink_is_told_leaves_the_line_and_gives_nothing_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(waiting, "WAIT_TOLD_AFTER_S", 0.01)
     telling = asyncio.Event()
 
