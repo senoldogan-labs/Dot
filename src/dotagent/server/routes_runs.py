@@ -31,6 +31,7 @@ from dotagent.agent.held_secrets import (
     save_secrets,
 )
 from dotagent.agent.keep_going import keep_going_ask
+from dotagent.agent.loop import context_tokens_for
 from dotagent.agent.manager import message_words
 from dotagent.agent.mode_words import resolve_mode_with_reason, resolved_mode
 from dotagent.agent.plan import EMPTY_PLAN, PLAN_EVENT, plan_from_event
@@ -54,16 +55,16 @@ from dotagent.agent.rewind import (
 from dotagent.agent.stop_record import record_stopped
 from dotagent.autonomy.reverts import record_reverts
 from dotagent.browser.remote_input import InputBatch, InputResult
-from dotagent.config import CONTEXT_TOKENS
+from dotagent.config import CONTEXT_TOKENS, AppConfig
 from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict
 from dotagent.core.jsonutil import parse_json_object
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.llm.pricing import CostEstimate, PriceBook, TokenUse, estimate, tier_sizes
-from dotagent.llm.router import offers_fast_mode, parse_model_ref
+from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref
 from dotagent.llm.traits import effective_effort
-from dotagent.llm.types import Effort, ModelInfo
+from dotagent.llm.types import Effort, ModelInfo, split_model_ref
 from dotagent.notify.owner import tell_owner
 from dotagent.policy.chat_permits import key_of_record, may_remember
 from dotagent.proactive import INITIATIVE_SOURCE
@@ -227,6 +228,16 @@ async def _restart_origin(ctx: ServerContext, old: RunRecord) -> tuple[str, tupl
     return UI_SOURCE, old.owner_words
 
 
+def _context_tokens_of(config: AppConfig, model: str) -> int:
+    """The window the run page sends for a run on ``model`` (item 4077): the loop's window for that model. A stored
+    reference that is not ``provider:model`` (an old or damaged row) keeps the usual budget, so reading the run's
+    page or its chat never fails over the meter."""
+    split: tuple[str, str] | None = split_model_ref(model)
+    if split is None:
+        return CONTEXT_TOKENS
+    return context_tokens_for(config, ModelRef(provider=split[0], model=split[1]))
+
+
 async def run_detail(ctx: ServerContext, run_id: str) -> RunDetail:
     """A run as its page shows it (``GET /runs/{id}``, and the newest run of a chat's view, item 1686)."""
     store: Store = ctx.runtime.store
@@ -252,7 +263,7 @@ async def run_detail(ctx: ServerContext, run_id: str) -> RunDetail:
         keep_going=run.goal_mode and keep_going_ask(run.goal) is not None,
         choices=await store.chat_choices(run.thread_id),
         team=chat_team(await store.find_team(thread.team_id)),
-        context_tokens=CONTEXT_TOKENS,
+        context_tokens=_context_tokens_of(ctx.runtime.config, run.model),
         auto_resume_at=await ctx.manager.auto_resume_at(run_id),
     )
 

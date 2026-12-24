@@ -1560,9 +1560,9 @@ class RunDetail(FrozenModel):
     keep_going: bool
     choices: ChatChoices | None
     team: ChatTeam | None
-    # The context of the run's model in tokens (:data:`~dotagent.config.CONTEXT_TOKENS`, item 2729), which the phone's
-    # "Chat space used" measures a step's prompt against: the run's scaffold event names it too, but a phone holds only
-    # the newest events of a long run.
+    # The window the run's model really has in tokens (:func:`~dotagent.agent.loop.context_tokens_for`, items 2729
+    # and 4077), which the phone's "Chat space used" measures a step's prompt against: the run's scaffold event
+    # names the usual budget too, but a phone holds only the newest events of a long run.
     context_tokens: int
     # When the run goes on by itself after the plan's reset (epoch seconds, item 4066), ``None`` when it does not.
     auto_resume_at: float | None = None

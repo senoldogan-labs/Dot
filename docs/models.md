@@ -100,7 +100,8 @@ room for the fixed prompt and tools), remembers a provider-stated smaller ceilin
 run, and retries the same step once if it can make the prompt smaller. Dot never drops your latest message to make
 it fit. [Tools](runs.md#tools) explains what Dot keeps when it summarises.
 
-The iPhone's **Chat space used** still shows the usual 400,000-token budget. Older
+The iPhone's **Chat space used** measures against that same window: a model on this Mac shows its `num_ctx`,
+a cloud model the usual 400,000-token budget (item 4077). Older
 settings for a custom context (`[agent] context_tokens`, `[agent] context_most_tokens`, `[models.context]`,
 `[memory] inject_share` and a custom model's `context`) are still ignored.
 
@@ -119,7 +120,8 @@ such grounds (one Dot began itself, a part another run handed on), ends the run:
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
 again). Dot does not word the model's answer for it. A refusal beside a tool call wins over the call on every service.
 A reply its service's content filter stopped with no words reads as a refusal, and one that held words and calls loses
-the calls while the run goes on with the words (item 4139); on Antigravity a filter's stop moves the run whatever the
+the calls while the run goes on with the words; a second such stop in a row moves the run to a standby model as any
+filter stop does (items 4139 and 4148). On Antigravity a filter's stop moves the run whatever the
 reply held, as below. A reply that ends as a refusal with no words at all moves to an available standby or main model of another family when the task has grounds (item 4048); with
 no such model, or none that can take the run over, it ends the run at once the same way, failed under "The model
 declined this task" and saying the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no

@@ -195,6 +195,13 @@ async def test_a_cut_reply_runs_non_last_calls_but_not_the_last() -> None:
         '{"tool_calls": [{"id": "1", "type": "function", "function": {"name": "read_it", "arguments": "{}"}}]}',
         '[TOOL_CALLS] [{"name": "read_it", "arguments": {}}]',
         '<invoke name="read_it"></invoke>\n<invoke name="read_it"></invoke>',
+        # Item 4148: no closing tag, but what follows goes on as a call, whole or cut short.
+        '<tool_call>{"name": "read_it", "arguments": {"path": "x"}}',
+        '<tool_call>{"name": "read_it", "arguments": {"path": "x"}',
+        '<function_calls><invoke name="read_it"><parameter name="path">x</parameter>',
+        '<function_calls><invoke name="read_it"><parameter name="path">a < b</parameter></invoke>',
+        "<tool_call>\n<function=read_it>\n<parameter=path>\nx\n</parameter>\n</function>",
+        '<invoke name="read_it"><parameter name="path">' + "a" * 100_000 + " < b",
     ],
 )
 def test_a_call_written_as_text_alone_is_known(text: str) -> None:
@@ -212,6 +219,13 @@ def test_a_call_written_as_text_alone_is_known(text: str) -> None:
         "<function_calls> opens a call. It ends with </function_calls>, and this is prose.",
         '{"name": "other", "input": {"a": 1}}',
         "Use <tool_call> to call a tool, like this: <tool_call>{}</tool_call>",
+        # Item 4148: a sentence beginning with the literal tag is not a call.
+        "<tool_call> is the tag some models write a call in.",
+        '<invoke name="read_it"> opens a call in some formats.',
+        "<function_calls> is a wrapper some models write calls in.",
+        "<function_calls><invoke> are the two tags that open a call.",
+        "<tool_call>{name, arguments} is the shape of a call.",
+        "```\n```",
     ],
 )
 def test_prose_is_not_a_written_call(text: str) -> None:

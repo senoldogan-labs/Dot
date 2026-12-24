@@ -144,6 +144,25 @@ class FilteringProvider(SpendingProvider):
         )
 
 
+class HalfFilteringProvider(SpendingProvider):
+    """A provider whose content filter stops every reply after some words and a call, whose call its codec dropped
+    (item 4139)."""
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        self.requests.append(request)
+        return ModelReply(
+            model=request.model,
+            text="I looked at the first page.",
+            thinking="",
+            tool_calls=(),
+            usage=Usage(input_tokens=1_200, output_tokens=12, cached_tokens=0),
+            finish="other",
+            raw_finish="content_filter",
+            raw=(),
+            filtered_calls_dropped=True,
+        )
+
+
 class WordlessProvider(SpendingProvider):
     """A provider whose model declines every request with no words: the ``refusal`` stop of the Messages wire, as its
     codec hands it on (item 3043)."""
@@ -502,6 +521,23 @@ async def test_a_reply_its_content_filter_stops_moves_the_run_to_its_standby_mod
         },
     )
     assert len(filtering.requests) == 1
+
+
+async def test_a_filter_that_stops_a_second_reply_with_words_and_a_call_moves_the_run(
+    login_env: dict[str, str],
+) -> None:
+    """The first such stop goes on with its words; the second in a row is a filter's stop as any other (item 4148)."""
+    filtering: HalfFilteringProvider = HalfFilteringProvider(ScriptedProvider("anthropic", []), 0)
+    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
+    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": filtering, "ollama": standby}) as (
+        runtime,
+        runs,
+    ):
+        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
+    assert (played.record.status, played.record.result) == ("done", "Done on the standby model."), played.record
+    [switched] = played.data(MODEL_SWITCHED_EVENT)
+    assert (switched["reason"], switched["step"]) == ("its service's content filter stopped the reply", 2)
+    assert len(filtering.requests) == 2
 
 
 async def test_a_model_that_answers_with_nothing_again_and_again_moves_the_run_to_its_standby_model(
