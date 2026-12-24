@@ -77,7 +77,7 @@ def approvals_since(
     started: EventRecord | None, kept: ChatChoices | None, default: ApprovalMode
 ) -> ApprovalMode | None:
     """The approval mode the owner has set for the chat since a run started, from the run's ``run_queued`` event
-    ``started`` and what the chat keeps now (item 4155): the daemon's ``default`` where they went back to that.
+    ``started`` and what the chat keeps now (item 4155): ``default``, what that means there, where they went back to it.
     ``None`` when the chat keeps the one from then, and for a run whose event is gone or is from before it said the
     chat's: a mode the run itself was started in over the chat's is no change of the chat."""
     if started is None or CHAT_APPROVALS not in started.data or kept is None:

@@ -6574,6 +6574,15 @@ class RunManager:
             log.info("run_resumed_on_the_chats_model", run_id=old.id, model=chosen.model, was=old.model)
         return await self._go_on(old, calls, automatic, chosen)
 
+    async def _default_approvals(self, thread_id: str) -> ApprovalMode:
+        """The approval mode a message starts with in a chat set to the default: the mode of the agent whose chat it is,
+        when that has one (:func:`agent_bounds`), else the configured one."""
+        agent_id: str | None = (await self._runtime.store.get_thread(thread_id)).agent_id
+        own: ApprovalMode | None = (
+            None if agent_id is None else (await self._runtime.store.get_agent(agent_id)).approvals
+        )
+        return self._runtime.config.policy.approvals if own is None else own
+
     async def _go_on(
         self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool, chosen: ResumeChoices
     ) -> RunRecord:
@@ -6589,7 +6598,7 @@ class RunManager:
         picked: ApprovalMode | None = approvals_since(
             await self._runtime.store.last_event(old.id, "run_queued"),
             await self._runtime.store.chat_choices(old.thread_id),
-            self._runtime.config.policy.approvals,
+            await self._default_approvals(old.thread_id),
         )
         cut_off: HandOff = reason
         run, _ = await self._launch(

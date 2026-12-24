@@ -25,6 +25,7 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.notify.owner import OWNER_TOLD_EVENT
+from dotagent.policy.types import ApprovalMode
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
@@ -932,6 +933,24 @@ async def test_a_resume_by_hand_that_is_refused_leaves_the_run_waiting(stopped: 
             assert await manager.auto_resume_at(run.id) == (None if stopped else resets_at + _AFTER_RESET_S)
         manager._go_on = real_go_on  # type: ignore[method-assign]
         assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(not stopped)
+
+
+@pytest.mark.parametrize(("bots", "goes_on"), [("yolo", "yolo"), ("supervised", "supervised"), (None, "ask")])
+async def test_the_default_of_a_bots_chat_is_the_bots_mode(bots: ApprovalMode | None, goes_on: str) -> None:
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, client):
+        agent = await runtime.store.create_agent("Scout", "Finds leads", "", None, bots, (), None, None)
+        run: RunRecord = await manager.start_for_agent(
+            agent, GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, "standard", None, "yolo", False, (), NO_PICKS
+        )
+        assert (await _ended(manager, run.id)).status == "failed"
+        assert (await runtime.store.get_thread(run.thread_id)).agent_id == agent.id
+        kept = await runtime.store.chat_choices(run.thread_id)
+        assert kept is not None and kept.approvals == "yolo"
+        picked = {**kept.model_dump(), "approvals": None}
+        assert (await client.patch(f"/api/threads/{run.thread_id}", json={"choices": picked})).status_code == 204
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
+        assert (await _runs(runtime, run.thread_id))[1].approvals == goes_on
 
 
 async def test_a_run_started_freer_than_its_chat_goes_on_as_it_ran() -> None:
