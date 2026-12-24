@@ -41,20 +41,29 @@ from pydantic import AnyUrl
 from starlette.types import ASGIApp
 
 from dotagent.agent.manager import RunManager
-from dotagent.config import McpOwnerClient, load_config
+from dotagent.config import McpOwnerClient, McpServerConfig, load_config
 from dotagent.core.paths import connected_servers_path, env_file_path
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret, SetupStep
-from dotagent.mcp.connected import read_connected
+from dotagent.mcp import google_client
+from dotagent.mcp.catalogue import (
+    GOOGLE_CLIENT_NAMES,
+    MCP_SERVICES,
+    McpService,
+    ServiceSecret,
+    SetupStep,
+    client_names,
+)
+from dotagent.mcp.connected import keep_connected, read_connected
+from dotagent.mcp.google_client import share_google_client
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.mcp.signin import SIGN_IN_AGAIN, kept_sign_in, read_sign_in, sign_in_path
 from dotagent.mcp.types import McpTool
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.secrets import parse_env_file
+from dotagent.secrets import parse_env_file, remove_env_value, write_env_value
 from dotagent.server import routes_mcp
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
@@ -905,3 +914,159 @@ async def test_a_phone_adds_a_service_that_takes_the_owners_client_at_the_addres
         assert (await client.delete("/api/mcp/servers/own-phone", headers=phone)).status_code == 200
     env: dict[str, str] = parse_env_file(env_file_path().read_text(encoding="utf-8"))
     assert not [name for name in env if name.startswith("MCP_OWN_PHONE_")]
+
+
+_GOOGLE_ID: str = "one-google-client"
+_GOOGLE_SECRET: str = "one-google-client-secret"
+
+
+def _google_stand_ins(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The list's Gmail and Google Drive, reached at two servers of this process that register no client of ours, and
+    one client the owner registered with both."""
+    at: dict[str, str] = {"gmail": f"{world.owned}/mcp", "google-drive": f"{world.signed}/mcp"}
+    client: McpOwnerClient = McpOwnerClient(
+        client_id="${CLIENT_ID}",
+        client_secret="${CLIENT_SECRET}",
+        scopes=[SCOPE],
+        authorize_params={},
+        issuer=None,
+    )
+    services: tuple[McpService, ...] = tuple(
+        one.model_copy(update={"url": at[one.id], "owner_client": client}) if one.id in at else one
+        for one in MCP_SERVICES
+    )
+    monkeypatch.setattr(routes_mcp, "MCP_SERVICES", services)
+    monkeypatch.setattr(google_client, "MCP_SERVICES", services)
+    for provider in (world.owned_provider, world.provider):
+        provider.clients[_GOOGLE_ID] = OAuthClientInformationFull(
+            client_id=_GOOGLE_ID,
+            client_secret=_GOOGLE_SECRET,
+            token_endpoint_auth_method="client_secret_basic",
+            redirect_uris=[AnyUrl(f"{PHONE_ORIGIN}/oauth/callback")],
+            grant_types=["authorization_code", "refresh_token"],
+            scope=SCOPE,
+        )
+
+
+async def _phone_adds(client: httpx.AsyncClient, phone: dict[str, str], service: str, typed: dict[str, str]) -> str:
+    """A phone's add of ``service``; the sign-in page it answers with."""
+    added: httpx.Response = await client.post(
+        "/api/mcp/servers",
+        json={"service": service, "origin": PHONE_ORIGIN, "back": "app", "secrets": typed},
+        headers=phone,
+    )
+    assert added.status_code == 200, added.text
+    link: object = added.json()["link"]
+    assert isinstance(link, str), added.text
+    return link
+
+
+async def _says_yes(world: _World, link: str) -> None:
+    async with httpx.AsyncClient(timeout=30.0) as sheet:
+        said_yes: httpx.Response = await sheet.get(link)
+    callback = urlsplit(said_yes.headers["location"])
+    async with httpx.AsyncClient(base_url=world.dot, timeout=30.0) as sheet:
+        await sheet.get(f"{callback.path}?{callback.query}", headers={"Host": TAILNET_NAME})
+
+
+def _shared() -> tuple[str | None, str | None]:
+    env: dict[str, str] = parse_env_file(env_file_path().read_text(encoding="utf-8"))
+    return env.get(GOOGLE_CLIENT_NAMES[0]), env.get(GOOGLE_CLIENT_NAMES[1])
+
+
+async def test_one_google_client_serves_gmail_and_drive_and_stays_after_both_are_removed(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4041: a Mac that holds the client under Drive's names alone offers it to Gmail, which connects with nothing
+    typed; removing both keeps it, and both connect again with nothing typed."""
+    _google_stand_ins(world, monkeypatch)
+    old: tuple[str, str] = client_names("google-drive")
+    for name, value in zip(old, (_GOOGLE_ID, _GOOGLE_SECRET), strict=True):
+        write_env_value(env_file_path(), name, value)
+    drive: McpOwnerClient = McpOwnerClient(
+        client_id="${" + old[0] + "}",
+        client_secret="${" + old[1] + "}",
+        scopes=[SCOPE],
+        authorize_params={},
+        issuer=None,
+    )
+    keep_connected(
+        connected_servers_path(),
+        McpServerConfig(
+            name="google-drive", url=f"{world.signed}/mcp", transport="http", oauth=True, owner_client=drive
+        ),
+    )
+    share_google_client(connected_servers_path(), env_file_path(), ())
+    async with _client(world) as client:
+        phone: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
+        await _says_yes(world, await _phone_adds(client, phone, "gmail", {}))
+        assert (await _ready(client, "gmail"))["state"] == "ready"
+        for name in ("gmail", "google-drive"):
+            assert (await client.delete(f"/api/mcp/servers/{name}", headers=phone)).status_code == 200
+        assert _shared() == (_GOOGLE_ID, _GOOGLE_SECRET)
+        for name in ("google-drive", "gmail"):
+            await _says_yes(world, await _phone_adds(client, phone, name, {}))
+            assert (await _ready(client, name))["state"] == "ready"
+        for name in ("gmail", "google-drive"):
+            assert (await client.delete(f"/api/mcp/servers/{name}")).status_code == 200
+    assert _shared() == (_GOOGLE_ID, _GOOGLE_SECRET)
+    for name in GOOGLE_CLIENT_NAMES:
+        remove_env_value(env_file_path(), name)
+
+
+async def test_two_wrong_google_clients_tried_at_once_leave_the_one_that_worked(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4041: a client typed for one Google app never takes the place of the shared one unless it works, also when
+    another typed for a second app is still waiting for its sign-in."""
+    _google_stand_ins(world, monkeypatch)
+    for name, value in zip(GOOGLE_CLIENT_NAMES, (_GOOGLE_ID, _GOOGLE_SECRET), strict=True):
+        write_env_value(env_file_path(), name, value)
+    async with _client(world) as client:
+        phone: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
+        first: str = await _phone_adds(
+            client, phone, "gmail", {"CLIENT_ID": _GOOGLE_ID, "CLIENT_SECRET": "wrong-secret-one"}
+        )
+        second: str = await _phone_adds(
+            client, phone, "google-drive", {"CLIENT_ID": _GOOGLE_ID, "CLIENT_SECRET": "wrong-secret-two"}
+        )
+        await _says_yes(world, second)
+        assert (await _ready(client, "google-drive"))["state"] == "left_out"
+        assert _shared() == (_GOOGLE_ID, _GOOGLE_SECRET)
+        await _says_yes(world, first)
+        assert (await _ready(client, "gmail"))["state"] == "left_out"
+        assert _shared() == (_GOOGLE_ID, _GOOGLE_SECRET)
+        for name in ("gmail", "google-drive"):
+            assert (await client.delete(f"/api/mcp/servers/{name}")).status_code == 200
+    for name in GOOGLE_CLIENT_NAMES:
+        remove_env_value(env_file_path(), name)
+
+
+async def test_a_google_client_that_connected_one_app_stays_when_the_other_apps_try_is_declined(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4041: a client typed for Gmail, still waiting for its sign-in, connects Drive with nothing typed; Gmail's
+    try, declined after that, does not bring the client from before back."""
+    _google_stand_ins(world, monkeypatch)
+    for name in GOOGLE_CLIENT_NAMES:
+        write_env_value(env_file_path(), name, "the-client-from-before")
+    async with _client(world) as client:
+        phone: dict[str, str] = {"Authorization": f"Bearer {await _phone_key(client)}"}
+        waiting: str = await _phone_adds(
+            client, phone, "gmail", {"CLIENT_ID": _GOOGLE_ID, "CLIENT_SECRET": _GOOGLE_SECRET}
+        )
+        await _says_yes(world, await _phone_adds(client, phone, "google-drive", {}))
+        assert (await _ready(client, "google-drive"))["state"] == "ready"
+        async with httpx.AsyncClient(timeout=30.0) as sheet:
+            callback = urlsplit((await sheet.get(waiting)).headers["location"])
+        state: str = parse_qs(callback.query)["state"][0]
+        async with httpx.AsyncClient(base_url=world.dot, timeout=30.0) as sheet:
+            await sheet.get(
+                callback.path, params={"error": "access_denied", "state": state}, headers={"Host": TAILNET_NAME}
+            )
+        assert (await _ready(client, "gmail"))["state"] == "left_out"
+        assert _shared() == (_GOOGLE_ID, _GOOGLE_SECRET)
+        for name in ("gmail", "google-drive"):
+            assert (await client.delete(f"/api/mcp/servers/{name}")).status_code == 200
+    for name in GOOGLE_CLIENT_NAMES:
+        remove_env_value(env_file_path(), name)

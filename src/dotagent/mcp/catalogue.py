@@ -99,11 +99,13 @@ type MacOnly = Literal["runs_on_mac", "moves_money", "signs_in_on_mac"]
 class ServiceSecret(FrozenModel):
     """A secret a service's server takes from the owner: the ``name`` its server knows it by (the ``${name}`` of
     ``headers`` or ``env``), what to call it on the page, and where the owner gets one (None for a value the owner
-    knows, such as the address of their own site)."""
+    knows, such as the address of their own site). ``kept_as``: the name in Dot's ``.env`` of a value that several
+    services share (Google's client, item 4041); Removing one of them leaves it there."""
 
     name: str = Field(pattern=r"^[A-Z][A-Z0-9_]*$")
     label: str
     help: str | None
+    kept_as: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]*$")
 
 
 class SetupStep(FrozenModel):
@@ -140,6 +142,8 @@ class McpService(FrozenModel):
     setup: str | None = None
     notice: str | None = None
     steps: tuple[SetupStep, ...] = ()
+    # The service's page of the clients the owner already made, for one who needs no new one (item 4041).
+    own_client_page: str | None = None
     allow: tuple[str, ...] = ()
     mac_callback_only: bool = False
     # A service that can move the owner's money (payments, banking, cards): a paired phone may not add it, as a phone
@@ -179,6 +183,17 @@ class McpService(FrozenModel):
             differ: str = ", ".join(sorted(names ^ used))
             raise ValueError(f"the secrets a service names and the ones its headers and env refer to differ: {differ}")
         return self
+
+
+def secret_stem(server: str) -> str:
+    """The part of the names Dot keeps a server's secrets under that is the server's own: ``MCP_<NAME>_``."""
+    return f"MCP_{server.upper().replace('-', '_')}_"
+
+
+def client_names(server: str) -> tuple[str, str]:
+    """The names Dot keeps the OAuth client the owner registered for a server added by its address under in its
+    ``.env`` (item 2111): its id and its secret. Before item 4041 a Google app of the list had its client there too."""
+    return f"{secret_stem(server)}CLIENT_ID", f"{secret_stem(server)}CLIENT_SECRET"
 
 
 def mac_only(service: McpService) -> MacOnly | None:
@@ -288,9 +303,18 @@ def unversioned(word: str) -> str:
 GOOGLE_PERSONAL_SETUP: str = (
     "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true"
 )
+# The one web client Gmail, Drive and Calendar share (item 4041). Not ``DOT_GOOGLE_CLIENT_ID``, the desktop client of
+# the mail and calendar accounts, and no ``MCP_`` name, which a server added as "google" would own and remove.
+GOOGLE_CLIENT_NAMES: tuple[str, str] = ("DOT_GOOGLE_WEB_CLIENT_ID", "DOT_GOOGLE_WEB_CLIENT_SECRET")
+# Google's page of the clients of a project, where one made before takes another redirect address.
+GOOGLE_CLIENTS_PAGE: str = "https://console.cloud.google.com/auth/clients"
 _GOOGLE_CLIENT_SECRETS: tuple[ServiceSecret, ...] = (
-    ServiceSecret(name="CLIENT_ID", label="OAuth client ID", help=GOOGLE_PERSONAL_SETUP),
-    ServiceSecret(name="CLIENT_SECRET", label="OAuth client secret", help=GOOGLE_PERSONAL_SETUP),
+    ServiceSecret(
+        name="CLIENT_ID", label="OAuth client ID", help=GOOGLE_PERSONAL_SETUP, kept_as=GOOGLE_CLIENT_NAMES[0]
+    ),
+    ServiceSecret(
+        name="CLIENT_SECRET", label="OAuth client secret", help=GOOGLE_PERSONAL_SETUP, kept_as=GOOGLE_CLIENT_NAMES[1]
+    ),
 )
 
 
@@ -311,11 +335,13 @@ _GOOGLE_SETUP: str = (
     "On Google's page for an app of your own, choose Create a new project and give the client a name. Under Authorized "
     "redirect URIs, add the redirect address Dot shows. Leave Use this client for an AI-powered agent ticked, agree to "
     "Google's policy and choose Continue, then copy the client ID and secret here. The client works for your Google "
-    "account alone, and the same one connects Gmail, Drive and Calendar."
+    "account alone, and the same one connects Gmail, Drive and Calendar. Already made one? Add the redirect address "
+    "to it and copy its ID and secret here; no new project is needed."
 )
 _GOOGLE_NOTICE: str = (
     "Google asks for an OAuth client of your own. You make it once, on one page; it works for your Google account "
-    "alone, and the same client connects Gmail, Drive and Calendar."
+    "alone, and the same client connects Gmail, Drive and Calendar. Already made one? Add the address of step 2 to "
+    "it and paste its ID and secret here; no new project is needed."
 )
 _GOOGLE_STEPS: tuple[SetupStep, ...] = (
     SetupStep(
@@ -451,6 +477,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         setup=_GOOGLE_SETUP,
         notice=_GOOGLE_NOTICE,
         steps=_GOOGLE_STEPS,
+        own_client_page=GOOGLE_CLIENTS_PAGE,
     ),
     McpService(
         id="google-drive",
@@ -465,6 +492,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         setup=_GOOGLE_SETUP,
         notice=_GOOGLE_NOTICE,
         steps=_GOOGLE_STEPS,
+        own_client_page=GOOGLE_CLIENTS_PAGE,
     ),
     McpService(
         id="google-calendar",
@@ -482,6 +510,7 @@ MCP_SERVICES: tuple[McpService, ...] = (
         setup=_GOOGLE_SETUP,
         notice=_GOOGLE_NOTICE,
         steps=_GOOGLE_STEPS,
+        own_client_page=GOOGLE_CLIENTS_PAGE,
     ),
     McpService(
         id="supabase",

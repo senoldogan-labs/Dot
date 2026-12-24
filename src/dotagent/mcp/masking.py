@@ -21,7 +21,8 @@ from mcp.types import (
 from pydantic import JsonValue
 
 from dotagent.core.errors import DotError
-from dotagent.core.text import redact_known
+from dotagent.core.secret_forms import mask_values
+from dotagent.core.text import SECRET_MASK, redact_known
 from dotagent.core.types import JsonObject
 from dotagent.mcp.structured import answer_blocks, masked_text, masked_value
 from dotagent.secrets import known_secrets
@@ -110,6 +111,23 @@ def _hidden(value: JsonValue, url: str | None, known: tuple[str, ...]) -> JsonVa
         return [_hidden(item, url, known) for item in value]
     if isinstance(value, dict):
         return {key: _hidden(item, url, known) for key, item in value.items()}
+    return value
+
+
+def hidden_typed(text: str, typed: tuple[str, ...]) -> str:
+    """``text`` with every value of ``typed``, what the owner just gave, masked however short it is (item 4041): the
+    secrets Dot holds are masked from a length on, and only while Dot holds them."""
+    return mask_values(text, typed, SECRET_MASK, 1)
+
+
+def hidden_values(value: JsonValue, typed: tuple[str, ...]) -> JsonValue:
+    """``value`` with its strings masked by :func:`hidden_typed`, the names of its fields kept."""
+    if isinstance(value, str):
+        return hidden_typed(value, typed)
+    if isinstance(value, list):
+        return [hidden_values(item, typed) for item in value]
+    if isinstance(value, dict):
+        return {key: hidden_values(item, typed) for key, item in value.items()}
     return value
 
 
