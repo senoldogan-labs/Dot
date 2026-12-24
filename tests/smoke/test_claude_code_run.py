@@ -275,15 +275,28 @@ async def test_a_plan_the_owner_asked_for_answered_as_text_ends_partly_done(room
     }
 
 
-async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(room: Room) -> None:
+async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Item 1076: a ✋ was sent to the program as words, and the run ended with the turn. Now it holds the run, as in
     Dot's own loop: the run stays at work after the turn, waiting, until the owner writes, and the pages are told."""
+    rested: asyncio.Event = asyncio.Event()
+    wait_next = run_module._Follow._next
+
+    async def waiting(follow: run_module._Follow) -> object:
+        # The run asks for what comes next with a turn ended behind it and the ✋ still on: it came to rest held.
+        if follow.quiet.held_since is not None and follow.quiet.resting_since is not None:
+            rested.set()
+        return await wait_next(follow)
+
+    monkeypatch.setattr(run_module._Follow, "_next", waiting)
     started: RunRecord = await room.manager.start(
         "Please talk with me.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
     )
     await asyncio.sleep(0.3)
     room.manager.tell(started.id, "The owner reacted ✋: hold on.", "hold")
-    await asyncio.sleep(3.0)
+    async with asyncio.timeout(30):
+        await rested.wait()
     assert started.id in room.manager.active_run_ids() and room.manager.holding(started.id)
     held = await room.runtime.store.events_of_kind(started.id, "reaction_hold", 5)
     assert len(held) == 1
