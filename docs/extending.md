@@ -2,7 +2,7 @@
 
 ## Plugins and connected apps
 
-**Experimental (Deneysel).** The unproven connectors below are labelled in [Maturity](maturity.md).
+**Experimental (Deneysel).** Plugins and skills are not proven yet: their rows in [Maturity](maturity.md) say what is known.
 
 **Plugins** (items 278, 289, 316, 401, 542, 545 and 1336) is the gallery of the plugins Dot installs
 ([below](#settings--plugins)), and **Connect apps** holds the services Dot works with
