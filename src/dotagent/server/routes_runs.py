@@ -253,6 +253,7 @@ async def run_detail(ctx: ServerContext, run_id: str) -> RunDetail:
         choices=await store.chat_choices(run.thread_id),
         team=chat_team(await store.find_team(thread.team_id)),
         context_tokens=CONTEXT_TOKENS,
+        auto_resume_at=await ctx.manager.auto_resume_at(run_id),
     )
 
 
@@ -898,7 +899,13 @@ def _register_run_usage(router: APIRouter, ctx: ServerContext) -> None:
 
 
 def _register_run_actions(router: APIRouter, ctx: ServerContext) -> None:
-    """Register the routes that read a run's actions, changes and file undo."""
+    """Register the routes that read a run's actions, changes and file undo, and cancel its auto-resume."""
+
+    @router.post("/runs/{run_id}/auto-resume/cancel")
+    async def cancel_auto_resume(run_id: str) -> RunDetail:
+        """Cancel the run going on by itself after the Claude plan's reset (item 4066): it waits for the owner."""
+        await ctx.manager.cancel_auto_resume(run_id)
+        return await run_detail(ctx, run_id)
 
     @router.get("/runs/{run_id}/actions")
     async def run_actions(run_id: str) -> RunActions:

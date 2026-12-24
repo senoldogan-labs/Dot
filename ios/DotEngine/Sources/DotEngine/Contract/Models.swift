@@ -358,11 +358,15 @@ public struct RunDetail: Codable, Sendable, Hashable {
     /// The context of the run's model in tokens (item 2729), which "Chat space used" measures a step's prompt against;
     /// `nil` from a daemon before it.
     public var contextTokens: Int? = nil
+    /// When the run, which the Claude plan's limit ended, goes on by itself (epoch seconds, item 4066); `nil` when it
+    /// waits for the owner.
+    public var autoResumeAt: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case run, title, active, held, choices, resumable
         case cutOff = "cut_off"
         case contextTokens = "context_tokens"
+        case autoResumeAt = "auto_resume_at"
     }
 }
 

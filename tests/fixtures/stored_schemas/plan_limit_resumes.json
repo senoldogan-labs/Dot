@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "PlanLimitResume": {
+      "additionalProperties": false,
+      "description": "One run waiting to go on: the run, its chat, when (epoch seconds), and its row of auto-resumes so far.",
+      "properties": {
+        "claimed_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claimed At"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "dropped": {
+          "default": false,
+          "title": "Dropped",
+          "type": "boolean"
+        },
+        "due_at": {
+          "title": "Due At",
+          "type": "number"
+        },
+        "failures": {
+          "default": 0,
+          "title": "Failures",
+          "type": "integer"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "thread_id": {
+          "title": "Thread Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "thread_id",
+        "due_at",
+        "count"
+      ],
+      "title": "PlanLimitResume",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The record: the entry of each run waiting, by run id.",
+  "properties": {
+    "entries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PlanLimitResume"
+      },
+      "title": "Entries",
+      "type": "object"
+    }
+  },
+  "required": [
+    "entries"
+  ],
+  "title": "PlanLimitResumes",
+  "type": "object"
+}

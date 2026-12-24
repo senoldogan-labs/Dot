@@ -16,6 +16,7 @@ import re
 import shlex
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -33,6 +34,7 @@ from dotagent.agent.helper_reports import (
 )
 from dotagent.agent.manager import QUEUE_CHANGED_EVENT, RunManager, _HelperNote
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
+from dotagent.agent.plan_limit_resumes import PlanLimitResume, put
 from dotagent.config import load_default_config
 from dotagent.core.errors import ModelUnavailableError, RunConflict, StoreError
 from dotagent.core.types import JsonObject
@@ -1004,6 +1006,44 @@ async def test_a_helpers_report_wakes_a_chat_whose_newest_run_a_restart_or_the_p
             assert [run.id for run in runs] == [parent.id, newer.id]
             assert len(manager._untold[parent.thread_id]) == 1
         assert (parent.thread_id in manager._timed_wakes) == timed
+
+
+async def test_dont_go_on_leaves_the_helpers_report_to_wake_the_chat(login_env: dict[str, str]) -> None:
+    """Item 4066: while the task waits to go on by itself the wake is held; "Don't go on" leaves the report to wake
+    the chat as item 1669 does."""
+    roles: _Roles = _Roles(
+        main=[ScriptedTurn(text="", calls=(_delegate("late", wait=False),)), _finish("Went on."), _finish("Read it.")],
+        helpers=[_turn("shell", {"command": "sleep 2"}), _finish(_report("late"))],
+    )
+    async with _session(login_env, roles) as (runtime, manager):
+        parent: RunRecord = await _start(manager)
+        assert (await _ended(manager, parent.id)).status == "done"
+        newer: RunRecord = await runtime.store.create_run(
+            parent.thread_id, "Go on.", "task", SCRIPTED_MODEL, None, UI_SOURCE, "medium", "standard", None,
+            "yolo", False, None, None,
+        )  # fmt: skip
+        data: JsonObject = {
+            "status": "failed",
+            "result": _PLAN_LIMIT,
+            "needs": "",
+            "error": {"kind": "plan_limit", "context": {"resets_at": 1.0}},
+        }
+        assert await runtime.store.end_run(newer.id, "failed", _PLAN_LIMIT, data) is not None
+        await put(
+            runtime.store,
+            PlanLimitResume(run_id=newer.id, thread_id=parent.thread_id, due_at=4_000_000_000.0, count=0),
+        )
+
+        async def waiting() -> bool:
+            return bool(manager._untold.get(parent.thread_id))
+
+        await _until(waiting, "the helper's report was left waiting")
+        assert [run.id for run in await _runs_of_chat(runtime, parent.thread_id)] == [parent.id, newer.id]
+
+        await manager.cancel_auto_resume(newer.id)
+        await _until(partial(_has_runs, runtime, parent.thread_id, 3), "the helper's report woke the chat")
+        told: RunRecord = (await _runs_of_chat(runtime, parent.thread_id))[2]
+        assert told.source == HELPER_SOURCE and (await _ended(manager, told.id)).status == "done"
 
 
 async def test_a_helper_the_store_cannot_keep_is_stopped_and_leaves_nothing_behind(

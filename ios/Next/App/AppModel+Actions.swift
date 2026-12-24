@@ -311,6 +311,11 @@ extension AppModel {
         await write { api throws(DaemonRequestError) in try await api.resume(run: run) }
     }
 
+    /// Keeps a run that the plan's limit ended from going on by itself after the reset (item 4066).
+    func cancelAutoResume(run: String) async -> Result<RunDetail, SettingsFailureBox> {
+        await write { api throws(DaemonRequestError) in try await api.cancelAutoResume(run: run) }
+    }
+
     /// Continues a failed run on another model the owner picked (item 4048), in the same chat.
     func resume(run: String, on ref: String) async -> Result<RunRecord, SettingsFailureBox> {
         await write { api throws(DaemonRequestError) in try await api.resume(run: run, on: ref) }

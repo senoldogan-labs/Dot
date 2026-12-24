@@ -3,7 +3,7 @@ src/dotagent/agent/manager.py::RunManager._register_run	13
 src/dotagent/agent/manager.py::RunManager._tell_ended_commands	11
 src/dotagent/agent/manager.py::RunManager.route_message	11
 src/dotagent/agent/manager.py::RunManager.steer_queued	11
-src/dotagent/agent/manager.py::RunManager.wake_for_helpers	15
+src/dotagent/agent/manager.py::RunManager.wake_for_helpers	14
 src/dotagent/agent/page_script.py::acts	11
 src/dotagent/browser/driver.py::fill_login_field	13
 src/dotagent/browser/session.py::BrowserSession._observe_sent	12

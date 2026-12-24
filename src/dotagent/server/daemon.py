@@ -472,6 +472,23 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
     return recovered
 
 
+async def _plan_resume_loop(manager: RunManager, stopping: asyncio.Event) -> None:
+    """Every 15 s, go on with the runs whose plan reset has passed (item 4066); a failed tick is logged."""
+    while not stopping.is_set():
+        try:
+            await manager.resume_due(time.time())
+        except (DotError, sqlite3.Error) as exc:
+            log.warning("plan_limit_resume_tick_failed", error=str(exc))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), 15.0)
+
+
+def _log_plan_resume_end(task: asyncio.Task[None]) -> None:
+    if task.cancelled() or task.exception() is None:
+        return
+    log.error("plan_limit_resume_loop_ended", error=repr(task.exception()))
+
+
 def _start_state_watches(cleanup: AsyncExitStack, runtime: Runtime, manager: RunManager, config: AppConfig) -> None:
     """Watch external dotx commands, chat revisions, backups, and free disk space."""
     watcher: asyncio.Task[None] = asyncio.create_task(manager.watch_commands(), name="dead-commands")
@@ -597,6 +614,10 @@ async def run_daemon(config: AppConfig) -> int:
             resumed: tuple[RunRecord, ...] = await manager.resume_safe() if config.agent.resume == "safe" else ()
             # A queue whose cut run was not resumed has no run to drain it: it waits for the owner (item 2716).
             await manager.hold_queues_left_without_a_run()
+            plan_resumes: asyncio.Task[None] = asyncio.create_task(
+                _plan_resume_loop(manager, stopping), name="plan-limit-resumes"
+            )
+            _keep_task(cleanup, plan_resumes, _log_plan_resume_end)
             # The helpers that worked on without their run when the daemon stopped (item 1351): their chats are told
             # what they reported, or that the stop cut them off, by the run the chat has now or one started for it.
             untold: int = await manager.tell_helper_reports()

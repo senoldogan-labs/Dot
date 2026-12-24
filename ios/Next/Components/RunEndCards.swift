@@ -6,7 +6,8 @@ import SwiftUI
 /// - failed: the cause, Continue where the daemon says it can go on, and Retry (rewind to before the message and send
 ///   it again, item 1185), which asks first whether the files the run changed go back too;
 /// - declined by its model (item 3857): another model to start the task again on (`/runs/{id}/restart`), and Retry;
-/// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`);
+/// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`); when the task
+///   goes on by itself then (item 4066), the moment it does, and a way to keep it waiting;
 /// - waiting on the owner (item 2070): "Waiting for you" and what it needs as a centred plain notice (item 3783),
 ///   nothing offered (item 2130): its question card stays answerable, and its answer carries the work on;
 /// - stopped by the owner: the line alone;
@@ -207,6 +208,10 @@ struct RunEndCard: View {
     /// Continue and Retry, off while one of them is on its way.
     @ViewBuilder private func actions(_ offer: EndOffer) -> some View {
         if offer.resume { resumeButton }
+        if goesOnAt != nil {
+            Button(String(localized: "Don't go on", comment: "Usage limit card: the task does not go on by itself after the reset"), action: keepWaiting)
+                .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.keepWaiting")
+        }
         if offer.retry { retryButton }
         if busy { ProgressView().controlSize(.small) }
     }
@@ -253,6 +258,7 @@ struct RunEndCard: View {
     private func line(_ offer: EndOffer) -> String? {
         switch ending {
         case .limit(let resetsAt):
+            if let goesOnAt { return goesOnWords(at: Date(timeIntervalSince1970: goesOnAt), now: Date(), format: TimestampFormat.current(.standard), locale: .current) }
             guard let resetsAt else { return String(localized: "It resets within a few hours.", comment: "Usage limit card when the plan did not say when") }
             let clock: String = clockWords(Date(timeIntervalSince1970: resetsAt), format: TimestampFormat.current(.standard), locale: .current)
             return String(localized: "It resets at \(clock).", comment: "Usage limit card; the argument is the clock time")
@@ -271,6 +277,12 @@ struct RunEndCard: View {
         return String(
             localized: "Not verified: Dot could not confirm all of it",
             comment: "Notice at the end of a run whose acts the record never showed to hold, or whose end Dot's check did not accept (items 2096 and 2249)")
+    }
+
+    /// When the task goes on by itself after the plan's limit (item 4066), for the chat's newest run alone.
+    private var goesOnAt: Double? {
+        guard case .limit = ending, let newest = view?.newest, newest.run.id == runID else { return nil }
+        return newest.autoResumeAt
     }
 
     private func cutOffWords(_ cut: String) -> String {
@@ -295,6 +307,17 @@ struct RunEndCard: View {
             case .failure(let box):
                 failure = failureWords(box.failure)
             }
+        }
+    }
+
+    private func keepWaiting() {
+        guard let run else { return }
+        busy = true
+        failure = nil
+        Task {
+            let outcome: Result<RunDetail, SettingsFailureBox> = await model.cancelAutoResume(run: run.id)
+            busy = false
+            if case .failure(let box) = outcome { failure = failureWords(box.failure) }
         }
     }
 

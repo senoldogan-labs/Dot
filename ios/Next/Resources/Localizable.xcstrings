@@ -7725,6 +7725,17 @@
         }
       }
     },
+    "Don't go on": {
+      "comment": "Usage limit card: the task does not go on by itself after the reset",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devam etme"
+          }
+        }
+      }
+    },
     "Done": {
       "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
@@ -8255,6 +8266,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir e-posta taslağı yazdı"
+          }
+        }
+      }
+    },
+    "Dot goes on by itself at %@.": {
+      "comment": "Usage limit card: when the task goes on by itself; the argument is the clock time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot saat %@ olunca kendiliğinden devam edecek."
+          }
+        }
+      }
+    },
+    "Dot goes on by itself on %@ at %@.": {
+      "comment": "Usage limit card: when the task goes on by itself on another day; the arguments are the weekday and the clock time",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot goes on by itself on %1$@ at %2$@."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot %1$@ günü saat %2$@ olunca kendiliğinden devam edecek."
           }
         }
       }
