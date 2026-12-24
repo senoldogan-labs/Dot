@@ -291,5 +291,7 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # password. Recaptured again when item 3792 made the work text's hesitation and permission lines stop naming
     # ask_user to a run not offered it: this list has no ask_user, so those two lines read "stop and report what
     # holds you back" and "Never ask permission for an action". Recaptured again when item 4071 made the lean text's
-    # human check line say that Dot hands a Cloudflare challenge page to the owner after three tries.
-    assert digest.hexdigest() == "02291d4ad3447372b1d6f28ea7b54094ec02d5ece24652cf5d4c24de151abf81"
+    # human check line say that Dot hands a Cloudflare challenge page to the owner after three tries. Recaptured when
+    # item 4100 left out the lines that name a tool the run lacks, the preset of a yolo run and the words on the goal
+    # check.
+    assert digest.hexdigest() == "448937625f779b7e2d5b73b5a4077af44dc144f56f1602005d35070a2219491f"

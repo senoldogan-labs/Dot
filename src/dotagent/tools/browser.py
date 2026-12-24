@@ -133,8 +133,6 @@ from dotagent.tools.batch import batch_cut_note, first_steps
 from dotagent.tools.contacts import CONTACTS_TOOL
 from dotagent.tools.context import ToolContext
 from dotagent.tools.desktop_hold import planned_input
-from dotagent.tools.groups import group_of
-from dotagent.tools.meta import USE_TOOLS_TOOL
 from dotagent.tools.pages import PAGE_SUFFIXES, SHOW_PAGE_TOOL
 from dotagent.tools.write_turn import WriteTurn, in_write_turn
 from dotagent.vault.choices import LoginChoice, find_login, login_choices
@@ -229,9 +227,9 @@ def _local_file_hint(url: str) -> str:
         return words
     if path.suffix.lower() in PAGE_SUFFIXES:
         return words + (
-            f" To show the owner this page, give its path to {SHOW_PAGE_TOOL} ({USE_TOOLS_TOOL} with the group"
-            f" {group_of(SHOW_PAGE_TOOL)} turns it on): it is drawn in the conversation with the files beside it that"
-            " it names written in (item 600), and it opens full screen there. What its scripts"
+            f" To show the owner this page, give its path to {SHOW_PAGE_TOOL}: it is drawn in the"
+            " conversation with the files beside it that it names written in (item 600), and it opens full"
+            " screen there. What its scripts"
             f" load by themselves does not load, but for libraries from {', '.join(LIBRARY_HOSTS)}. To look at it"
             f" yourself (a screenshot, a script, another width), open the address {SHOW_PAGE_TOOL} answers with in"
             f" {_OPEN_TOOL}: that page opens in the browser."

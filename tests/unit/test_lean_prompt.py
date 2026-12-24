@@ -59,6 +59,8 @@ def _prompt(style: PromptStyle, approvals: ApprovalMode) -> str:
             [
                 "shell",
                 "read_file",
+                "edit_file",
+                "write_file",
                 "browser_act",
                 "desktop_act",
                 "web_search",
@@ -66,6 +68,7 @@ def _prompt(style: PromptStyle, approvals: ApprovalMode) -> str:
                 "schedule_create",
                 "finish",
                 "ask_user",
+                "browser_captcha",
             ],
             [],
             0,

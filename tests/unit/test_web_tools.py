@@ -71,7 +71,7 @@ def test_a_missing_page_says_so_and_lists_the_links_or_why_there_are_none() -> N
     assert "could not be read either: it answered HTTP 500" in unread
     # Another error status gets no such lines; a refusal points at the browser.
     refused: str = render_http_failure("https://acme.example/careers/", _document(403), "", "n", (), "", "")
-    assert "not there" not in refused and "browser_open" in refused and "web_search with the address" in refused
+    assert "not there" not in refused and "a browser tool" in refused and "web_search with the address" in refused
     # When the run's browser was asked and could not read the page, the result says so before the next rung.
     unopened: str = render_http_failure(
         "https://acme.example/careers/", _document(403), "", "n", (), "", "Dot's browser could not read it either: x."
@@ -111,8 +111,8 @@ def test_the_plain_fetch_helpers_describe_refusals_binaries_and_javascript_shell
     shell_body: bytes = b"<!doctype html>" + b"<script>var x = 1;</script>" * 12 + b'<div id="app"></div>'
     shell: FetchedDocument = _document(200).model_copy(update={"body": shell_body})
     empty: ReadableText = ReadableText(title="", description="", text="")
-    assert javascript_note(shell, "html", empty, "").endswith("browser_open renders it in a real Chrome.")
+    assert javascript_note(shell, "html", empty, "").endswith("this page shows little text without JavaScript.")
     assert javascript_note(shell, "html", empty, "Dot's browser could not read it either: x.").endswith("either: x.")
     assert javascript_note(shell, "text", empty, "Dot's browser could not read it either: x.") == ""
     kept = plain_read_document(shell, "html", empty, 32, "")
-    assert kept.document.body == b"" and kept.cut_at == 32 and "browser_open" in kept.tail
+    assert kept.document.body == b"" and kept.cut_at == 32 and "without JavaScript" in kept.tail

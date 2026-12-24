@@ -26,7 +26,7 @@ from dotagent.agent.attachments import (
     steer_seen_by_the_run,
     steer_seen_event,
 )
-from dotagent.agent.bounds import bounded_tools
+from dotagent.agent.bounds import SHELL_TOOL, bounded_tools
 from dotagent.agent.cache_report import cache_ttl_for
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.compact import (
@@ -460,8 +460,9 @@ log = get_logger(__name__)
 # payment (item 2140), and a field of a secret is typed as in yolo; the sandbox stays as its own mode has it.
 FREE_MODE_LINE: str = (
     "\n\nThe owner's free mode is on, as it stands when this run started: no step of yours waits for their answer but "
-    "a payment, which waits for their yes in every run; a message or a post goes on, recorded with why it would have "
-    "asked. Do what was asked, and take no way around a refusal."
+    "a payment, which waits for their yes in every run (in a run started by voice, a message, post, release or "
+    "deletion waits too); the rest goes on, recorded with why it would have asked. Do what was asked, and take no way "
+    "around a refusal."
 )
 # The event of a run's start that found its notes or skills by their words alone (item 256).
 EMBEDDING_FAILED: str = "embedding_failed"
@@ -607,7 +608,7 @@ NO_TOOL_NOTE: str = (
     "in: translate what you wrote in another, but keep the language of a text they asked for in it. Otherwise continue "
     "by calling the tools you need."
 )
-EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
+EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task, or answer."
 # How a reply ends that the model service stopped before it was complete: at its output limit, or for an abnormal
 # reason it gave (a reason the codecs do not know).
 _CUT_SHORT: frozenset[FinishReason] = frozenset({"length", "other"})
@@ -2829,7 +2830,8 @@ def turn_skills(facts: PromptFacts) -> list[Skill]:
     """The skills that fit the run's goal, handed under its message (items 404 and 2436), at most
     :data:`_TURN_SKILLS_MOST`: the :data:`_TURN_SKILLS_BEST` best fitting, and then those its instructions do not
     list. None when the instructions list every skill the run has, since nothing then fits better than the rest."""
-    if facts.fitting.left == 0:
+    bounded: frozenset[str] | None = bounded_tools(facts.agent_record)
+    if facts.fitting.left == 0 or (bounded is not None and SKILL_TOOL not in bounded):
         return []
     listed: set[str] = {skill.name for skill in facts.listing.skills}
     best: list[Skill] = list(facts.fitting.skills[:_TURN_SKILLS_BEST])
@@ -2873,7 +2875,8 @@ async def _prompt_inputs(
         run.mode,
         run.source,
         runtime.config.policy.preset,
-        run.approvals,
+        # Free mode is decided as yolo by the gate, so the run reads yolo's rules (item 4100).
+        "yolo" if runtime.approvals.free else run.approvals,
         facts.questions,
         run.goal_mode,
         splits_work(run.once),
@@ -4134,6 +4137,14 @@ async def run_helpers(runtime: Runtime, model: str) -> tuple[str, ...]:
     return tuple(helper for helper in roster.available if helper != model)
 
 
+def _unasking(source: str, offered: frozenset[str]) -> frozenset[str]:
+    """What a run of ``source`` cannot ask with (item 4100): a code review asks nobody, and a card's value is read by
+    commands alone, so a run with no shell and no terminal has no card to ask for."""
+    if source == REVIEW_SOURCE:
+        return frozenset({ASK_USER_TOOL, ASK_SECRET_TOOL})
+    return frozenset() if offered & {SHELL_TOOL, "terminal_open"} else frozenset({ASK_SECRET_TOOL})
+
+
 async def withheld_tools(
     runtime: Runtime,
     run: _PromptRun,
@@ -4160,6 +4171,7 @@ async def withheld_tools(
         names |= {name for name in offered if group_of(name) == BROWSER_GROUP}
     if not has_skills:
         names.add(SKILL_TOOL)
+    names |= _unasking(run.source, offered)
     if not helpers:
         names.add(CONSULT_TOOL)
     if not signed_in:

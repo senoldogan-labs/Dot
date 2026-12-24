@@ -163,7 +163,7 @@ def _listing(skill: Skill, files: Sequence[str], room: int) -> list[str]:
     used: int = len(lines[0])
     for index, name in enumerate(files):
         if used + len(name) + 1 > room:
-            lines.append(f"... and {len(files) - index} more files (list_dir lists them).")
+            lines.append(f"... and {len(files) - index} more files.")
             break
         lines.append(name)
         used += len(name) + 1

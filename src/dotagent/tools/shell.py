@@ -260,7 +260,7 @@ def build_shell_tool() -> RegisteredTool:
             "(undoable; not sed -i or a heredoc). Start servers in the background (nohup cmd > log 2>&1 &) "
             f"and wait with wait_until, not sleep.{BACKGROUND_HINT} Outside yolo, with the sandbox on, Dot's own files "
             "are out of reach and no program that runs as root starts (ps, top, sudo: use pgrep -lf, lsof), nor open, "
-            "launchctl or shortcuts: desktop_open_app opens an app. Restart Dot's daemon with dotx service restart "
+            "launchctl or shortcuts. Restart Dot's daemon with dotx service restart "
             "--when-idle, never with a launchd job of your own."
         ),
         args_model=ShellArgs,

@@ -64,15 +64,10 @@ _STOP_TIMEOUT_S: float = 5.0
 # What OpenCode's agent reads about a door's tools, in its system prompt, while the door's tools are its own.
 INSTRUCTIONS: str = (
     "You are working inside Dot, the owner's assistant app on their Mac, and this server's tools are Dot's own, given "
-    "to you for this run besides your own: Dot's browser (browser_*: open pages, read them, click, type and fill "
-    "forms in Dot's Chrome, where the sites the owner signed in to there stay signed in), the Mac's applications "
-    "(desktop_* and apple_script) when the owner has allowed them, Dot's memory of earlier conversations (memory_*), "
-    "schedules (schedule_*), a notification to the owner (notify), a page shown in the conversation (show_page), "
-    "Dot's skills (skill), a question to the owner (ask_user) and the apps the owner connected to Dot. When a task "
-    "needs a web page, a site the owner uses or an app on the Mac, use these tools rather than saying that you have "
-    "no browser or no access to the Mac. Each call goes through Dot's rules and, where they say so, the owner's "
-    "approval; a refused call says why, and you go on from there. Other chats of Dot may be at work at the same time: "
-    "their tabs and apps are theirs."
+    "to you for this run. When a task needs a web page, a site the owner uses or an app on the Mac and one of them "
+    "does it, use it rather than saying that you have no browser or no access to the Mac. Each call goes through "
+    "Dot's rules and, where they say so, the owner's approval; a refused call says why, and you go on from there. "
+    "Other chats of Dot may be at work at the same time: their tabs and apps are theirs."
 )
 
 type CallRunner = Callable[[ToolCall], Awaitable[ToolResult]]

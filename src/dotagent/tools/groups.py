@@ -104,7 +104,7 @@ _PURPOSES: dict[str, str] = {
     "team": "making a lasting teammate agent for a role the work needs again or in parallel",
     "chats": (
         "what the other agents do now, reading one's chat to help it, finding and reading any chat or what was said "
-        "in it, and a note to the run at work in one"
+        "in it"
     ),
     "replies": "handing a reply to a mail Dot sent to the chat that sent it, where that work goes on",
     "pages": "showing structured cards or HTML in the conversation",
@@ -118,7 +118,7 @@ _PURPOSES: dict[str, str] = {
     "codes": "the one-time code of the newest message in the owner's Mail or Messages, for a sign-in that asks for one",
     "recon": (
         "a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open "
-        "ports, a form's payload check, and registering a program's scope from its page"
+        "ports and a form's payload check"
     ),
 }
 # A group's line in the prompt names this many of its tools at most and says how many more there are.

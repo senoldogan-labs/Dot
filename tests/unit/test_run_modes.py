@@ -312,7 +312,9 @@ def test_the_prompt_tells_the_model_how_its_questions_are_answered() -> None:
     assert "answered by a review model" not in _prompt("yolo", False)
     # Free mode's line, which every harness adds to a run's prompt while it is on, names the payment too (item 2140).
     assert "waits for their answer but a payment" in FREE_MODE_LINE
-    assert "a message or a post goes on" in FREE_MODE_LINE
+    assert "the rest goes on" in FREE_MODE_LINE
+    # What a run started by voice is held for in free mode too (``policy.engine.voice_guard``, item 4100).
+    assert "in a run started by voice, a message, post, release or deletion waits too" in FREE_MODE_LINE
 
 
 def test_the_prompt_keeps_the_model_from_asking_permission_for_an_action() -> None:
@@ -401,11 +403,14 @@ def _lines(approvals: ApprovalMode) -> set[str]:
 
 
 def test_yolo_changes_the_approvals_line_and_what_a_secret_field_takes() -> None:
-    """Item 443: the approvals line and the rule about a secret field are the two lines a yolo run says differently;
-    what a run reads and how it ends is the same in every mode."""
+    """Item 443: the approvals line and the rule about a secret field are the two lines a yolo run says differently,
+    and it is told no preset, since it waits for none of what one would ask (item 4100); what a run reads and how it
+    ends is the same in every mode."""
     ask: set[str] = _lines("ask")
     yolo: set[str] = _lines("yolo")
-    assert sorted(ask - yolo) == sorted(line for line in ask - yolo if "the user gave you in this conversation" in line)
+    gone: list[str] = sorted(ask - yolo)
+    assert len(gone) == 2, gone
+    assert gone[0].startswith("- Approval preset: ") and "the user gave you in this conversation" in gone[1]
     added: list[str] = sorted(yolo - ask)
     assert len(added) == 2, added
     assert added[0].startswith("- A password, a one-time code or a card's details")

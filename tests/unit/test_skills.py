@@ -693,7 +693,7 @@ def test_a_run_offered_many_skills_is_listed_those_that_fit_its_goal_and_told_of
         2,
         ("release-notes", "weekly-report"),
     )
-    prompt: str = _prompt(["shell", "skill"], list(listing.skills), listing.left, listing.left_names)
+    prompt: str = _prompt(["shell", "skill", "find_help"], list(listing.skills), listing.left, listing.left_names)
     assert (
         "- invoice-pdf: Fill in the invoice PDF form of a client.\n"
         "- mail-merge: Send one email to each contact of a list.\n"
@@ -712,9 +712,9 @@ def test_a_run_offered_many_skills_is_listed_those_that_fit_its_goal_and_told_of
         "\n- None of the 4 installed skills clearly fits your goal, so none is listed here: find_help searches them "
         "all by your need, and skill reads one by its name. They are: release-notes, invoice-pdf, weekly-report, "
         "mail-merge."
-    ) in _prompt(["shell", "skill"], [], 4, nothing.left_names)
+    ) in _prompt(["shell", "skill", "find_help"], [], 4, nothing.left_names)
     # A caller that gives no names gets the lines as they were.
-    unnamed: str = _prompt(["shell", "skill"], [], 4)
+    unnamed: str = _prompt(["shell", "skill", "find_help"], [], 4)
     assert "skill reads one by its name.\n\n" in unnamed and "They are:" not in unnamed
     # A goal in Turkish shares no word with the skills; the one the embeddings put close to it (place 1) is listed.
     turkish: SkillListing = listed_skills(skills, "Müşterinin fatura formunu doldur.", [1], 3)
