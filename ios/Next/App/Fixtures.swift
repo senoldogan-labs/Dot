@@ -214,6 +214,11 @@
         /// A run in the middle of its work (item 3999): thoughts, words on the way, named commands with their output,
         /// pictures and a helper that came back. A tap on the live line opens it. Checked in Turkish, light and dark.
         case liveWork = "n2-live-work"
+        /// A working chat whose run cut a big job into orders for its bots (item 4095): one waits for the owner, one is
+        /// done, one is being checked and two are at work.
+        case workOrders = "n2-work-orders"
+        /// The answer of a side question in its sheet, over a working chat (item 4068).
+        case sideAnswer = "n2-side-answer"
         /// A run at work that ends, then a second run at work (item 4019): the steps opened from the live line fold
         /// back as each run changes. The moments come in time (`AppModel.showStepsFoldFixture`); the UI test's
         /// scene alone, no screenshot (`UITests/ChatUITests.swift`).
@@ -696,7 +701,7 @@
                  "reactions":[{"run_id":"run_a","message":"answer","reaction":"good"}],
                  "drafts":[],
                  "schedules":\(schedules),
-                 "tasks":\(tasks)}
+                 "tasks":\(tasks)\(self == .workOrders ? Self.ordersJSON(now: now) : "")}
                 """
             return json
         }
@@ -1229,6 +1234,21 @@
               ➜  Local:   http://localhost:4173/
               ➜  Network: use --host to expose
             """
+
+        /// The orders of `n2-work-orders`, as the end of the chat's view.
+        private static func ordersJSON(now: Double) -> String {
+            let orders: [(id: String, title: String?, status: String, agent: String, name: String)] = [
+                ("wo_1", "Read the reviews of the five dentists nearest to home", "accepted", "agent_clinic", "Clinic Scheduler"),
+                ("wo_2", "Compare the prices of a check-up", "in_review", "agent_social", "Social Desk"),
+                ("wo_3", "Ask the clinic on Kirkkokatu for an afternoon", "escalated", "agent_clinic", "Clinic Scheduler"),
+                ("wo_4", "Put the free afternoons of next week side by side", "working", "agent_clinic", "Clinic Scheduler"),
+                ("wo_5", nil, "working", "agent_social", "Social Desk"),
+            ]
+            let rows: [String] = orders.enumerated().map { place, order in
+                #"{"id":"\#(order.id)","title":\#(order.title.map { "\"\($0)\"" } ?? "null"),"status":"\#(order.status)","agent_id":"\#(order.agent)","agent_name":"\#(order.name)","run_id":"run_b","try_thread_id":"thr_\#(order.id)","handed_at":\#(now - 2000 + Double(place)),"changed_at":\#(now - 100)}"#
+            }
+            return #","orders":["# + rows.joined(separator: ",") + "]"
+        }
 
         /// `n2-photos`: four finished runs, the newest last.
         private func photosViewJSON(now: Double) -> String {

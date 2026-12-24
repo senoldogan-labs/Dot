@@ -33,7 +33,7 @@
         private static let held: Mutex<Held> = Mutex(Held(notes: nil, rules: nil))
 
         static func seed(scene: SettingsFixture) {
-            let notes: [Note]? = scene == .memoryWaiting ? waitingNotes(now: Date().timeIntervalSince1970) : nil
+            let notes: [Note]? = scene == .memoryWaiting || scene == .memoryYes ? waitingNotes(now: Date().timeIntervalSince1970) : nil
             let rules: [Rule]? = scene == .rulesSaved ? savedRules : nil
             held.withLock { $0 = Held(notes: notes, rules: rules) }
         }

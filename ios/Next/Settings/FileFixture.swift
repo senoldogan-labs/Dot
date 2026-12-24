@@ -13,6 +13,7 @@
             switch name {
             case "C8.out.md": preview = text(report(parts: 3) + "\nSon satır: kontrol tamam.\n")
             case "big.md": preview = text(report(parts: 160))
+            case "queue.md": preview = text(queue)
             case "rows.csv": preview = table(rows(count: 12))
             case "big.csv": preview = table(rows(count: 5000))
             case "doneq.json": preview = text(#"{"done":["a1b2c3","d4e5f6"],"left":12,"merged":{"ci":["0f1e2d","3c4b5a"]}}"#)
@@ -32,6 +33,33 @@
             }
             return json
         }
+
+        /// A file a bot keeps (item 4143): headings, a text wrapped at a width, and lines that each name a field.
+        private static let queue: String = """
+            # Reply queue, 8 December
+
+            The editor approves the best drafts and posts them without waiting. The rules
+            that always hold are in RULES.md: a window of six hours, at most forty replies a
+            day, and never the same author twice in a row.
+
+            ## 1. Ready
+
+            Post: https://example.com/status/1001
+            Text: A cheap guard: stop the task when its change grows past a budget, and let a person say "continue".
+            Reason: A concrete answer to the story of the task that ran for two days.
+
+            ## 2. Posted at 09:02
+
+            Post: https://example.com/status/1002
+            Text: The useful part is that a reviewer checks the behaviour without fetching the branch.
+            Reason: One practical point, no pitch.
+
+            ## What was left out
+
+            - Two posts older than six hours
+            - One author who had an answer yesterday, and whose new post asks the same thing in
+              other words
+            """
 
         private static func text(_ text: String) -> [String: Any] { ["kind": "text", "text": text, "cut": false] }
 

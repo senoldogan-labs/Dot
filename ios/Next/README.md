@@ -250,7 +250,14 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
   the part; one that passed only on its retry is named in the job's summary as "passed on retry: <test>" and as a
   warning, so the retry hides no flaky test.
 
-Run a test on the Mac only to reproduce a failure CI showed, and the screenshots for the owner.
+Run a test on the Mac only to reproduce a failure CI showed.
+
+To look at a change, have GitHub's Mac photograph it (item 4144, `.github/workflows/screens.yml`): add a line
+`Screens: n2-chat n2-file@-DotNextFile,C8.out.md settings-memory` to the pull request's description and give it the label
+`screens` (again, for a new picture). Each scene is taken in Turkish, light and dark, at the normal and at an
+accessibility text size. A line `Opens: n2-long 20` also says how often a chat came to rest at its end. Once the
+workflow is on main it runs by hand too: `gh workflow run screens.yml --ref <branch> -f scenes="…"`.
+`gh run download <run> -n screens -D shots` brings the pictures.
 
 ```bash
 gh run list --workflow ios.yml --branch <branch>    # the runs, newest first

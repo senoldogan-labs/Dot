@@ -244,6 +244,7 @@ struct RootView: View {
                         }
                     }
                     .modifier(FixtureFileSheet(shows: fixture == .file))
+                    .modifier(FixtureSideAnswer(shows: fixture == .sideAnswer))
                     // Inside the group chat's modifier: that one hands the chat no bot outside its own scene.
                     .modifier(FixtureBotChat(shows: fixture == .botChat))
                     .modifier(FixtureDotChat(shows: fixture != .group && fixture != .botChat && UserDefaults.standard.bool(forKey: "DotNextBotChat")))
@@ -324,6 +325,23 @@ struct RootView: View {
                 Text(verbatim: writes.map { String($0) } ?? "–").frame(minWidth: Metric.hit, minHeight: Metric.hit)
             }
             .accessibilityIdentifier("fixture.ownerLineWrites")
+        }
+    }
+
+    /// The `n2-side-answer` scene's sheet, open at launch.
+    struct FixtureSideAnswer: ViewModifier {
+        let shows: Bool
+        @State private var side: SideAnswer?
+
+        func body(content: Content) -> some View {
+            content
+                .sheet(item: $side) { opened in SideAnswerSheet(side: opened, close: { side = nil }) }
+                .task {
+                    guard shows else { return }
+                    side = SideAnswer(
+                        question: "Which clinics are open on Saturday?",
+                        answer: "Two of them:\n\n- **Kirkkokatu**: 9 to 14, by appointment\n- **Raksila**: 10 to 13, walk-in\n\nThe other three open again on Monday at 8.")
+                }
         }
     }
 

@@ -36,6 +36,9 @@
         case memory = "settings-memory"
         /// Memory with notes that scheduled tasks and watchers held back (item 3856).
         case memoryWaiting = "settings-memory-waiting"
+        /// Memory's own pages (item 4132): the notes that wait for the owner's yes, and what Dot knows about them.
+        case memoryYes = "settings-memory-yes"
+        case memoryAbout = "settings-memory-about"
         case saved = "settings-saved"
         case savedWriteFailure = "settings-saved-write-failure"
         case memoryTrash = "settings-memory-trash"
@@ -78,6 +81,8 @@
         /// The key sheet of GitHub, disconnected, and of Gmail with Google's steps (item 4010).
         case connectAppsGitHubKey = "settings-connect-apps-github-key"
         case connectAppsGmailKey = "settings-connect-apps-gmail-key"
+        /// Gmail's detail while Google lacks the address the sign-in comes back to (item 4135).
+        case connectAppsGmailAddress = "settings-connect-apps-gmail-address"
         case connectAppsOffline = "settings-connect-apps-offline"
         /// Connect apps with a plugin's server that waits for the owner's approval (item 3735).
         case connectAppsWaiting = "settings-connect-apps-waiting"
@@ -120,6 +125,8 @@
             case .schedules, .scheduleEdit, .scheduleNew, .scheduleDefaultsReadFailure: .schedules
             case .rules, .rulesSaved: .rules
             case .memory, .memoryWaiting: .memory
+            case .memoryYes: .memoryWaiting
+            case .memoryAbout: .memoryAbout
             case .memoryTrash: .memoryTrash
             case .vault, .vaultEmpty: .vault
             case .saved, .savedWriteFailure: .saved
@@ -136,7 +143,8 @@
             case .system: .system
             case .maintenance: .maintenance
             case .loading: .usage
-            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsGitHubKey, .connectAppsGmailKey, .connectAppsOffline, .connectAppsWaiting: nil
+            case .pairing, .pairingLink, .connectApps, .connectAppsDetail, .connectAppsGitHub, .connectAppsGitHubKey, .connectAppsGmailKey, .connectAppsGmailAddress, .connectAppsOffline,
+                .connectAppsWaiting: nil
             }
         }
 
@@ -148,6 +156,7 @@
             case .connectAppsGitHub: .detail("github")
             case .connectAppsGitHubKey: .key("github")
             case .connectAppsGmailKey: .key("gmail")
+            case .connectAppsGmailAddress: .detail("gmail")
             default: .closed
             }
         }
@@ -172,6 +181,7 @@
             FixtureDaemonProtocol.webResearchOn = true
             FixtureDaemonProtocol.pluginServerWaits = self == .connectAppsWaiting
             FixtureDaemonProtocol.githubDisconnected = self == .connectAppsGitHubKey
+            FixtureDaemonProtocol.gmailLacksAddress = self == .connectAppsGmailAddress
             FixtureDaemonProtocol.scoutApprovals = "ask"
             FixtureDaemonProtocol.scoutEffort = "high"
             FixtureDaemonProtocol.scoutTools = ["message_agent", "read_file", "web_fetch", "old_action"]
@@ -238,6 +248,8 @@
         nonisolated(unsafe) static var pluginServerWaits: Bool = false
         /// Whether GitHub's connected app is not there, as after its Disconnect (item 4010).
         nonisolated(unsafe) static var githubDisconnected: Bool = false
+        /// Whether Gmail's sign-in waits on Google's page with the owner's client lacking its return address (item 4135).
+        nonisolated(unsafe) static var gmailLacksAddress: Bool = false
         /// Developer mode as the fixture's Mac keeps it (item 3020): the phone's copy as the test launched it
         /// (`-developerMode YES`), then what a switch in Settings › General sent.
         nonisolated(unsafe) static var developerMode: Bool = UserDefaults.standard.bool(forKey: PrefKey.developerMode)
@@ -779,8 +791,12 @@
             let github: String = Self.githubDisconnected
                 ? ""
                 : #"{"name":"github","origin":"connected","address":"https://api.githubcopilot.com/mcp/","service":"github","state":"ready","tools":["get_me"],"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":true,"plugin":null,"owner_client":false,"read_only":false},"#
+            let gmail: String = Self.gmailLacksAddress
+                ? #"{"name":"gmail","origin":"connected","address":"https://gmailmcp.example.test/mcp","service":"gmail","state":"signing_in","tools":[],"error":null,"link":"https://accounts.google.com/o/oauth2/v2/auth?state=fixture","signs_in":true,"mark":null,"picks_tools":false,"plugin":null,"google_return":{"address":"https://macbook-air.tail0a1b2.ts.net/oauth/callback","clients_page":"https://console.cloud.google.com/auth/clients","refused":true}},"#
+                : ""
             return #"{"servers":[{"name":"notion","origin":"connected","address":"https://mcp.notion.com/mcp","service":"notion","state":"ready","tools":["search","fetch"],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":true,"plugin":null},"#
                 + github
+                + gmail
                 + #"{"name":"sentry","origin":"connected","address":"https://mcp.sentry.dev/mcp","service":"sentry","state":"signing_in","tools":[],"error":null,"link":null,"signs_in":true,"mark":null,"picks_tools":false,"plugin":null},"#
                 + #"{"name":"web-research","origin":"builtin","address":"python -P -m web_scraper.mcp_server","service":null,"state":"\#(builtinState)","tools":\#(builtinTools),"error":null,"link":null,"signs_in":false,"mark":null,"picks_tools":false,"plugin":null}],"#
                 + #""services":[{"id":"notion","added":false},{"id":"linear","added":false},{"id":"sentry","added":false},"#
