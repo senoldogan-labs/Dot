@@ -739,10 +739,11 @@ capsule, filled as the composer is, so they read over the transcript scrolling u
 header itself has no background colour of its own, scrolled or unscrolled, in light
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
-(item 3605): the transcript fades out under the head instead, so no words or pictures run through the mascot or its
-name (items 3904 and 4039); the room the transcript keeps under the header keeps the row of chat chips clear of the
-head. The head stays in the middle whatever the chat does: the bar holds only Back, the call and ⋯ beside it, and the
-name and status word are at most 150 pt wide (item 4039). A chat without that head
+(item 3605): nothing is painted there. The transcript itself fades out under the clock, the mascot, its name and its
+status word, so no words or pictures run through them, and stays in sight beside them (items 3904, 4039 and 4074). The
+room the transcript keeps under the header keeps the row of chat chips clear of the head. The head stays in the middle
+whatever the chat does: the bar holds only Back, the call and ⋯ beside it, and the name and status word are at most
+150 pt wide (item 4039). A chat without that head
 keeps the band: a task's chat opened
 from another chat and a helper's, the chats of other bots and of groups, and
 Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band

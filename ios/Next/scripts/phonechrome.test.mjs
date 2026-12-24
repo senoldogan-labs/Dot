@@ -60,8 +60,11 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.doesNotMatch(source("Watch/RunLive"), /ToolbarItem\(placement: \.topBarTrailing\)[\s\S]{0,400}chat\.watchLive/);
   assert.match(source("Components/Composer"), /\.accessibilityIdentifier\("chat\.watchLive"\)/);
   assert.match(head, /\.frame\(maxWidth: Metric\.headerHeadWidth\)/, "the name and status word fit the bar's middle");
-  const fade = chat.split("struct EndsUnderHead")[1].split("struct ")[0];
-  assert.doesNotMatch(fade, /isAccessibilitySize|\.mask/, "the chat fades under the head at every text size, with no second drawing");
+  // Under the head the transcript fades itself out, at every text size, and nothing is painted over it: the chat's
+  // ground drawn there read as a bar (item 4074, which replaces item 4039's drawing over it).
+  const fade = chat.split("struct EndsUnderHead")[1].split("/// When a chat looks")[0];
+  assert.match(fade, /content\.mask \{/);
+  assert.doesNotMatch(fade, /isAccessibilitySize|Tone\.|\.overlay/);
   // The head's room is a top safe-area bar, not an inset, so the hard edge's band extends under the mascot head where
   // it hangs below the navigation bar, instead of its line crossing the status word.
   assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{/);

@@ -209,6 +209,8 @@ enum Metric {
     static let stepRow: CGFloat = 30
     static let iconSlot: CGFloat = 22
     static let sendDisc: CGFloat = 30
+    /// The height of the inline navigation bar, on whose middle a chat's head is centred.
+    static let navigationBar: CGFloat = 52
     /// The face at the head of a chat (item 2997).
     static let heroFace: CGFloat = 72
     /// The widest that a name and status word stand under the mascot: what the bar has room for in its middle between Back
