@@ -64,6 +64,7 @@ from dotagent.agent.handover import (
     read_chat,
     resumes_tainted,
     store_start,
+    taint_copied,
     tool_context,
     withheld_out,
     write_chat,
@@ -94,6 +95,8 @@ from dotagent.agent.narration import SameCall, opencode_call, tell_call
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
+from dotagent.claude_code.renew import owners_said, told
+from dotagent.config import ClaudeCodeConfig
 from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ApprovalRejected,
@@ -162,9 +165,7 @@ _EVENT_TEXT_CHARS: int = 4000
 _RISK_RANK: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
 _THINKING_CHARS: int = 12_000
 _PREVIEW_CHARS: int = 200
-# What of the chat on other models comes with a run's first message: its newest messages, each cut to a length.
-_MEANWHILE_MESSAGES: int = 20
-_MEANWHILE_CHARS: int = 2000
+# How long a new session's title may be.
 _TITLE_CHARS: int = 80
 # How a step of the agent ended, in OpenCode's words (the ``finish`` of its ``session.step.ended``): the agent goes on
 # after a step that ended with a call of a tool, and stops after any other. A reply that stopped at the model's output
@@ -283,20 +284,6 @@ def forget_chat(thread_id: str) -> None:
     failed in it (item 3752), so the chat's next run on OpenCode starts a new session, which reads the chat's history.
     Blocking."""
     _chat_path(thread_id).unlink(missing_ok=True)
-
-
-def meanwhile(text: str, messages: list[Message]) -> str:
-    """``text`` as the agent gets it when the chat said more on other models than its session saw: those messages'
-    words first, the newest of them, so that the agent knows what the chat is at."""
-    said: list[str] = [
-        f"{message.role}: {truncate_middle(message.content.strip(), _MEANWHILE_CHARS)}"
-        for message in messages
-        if message.role in ("user", "assistant") and message.content.strip()
-    ][-_MEANWHILE_MESSAGES:]
-    if not said:
-        return text
-    joined: str = "\n\n".join(said)
-    return f"Earlier in this conversation, with another assistant:\n\n{joined}\n\nNow:\n\n{text}"
 
 
 def free_tier_refused(error: JsonObject) -> bool:
@@ -1262,6 +1249,16 @@ async def _server_of(runtime: Runtime, ref: ModelRef) -> OpenCodeProvider:
     return provider
 
 
+async def _first_text(agent: AgentRun, opening: str, chat: ChatSession, earlier: list[Message]) -> str:
+    """The run's first message to the agent: ``opening``, told that a stopped goal is over (:func:`after_stop`), after
+    what the chat's session ``chat`` has not heard of the chat (:func:`told`)."""
+    unheard: list[Message] = earlier[chat.seen :]
+    await taint_copied(agent, unheard)
+    config: ClaudeCodeConfig = agent.runtime.config.providers.claude_code
+    said: list[str] = await owners_said(agent.runtime, agent.run.thread_id)
+    return told(after_stop(opening, chat), unheard, said, config.seed_owner_tokens, config.seed_tail_tokens)
+
+
 def _outcome(follow: _Follow, answer: str, run: RunRecord) -> RunOutcome:
     """How the run ends. Failed when its limit was reached and the agent went on regardless, and when the agent's last
     reply was cut short, at the model's output limit or for a reason of the service's own, as Dot's own loop ends a run
@@ -1383,7 +1380,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             opened: bool = False
             try:
                 await follow.prompt(
-                    meanwhile(after_stop(f"{goal.content}\n\n{noted.content}", chat), earlier[chat.seen :]),
+                    await _first_text(agent, f"{goal.content}\n\n{noted.content}", chat, earlier),
                     _prompt_files(agent.opening.files, info.vision),
                 )
                 opened = True

@@ -20,6 +20,7 @@ from pydantic import JsonValue
 
 from dotagent.agent.bounds import agent_tools as bounded_agent_tools
 from dotagent.agent.compact import unfinished_result
+from dotagent.agent.continuity import CONTINUITY_MARK
 from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.gate import RunGate
 from dotagent.agent.held_secrets import all_held_values
@@ -32,6 +33,7 @@ from dotagent.agent.loop import (
     gather_prompt_facts,
     goal_query,
     notes_to_hand,
+    owners_words,
     run_helpers,
     run_skills,
     start_notes,
@@ -206,6 +208,17 @@ def after_stop(text: str, chat: ChatSession | None) -> str:
     if chat is None or not chat.stopped:
         return text
     return f"{STOPPED_NOTE}\n\n{text}"
+
+
+async def taint_copied(agent: AgentRun, unheard: Sequence[Message]) -> None:
+    """Start ``agent``'s run tainted when what its session is told of the chat (``unheard``) holds results of calls, or
+    a note that folded some, a run of the chat read content others can write, and no word of the owner's starts this one
+    (item 4062): that content is copied to it."""
+    copied: bool = any(m.role == "tool" or m.content.startswith(CONTINUITY_MARK) for m in unheard)
+    if owners_words(agent.run) or not copied:
+        return
+    if await agent.runtime.store.chat_ever_tainted(agent.run.thread_id):
+        agent.gate.taint()
 
 
 def resumes_tainted(chat: ChatSession | None, owners_words: bool) -> bool:
