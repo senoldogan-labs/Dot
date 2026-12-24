@@ -194,7 +194,9 @@ final class MacControl: CanvasControl, KeyTaker {
             do {
                 try await api.takeTheMac(hold: second.holdId, signature: signature)
                 return second.holdId
-            } catch where error.macIsFinishing && go == mine && Self.nowMs() - since < 30_000 {
+            } catch {
+                let waited: Int = Self.nowMs() - since
+                guard error.macIsFinishing, go == mine, waited < 30_000 else { throw error }
                 phase = .finishing
                 try await Task.sleep(for: .milliseconds(500))
             }
@@ -480,7 +482,7 @@ final class MacControl: CanvasControl, KeyTaker {
     /// The modifiers of one key or click, which lets go of those tapped once.
     private func using() -> [MacModifier] {
         let now: [MacModifier] = down
-        latches = latches.mapValues(\.used)
+        latches = latches.mapValues { $0.used }
         return now
     }
 
