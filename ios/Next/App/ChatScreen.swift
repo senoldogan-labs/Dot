@@ -710,6 +710,7 @@ struct ChatScreen: View {
                 PhaseMeter.enter("chat")
                 #if DEBUG
                     AutoScroller.start()
+                    EndProbe.start()
                 #endif
                 // A chat the daemon has not named yet has no stream (item 2025): its outbox key is not opened, which the
                 // daemon would answer 404 and the chat would read as deleted; the named thread opens at the swap below.
@@ -2294,6 +2295,11 @@ private struct EndHoldFollow: ViewModifier {
 
     private func follow(_ content: Content, reader: ScrollViewProxy) -> some View {
         content
+            // While the chat follows, its end stays put as the content's height changes (item 4129). The height of the
+            // lazy rows above is an estimate that moved from 14,317 to 35,028 pt seconds after a long chat opened, and the
+            // offset stayed, so the chat stood 20,000 pt short of its end. Not under the owner's finger, nor while they read
+            // higher up. The leading edge, as a scroll view inside a row takes the anchor too.
+            .defaultScrollAnchor(pinned && !ownerScrolls ? .bottomLeading : nil, for: .sizeChanges)
             .onScrollGeometryChange(for: HeightFacts.self) { geometry in
                 HeightFacts(
                     height: Int(geometry.contentSize.height.rounded()), inset: Int(geometry.contentInsets.bottom.rounded()),

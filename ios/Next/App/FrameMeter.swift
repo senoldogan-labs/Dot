@@ -239,4 +239,60 @@ struct ToggleMeter: ViewModifier {
             meter.stop(label: toTop ? "autoscroll up" : "autoscroll down")
         }
     }
+
+    /// Debug builds with `-DotNextEndProbe <label>`: for the first eight seconds of an open chat, where its transcript
+    /// stands goes to `Library/Caches/dotnext-end.txt`, a line for each change and a last one that starts
+    /// "<label> end": the content's height, the offset, the screen's height and `away`, how far the end is below the
+    /// screen (0 at the end). One launch after another with a label of its own tells how often a chat opens short of its
+    /// end (item 4129).
+    @MainActor
+    enum EndProbe {
+        static var label: String? { UserDefaults.standard.string(forKey: "DotNextEndProbe") }
+        private static var started: Bool = false
+
+        static func start() {
+            guard let label, !started else { return }
+            started = true
+            let began: CFTimeInterval = CACurrentMediaTime()
+            Task { @MainActor in
+                var last: String = ""
+                while CACurrentMediaTime() - began < 8 {
+                    let now: String = place()
+                    if now != last {
+                        write("\(label) t=\(String(format: "%.3f", CACurrentMediaTime() - began)) \(now)")
+                        last = now
+                    }
+                    try? await Task.sleep(for: .milliseconds(8))
+                }
+                write("\(label) end \(place())")
+            }
+        }
+
+        private static func place() -> String {
+            let windows: [UIWindow] = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            var found: [UIScrollView] = []
+            func walk(_ view: UIView) {
+                if let scroll = view as? UIScrollView, scroll.bounds.height > 200 { found.append(scroll) }
+                view.subviews.forEach(walk)
+            }
+            windows.forEach(walk)
+            guard let scroll = found.max(by: { $0.contentSize.height < $1.contentSize.height }) else { return "no transcript" }
+            let away: CGFloat = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height
+            return String(
+                format: "height=%.0f offset=%.0f view=%.0f top=%.0f bottom=%.0f away=%.0f", scroll.contentSize.height, scroll.contentOffset.y,
+                scroll.bounds.height, scroll.adjustedContentInset.top, scroll.adjustedContentInset.bottom, away)
+        }
+
+        private static func write(_ line: String) {
+            let file: URL = URL.cachesDirectory.appending(path: "dotnext-end.txt")
+            let data: Data = Data((line + "\n").utf8)
+            if let handle = try? FileHandle(forWritingTo: file) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? data.write(to: file)
+            }
+        }
+    }
 #endif
