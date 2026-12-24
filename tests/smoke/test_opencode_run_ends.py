@@ -15,6 +15,7 @@ import pytest
 import pytest_asyncio
 
 from dotagent.agent.attachments import RunInbox, UserInput
+from dotagent.agent.handover import ChatCalls
 from dotagent.agent.limits import LIMIT_EVENT, RunLimits
 from dotagent.agent.loop import AgentRun, RunOutcome
 from dotagent.core.errors import OpenCodeError
@@ -92,6 +93,7 @@ def _follow(room: Room, server: _Server, limits: RunLimits | None, worked_s: flo
         queue=asyncio.Queue(),
         door="dot_1a2b3c4d_",
         silence_s=600.0,
+        chat=ChatCalls(room.store, room.run.thread_id, 4000, False),
         started=time.monotonic() - worked_s,
         limits=limits,
     )
@@ -534,3 +536,25 @@ async def test_a_permission_told_twice_is_decided_once(
     follow.ask(first.model_copy(update={"request_id": "per_2"}))
     await asyncio.gather(*follow.asks)
     assert decided == ["per_1", "per_2"]
+
+
+async def test_a_call_of_opencodes_own_tool_is_stored_in_the_chat_with_its_masked_result(
+    room: Room, tmp_path: Path
+) -> None:
+    """Item 4061: what the agent's own tools did was on the timeline alone, so the next model had none of it."""
+    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
+    running: ToolSeen = ToolSeen(
+        call_id="c.1", message_id="m1", tool="read", status="running", input={"filePath": "a.txt"}, output="",
+        error="", started_ms=1, ended_ms=None,
+    )  # fmt: skip
+    key: str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+    follow.agent.gate = SimpleNamespace(tainted=False)  # type: ignore[misc]  # the stand-in agent
+    await follow.tool(running)
+    (call, waiting) = await room.store.load_messages(room.run.thread_id, 0)
+    assert "interrupted before this tool finished" in waiting.content and call.tool_calls[0].name == "opencode_read"
+    ended: ToolSeen = running.model_copy(update={"status": "completed", "output": f"port 8080, key {key}"})
+    await follow.tool(ended)
+    (call, result) = await room.store.load_messages(room.run.thread_id, 0)
+    assert result.tool_call_id == call.tool_calls[0].id != "c.1" and result.role == "tool"
+    assert "port 8080" in result.content and key not in result.content, result.content
+    assert follow.chat.rows == 2 and follow.since_opening == 2

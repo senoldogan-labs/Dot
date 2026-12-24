@@ -730,12 +730,12 @@ async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: 
     async with asyncio.timeout(30):
         stopped: RunRecord = await room.manager.wait(started.id)
     assert stopped.status == "cancelled", stopped.result
-    # It took in the goal and its notes, the chat's first two messages, and not the message after them.
+    # It took in the goal and its notes and made one call (item 4061), and never took in the message after them.
     kept: dict[str, object] = await asyncio.to_thread(_json, chat_path(stopped.thread_id))
     assert kept.pop("mark")
     assert kept == {
         "session_id": "ses-standin-1",
-        "seen": 2,
+        "seen": 4,
         "stopped": True,
         "tainted": False,
         "tokens": 120,
@@ -767,12 +767,13 @@ async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: 
     assert said.startswith("Earlier in this conversation") and "user: Also look at the disk." in said
     assert "Now:\n\n[system note] Your previous task in this conversation was stopped before it finished" in said
     assert "Run the slow command" not in said
-    # It ended clean, the chat heard whole: the stopped goal, its notes, the message, this goal, its notes, the answer.
+    # It ended clean, the chat heard whole: the stopped run's goal, notes and call, the message, then this run's goal,
+    # notes, three calls with their results and the answer.
     kept = await asyncio.to_thread(_json, chat_path(stopped.thread_id))
     assert kept.pop("mark")
     assert kept == {
         "session_id": "ses-standin-1",
-        "seen": 6,
+        "seen": len(await room.runtime.store.load_messages(stopped.thread_id, 0)),
         "stopped": False,
         "tainted": False,
         "tokens": 120,
@@ -815,7 +816,7 @@ async def test_a_kept_session_claude_code_no_longer_has_is_met_with_a_new_one(ro
     assert kept.pop("mark")
     assert kept == {
         "session_id": "ses-standin-1",
-        "seen": 6,
+        "seen": len(await room.runtime.store.load_messages(ended.thread_id, 0)),
         "stopped": False,
         "tainted": False,
         "tokens": 120,
@@ -2222,3 +2223,53 @@ async def test_a_session_whose_place_is_gone_starts_anew_and_is_told_the_whole_c
     assert "--resume" not in args and "A note of all of it." in said, said
     kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(first.thread_id))
     assert kept is not None and kept.seen == len(await room.runtime.store.load_messages(first.thread_id, 0))
+
+
+def _rows(messages: list[Message]) -> list[tuple[str, str, str]]:
+    """Each stored message as its role, the tool it calls or answers, and its text."""
+    return [(m.role, m.tool_name or ",".join(call.name for call in m.tool_calls), m.content) for m in messages]
+
+
+async def test_what_a_run_on_the_plan_did_is_stored_in_the_chat(room: Room) -> None:
+    """Item 4061: the chat kept the goal, its notes and the answer alone, so the next model was told the conversation
+    held every step of the run, with no step in it. Each call stands there with its result, paired, as Dot's own loop
+    keeps one; the finish is the answer's."""
+    ended: RunRecord = await _say_in(room, None, "Write a note in the workspace.")
+    assert ended.status == "done", ended.result
+    stored: list[Message] = await room.runtime.store.load_messages(ended.thread_id, 0)
+    rows: list[tuple[str, str, str]] = _rows(stored)
+    assert [(role, tool) for role, tool, _ in rows] == [
+        ("user", ""),
+        ("user", ""),
+        ("assistant", "write_file"),
+        ("tool", "write_file"),
+        ("assistant", "write_file"),
+        ("tool", "write_file"),
+        ("assistant", "read_file"),
+        ("tool", "read_file"),
+        ("assistant", ""),
+    ], rows
+    assert "refused" in rows[3][2].lower() and "notes.txt" in rows[5][2] and "from claude" in rows[7][2], rows
+    assert all(stored[at].tool_calls[0].id == stored[at + 1].tool_call_id for at in (2, 4, 6))
+    # The session made these calls: it has heard the whole chat.
+    kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(ended.thread_id))
+    assert kept is not None and kept.seen == len(stored), kept
+
+
+async def test_a_run_that_did_not_end_leaves_its_calls_in_the_chat(room: Room) -> None:
+    """Item 4061: a run stopped while a call was at work leaves the call, marked as never finished, for the next model
+    to see."""
+    started: RunRecord = await room.manager.start(
+        "Run the slow command.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    deadline: float = time.monotonic() + 30
+    while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):
+        assert time.monotonic() < deadline, "the program never called its command"
+        await asyncio.sleep(0.1)
+    room.manager.cancel(started.id)
+    async with asyncio.timeout(30):
+        stopped: RunRecord = await room.manager.wait(started.id)
+    stored: list[Message] = await room.runtime.store.load_messages(stopped.thread_id, 0)
+    call, result = stored[-2:]
+    assert [c.name for c in call.tool_calls] == ["shell"] and result.tool_call_id == call.tool_calls[0].id
+    assert "interrupted before this tool finished" in result.content, result.content

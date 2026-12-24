@@ -858,7 +858,9 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     assert first_text("Go on.", history, None, None) == meanwhile("Go on.", history)
     unseen: str = first_text("Go on.", history, resumed, None)
     assert unseen == meanwhile("Go on.", history[1:]) and "first-turn" not in unseen
-    follow = SimpleNamespace(session_id="s2", heard=4, opened=3, added=1, finish="end_turn", last_input=900, steps=2)
+    follow = SimpleNamespace(
+        session_id="s2", heard=4, heard_now=4, length=4, finish="end_turn", last_input=900, steps=2
+    )
     saved = kept_session(
         follow,
         shares_session=True,
@@ -878,7 +880,7 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
         summary=summary,
         run_id="run_2",
     )
-    cut = SimpleNamespace(session_id="s2", heard=4, opened=3, added=2, finish="max_tokens", last_input=0, steps=0)
+    cut = SimpleNamespace(session_id="s2", heard=4, heard_now=4, length=5, finish="max_tokens", last_input=0, steps=0)
     unkept = kept_session(
         cut,
         shares_session=True,
@@ -952,7 +954,7 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     )
     assert early is None
     # A stop that met a resumed session before it took anything of the run in: still the session of the run before.
-    follow.heard = 1
+    follow.heard = follow.heard_now = 1
     early_stop = kept_session(
         follow, shares_session=True, resumed=resumed, summary=None, tainted=False, stopped=True, answered=False,
         run_id="run_3",

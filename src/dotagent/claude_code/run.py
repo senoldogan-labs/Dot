@@ -66,6 +66,7 @@ from dotagent.agent.continuity import RunLedger, new_ledger, with_actions
 from dotagent.agent.executor import ToolOutcome
 from dotagent.agent.goal_chain import goal_checker_for_run
 from dotagent.agent.handover import (
+    ChatCalls,
     ChatSession,
     SessionSummary,
     after_stop,
@@ -723,7 +724,7 @@ class _Record:
 
 
 async def _watched_call(
-    quiet: _Quiet, record: "_Record", agent: AgentRun, run: _OutcomeRunner, call: ToolCall
+    quiet: _Quiet, record: "_Record", chat: ChatCalls, agent: AgentRun, run: _OutcomeRunner, call: ToolCall
 ) -> ToolResult:
     """Run a call of Dot's tool for the program. It runs in the bridge's task, not the run's (item 1076): the owner's
     emergency stop that it meets (the pointer in a corner of the screen) ends the run as one, as in Dot's own loop, not
@@ -734,8 +735,10 @@ async def _watched_call(
     if call.name != FINISH_TOOL:
         quiet.finished = None
     try:
+        await chat.begins(call)
         outcome: ToolOutcome = await run(call)
         result: ToolResult = await _after_call(agent, outcome)
+        await chat.ended(call, result.text, result.images)
         record.called(outcome, result)
         # The model's finish, as Dot's own loop reads its own (item 1076): the run ends as it says, not "done" whatever
         # it said; a finish the gate refused or that did not parse says nothing.
@@ -748,6 +751,23 @@ async def _watched_call(
     finally:
         quiet.working -= 1
         quiet.heard = quiet.asked = time.monotonic()
+
+
+async def _door_of(
+    agent: AgentRun, ref: ModelRef, tools: ToolRegistry, quiet: _Quiet, record: "_Record", vision: bool
+) -> tuple[Door, ChatCalls]:
+    """The run's door to ``tools``, each call of it run as :func:`_watched_call` runs one, and the calls as the chat
+    keeps them (item 4061)."""
+    context: ToolContext = await tool_context(agent, ref, frozenset(tools.tools), quiet.owner)
+    calls: ChatCalls = ChatCalls(agent.runtime.store, agent.run.thread_id, context.output_chars, vision)
+    run: _OutcomeRunner = partial(bridged_outcome, _noting_outward(quiet, tools), context, agent.gate)
+    door: Door = new_door(
+        CLAUDE_DOOR,
+        door_specs(_offered_specs(agent.run, tools)),
+        loaded_tools(tools.tools, agent.run.source),
+        partial(_watched_call, quiet, record, calls, agent, run),
+    )
+    return door, calls
 
 
 async def _after_call(agent: AgentRun, outcome: ToolOutcome) -> ToolResult:
@@ -861,6 +881,8 @@ class _Follow:
     started: float
     limits: RunLimits | None
     quiet: _Quiet
+    # The run's calls as the chat keeps them (item 4061).
+    calls: ChatCalls
     # ``[providers.claude_code] run_ceiling_tokens`` (item 2634), and whether the session at work had a step below it:
     # one whose seed alone is past it does not move again.
     ceiling: int
@@ -907,6 +929,8 @@ class _Follow:
     record: _Record | None = None
     checker: GoalChecker | None = None
     last_text: str = ""
+    # Whether a message of the chat that a refused program took in is in no session (:meth:`_Cuts._anew`).
+    dropped: bool = False
     stream: StreamMask = field(init=False)
 
     def __post_init__(self) -> None:
@@ -915,6 +939,19 @@ class _Follow:
     @property
     def runtime(self) -> Runtime:
         return self.agent.runtime
+
+    @property
+    def length(self) -> int:
+        """The chat's length: the run's goal and notes, what the owner sent since and the calls kept (item 4061)."""
+        return self.opened + self.added + self.calls.rows
+
+    @property
+    def heard_now(self) -> int:
+        """How many of the chat's messages the session has: with every message sent taken in, all of them, as the calls
+        since are its own; else those up to the last it took, also while a program that goes on has not been sent what
+        the cut one never took in (it has not said what its model has)."""
+        whole: bool = self.heard > 0 and self.inited and not self.pending and not self.dropped
+        return self.length if whole else self.heard
 
     async def show(self, delta: StreamDelta) -> None:
         mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
@@ -1331,6 +1368,8 @@ class _Follow:
         )
         # As Dot's own loop takes it (item 902): one place for what a message does to the run's trust.
         self.agent.gate.take(sent)
+        # What the session has before this message: its own calls so far (item 4061).
+        self.heard = self.heard_now
         # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
         await uncancelled(self._keep_steer(sent, note))
         own: bool = sent.owners_own()
@@ -1338,7 +1377,7 @@ class _Follow:
             self.quiet.owner.sent()
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
-        await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.opened + self.added))
+        await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.length))
 
     async def _keep_steer(self, sent: UserInput, note: Message) -> None:
         """Store ``note``, the message ``sent`` made, in the chat and in the run's record, and tell the pages of it."""
@@ -2101,6 +2140,8 @@ class _Cuts:
         except BaseException:
             await asyncio.shield(_retire(started))
             raise
+        # A message of the owner's the refused program took in is not sent again: the session stays short of it.
+        follow.dropped = follow.added > sum(1 for one in lost if one.chat > follow.opened)
         # The new session has heard nothing until it takes the chat in.
         follow.session_id = ""
         follow.heard = 0
@@ -2164,9 +2205,7 @@ class _Cuts:
         follow.grown = False
         follow.last_input = 0
         # The seed tells every message of the chat so far: once taken in, the new session has heard all of them.
-        seed: _Pending = _Pending(
-            text=renewal.seed, images=self.pictures, keep=True, own=False, chat=follow.opened + follow.added
-        )
+        seed: _Pending = _Pending(text=renewal.seed, images=self.pictures, keep=True, own=False, chat=follow.length)
         return started, [seed]
 
     async def _go_on(self, program: ProgramExit, current: _Program, fresh: bool) -> tuple[_Program, list[_Pending]]:
@@ -2265,11 +2304,12 @@ def kept_session(
         or (not stopped and follow.finish in _CUT_SHORT)
     ):
         return None
-    seen: int = seen_with_answer(follow.heard, follow.opened + follow.added) if answered else follow.heard
+    heard: int = follow.heard_now
+    seen: int = seen_with_answer(heard, follow.length) if answered else heard
     return ChatSession(
         session_id=follow.session_id,
         # A session that took nothing of this run in is still the one of the run before.
-        run_id=resumed.run_id if resumed is not None and follow.heard == resumed.seen else run_id,
+        run_id=resumed.run_id if resumed is not None and heard == resumed.seen else run_id,
         seen=seen,
         stopped=stopped,
         tainted=tainted,
@@ -2431,23 +2471,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     goal: Message = await _goal_of(agent, ref, held_steps, info.vision)
     # What the goal check and the lessons read of the run, as Dot's own loop keeps it (item 1694).
     record: _Record = _Record(goal=goal, history=[goal], facts=new_facts(), ledger=new_ledger(run.goal))
-    door: Door = new_door(
-        CLAUDE_DOOR,
-        door_specs(_offered_specs(run, tools)),
-        loaded_tools(tools.tools, run.source),
-        partial(
-            _watched_call,
-            quiet,
-            record,
-            agent,
-            partial(
-                bridged_outcome,
-                _noting_outward(quiet, tools),
-                await tool_context(agent, ref, frozenset(tools.tools), quiet.owner),
-                agent.gate,
-            ),
-        ),
-    )
+    door, calls = await _door_of(agent, ref, tools, quiet, record, info.vision)
     # The notes go after the owner's words as a message of their own, as Dot's own loop stores them, so that no one
     # reads them as the owner's (a group chat's members read the lead's chat); the program gets both in one message.
     facts: PromptFacts = await prompt_facts(agent, ref, frozenset(tools.tools))
@@ -2506,6 +2530,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 started=started,
                 limits=limits_of(runtime.config.agent, run.mode),
                 quiet=quiet,
+                calls=calls,
                 ceiling=provider.config.run_ceiling_tokens,
                 needed=needed,
                 record=record,
