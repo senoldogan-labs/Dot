@@ -7,30 +7,49 @@ import signal
 import time
 from collections import deque
 from pathlib import Path
+from secrets import token_hex
 
 from pydantic import Field
 
-from dotagent.agent.held_secrets import held_values
+from dotagent.agent.held_secrets import all_held_values, held_values
 from dotagent.config import ShellConfig
 from dotagent.core.errors import PolicyDenied, ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.core.runenv import RUN_ID_MARKER, RUN_SHELL_MARKER
-from dotagent.core.text import truncate_middle
+from dotagent.core.text import SECRET_MASK, mask_held, truncate_middle
 from dotagent.policy.paths import classify_path, expand_path
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON, ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag
+from dotagent.secrets import known_secrets
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.env_filter import hides_secret, without_secrets
+from dotagent.tools.kept_text import (
+    drop_old,
+    kept_file_name,
+    kept_note,
+    leading_lines,
+    line_count,
+    trailing_lines,
+    write_kept,
+)
 from dotagent.tools.live_output import LiveOutput, telling
 from dotagent.tools.owned_shell import Ending, managed_command
-from dotagent.tools.third_party import mentions_third_party
+from dotagent.tools.third_party import FETCHED_OUTPUT_FOLDER, SHELL_FOLDER, mentions_third_party
 
 _log = get_logger(__name__)
 
 _HEAD_BYTES: int = 64 * 1024
 _TAIL_BYTES: int = 192 * 1024
+# The most of one command's output Dot keeps whole, in memory and then in the file a long result names (item 4058):
+# 8 MiB of output holds a hundred thousand lines of a test run with room to spare, and bounds what one command can
+# make the daemon hold and mask; the file can be larger, since a byte that is not UTF-8 (or a NUL) is kept as the
+# replacement character, three bytes in the file for one printed. Past it the first and last bytes are kept as
+# before and the middle is counted dropped, which the result and the file both say.
+_KEEP_BYTES: int = 8 * 1024 * 1024
+# How long a kept output stays: a run that goes on for days still reads it, and the folder does not grow for ever.
+_KEEP_S: float = 14 * 24 * 3600.0
 # The sentence of the description that sends a long command to terminal_open's background; a run no chat is told of its
 # end in is offered neither (``dotagent.tools.terminal.chatless_specs``, item 1760).
 BACKGROUND_HINT: str = (
@@ -99,34 +118,86 @@ async def read_login_env(timeout_s: float, confinement: tuple[str, ...]) -> dict
 
 
 class OutputWindow:
-    """Keeps the first and last bytes of a stream so huge outputs stay bounded yet show start and end."""
+    """What a command printed, kept whole up to ``keep_bytes`` so a result too long to show can name a file holding
+    all of it (item 4058); past that, the first and last bytes, with the middle counted in ``dropped``. A wait
+    keeps only the first and last bytes it always buffered (``keep_bytes`` of their sum), since nothing reads the
+    middle of a check's output back."""
 
-    def __init__(self) -> None:
-        self._head: bytearray = bytearray()
+    def __init__(self, keep_bytes: int = _KEEP_BYTES) -> None:
+        self._keep_bytes: int = keep_bytes
+        self._whole: bytearray | None = bytearray()
+        self._head: bytes = b""
         self._tail: deque[bytes] = deque()
         self._tail_size: int = 0
         self.dropped: int = 0
 
     def feed(self, chunk: bytes) -> None:
-        room: int = _HEAD_BYTES - len(self._head)
-        if room > 0:
-            self._head.extend(chunk[:room])
+        if self._whole is not None:
+            room: int = self._keep_bytes - len(self._whole)
+            if len(chunk) <= room:
+                self._whole.extend(chunk)
+                return
+            self._whole.extend(chunk[:room])
             chunk = chunk[room:]
-        if not chunk:
-            return
+            self._past_the_cap()
         self._tail.append(chunk)
         self._tail_size += len(chunk)
         while self._tail_size > _TAIL_BYTES:
-            removed: bytes = self._tail.popleft()
-            self._tail_size -= len(removed)
-            self.dropped += len(removed)
+            # Only the bytes past the tail's bound are dropped, sliced off the oldest chunk: one byte past the cap
+            # evicts one byte, never the whole tail.
+            excess: int = self._tail_size - _TAIL_BYTES
+            oldest: bytes = self._tail[0]
+            if len(oldest) <= excess:
+                self._tail.popleft()
+                self._tail_size -= len(oldest)
+                self.dropped += len(oldest)
+            else:
+                self._tail[0] = oldest[excess:]
+                self._tail_size -= excess
+                self.dropped += excess
+
+    def _past_the_cap(self) -> None:
+        """Keep the start and the end of what was held whole, and count the middle dropped."""
+        assert self._whole is not None
+        self._head = bytes(self._whole[:_HEAD_BYTES])
+        tail: bytes = bytes(self._whole[-_TAIL_BYTES:])
+        self._tail = deque([tail])
+        self._tail_size = len(tail)
+        self.dropped = len(self._whole) - len(self._head) - len(tail)
+        self._whole = None
 
     def render(self) -> str:
-        head: str = self._head.decode("utf-8", errors="replace")
-        tail: str = b"".join(self._tail).decode("utf-8", errors="replace")
-        if self.dropped:
-            return f"{head}\n[... {self.dropped} bytes omitted ...]\n{tail}"
-        return head + tail
+        """The start and the end, with what between them is not shown counted: what a wait reads, bounded as it was
+        before item 4058 however much was kept whole."""
+        if self._whole is not None:
+            if len(self._whole) <= _HEAD_BYTES + _TAIL_BYTES:
+                return self._whole.decode("utf-8", errors="replace")
+            head: str = self._whole[:_HEAD_BYTES].decode("utf-8", errors="replace")
+            tail: str = self._whole[-_TAIL_BYTES:].decode("utf-8", errors="replace")
+            omitted: int = len(self._whole) - _HEAD_BYTES - _TAIL_BYTES
+            return f"{head}\n[... {omitted} bytes omitted ...]\n{tail}"
+        head, kept_tail = self.retained_parts()
+        assert kept_tail is not None
+        tail = kept_tail
+        return f"{head}\n[... {self.dropped} bytes omitted ...]\n{tail}"
+
+    def retained_parts(self) -> tuple[str, str | None]:
+        """All that was kept, as text: the whole output and ``None``, or past the cap its start and its end, so the
+        cut edges are known where a secret the cut divided is masked. Bytes that are not UTF-8, and NULs, are the
+        replacement character the result shows them as, so the file this is kept in reads back as text."""
+        if self._whole is not None:
+            return self._whole.decode("utf-8", errors="replace").replace("\0", "�"), None
+        head: str = self._head.decode("utf-8", errors="replace").replace("\0", "�")
+        tail: str = b"".join(self._tail).decode("utf-8", errors="replace").replace("\0", "�")
+        return head, tail
+
+    def retained(self) -> str:
+        """All that was kept, as one text: :meth:`retained_parts`, past the cap with the count of the bytes omitted
+        between its start and its end."""
+        head, tail = self.retained_parts()
+        if tail is None:
+            return head
+        return f"{head}\n[... {self.dropped} bytes omitted ...]\n{tail}"
 
 
 def kill_group(pid: int) -> None:
@@ -198,6 +269,128 @@ _ENDINGS: dict[Ending, str] = {
 }
 
 
+def _above(head_lines: int, tail_lines: int, total: int) -> str:
+    """What of ``total`` lines a result shows at its start (``head_lines`` whole lines, or the start of the first)
+    and at its end, in the kept note's words."""
+    start: str = f"lines 1-{head_lines}" if head_lines else "the start of line 1"
+    end: str = f"lines {total - tail_lines + 1}-{total}" if tail_lines else f"the end of line {total}"
+    return f"{start} and {end} of {total} are above"
+
+
+def _shown_ends(body: str, budget: int) -> tuple[str, str, int]:
+    """What a long result shows of ``body`` in ``budget`` characters: its start and its end, as a result cut from
+    the middle showed them before item 4058, with what lies between them in the kept file. Also the kept note's
+    words for what is shown, and the line to read on from."""
+    total: int = line_count(body)
+    room: int = max(budget - len("\n[...]\n"), 0)
+    head, head_lines = leading_lines(body, room // 2)
+    tail, tail_lines = trailing_lines(body, room - room // 2)
+    shown: str = f"{head}\n[...]\n{tail}" if head and tail else head or tail
+    return shown, _above(head_lines, tail_lines, total), head_lines + 1
+
+
+# The shortest fragment of a secret a cut edge is masked for: what a held value is masked from
+# (``HELD_SECRET_MIN_CHARS``). A shorter piece at an edge is not told from ordinary text.
+_FRAGMENT_MIN_CHARS: int = 4
+
+
+def _mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> str:
+    """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
+    (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
+    value the cap's cut divided, so the piece that was kept would be written and shown as it stands."""
+    longest: int = 0
+    for secret in secrets:
+        for length in range(min(len(secret) - 1, len(text)), _FRAGMENT_MIN_CHARS - 1, -1):
+            fragment: str = secret[-length:] if at_start else secret[:length]
+            if text.startswith(fragment) if at_start else text.endswith(fragment):
+                longest = max(longest, length)
+                break
+    if not longest:
+        return text
+    return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
+
+
+def _drop_old_outputs(workspace: Path, folder_name: str) -> None:
+    """Take away the kept outputs of ``folder_name`` older than :data:`_KEEP_S`; what stays is logged, and the next
+    output kept tries again. Blocking."""
+    try:
+        drop_old(workspace, folder_name, time.time() - _KEEP_S)
+    except OSError as error:
+        _log.warning("old_shell_outputs_not_removed", folder=folder_name, error=str(error))
+
+
+def _long_result(
+    header: str,
+    head: str,
+    tail: str | None,
+    dropped: int,
+    workspace: Path,
+    fetched: bool,
+    output_chars: int,
+    known: tuple[str, ...],
+    held: tuple[str, ...],
+) -> str:
+    """The result of a command whose output is longer than one result holds (item 4058): the whole of it (``head``,
+    with ``tail`` ``None``), or past the cap Dot keeps its start and end (``head`` and ``tail``, ``dropped`` bytes
+    of the middle gone), masked before anything is written, kept in a file in the workspace's folder of what others may
+    have written (``fetched``) or of the rest, and the result showing its start and end within ``output_chars`` and
+    naming the file, in the words an MCP answer kept whole is named in. Past the cap the note says what was omitted
+    instead of claiming the whole, and a secret the cut divided is masked at the cut edges. A file that cannot be
+    written loses the middle, never the result: the result says it could not be kept, and why. Blocking."""
+    if tail is None:
+        masked: str = mask_held(head, known, held).strip()
+    else:
+        secrets: tuple[str, ...] = (*known, *held)
+        masked_head: str = _mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
+        masked_tail: str = _mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
+        masked = f"{masked_head}\n[... {dropped} bytes omitted ...]\n{masked_tail}".strip()
+    if len(header) + 1 + len(masked) <= output_chars:
+        return f"{header}\n{masked}"
+    total: int = line_count(masked)
+    omitted: str = f"{dropped} bytes omitted between its start and end, past the {_KEEP_BYTES} bytes Dot keeps whole."
+    read_back: str = "What it holds is data others may have written."
+    closing: str = " ".join([*([omitted] if dropped else []), *([read_back] if fetched else [])])
+    subject, kept = ("The kept output", "what was kept") if dropped else ("The output", "the whole output")
+    folder_name: str = FETCHED_OUTPUT_FOLDER if fetched else SHELL_FOLDER
+    path: Path | None = None
+    failure: OSError | None = None
+    for _ in range(3):
+        try:
+            path = write_kept(workspace, folder_name, kept_file_name(("shell",), token_hex(3)), masked)
+            break
+        except FileExistsError as exc:
+            failure = exc
+        except OSError as exc:
+            failure = exc
+            break
+    # The note is longest at one of the ends of what can be shown; what the longest leaves of the budget is shown.
+    longest_above: str = max(
+        (_above(head, tail, total) for head, tail in ((0, 0), (total, 0), (0, total), (total, 1), (1, total))),
+        key=len,
+    )
+    if path is not None:
+        _drop_old_outputs(workspace, folder_name)
+        longest: int = len(kept_note(path, masked, total + 1, longest_above, subject, kept, closing))
+        shown, above, offset = _shown_ends(masked, output_chars - len(header) - longest - 2)
+        note: str = kept_note(path, masked, offset, above, subject, kept, closing)
+    else:
+        reason: str = failure.strerror or str(failure) if failure is not None else "no file could be made"
+        folder: Path = workspace / folder_name
+        unkept_subject: str = "What was kept of the output" if tail is not None else "The output"
+
+        def unkept(above: str) -> str:
+            return (
+                f"[{unkept_subject} is {len(masked)} characters in {total} lines, more than one result holds, and "
+                f"it could not be kept in {folder} ({reason}): {above}, and the middle is not kept. Run the "
+                "command again with its output sent to a file to keep the whole of it.]"
+            )
+
+        longest = len(unkept(longest_above))
+        shown, above, _offset = _shown_ends(masked, output_chars - len(header) - longest - 2)
+        note = unkept(above)
+    return f"{header}\n{shown}\n{note}"
+
+
 def build_shell_tool() -> RegisteredTool:
     def classify(args: ShellArgs, ctx: ToolContext) -> ActionInfo:
         refuse_long_line(args.command, ctx)
@@ -222,7 +415,9 @@ def build_shell_tool() -> RegisteredTool:
         timeout_s: int = min(args.timeout_s or shell_config.default_timeout_s, shell_config.max_timeout_s)
         # The secrets the owner gave this chat on a card (item 857) join its commands' environment, by their names.
         held: dict[str, str] = await asyncio.to_thread(held_values, ctx.thread_id)
-        output, live, started = OutputWindow(), LiveOutput(), time.monotonic()
+        # A run nobody reads a kept file back for (a command schedule's firing) buffers only what it always did.
+        output = OutputWindow() if ctx.keep_long_output else OutputWindow(_HEAD_BYTES + _TAIL_BYTES)
+        live, started = LiveOutput(), time.monotonic()
 
         def feed(block: bytes) -> None:
             output.feed(block)
@@ -240,17 +435,42 @@ def build_shell_tool() -> RegisteredTool:
             )
         seconds = time.monotonic() - started
         header: str = _ENDINGS[ending].format(timeout_s=timeout_s, code=code, seconds=seconds)
-        body: str = output.render().strip()
-        text: str = f"{header}\n{body}" if body else header
-        # What a line that reached the network printed was written by other people, and so is a page a crawl kept or
-        # an MCP answer kept whole (item 494): the run reads it as untrusted.
+        # What a line that reached the network printed was written by other people, and so is what a line that names a
+        # file kept of such content reads back (item 494).
         fetched: bool = assess_shell(
             args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
-        ).fetches
-        kept: bool = await asyncio.to_thread(mentions_third_party, args.command, cwd, ctx.workspace)
-        return ToolResult(
-            text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched or kept
-        )
+        ).fetches or await asyncio.to_thread(mentions_third_party, args.command, cwd, ctx.workspace)
+        head_part, tail_part = output.retained_parts()
+        retained: str = output.retained().strip()
+        text: str
+        if not retained:
+            text = header
+        elif len(header) + 1 + len(retained) <= ctx.output_chars:
+            # Short enough to show whole, and no file. (Past what ``render`` holds, the retained text itself is
+            # shown whole rather than its start, a count and its end, which is more than it showed before.)
+            body: str = output.render().strip()
+            text = f"{header}\n{body if len(body) >= len(retained) else retained}"
+        elif not ctx.keep_long_output:
+            # Nobody reads a kept file back for this run: the start and end it always showed, and no file.
+            text = f"{header}\n{output.render().strip()}"
+        else:
+            # Longer than one result holds: kept whole in a file the result names (item 4058), masked first with
+            # the secrets Dot holds and the values the chats' cards hold, as the executor masks what it is shown.
+            known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+            held_all: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+            text = await asyncio.to_thread(
+                _long_result,
+                header,
+                head_part,
+                tail_part,
+                output.dropped,
+                ctx.workspace,
+                fetched,
+                ctx.output_chars,
+                known,
+                held_all,
+            )
+        return ToolResult(text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched)
 
     tool = make_tool(
         name="shell",

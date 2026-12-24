@@ -2,7 +2,8 @@
 scripts and the pictures, sounds, videos and fonts they use, are written into it, since a shown page is sandboxed and
 loads nothing of this Mac (``PAGE_HEADERS``). A file is written in when it is one ``read_file`` reads without a
 question: in the workspace once its links are followed, outside the protected places and Dot's own files, and not one a
-crawl or an MCP answer kept there (item 494); and when it fits, the page with its files being one page
+crawl, an MCP answer or what a command fetched kept there (items 494 and 4058); and when it fits, the page with its
+files being one page
 (``PAGE_MAX_CHARS``): one that does not is left out, and the page is shown without it. What a script loads by itself (a
 module's imports, a fetch) is not.
 

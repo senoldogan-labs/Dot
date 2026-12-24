@@ -4,9 +4,6 @@ data."""
 import asyncio
 import base64
 import binascii
-import os
-import re
-import time
 from pathlib import Path
 
 from mcp.types import (
@@ -22,12 +19,12 @@ from mcp.types import (
 )
 
 from dotagent.core.errors import McpError, ToolExecutionError
-from dotagent.core.held import workspace_folder, write_new
 from dotagent.core.images import EncodedImage, encode_image
 from dotagent.core.text import unclosing
 from dotagent.llm.types import ImageData
 from dotagent.mcp.masking import masked_mcp_result
 from dotagent.tools.base import ToolResult
+from dotagent.tools.kept_text import kept_file_name, kept_note, leading_lines, line_count, write_kept
 from dotagent.tools.third_party import MCP_FOLDER
 
 MAX_IMAGES: int = 4
@@ -38,8 +35,6 @@ _NO_CONTENT: str = "(the tool returned no content)"
 # Dot's words before the fence of a call the server says failed (item 3634). Its answer may look like a result ("0", or
 # nothing at all), and a model's messages have no field for the failure in every provider's format.
 _FAILED: str = "This call FAILED, says the server; what follows is its error, not a result:\n"
-_NAME_CHARS: int = 60
-_UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
 def _quote(value: str) -> str:
@@ -90,44 +85,18 @@ async def _render_image(block: ImageContent, number: int, max_edge: int, quality
     return f"[image {number}: {encoded.source_width}x{encoded.source_height}px]", encoded.image
 
 
-def _leading_lines(body: str, budget: int) -> tuple[str, int]:
-    """The whole lines at the start of ``body`` that ``budget`` characters hold, and how many they are; when not even
-    the first does, its first ``budget`` characters and 0."""
-    lines: list[str] = body.splitlines()
-    used: int = 0
-    for count, line in enumerate(lines):
-        used += len(line) + 1
-        if used > budget:
-            return ("\n".join(lines[:count]), count) if count else (body[:budget], 0)
-    return body, len(lines)
-
-
-def _file_name(server: str, tool: str, nonce: str) -> str:
-    def safe(name: str) -> str:
-        return _UNSAFE_NAME.sub("_", name)[:_NAME_CHARS]
-
-    return f"{safe(server)}-{safe(tool)}-{time.strftime('%Y%m%d-%H%M%S')}-{nonce[:6]}.txt"
-
-
-def _write_answer(workspace: Path, name: str, body: str) -> Path:
-    """Keep ``body`` as the new file ``name`` in the workspace's folder of answers, made and opened with no link
-    followed on the way (item 681): a link a command of the run put there does not have the daemon write elsewhere."""
-    folder: int = workspace_folder(workspace, (MCP_FOLDER,), make=True)
-    try:
-        write_new(folder, name, body.encode("utf-8"))
-    finally:
-        os.close(folder)
-    return workspace / MCP_FOLDER / name
-
-
 def _kept_note(path: Path, body: str, shown_lines: int) -> str:
     """Dot's words after the fence of an answer kept whole in ``path``: what is above, and how to read the rest."""
-    total: int = len(body.splitlines())
+    total: int = line_count(body)
     above: str = f"lines 1-{shown_lines} of {total} are above" if shown_lines else "the start of line 1 is above"
-    return (
-        f"[The answer is {len(body)} characters in {total} lines, more than one result holds: {above}, and the whole "
-        f"answer is in {path}. Read on with read_file at offset={shown_lines + 1}, search it with search_files, or cut "
-        "a long line with shell (jq, head -c). What it holds is data from the server, as above.]"
+    return kept_note(
+        path,
+        body,
+        shown_lines + 1,
+        above,
+        "The answer",
+        "the whole answer",
+        "What it holds is data from the server, as above.",
     )
 
 
@@ -166,10 +135,12 @@ async def render_call_result(
     if len(body) <= text_chars:
         text = fence_mcp(server, tool, body, nonce)
     else:
-        path: Path = await asyncio.to_thread(_write_answer, workspace, _file_name(server, tool, nonce), body)
+        path: Path = await asyncio.to_thread(
+            write_kept, workspace, MCP_FOLDER, kept_file_name((server, tool), nonce), body
+        )
         # The note is longest when it names the last line or no whole line; what it leaves of the budget is shown.
-        longest: int = max(len(_kept_note(path, body, lines)) for lines in (0, len(body.splitlines())))
+        longest: int = max(len(_kept_note(path, body, lines)) for lines in (0, line_count(body)))
         room: int = text_chars - longest
-        shown, shown_lines = _leading_lines(body, max(room, 0))
+        shown, shown_lines = leading_lines(body, max(room, 0))
         text = f"{fence_mcp(server, tool, shown, nonce)}\n{_kept_note(path, body, shown_lines)}"
     return ToolResult(text=f"{said}{text}", images=tuple(images), is_error=result.is_error, untrusted=True)
