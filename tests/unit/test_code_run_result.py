@@ -36,6 +36,13 @@ def _ended(ending: str = "finished", output: str = "", **parts: object) -> Ended
     return Ended(**base)  # type: ignore[arg-type]
 
 
+def _dealt(untrusted: bool) -> tool._Dealt:
+    """What the calls of a code came to, none of whose sleeps ended early."""
+    dealt: tool._Dealt = tool._Dealt()
+    dealt.untrusted = untrusted
+    return dealt
+
+
 def _layout(tmp_path: Path) -> tuple[Layout, Interpreter]:
     interpreter: Interpreter = Interpreter(
         executable=Path("/opt/py/cpython-3.13/bin/python3.13"), prefix=Path("/opt/py/cpython-3.13"), version="3.13.0"
@@ -45,14 +52,14 @@ def _layout(tmp_path: Path) -> tuple[Layout, Interpreter]:
 
 def test_a_code_that_ended_by_itself_is_what_it_printed_and_the_footer(tmp_path: Path) -> None:
     layout, interpreter = _layout(tmp_path)
-    result = tool.result_of(_ended(output="6 rows\nfirst: 1\n"), CONFIG, LIMITS, layout, interpreter, False)
+    result = tool.result_of(_ended(output="6 rows\nfirst: 1\n"), CONFIG, LIMITS, layout, interpreter, _dealt(False))
     assert (result.is_error, result.untrusted) == (False, False)
     assert result.text == "6 rows\nfirst: 1\n[3 tool calls, 1.2 s]"
-    one = tool.result_of(_ended(output="x", calls=1), CONFIG, LIMITS, layout, interpreter, False)
+    one = tool.result_of(_ended(output="x", calls=1), CONFIG, LIMITS, layout, interpreter, _dealt(False))
     assert one.text == "x\n[1 tool call, 1.2 s]"
-    silent = tool.result_of(_ended(), CONFIG, LIMITS, layout, interpreter, False)
+    silent = tool.result_of(_ended(), CONFIG, LIMITS, layout, interpreter, _dealt(False))
     assert silent.text.startswith("(the code printed nothing: print what you need to see)") and not silent.is_error
-    marked = tool.result_of(_ended(output="x"), CONFIG, LIMITS, layout, interpreter, True)
+    marked = tool.result_of(_ended(output="x"), CONFIG, LIMITS, layout, interpreter, _dealt(True))
     assert marked.untrusted and not marked.is_error
 
 
@@ -85,7 +92,12 @@ def test_each_way_the_code_is_stopped_is_an_error_that_says_why_and_what_to_do(
 ) -> None:
     layout, interpreter = _layout(tmp_path)
     result = tool.result_of(
-        _ended(ending, "what it printed first\n", own_seconds=0.4, **parts), CONFIG, LIMITS, layout, interpreter, False
+        _ended(ending, "what it printed first\n", own_seconds=0.4, **parts),
+        CONFIG,
+        LIMITS,
+        layout,
+        interpreter,
+        _dealt(False),
     )
     assert result.is_error and says in result.text
     assert result.text.splitlines()[-1] == "[3 tool calls, 1.2 s]"
@@ -107,7 +119,9 @@ def test_the_traceback_names_no_path_of_dots_and_what_the_code_printed_is_left_a
         f'  File "{Path.home()}/Desktop/secret.py", line 1, in h\n'
         "dot_tools._bridge.ToolError: it failed\n"
     )
-    result = tool.result_of(_ended("failed", printed + trace, exit_code=1), CONFIG, LIMITS, layout, interpreter, False)
+    result = tool.result_of(
+        _ended("failed", printed + trace, exit_code=1), CONFIG, LIMITS, layout, interpreter, _dealt(False)
+    )
     text: str = result.text
     assert printed.strip() in text
     after: str = text.partition("Traceback (most recent call last):")[2]
@@ -135,7 +149,7 @@ def test_a_code_that_could_not_open_a_file_is_told_that_it_opens_only_its_scratc
         '  File "<code>", line 3, in <module>\n'
         f"{last_line.format(root=layout.root)}\n"
     )
-    result = tool.result_of(_ended("failed", trace, exit_code=1), CONFIG, LIMITS, layout, interpreter, False)
+    result = tool.result_of(_ended("failed", trace, exit_code=1), CONFIG, LIMITS, layout, interpreter, _dealt(False))
     assert result.is_error
     assert tool.FILE_HINT in result.text
     assert result.text.index(tool.FILE_HINT) > result.text.index(last_line.split(":")[0])
@@ -145,10 +159,10 @@ def test_a_code_that_could_not_open_a_file_is_told_that_it_opens_only_its_scratc
         LIMITS,
         layout,
         interpreter,
-        False,
+        _dealt(False),
     )
     assert tool.FILE_HINT not in other.text
-    printed = tool.result_of(_ended(output=f"{last_line}\n"), CONFIG, LIMITS, layout, interpreter, False)
+    printed = tool.result_of(_ended(output=f"{last_line}\n"), CONFIG, LIMITS, layout, interpreter, _dealt(False))
     assert tool.FILE_HINT not in printed.text
 
 
@@ -156,7 +170,9 @@ def test_what_is_printed_is_cut_to_the_setting_as_a_head_and_a_tail_with_a_note(
     layout, interpreter = _layout(tmp_path)
     lines: str = "".join(f"row {number} " + "y" * 40 + "\n" for number in range(3000))
     small: CodeConfig = CONFIG.model_copy(update={"output_chars": 1000})
-    result = tool.result_of(_ended(output=lines, printed_bytes=len(lines)), small, LIMITS, layout, interpreter, False)
+    result = tool.result_of(
+        _ended(output=lines, printed_bytes=len(lines)), small, LIMITS, layout, interpreter, _dealt(False)
+    )
     body: str = result.text.rsplit("\n", 2)[0]
     assert len(body) <= 1000 + 120
     assert result.text.startswith("row 0 ") and "row 2999 " in result.text and "omitted" in result.text

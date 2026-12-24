@@ -269,6 +269,20 @@ async def test_a_page_that_fails_keeps_what_was_typed_out_of_its_error(
     assert SENTINEL not in json.dumps(logs, default=str)
 
 
+@pytest.mark.browser
+async def test_the_sleep_of_a_code_leaves_the_page_to_the_owner(session: BrowserSession, site: _Site) -> None:
+    """Item 4092: such a sleep watches the page until it stands still, for as long as the code said on a page that never
+    does. It kept the page to itself meanwhile, and the owner who had taken it over was told that it was busy."""
+    await session.open_url("sleeps", f"{site.base}/play", True)
+    changes: str = "setInterval(() => { document.getElementById('submitted').textContent = Date.now(); }, 50)"
+    await _read(session, "sleeps", changes)
+    sleeping: asyncio.Task[bool] = asyncio.create_task(session.until_still("sleeps", 5.0, 0.7))
+    await asyncio.sleep(0.5)
+    taken: InputResult = await session.send_input("sleeps", _tap(_BUTTON), ScreenHold(True))
+    assert taken.accepted == 3 and not sleeping.done()
+    await sleeping
+
+
 # A press in the page's empty corner, which neither the button nor the field takes, left down: no release follows it.
 _PRESS: dict[str, object] = {"kind": "down", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1}
 _WHEEL: dict[str, object] = {"kind": "wheel", "x": 0.5, "y": 0.5, "dx": 0, "dy": 200}

@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.async_api import CDPSession, Dialog, Download, FileChooser, Page, Request, Response, WebSocket
 from playwright.async_api import Error as PlaywrightError
@@ -28,6 +29,11 @@ from dotagent.core.text import truncate_middle
 
 _log = get_logger("dotagent.browser.pages")
 
+# The methods of a request that only reads.
+READ_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
+# What a form or a script of the page sends and reads the answer of. A beacon (``ping``) is none: the page never
+# reads its answer, so no step was for it.
+_SENT_KINDS: frozenset[str] = frozenset({"document", "fetch", "xhr"})
 _NOTE_LOG_CHARS: int = 300
 _MAX_NOTES: int = 30
 # How many of the tabs that closed under a thread it remembers, newest last (item 1209).
@@ -106,6 +112,8 @@ class Tab:
     calls: deque[Fetched] = field(default_factory=lambda: deque(maxlen=KEPT_CALLS))
     # How many requests the page has started, of any kind: a step that started one did something (item 739).
     requests: int = 0
+    # How many of them sent its own site something (:func:`sent_to_its_site`).
+    sends: int = 0
     # What its page wrote to the console and the errors it did not catch, since the page was loaded, newest last
     # (item 746): what browser_console lists.
     console: deque[ConsoleEntry] = field(default_factory=lambda: deque(maxlen=KEPT_MESSAGES))
@@ -586,8 +594,34 @@ def _is_main_navigation(tab: Tab, request: Request) -> bool:
 _FETCHES: frozenset[str] = frozenset({"fetch", "xhr", "eventsource"})
 
 
+def same_site(first: str, second: str) -> bool:
+    """Whether two addresses are of one site: the same host, or names that end in the same two labels
+    (``api.shop.example`` and ``www.shop.example``); a host written as numbers is itself alone. What a page sends
+    to another site (a counter, an advertiser) is not what its step was for. No list of the suffixes names are sold
+    under is read, so two names under ``co.uk`` count as one site: what such a page sends there is named in the
+    step's line and waited for like its own, and nothing else is done with it."""
+    one: str = (urlsplit(first).hostname or "").lower()
+    other: str = (urlsplit(second).hostname or "").lower()
+    if not one or not other:
+        return False
+    if one == other:
+        return True
+    numbers: bool = any(host.replace(".", "").isdigit() or ":" in host for host in (one, other))
+    return not numbers and "." in one and one.split(".")[-2:] == other.split(".")[-2:]
+
+
+def sent_to_its_site(site: str, request: Request) -> bool:
+    """Whether a page at ``site`` sends its own site something with ``request``, rather than reads (item 1158)."""
+    return (
+        request.method.upper() not in READ_METHODS
+        and request.resource_type in _SENT_KINDS
+        and same_site(site, request.url)
+    )
+
+
 def _on_request(tab: Tab, request: Request) -> None:
     tab.requests += 1
+    tab.sends += sent_to_its_site(tab.page.url, request)
     if request.resource_type in _FETCHES:
         tab.fetches += 1
     if _is_main_navigation(tab, request):

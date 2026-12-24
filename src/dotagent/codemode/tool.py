@@ -20,16 +20,17 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from dotagent.codemode import install, runner, toolfiles
-from dotagent.codemode.bridge import BridgeAnswer
+from dotagent.codemode.bridge import PAUSE_CALL, BridgeAnswer
 from dotagent.codemode.deny import callable_from_code, refusal_for
 from dotagent.codemode.inner import CODE_RUN_TOOL, NestedCalls, NestedResult
 from dotagent.codemode.runner import Ended, Limits, RunPlan
 from dotagent.codemode.sandbox import Interpreter, Layout, code_mode_ready, current_interpreter, layout_for
 from dotagent.codemode.tree import Tree
 from dotagent.config import CodeConfig
+from dotagent.core.errors import BrowserError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import dot_home
 from dotagent.core.text import truncate_middle
@@ -53,6 +54,11 @@ STEP_LIMIT_S: float = 3600.0
 _KEPT_S: float = 3 * 24 * 3600.0
 _FIRST_LINE_CHARS: int = 120
 _NO_OUTPUT: str = "(the code printed nothing: print what you need to see)"
+# How long a page stands still before the code's sleep after a step on it ends (item 4092): one that loads shows it by
+# changing, and one that was acted on may do so only a second or two later.
+_OPENED_STILL_S: float = 0.7
+_ACTED_STILL_S: float = 2.0
+_ACTS: frozenset[str] = frozenset({"browser_act", "browser_upload"})
 _TRACEBACK: str = "Traceback (most recent call last):"
 # What the signals that end a code are called, for the words of its result.
 _SIGNALS: dict[int, str] = {
@@ -191,18 +197,48 @@ def _save_images(layout: Layout, number: str, images: tuple[ImageData, ...]) -> 
 
 
 class _Dealt:
-    """What the calls of one code came to, for its result: whether any was content that third parties can author."""
+    """What the calls of one code came to, for its result: whether any was content that third parties can author, and
+    how many of its sleeps ended before their time."""
 
     def __init__(self) -> None:
         self.untrusted: bool = False
+        self.short_sleeps: int = 0
+        # How often the chat's pages had sent their site something before the last act on one.
+        self.sends: int = 0
+
+
+async def _pause(asked: JsonObject, dealt: _Dealt, ctx: ToolContext) -> BridgeAnswer:
+    """The code's sleep right after a step on a page (item 4092): over once the chat's page stands still, and after its
+    own ``seconds`` at the latest. It lasts as long as the code said, which its own side sees to, where the page cannot
+    be asked, and where an act had the page send something: a page that waits for what came of an order may ask only
+    every few seconds, and a code that found no answer yet would order again."""
+    seconds: JsonValue = asked.get("seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not 0 <= seconds <= STEP_LIMIT_S:
+        return BridgeAnswer(ok=False, error="a pause is a number of seconds")
+    acted: bool = asked.get("after") in _ACTS
+    waits: BridgeAnswer = BridgeAnswer(ok=False, error="the page sent something and waits for its answer")
+    if acted and ctx.browser.sends_of(ctx.thread_id) != dealt.sends:
+        return waits
+    try:
+        still: bool = await ctx.browser.until_still(
+            ctx.thread_id, float(seconds), _ACTED_STILL_S if acted else _OPENED_STILL_S
+        )
+    except BrowserError as error:
+        return BridgeAnswer(ok=False, error=error.message)
+    if acted and ctx.browser.sends_of(ctx.thread_id) != dealt.sends:
+        return waits
+    dealt.short_sleeps += still
+    return BridgeAnswer(ok=True)
 
 
 def _handler(
-    nested: NestedCalls, callable_here: Mapping[str, ToolSpec], layout: Layout, dealt: _Dealt
+    nested: NestedCalls, callable_here: Mapping[str, ToolSpec], layout: Layout, dealt: _Dealt, ctx: ToolContext
 ) -> runner.Handler:
     """The answer to each call of the code: refused where this module's list says so, else made as the run's own."""
 
     async def handle(tool: str, arguments: JsonObject) -> BridgeAnswer:
+        if tool == PAUSE_CALL:
+            return await _pause(arguments, dealt, ctx)
         reason: str | None = refusal_for(tool)
         if reason is not None:
             return BridgeAnswer(ok=False, error=f"{tool} cannot be called from code: {reason}.")
@@ -212,6 +248,8 @@ def _handler(
                 error=f"{tool} is not a tool of this run that code can call: dot_tools.search_tools finds the ones "
                 "that are.",
             )
+        if tool in _ACTS:
+            dealt.sends = ctx.browser.sends_of(ctx.thread_id)
         result: NestedResult = await nested.call(tool, arguments)
         dealt.untrusted = dealt.untrusted or result.untrusted
         if result.is_error:
@@ -265,8 +303,14 @@ def _could_not_open_a_file(ended: Ended) -> bool:
     return bool(marker) and last.startswith(_FILE_ERRORS)
 
 
-def _footer(ended: Ended) -> str:
-    return f"[{ended.calls} tool call{'' if ended.calls == 1 else 's'}, {ended.seconds:.1f} s]"
+def _footer(ended: Ended, short_sleeps: int) -> str:
+    """The number of tool calls and the time, and the sleeps that were cut short: a code that counted on their time
+    read the page too early."""
+    cut: str = ""
+    if short_sleeps:
+        sleeps: str = f"{short_sleeps} sleep{'' if short_sleeps == 1 else 's'}"
+        cut = f"; {sleeps} after a page step ended early, the page stood still: if more is to come, poll for it"
+    return f"[{ended.calls} tool call{'' if ended.calls == 1 else 's'}, {ended.seconds:.1f} s{cut}]"
 
 
 def _printed(ended: Ended, layout: Layout, interpreter: Interpreter, limit: int) -> str:
@@ -343,12 +387,12 @@ def _headline(ended: Ended, config: CodeConfig, limits: Limits) -> str:
 
 
 def result_of(
-    ended: Ended, config: CodeConfig, limits: Limits, layout: Layout, interpreter: Interpreter, untrusted: bool
+    ended: Ended, config: CodeConfig, limits: Limits, layout: Layout, interpreter: Interpreter, dealt: _Dealt
 ) -> ToolResult:
     """What the model reads of one code: what it printed, the number of tool calls and the time, and an error where the
     code did not end by itself; untrusted when any tool answered with content that third parties can author."""
     printed: str = _printed(ended, layout, interpreter, config.output_chars)
-    footer: str = _footer(ended)
+    footer: str = _footer(ended, dealt.short_sleeps)
     if ended.ending == "finished":
         result: ToolResult = ok(f"{printed or _NO_OUTPUT}\n{footer}")
     else:
@@ -358,7 +402,7 @@ def result_of(
         if ended.ending == "failed" and ended.signal is None and _could_not_open_a_file(ended):
             parts.append(FILE_HINT)
         result = fail("\n".join([*parts, footer]))
-    return mark_untrusted(result) if untrusted else result
+    return mark_untrusted(result) if dealt.untrusted else result
 
 
 def _offered_specs(nested: NestedCalls) -> dict[str, ToolSpec]:
@@ -400,10 +444,10 @@ async def _run(args: CodeRunArgs, ctx: ToolContext) -> ToolResult:
     dealt: _Dealt = _Dealt()
     ended: Ended = await runner.run_code(
         RunPlan(interpreter, layout, args.code, limits, serial, ctx.run_id),
-        _handler(nested, callable_here, layout, dealt),
+        _handler(nested, callable_here, layout, dealt, ctx),
         ctx.cancel,
     )
-    return result_of(ended, config, limits, layout, interpreter, dealt.untrusted)
+    return result_of(ended, config, limits, layout, interpreter, dealt)
 
 
 def build_code_run_tools(config: CodeConfig) -> tuple[RegisteredTool, ...]:

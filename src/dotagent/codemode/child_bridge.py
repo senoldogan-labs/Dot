@@ -15,7 +15,8 @@ import datetime
 import json
 import os
 import threading
-from typing import Any, TextIO
+import time
+from typing import Any, SupportsIndex, TextIO
 
 
 class ToolError(Exception):
@@ -40,9 +41,39 @@ _sent: int = 0
 _MOST_BYTES: int = 32 * 1024 * 1024 - 4096
 
 
+# The steps after which a page still loads or changes, and the shortest sleep after one that is handed to the daemon.
+_PAGE_STEPS: frozenset[str] = frozenset(
+    {"browser_open", "browser_new_tab", "browser_switch_tab", "browser_back", "browser_act", "browser_upload"}
+)
+_SHORTEST_PAUSE_S: float = 0.3
+# The daemon's name for such a sleep (``PAUSE_CALL`` in bridge.py).
+_PAUSE: str = "dot_tools.pause"
+_real_sleep = time.sleep
+# The step on a page the code made last, "" once anything else came after it.
+_page_step: str = ""
+
+
+def _sleep(seconds: float | SupportsIndex, /) -> None:
+    """``time.sleep`` for the code (item 4092). A sleep right after a step on a page is a guess of how long the page
+    takes: it ends once the page stands still, and after ``seconds`` at the latest. Every other sleep, one between two
+    looks at a page too, lasts as long as it says."""
+    global _page_step
+    own: bool = threading.current_thread() is threading.main_thread()
+    if not (own and _page_step and isinstance(seconds, int | float) and seconds >= _SHORTEST_PAUSE_S):
+        _real_sleep(seconds)
+        return
+    after, _page_step = _page_step, ""
+    began: float = time.monotonic()
+    try:
+        _ask(_PAUSE, {"seconds": float(seconds), "after": after})
+    except ToolError:
+        _real_sleep(max(0.0, seconds - (time.monotonic() - began)))
+
+
 def attach(request_fd: int, reply_fd: int) -> None:
-    """Take the two descriptors the daemon handed over."""
+    """Take the two descriptors the daemon handed over, and the code's sleeps."""
     global _requests, _replies
+    time.sleep = _sleep
     _requests = os.fdopen(request_fd, "w", encoding="utf-8", newline="\n")
     _replies = os.fdopen(reply_fd, "r", encoding="utf-8", newline="\n")
 
@@ -89,7 +120,16 @@ def _frame(number: int, tool: str, arguments: dict[str, Any]) -> str:
 
 
 def call(tool: str, arguments: dict[str, Any]) -> object:
-    """Make one call of Dot's tool ``tool`` and return what it answered. Calls of a thread go one at a time."""
+    """Make one call of Dot's tool ``tool`` and return what it answered."""
+    global _page_step
+    _page_step = ""
+    answer: object = _ask(tool, arguments)
+    _page_step = tool if tool in _PAGE_STEPS else ""
+    return answer
+
+
+def _ask(tool: str, arguments: dict[str, Any]) -> object:
+    """Send one line to the daemon and return what it answered. Calls of a thread go one at a time."""
     global _sent
     if _requests is None or _replies is None:
         raise BridgeError("the bridge is not attached")

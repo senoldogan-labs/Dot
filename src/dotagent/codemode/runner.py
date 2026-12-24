@@ -31,6 +31,7 @@ from typing import Literal
 
 from dotagent.codemode.bridge import (
     MAX_FRAME_BYTES,
+    PAUSE_CALL,
     BridgeAnswer,
     BridgeRequest,
     MalformedFrame,
@@ -194,6 +195,8 @@ class _State:
         self.verdict: Ending | None = None
         self.detail: str = ""
         self.calls: int = 0
+        # The lines of the request pipe read so far: the calls, and the pauses, which are none (item 4092).
+        self.frames: int = 0
         self.peak_bytes: int = 0
 
     def stop(self, verdict: Ending, detail: str = "") -> None:
@@ -294,19 +297,25 @@ async def _serve(
         if not line:
             return
         try:
-            request: BridgeRequest = read_request(line, state.calls + 1)
+            request: BridgeRequest = read_request(line, state.frames + 1)
         except MalformedFrame as error:
             state.stop("protocol", error.reason)
             return
-        state.calls += 1
-        if state.calls > limits.calls:
-            state.stop("calls", f"more than {limits.calls} tool calls")
-            return
-        state.clock.pause()
-        try:
-            answer: BridgeAnswer = await handler(request.tool, request.args)
-        finally:
-            state.clock.resume()
+        state.frames += 1
+        answer: BridgeAnswer
+        if request.tool == PAUSE_CALL:
+            # The code's own sleep: it counts as no call, and its time is the code's.
+            answer = await handler(request.tool, request.args)
+        else:
+            state.calls += 1
+            if state.calls > limits.calls:
+                state.stop("calls", f"more than {limits.calls} tool calls")
+                return
+            state.clock.pause()
+            try:
+                answer = await handler(request.tool, request.args)
+            finally:
+                state.clock.resume()
         if transport.is_closing():
             return
         transport.write(reply_frame(request.id, answer))

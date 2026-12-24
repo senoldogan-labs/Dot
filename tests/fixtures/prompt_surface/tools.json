@@ -3410,7 +3410,7 @@
         },
         "every_s": {
           "default": 10,
-          "description": "Seconds between checks.",
+          "description": "Most seconds between checks; the first come sooner.",
           "maximum": 600,
           "minimum": 2,
           "type": "integer"

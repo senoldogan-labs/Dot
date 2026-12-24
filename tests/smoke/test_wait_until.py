@@ -101,7 +101,7 @@ async def _write_later(path: Path, after_s: float = 3.0) -> None:
 def _polls_ten_times_faster(monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll every 0.2 s where the call asks every 2 (the product's floor): the waits below keep their ratios and
     their check counts, and spend a tenth of the time between checks (item 3985)."""
-    monkeypatch.setattr("dotagent.tools.waits._poll_s", lambda args: args.every_s / 10)
+    monkeypatch.setattr("dotagent.tools.waits._poll_s", lambda args, waited_s: args.every_s / 10)
 
 
 async def _waits(
@@ -190,6 +190,21 @@ async def test_a_run_waits_in_code_for_a_file_a_check_and_an_address(
     assert site.asked == 3
     assert not said[8][0] and "did not hold within 0.005 min" in said[8][1] and "not there yet" in said[8][1]
     assert not said[9][0] and "exactly one of command, url and file" in said[9][1]
+
+
+async def test_a_wait_ends_soon_after_its_condition_holds_whatever_pause_was_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4092: models ask for a check every 15 to 30 s, and sat out the rest of it after the file was there."""
+    turns: list[ScriptedTurn] = [
+        _call(WAIT_UNTIL_TOOL, file="built/out.txt", contains="ok", every_s=30, within_minutes=1),
+        _call(FINISH_TOOL, answer="Waited.", success=True),
+    ]
+    async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
+        started: float = time.monotonic()
+        said: list[tuple[bool, str]] = await _waits(runtime, Path("built/out.txt"), write_after_s=1.5)
+        assert time.monotonic() - started < 15.0
+    assert said[0][0] and "The condition held after" in said[0][1], said
 
 
 async def test_an_address_the_web_tools_do_not_reach_ends_the_wait_at_once(

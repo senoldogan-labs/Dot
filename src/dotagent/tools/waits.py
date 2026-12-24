@@ -1,8 +1,9 @@
 """``wait_until`` (item 887, after OpenMausBot's waits): a run that waits for something to happen (a deploy to go
 live, a build to write its file, a check of a pull request to pass) waits in code, not in model turns. It names one
-condition, a command that changes nothing, an address, or a file, and Dot checks it every ``every_s`` seconds for up to
-``within_minutes`` (60 at most), and says when it held, or what the last check saw. On the owner's Mac, runs of one
-week slept and polled 131 times in 41 runs (``sleep 60; gh pr checks …``, ``sleep 20; curl …``), each poll a turn.
+condition, a command that changes nothing, an address, or a file, and Dot checks it at least every ``every_s`` seconds
+for up to ``within_minutes`` (60 at most), and says when it held, or what the last check saw. On the owner's Mac, runs
+of one week slept and polled 131 times in 41 runs (``sleep 60; gh pr checks …``, ``sleep 20; curl …``), each poll a
+turn.
 
 What holds:
 
@@ -19,6 +20,9 @@ What holds:
 - A file is judged as ``read_file`` judges it (a protected place asks) and opened as it opens one, with no link
   followed along its path: a link that came there since the call was allowed ends the wait unread. Only whether it is
   there and holds ``contains`` comes back.
+- The checks come sooner than ``every_s`` at first (item 4092): the pause before the next one is a tenth of the time
+  waited so far (:func:`next_check_s`), so that a wait ends soon after its condition holds. Models ask for a check every
+  15 to 30 s, and half of that was lost, on average, after what they waited for was there.
 - The run is stopped as any call is: the emergency stop and the owner's stop end the wait at once.
 - A command is run as ``shell`` runs one (item 3773): none starts while the owner holds the Mac from the phone, one
   at work is stopped when a hold begins, and the wait asks its check again until the hold ends or its time does.
@@ -61,6 +65,11 @@ WAIT_UNTIL_TOOL: str = "wait_until"
 MOST_MINUTES: float = 60.0
 _LEAST_EVERY_S: int = 2
 _MOST_EVERY_S: int = 600
+# The pause between two checks is this share of the time waited so far, at least the seconds after it and at most
+# ``every_s`` (item 4092): a check on this Mac costs little, a public address is asked no sooner than every 5 s.
+_PAUSE_SHARE: float = 0.1
+_SOONEST_S: float = 1.0
+_SOONEST_ADDRESS_S: float = 5.0
 _CONTAINS_CHARS: int = 200
 # What a check of an address may take: a page that does not answer within it is a check that failed. A command may take
 # what is left of the wait (item 2420): models wait a set time with ``sleep 120``, and on the owner's Mac four runs saw
@@ -100,7 +109,12 @@ class WaitArgs(ToolArgs):
     contains: str | None = Field(
         default=None, max_length=_CONTAINS_CHARS, description="Text the output, page or file must hold."
     )
-    every_s: int = Field(default=10, ge=_LEAST_EVERY_S, le=_MOST_EVERY_S, description="Seconds between checks.")
+    every_s: int = Field(
+        default=10,
+        ge=_LEAST_EVERY_S,
+        le=_MOST_EVERY_S,
+        description="Most seconds between checks; the first come sooner.",
+    )
     within_minutes: float = Field(default=10.0, gt=0, le=MOST_MINUTES, description="Most minutes to wait.")
 
     @model_validator(mode="before")
@@ -168,7 +182,7 @@ def bare_timer(command: str) -> bool:
 
 
 def _when(args: WaitArgs) -> str:
-    return f"every {args.every_s} s for up to {args.within_minutes:g} min"
+    return f"at least every {args.every_s} s for up to {args.within_minutes:g} min"
 
 
 def _classify(args: WaitArgs, ctx: ToolContext) -> ActionInfo:
@@ -372,10 +386,17 @@ def owner_wrote_text(checks: int, seen: str) -> str:
     )
 
 
-def _poll_s(args: WaitArgs) -> float:
-    """The pause between checks: ``every_s`` as asked. Its own seam, so a test can poll faster than the floor
-    ``every_s`` is held to without the product's floor moving (item 3985)."""
-    return float(args.every_s)
+def next_check_s(every_s: float, soonest_s: float, waited_s: float) -> float:
+    """The pause before the next check of a wait that has gone on for ``waited_s`` (item 4092): a share of it, no less
+    than ``soonest_s`` and never more than the ``every_s`` that was asked for."""
+    return min(every_s, max(soonest_s, waited_s * _PAUSE_SHARE))
+
+
+def _poll_s(args: WaitArgs, waited_s: float) -> float:
+    """The pause before the next check. Its own seam, so a test can poll faster than the soonest check without the
+    product's own moving (item 3985)."""
+    address: bool = args.url is not None and args.url.strip() != ""
+    return next_check_s(float(args.every_s), _SOONEST_ADDRESS_S if address else _SOONEST_S, waited_s)
 
 
 async def _pause(seconds: float, owner: OwnerWords | None) -> None:
@@ -436,11 +457,12 @@ async def _wait_or_end(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo,
         if owner is not None and owner.owner_unread():
             owner.heed_owner()
             return ToolResult(text=owner_wrote_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
-        if time.monotonic() + _poll_s(args) > deadline:
+        pause_s: float = _poll_s(args, time.monotonic() - started)
+        if time.monotonic() + pause_s > deadline:
             within: str = f"{args.within_minutes:g} min"
             text = f"The condition did not hold within {within} ({_checks(checks)}); the last saw: {seen}"
             return ToolResult(text=text, images=(), is_error=True, untrusted=untrusted)
-        await _unless_ended(_pause(_poll_s(args), owner), ended)
+        await _unless_ended(_pause(pause_s, owner), ended)
         if ended.is_set():
             return ToolResult(text=owner_ended_text(checks, seen), images=(), is_error=False, untrusted=untrusted)
 

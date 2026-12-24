@@ -12,6 +12,7 @@ from code_mode_stand_ins import Box, box
 
 from dotagent.codemode.bridge import (
     MAX_FRAME_BYTES,
+    PAUSE_CALL,
     BridgeAnswer,
     BridgeRequest,
     MalformedFrame,
@@ -214,3 +215,55 @@ def test_arguments_that_cannot_be_sent_are_an_error_to_that_call_and_the_next_ca
         ("t", {"path": "/a/b", "day": "2026-11-24", "tags": ["a", "b"]}),
         ("t", {"again": 1}),
     ]
+
+
+@pytest.mark.macos
+def test_a_sleep_right_after_a_step_on_a_page_ends_once_the_page_is_still(tmp_path: Path) -> None:
+    """Item 4092: a code that opens ten pages slept three seconds after each, whether the page was there or not."""
+    code_box: Box = box(tmp_path)
+    code_box.says(PAUSE_CALL, "", after_s=0.2)
+    ended: Ended = code_box.start(
+        "import dot_tools, time\n"
+        "from time import sleep\n"
+        "began = time.monotonic()\n"
+        "dot_tools.call('browser_open', url='https://a.example')\n"
+        "time.sleep(6)\n"
+        "dot_tools.call('browser_act', steps=[])\n"
+        "sleep(6)\n"
+        "print(time.monotonic() - began < 5)\n"
+    )
+    assert ended.output == "True\n", ended
+    assert [tool for tool, _ in code_box.calls] == ["browser_open", PAUSE_CALL, "browser_act", PAUSE_CALL]
+    assert [asked["after"] for tool, asked in code_box.calls if tool == PAUSE_CALL] == ["browser_open", "browser_act"]
+    assert ended.calls == 2  # the sleeps are the code's own, and none of its calls
+
+
+@pytest.mark.macos
+@pytest.mark.parametrize(
+    "before",
+    [
+        "pass",
+        "dot_tools.call('browser_read_text')",
+        # The page was still once already: the next sleep is meant as time.
+        "dot_tools.call('browser_open', url='https://a.example'); time.sleep(0.4)",
+    ],
+)
+def test_every_other_sleep_lasts_as_long_as_it_says(tmp_path: Path, before: str) -> None:
+    code_box: Box = box(tmp_path)
+    code_box.says(PAUSE_CALL, "")
+    ended: Ended = code_box.start(
+        f"import dot_tools, time\n{before}\nbegan = time.monotonic()\ntime.sleep(1)\n"
+        "print(time.monotonic() - began >= 1)\n"
+    )
+    assert ended.output == "True\n", ended
+
+
+@pytest.mark.macos
+def test_a_page_that_cannot_be_asked_is_slept_for_as_long_as_the_code_said(tmp_path: Path) -> None:
+    code_box: Box = box(tmp_path)
+    code_box.refuses(PAUSE_CALL, "the tab does not answer")
+    ended: Ended = code_box.start(
+        "import dot_tools, time\ndot_tools.call('browser_open', url='https://a.example')\n"
+        "began = time.monotonic()\ntime.sleep(1)\nprint(time.monotonic() - began >= 1)\n"
+    )
+    assert ended.output == "True\n", ended
