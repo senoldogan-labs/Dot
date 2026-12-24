@@ -63,6 +63,31 @@ final class ScreenFeedSharpTests: XCTestCase {
         XCTAssertEqual(ScreenStandIn.ended("hd"), 0)
     }
 
+    /// Item 4146: a stream the Mac opened and never sent a picture on is ended, and after a few in a row HD stays.
+    func testSharpThatNeverSendsAPictureIsGivenUpAfterAFewTries() async throws {
+        feed = ScreenFeed(handover: Handover(within: .milliseconds(150), rest: { _ in .milliseconds(20) }))
+        feed.choice = .hd
+        try await startLive()
+        feed.picture.shown(longestSide: 3000)
+        try await until("every try was ended") { ScreenStandIn.ended("sharp") == Handover.mostMisses }
+        try await zoomOutAndInAgain()
+        XCTAssertEqual(ScreenStandIn.asked("sharp"), Handover.mostMisses)
+        XCTAssertEqual(feed.quality, .hd)
+        XCTAssertEqual(feed.state, .live)
+        XCTAssertEqual(ScreenStandIn.ended("hd"), 0)
+    }
+
+    /// While it rests after a miss, a pinch does not open the next stream sooner.
+    func testAPinchDoesNotCutTheRestAfterAMissShort() async throws {
+        feed = ScreenFeed(handover: Handover(within: .milliseconds(100), rest: { _ in .seconds(60) }))
+        feed.choice = .hd
+        try await startLive()
+        feed.picture.shown(longestSide: 3000)
+        try await until("the first try was ended") { ScreenStandIn.ended("sharp") == 1 }
+        try await zoomOutAndInAgain()
+        XCTAssertEqual(ScreenStandIn.asked("sharp"), 1)
+    }
+
     func testAPinchThatPassesByAndLowDataOpenNothing() async throws {
         try await startLive()
         feed.picture.shown(longestSide: 3000)
@@ -86,6 +111,21 @@ final class ScreenFeedSharpTests: XCTestCase {
         XCTAssertTrue(try turn.draw(stream: 3, key: true) {})
         XCTAssertFalse(try turn.draw(stream: 1, key: true) {})
         XCTAssertFalse(turn.bar(3), "it has the picture already")
+    }
+
+    /// Item 4146: two given up one after the other both stay so, and none draws once the viewer has let go of them.
+    func testEveryStreamGivenUpStaysSo() throws {
+        let turn: PictureTurn = PictureTurn()
+        XCTAssertTrue(try turn.draw(stream: 1, key: true) {})
+        XCTAssertTrue(turn.bar(2))
+        XCTAssertTrue(turn.bar(3))
+        XCTAssertFalse(try turn.draw(stream: 2, key: true) {})
+        XCTAssertFalse(try turn.draw(stream: 3, key: true) {})
+        XCTAssertTrue(try turn.draw(stream: 4, key: true) {})
+        turn.retire(upTo: 5)
+        XCTAssertFalse(try turn.draw(stream: 4, key: false) {}, "it had the picture")
+        XCTAssertFalse(try turn.draw(stream: 5, key: true) {})
+        XCTAssertTrue(try turn.draw(stream: 6, key: true) {})
     }
 
     /// A first key frame the decoder refuses takes nothing: the stream before it goes on drawing.

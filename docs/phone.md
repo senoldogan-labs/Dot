@@ -1898,7 +1898,9 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   picture drawn at more than 1.15 times its 1920 pixels (zoomed in, or on a large screen) for 0.3 s is read in `sharp`
   (item 4125), the Mac's own pixels, and back in `hd` below 1920. The running picture stays until the new stream's first
   key frame, then the old stream ends; zoom, place and the hold of the Mac stay, and the status still says HD. A link
-  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. Nothing is read while the
+  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. So does a Mac that
+  sends no picture of it: a stream that has not drawn after 10 s is ended, the next is opened after a rest of 1, 2, then
+  4 s, and after four in a row none is (item 4146). Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header

@@ -59,6 +59,7 @@ struct VideoFeedError: Error, CustomStringConvertible {
 final class PictureTurn: Sendable {
     private struct Turn {
         var holder: Int = 0
+        /// No stream up to this number may take the picture any more. Streams are numbered as they are opened.
         var barred: Int = 0
     }
 
@@ -68,7 +69,7 @@ final class PictureTurn: Sendable {
     /// One whose `body` fails has not taken it: the stream before it goes on.
     func draw(stream: Int, key: Bool, _ body: () throws(VideoFeedError) -> Void) throws(VideoFeedError) -> Bool {
         try turn.withLock { (turn: inout Turn) throws(VideoFeedError) -> Bool in
-            let takes: Bool = key && stream > turn.holder && stream != turn.barred
+            let takes: Bool = key && stream > turn.holder && stream > turn.barred
             guard takes || stream == turn.holder else { return false }
             try body()
             turn.holder = stream
@@ -80,8 +81,17 @@ final class PictureTurn: Sendable {
     func bar(_ stream: Int) -> Bool {
         turn.withLock { turn in
             guard turn.holder != stream else { return false }
-            turn.barred = stream
+            turn.barred = max(turn.barred, stream)
             return true
+        }
+    }
+
+    /// Ends every stream up to `stream`, the one that has the picture too: a frame of theirs that is still on its way
+    /// draws nothing.
+    func retire(upTo stream: Int) {
+        turn.withLock { turn in
+            turn.holder = 0
+            turn.barred = max(turn.barred, stream)
         }
     }
 }
