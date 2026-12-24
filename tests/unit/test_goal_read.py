@@ -17,6 +17,7 @@ from dotagent.core.errors import ProviderProtocolError
 
 _REQUEST = GoalRequest(
     goal="write the report",
+    before=None,
     owner_words=("write the report",),
     plan="",
     targets="",

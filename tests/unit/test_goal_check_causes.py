@@ -68,6 +68,7 @@ def test_each_cause_of_a_goal_check_is_its_own_ending() -> None:
 
 _REQUEST = GoalRequest(
     goal="Say what the notes are.",
+    before=None,
     plan="",
     targets="",
     digest="",
