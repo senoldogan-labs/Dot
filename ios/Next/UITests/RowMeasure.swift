@@ -52,7 +52,7 @@ struct RowMeasure {
     /// (the app's `Space.gutter` and `Space.groupedGutter`); the mark's slot (`Metric.iconSlot`).
     static let cardInset: CGFloat = 16
     static let rowInset: CGFloat = 14
-    static let iconSlot: CGFloat = 22
+    static let iconSlot: CGFloat = 24
     static let tolerance: CGFloat = 1
 
     /// Measures every full-width row and switch of `app` on screen now; returns one line a row, and fails the test on

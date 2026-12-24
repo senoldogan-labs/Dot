@@ -212,7 +212,7 @@ struct HomeTabBar<Compose: View>: View {
                 ForEach(HomeTab.allCases, id: \.self) { root in
                     Button { tab = root } label: {
                         Image(systemName: root.systemImage)
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: 22, weight: .medium))
                             .symbolVariant(tab == root ? .fill : .none)
                             .foregroundStyle(tab == root ? Tone.text : Tone.secondary)
                             .frame(maxWidth: .infinity, minHeight: Metric.hit)

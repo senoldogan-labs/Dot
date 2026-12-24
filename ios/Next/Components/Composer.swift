@@ -758,11 +758,11 @@ extension ComposerView {
     @ViewBuilder func pickerMark(_ item: PickerItem) -> some View {
         switch item.owner {
         case .bot(let id) where id == dotAgentId:
-            DotFace(size: Metric.iconSlot)
+            DotFace(size: Metric.slotFace)
         case .bot(let id):
-            BotFace(id: id, look: app.agents.first { $0.record.id == id }?.record.look, size: Metric.iconSlot)
+            BotFace(id: id, look: app.agents.first { $0.record.id == id }?.record.look, size: Metric.slotFace)
         case .group(let id):
-            TeamFaces(members: app.teams.first { $0.record.id == id }?.members ?? [], size: Metric.iconSlot * 0.65, most: 2)
+            TeamFaces(members: app.teams.first { $0.record.id == id }?.members ?? [], size: Metric.slotFace * 0.65, most: 2)
         case nil:
             Symbol(name: pickerSymbol(item.kind), context: .tool).foregroundStyle(Tone.secondary)
         }

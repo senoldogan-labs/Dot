@@ -7,7 +7,7 @@ import SwiftUI
 enum SymbolContext: String, CaseIterable, Sendable {
     /// The tab bar: drawn by the system; listed so the sample sheet shows the set.
     case tab
-    /// A list row's leading glyph, in a 22 pt slot.
+    /// A list row's leading glyph, in a 24 pt slot.
     case row
     /// A navigation bar or composer button: semibold since item 2997 (the owner's ask of 2026-12-09: bold, heavier icons).
     case toolbar
@@ -35,18 +35,18 @@ enum SymbolContext: String, CaseIterable, Sendable {
         }
     }
 
-    /// The point size a Dot icon draws at in this context, before Dynamic Type scaling: the row's is its 22 pt slot,
+    /// The point size a Dot icon draws at in this context, before Dynamic Type scaling: the row's is its 24 pt slot,
     /// the toolbar's a little over the text it stands beside, the chevron's and status mark's smaller, as the system
     /// symbols they replace draw at their context's font.
     var iconSize: CGFloat {
         switch self {
         case .tab: 24
-        case .row: 22
-        case .toolbar: 22
-        case .chevron: 14
-        case .tool: 16
-        case .status: 12
-        case .feedback: 18
+        case .row: 24
+        case .toolbar: 24
+        case .chevron: 15
+        case .tool: 17
+        case .status: 13
+        case .feedback: 19
         case .empty: 28
         }
     }
@@ -153,7 +153,7 @@ struct AppGlyph: View {
 
 /// A button's words with their glyph before them (item 3067): what `Button` and `Label` drew from a
 /// `systemImage:` name, drawn through `AppSymbol` instead, so a row, a pill and a toolbar button carry Dot's icon
-/// where the table maps the name and the system symbol where it keeps it. The glyph is 20 pt at the body size and
+/// where the table maps the name and the system symbol where it keeps it. The glyph is 22 pt at the body size and
 /// grows with it, as the system symbol beside the words did; a site whose words are set smaller passes the text
 /// style they are set in, and the glyph starts smaller and grows with that style instead. Inside a `Menu`, a
 /// `.contextMenu` or `.swipeActions` this label's composed glyph would be dropped (see `AppMenuLabel`), so those
@@ -168,9 +168,9 @@ struct AppLabel: View {
         self.systemImage = systemImage
         let base: CGFloat =
             switch textStyle {
-            case .caption, .caption2: 14
-            case .footnote, .subheadline: 16
-            default: 20
+            case .caption, .caption2: 15
+            case .footnote, .subheadline: 18
+            default: 22
             }
         _size = ScaledMetric(wrappedValue: base, relativeTo: textStyle)
     }

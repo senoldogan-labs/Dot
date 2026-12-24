@@ -1099,7 +1099,7 @@ struct LogoTile: View {
 
     @ViewBuilder private var mark: some View {
         if let asset = logoAsset(logo) {
-            Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.52, height: size * 0.52)
+            Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.58, height: size * 0.58)
         } else if let symbol = glyphSymbol(glyph) {
             AppGlyph(name: symbol, size: size * 0.42, font: .system(size: size * 0.42, weight: .regular))
         } else {
