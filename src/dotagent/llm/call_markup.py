@@ -70,22 +70,35 @@ def _cut(text: str, markup: re.Pattern[str]) -> str:
 
 # A call written whole as words, and nothing else (item 4098): the tags models write calls in, or one JSON object
 # naming a tool and its arguments. It is never run and never guessed at; the loop tells the model it was not a call.
-# Each body ends at its first closing tag: what stands after it is the model's answer.
-def _tagged(opens: str, closes: str) -> str:
-    return rf"(?:{opens}(?:(?!{closes})[\s\S])*(?:{closes}|\Z)\s*)+"
-
-
-_WRITTEN_TAGS: re.Pattern[str] = re.compile(
-    "|".join(
-        (
-            _tagged("<tool_call>", "</tool_call>"),
-            _tagged("<function_calls>", "</function_calls>"),
-            _tagged(r"<invoke\b[^<>]*>", "</invoke>"),
-            _tagged(r"<function=[\w.-]+>", "</function>"),
-            r"\[TOOL_CALLS\]\s*(?:[\w.-]+\s*)?[\[{][\s\S]*[\]}]\s*",
-        )
-    )
+# Each call ends at its first closing tag: what stands after it is the model's answer.
+_TAGGED: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\s*<tool_call>"), "</tool_call>"),
+    (re.compile(r"\s*<function_calls>"), "</function_calls>"),
+    (re.compile(r"\s*<invoke\b[^<>]*>"), "</invoke>"),
+    (re.compile(r"\s*<function=[\w.-]+>"), "</function>"),
 )
+_TOOL_CALLS: re.Pattern[str] = re.compile(r"\[TOOL_CALLS\]\s*(?:[\w.-]+\s*)?[\[{][\s\S]*[\]}]\s*")
+# How a call goes on after its opening tag: an object's first key, or the next tag with the name it gives. A call that
+# no closing tag ends counts only so, whole or cut, as a sentence may begin with the tag it talks about (item 4148).
+_CALL_GOES_ON: re.Pattern[str] = re.compile(r'\s*(?:\{\s*"|<(?:invoke|function|parameter)\b[^<>=]*=)')
+
+
+def _tagged_calls_only(text: str) -> bool:
+    """Whether ``text``, with no blanks around it, holds calls in tags and nothing else."""
+    at: int = 0
+    while at < len(text):
+        opened, closes = next(
+            ((found, closes) for opens, closes in _TAGGED if (found := opens.match(text, at)) is not None), (None, "")
+        )
+        if opened is None:
+            return False
+        end: int = text.find(closes, opened.end())
+        if end < 0:
+            return _CALL_GOES_ON.match(text, opened.end()) is not None
+        at = end + len(closes)
+    return at > 0
+
+
 _FENCE: re.Pattern[str] = re.compile(r"^```(?:json)?\s*([\s\S]*?)```$")
 
 
@@ -124,7 +137,7 @@ def written_call_only(text: str, tools: Collection[str]) -> bool:
     fenced: re.Match[str] | None = _FENCE.match(stripped)
     if fenced is not None:
         stripped = fenced.group(1).strip()
-    return _WRITTEN_TAGS.fullmatch(stripped) is not None or _json_call(stripped, tools)
+    return _tagged_calls_only(stripped) or _TOOL_CALLS.fullmatch(stripped) is not None or _json_call(stripped, tools)
 
 
 def without_call_markup(text: str) -> str:

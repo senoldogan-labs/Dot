@@ -218,7 +218,8 @@ class ModelReply(FrozenModel):
     # The reply held nothing but a call written as words, cut out of its text (item 4098): it was not a call.
     written_call: bool = False
     # A content filter stopped a reply that held words and calls: the calls were dropped where the reply was read
-    # and the run goes on with the words, so the loop does not raise the filter's stop (item 4139).
+    # and the run goes on with the words once, so the loop does not raise the filter's stop for the first such
+    # stop in a row; the second moves the run to a standby model (items 4139 and 4148).
     filtered_calls_dropped: bool = False
 
 

@@ -386,7 +386,8 @@ chat_tasks = 1
 # that reply as its result (a step with tool calls starts the count again). A reply the model service cut short (its
 # output limit, or another abnormal end it gave) is never a result, in any mode: it is nudged too, and the
 # finish_nudges + 1st in a row fails the run. A reply its content filter stopped is no nudge: the run moves to a
-# standby model at once ([models] standby), or fails saying so when none is left.
+# standby model at once ([models] standby), or fails saying so when none is left; one that held words and calls
+# goes on with the words once, and a second such stop in a row moves the run so (items 4139 and 4148).
 finish_nudges = 2
 # What ask_user does in a run nobody can answer during the run (yolo, scheduled and eval runs): "leave" stores the
 # question for you (the run's page lists it, your answer goes on with the work in the run's thread) and the run goes on

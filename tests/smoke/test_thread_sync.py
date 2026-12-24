@@ -23,7 +23,7 @@ from dotagent import events as events_module
 from dotagent.agent.helper_reports import DetachedHelper, keep_detached
 from dotagent.agent.manager import RunManager
 from dotagent.agent.pages import PAGE_EVENT
-from dotagent.config import CONTEXT_TOKENS, load_config
+from dotagent.config import load_config
 from dotagent.core.paths import db_path, ensure_layout
 from dotagent.core.types import JsonValue
 from dotagent.llm.types import Message
@@ -175,7 +175,9 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
     assert view["newest"]["run"]["id"] == root.id  # type: ignore[index, call-overload]
     assert [event["kind"] for event in view["newest_events"]] == ["assistant"]  # type: ignore[attr-defined, index]
     # The phone's "Chat space used" reads the context from the run detail: the newest events need not hold the scaffold.
-    assert view["newest"]["context_tokens"] == CONTEXT_TOKENS  # type: ignore[index, call-overload]
+    # The run's model runs on this Mac (item 4077), so the meter's window is the one the loop uses for it, not the
+    # cloud budget.
+    assert view["newest"]["context_tokens"] == served.runtime.config.providers.ollama.num_ctx  # type: ignore[index, call-overload]
     assert view["queue"]["held"] is True  # type: ignore[index, call-overload]
     assert view["queue"]["messages"][0]["text"] == "And then the docs."  # type: ignore[index, call-overload]
     assert (await http.get("/api/threads/thread_missing/view")).status_code == 404
