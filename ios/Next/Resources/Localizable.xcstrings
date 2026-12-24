@@ -18831,6 +18831,23 @@
         }
       }
     },
+    "Play video %@, %@": {
+      "comment": "VoiceOver: a video an answer names; the arguments are its name and its length",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play video %1$@, %2$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ videosunu oynat, %2$@"
+          }
+        }
+      }
+    },
     "Plugin folder": {
       "comment": "A waiting plugin server: where the plugin is on the Mac",
       "localizations": {

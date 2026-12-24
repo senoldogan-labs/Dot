@@ -20,6 +20,8 @@ struct MediaExportPresentation: Identifiable, Equatable {
     let action: MediaExportAction
     let url: URL
     let id = UUID()
+    /// When the copy was whole: of two in one chat, the first one's sheet stands until it is put away.
+    let ready: ContinuousClock.Instant = .now
 }
 
 /// What the owner can do about a notice with one tap, on the button under it.
@@ -259,6 +261,39 @@ struct MediaExportSheet: UIViewControllerRepresentable {
         coordinator.acquired = false
         // The controller is gone. Publish the release outside the representable's update cycle, for this identity only.
         Task { @MainActor in coordinator.export.dismissed(coordinator.copy) }
+    }
+}
+
+/// The button under an export's notice that does what the notice offers.
+struct MediaExportRemedyButton: View {
+    let export: MediaExport
+    let remedy: MediaExportRemedy
+
+    var body: some View {
+        switch remedy {
+        case .settings:
+            Button(String(localized: "Open iOS Settings", comment: "Opens the app's page in iOS Settings")) {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.openSettings")
+        case .files:
+            Button(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), action: export.saveInstead)
+                .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.saveInstead")
+        }
+    }
+}
+
+extension View {
+    /// The share sheet or the Save to Files sheet of the copy `export` holds; none without an export.
+    func mediaExportSheet(_ export: MediaExport?) -> some View {
+        let copy: MediaExportPresentation? = export?.presentation
+        return sheet(item: Binding(get: { export?.presentation }, set: { if $0 == nil, let copy { export?.presentationWillDismiss(copy) } })) { shown in
+            if let export {
+                // The share sheet stands at half height, as the system's own does.
+                MediaExportSheet(export: export, copy: shown).ignoresSafeArea()
+                    .presentationDetents(shown.action == .share ? [.medium, .large] : [.large])
+            }
+        }
     }
 }
 

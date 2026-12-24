@@ -615,6 +615,8 @@ final class AppModel {
         cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
+    /// The cards of the videos and pictures chats' answers name (item 4057).
+    @ObservationIgnored let mediaCards: MediaCardShelf = MediaCardShelf()
     /// The app's own performance record, sent to the paired Mac (item 1926).
     @ObservationIgnored let perf: PerfReporter = PerfReporter()
     /// Debug builds only: the time each probe message was sent, by its client key (`LatencyProbe`).
@@ -1728,6 +1730,7 @@ extension AppModel {
         galleryEpoch = UUID()
         images.removeAllObjects()
         videoPreviews.removeAllObjects()
+        mediaCards.forget()
     }
 
     /// The bytes a decoded picture holds in memory.
@@ -1758,12 +1761,7 @@ extension AppModel {
         if let held: VideoPreviewBox = videoPreviews.object(forKey: id as NSString) { return held.preview }
         guard case .success(let asset) = await attachmentAsset(id) else { return nil }
         do {
-            let duration: Double = try await asset.load(.duration).seconds
-            let generator: AVAssetImageGenerator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 480, height: 480)
-            let frame: CGImage = try await generator.image(at: .zero).image
-            let preview: VideoPreview = VideoPreview(frame: UIImage(cgImage: frame), duration: duration.isFinite ? duration : nil)
+            let preview: VideoPreview = try await firstFrame(of: asset, longest: 480)
             videoPreviews.setObject(VideoPreviewBox(preview), forKey: id as NSString, cost: imageCost(preview.frame))
             return preview
         } catch {

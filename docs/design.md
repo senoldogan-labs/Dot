@@ -6,7 +6,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 ## One plain design
 
 - Few words, few buttons. A message shows no buttons under it; a hold opens what it can do. The composer's send button
-  stops the run while a run works and the box is empty.
+  stops the run while a run works and the box is empty. One exception, for a video alone (the owner's ask of
+  2026-12-24, item 4057): the card of a video an answer names has Save video, Share and ⋯ under its picture.
 - Each bot and each group chat has one chat. Start fresh leaves it for an empty one, and the old chat stays listed.
 - Build a page from the shared parts: `SettingsScroll` and `GroupedSection` for settings, `EmptyState` for nothing to
   show. A page brings no look of its own.
