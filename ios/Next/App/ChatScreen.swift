@@ -341,8 +341,10 @@ struct ChatScreen: View {
     /// The chat whose screen pushed this one: opening it again goes back to it.
     @Environment(\.pushedFrom) private var pushedFrom: String?
     @Environment(\.dismiss) private var dismiss: DismissAction
-    /// The answer of a side question (`/btw`), shown in an alert.
+    /// The latest side question (`/btw`) and its answer, which the line over the composer opens again until the next
+    /// message or the chat is left (item 4068); and the one whose sheet is open.
     @State private var aside: SideAnswer?
+    @State private var openedAside: SideAnswer?
     /// This chat's changed files, for the `#` picker.
     @State private var changedFiles: RunChanges?
     /// "Plan first" for the next message, set in the chat's settings (PLAN §24); spent by that message.
@@ -788,6 +790,8 @@ struct ChatScreen: View {
                 model.open(new)
                 if model.startedChats[old] == new { model.draftShelf?.move(old, to: new) }
                 recoverDraft(new)
+                aside = nil
+                openedAside = nil
                 heard = model.startedChats[old] == new ? [new: .newChat] : [:]
                 sayNews()
             }
@@ -798,7 +802,7 @@ struct ChatScreen: View {
                 run: activeRun?.id, showsSteps: showsSteps, stepsShown: $stepsShown, stopping: $stopping,
                 stepsTurnedOff: { keepReadingPlace() }))
             .onChange(of: items.count) { _, _ in LatencyProbe.saw(items: items, model: model) }
-            .modifier(ComposerLists(thread: thread, lastRun: ownRuns.last?.id, changedFiles: $changedFiles, aside: $aside))
+            .modifier(ComposerLists(thread: thread, lastRun: ownRuns.last?.id, changedFiles: $changedFiles, openedAside: $openedAside))
             .task { await LatencyProbe.run(thread: thread, model: model) }
             .modifier(FrameMeterHook(running: activeRun != nil))
             .onKeyPress(.escape) {
@@ -1479,6 +1483,7 @@ struct ChatScreen: View {
         let entries: [DockEntry] = dock
         VStack(alignment: .leading, spacing: Space.xs) {
             ComposerNotices(voice: voice, talk: talk)
+            if let aside { SideAnswerLine(side: aside) { openedAside = aside } }
             ScrollJumpFollow(pinned: $pinned) { showsJump in
                 FloatingWorkingControl(
                     summary: WorkingSummary(
@@ -1668,7 +1673,11 @@ struct ChatScreen: View {
             case .aside(let question):
                 guard let run = ownRuns.last else { break }
                 composer.text = ""
-                Task { aside = SideAnswer(question: question, answer: await model.aside(run: run.id, question: question)) }
+                Task {
+                    let answered: SideAnswer = SideAnswer(question: question, answer: await model.aside(run: run.id, question: question))
+                    aside = answered
+                    openedAside = answered
+                }
                 return
             case .loop(let every, let text):
                 guard let run = ownRuns.last else { break }
@@ -1694,6 +1703,7 @@ struct ChatScreen: View {
                         toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                         return
                     }
+                    aside = nil
                     model.forgetLoop(in: thread)
                     model.keepSentFiles(key, sentFiles)
                     // Only what was sent goes: words typed since, and files attached since, are the owner's still.
@@ -1727,6 +1737,7 @@ struct ChatScreen: View {
                     toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                     return
                 }
+                aside = nil
                 model.keepSentFiles(key, sentFiles)
                 // A steer carries no picks, so plan first and the choice for one message wait for a subsequent message.
                 if run == nil {
@@ -2164,13 +2175,6 @@ func plan(of run: String, in items: [TranscriptItem]) -> [PlanStep]? {
     return nil
 }
 
-/// A side question and the run's answer (`/btw`).
-struct SideAnswer: Identifiable, Equatable {
-    let question: String
-    let answer: String
-    var id: String { question + answer }
-}
-
 /// The jump button's debounce follows the transcript without redrawing the chat. The scroll may leave its end,
 /// wait long enough to show the button, then return to the end; only the floating control needs these changes.
 private struct ScrollJumpFollow<Content: View>: View {
@@ -2372,12 +2376,12 @@ private struct StepsFold: ViewModifier {
     }
 }
 
-/// The lists the composer's pickers read (the daemon's palette, this chat's changed files) and the side answer's alert.
+/// The lists the composer's pickers read (the daemon's palette, this chat's changed files) and the side answer's sheet.
 private struct ComposerLists: ViewModifier {
     let thread: String
     let lastRun: String?
     @Binding var changedFiles: RunChanges?
-    @Binding var aside: SideAnswer?
+    @Binding var openedAside: SideAnswer?
     @Environment(AppModel.self) private var model: AppModel
 
     func body(content: Content) -> some View {
@@ -2388,14 +2392,7 @@ private struct ComposerLists: ViewModifier {
             .task(id: lastRun) {
                 if let lastRun { changedFiles = await model.changes(of: lastRun) }
             }
-            .alert(
-                String(localized: "Side answer", comment: "Title of the alert with a /btw answer"),
-                isPresented: Binding(get: { aside != nil }, set: { if !$0 { aside = nil } }), presenting: aside
-            ) { _ in
-                Button(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), role: .cancel) { aside = nil }
-            } message: { answer in
-                Text(verbatim: answer.question + "\n\n" + answer.answer)
-            }
+            .sheet(item: $openedAside) { side in SideAnswerSheet(side: side, close: { openedAside = nil }) }
     }
 }
 

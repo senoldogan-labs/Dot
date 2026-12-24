@@ -689,6 +689,11 @@ Typing in a chat redraws the composer alone, never the conversation (item 2633).
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
 2637).
 
+A side question (`/btw` or `/side`) is answered in a sheet (item 4068): the question, the answer as the chat draws an
+answer, Copy and Close, half height first and the whole screen on a drag. Until your next message, or until you leave
+the chat, a line over the composer (**Side answer** and its first words) opens the latest one again. The Mac keeps each
+question and answer in the run's events.
+
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
 (**Waiting for you** or a lost link), the queued messages, the chat's tasks

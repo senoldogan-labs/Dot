@@ -23348,7 +23348,7 @@
       }
     },
     "Side answer": {
-      "comment": "Title of the alert with a /btw answer",
+      "comment": "Title of the sheet with a /btw answer and of the line over the composer that opens it again",
       "localizations": {
         "tr": {
           "stringUnit": {
