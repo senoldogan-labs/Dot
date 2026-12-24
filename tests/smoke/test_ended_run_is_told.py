@@ -1,0 +1,111 @@
+"""A message typed after a run that failed or was cut off tells the next run how that run ended, and
+hands it that run's plan (item 4063). The message decides whether to go on: the note never says to. A scripted model
+plays the runs; no model is called and nothing leaves the Mac."""
+
+import asyncio
+from collections.abc import Sequence
+
+import pytest
+from test_stopped_run_goes_on import _chatting, _Recording
+
+from dotagent.agent.manager import RunManager
+from dotagent.agent.resume import RESUMED_EVENT
+from dotagent.evals.runner import SCRIPTED_MODEL
+from dotagent.evals.types import ScriptedCall, ScriptedTurn
+from dotagent.llm.types import Message
+from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
+from dotagent.tools.meta import FINISH_TOOL, UPDATE_PLAN_TOOL
+
+pytestmark = pytest.mark.asyncio
+
+_GOAL: str = "Publish the release notes on the site."
+_STEP: str = "Upload the page"
+_WAIT_S: float = 30.0
+_NOTE: str = "[system note] The run that was working in this chat"
+
+
+def _call(tool: str, arguments: dict[str, object]) -> ScriptedTurn:
+    return ScriptedTurn(text="", calls=(ScriptedCall.model_validate({"tool": tool, "arguments": arguments}),))
+
+
+def _finish(answer: str, success: bool) -> ScriptedTurn:
+    return _call(FINISH_TOOL, {"answer": answer, "success": success})
+
+
+_PLAN: ScriptedTurn = _call(UPDATE_PLAN_TOOL, {"steps": [{"text": _STEP, "status": "in_progress"}]})
+_SKIP: ScriptedTurn = _call(UPDATE_PLAN_TOOL, {"steps": [{"text": _STEP, "status": "skipped"}]})
+
+
+async def _run(manager: RunManager, text: str, thread_id: str | None) -> RunRecord:
+    """A message of the owner's typed in the app, and the run it starts, ended."""
+    run: RunRecord = await manager.start(
+        text, "task", SCRIPTED_MODEL, thread_id, "ui", None, None, "standard", None, "yolo", False, ()
+    )
+    return await manager.wait(run.id)
+
+
+def _opening(model: _Recording, text: str) -> str:
+    """The opening message of the run that ``text`` started: the user message that ends with those words."""
+    for request in model.requests:
+        said: list[Message] = [
+            message for message in request.messages if message.role == "user" and message.content.endswith(text)
+        ]
+        if said:
+            return said[-1].content
+    raise AssertionError(f"no run read {text!r}")
+
+
+async def test_a_message_after_a_failed_run_is_told_it_failed_and_takes_its_plan() -> None:
+    # The plan's open step sends a finish back stall_limit (4) times before the run ends.
+    failing: Sequence[ScriptedTurn] = (_PLAN, *[_finish("The upload was refused.", False)] * 5)
+    model: _Recording = _Recording([*failing, _SKIP, _finish("Skipped it.", True)])
+    async with _chatting(model) as (runtime, manager):
+        failed: RunRecord = await _run(manager, _GOAL, None)
+        assert failed.status == "failed", failed.result
+        model.requests.clear()
+        after: RunRecord = await _run(manager, "What is the weather like?", failed.thread_id)
+        assert (after.goal, after.status) == ("What is the weather like?", "done")
+        said: str = _opening(model, "What is the weather like?")
+        assert said.startswith(f"{_NOTE} failed after {failed.steps} steps.")
+        assert "It asks for something else: do that" in said and "check first" in said
+        # Dot's own words alone, and none that send the new run back to the old task.
+        assert _GOAL not in said and "You go on with it" not in said
+        # It resumes nothing: it is not held to what the failed run owed, checked or did.
+        assert await runtime.store.events_of_kind(after.id, RESUMED_EVENT, 2) == []
+        plan: EventRecord | None = await runtime.store.last_event(failed.id, "plan")
+        taken: list[EventRecord] = await runtime.store.events_of_kind(after.id, "plan", 5)
+        assert plan is not None and taken[0].data["steps"] == plan.data["steps"]
+
+
+@pytest.mark.parametrize("read_a_page", [False, True])
+async def test_the_run_that_takes_the_plan_is_as_trusted_as_the_run_it_comes_from(read_a_page: bool) -> None:
+    model: _Recording = _Recording([_SKIP, _finish("Answered.", True)])
+    async with _chatting(model) as (runtime, manager):
+        thread: ThreadRecord = await runtime.store.create_thread("Release notes", "ui")
+        failed: RunRecord = await runtime.store.create_run(
+            thread.id, _GOAL, "task", SCRIPTED_MODEL, None, "ui", None, "standard", None, "yolo", False, None, None
+        )
+        await runtime.store.add_event(failed.id, "run_queued", {"tainted": read_a_page})
+        await runtime.store.add_event(failed.id, "plan", {"steps": [{"text": _STEP, "status": "in_progress"}]})
+        await runtime.store.finish_run(failed.id, "failed", "The upload was refused.")
+        after: RunRecord = await _run(manager, "What is the weather like?", thread.id)
+        queued: EventRecord | None = await runtime.store.last_event(after.id, "run_queued")
+        assert queued is not None and queued.data["tainted"] is read_a_page
+
+
+async def test_a_message_after_a_cut_off_run_is_told_how_it_was_cut_off() -> None:
+    waits: ScriptedTurn = _call("shell", {"command": "sleep 300"})
+    model: _Recording = _Recording([waits, _finish("Done.", True)])
+    async with _chatting(model) as (runtime, manager):
+        async with runtime.bus.subscribe_kinds(frozenset({"tool_call"})) as called:
+            run: RunRecord = await manager.start(
+                _GOAL, "task", SCRIPTED_MODEL, None, "ui", None, None, "standard", None, "yolo", False, ()
+            )
+            await asyncio.wait_for(called.queue.get(), _WAIT_S)
+        manager.cut_off(run.id)
+        cut: RunRecord = await manager.wait(run.id)
+        model.requests.clear()
+        await _run(manager, "go on", cut.thread_id)
+        said: str = _opening(model, "go on")
+        assert said.startswith(f"{_NOTE} was cut off") and "told to end" in said
+        assert "1 cut off while it ran" in said
