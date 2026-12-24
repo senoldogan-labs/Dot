@@ -152,7 +152,8 @@ struct HomeShell: View {
                         id: UUID(), text: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted on the Mac or the web"),
                         systemImage: "exclamationmark.triangle", actionTitle: nil))
                 } else if !place.ownerMoved(from: stoodOn) {
-                    let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread)
+                    // A tap is a new arrival even at the chat already open (item 4038): its screen is made again.
+                    let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread).arriving(request.id)
                     openedOverSettings = tab == .settings && sizeClass != .regular ? route : nil
                     tab = homeTabAfterChatOpens(tab)
                     closeSheets()

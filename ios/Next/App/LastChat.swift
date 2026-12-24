@@ -71,7 +71,7 @@ struct LastChatPresentation {
 
     func route(for selection: BotRoute) -> BotRoute {
         guard let owner, let thread = selection.cachedRestoreThread else { return selection }
-        return BotRoute(bot: owner, thread: thread, find: selection.find)
+        return BotRoute(bot: owner, thread: thread, find: selection.find).arriving(selection.arrival)
     }
 }
 

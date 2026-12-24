@@ -3,8 +3,9 @@
 # its scripted model) in three mktemp folders holds three long chats of Dot's (e2e_chat_open_seed.py); then
 # ChatOpenLiveUITests opens Dot's chat, switches between them with the Chats button, each left scrolled up, and opens a
 # helper's chat from the Agents sheet, and each time checks that the newest row stands in sight over the composer with
-# nothing scrolled. Nothing touches the owner's Dot; no model is called. The test's shots land in
-# <derived data>/chat-open.xcresult.
+# nothing scrolled. It also opens a run's link at the chat already open, after the app was ended and with another chat
+# chosen (item 4038), the daemon adding to the chat meanwhile. Nothing touches the owner's Dot; no model is called.
+# The test's shots land in <derived data>/chat-open.xcresult.
 #
 # Usage: ios/Next/scripts/e2e_chat_open.sh <simulator udid> <derived data folder>
 set -eu
