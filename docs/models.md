@@ -493,7 +493,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
   session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent
-  again; after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
+  again. When the chat was written anew, the session's last messages are found again, and without them a new session is
+  started (item 4060); after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
   3752); a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
   the Claude plan (item 2434). A run another run handed its work to (a helper, the work an agent is given) works in an
   OpenCode session of its own, sent the whole chat, and leaves the chat's kept session as it was (item 2718), as on the
@@ -612,11 +613,14 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   run to run: the next message resumes it, with everything the runs before it read and did, and it hears what the chat
   said on other models since. A run you stop keeps it too (item 2434), so your next message goes on from where the work
   was, told first that the stopped task is no longer in force unless the message asks for it; so does a run cut at its
-  limits or cut after its finish, and one the plan's limit ended, not marked as stopped (item 4059). Dot counts the messages the session took in, so a resumed session never hears one
-  twice, and one it missed (written in the last seconds before a stop) comes with the next message. A kept session
-  holds what its runs read: when the run that left it was tainted (it read a page, a mail or other content others can
-  write, and no word of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a
-  note of Dot's) starts tainted, its steps checked as those after untrusted content are; your own message clears the
+  limits or cut after its finish, and one the plan's limit ended, not marked as stopped (item 4059). Dot counts the
+  messages the session took in, so a resumed session never hears one twice, and one it missed (written in the last
+  seconds before a stop) comes with the next message. The count keeps its place when the chat is written anew (a
+  compaction on another model, old output shortened, pictures dropped): Dot finds the last messages the session heard
+  again (item 4060), and when they are gone starts a new session, told the chat. A kept session holds what its runs
+  read: when the run that left it was tainted (it read a page, a mail or other content others can write, and no word
+  of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a note of Dot's)
+  starts tainted, its steps checked as those after untrusted content are; your own message clears the
   mark, as it does while a run works ([Safety](safety.md)). A kept session that had grown to
   `[providers.claude_code] renew_tokens` (150,000) tokens or more as its last run ended (the last step's input, which
   the chat keeps with the session) is not resumed (item 2474): the next run starts a new session, told the main model's
@@ -656,7 +660,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   past it, the run ends failed and says which window and when it resets: nothing moves the run to another model on its
   own. Its session stays for the chat's next message. A run that goes on from another one (**Continue**) is told to
   look again at what that run found only when the session it works in did not take its steps: none is resumed, or
-  it took nothing of that run in, or another model did that run. A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
+  it took nothing of that run in, or another model did that run.
+  A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
   limit; an eval stops at a window used up all the same, as extra usage is paid. A program that writes nothing for
   `[providers.claude_code] silence_s` (600 s) while none of Dot's tools works for it is ended, and the run fails saying
   so. A program that ends before its result with nobody ending it (killed from outside, crashed, exited by itself) is
