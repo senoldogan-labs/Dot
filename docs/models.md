@@ -510,8 +510,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   succeeded, with what it needs from you; a later call of a tool, Dot's or OpenCode's, drops it). What Dot's own
   runs bring besides (the goal check of a finish and playbooks) a run here does not have,
   and a free model cannot be the main model, whose calls are Dot's own. Zen's terms of the free models
-  apply: the providers of Big Pickle, Exo, MiMo and Muse Spark may use what is sent to them to improve their models
-  (opencode.ai/docs/zen, read 2026-10-15), so keep private work on other models: since item 1695 every run here
+  apply: the providers of Big Pickle, Exo, MiMo, Muse Spark, Tidepool, Iceman and Flint may use what is sent to them to
+  improve their models, and NVIDIA logs what Nemotron is sent to improve its products (opencode.ai/docs/zen, read
+  2026-10-15 and 2026-12-24), so keep private work on other models: since item 1695 every run here
   sends them Dot's prompt with what Dot knows of you (your names, the accounts you signed in, what you told Dot about yourself; the secrets Dot holds stay masked) and the notes recalled for your message. The free tier is Zen's to give: it
   turned requests down for a few minutes after many in a short time, OpenCode's own command line's too (measured
   2026-10-15); a run it turns down fails with words that say so.
@@ -529,14 +530,16 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   when you pick it (`--settings`); fast mode is billed to your plan's extra usage, so on a plan without it the run
   goes at the standard speed and its answer says so, through the `claude` program you
   installed and signed in to (run `claude` once in Terminal and sign in). No key: Dot takes every API key out of the
-  program's environment, so the plan is billed and nothing else. The menu lists the models once the program is found
+  program's environment, so the plan is billed and nothing else; it also takes out your `CLAUDE_CODE_EFFORT_LEVEL` and
+  `CLAUDE_CODE_DISABLE_THINKING`, which would override the run's level and hide its thinking, and switches the program's
+  own auto memory off (item 4097). The menu lists the models once the program is found
   (`[providers.claude_code] command`, `claude` on your login PATH) and an account is signed in, which Dot reads from
   `~/.claude.json` (the address and the organisation, no secret: Dot never reads Claude Code's credentials nor its
   Keychain item). Dot also asks the program its version (`claude --version`, once for each program file, so again after
   it updates itself) and reads it against a table of its own (item 1673, `claude_code/versions.py`): 2.1.330 to 2.1.x is
-  what Dot was measured on; an older 2.x, or a version in no range, is logged once
+  what Dot was measured on; 2.1.259 to 2.1.329, or a version in no range, is logged once
   (`claude_code_version_not_measured`) and runs; a version listed as broken refuses the run, saying which version and to
-  install another (none is listed yet). `dotx doctor` shows it in its **claude code** row. A run on one goes whole to
+  install another: 2.0.0 to 2.1.258, which do not know an option Dot passes (`--permission-prompts`). `dotx doctor` shows it in its **claude code** row. A run on one goes whole to
   Claude Code, started without a terminal (`claude -p`, its input and output
   lines of JSON) in Dot's workspace, as Dot: the model is told, after Claude Code's own prompt, the system prompt
   Dot's own loop builds for the run, whole (item 1691: how to work and verify, the plan, how a run ends, trust and

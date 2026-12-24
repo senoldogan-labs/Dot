@@ -105,7 +105,8 @@ def _source(args: ScopeAddArgs, ctx: ToolContext) -> ReadDocument | str | None:
     if read is None:
         return (
             f"This run has not read {url} with web_fetch (or read it too many pages ago). Read the program's scope "
-            "page with web_fetch first, then call scope_add again: the hosts are checked against that page."
+            "page with web_fetch first, then call scope_add again: the hosts are checked against that page. In a run "
+            "with no web_fetch, leave source_url out: only the hosts the owner wrote in their own words can be added."
         )
     return read
 

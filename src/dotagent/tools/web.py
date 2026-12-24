@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from mcp.types import CallToolResult, TextContent
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from dotagent.agent.helpers import Unavailable, paused_model, unavailable_text
 from dotagent.browser.safety import hides_secrets, url_flags
@@ -1362,6 +1362,24 @@ def _mode_of(arguments: JsonObject) -> str:
     return mode if isinstance(mode, str) and mode in _MODE_TRAITS else "text"
 
 
+def _refuse_another_modes(arguments: JsonObject, mode: str, schemas: dict[str, JsonObject]) -> None:
+    """Refuse a parameter that only another mode than ``mode`` takes, naming that mode (item 4097): the mode's own
+    refusal lists only its own parameters, so that the next call drops what it asked for instead of naming the mode."""
+    own: JsonValue = schemas[mode]["properties"]
+    for other, schema in schemas.items():
+        theirs: JsonValue = schema["properties"]
+        if not isinstance(own, dict) or not isinstance(theirs, dict):
+            continue
+        meant: list[str] = [name for name in arguments if name in theirs and name not in own]
+        if meant:
+            belongs: str = "belongs" if len(meant) == 1 else "belong"
+            raise ToolInputError(
+                f"Invalid arguments for web_fetch: {' and '.join(meant)} {belongs} to mode {other}, not {mode}. "
+                f'Nothing was run: send the call again with mode "{other}" and its parameters, or leave them out.',
+                {"tool": "web_fetch", "received": arguments},
+            )
+
+
 def _web_fetch_tool() -> RegisteredTool:
     """``web_fetch`` (item 2773): the reading of a page, of many pages and of fields in pages, one tool with a ``mode``.
     Each mode is the tool it was (:func:`_fetch_tool`, :func:`_crawl_tool`, :func:`_extract_tool`), which checks its own
@@ -1380,7 +1398,9 @@ def _web_fetch_tool() -> RegisteredTool:
                 "Nothing was run: send the whole call again, corrected.",
                 {"tool": "web_fetch", "received": arguments},
             )
-        return await kinds[asked].prepare({key: value for key, value in arguments.items() if key != "mode"}, ctx)
+        given: JsonObject = {key: value for key, value in arguments.items() if key != "mode"}
+        _refuse_another_modes(arguments, asked, {kind: tool.spec.parameters for kind, tool in kinds.items()})
+        return await kinds[asked].prepare(given, ctx)
 
     return RegisteredTool(
         spec=ToolSpec(

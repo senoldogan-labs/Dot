@@ -201,6 +201,19 @@ _DECIDE: str = (
     "offered."
 )
 
+# The lines on Dot's own file tools, left out of a run that has none of them (item 4097): one that only reads, or one
+# whose files another program's tools write, which no undo journal of Dot's holds.
+_EDIT_LINE: str = """\
+- Change the text of a file with edit_file, and write a new file or a whole one with write_file, not with sed, a \
+heredoc or a script: their changes go into the undo journal, show in the side panel's Changes and can be undone. The \
+shell is for running things (tests, builds, git, formatters), one mechanical change across many files, and a file \
+edit_file cannot change.
+"""
+_LEAN_EDIT_LINE: str = """\
+- Change a file's text with edit_file and write a file whole with write_file, not with the shell: their changes show \
+in Changes and can be undone.
+"""
+
 _WORK: str = (
     """# How to work
 - Act. Do the work yourself; do not hand instructions back unless the user asked for them.
@@ -221,11 +234,9 @@ asks questions, a REPL, or a server that must stay up); (2) dedicated APIs and M
 clicking; (4) AppleScript/JXA for scriptable apps; (5) the desktop tools for native \
 GUIs - accessibility elements first, screenshots and pixel coordinates last. Never click through a GUI for something a \
 command can do. When a skill or an MCP server of a site names its API or its command, use that before the site's pages.
-- Change the text of a file with edit_file, and write a new file or a whole one with write_file, not with sed, a \
-heredoc or a script: their changes go into the undo journal, show in the side panel's Changes and can be undone. The \
-shell is for running things (tests, builds, git, formatters), one mechanical change across many files, and a file \
-edit_file cannot change.
-- Batch independent tool calls into a single turn. Keep every step purposeful; avoid exploratory loops.
+"""
+    + _EDIT_LINE
+    + """- Batch independent tool calls into a single turn. Keep every step purposeful; avoid exploratory loops.
 - Find files by name with `mdfind -onlyin ~ -name 'part'` (Spotlight), not `find` or `grep -r` over the home \
 folder (minutes); hidden or new files: `find` in one folder.
 - After each state-changing step, verify the effect (read the file back, run the test, take a fresh snapshot). Never \
@@ -438,10 +449,10 @@ with the part you can do.
 today) before you act, and say what you checked.
 - Use what is installed first: a skill or an MCP tool your instructions list, the commands of this Mac. Prefer the \
 shell, the file tools and APIs; then the web; then the browser; the desktop last.
-- Change a file's text with edit_file and write a file whole with write_file, not with the shell: their changes show \
-in Changes and can be undone.
-- Batch independent tool calls into one turn. After each change, check its effect; never claim a result you have not \
-observed.
+"""
+    + _LEAN_EDIT_LINE
+    + """- Batch independent tool calls into one turn. After each change, check its effect; never claim a result you \
+have not observed.
 - For work of several steps keep a plan with update_plan, and mark each step with mark_plan_step when it starts and \
 when it ends, with the tool result that shows it done.
 - A continuity note is this run going on: continue from its next steps, and do not repeat what it lists as done.
@@ -688,6 +699,8 @@ def _opening(style: PromptStyle, tool_names: Sequence[str]) -> str:
 
 def _work_text(style: PromptStyle, tool_names: Sequence[str]) -> str:
     work: str = _WORK if style == "full" else _LEAN_WORK
+    if "edit_file" not in tool_names:
+        work = work.replace(_EDIT_LINE, "").replace(_LEAN_EDIT_LINE, "")
     if ASK_USER_TOOL not in tool_names:
         # Item 3792: the hesitation and permission lines name ask_user; a run without it reports instead.
         work = work.replace(
@@ -1207,6 +1220,12 @@ _CREATE_LOGIN_LINE: str = (
     "browser_fill_login finds it later. If the sign-up fails, call it again with replace true. Never make up, type "
     "or write a password yourself."
 )
+# For a run whose vault holds no login yet, so that it has no tool that lists or fills one (item 4097).
+_FIRST_LOGIN_LINE: str = (
+    "- When you make an account on a site, let browser_create_login make the password: it fills the password field "
+    "(and the one that repeats it) and keeps the login, with the email or username you pass, in the user's vault. If "
+    "the sign-up fails, call it again with replace true. Never make up, type or write a password yourself."
+)
 _VAULT_LINES: tuple[tuple[str, str], ...] = (
     (FILL_LOGIN_TOOL, _LOGINS_LINE),
     (CREATE_LOGIN_TOOL, _CREATE_LOGIN_LINE),
@@ -1217,6 +1236,8 @@ _VAULT_LINES: tuple[tuple[str, str], ...] = (
 def _vault_section(tool_names: Sequence[str]) -> str:
     """For a run that may fill a login or read a contact: the lines of the tools it has."""
     lines: list[str] = [line for tool, line in _VAULT_LINES if tool in tool_names]
+    if FILL_LOGIN_TOOL not in tool_names:
+        lines = [_FIRST_LOGIN_LINE if line == _CREATE_LOGIN_LINE else line for line in lines]
     return "\n".join(["# Logins and contacts", *lines]) if lines else ""
 
 
@@ -1368,8 +1389,9 @@ def _ending(mode: RunMode, tool_names: Sequence[str]) -> str:
 
 
 def clock_note(now: datetime) -> str:
-    """The note after a run's goal that gives the time of day, which the system prompt leaves out."""
-    return f"[system note] It is now {now:%H:%M} {now:%Z}."
+    """The note after a run's goal that gives the date and the time of day. The system prompt leaves the time out, and
+    a program that keeps the prompt its session began with would go on naming that day (item 4097)."""
+    return f"[system note] It is now {now:%Y-%m-%d %H:%M} {now:%Z}."
 
 
 # What changes from one message of a chat to the next goes under the message, not into the instructions (item 404): the

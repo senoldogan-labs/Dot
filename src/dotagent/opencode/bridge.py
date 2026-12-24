@@ -34,6 +34,7 @@ from mcp.types import (
     PaginatedRequestParams,
     TextContent,
     Tool,
+    ToolAnnotations,
 )
 from pydantic import JsonValue
 from starlette.requests import Request
@@ -61,18 +62,27 @@ CALL_TIMEOUT_MS: int = 2**31 - 1
 _START_TIMEOUT_S: float = 10.0
 _STOP_TIMEOUT_S: float = 5.0
 
-# What OpenCode's agent reads about a door's tools, in its system prompt, while the door's tools are its own.
+# What either program's model reads about a door's tools, in its system prompt, while the door's tools are its own.
+# It names no tool as given (item 4097): a run may lack the browser, the desktop or a question to the owner, and a
+# program may put a prefix of its own before each name.
 INSTRUCTIONS: str = (
-    "You are working inside Dot, the owner's assistant app on their Mac, and this server's tools are Dot's own, given "
-    "to you for this run besides your own: Dot's browser (browser_*: open pages, read them, click, type and fill "
-    "forms in Dot's Chrome, where the sites the owner signed in to there stay signed in), the Mac's applications "
-    "(desktop_* and apple_script) when the owner has allowed them, Dot's memory of earlier conversations (memory_*), "
-    "schedules (schedule_*), a notification to the owner (notify), a page shown in the conversation (show_page), "
-    "Dot's skills (skill), a question to the owner (ask_user) and the apps the owner connected to Dot. When a task "
-    "needs a web page, a site the owner uses or an app on the Mac, use these tools rather than saying that you have "
-    "no browser or no access to the Mac. Each call goes through Dot's rules and, where they say so, the owner's "
-    "approval; a refused call says why, and you go on from there. Other chats of Dot may be at work at the same time: "
-    "their tabs and apps are theirs."
+    "You are working inside Dot, the owner's assistant app on their Mac, and this server's tools are Dot's own. Use "
+    "the ones in this run's list (their names may carry the server's prefix). Where they are listed: browser_* drives "
+    "Dot's Chrome, where the sites the owner signed in to there stay signed in; desktop_* and apple_script reach the "
+    "Mac's applications; memory_* is Dot's memory of earlier conversations; schedule_*, notify, show_page, skill and "
+    "ask_user are what their names say; the apps the owner connected to Dot have tools too. When a task needs a web "
+    "page, a site the owner uses or an app on the Mac and such a tool is listed, use it rather than saying that you "
+    "have no access. Each call goes through Dot's rules and, where they say so, the owner's approval; a refused call "
+    "says why, and you go on from there. Other chats of Dot may be at work at the same time: their tabs and apps are "
+    "theirs."
+)
+
+# The tools of Dot's that change nothing, marked so to the program (item 4097): Claude Code runs the calls of one reply
+# side by side only for an MCP tool that says it is read-only, and one after another else. A tool is here only when
+# Dot's own loop runs it beside others too (``parallel_safe``), and every use of it is a read: ``web_fetch`` is not, as
+# its crawl writes files.
+READ_ONLY_TOOLS: frozenset[str] = frozenset(
+    {"read_file", "list_dir", "find_files", "search_files", "web_search", "memory_search", "search_chats", "skill"}
 )
 
 type CallRunner = Callable[[ToolCall], Awaitable[ToolResult]]
@@ -139,7 +149,12 @@ def server_config(url: str, door: Door) -> JsonObject:
 
 
 def mcp_tool(spec: ToolSpec) -> Tool:
-    return Tool(name=spec.name, description=spec.description, input_schema=dict(spec.parameters))
+    return Tool(
+        name=spec.name,
+        description=spec.description,
+        input_schema=dict(spec.parameters),
+        annotations=ToolAnnotations(read_only_hint=True) if spec.name in READ_ONLY_TOOLS else None,
+    )
 
 
 # The mark that keeps an MCP tool's definition in Claude Code's prompt while its search of tools is on (item 1341):

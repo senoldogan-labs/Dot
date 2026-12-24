@@ -350,7 +350,9 @@ def test_every_run_is_told_there_is_always_a_way() -> None:
 def test_the_prompt_names_the_day_and_a_note_after_the_goal_the_time_so_the_prompt_stays_the_same_all_day() -> None:
     today: list[str] = [line for line in _prompt("ask", False).splitlines() if line.startswith("- Today:")]
     assert len(today) == 1 and re.search(r"\d{2}:\d{2}", today[0]) is None, today
-    assert re.fullmatch(r"\[system note\] It is now \d{2}:\d{2} \S+\.", clock_note(datetime.now().astimezone()))
+    assert re.fullmatch(
+        r"\[system note\] It is now \d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+\.", clock_note(datetime.now().astimezone())
+    )
 
 
 def test_the_note_under_a_message_carries_what_changes_from_message_to_message(tmp_path: Path) -> None:
