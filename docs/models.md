@@ -398,7 +398,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   "chat" }` in `[providers.opencode_go]` adds or corrects one (`chat`, `responses` or `messages`). The Messages route
   marks the prompt for caching, so Claude, Qwen and MiniMax read a run's prompt back from the cache from its second step
   on, at a tenth of the price and with a faster first token (Claude caches only so); the Chat Completions models cache
-  it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
+  it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. Go's list also names
+  decision and embedding models, which do not chat; they are not offered as chat models (item 4140). The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
   programs and answers any other with a 403 (checked on 2026-10-12 and 2026-10-15, with and without a key), so they
   run as OpenCode's own agent (**OpenCode**, below). The reasoning levels offered are the
   ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
