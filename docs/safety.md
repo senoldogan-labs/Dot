@@ -1913,17 +1913,23 @@ event and approval.
 > comments, here-documents, the commands substituted into it and a comment or a here-document inside one, a `case`
 > inside one, a `cd` however it is spelt, zsh's `chdir`, `cd OLD NEW`, `CDPATH` and `cdpath` included, a variable and
 > what `+=` adds to it or a quote right after its name ends it with, a `~` as the `HOME` the line set, a link it makes,
-> an element of zsh's `aliases` or `functions` table, judged as the line it is, braces in the command's place, which make several words of it, a wrapper such as `bash -c`,
-> `env`, `xargs`, `xcrun`, `uv run` or `npx -c`, zsh's `-` before a command, a `trap` and an `alias`, whose line is
-> judged where it is defined, the settings and variables that make git or another program run a command line, and the
-> line a program it does not know is given with `-c`, `-e` or `--command`, item 1250), compares paths, and the names of
-> commands, without case and without the version a shell or an interpreter carries in its name (`RM -rf`, `SUDO` and
-> `CURL … | SH` run the commands of the lower-case names on this Mac's file system, item 538; `perl5.34` is `perl`), and
-> treats what it cannot read (a command named by a substitution or a pattern, `eval` of one, a setting of git it does
-> not know, a line it cannot parse, a C shell's line, `csh` and `tcsh`) as a destructive step outside the workspace,
-> which every preset asks about. How it reads is checked against zsh itself: a test runs the lines that fooled it
-> before in a real zsh whose only programs are recorders, and every recorded delete outside the workspace or read of a
-> protected file must be a line a preset asks about (item 1250).
+> an element of zsh's `aliases` or `functions` table, judged as the line it is, braces in the command's place, which
+> make several words of it, a brace sequence, a comment only where a word begins, a pipe or a connector a newline or a
+> comment follows, a text given on a descriptor other than the standard input, which does not replace it, a group given
+> its input at its close, zsh's table that maps a name to a program and the folders a bare name is found in, which the
+> line may set (a builtin runs as itself either way), a program named by its path, and a substitution inside the
+> brackets of a quoted word, judged as its own command in the places a builtin or an assignment evaluates it (a name, a
+> number, an assignment) and as text where a program only takes it as text, a wrapper such as `bash -c`, `env`, `xargs`,
+> `xcrun`, `uv run` or `npx -c`, zsh's `-` before a command, a `trap` and an `alias`, whose line is judged where it is
+> defined, the settings and variables that make git or another program run a command line, and the line a program it
+> does not know is given with `-c`, `-e` or `--command`, item 1250), compares paths, and the names of commands, without
+> case and without the version a shell or an interpreter carries in its name (`RM -rf`, `SUDO` and `CURL … | SH` run the
+> commands of the lower-case names on this Mac's file system, item 538; `perl5.34` is `perl`), and treats what it cannot
+> read (a command named by a substitution or a pattern, `eval` of one, a setting of git it does not know, a line it
+> cannot parse, a C shell's line, `csh` and `tcsh`) as a destructive step outside the workspace, which every preset asks
+> about. How it reads is checked against zsh itself: a test runs the lines that fooled it before in a real zsh whose
+> only programs are recorders, and every recorded delete outside the workspace or read of a protected file must be a
+> line a preset asks about (items 1250, 4073).
 > A line longer than 16,384 characters is not read outside yolo and free mode (item 2648): the guard's time grows
 > faster than a line's length on some shapes, so `shell`, `terminal_open`, a `terminal_send` whose submitted line is
 > longer (with what earlier calls typed on it), `wait_until`, a command schedule and `applescript` (whose shell lines
@@ -1931,7 +1937,9 @@ event and approval.
 > content to a file with `write_file` and run that file with a short line. In `supervised`, `ask` and `auto` alike
 > that is a refusal of the step, not a question, so the run goes on another way. A `yolo` run and every run while free
 > mode is on read such a line whole and decide it as before; for a `shell` call the daemon's log keeps how long the
-> guard took on it (`shell_guard_long_line`).
+> guard took on it (`shell_guard_long_line`). A shorter line that would still take that long is asked about instead of
+> read to its end: one that may give a command more than four inputs, or hands its shells more than four times its
+> length to run (item 4073).
 > What git is given to write or to run is read too (item 1301): the file or folder a `git diff|log|show --output`,
 > `archive -o`, `format-patch -o`, `bundle create` or `checkout-index --prefix` names is judged as a redirect to it, and
 > the command line of `rebase --exec`/`-x`, `bisect run`, `submodule foreach`, `filter-branch --*-filter`, `grep -O`,
@@ -1949,6 +1957,19 @@ event and approval.
 > queries, `vim` and `emacs` without those options and ordinary `tar` use keep their verdicts. Not read: what these
 > programs load or run from a file (`vim -S`, `emacs -l`, `sqlite3 .read file`, `.load`), vim's `:call system()`,
 > `:terminal` and its script languages, and a `sqlite3` file written by `.output` or `.backup`.
+> A command line a variable or an option hands to a program counts as the running of a program, also when a shell in it
+> only reads (`sh -c id`, item 4109), unless it is one plain command that only reads: git's ssh, pager and editor
+> variables, `PAGER`, `LESSOPEN`, `rsync`'s `-e`, `ssh`'s `ProxyCommand` and `LocalCommand`, `scp`'s `-S`, `sort`'s
+> `--compress-program`, `man`'s `-P`, and git's `ext::` address, and a rule that names only the outer command does not
+> decide such a line. A pager or editor named plainly (`GIT_PAGER=cat`, `GIT_PAGER='less -R'`, `GIT_EDITOR='code
+> --wait'`, `rsync -e ssh`) keeps its verdict. A variable that makes a program load code (`BASH_ENV`, `ENV` naming a
+> file, `PYTHONSTARTUP`, a library put into every program, git's config from the environment) is asked about, since what
+> it loads is not read; an interpreter's options (`NODE_OPTIONS`, `PERL5OPT`, `RUBYOPT`) keep their verdict when they
+> are everyday ones that load nothing (`NODE_OPTIONS=--max-old-space-size=4096`), count as loading what they name when
+> that is a bare module or a file of the workspace, and are asked about in every other case: a file, or a folder `-I`
+> looks in, outside the workspace, an option the guard does not know, a quoted spelling. A program that writes a file is
+> judged by the file, whatever the program: `patch`, `ed`, `ex`, `openssl -out`, `split`'s prefix, the archive `tar`
+> creates, and the GNU tools under their g-names (`gsed -i`, `gtee`, `gcp`) as the tools they are.
 > An `awk` program (`awk`, `gawk`, `mawk`, `nawk`) is read for where it prints (item 1303): the target of the `>` or
 > `>>` of a `print` or `printf` that is not one string literal (`> ENVIRON["HOME"] "/.zshrc"`, `> $1 ".txt"`, `> out`,
 > also `> "dir/" $2`) is a file the guard cannot place, a destructive step outside the workspace that every preset asks

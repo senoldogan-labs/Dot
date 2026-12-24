@@ -113,11 +113,21 @@ def _folder_flags() -> int:
 
 
 # What such an open says of a place that is no folder this process can open: not there, a file, a pipe, a socket, a
-# device or a link (ENOTDIR), a loop of links, closed to it (by its mode or by macOS's privacy), a name too long, or a
-# prefix that names no place by itself (``/.resolve/<flags>``, EINVAL). Any other failure (no descriptor left, an I/O
-# error) is raised, not taken for one of these.
+# device or a link (ENOTDIR), a loop of links, closed to it (by its mode or by macOS's privacy), a name too long, a
+# prefix that names no place by itself (``/.resolve/<flags>``, EINVAL), or a descriptor this process has not open, which
+# the line may open for itself (``/dev/fd/9``, EBADF, item 4073). Any other failure (no descriptor left, an I/O error)
+# is raised, not taken for one of these.
 _NOT_A_FOLDER: frozenset[int] = frozenset(
-    {errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EACCES, errno.EPERM, errno.ENAMETOOLONG, errno.EINVAL}
+    {
+        errno.ENOENT,
+        errno.ENOTDIR,
+        errno.ELOOP,
+        errno.EACCES,
+        errno.EPERM,
+        errno.ENAMETOOLONG,
+        errno.EINVAL,
+        errno.EBADF,
+    }
 )
 
 
