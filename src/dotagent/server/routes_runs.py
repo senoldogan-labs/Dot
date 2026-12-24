@@ -736,6 +736,8 @@ async def _restart_run(ctx: ServerContext, run_id: str, request: RestartRequest)
         # The task starts again with what the old run carried of the owner's words, never its goal as their
         # message: a schedule's or a continuation's goal is not theirs (item 2611).
         owner_words=owner_words,
+        # No message was typed, so no note about how the old run ended goes in front of the task (item 4063).
+        model_text=old.goal,
     )
     await ctx.runtime.bus.emit(
         run_id, RESTARTED_ON_MODEL_EVENT, {"model": request.model, "run_id": run.id, "chosen_by": "owner"}, True
