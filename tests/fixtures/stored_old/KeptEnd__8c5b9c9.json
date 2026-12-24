@@ -1,0 +1,8 @@
+{
+  "run_id": "run_sample",
+  "status": "done",
+  "result": "sample-result",
+  "data": {"status": "done", "result": "sample-result", "needs": "", "end_reason": "finished"},
+  "reason": "finished",
+  "finished_at": 1798100000.0
+}
