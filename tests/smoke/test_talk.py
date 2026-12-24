@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from apple_silicon import needs_the_voice
 from channel_stand_ins import PROVIDER, Replies, finish
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -214,6 +215,7 @@ async def _settled(manager: RunManager) -> None:
         await manager.wait(run_id)
 
 
+@needs_the_voice
 async def test_a_spoken_request_is_a_run_of_the_chat_and_its_answer_is_said(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
 ) -> None:
@@ -244,6 +246,7 @@ async def test_a_spoken_request_is_a_run_of_the_chat_and_its_answer_is_said(
     assert manager is not None
 
 
+@needs_the_voice
 async def test_a_message_of_a_spoken_task_waits_for_a_tap_in_yolo(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
 ) -> None:
@@ -278,6 +281,7 @@ async def test_a_message_of_a_spoken_task_waits_for_a_tap_in_yolo(
     assert "I did not send it." in said[-1]
 
 
+@needs_the_voice
 async def test_a_run_that_carries_on_a_spoken_task_keeps_its_tap(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
 ) -> None:
@@ -545,6 +549,7 @@ async def test_the_answer_to_a_mail_a_spoken_task_sent_keeps_the_tap(
         assert (await manager.wait(run.id)).status == "done"
 
 
+@needs_the_voice
 async def test_a_schedule_a_spoken_task_makes_keeps_the_tap_on_its_firings(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
 ) -> None:
@@ -589,6 +594,7 @@ async def test_a_schedule_a_spoken_task_makes_keeps_the_tap_on_its_firings(
     assert (await manager.wait(firing.id)).status == "done"
 
 
+@needs_the_voice
 async def test_who_may_open_a_session(served: tuple[RunManager, int], runtime: Runtime) -> None:
     _, port = served
     thread: ThreadRecord = await _chat(runtime, "ask")
@@ -624,6 +630,7 @@ async def test_who_may_open_a_session(served: tuple[RunManager, int], runtime: R
         assert (second.status_code, second.json()["context"]["code"]) == (422, "talking")
 
 
+@needs_the_voice
 async def test_a_paired_phone_opens_a_session_with_its_own_key(
     served: tuple[RunManager, int], runtime: Runtime
 ) -> None:
@@ -652,6 +659,7 @@ async def test_a_paired_phone_opens_a_session_with_its_own_key(
         assert hello["type"] == "hello"
 
 
+@needs_the_voice
 async def test_a_page_that_sends_too_much_or_a_switch_turned_off_ends_the_session(
     served: tuple[RunManager, int], runtime: Runtime
 ) -> None:
@@ -677,6 +685,7 @@ async def test_a_page_that_sends_too_much_or_a_switch_turned_off_ends_the_sessio
         await api.put("/api/voice/talk", json={"live": True})
 
 
+@needs_the_voice
 async def test_the_switch_and_the_key_are_checked_before_any_socket(
     served: tuple[RunManager, int], runtime: Runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:

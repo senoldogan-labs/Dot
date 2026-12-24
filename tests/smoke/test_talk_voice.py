@@ -14,6 +14,7 @@ from typing import Any, cast
 import httpx
 import pytest
 import pytest_asyncio
+from apple_silicon import needs_the_voice
 from channel_stand_ins import PROVIDER, Replies
 from live_stand_in import LiveRecord, start_live_stand_in
 from structlog.testing import capture_logs
@@ -34,7 +35,7 @@ from dotagent.voice.talk_choice import TalkChoice
 from dotagent.voice.talk_session import Conversation, ConversationFactory, SendBytes, SendText, Work, cadence_factory
 from dotagent.voice.talk_words import WORDS, TalkWords
 
-pytestmark = pytest.mark.asyncio(loop_scope="module")
+pytestmark = [pytest.mark.asyncio(loop_scope="module"), needs_the_voice]
 
 TOKEN: str = "talk-voice-token"
 KEY: str = "talk-voice-key-not-real"
