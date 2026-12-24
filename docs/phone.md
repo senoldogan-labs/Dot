@@ -250,10 +250,10 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
    without words (item 3804; VoiceOver says each name, and a long press shows it large at the accessibility text
    sizes), the chosen one filled on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
-   under a large **Chats** title at the left with one round glass search button at the right (item 3616), which
-   opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes it (item
-   3804). The three roots share one head: the root's large title at the left of the navigation bar's own row, with no
-   empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
+   under Dot's mark and the word **Dot** at the left with one round glass search button at the right (items 3616 and
+   4065), which opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes
+   it (item 3804). Tasks and Settings have their large title at the same place, at the left of the navigation bar's
+   own row, with no empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
    Stop ends without opening it, then the scheduled tasks, the next to start first, each with its next start, or that its
    last tasks failed, and its switch (item 3626; a tap opens its edit, **Manage scheduled tasks** the page of all), then the newest chats
    (item 3905). At its foot, while something works, **Stop everything**
@@ -428,9 +428,9 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
    The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
 
-On the iPhone's Chats root the filters are capsule chips under the title, **All**, **Needs you**, **Working**
-and **Unread** (item 3616, replacing item 3519's underlined words): the chosen chip is filled, each narrower
-chip's count stands inside it when there is one (**All** lists bots and groups, so it carries none), and nowhere else on
+On the iPhone's Chats root the filters are glass capsule chips under the head, **All**, **Needs you**, **Working** and
+**Unread** (items 3616 and 4065, replacing item 3519's underlined words): the chosen chip is filled, each narrower chip's
+count stands inside it when there is one (**All** lists bots and groups, so it carries none), and nowhere else on
 the page (item 3907: no pill floats over the list with the unread count), each chip is a 44 pt target, and the chips
 stand on one line that scrolls sideways when they do not all fit, never wrapping one chip onto a row of its own.
 **All** keeps the usual pinned chats, bots and groups. A filtered row names and opens the exact chat, and stands

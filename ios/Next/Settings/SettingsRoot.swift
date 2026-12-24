@@ -59,7 +59,7 @@ struct SettingsSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "Search settings", comment: "Settings: the search field's placeholder"))
             .toolbar {
                 if !showsClose {
-                    RootTitle(title: String(localized: "Settings", comment: "Title of the settings tab"))
+                    RootTitle(title: String(localized: "Settings", comment: "Title of the settings tab"), marked: false)
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }

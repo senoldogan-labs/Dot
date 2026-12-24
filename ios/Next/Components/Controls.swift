@@ -185,6 +185,7 @@ struct Chip: View {
     let systemImage: String?
     let isSelected: Bool
     var count: Int? = nil
+    var ground: ChipGround = .quiet
     let action: () -> Void
 
     var body: some View {
@@ -196,16 +197,35 @@ struct Chip: View {
                     Text(verbatim: "\(count)").textRole(.footnote).fontWeight(.medium).tabularNumbers().opacity(0.65)
                 }
             }
-            .foregroundStyle(isSelected ? Tone.onAction : Tone.secondary)
+            .foregroundStyle(isSelected ? Tone.onAction : ground == .glass ? Tone.text : Tone.secondary)
             .padding(.horizontal, Space.s)
             .padding(.vertical, Space.xxs + 1.75)
             .frame(minHeight: 28)
-            .background(isSelected ? Tone.action : Tone.nested, in: Capsule())
+            .modifier(ChipFill(isSelected: isSelected, ground: ground))
             .frame(minHeight: Metric.hit)
             .contentShape(HitArea())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+/// What an unchosen chip is filled with: the quiet fill of a sheet or a card, or glass over the chat list (item 4065),
+/// on which the words take the text ink to stay readable in light and dark.
+enum ChipGround { case quiet, glass }
+
+private struct ChipFill: ViewModifier {
+    let isSelected: Bool
+    let ground: ChipGround
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            content.background(Tone.action, in: Capsule())
+        } else if ground == .glass {
+            content.interactiveGlass(in: Capsule())
+        } else {
+            content.background(Tone.nested, in: Capsule())
+        }
     }
 }
 
