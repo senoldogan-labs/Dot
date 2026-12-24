@@ -33,9 +33,9 @@ final class SettingsUITests: XCTestCase {
                 let control: XCUIElement = app.buttons[id]
                 XCTAssertTrue(control.exists, "\(scheme): \(id) stands")
                 XCTAssertGreaterThanOrEqual(control.frame.width, 44 - 0.01, "\(scheme): \(id) is 44 pt wide")
-                XCTAssertGreaterThanOrEqual(control.frame.height, 44 - 0.01, "\(scheme): \(id) is 44 pt tall")
+                XCTAssertGreaterThanOrEqual(control.frame.height, leastTarget, "\(scheme): \(id) is 44 pt tall")
             }
-            XCTAssertGreaterThanOrEqual(app.textFields["signIn.address"].frame.height, 44 - 0.01, "\(scheme): the address field is 44 pt tall")
+            XCTAssertGreaterThanOrEqual(app.textFields["signIn.address"].frame.height, leastTarget, "\(scheme): the address field is 44 pt tall")
             // The words draw light on the black cast in either look: ink stands inside Done's frame.
             let pixels: RowMeasure.Pixels = RowMeasure.Pixels(app.screenshot().image, pointsWide: app.windows.firstMatch.frame.width)
             XCTAssertNotNil(pixels.ink(in: done.frame, ground: (0, 0, 0)), "\(scheme): Done reads on black")
@@ -903,7 +903,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         for _ in 0..<20 where !remove.isHittable { app.swipeUp() }
         XCTAssertTrue(remove.isHittable)
-        XCTAssertGreaterThanOrEqual(remove.frame.height, 44, "a tap target of 44 pt at least")
+        XCTAssertGreaterThanOrEqual(remove.frame.height, leastTarget, "a tap target of 44 pt at least")
         XCTAssertLessThanOrEqual(remove.frame.maxX, app.windows.firstMatch.frame.maxX, "nothing runs off the screen")
     }
 }

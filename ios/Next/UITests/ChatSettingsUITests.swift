@@ -84,7 +84,7 @@ final class ChatSettingsUITests: XCTestCase {
         let plus: XCUIElement = app.buttons["Attach"]
         for part in [chip, mic, send, plus] {
             XCTAssertGreaterThanOrEqual(part.frame.width, 44, "\(part.identifier) is a 44 pt target")
-            XCTAssertGreaterThanOrEqual(part.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(part.frame.height, leastTarget)
         }
         print("composer capsule: plus \(plus.frame) chip \(chip.frame) mic \(mic.frame) send \(send.frame)")
         for part in [chip, mic, plus] {
@@ -121,7 +121,7 @@ final class ChatSettingsUITests: XCTestCase {
             let chip: XCUIElement = app.buttons["composer.model"]
             XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(name): the chip")
             XCTAssertGreaterThanOrEqual(chip.frame.width, 44, name)
-            XCTAssertGreaterThanOrEqual(chip.frame.height, 44, name)
+            XCTAssertGreaterThanOrEqual(chip.frame.height, leastTarget, name)
             XCTAssertLessThanOrEqual(chip.frame.maxX, app.windows.firstMatch.frame.maxX, "\(name): nothing pushed off the edge")
             XCTAssertLessThanOrEqual(app.buttons["composer.send"].frame.maxX, app.windows.firstMatch.frame.maxX, name)
             let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -156,7 +156,7 @@ final class ChatSettingsUITests: XCTestCase {
         let plus: XCUIElement = app.buttons["Attach"]
         for part in [chip, mic, plus] {
             XCTAssertLessThanOrEqual(abs(part.frame.midY - send.frame.midY), 1, "one centre line: \(part.frame) \(send.frame)")
-            XCTAssertGreaterThanOrEqual(part.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(part.frame.height, leastTarget)
         }
         XCTAssertLessThanOrEqual(chip.frame.maxX, mic.frame.minX + 1)
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -170,7 +170,7 @@ final class ChatSettingsUITests: XCTestCase {
         large.launch()
         let bigChip: XCUIElement = large.buttons["composer.model"]
         XCTAssertTrue(bigChip.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(bigChip.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(bigChip.frame.height, leastTarget)
         XCTAssertLessThanOrEqual(bigChip.frame.maxX, large.windows.firstMatch.frame.maxX, "nothing pushed off the edge")
         XCTAssertLessThanOrEqual(large.buttons["composer.send"].frame.maxX, large.windows.firstMatch.frame.maxX)
         let bigShot: XCTAttachment = XCTAttachment(screenshot: large.screenshot())
@@ -205,10 +205,10 @@ final class ChatSettingsUITests: XCTestCase {
             for _ in 0..<4 where !mode.isHittable { app.swipeUp() }
             XCTAssertTrue(mode.waitForExistence(timeout: 3), "\(scheme): the mode's row is in Options")
             XCTAssertEqual(mode.value as? String, "Auto", "a new chat's words settle its mode")
-            XCTAssertGreaterThanOrEqual(mode.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(mode.frame.height, leastTarget)
             let goal: XCUIElement = app.switches["chatSettings.goalMode"]
             XCTAssertTrue(goal.exists, "\(scheme): goal mode for any mode but a chat")
-            XCTAssertGreaterThanOrEqual(goal.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(goal.frame.height, leastTarget)
             XCTAssertTrue(app.staticTexts["Keep working until the goal is reached"].exists, "what goal mode does, under its name")
             XCTAssertTrue(any(app, "chatSettings.planFirst").firstMatch.exists)
 
@@ -255,7 +255,7 @@ final class ChatSettingsUITests: XCTestCase {
         let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
         for _ in 0..<6 where !mode.isHittable { app.swipeUp() }
         XCTAssertTrue(mode.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(mode.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(mode.frame.height, leastTarget)
         XCTAssertLessThanOrEqual(mode.frame.maxX, app.windows.firstMatch.frame.maxX, "nothing pushed off the edge")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "chat-settings-how-dot-works-ax3"
@@ -338,7 +338,7 @@ final class ChatSettingsUITests: XCTestCase {
                 }
             }
             XCTAssertTrue(reasoning.isHittable, "\(name): the level row")
-            XCTAssertGreaterThanOrEqual(reasoning.frame.height, 44, name)
+            XCTAssertGreaterThanOrEqual(reasoning.frame.height, leastTarget, name)
             XCTAssertTrue(window.contains(reasoning.frame), "\(name): the row lies inside the window: \(reasoning.frame)")
             let page: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
             page.name = "chat-settings-\(name)"
@@ -378,7 +378,7 @@ final class ChatSettingsUITests: XCTestCase {
         let panel = app.scrollViews["modelCatalog.results"]
         XCTAssertLessThanOrEqual(abs((rail.frame.minX - window.minX) - (window.maxX - panel.frame.maxX)), 1, "equal outer insets")
         for row in rows {
-            XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(row.frame.height, leastTarget)
             XCTAssertLessThanOrEqual(rail.frame.maxX, row.frame.minX)
             XCTAssertLessThanOrEqual(row.frame.maxX, window.maxX)
         }
@@ -404,7 +404,7 @@ final class ChatSettingsUITests: XCTestCase {
         let filter: XCUIElement = app.buttons["modelCatalog.filter"]
         print("design-bar search: \(search.frame) filter \(filter.frame)")
         XCTAssertLessThanOrEqual(abs(search.frame.midY - filter.frame.midY), 1, "the filter and the search field share a centre line")
-        XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(filter.frame.height, leastTarget)
         XCTAssertGreaterThan(search.frame.midY, rows.map { $0.frame.midY }.max() ?? 0)
     }
 

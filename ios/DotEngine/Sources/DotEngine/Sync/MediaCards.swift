@@ -48,19 +48,34 @@ public func mayNameMedia(_ words: String) -> Bool {
 }
 
 /// The cards under an answer that names `names`, in their order, at most `most`: those the Mac can show (`files`) and the
-/// chat does not show already (`shown`, by file name). A file named by its path and by its name alone is one card (pure).
+/// chat does not show already (`shown`). A file named in several ways (its whole path, its path from the home folder or
+/// the workspace, its name alone) is one card, under the longest of them (pure).
 public func mediaCards(_ names: [String], files: FileChips, shown: [String], most: Int) -> [MediaCardName] {
-    let paths: [String] = names.filter { $0.contains("/") && files.draws($0) }
-    let elsewhere: Set<String> = Set(shown.map { ($0 as NSString).lastPathComponent })
-    var taken: Set<String> = []
+    let drawn: [String] = names.filter { files.draws($0) }
     var cards: [MediaCardName] = []
-    for name in names where files.draws(name) && cards.count < most {
+    for name in drawn where cards.count < most {
         guard let kind: MediaCardKind = mediaCardKind(name) else { continue }
-        let whole: String = name.contains("/") ? name : paths.first { ($0 as NSString).lastPathComponent == name } ?? name
-        guard !elsewhere.contains((whole as NSString).lastPathComponent), taken.insert(whole).inserted else { continue }
+        let whole: String = drawn.filter { mayBeOneFile($0, name) }.max { pathParts($0).count < pathParts($1).count } ?? name
+        guard !(shown + cards.map(\.name)).contains(where: { mayBeOneFile($0, whole) }) else { continue }
         cards.append(MediaCardName(name: whole, kind: kind))
     }
     return cards
+}
+
+/// Whether two names may be one file (pure): one is the end of the other, as `~/work/a.mp4` is of `/Users/me/work/a.mp4`
+/// and `a.mp4` of both. The phone does not know the Mac's home folder nor its workspace, so it cannot spell a name out.
+/// A whole path is the end of no longer one, and two of them are one file only when they are the same.
+func mayBeOneFile(_ one: String, _ other: String) -> Bool {
+    let first: [Substring] = pathParts(one)
+    let second: [Substring] = pathParts(other)
+    if one.hasPrefix("/"), other.hasPrefix("/") || first.count < second.count { return first == second }
+    if other.hasPrefix("/"), second.count < first.count { return false }
+    let (short, long): ([Substring], [Substring]) = first.count <= second.count ? (first, second) : (second, first)
+    return long.suffix(short.count).elementsEqual(short)
+}
+
+private func pathParts(_ path: String) -> [Substring] {
+    path.split(separator: "/").filter { $0 != "~" && $0 != "." }
 }
 
 /// The paths `generate_image` saved its pictures at, among `events`: the strip under the answer shows those pictures
