@@ -1023,7 +1023,7 @@ struct ChatScreen: View {
             pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, moved: now.offset - before.offset)
         }
         .modifier(EndHoldFollow(
-            end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
+            end: ChatEnd(thread: thread, last: lastBesideOrders(items), starting: startingSince != nil, run: activeRun?.id),
             reveal: waitingReveal, jumps: jumps, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         // A row far below what the owner reads is not made until they come back, so the wait ends as they leave, and a
         // message sent from up there has none (item 3890).
@@ -1292,6 +1292,8 @@ struct ChatScreen: View {
             } else {
                 HelperReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
             }
+        case .workOrders(_, let card):
+            WorkOrdersCard(card: card, open: { openTask($0) })
         case .workReport(_, let report):
             WorkReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
         case .taskResult(_, let title, let task):

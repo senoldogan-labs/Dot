@@ -100,6 +100,7 @@ async def test_each_write_of_a_chats_state_moves_its_revision_and_its_parents_an
             "schedules": {"id": "sch_1", "thread_id": "thr_parent"},
             "approvals": {"id": "apr_1", "run_id": "run_helper", "status": "pending"},
             "drafts": {"id": "drf_1", "run_id": "run_helper", "status": "pending"},
+            "work_orders": {"id": "wo_1", "thread_id": "thr_parent", "status": "working"},
         }
         assert set(written) | {"threads", "runs", "kv"} == set(_STATE), "a source of state has no case here"
         for table, row in written.items():

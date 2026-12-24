@@ -1269,7 +1269,7 @@
       }
     },
     "%lld of %lld done": {
-      "comment": "Home first steps: how many steps are done, of how many\nPlan sheet head; the arguments are the steps done and all steps",
+      "comment": "Chat: the heading of the work orders' card; how many orders are done, of how many\nHome first steps: how many steps are done, of how many\nPlan sheet head; the arguments are the steps done and all steps",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -2678,6 +2678,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir izleyiciden haber var"
+          }
+        }
+      }
+    },
+    "A work order": {
+      "comment": "Chat: a work order's row whose title is not shown and whose bot is gone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir iş emri"
           }
         }
       }
@@ -4166,6 +4177,17 @@
         }
       }
     },
+    "At work": {
+      "comment": "Chat: a work order's row: the bot is working on it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışıyor"
+          }
+        }
+      }
+    },
     "Attach": {
       "comment": "VoiceOver: the composer's button that adds a photo or file",
       "localizations": {
@@ -4382,6 +4404,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS Ayarları'nda Dot Next için başlıklar kapalı, bu yüzden bir bildirimi kaçırabilirsin."
+          }
+        }
+      }
+    },
+    "Being checked": {
+      "comment": "Chat: a work order's row: Dot is checking the answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrol ediliyor"
           }
         }
       }
@@ -7737,7 +7770,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nChat: a work order's row: accepted\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22300,6 +22333,17 @@
         }
       }
     },
+    "Sent back": {
+      "comment": "Chat: a work order's row: sent back to the bot to fix",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri gönderildi"
+          }
+        }
+      }
+    },
     "Sent once to your Mac, held for this chat's commands; never kept on this phone.": {
       "comment": "Ask dock: where a secret goes",
       "localizations": {
@@ -24014,7 +24058,7 @@
       }
     },
     "Stopped": {
-      "comment": "Activity: a run of Dot's own that was stopped\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nPlan sheet: the run was stopped",
+      "comment": "Activity: a run of Dot's own that was stopped\nChat: a work order's row: cancelled\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nPlan sheet: the run was stopped",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28083,7 +28127,7 @@
       }
     },
     "Unknown": {
-      "comment": "Devices: the phone count is not available\nSystem: launchd could not report a job state",
+      "comment": "Chat: a work order's row whose state this app does not know\nDevices: the phone count is not available\nSystem: launchd could not report a job state",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28937,7 +28981,7 @@
       }
     },
     "Waiting for you": {
-      "comment": "Agents: work orders that wait for the owner\nBot profile: a chat needs your answer\nLive Activity: task needs the owner\nNotice at the end of a run that waits on the owner\nWork line: an approval or a question waits for the owner",
+      "comment": "Agents: work orders that wait for the owner\nBot profile: a chat needs your answer\nChat: a work order's row: waits for the owner's answer\nLive Activity: task needs the owner\nNotice at the end of a run that waits on the owner\nWork line: an approval or a question waits for the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -29882,6 +29926,17 @@
         }
       }
     },
+    "Work order for %@": {
+      "comment": "Chat: a work order's row whose title is not shown; the argument is the bot's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için iş emri"
+          }
+        }
+      }
+    },
     "Work orders": {
       "comment": "Tool row of Dot's own tool: the agents' work orders",
       "localizations": {
@@ -29889,6 +29944,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İş emirleri"
+          }
+        }
+      }
+    },
+    "Work orders: %lld of %lld done": {
+      "comment": "Chat: the folded line of work orders that all ended; how many are done, of how many",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İş emirleri: %lld / %lld tamamlandı"
           }
         }
       }

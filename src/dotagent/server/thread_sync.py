@@ -3,8 +3,9 @@ whole, a revision that says when to read it again, and one stream per chat.
 
 - ``GET /api/threads/{id}/view``: the chat's small state at its ``revision`` (:class:`ThreadView`): the chat, its
   newest runs, the newest run's page and the tail of its events, its queue, the asks waiting for the owner, its helpers
-  (runs of other chats its runs started) with what each does now, its schedules, its reactions, its drafts and its
-  terminal sessions. The revision is read first, so a change made while the view is read moves it past the one given;
+  (runs of other chats its runs started) with what each does now, its schedules, its reactions, its drafts, its
+  terminal sessions and the work orders its runs handed out. The revision is read first, so a change made while the
+  view is read moves it past the one given;
   a view read beside a write that was taken back is read again (item 3641).
 - ``GET /api/threads/view``: the chats with their revisions, how many asks wait in each and the newest ask's kind
   and short topic (:class:`ThreadsView`).
@@ -93,6 +94,8 @@ from dotagent.store.models import (
     ThreadRecord,
     ThreadRevision,
     ThreadSummary,
+    WorkOrderRecord,
+    WorkOrderStatus,
 )
 from dotagent.tools.cards import CARDS_EVENT
 
@@ -117,6 +120,8 @@ NEWEST_EVENTS: int = 200
 # working helper's newest step, and keeps one helper per helper's chat (:func:`one_per_chat`), so it needs the newest
 # runs alone.
 MOST_HELPERS: int = 50
+# The most work orders a view lists, the newest: more than a chat's open ones can be (item 4095).
+MOST_ORDERS: int = 50
 # A helper of a chat is at work while its status is one of these.
 _WORKING: frozenset[str] = frozenset(WORKING_STATUSES)
 
@@ -200,6 +205,24 @@ class BackgroundWork(FrozenModel):
     started_at: float
 
 
+class OrderRow(FrozenModel):
+    """A work order a run of the chat handed out, as the chat's card lists it (item 4095): where it stands, who has it
+    and ``try_thread_id``, the chat of its newest attempt (``None`` before the first, or once that run is gone).
+    ``title`` is ``None`` for an order that read outside content: its words are not shown as Dot's own, as the manager
+    review's card does not show them. ``run_id`` is the run that handed it out; ``handed_at`` and ``changed_at`` when
+    it was handed out and last moved."""
+
+    id: str
+    title: str | None
+    status: WorkOrderStatus
+    agent_id: str
+    agent_name: str
+    run_id: str | None
+    try_thread_id: str | None
+    handed_at: float
+    changed_at: float
+
+
 class ThreadView(FrozenModel):
     """A chat's small state at ``revision`` (module docstring). ``runs`` are its newest runs, oldest first, and
     ``older`` whether older ones are left (read them with ``before``); ``newest`` is the chat's newest run's page,
@@ -229,6 +252,8 @@ class ThreadView(FrozenModel):
     terminals: list[TerminalView]
     # The tasks of the chat (item 2013): of the chat this thread is, or is a lane of; none while it has no lane.
     tasks: TasksView
+    # The work orders the chat's runs handed out, the newest :data:`MOST_ORDERS`, oldest first (item 4095).
+    orders: list[OrderRow] = Field(default_factory=list)
 
 
 class AskPreview(FrozenModel):
@@ -368,6 +393,28 @@ def terminals_of(ctx: ServerContext, thread_id: str) -> list[TerminalView]:
     ]
 
 
+async def chat_orders(store: Store, thread_id: str) -> list[OrderRow]:
+    """The chat's work orders as its card lists them (:class:`OrderRow`)."""
+    found: list[tuple[WorkOrderRecord, str | None]] = await store.thread_work_orders(thread_id, MOST_ORDERS)
+    if not found:
+        return []
+    names: dict[str, str] = {agent.id: agent.name for agent in await store.list_agents()}
+    return [
+        OrderRow(
+            id=order.id,
+            title=None if order.tainted else order.title,
+            status=order.status,
+            agent_id=order.agent_id,
+            agent_name=names.get(order.agent_id, ""),
+            run_id=order.run_id,
+            try_thread_id=tried_in,
+            handed_at=order.created_at,
+            changed_at=order.updated_at,
+        )
+        for order, tried_in in found
+    ]
+
+
 async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: str | None) -> ThreadView:
     """The chat's view (module docstring); ``NotFoundError`` for no chat."""
     store: Store = ctx.runtime.store
@@ -407,6 +454,7 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         drafts=await store.thread_drafts(thread_id),
         terminals=terminals_of(ctx, thread_id),
         tasks=await tasks_view(ctx, thread_id),
+        orders=await chat_orders(store, thread_id),
     )
 
 

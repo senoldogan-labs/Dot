@@ -697,6 +697,47 @@ public struct DraftRecord: Codable, Sendable, Hashable {
     }
 }
 
+/// A work order a run of the chat handed out, as the chat's card lists it (item 4095, the daemon's `OrderRow`).
+public struct ChatOrder: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// `nil` for an order that read outside content: its words are not shown as Dot's own.
+    public let title: String?
+    public let status: String
+    public let agentId: String
+    public let agentName: String
+    /// The run that handed it out.
+    public let runId: String?
+    /// The chat of its newest attempt; `nil` before the first, or once that run is gone.
+    public let tryThreadId: String?
+    public let handedAt: Double
+    public let changedAt: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, status
+        case agentId = "agent_id"
+        case agentName = "agent_name"
+        case runId = "run_id"
+        case tryThreadId = "try_thread_id"
+        case handedAt = "handed_at"
+        case changedAt = "changed_at"
+    }
+
+    public init(
+        id: String, title: String?, status: String, agentId: String, agentName: String, runId: String?, tryThreadId: String?,
+        handedAt: Double, changedAt: Double
+    ) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.agentId = agentId
+        self.agentName = agentName
+        self.runId = runId
+        self.tryThreadId = tryThreadId
+        self.handedAt = handedAt
+        self.changedAt = changedAt
+    }
+}
+
 /// `GET /api/threads/{id}/view`: the chat's small state at `revision`, and the newest run's tail.
 public struct ThreadView: Codable, Sendable, Hashable {
     public let revision: Int
@@ -724,10 +765,12 @@ public struct ThreadView: Codable, Sendable, Hashable {
     /// Where the chat came from when it was started from a finished answer (item 2864); `nil` for any other chat, and
     /// from a daemon before it.
     public var branchedFrom: BranchOrigin? = nil
+    /// The work orders the chat's runs handed out, oldest first (item 4095); `nil` from a daemon before them.
+    public var orders: [ChatOrder]? = nil
 
     enum CodingKeys: String, CodingKey {
         case revision, thread, summary, runs, older, newest, queue, asks, helpers, background, reactions, drafts
-        case schedules, tasks
+        case schedules, tasks, orders
         case branchedFrom = "branched_from"
         case newestEvents = "newest_events"
         case newestEventsCut = "newest_events_cut"
@@ -743,6 +786,7 @@ public struct ThreadView: Codable, Sendable, Hashable {
         view.schedules = schedules
         view.tasks = tasks
         view.branchedFrom = branchedFrom
+        view.orders = orders
         return view
     }
 
@@ -758,6 +802,7 @@ public struct ThreadView: Codable, Sendable, Hashable {
         view.schedules = schedules
         view.tasks = tasks
         view.branchedFrom = branchedFrom
+        view.orders = orders
         return view
     }
 

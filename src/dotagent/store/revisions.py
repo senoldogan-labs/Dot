@@ -1,7 +1,8 @@
 """A chat's revision (item 1686): one integer per thread (``threads.revision``) that moves whenever something a
 phone's view of the chat shows changes (its name, pin, seen mark and choices, its runs' and its helpers' runs' states,
 its queue and the queue's hold and claim, its reactions, its schedules, its runs' asks and
-drafts, and its helpers let go to the background, which ``kv`` holds under :data:`DETACHED_HELPERS_KEY`).
+drafts, the work orders its runs handed out, and its helpers let go to the background, which ``kv`` holds under
+:data:`DETACHED_HELPERS_KEY`).
 
 What must hold is that no writer can miss it: the revision is moved by SQLite triggers on the tables of that state, in
 the transaction of the write, whichever method or process (a ``dotx`` command's) writes. The statements are made here,
@@ -74,6 +75,8 @@ SOURCES: tuple[RevisionSource, ...] = (
     RevisionSource("schedules", "SELECT {row}.thread_id", (), ""),
     RevisionSource("approvals", _RUN_THREADS, ("status", "decided_at"), ""),
     RevisionSource("drafts", _RUN_THREADS, ("status", "decided_at"), ""),
+    # The work orders a chat's runs handed out, which its view lists (item 4095).
+    RevisionSource("work_orders", "SELECT {row}.thread_id", ("status", "agent_id", "run_ids", "tainted"), ""),
     # A helper let go to the background, and its report handed or its parent's end: the chat it reports to.
     RevisionSource("kv", _DETACHED_THREADS, ("value",), f"{{row}}.key = '{DETACHED_HELPERS_KEY}'"),
 )
@@ -85,7 +88,6 @@ NOT_STATE: dict[str, str] = {
     "message_archive": "what a rewind set aside; the rewind moves threads.history_version and runs.rewound_at",
     "events": "a run's events come on its own stream, one by one",
     "todos": "a run's plan comes on its stream as events",
-    "work_orders": "the agents' desk; the runs an order starts move their chats' revisions",
     "shown_pages": "a page a run showed comes on its stream as an event",
     "saved_outputs": "what the owner saved from a chat, listed on its own page, not a chat's state",
     "saved_output_revisions": "the versions of a saved output, listed on its own page, not a chat's state",

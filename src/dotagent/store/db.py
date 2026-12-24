@@ -6686,6 +6686,20 @@ class Store:
         )
         return [_work_order(row) for row in rows]
 
+    async def thread_work_orders(self, thread_id: str, limit: int) -> list[tuple[WorkOrderRecord, str | None]]:
+        """The work orders the runs of the chat ``thread_id`` handed out, the newest ``limit`` of them, oldest first,
+        each with the chat of its newest attempt's run (``None`` before its first, or once that run is gone): what the
+        chat's view lists (item 4095)."""
+        rows = await self._all(
+            "SELECT orders.*, tried.thread_id AS tried_in FROM"
+            " (SELECT *, rowid AS place FROM work_orders WHERE thread_id = ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?) AS orders"
+            " LEFT JOIN runs AS tried ON tried.id = json_extract(orders.run_ids, '$[#-1]')"
+            " ORDER BY orders.created_at, orders.place",
+            (thread_id, limit),
+        )
+        return [(_work_order(row), None if row["tried_in"] is None else str(row["tried_in"])) for row in rows]
+
     async def agent_work_orders(self, agent_id: str) -> list[WorkOrderRecord]:
         """The work orders the agent ``agent_id`` has (an order reassigned is its newest agent's), the newest change
         first: what its page counts (item 1066)."""

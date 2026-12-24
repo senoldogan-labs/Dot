@@ -848,6 +848,14 @@ The rows of the work log — a step, its group, a thought — stand 30 pt apart,
 line (item 4036). The live line and Hide steps take the same room and answer over 44 pt, and a file or reaction chip
 keeps its small pill inside 44 pt (item 3646).
 
+**The work orders' card** (item 4095). A chat whose runs gave work orders shows one quiet card for them while any is
+open, at the chat's end above the live line: **2 of 5 done**, then a row for each order with the bot's face, the order's
+title on one line and how it stands (**At work**, **Being checked**, **Sent back**, **Done**, **Waiting for you**,
+**Stopped**). An order that waits for you stands first and opens Settings › Agents, where you answer it; another row
+opens the chat of its newest try. Once all of them ended, the card is one folded line, **Work orders: 4 of 5 done**,
+where the last of them ended, and a tap unfolds its rows. Orders handed out while others are open, or by the same run,
+are one card. An order that read outside content is named by its bot (**Work order for Scout**), not by its title.
+
 The composer's model chip stands for the run's choices (item 1121): after the model's name the mode when one is named
 and the reasoning level. In DotNext, the composer's model chip opens a sheet whose models stand on one panel: a star and
 one brand-coloured mark per provider down a rail on the left, a hairline, then the lane's models under its name, on the
@@ -1772,7 +1780,11 @@ a command", and `at`), `blocking` (whether the run that started it still waits f
 background) and `stop`, the path to `POST` to stop it), `background` (what works for the chat with no run of it waiting:
 `kind` `helper` (let go to the background), `command` (a terminal session's background command) or `loop` (its
 switched-on loop), with `id`, `title` and `started_at`), `schedules` (as the chat's Automations), `reactions`, `drafts`
-(those that wait and those whose send failed, which still take Send or Discard; its helpers' among them) and `terminals`. The stream keeps the helpers live: their events come on it, and
+(those that wait and those whose send failed, which still take Send or Discard; its helpers' among them), `terminals`
+and `orders` (item 4095: the work orders the chat's runs handed out, the newest 50, oldest first, each with `id`,
+`title` (`null` for one that read outside content), `status`, `agent_id`, `agent_name`, `run_id` (the run that handed
+it out), `try_thread_id` (the newest try's chat, `null` before the first), `handed_at` and `changed_at`; each move of an
+order moves the chat's revision). The stream keeps the helpers live: their events come on it, and
 each change of their status moves the chat's revision. 404 for no chat. A cold
 open is this one call, made beside the stream's.
 
