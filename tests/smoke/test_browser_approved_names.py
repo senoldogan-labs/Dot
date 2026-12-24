@@ -166,3 +166,32 @@ async def test_an_approved_batch_whose_elements_kept_their_names_is_sent_whole(
     )
     assert [step.dispatched for step in outcome.steps] == ["sent", "sent"], outcome
     assert await _clicked(site, 2) == ["keep-Keep", "Cancel"]
+
+
+async def test_an_approved_click_renamed_to_pay_on_a_late_page_is_not_sent(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """Item 4076 keeps the check that stops a paying control: the button the card named "Cancel" now says "Pay now"
+    and the page holds its main thread past the time the re-read before the step is given, so the step is refused
+    unread rather than sent on the card's word."""
+    view: PageView = await browser.open_url("paying-late", f"http://127.0.0.1:{site.server_address[1]}/", True)
+    ref: str = _ref(view, 'button "Cancel"')
+    page = browser._threads["paying-late"].tabs[0].page
+    await page.evaluate(
+        "() => { document.getElementById('choice').textContent = 'Pay now';"
+        " const until = Date.now() + 10000; setTimeout(() => { while (Date.now() < until) {} }, 0); }"
+    )
+    outcome: ActOutcome = await browser.act_as_approved(
+        "paying-late",
+        [Step(action="click", ref=ref)],
+        False,
+        refuse_secret_field,
+        True,
+        {ref: Element(role="button", name="Cancel")},
+    )
+    assert outcome.stopped is not None, outcome
+    step = outcome.steps[0]
+    assert (step.outcome, step.dispatched) == ("failed", "not_sent"), step
+    # The name check refused it, not another step's bound.
+    assert "could not be read again" in step.detail, step
+    assert await _clicked(site, 1) == []
