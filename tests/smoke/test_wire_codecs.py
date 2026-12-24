@@ -89,6 +89,7 @@ GO_CHAT: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 
 TEMPERATURE_TOOL: ToolSpec = ToolSpec(
@@ -510,6 +511,7 @@ def test_request_bodies_end_with_stream_and_follow_each_gateway_flavour() -> Non
             cache_key_in_body=False,
             reasoning_object=False,
             replay_details=False,
+            cache_marks=False,
         ),
         "opencode_go:glm-5.2",
     )
@@ -526,6 +528,7 @@ def test_request_bodies_end_with_stream_and_follow_each_gateway_flavour() -> Non
             cache_key_in_body=True,
             reasoning_object=False,
             replay_details=False,
+            cache_marks=False,
         ),
         "openai:gpt-6.1-sol",
     )

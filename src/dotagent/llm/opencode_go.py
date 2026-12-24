@@ -37,6 +37,7 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    cache_marks=False,
 )
 # OpenAI models behind the gateway take full-size screenshots inline; the other Responses models get them hoisted.
 _OPENAI_RESPONSES: ResponsesOptions = ResponsesOptions(image_detail="original", tool_output_images=True)

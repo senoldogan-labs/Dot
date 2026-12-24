@@ -387,8 +387,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   asks beside tool calls, so a model that thinks keeps its thread across a run's tool calls. A model whose id ends in
   `:free`, or whose prices are both zero, says Free; OpenRouter limits the free ones to a few requests a minute and a
   day. Dot sends no `HTTP-Referer` or `X-OpenRouter-Title`, so its requests do not count Dot in OpenRouter's rankings.
-  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; the cache marks Claude
-  would need through OpenRouter are not sent. A model that the account's privacy settings leave no provider of, as a
+  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; a Claude model is sent
+  the cache marks it needs, as one reached at Anthropic is (item 4120). A model that the account's privacy settings leave no provider of, as a
   model whose providers keep what they are sent is under Zero Data Retention, is answered 404; Dot reads that as a
   refused access: the error names what excluded the providers and where to change it
   (https://openrouter.ai/settings/privacy), or to choose another model. As after a 403, a run whose own model it is
@@ -448,12 +448,12 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   every hour, which the five minutes lose every time. The hour's write is billed at twice the price of input (the five
   minutes' at a quarter more), and every step of a run writes what it adds while only the next run's first step reads
   it back, so every other run writes the five minutes: on the owner's metered runs of 2026-11-28 to 12-04 the hour
-  cost a chat of theirs or a review $13.83 in writes for $0.82 read back (item 2636). Only Anthropic's own API takes
-  the hour and the mark on the instructions (OpenCode Go's messages route is sent neither);
-  what was written is in `dotx stats --run ID` ([Measuring the agent](operations.md#measuring-the-agent)). A request
-  may use the model's whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has
-  changed since (a run drops an old screenshot, a compaction folds the history, a new day changes the instructions) is
-  dropped by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
+  cost a chat of theirs or a review $13.83 in writes for $0.82 read back (item 2636). Anthropic's own API and a Claude
+  model on OpenRouter take the hour and the mark on the instructions; OpenCode Go's messages route is sent neither. What
+  was written is in `dotx stats --run ID` ([Measuring the agent](operations.md#measuring-the-agent)). A request may use
+  the model's whole output limit. The thinking of earlier steps is sent back; a block whose earlier context has changed
+  since (a run drops an old screenshot, a compaction folds the history, a new day changes the instructions) is dropped
+  by the API instead of failing the request (beta `thinking-binding-controls-2026-08-01`).
 - **OpenCode** (Zen's free models, item 283): a free model of OpenCode Zen (Big Pickle, Nemotron, Step, Space Bunny and
   the others the day's list has) answers OpenCode's own agent only, so a run on one goes to that agent whole. It needs
   no key and the `opencode` program of OpenCode 2, 2.6.4 or newer (`npm install -g @opencode/cli`; an OpenCode 1 from
@@ -943,11 +943,11 @@ written to the disk are used until Dot ends. `DOT_PRICES_URL` sets another addre
 
 Each model call a run made is priced on its own model (its `model_call` event: the main model, a standby model, the
 summaries), at the list's dollars per million tokens of input, output, cache reads and cache writes; a cached or
-cache-written token the list gives no price for is billed as input. For the direct Messages route, an hour's write is
-priced at twice input. The reported split takes precedence; with no split, the conversation's requested cache time
-applies. Older call records with no hour count keep their original estimate. A call whose input is above a dearer
-tier's context size is priced at that tier. Tokens a run counts beyond its calls (OpenCode's own agent records none, a deleted
-chat's run keeps only its totals) are its own model's, with no cache.
+cache-written token the list gives no price for is billed as input. For the direct Messages route and a Claude model on
+OpenRouter, an hour's write is priced at twice input. The reported split takes precedence; with no split, the
+conversation's requested cache time applies. Older call records with no hour count keep their original estimate. A call
+whose input is above a dearer tier's context size is priced at that tier. Tokens a run counts beyond its calls
+(OpenCode's own agent records none, a deleted chat's run keeps only its totals) are its own model's, with no cache.
 
 How a model's tokens are paid for decides what is shown:
 

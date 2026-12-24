@@ -35,6 +35,7 @@ def _chat(counts: list[JsonObject]) -> ModelReply:
         cache_key_in_body=False,
         reasoning_object=False,
         replay_details=False,
+        cache_marks=False,
     )
     return _reply(chat_codec(classify_openai, options), [{"usage": usage} for usage in counts])
 
@@ -155,18 +156,22 @@ def test_a_messages_cache_only_delta_keeps_the_plain_input_and_accepts_zero_outp
 
 
 @pytest.mark.parametrize(
-    ("breakdown", "provider", "hour_tokens"),
+    ("breakdown", "provider", "model", "hour_tokens"),
     [
-        ({"ephemeral_5m_input_tokens": 60, "ephemeral_1h_input_tokens": 40}, "anthropic", 40),
-        ({"ephemeral_1h_input_tokens": 0}, "anthropic", 0),
-        ({}, "anthropic", 100),
-        ({}, "gateway", 0),
+        ({"ephemeral_5m_input_tokens": 60, "ephemeral_1h_input_tokens": 40}, "anthropic", "fixture", 40),
+        ({"ephemeral_1h_input_tokens": 0}, "anthropic", "fixture", 0),
+        ({}, "anthropic", "fixture", 100),
+        ({}, "gateway", "fixture", 0),
+        # Item 4120: a Claude model on OpenRouter is sent the hour too, and its usage names no split.
+        ({}, "openrouter", "anthropic/claude-sonnet-5.5", 100),
+        ({}, "openrouter", "openai/gpt-5.6-luna", 0),
     ],
 )
 async def test_a_run_prices_only_the_hour_writes_at_twice_its_input_rate(
     tmp_path: Path,
     breakdown: JsonObject,
     provider: str,
+    model: str,
     hour_tokens: int,
 ) -> None:
     reply = _messages({"input_tokens": 20, "cache_creation_input_tokens": 100, "cache_creation": breakdown}, {})
@@ -183,7 +188,7 @@ async def test_a_run_prices_only_the_hour_writes_at_twice_its_input_rate(
         prompt_reuse="conversation",
         cache_ttl="1h",
     )
-    ref = ModelRef(provider=provider, model="fixture")
+    ref = ModelRef(provider=provider, model=model)
     store = await Store.open(tmp_path / "store.db", tmp_path / "images")
     try:
         thread = await store.create_thread("Use", "ui")

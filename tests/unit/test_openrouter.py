@@ -22,6 +22,7 @@ from dotagent.llm.http import SseEvent
 from dotagent.llm.openrouter import (
     OpenRouterProvider,
     catalog_of,
+    chat_options_for,
     classify_routed,
     listed_for,
     listed_model,
@@ -41,12 +42,16 @@ from dotagent.llm.traits import efforts_of
 from dotagent.llm.types import (
     ChatRequest,
     Effort,
+    ImageData,
     Message,
     ModelReply,
     StreamDelta,
     ToolCall,
     assistant_from_reply,
+    assistant_message,
     empty_usage,
+    system_message,
+    tool_message,
     user_message,
 )
 from dotagent.llm.wire import joined
@@ -91,6 +96,7 @@ _OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=True,
     replay_details=True,
+    cache_marks=False,
 )
 
 
@@ -221,6 +227,62 @@ def test_the_details_of_a_turn_go_back_only_to_the_model_that_gave_them() -> Non
     other = build_chat_body(_request("d", conversation, "high"), traits, _OPTIONS, "openrouter:d")
     assert _assistant(same)["reasoning_details"] == list(details)
     assert "reasoning_details" not in _assistant(other)
+
+
+def test_a_claude_conversation_carries_its_cache_marks() -> None:
+    # Item 4120: a Claude model here takes explicit cache marks, as the messages format writes them: the
+    # instructions, the request's cache_read and cache_mark, and the end of a conversation a later call
+    # starts from, all for the time the request asks. Another lab's model, and a question asked once
+    # with no mark named, carry none and keep their plain string content.
+    conversation: tuple[Message, ...] = (
+        system_message("You are Dot."),
+        user_message("Look", ()),
+        assistant_message("Looking.", None, ()),
+        user_message("And now?", ()),
+    )
+    request: ChatRequest = _request("anthropic/claude-sonnet-5.5", conversation, "high").model_copy(
+        update={"prompt_reuse": "conversation", "cache_read": 1, "cache_mark": 2, "cache_ttl": "1h"}
+    )
+    traits = listed_model(_CLAUDE).traits
+    body = build_chat_body(request, traits, chat_options_for(request.model), "openrouter:anthropic/claude-sonnet-5.5")
+    mark: JsonObject = {"type": "ephemeral", "ttl": "1h"}
+    assert body["messages"] == [
+        {"role": "system", "content": [{"type": "text", "text": "You are Dot.", "cache_control": mark}]},
+        {"role": "user", "content": [{"type": "text", "text": "Look", "cache_control": mark}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "Looking.", "cache_control": mark}]},
+        {"role": "user", "content": [{"type": "text", "text": "And now?", "cache_control": mark}]},
+    ]
+    assert chat_options_for("anthropic/claude-sonnet-5.5:nitro").cache_marks
+    other = build_chat_body(request, traits, chat_options_for("openai/gpt-5.6-luna"), "openrouter:openai/gpt-5.6-luna")
+    assert "cache_control" not in dumps_compact(other)
+    once: ChatRequest = request.model_copy(update={"prompt_reuse": "single", "cache_read": None, "cache_mark": None})
+    asked = build_chat_body(once, traits, chat_options_for(once.model), "openrouter:anthropic/claude-sonnet-5.5")
+    assert "cache_control" not in dumps_compact(asked)
+
+
+def test_a_mark_stays_on_its_own_message_behind_moved_screenshots() -> None:
+    # Item 4120: the chat format moves a result's screenshots into a user message after the results, so the
+    # messages behind them stand one further on than they do in the request.
+    shot = ImageData(media_type="image/png", data_b64="aGk=")
+    call = ToolCall(id="call_1", name="screenshot", arguments={})
+    conversation: tuple[Message, ...] = (
+        user_message("Look", ()),
+        assistant_message("Looking.", None, (call,)),
+        tool_message(call, "The screen", (shot,)),
+        assistant_message("I see it.", None, ()),
+        user_message("And now?", ()),
+        user_message("Hello?", ()),
+    )
+    request: ChatRequest = _request("anthropic/claude-sonnet-5.5", conversation, "high").model_copy(
+        update={"prompt_reuse": "conversation", "cache_read": 2, "cache_mark": 3}
+    )
+    traits = listed_model(_CLAUDE).traits
+    body = build_chat_body(request, traits, chat_options_for(request.model), "openrouter:anthropic/claude-sonnet-5.5")
+    wire = body["messages"]
+    assert isinstance(wire, list) and len(wire) == len(conversation) + 1
+    marked = [dumps_compact(entry) for entry in wire if "cache_control" in dumps_compact(entry)]
+    assert len(marked) == 3
+    assert "The screen" in marked[0] and "I see it." in marked[1] and "Hello?" in marked[2]
 
 
 def test_a_status_as_an_error_code_is_that_status_and_the_key_reads_its_limits() -> None:

@@ -36,7 +36,7 @@ from dotagent.llm.ollama import OllamaProvider
 from dotagent.llm.openai import OpenAIProvider
 from dotagent.llm.opencode import OpenCodeProvider
 from dotagent.llm.opencode_go import OpenCodeGoProvider
-from dotagent.llm.openrouter import OpenRouterProvider
+from dotagent.llm.openrouter import OpenRouterProvider, takes_cache_marks
 from dotagent.llm.sent_size import SentSize, noted_in
 from dotagent.llm.types import (
     KNOWN_PROVIDERS,
@@ -170,11 +170,12 @@ def pause_for(error: Exception, cooldown_s: float, now: float) -> Pause | None:
 
 
 def _hour_writes(ref: ModelRef, request: ChatRequest, reply: ModelReply) -> int:
-    if ref.provider != "anthropic":
+    """The cache writes kept for an hour, billed at twice input: only the two routes that send the hour have any."""
+    if ref.provider != "anthropic" and not (ref.provider == "openrouter" and takes_cache_marks(ref.model)):
         return 0
     if reply.usage.cache_write_1h_tokens is not None:
         return min(reply.usage.cache_write_tokens, reply.usage.cache_write_1h_tokens)
-    # This route uses the request's TTL for every marked block of a conversation.
+    # Both use the request's TTL for every marked block of a conversation.
     return reply.usage.cache_write_tokens if request.prompt_reuse == "conversation" and request.cache_ttl == "1h" else 0
 
 
