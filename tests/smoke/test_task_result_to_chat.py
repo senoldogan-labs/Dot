@@ -373,6 +373,50 @@ async def test_a_spoken_task_told_to_no_run_at_work_makes_no_later_run_ask(login
         assert await untold_for(runtime.store, main.thread_id) == []
 
 
+async def test_spoken_words_sent_on_to_a_typed_task_make_no_later_run_ask(login_env: dict[str, str]) -> None:
+    """A typed task that started while nothing worked in the chat was not told of before item 4043. Spoken words sent
+    on to it make it ask as a spoken one, and so would the typed run that reads its note: its end is not told."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "SLOW": asyncio.Event()}
+    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
+        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
+        gates["REPORT"].set()
+        await _ended(runtime, main.id)
+
+        async def newest() -> RunRecord:
+            return (await runtime.store.list_runs(1, task.thread_id))[0]
+
+        typed_words: httpx.Response = await client.post(
+            f"/api/threads/{task.thread_id}/queue",
+            json={"text": "A SLOW look for another DENTIST.", "mode": "task", "model": SCRIPTED_MODEL},
+        )
+        assert typed_words.status_code == 201, typed_words.text
+
+        async def works() -> bool:
+            return (await newest()).goal.startswith("A SLOW look") and (await newest()).status == "running"
+
+        await _until(works, "the typed task at work")
+        typed_task: RunRecord = await newest()
+        assert (
+            await manager.steer_at_work(task.thread_id, "Near the station.", (), source=VOICE_SOURCE) == typed_task.id
+        )
+        assert await runtime.store.last_event(typed_task.id, SPOKEN_EVENT) is not None
+        gates["SLOW"].set()
+        assert (await _ended(runtime, typed_task.id)).status == "done"
+
+        await _send(client, main.thread_id, "Now summarise the week.")
+
+        async def answered() -> bool:
+            last: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+            return last.id != main.id and last.status == "done"
+
+        await _until(answered, "the chat's next run")
+        typed: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+        assert await runtime.store.last_event(typed.id, SPOKEN_EVENT) is None
+        assert await untold_for(runtime.store, main.thread_id) == []
+
+
 async def test_a_result_that_reaches_a_run_as_it_ends_waits_for_the_chats_next_run(login_env: dict[str, str]) -> None:
     """A result put in the inbox of a chat's run after the loop's last look at it (while its end is checked) is what the
     run's end leaves unread: it waits for the chat's next run, and the task's run says no run read it, so it is not

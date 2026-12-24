@@ -3369,10 +3369,10 @@ class RunManager:
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
             if run.source == RESUME_SOURCE and resumed_from is not None:
                 await self._follow_resumed_task(run, thread, resumed_from)
-            elif thread.lane_of is not None and (
-                run.source != VOICE_SOURCE or self._top_run_on(thread.lane_of) is not None
-            ):
-                self._follow_task_run(run, thread.lane_of, None)
+            elif thread.lane_of is not None:
+                beside: bool = self._top_run_on(thread.lane_of) is not None
+                if beside or run.source != VOICE_SOURCE:
+                    self._follow_task_run(run, thread.lane_of, None, beside)
         except Exception:
             log.exception("task_results_not_handed", thread_id=run.thread_id, run_id=run.id)
 
@@ -3386,14 +3386,15 @@ class RunManager:
             thread.lane_of if thread.lane_of is not None else await store.started_from(thread.id, STARTED_BESIDE_EVENT)
         )
         if chat_id is not None:
-            self._follow_task_run(run, chat_id, await stored_origin_source(self._runtime, resumed_from))
+            self._follow_task_run(run, chat_id, await stored_origin_source(self._runtime, resumed_from), True)
 
-    def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None) -> None:
+    def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None, beside: bool) -> None:
         """Hand the result of ``run``, a request of the owner's that started beside the run at work in the chat
         ``chat_id`` (a chat of its own, or a lane of it), to that chat when it ends done (item 2759), a lane's however
         it ends (item 4043). Only the owner's own message is followed, once: a helper's, a review's or a run of Dot's
         own hands nothing. ``source`` is the source of the request when ``run`` is the resumption of the run that
-        handled it (:func:`origin_source`)."""
+        handled it (:func:`origin_source`). ``beside`` says that the end was told before item 4043 too: the chat's own
+        run was at work as the task started, or ``run`` goes on from one."""
         origin: str = run.source if source is None else source
         if origin not in APP_MESSAGE_SOURCES or run.parent_run_id is not None or run.id in self._task_runs_followed:
             return
@@ -3402,17 +3403,18 @@ class RunManager:
             return
         self._task_runs_followed.add(run.id)
         follower: asyncio.Task[None] = asyncio.create_task(
-            self._hand_when_ended(handle, chat_id), name=f"task-result-{run.id}"
+            self._hand_when_ended(handle, chat_id, beside), name=f"task-result-{run.id}"
         )
         self._followers.add(follower)
         follower.add_done_callback(self._followers.discard)
         log.info("task_run_followed", run_id=run.id, chat_id=chat_id)
 
-    async def _hand_when_ended(self, handle: RunHandle, chat_id: str) -> None:
+    async def _hand_when_ended(self, handle: RunHandle, chat_id: str, beside: bool) -> None:
         """Wait for the task run of ``handle`` to end, and hand its result to the chat ``chat_id`` when it ended done,
-        or however a lane's ended, since its note says how (item 4043), but for one started by voice: more runs would
-        ask as spoken ones do (item 2652). What goes wrong is logged: nothing awaits this task, and **Send to the
-        chat** still hands the result."""
+        or however a lane's ended, since its note says how (item 4043). A lane's run that asks as a spoken one, started
+        by voice or sent spoken words since, is told only where it was before that item (``beside``, and done): the run
+        that reads its note asks so too (item 2652), and more notes would make runs ask that did not. What goes wrong is
+        logged: nothing awaits this task, and **Send to the chat** still hands the result."""
         await handle.finished.wait()
         self._task_runs_followed.discard(handle.run_id)
         if self._stopping:
@@ -3420,9 +3422,12 @@ class RunManager:
         try:
             run: RunRecord = await self._runtime.store.get_run(handle.run_id)
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
-            told: bool = thread.lane_of is not None and not await self._marked_spoken(run.id)
+            lane: bool = thread.lane_of is not None
+            spoken: bool = lane and await self._marked_spoken(run.id)
+            if spoken and not beside:
+                return
             # A run still shown at work is one whose end is not stored: it has not ended to be told of.
-            if run.status == "done" or (told and run.status not in WORKING_STATUSES):
+            if run.status == "done" or (lane and not spoken and run.status not in WORKING_STATUSES):
                 await self._hand_task_result(run, chat_id, "auto")
         except Exception:
             log.exception("task_result_not_handed", run_id=handle.run_id, chat_id=chat_id)
@@ -3822,7 +3827,7 @@ class RunManager:
             )
             # The chat of its own hands its result to this chat when it ends (item 2759); a lane is followed as it
             # starts (:meth:`_task_run_started`).
-            self._follow_task_run(run, thread_id, None)
+            self._follow_task_run(run, thread_id, None, True)
         await self._runtime.bus.emit(
             holder.run_id,
             STARTED_BESIDE_EVENT,
