@@ -72,6 +72,9 @@ def test_read_only_tools_are_marked_so_that_calls_run_side_by_side() -> None:
 def test_a_commands_description_is_its_title() -> None:
     args: ShellArgs = ShellArgs.model_validate({"command": "ls", "description": "List the files"})
     assert args.title == "List the files"
+    both: ShellArgs = ShellArgs.model_validate({"command": "ls", "title": "Dosyaları listele", "description": "List"})
+    assert both.title == "Dosyaları listele", "a call that gives both is not refused (item 4112)"
+    assert ShellArgs.model_validate({"command": "ls", "title": None, "description": "List"}).title == "List"
     assert "description" not in build_shell_tool().spec.parameters["properties"]
 
 

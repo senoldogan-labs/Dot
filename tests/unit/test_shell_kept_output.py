@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -323,8 +324,9 @@ async def test_crlf_output_is_shown_with_its_own_separators(tmp_path: Path, monk
     assert b"line 1\r\nline 2\r\n" in await asyncio.to_thread(kept.read_bytes)
 
 
+@pytest.mark.parametrize("keeps", [True, False])
 async def test_a_secret_cut_by_the_over_cap_edges_is_masked_in_file_and_result(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keeps: bool
 ) -> None:
     first = "Qw7zX9kLm2Np5Rs8Tv3Wy6Ab1Cd4Ef7Gh0JkMn4P"
     second = "Zx3Qw9Er8Ty2Ui5Op7As4Df6Gh1Jk3Lz9XcVb5Nm"
@@ -336,12 +338,37 @@ async def test_a_secret_cut_by_the_over_cap_edges_is_masked_in_file_and_result(
     body[shell._HEAD_BYTES - 30 : shell._HEAD_BYTES - 30 + 40] = first.encode()  # 30 chars kept at the head's end
     tail_start = total - shell._TAIL_BYTES
     body[tail_start - 10 : tail_start - 10 + 40] = second.encode()  # 30 chars kept at the tail's start
-    result: ToolResult = await _run(monkeypatch, tmp_path, _chunks(bytes(body)))
-    kept: Path = _kept_file(result, tmp_path)
-    text: str = await asyncio.to_thread(kept.read_text, encoding="utf-8")
+    result: ToolResult = await _run(monkeypatch, tmp_path, _chunks(bytes(body)), keep_long_output=keeps)
+    # A run that keeps no file (item 4112) shows the same start and end, and showed both pieces.
+    text: str = result.text
+    if keeps:
+        text = await asyncio.to_thread(_kept_file(result, tmp_path).read_text, encoding="utf-8")
     for fragment in (first[:30], second[-30:]):
         assert fragment not in text and fragment not in result.text
     assert "***\n[..." in text and "...]\n***" in text
+
+
+def test_a_cut_through_a_letter_leaves_no_piece_of_a_secret(tmp_path: Path) -> None:
+    """Item 4112: a letter of two bytes cut in the middle left a sign of its own between the edge and the secret's
+    start, which then stood in the result as it was."""
+    secret: str = "Geçit-şifresi-4112-ğüvenli"
+    head: str = f"start {secret}".encode()[: len("start Geçit-".encode()) + 1].decode(errors="replace")
+    tail: str = f"{secret} end".encode()[-len("üvenli end".encode()) - 1 :].decode(errors="replace")
+    assert head.endswith("\N{REPLACEMENT CHARACTER}") and tail.startswith("\N{REPLACEMENT CHARACTER}")
+    shown: str = shell._long_result("[exit 0]", head, tail, 123, tmp_path, False, 100_000, (secret,), ())
+    assert "Geçit" not in shown and "venli" not in shown and shown.count("***") == 2
+
+
+def test_a_million_blank_lines_are_not_held_to_be_counted() -> None:
+    """Item 4112: every line was kept with its places, 1 GB for the 8 MiB an output may have."""
+    body: str = "\n" * 1_000_000
+    tracemalloc.start()
+    try:
+        counted: tuple[int, int, int] = (line_count(body), leading_lines(body, 100)[1], trailing_lines(body, 100)[1])
+        held: int = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert counted == (1_000_000, 100, 100) and held < 1_000_000, held
 
 
 def test_a_secret_fragment_at_a_cut_edge_is_masked_in_what_is_shown(tmp_path: Path) -> None:
