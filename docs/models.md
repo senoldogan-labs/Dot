@@ -612,7 +612,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   run to run: the next message resumes it, with everything the runs before it read and did, and it hears what the chat
   said on other models since. A run you stop keeps it too (item 2434), so your next message goes on from where the work
   was, told first that the stopped task is no longer in force unless the message asks for it; so does a run cut at its
-  limits or cut after its finish. Dot counts the messages the session took in, so a resumed session never hears one
+  limits or cut after its finish, and one the plan's limit ended, not marked as stopped (item 4059). Dot counts the messages the session took in, so a resumed session never hears one
   twice, and one it missed (written in the last seconds before a stop) comes with the next message. A kept session
   holds what its runs read: when the run that left it was tainted (it read a page, a mail or other content others can
   write, and no word of yours cleared that), a run that goes on in it without your own words (a schedule, a watcher, a
@@ -646,14 +646,17 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   helper, the work an agent is given) works in a Claude Code session of its own, told the chat's
   newest messages with its first message, and leaves the chat's kept session as it was (item 2475); a lane of a chat
   with several tasks is a chat of its own and has its own session. A run whose
-  reply was cut at the model's output limit or that ended in an error lets the session go, and so does a rewind: the next run
+  reply was cut at the model's output limit or that ended in an error other than the plan's limit lets the session go,
+  and so does a rewind: the next run
   starts a new one that hears the chat with its first message, and so does a run whose kept session Claude Code no
   longer has or cannot take up again. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind it as they bind OpenCode's agent, and a reply cut at the model's output
   limit ends the run failed. When the sign-in to the plan has ended (it expired or was revoked), the run ends failed and says to run
   `claude` once in Terminal and sign in again; it is not tried again (item 3753). When the plan's window is used up and your plan's extra usage does not take the calls
   past it, the run ends failed and says which window and when it resets: nothing moves the run to another model on its
-  own. A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
+  own. Its session stays for the chat's next message. A run that goes on from another one (**Continue**) is told to
+  look again at what that run found only when the session it works in did not take its steps: none is resumed, or
+  it took nothing of that run in, or another model did that run. A run on extra usage goes on (item 2385), and a passing "rate limit" of the API is a failure, not the plan's
   limit; an eval stops at a window used up all the same, as extra usage is paid. A program that writes nothing for
   `[providers.claude_code] silence_s` (600 s) while none of Dot's tools works for it is ended, and the run fails saying
   so. A program that ends before its result with nobody ending it (killed from outside, crashed, exited by itself) is
