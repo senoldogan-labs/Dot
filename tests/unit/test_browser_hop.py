@@ -48,7 +48,7 @@ async def _answer(tmp_path: Path, error: str, closed: bool, allowed: bool) -> tu
     )
     cdp = _Cdp(PlaywrightError(error))
     with capture_logs() as logs:
-        await session._answer_hop(cdp, _Page(closed), "id-1", "https://example.com/a.js", allowed)  # type: ignore[arg-type]
+        await session._answer_hop(cdp, _Page(closed), "id-1", "https://example.com/a.js", allowed, {})  # type: ignore[arg-type]
     return cdp.sent, _warnings(logs)
 
 

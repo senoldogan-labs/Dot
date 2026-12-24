@@ -669,7 +669,9 @@ Both modes share what follows.
   every request is checked as Chrome sends it, not only the address a tool opens: a page (in a tab, and each hop of a
   redirect) must pass both lists, and anything a page loads (a script, a picture, a fetch, a worker) must be neither a
   blocked host nor Dot's interface, so a page of an allowed site still loads its parts from wherever it keeps them; what
-  a page makes itself (`blob:` and `data:` addresses) reaches no server and passes. In your Chrome (`mode = "attach"`)
+  a page makes itself (`blob:` and `data:` addresses) reaches no server and passes. A form somebody sends goes once:
+  Back, Forward and Reload, whoever goes there, ask for the page that answered it by its address, with nothing the
+  form sent (item 4111). In your Chrome (`mode = "attach"`)
   Dot holds none of its requests, so as not to slow or stall your own tabs.
   What is not held is judged where it lands (item 554): a tab of Dot's on a refused address, and a frame of its page on
   one, is reset before anything is read from it or done in it. Every view, text, picture and search of a tab, every

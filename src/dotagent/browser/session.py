@@ -106,6 +106,7 @@ from dotagent.browser.driver import (
     wait_for_text_or_dialog,
 )
 from dotagent.browser.extract import ExtractedRecords, extract_records, render_records
+from dotagent.browser.form_frames import FormFrames
 from dotagent.browser.handoff import WindowEnd, close_window, open_window, wait_passed
 from dotagent.browser.human_check import PressGuard, pass_human_check, went_on
 from dotagent.browser.keychain import KeychainMode, keychain_switches, playwright_defaults_to_drop, read_keychain_mode
@@ -435,6 +436,14 @@ _PUBLIC_HOST_TTL_S: float = 30.0
 _PUBLIC_LOOK_TIMEOUT_S: float = 5.0
 _FETCH_PATTERNS: list[dict[str, str]] = [{"urlPattern": "*", "requestStage": "Request"}]
 _DOCUMENT_RESOURCE: str = "Document"
+# What Dot asks Chrome about a frame that sent a form (item 4111): its documents alone.
+_FETCH_DOCUMENTS: list[dict[str, str]] = [{**_FETCH_PATTERNS[0], "resourceType": _DOCUMENT_RESOURCE}]
+# The navigations that ask for a page the tab showed before, as Chrome names them (item 4111): one that was the answer
+# of a form sends the form again. The headers of a form's request say what it sends.
+_ASKED_AGAIN: frozenset[str] = frozenset(
+    {"reload", "reloadBypassingCache", "restore", "restoreWithPost", "historyDifferentDocument"}
+)
+_FORM_HEADERS: frozenset[str] = frozenset({"content-type", "content-length", "origin"})
 _BLOCKED_BY_CLIENT: str = "ERR_BLOCKED_BY_CLIENT"
 _ABORT_REASON: str = "blockedbyclient"
 _FAIL_REASON: str = "BlockedByClient"
@@ -592,10 +601,21 @@ class _Paused:
     url: str
     resource_type: str
     frame_id: str
+    method: str
+    headers: tuple[tuple[str, str], ...]
+    # The navigation a document's request is of, as ``Page.frameStartedNavigating`` names it (``loaderId``).
+    loader_id: str
 
     @property
     def navigation(self) -> bool:
         return self.resource_type == _DOCUMENT_RESOURCE
+
+    def by_address(self) -> dict[str, object]:
+        """What makes Chrome ask for the page by its address, with nothing of the form it was the answer of."""
+        kept: list[dict[str, str]] = [
+            {"name": name, "value": value} for name, value in self.headers if name.lower() not in _FORM_HEADERS
+        ]
+        return {"method": "GET", "postData": "", "headers": kept}
 
 
 def paused_request(event: Mapping[str, object]) -> _Paused | None:
@@ -609,11 +629,19 @@ def paused_request(event: Mapping[str, object]) -> _Paused | None:
     url: object = request.get("url")
     if not isinstance(url, str):
         return None
+    method: object = request.get("method")
+    headers: object = request.get("headers")
+    loader_id: object = event.get("networkId")
     return _Paused(
         request_id=request_id,
         url=url,
         resource_type=resource_type if isinstance(resource_type, str) else "",
         frame_id=frame_id if isinstance(frame_id, str) else "",
+        method=method if isinstance(method, str) else "",
+        headers=tuple((str(name), str(value)) for name, value in headers.items())
+        if isinstance(headers, Mapping)
+        else (),
+        loader_id=loader_id if isinstance(loader_id, str) else "",
     )
 
 
@@ -627,6 +655,12 @@ def main_frame_id(tree: Mapping[str, object]) -> str | None:
         return None
     identifier: object = frame.get("id")
     return identifier if isinstance(identifier, str) else None
+
+
+async def _ask_for_navigations(cdp: CDPSession) -> None:
+    """Have ``cdp`` tell of the navigations of its frame; one whose frame is gone meanwhile has none to tell of."""
+    with contextlib.suppress(PlaywrightError):
+        await cdp.send("Page.enable")
 
 
 def main_page_of(request: Request) -> Page | None:
@@ -1439,6 +1473,10 @@ class BrowserSession:
         # The pages of Dot's own Chrome whose requests a Fetch session of their own judges (:meth:`_guard_hops`), each
         # with the setting up of its session, which a navigation of the page waits for.
         self._guarded: dict[Page, asyncio.Task[None]] = {}
+        # The navigations of each page, and of its frames, to what they showed before, until their request is answered
+        # (item 4111): going back to a page brings its frames back too.
+        self._asked_again: dict[Page, set[str]] = {}
+        self._form_frames: FormFrames = FormFrames(self._listen_to_frame)
         # The pages whose requests the web tools hold to the public internet, each before it is sent (item 1319): the
         # scratch tab of a read for them, and the run's tab while a crawl renders a page in it. Only in Dot's own
         # Chrome, whose requests Dot answers; no other tab is in it, so the browser tools reach what they did.
@@ -1851,6 +1889,8 @@ class BrowserSession:
         self._chrome_pid = None
         self._refusals.clear()
         self._guarded.clear()
+        self._asked_again.clear()
+        self._form_frames.clear()
         self._kept_out.clear()
         self._orphans.clear()
         self._orphan_checking.clear()
@@ -3401,10 +3441,13 @@ class BrowserSession:
                 allowed = False
                 self._refuse_non_public(sender, main_page_of(request), request.url, request.resource_type, why)
         try:
-            if allowed:
-                await route.continue_()
-            else:
+            if not allowed:
                 await route.abort(_ABORT_REASON)
+            elif await self._form_frames.before(request):
+                kept = {name: value for name, value in request.headers.items() if name.lower() not in _FORM_HEADERS}
+                await route.continue_(method="GET", post_data="", headers=kept)
+            else:
+                await route.continue_()
         except PlaywrightError as error:
             _log.info(
                 "browser_request_unanswered",
@@ -3416,7 +3459,8 @@ class BrowserSession:
         """Ask Chrome about every request of ``page`` through a Fetch session of the tab's own, redirect hops included:
         the route of the context is asked about the first address of a navigation only (measured 2026-10-15: of
         localhost → 302 → Dot's port, the route saw localhost and Chrome fetched Dot's port). A frame of another site,
-        which Chrome runs as a target of its own, is not reached from here; the route sees its first requests.
+        which Chrome runs as a target of its own, is not reached from here; the route sees its first requests, and one
+        that sent a form is listened to by itself (:class:`FormFrames`).
 
         The session is set up once per page, and every call returns only once Chrome has it: a navigation that starts
         before then is not asked about at all (measured 2026-10-16: the guard begun when Chrome announced a new tab was
@@ -3436,11 +3480,28 @@ class BrowserSession:
         try:
             cdp: CDPSession = await page.context.new_cdp_session(page)
             main: str | None = main_frame_id(await cdp.send("Page.getFrameTree"))
-            cdp.on("Fetch.requestPaused", partial(self._on_paused, cdp, page, main))
+            self._hear(cdp, page, main)
+            await cdp.send("Page.enable")
             await cdp.send("Fetch.enable", {"patterns": _FETCH_PATTERNS})
         except PlaywrightError:
             self._guarded.pop(page, None)
             raise
+
+    def _hear(self, cdp: CDPSession, page: Page, main: str | None) -> None:
+        """Judge what ``cdp`` will tell of the requests of ``page``, whose main frame is ``main``."""
+        cdp.on("Fetch.requestPaused", partial(self._on_paused, cdp, page, main))
+        cdp.on("Page.frameStartedNavigating", partial(self._on_navigating, page))
+
+    async def _listen_to_frame(self, cdp: CDPSession, page: Page) -> None:
+        """Judge the documents that a frame of ``page`` asks for, which Chrome runs as a target of its own
+        (:class:`FormFrames`)."""
+        self._hear(cdp, page, "")
+        # Chrome tells of navigations from the moment it is asked, but says so only once the frame's own request went
+        # through, which waits for this.
+        asking: asyncio.Task[None] = asyncio.create_task(_ask_for_navigations(cdp))
+        self._answering.add(asking)
+        asking.add_done_callback(self._answering.discard)
+        await cdp.send("Fetch.enable", {"patterns": _FETCH_DOCUMENTS})
 
     async def _guard_quietly(self, page: Page) -> None:
         """:meth:`_guard_hops` for a page that nothing waits for: one that closed meanwhile needs no guard, and one
@@ -3458,6 +3519,7 @@ class BrowserSession:
 
     def _forget_page(self, page: Page) -> None:
         self._guarded.pop(page, None)
+        self._asked_again.pop(page, None)
         self._refusals.pop(page, None)
         self._public_only_pages.discard(page)
 
@@ -3485,6 +3547,14 @@ class BrowserSession:
         self._public_hosts[key] = (now + _PUBLIC_HOST_TTL_S, why)
         return why
 
+    def _on_navigating(self, page: Page, event: Mapping[str, object]) -> None:
+        """Keep a navigation of ``page`` that starts, and whether it asks for a page it showed before (item 4111)."""
+        navigation: str = str(event.get("loaderId"))
+        again: bool = event.get("navigationType") in _ASKED_AGAIN
+        if again:
+            self._asked_again.setdefault(page, set()).add(navigation)
+        self._form_frames.started(page, navigation, str(event.get("url")), again)
+
     def _on_paused(self, cdp: CDPSession, page: Page, main: str | None, event: Mapping[str, object]) -> None:
         task: asyncio.Task[None] = asyncio.create_task(self._answer_paused(cdp, page, main, event))
         self._answering.add(task)
@@ -3497,7 +3567,7 @@ class BrowserSession:
             _log.warning("browser_hop_unreadable", fields=sorted(event))
             request_id: object = event.get("requestId")
             if isinstance(request_id, str):
-                await self._answer_hop(cdp, page, request_id, "", False)
+                await self._answer_hop(cdp, page, request_id, "", False, {})
             return
         # The main frame's navigation is the page's; when its id is not known, any navigation is taken for it. A
         # request of the main frame is sent by the document the frame shows; for a request of another frame no document
@@ -3512,7 +3582,14 @@ class BrowserSession:
             if why is not None:
                 allowed = False
                 self._refuse_non_public(page, navigated, paused.url, paused.resource_type, why)
-        await self._answer_hop(cdp, page, paused.request_id, paused.url, allowed)
+        # A form is sent when somebody sends it, and never again by Back, Forward or Reload, whoever goes there (the
+        # run, the owner from the phone, the page itself): Dot's Chrome keeps no cache to bring its answer back from,
+        # and asks nobody whether the form may go twice. The page is asked for by its address instead (item 4111).
+        asked: set[str] = self._asked_again.get(page, set())
+        again: bool = paused.method == "POST" and paused.loader_id in asked
+        asked.discard(paused.loader_id)
+        changed: dict[str, object] = paused.by_address() if again else {}
+        await self._answer_hop(cdp, page, paused.request_id, paused.url, allowed, changed)
 
     def _refuse_non_public(self, page: Page, navigated: Page | None, url: str, resource_type: str, why: str) -> None:
         """Keep and log the refusal of a request to a non-public address (item 1319): a navigation is kept for the error
@@ -3526,14 +3603,16 @@ class BrowserSession:
             reason=f"{why}; {_NOT_PUBLIC_MESSAGE}",
         )
 
-    async def _answer_hop(self, cdp: CDPSession, page: Page, request_id: str, url: str, allowed: bool) -> None:
-        """Let the request ``request_id`` go on, or fail it as blocked by the client. A page that closed under its
-        request, or that cancelled or finished the request before this answer came (:data:`_REQUEST_GONE`), has nothing
-        left to answer: the first is not logged and the second only at debug level, as it happens with the ordinary
-        traffic of a page. Any other failure to answer is a warning."""
+    async def _answer_hop(
+        self, cdp: CDPSession, page: Page, request_id: str, url: str, allowed: bool, changed: Mapping[str, object]
+    ) -> None:
+        """Let the request ``request_id`` go on, with what is ``changed`` of it, or fail it as blocked by the client. A
+        page that closed under its request, or that cancelled or finished the request before this answer came
+        (:data:`_REQUEST_GONE`), has nothing left to answer: the first is not logged and the second only at debug level,
+        as it happens with the ordinary traffic of a page. Any other failure to answer is a warning."""
         try:
             if allowed:
-                await cdp.send("Fetch.continueRequest", {"requestId": request_id})
+                await cdp.send("Fetch.continueRequest", {"requestId": request_id, **changed})
             else:
                 await cdp.send("Fetch.failRequest", {"requestId": request_id, "errorReason": _FAIL_REASON})
         except PlaywrightError as error:

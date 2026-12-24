@@ -13,12 +13,13 @@ import time
 from collections.abc import AsyncIterator, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 import pytest_asyncio
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page
+from playwright.async_api import Frame, Page
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
@@ -83,6 +84,16 @@ document.getElementById("form").addEventListener("submit", (event) => {
 _CHECKOUT: bytes = b"""<!doctype html><html><head><title>Pay</title></head><body>
 <form method="post" action="/pay">
 <button style="position: fixed; left: 0; top: 0; width: 100vw; height: 100vh">Pay</button></form></body></html>"""
+# A page of two frames, each with that form, from the host its address names: the page's own site or another one.
+_FRAMES: str = "<!doctype html><title>Two</title><iframe name=one src=//HOST/checkout></iframe>"
+_FRAMES += "<iframe name=two src=//HOST/checkout></iframe>"
+# The answer of a form that loads itself again at once; asked for by its address it stands still.
+_RELOADS: bytes = b"<!doctype html><title>Paid</title><script>location.reload()</script>"
+# A form that opens its answer in a window of its own, or in a frame that holds nothing yet, on the site HOST names.
+_ELSEWHERE: str = "<!doctype html><title>Elsewhere</title><iframe name=empty></iframe>"
+_ELSEWHERE += "<form method=post action=//HOST/reloads target=TARGET><button>Pay</button></form>"
+# A page that is one link, to be opened in a tab of its own.
+_LINK: bytes = b"<!doctype html><title>Link</title><a href=/play style='position:fixed;inset:0'>Play</a>"
 _BUTTON: tuple[float, float] = (0.5, 0.5)
 _FIELD: tuple[float, float] = (0.2, 0.08)
 
@@ -100,13 +111,32 @@ class _Site(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        self._answer(_CHECKOUT if self.path in ("/checkout", "/pay") else _PAGE)
+        assert isinstance(self.server, _Site)
+        kind, _, host = self.path.removeprefix("/").partition("/")
+        site: str = f"{host}:{self.server.server_address[1]}"
+        match kind:
+            case "frames-of":
+                self._answer(_FRAMES.replace("HOST", site).encode())
+            case "nested-of":
+                # A frame of ``host`` that holds the frames of the page's own site.
+                self._answer(
+                    f"<!doctype html><title>Out</title><iframe name=out src=//{site}/frames-of/127.0.0.1>".encode()
+                )
+            case "to-window" | "to-frame":
+                target: str = "_blank" if kind == "to-window" else "empty"
+                self._answer(_ELSEWHERE.replace("HOST", site).replace("TARGET", target).encode())
+            case "checkout" | "pay":
+                self._answer(_CHECKOUT)
+            case "link":
+                self._answer(_LINK)
+            case _:
+                self._answer(_PAGE)
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers["Content-Length"] or 0))
         assert isinstance(self.server, _Site)
         self.server.posts += 1
-        self._answer(_CHECKOUT)
+        self._answer(_RELOADS if self.path == "/reloads" else _CHECKOUT)
 
     def _answer(self, body: bytes) -> None:
         self.send_response(200)
@@ -397,6 +427,162 @@ async def test_reloading_the_answer_of_a_form_does_not_send_the_form_again(
         await session.send_input("pay", _batch({"kind": "go", "to": "reload"}), hold)
     assert (site.posts, page.url) == (1, f"{site.base}{shown}")
     assert await _read(session, "pay", "typeof window.stamp") == "undefined"
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("way", ["the owner", "the run", "the page's own back", "the page's own reload"])
+async def test_a_form_is_never_sent_again_by_going_back_to_its_answer(
+    session: BrowserSession, site: _Site, way: str
+) -> None:
+    """Item 4111: Dot's Chrome keeps no cache of pages, so going back to the answer of a form sent the form again: an
+    order, a payment. The page is asked for by its address instead, and a form sent anew still goes."""
+    await session.open_url("back", f"{site.base}/checkout", True)
+    hold: ScreenHold = ScreenHold(True)
+    page: Page = session._threads["back"].tabs[0].page
+    site.posts = 0
+    async with page.expect_navigation():
+        await session.send_input("back", _tap(_BUTTON), hold)
+    if way != "the page's own reload":
+        await session.open_url("back", f"{site.base}/play", False)
+    async with page.expect_navigation(url=f"{site.base}/pay"):
+        if way == "the owner":
+            await session.send_input("back", _batch({"kind": "go", "to": "back"}), hold)
+        elif way == "the run":
+            await session.back("back", True)
+        else:
+            await page.evaluate("history.back()" if way == "the page's own back" else "location.reload()")
+    assert site.posts == 1
+    async with page.expect_navigation():
+        await session.send_input("back", _tap(_BUTTON), hold)
+    assert site.posts == 2, "a form somebody sends goes"
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+async def test_going_back_to_a_page_sends_no_form_of_its_frames_again(
+    session: BrowserSession, site: _Site, host: str
+) -> None:
+    """Item 4111: a page comes back with its frames, each at the form it sent last. A bank's check of a card runs in
+    such a frame, of another site."""
+    await session.open_url("frames", f"{site.base}/frames-of/{host}", True)
+    page: Page = session._threads["frames"].tabs[0].page
+    site.posts = 0
+    for name in ("one", "two"):
+        async with page.expect_event("framenavigated"):
+            await page.frame_locator(f"[name={name}]").locator("button").click()
+    assert site.posts == 2
+    await session.open_url("frames", f"{site.base}/play", False)
+    await session.back("frames", True)
+    await page.wait_for_load_state()
+    assert site.posts == 2 and [frame.name for frame in page.frames] == ["", "one", "two"]
+
+
+async def _takes(frame: Frame, script: str) -> None:
+    """Have ``frame`` run ``script``, which takes it elsewhere, and wait until it is there."""
+    async with frame.page.expect_event("framenavigated"):
+        await frame.evaluate(f"void setTimeout(() => {{ {script} }}, 0)")
+    await frame.wait_for_load_state()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+@pytest.mark.parametrize("way", ["the owner", "the frame's own back", "the frame's own reload"])
+async def test_a_frame_that_stays_sends_its_form_once(
+    session: BrowserSession, site: _Site, host: str, way: str
+) -> None:
+    """Item 4111: Chrome runs a frame of another site as a target of its own, and the tab's session said nothing of what
+    it asked for again."""
+    await session.open_url("stays", f"{site.base}/frames-of/{host}", True)
+    page: Page = session._threads["stays"].tabs[0].page
+    frame: Frame | None = page.frame(name="one")
+    assert frame is not None
+    site.posts = 0
+    async with page.expect_event("framenavigated"):
+        await frame.click("button")
+    if way != "the frame's own reload":
+        await _takes(frame, "location.href = '/play'")
+    if way == "the owner":
+        async with page.expect_event("framenavigated"):
+            await session.send_input("stays", _batch({"kind": "go", "to": "back"}), ScreenHold(True))
+    else:
+        await _takes(frame, "history.back()" if way == "the frame's own back" else "location.reload()")
+    assert (site.posts, urlsplit(frame.url).path) == (1, "/pay")
+    await _takes(frame, "document.forms[0].submit()")
+    assert site.posts == 2, "the same form sent anew goes"
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("then", ["", "location.reload()"])
+@pytest.mark.parametrize("page_of", ["nested-of/localhost", "frames-of/localhost"])
+async def test_a_frame_that_came_back_with_its_page_sends_its_form_once(
+    session: BrowserSession, site: _Site, page_of: str, then: str
+) -> None:
+    """Item 4111, the third review: nobody heard what a frame within a frame of another site asked for, nor what a frame
+    asked for once its page had come back."""
+    await session.open_url("nested", f"{site.base}/{page_of}", True)
+    page: Page = session._threads["nested"].tabs[0].page
+    site.posts = 0
+    frame: Frame | None = page.frame(name="one")
+    assert frame is not None
+    await _takes(frame, "document.forms[0].submit()")
+    await session.open_url("nested", f"{site.base}/play", False)
+    await session.back("nested", True)
+    await page.wait_for_load_state()
+    frame = page.frame(name="one")
+    assert frame is not None
+    if then:
+        await _takes(frame, then)
+    assert (site.posts, urlsplit(frame.url).path) == (1, "/pay")
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("way", ["to-window", "to-frame"])
+async def test_an_answer_that_loads_itself_again_at_once_sends_no_form(
+    session: BrowserSession, site: _Site, way: str
+) -> None:
+    """Item 4111, the third review: the answer asked again before the session of its window or its frame stood."""
+    await session.open_url("at-once", f"{site.base}/{way}/localhost", True)
+    page: Page = session._threads["at-once"].tabs[0].page
+    site.posts = 0
+    await page.click("button")
+    await asyncio.sleep(1.5)
+    assert site.posts == 1
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("modifier", ["Meta", "Shift"])
+async def test_a_tab_the_owners_tap_opened_is_the_chats(session: BrowserSession, site: _Site, modifier: str) -> None:
+    """Item 4090, the third review: Chrome names no opener for it, so nobody saw it and nobody closed it."""
+    await session.open_url("tapped", f"{site.base}/link", True)
+    tabs = session._threads["tapped"].tabs
+    async with tabs[0].page.context.expect_page():
+        await session.send_input("tapped", _modified_tap(_BUTTON, [modifier]), ScreenHold(True))
+    await asyncio.sleep(1.0)
+    assert [urlsplit(tab.page.url).path for tab in tabs] == ["/link", "/play"] and not session._orphans
+
+
+@pytest.mark.browser
+async def test_a_frame_that_left_its_site_and_came_back_sends_its_next_form_once(
+    session: BrowserSession, site: _Site
+) -> None:
+    """Item 4111, the review: Chrome drops the target of a frame that goes to its page's site, and gives it one of the
+    same id when it leaves again: the session of the first was kept, which was gone."""
+    elsewhere: str = site.base.replace("127.0.0.1", "localhost")
+    await session.open_url("returns", f"{site.base}/frames-of/localhost", True)
+    page: Page = session._threads["returns"].tabs[0].page
+    frame: Frame | None = page.frame(name="one")
+    assert frame is not None
+    site.posts = 0
+    steps: tuple[str, ...] = (
+        "document.forms[0].submit()",
+        f"location.href = '{site.base}/play'",
+        f"location.href = '{elsewhere}/checkout'",
+        "document.forms[0].submit()",
+        "location.reload()",
+    )
+    for step in steps:
+        await _takes(frame, step)
+    assert (site.posts, frame.url) == (2, f"{elsewhere}/pay")
 
 
 @pytest.mark.browser
