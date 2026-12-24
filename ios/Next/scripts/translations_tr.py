@@ -141,7 +141,6 @@ TR: dict[str, str] = {
     "helper.role": "Yardımcı",
     # Item 2759: a task's result handed to the chat it is a task of.
     "Send to the chat": "Sohbete gönder",
-    "A task's result reached this chat: %@": "Bir görevin sonucu bu sohbete geldi: %@",
     "The result went to %@": "Sonuç %@ sohbetine gönderildi",
     "This result was already sent to %@": "Bu sonuç %@ sohbetine zaten gönderildi",
     # Item 2756: a task whose end the owner has not seen.

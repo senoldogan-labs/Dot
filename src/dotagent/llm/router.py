@@ -25,6 +25,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm import reach
 from dotagent.llm.anthropic import FAST_MODE_MODELS, AnthropicProvider
 from dotagent.llm.antigravity import AntigravityProvider
+from dotagent.llm.call_markup import reply_without_call_markup
 from dotagent.llm.calls import CANCELLED, CallOrigin, CallRecorder, ModelCall, rank_of
 from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER, ClaudeCodeProvider
 from dotagent.llm.context_overflow import is_context_overflow
@@ -544,7 +545,7 @@ class ModelRouter:
                 # Only a foreground step is told that its call waits (item 3892), as only it is told of a call being
                 # written: the caller sets ``waiting`` for that step alone.
                 with noted_in(sent), telling_waits(waiting):
-                    reply: ModelReply = await _observed_reply(provider, ranked, timed, preparing)
+                    answered: ModelReply = await _observed_reply(provider, ranked, timed, preparing)
         except asyncio.CancelledError:
             await self._record_failure(
                 _failed(ref, request, origin, time.monotonic() - started, _first(first), None, sent)
@@ -559,6 +560,10 @@ class ModelRouter:
                 await self._tell_money(ref, begun, error.message if isinstance(error, DotError) else str(error))
             raise
         self._end_pause(ref, before, served)
+        # A call the server did not read stays in the words: cut here, before a run stores or replays them (item 4042).
+        reply: ModelReply = reply_without_call_markup(answered)
+        if reply is not answered:
+            log.warning("model_call_markup_cut", model=ref.label, run_id=origin.run_id, purpose=origin.purpose)
         await self._recorder(_answered(ref, request, origin, time.monotonic() - started, _first(first), reply, sent))
         return reply
 

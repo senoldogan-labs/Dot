@@ -500,6 +500,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   wires) is never taken as the answer either (item 552): with words, it goes the text-based refusal way (the one note
   with the task's grounds, item 1889); with no words at all, the run ends at once, failed under "The model declined
   this task", with no move to a standby model (item 3043).
+- The markup a model writes its tool calls in (DeepSeek's `DSML` tags between full-width bars) is cut out of a reply
+  and of a `finish`'s answer before anything is stored, shown or sent to the model again, and the daemon logs
+  `model_call_markup_cut` (item 4042). Only markup that stands as a call goes: a call written whole as words, or its
+  closing half at the end. A tag that prose or a code block talks about stays. A call written as words is not run, and
+  a reply that was nothing else counts as an empty one. Words streamed while a reply is written are not cut. The phone
+  cuts the same from answers stored before.
 - A `finish` in the same reply as a call that did not work (an error, a refusal of the policy, a step kept for you; the
   plan's bookkeeping apart) does not end the run: its answer was written before the model saw the result. The run is
   sent back once with a note naming the call, and the timeline's data has a `finish_after_failure` event (item 552).
@@ -856,9 +862,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   keeps a
   `result_sent_to_chat` event (the chat, `auto` or `owner`, and the run that read it), and pressing it again says
   *This result was already sent to <chat>*. A helper's or a review's chat, a chat that is no task of another and a
-  task at work are refused. The chat draws the note as Dot's line, *A task's result reached this chat: <task> with
-  <who>: <its start>* (the `steer` event's `source: "task_result"` and `shown`), in the run's work as a helper's
-  report is, and in an earlier turn too, never as the owner's message.
+  task at work are refused. The chat draws the note as one line, *Task finished: <task>*, cut at its end (the `steer`
+  event's `source: "task_result"`, `shown` and `task_thread_id`), in the run's work as a helper's report is, and in an
+  earlier turn too, never as the owner's message; a tap opens the task's chat, where the result is. None of the result
+  is drawn (item 4042).
 - A message that cannot steer the run at work (a run a Terminal command drives, a free task of a chat with several,
   one that reached the run too late) waits in the chat's queue: it starts as the chat's next
   run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended

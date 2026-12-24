@@ -409,7 +409,7 @@ struct SampleChatScreen: View {
         .sheet(item: $panel) { panel in
             switch panel {
             case .agents: AgentsSheet(helpers: Samples.helpers(now: .now), close: { self.panel = nil })
-            case .files, .queue, .inspector, .model, .plan, .tasks, .chats, .gallery:
+            case .files, .queue, .inspector, .model, .plan, .tasks, .chats, .gallery, .taskResult:
                 EmptyState(
                     title: String(localized: "No changes yet", comment: "Changes panel empty state"), systemImage: "folder",
                     detail: String(localized: "Files the task changes show here.", comment: "Changes panel empty state detail"),
