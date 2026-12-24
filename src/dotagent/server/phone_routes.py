@@ -286,7 +286,6 @@ POST /api/channels/progress
 POST /api/connections/{app_id}
 POST /api/desktop/hold
 POST /api/desktop/hold/challenge
-POST /api/desktop/hold/{hold_id}/input
 POST /api/desktop/permissions
 POST /api/desktop/permissions/open
 POST /api/desktop/remote-input
@@ -420,6 +419,7 @@ PUT /api/teams/{team_id}
 PUT /api/threads/{thread_id}/queue
 PUT /api/vault/items/{item_id}
 PUT /api/web/search/order
+WS /api/desktop/control
 WS /api/voice/live
 """,
 }

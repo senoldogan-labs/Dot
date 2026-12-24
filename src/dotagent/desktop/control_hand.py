@@ -1,0 +1,342 @@
+"""The hand that does what a phone's finger asks, while the phone holds the Mac (item 4027): one thread for each
+connection, which judges each event, posts it under the hold's lock and says what was done.
+
+The lock is held only for the post itself, never while the thread reads the Mac or waits, so an end of the hold is a
+fence: nothing is posted after it, and what the hand pressed is let go by the end itself.
+"""
+
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from dotagent.core.errors import DesktopError
+from dotagent.core.logs import get_logger
+from dotagent.core.types import FrozenModel
+from dotagent.desktop import control_input as events
+from dotagent.desktop.awake import keep_display_awake, let_display_sleep
+from dotagent.desktop.control_events import (
+    ControlBatch,
+    ControlDown,
+    ControlEvent,
+    ControlFling,
+    ControlKey,
+    ControlMove,
+    ControlText,
+    ControlUp,
+    ControlWheel,
+    display_point,
+    merge_backlog,
+    still_wanted,
+)
+from dotagent.desktop.control_target import MainDisplay, Refusal, TargetJudge
+from dotagent.desktop.input import CGEvent, EventSource
+from dotagent.desktop.remote_hold import EndReason, InputClass, Lease, RemoteHold
+from dotagent.desktop.types import Modifier, Point
+
+log = get_logger(__name__)
+
+# How long the thread waits for the next event before it asks whether its hold is still live.
+_IDLE_WAIT_S: float = 0.25
+# The wait after the pointer jumps to a press and after the press itself: some controls arm only at a pointer they saw
+# coming and miss a press of no length.
+_ARM_S: float = 0.008
+_PRESS_S: float = 0.012
+_CHARACTER_S: float = 0.002
+# A button is let go once the phone, which speaks each second while it holds one, has been silent this long.
+_SILENT_S: float = 2.5
+# A scroll that goes on: the time between two steps, what is left of the speed after a second, where it stops.
+_FLING_STEP_S: float = 1 / 120
+_FLING_KEEPS: float = 0.135
+_FLING_STOPS: float = 30.0
+# How many messages may wait: a phone sends at most one a frame, so this many is seconds of them.
+WAITING_LIMIT: int = 600
+
+
+class ControlDone(FrozenModel):
+    kind: Literal["done"] = "done"
+    seq: int
+
+
+class ControlRefused(FrozenModel):
+    kind: Literal["refused"] = "refused"
+    seq: int
+    reason: str
+
+
+class ControlOver(FrozenModel):
+    kind: Literal["ended"] = "ended"
+    reason: EndReason | Literal["replaced"]
+
+
+type ControlTold = ControlDone | ControlRefused | ControlOver
+
+
+@dataclass(frozen=True, slots=True)
+class _Fling:
+    at: Point
+    event: ControlFling
+    vx: float
+    vy: float
+    stepped_at: float
+
+
+class ControlHand(threading.Thread):
+    """The hand of one connection. ``codes`` is where the Mac's keyboard has each character
+    (:func:`~dotagent.desktop.control_input.layout_codes`), ``post`` sends an event to macOS, ``told`` hears what was
+    done, refused and over (on this thread), ``stopped`` says whether the emergency stop is on."""
+
+    def __init__(
+        self,
+        hold: RemoteHold,
+        judge: TargetJudge,
+        codes: dict[str, tuple[int, bool]],
+        post: Callable[[CGEvent], None],
+        told: Callable[[ControlTold], None],
+        stopped: Callable[[], bool],
+    ) -> None:
+        super().__init__(name="phone-hand", daemon=True)
+        self._hold: RemoteHold = hold
+        self._judge: TargetJudge = judge
+        self._post: Callable[[CGEvent], None] = post
+        self._told: Callable[[ControlTold], None] = told
+        self._stopped: Callable[[], bool] = stopped
+        self._source: EventSource = events.private_source()
+        self._codes: dict[str, tuple[int, bool]] = codes
+        self._wake: threading.Condition = threading.Condition()
+        self._waiting: list[tuple[ControlBatch, float]] = []
+        self._closed: bool = False
+        self._heard_at: float = time.monotonic()
+        self._lease: Lease | None = None
+        self._at: Point = judge.display.bounds.center()
+        self._held: events.PressedButton | None = None
+        self._presses: int = 0
+        self._fling: _Fling | None = None
+        # What is left of a scroll below one point, which macOS does not take.
+        self._rest: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def display(self) -> MainDisplay:
+        """The display the picture shows, which every place is a fraction of."""
+        return self._judge.display
+
+    # -- the connection's side -------------------------------------------------------------------------------------
+
+    def take(self, phone_id: str, hold_id: str) -> Lease:
+        """Become the hand of the live hold ``hold_id``; raises ``HoldRefused`` when it is not this phone's."""
+        self._lease = self._hold.attach(phone_id, hold_id, self, self._let_go, self._hold.now())
+        return self._lease
+
+    def submit(self, batch: ControlBatch) -> bool:
+        """Have ``batch`` done after those before it; ``False`` when too much waits already."""
+        assert self._lease is not None, "a hand takes its hold before it hears of a message"
+        now: float = time.monotonic()
+        with self._wake:
+            if len(self._waiting) >= WAITING_LIMIT:
+                return False
+            self._waiting.append((batch, self._lease.lateness.of(batch.at_ms, now)))
+            self._heard_at = now
+            self._wake.notify()
+        return True
+
+    def close(self) -> None:
+        """The connection is gone: nothing that still waits is done, and what is pressed is let go."""
+        with self._wake:
+            self._closed = True
+            self._waiting.clear()
+            self._wake.notify()
+        if self._lease is not None:
+            self._hold.detach(self._lease, self)
+
+    # -- the thread ------------------------------------------------------------------------------------------------
+
+    def run(self) -> None:
+        lease: Lease | None = self._lease
+        assert lease is not None, "a hand takes its hold before it starts"
+        import objc
+
+        awake: subprocess.Popen[bytes] = keep_display_awake()
+        try:
+            while not self._closed:
+                with objc.autorelease_pool():
+                    if not self._hold.holds(lease) or lease.hand is not self:
+                        break
+                    self._round(lease, self._next())
+            if not self._closed:
+                self._told(ControlOver(reason=lease.ended or "replaced"))
+        except Exception:
+            log.exception("desktop_control_failed")
+            self._hold.end_lease(lease, "unwatched")
+            self._told(ControlOver(reason="unwatched"))
+        finally:
+            let_display_sleep(awake)
+
+    def _next(self) -> list[tuple[ControlBatch, float]]:
+        wait_s: float = _IDLE_WAIT_S if self._fling is None else _FLING_STEP_S
+        with self._wake:
+            if not self._waiting and not self._closed:
+                self._wake.wait(wait_s)
+            batches, self._waiting = self._waiting, []
+            return batches
+
+    def _round(self, lease: Lease, batches: Sequence[tuple[ControlBatch, float]]) -> None:
+        if self._stopped():
+            self._hold.end_lease(lease, "revoke")
+            return
+        fresh = [(batch, late_s) for batch, late_s in batches if batch.seq > lease.applied_seq]
+        if fresh:
+            seq: int = fresh[-1][0].seq
+            if not self._hold.begin(lease, self, seq, self._hold.now()):
+                return  # over, or another connection's meanwhile: the loop says which
+            wanted: list[ControlEvent] = []
+            for batch, late_s in fresh:
+                kept = still_wanted(batch.events, late_s)
+                wanted += kept
+                if len(kept) < len(batch.events):
+                    self._told(ControlRefused(seq=batch.seq, reason="late"))
+            for event in merge_backlog(wanted):
+                self._fling = None  # whatever comes after a scroll that runs out stops it
+                self._do(lease, seq, event)
+            self._told(ControlDone(seq=seq))
+        elif self._fling is not None:
+            self._fling_on(lease, self._fling)
+        if self._held is not None and time.monotonic() - self._heard_at > _SILENT_S:
+            log.info("desktop_control_button_let_go", reason="the phone went silent")
+            self._send(lease, "pointer", False, self._let_go)
+
+    def _do(self, lease: Lease, seq: int, event: ControlEvent) -> None:
+        if isinstance(event, ControlUp) and self._held is None:
+            return  # its press was refused, or it was let go already
+        refused: Refusal | None = self._judge.refusal(event, dragging=self._held is not None)
+        if refused is None:
+            self._act(lease, seq, event)
+        elif refused.ends is not None:
+            self._hold.end_lease(lease, refused.ends)
+        else:
+            self._told(ControlRefused(seq=seq, reason=refused.reason))
+            if self._held is not None and isinstance(event, ControlMove | ControlUp):
+                self._drop_the_drag(lease)
+
+    def _act(self, lease: Lease, seq: int, event: ControlEvent) -> None:
+        match event:
+            case ControlMove(x=x, y=y):
+                self._move(lease, display_point(x, y, self.display.bounds))
+            case ControlDown():
+                self._down(lease, event)
+            case ControlUp(x=x, y=y):
+                self._up(lease, display_point(x, y, self.display.bounds))
+            case ControlWheel(x=x, y=y, dx=dx, dy=dy, modifiers=modifiers):
+                self._wheel(lease, display_point(x, y, self.display.bounds), dx, dy, modifiers, acts=True)
+            case ControlFling(x=x, y=y, vx=vx, vy=vy):
+                at: Point = display_point(x, y, self.display.bounds)
+                self._fling = _Fling(at, event, vx, vy, time.monotonic())
+            case ControlKey(chord=chord):
+                self._key(lease, seq, chord)
+            case ControlText(text=text):
+                self._type(lease, seq, text)
+
+    def _send(self, lease: Lease, kind: InputClass, acts: bool, send: Callable[[], None]) -> bool:
+        return self._hold.post(lease, self, kind, acts, send)
+
+    # -- the pointer -----------------------------------------------------------------------------------------------
+
+    def _move(self, lease: Lease, to: Point) -> None:
+        def send() -> None:
+            self._post(events.moved(self._source, to, self._at, self._held))
+            self._at = to
+
+        # A drag goes on for as long as the finger moves, so its moves count as the owner's doing.
+        self._send(lease, "pointer", self._held is not None, send)
+
+    def _down(self, lease: Lease, event: ControlDown) -> None:
+        to: Point = display_point(event.x, event.y, self.display.bounds)
+        if self._held is not None:
+            self._send(lease, "pointer", False, self._let_go)
+        if to != self._at:
+            self._move(lease, to)
+            time.sleep(_ARM_S)
+        self._presses += 1
+        held = events.PressedButton(event.button, event.clicks, event.modifiers, self._presses)
+
+        def send() -> None:
+            self._post(events.pressed(self._source, to, held))
+            self._held = held
+
+        if self._send(lease, "pointer", True, send):
+            time.sleep(_PRESS_S)
+
+    def _up(self, lease: Lease, to: Point) -> None:
+        if to != self._at:
+            self._move(lease, to)
+        self._send(lease, "pointer", True, self._let_go)
+
+    def _let_go(self) -> None:
+        """Release the button the hand holds, where it was last allowed to be. Runs under the hold's lock, from here or
+        from the end of the hold."""
+        held, self._held = self._held, None
+        if held is not None:
+            self._post(events.released(self._source, self._at, held))
+
+    def _drop_the_drag(self, lease: Lease) -> None:
+        """Give up a drag that came over a place it may not reach: Escape first, so that the release drops nothing,
+        where a key may go now (a password prompt would be cancelled by it)."""
+        escape: ControlKey = ControlKey(kind="key", chord="escape")
+        if self._judge.refusal(escape, dragging=False) is None:
+            self._press(lease, events.chord_events(self._source, escape.chord, {}))
+        self._send(lease, "pointer", False, self._let_go)
+
+    def _wheel(self, lease: Lease, at: Point, dx: float, dy: float, modifiers: Sequence[Modifier], acts: bool) -> None:
+        across, along = dx + self._rest[0], dy + self._rest[1]
+        points: tuple[int, int] = (int(across), int(along))
+        self._rest = (across - points[0], along - points[1])
+        if points == (0, 0):
+            return
+
+        def send() -> None:
+            if at != self._at:  # a scroll goes to the window under the pointer
+                self._post(events.moved(self._source, at, self._at, None))
+                self._at = at
+            self._post(events.wheel(self._source, at, points[0], points[1], modifiers))
+
+        self._send(lease, "pointer", acts, send)
+
+    def _fling_on(self, lease: Lease, fling: _Fling) -> None:
+        now: float = time.monotonic()
+        passed: float = now - fling.stepped_at
+        kept: float = _FLING_KEEPS**passed
+        vx, vy = fling.vx * kept, fling.vy * kept
+        if max(abs(vx), abs(vy)) < _FLING_STOPS or self._judge.refusal(fling.event, dragging=False) is not None:
+            self._fling = None
+            return
+        self._fling = _Fling(fling.at, fling.event, vx, vy, now)
+        self._wheel(lease, fling.at, vx * passed, vy * passed, fling.event.modifiers, acts=False)
+
+    # -- the keyboard ----------------------------------------------------------------------------------------------
+
+    def _press(self, lease: Lease, press: Sequence[CGEvent]) -> bool:
+        def send() -> None:
+            for event in press:
+                self._post(event)
+
+        return self._send(lease, "keyboard", True, send)
+
+    def _key(self, lease: Lease, seq: int, chord: str) -> None:
+        try:
+            press: tuple[CGEvent, ...] = events.chord_events(self._source, chord, self._codes)
+        except DesktopError:
+            self._told(ControlRefused(seq=seq, reason="the Mac's keyboard has no such key"))
+            return
+        self._press(lease, press)
+
+    def _type(self, lease: Lease, seq: int, text: str) -> None:
+        for press in events.typed(self._source, text):
+            if not self._judge.keeps_the_keyboard():
+                self._told(ControlRefused(seq=seq, reason="the keyboard went elsewhere while typing"))
+                return
+            if self._stopped():
+                return  # the next round ends the hold
+            if not self._press(lease, press):
+                return
+            time.sleep(_CHARACTER_S)

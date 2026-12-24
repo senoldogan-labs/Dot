@@ -1,13 +1,15 @@
-"""Item 3499 slice 1: the inert guard layer for live Mac control from the phone.
+"""Who holds the Mac from a phone (items 3499 and 4027): the signed-enable allowlist, one-use challenges, the single
+lease and its end. In memory only, so a restart forgets all of it.
 
-Pure and in memory only: the signed-enable allowlist, one-use challenges, the single lease, refused
-targets and inert receipts. Nothing here sends input; a restart forgets all of it.
+It posts no input itself: :meth:`RemoteHold.post` runs the caller's post under the lock while the lease is live, so
+that an end is a fence, and the end has the lease's own hand let go of what it pressed (``Lease.let_go``).
 """
 
 import asyncio
 import hashlib
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -19,18 +21,23 @@ from typing import Concatenate, Literal
 from dotagent.core.errors import ToolExecutionError, ToolSteer
 from dotagent.core.logs import get_logger
 from dotagent.desktop.call_stop import WorkerStop
-from dotagent.desktop.safety import app_role, is_secrets_app
+from dotagent.desktop.control_events import Lateness
 
 log = get_logger(__name__)
 
 InputClass = Literal["pointer", "keyboard"]
-EndReason = Literal["drop", "expiry", "revoke", "setting_off", "unpair", "locked", "physical", "unwatched"]
+EndReason = Literal[
+    "drop", "expiry", "idle", "revoke", "setting_off", "unpair", "locked", "display_changed", "physical", "unwatched"
+]
 
 TTL_S = CHALLENGE_WINDOW_S = 60.0
 _DRAIN_WINDOW_S = 120.0  # one request; covers the 110 s script cap plus cleanup
 _WORKER_HANDOVER_S = 5.0  # from the first verified busy take, regardless of worker age
 _worker_now = time.monotonic  # time awake: a worker gets none of its five seconds while the Mac sleeps
-HARD_CAP_S = 15 * 60.0
+HARD_CAP_S = 60 * 60.0
+# How long a lease goes on without a press, a scroll, a key or text that was posted: a phone put down with the picture
+# open gives the Mac back.
+IDLE_S = 5 * 60.0
 _NONCE_BYTES: int = 16  # 128 bits
 _LOCKED_APPS: frozenset[str] = frozenset({"loginwindow", "securityagent"})
 
@@ -93,7 +100,6 @@ class TargetFacts:
     screen_state: str
     frontmost_name: str
     frontmost_bundle: str | None
-    secure_event_input: bool
     tcc_or_admin_prompt: bool
 
 
@@ -104,29 +110,12 @@ def _at_the_login(facts: TargetFacts) -> bool:
     return front in _LOCKED_APPS and not (front == "securityagent" and facts.tcc_or_admin_prompt)
 
 
-def locks_the_mac(facts: TargetFacts) -> bool:
-    """A lock, the login window or secure event input: the hold ends, not just the batch (review C4)."""
-    return facts.screen_state != "ready" or _at_the_login(facts) or facts.secure_event_input
-
-
 def refused_reason(facts: TargetFacts) -> str | None:
-    checks: tuple[tuple[bool, str], ...] = (
-        (facts.screen_state != "ready", f"the screen is {facts.screen_state}"),
-        (_at_the_login(facts), "the login window is frontmost"),
-        (facts.secure_event_input, "secure event input is on"),
-        (facts.tcc_or_admin_prompt, "a system permission prompt is frontmost"),
-        (is_secrets_app(facts.frontmost_name, facts.frontmost_bundle), "a secrets app is frontmost"),
-        (app_role(facts.frontmost_name, facts.frontmost_bundle) == "dot", "Dot itself is frontmost"),
-    )
-    return next((reason for refused, reason in checks if refused), None)
-
-
-@dataclass(frozen=True)
-class Receipt:
-    action_class: InputClass | Literal["release"]
-    count: int
-    frame_generation: int | None
-    pressed: str | None = None
+    """Why no hold starts: only a Mac that cannot be used at all. What stands in front, a prompt or a password field
+    is judged for each event, by what it would reach (:mod:`dotagent.desktop.control_target`)."""
+    if facts.screen_state != "ready":
+        return f"the screen is {facts.screen_state}"
+    return "the login window is frontmost" if _at_the_login(facts) else None
 
 
 @dataclass(frozen=True)
@@ -157,13 +146,24 @@ class Lease:
     scope: Scope
     started_at: float
     expires_at: float
-    receipts: list[Receipt] = field(default_factory=list)
-    pressed: list[str] = field(default_factory=list)
+    acted_at: float
+    counts: Counter[InputClass] = field(default_factory=Counter)
+    # The last message begun, kept across a broken connection, so that one sent again is not done again; and how late
+    # messages come, by the phone's one clock, so that old ones are old on a new connection too.
+    applied_seq: int = 0
+    lateness: Lateness = field(default_factory=Lateness)
+    # The hand that posts for this lease now, and what lets go of the buttons it pressed.
+    hand: object | None = None
+    let_go: Callable[[], None] | None = None
     ended: EndReason | None = None
 
     @property
     def hard_end(self) -> float:
         return self.started_at + min(self.scope.max_duration_s, HARD_CAP_S)
+
+    @property
+    def over_at(self) -> float:
+        return min(self.expires_at, self.hard_end, self.acted_at + IDLE_S)
 
 
 @dataclass(frozen=True)
@@ -511,7 +511,7 @@ class RemoteHold:
         self._epoch += 1
         # The lease stands before the wait for it ends: held_by_another reads without the mutex, the wait first, and
         # would else see nobody between the two (item 3988).
-        self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s))
+        self.lease = Lease(phone_id, hold_id, scope, now, min(now + TTL_S, now + scope.max_duration_s), now)
         self._clear_pending()
         log.info("desktop_hold_granted", phone=phone_id, reason="signed_take")
         return self.lease
@@ -531,30 +531,65 @@ class RemoteHold:
         return lease
 
     @_serialized
-    def record_input(
-        self,
-        phone: str,
-        hold: str,
-        kind: InputClass,
-        count: int,
-        frame: int | None,
-        pressed: tuple[str, ...],
-        facts: TargetFacts,
-        now: float,
-    ) -> Receipt:
-        """Append one batch's receipt and renew; never posts input. A lock ends the lease."""
-        lease = self._live(phone, hold, now)
-        if kind not in lease.scope.input_classes or count < 1:
-            raise HoldRefused(403, "the batch is outside the hold's scope")
-        if (reason := refused_reason(facts)) is not None:
-            if locks_the_mac(facts):
-                self._end("locked")
-            raise HoldRefused(409, reason)
-        receipt = Receipt(kind, count, frame)
-        lease.receipts.append(receipt)
-        lease.pressed.extend(pressed)
+    def attach(self, phone_id: str, hold_id: str, hand: object, let_go: Callable[[], None], now: float) -> Lease:
+        """Give the live lease the hand that posts for it. A later one takes the place of an earlier, whose connection
+        is then the broken one: what that pressed is let go first, and nothing more of it is posted."""
+        lease: Lease = self._live(phone_id, hold_id, now)
+        _release(lease)
+        lease.hand, lease.let_go = hand, let_go
         lease.expires_at = min(now + TTL_S, lease.hard_end)
-        return receipt
+        return lease
+
+    @_serialized
+    def detach(self, lease: Lease, hand: object) -> None:
+        """The hand's connection is gone: what it pressed is let go; the lease stays for its time to live."""
+        if lease.hand is hand:
+            _release(lease)
+            lease.hand = lease.let_go = None
+
+    @_serialized
+    def begin(self, lease: Lease, hand: object, seq: int, now: float) -> bool:
+        """Whether ``hand`` is to do the messages up to ``seq``: it is still the lease's own and they are not begun yet.
+        They count as done from here, so that a connection that takes over never does one a second time."""
+        self._expire(now)
+        if self.lease is not lease or lease.hand is not hand or seq <= lease.applied_seq:
+            return False
+        lease.applied_seq = seq
+        lease.expires_at = min(now + TTL_S, lease.hard_end)
+        return True
+
+    @_serialized
+    def post(self, lease: Lease, hand: object, kind: InputClass, acts: bool, send: Callable[[], None]) -> bool:
+        """Run ``send``, which posts one event of ``hand``, if ``lease`` is still live and that hand still its own;
+        ``acts`` says whether it counts as the owner doing something, which a plain move does not. ``send`` runs under
+        the lock and must not wait."""
+        now: float = hold_clock()
+        self._expire(now)
+        if self.lease is not lease or lease.hand is not hand or kind not in lease.scope.input_classes:
+            return False
+        send()
+        lease.counts[kind] += 1
+        if acts:
+            lease.acted_at = now
+        return True
+
+    @_serialized
+    def end_lease(self, lease: Lease, reason: EndReason) -> None:
+        """End ``lease``, if it is still the live one, for what its hand found."""
+        if self.lease is lease:
+            self._end(reason)
+
+    def signed(self, phone_id: str, hold_id: str, scope: Scope, signature: str, now: float) -> bool:
+        """Whether this take carries its phone's own signature, without spending it: asked before the display is woken
+        for it (item 4027), so that a phone's key alone lights no screen."""
+        with self.mutex:
+            challenge: Challenge | None = self._challenges.get(hold_id)
+            return (
+                phone_id in self._enabled
+                and challenge is not None
+                and now <= challenge.deadline
+                and self._refused_proof(phone_id, challenge, scope, signature) is None
+            )
 
     @_serialized
     def end(self, phone_id: str, hold_id: str, now: float, reason: EndReason) -> Lease | None:
@@ -602,7 +637,7 @@ class RemoteHold:
         pending: PendingHold | None = self._pending
         lease: Lease | None = self.lease
         if lease is not None:
-            return lease.ended is None and now < min(lease.expires_at, lease.hard_end) and lease.phone_id != phone_id
+            return lease.ended is None and now < lease.over_at and lease.phone_id != phone_id
         return pending is not None and now < pending.deadline and pending.phone_id != phone_id
 
     @property
@@ -669,8 +704,8 @@ class RemoteHold:
     def _expire(self, now: float) -> None:
         if self._pending is not None and now >= self._pending.deadline:
             self._release_pending("expiry")
-        if self.lease is not None and now >= min(self.lease.expires_at, self.lease.hard_end):
-            self._end("expiry")
+        if self.lease is not None and now >= self.lease.over_at:
+            self._end("idle" if now >= self.lease.acted_at + IDLE_S else "expiry")
 
     @_serialized
     def _end(self, reason: EndReason) -> None:
@@ -681,9 +716,12 @@ class RemoteHold:
         lease.ended, self.lease = reason, None
         # The audit line: who held, how much of each class, how long, why it ended; never what was pressed.
         log.info("desktop_hold_ended", phone=lease.phone_id, reason=reason, duration_s=hold_clock() - lease.started_at,
-                 stage="live", pointer=sum(r.count for r in lease.receipts if r.action_class == "pointer"),
-                 keyboard=sum(r.count for r in lease.receipts if r.action_class == "keyboard"))  # fmt: skip
-        # Release only what this session pressed, in reverse order, exactly once (H2).
-        for pressed in reversed(lease.pressed):
-            lease.receipts.append(Receipt("release", 1, None, pressed))
-        lease.pressed.clear()
+                 stage="live", pointer=lease.counts["pointer"], keyboard=lease.counts["keyboard"])  # fmt: skip
+        _release(lease)
+
+
+def _release(lease: Lease) -> None:
+    """Have the lease's hand let go of what it pressed, once."""
+    let_go, lease.let_go = lease.let_go, None
+    if let_go is not None:
+        let_go()

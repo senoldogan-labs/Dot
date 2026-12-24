@@ -123,10 +123,10 @@ banned-module-level-imports = ["AppKit", "Quartz", "ApplicationServices", "Found
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN"]
 # The macOS-only modules: the Linux unit run never imports them (tests/unit/conftest.py lists their tests).
-"src/dotagent/desktop/{apps,ax,capture,input,live,ocr,screen}.py" = ["TID253"]
+"src/dotagent/desktop/{apps,ax,capture,control_input,input,live,ocr,screen}.py" = ["TID253"]
 "src/dotagent/qr.py" = ["TID253"]
 "tests/{smoke,fixtures}/**" = ["TID253"]
-"tests/unit/test_{desktop_failures,desktop_paste,desktop_return_text,imessage_channel,qr}.py" = ["TID253"]
+"tests/unit/test_{control_hand,desktop_failures,desktop_paste,desktop_return_text,imessage_channel,qr}.py" = ["TID253"]
 # The timeout parameter of the connection methods is dictated by the httpcore network backend interface.
 "src/dotagent/web/client.py" = ["ASYNC109"]
 # The stop words are kept as one block of text that is split into words once.

@@ -49,7 +49,7 @@ def test_pending_take_survives_only_credential_rejection(monkeypatch, event):
             start(NOW + 120)
     elif event == "blocked target":
         with pytest.raises(HoldRefused, match="locked"):
-            start(NOW + 111, facts=TargetFacts("locked", "Finder", None, False, False))
+            start(NOW + 111, facts=TargetFacts("locked", "Finder", None, False))
         with pytest.raises(HoldRefused, match="spent"):
             start(NOW + 112)
     else:

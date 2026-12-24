@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from structlog.testing import capture_logs
-from tests.unit.test_desktop_hold_routes import INPUT, _app, _client, _enable, _start_body
+from tests.unit.test_desktop_hold_routes import _app, _client, _enable, _start_body
 from tests.unit.test_desktop_remote_hold import NOW, READY, SCOPE, _enabled, _hold, _started
 
 from dotagent.browser import session as browser
@@ -44,15 +44,13 @@ async def test_a_jump_of_the_wall_clock_neither_cuts_nor_extends_a_lease(
         hold_id, body = _start_body(client, env)
         told = client.post("/api/desktop/hold", headers=env.owner, json=body).json()["expires_at"]
         assert 58 <= told - time.time() <= 60  # the phone is told the wall time
-        path = f"/api/desktop/hold/{hold_id}/input"
+        hold = env.ctx.remote_hold
         clocks.wall = 3600.0
-        renewed = client.post(path, headers=env.owner, json=INPUT)
-        assert renewed.status_code == 200, renewed.text
-        assert 58 <= renewed.json()["expires_at"] - time.time() <= 60
+        assert 58 <= hold.heartbeat(env.owner_id, hold_id, hold.now()).expires_at - hold.now() <= 60
         # The Mac slept for longer than the lease had: the wall clock is set back, and time awake hardly moved.
         clocks.wall, clocks.span = -3600.0, 61.0
-        assert client.post(path, headers=env.owner, json=INPUT).status_code == 404
-        assert env.ctx.remote_hold.lease is None
+        assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 404
+        assert hold.lease is None
 
 
 async def test_a_jump_of_the_wall_clock_does_not_end_a_waiting_hold(
@@ -145,7 +143,7 @@ def test_a_refused_target_and_a_quarantine_are_logged(monkeypatch: pytest.Monkey
     monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: awake[0])
     hold = _hold()
     _enabled(hold)
-    locked = TargetFacts("locked", "Finder", None, False, False)
+    locked = TargetFacts("locked", "Finder", None, False)
     request = hold.challenge("phone-a", SCOPE, NOW)
     proof = f"sig:phone-a:{request.message('phone-a').decode()}"
     with capture_logs() as logs:

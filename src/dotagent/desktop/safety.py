@@ -152,6 +152,10 @@ _PROMPT_NAMES: frozenset[str] = frozenset(
         "corelocationagent",
     }
 )
+# Those of them that take a password or Touch ID, or let a program control the Mac.
+_PASSWORD_PROMPT_NAMES: frozenset[str] = frozenset(
+    {"securityagent", "coreautha", "localauthenticationremoteservice", "universalaccessauthwarn"}
+)
 # Dot's own Mac apps: Dot Pair, which shows a saved password and pairs phones (item 3881), and the app Dot had until
 # item 3851, a copy of which may still be installed and shows the settings that decide what a run may do.
 _DOT_BUNDLES: frozenset[str] = frozenset({"dev.dotagent.pair", "dev.dot.desktop"})
@@ -331,14 +335,24 @@ def system_prompt_shown(windows: Sequence[WindowInfo], bundles: Mapping[int, str
     """Whether macOS asks for a permission, a password or Touch ID on the screen now (item 3771). These windows float
     over the application in front, which need not be theirs."""
     return any(
-        window.on_screen
-        and window.alpha > 0.0
-        and (
-            (bundles.get(window.pid) or "").casefold() in _PROMPT_BUNDLES
-            or window.owner.strip().casefold() in _PROMPT_NAMES
-        )
+        window.on_screen and window.alpha > 0.0 and is_system_prompt(window.owner, bundles.get(window.pid))
         for window in windows
     )
+
+
+def is_system_prompt(owner: str, bundle_id: str | None) -> bool:
+    """Whether this is a program in whose windows macOS asks for a permission, a password or Touch ID. Its alerts that
+    ask nothing of the kind (an application quit unexpectedly) are drawn by the same program and count too."""
+    return (bundle_id or "").casefold() in _PROMPT_BUNDLES or owner.strip().casefold() in _PROMPT_NAMES
+
+
+def asks_a_password(owner: str) -> bool:
+    """Whether this program's windows take a password or Touch ID, unlike an alert that only has buttons."""
+    return owner.strip().casefold() in _PASSWORD_PROMPT_NAMES
+
+
+def is_login_window(bundle_id: str | None) -> bool:
+    return (bundle_id or "").casefold() == "com.apple.loginwindow"
 
 
 def hidden_regions(

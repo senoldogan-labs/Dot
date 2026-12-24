@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
-from tests.unit.test_desktop_hold_routes import INPUT, _app, _client, _enable, _start_body
+from tests.unit.test_desktop_hold_routes import _app, _client, _enable, _start_body
 
 from dotagent.desktop.hand import HandWatch
 from dotagent.desktop.remote_hold import Lease
@@ -115,25 +115,22 @@ async def test_the_owners_hand_ends_the_hold_and_dots_own_events_do_not(
         _enable(client, env)
         hold_id, body = _start_body(client, env)
         assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
-        path = f"/api/desktop/hold/{hold_id}/input"
-        for pressed in ("mouse-left", "shift"):
-            batch = {**INPUT, "pressed": [pressed]}
-            assert client.post(path, headers=env.owner, json=batch).status_code == 200
-        lease = env.ctx.remote_hold.lease
+        hold = env.ctx.remote_hold
+        lease, let_gos = hold.lease, []
+        hold.attach(env.owner_id, hold_id, env, lambda: let_gos.append(1), hold.now())
 
         for source_pid in (os.getpid(), 4242):  # Dot's own, and a program's it runs
             quartz.events.put((_KEY_DOWN, source_pid))
         _wait(lambda: quartz.events.unfinished_tasks == 0)  # both reached the watch
         assert env.ctx.remote_hold.lease is lease and quartz.standing == 1
-        assert client.post(path, headers=env.owner, json={**INPUT, "pressed": []}).status_code == 200
+        assert hold.post(lease, env, "pointer", True, lambda: None) and let_gos == []
 
         quartz.events.put((_KEY_DOWN, 0))
         _wait(lambda: quartz.standing == 0)
         assert lease.ended == "physical" and env.ctx.remote_hold.lease is None
-        assert [r.pressed for r in lease.receipts if r.action_class == "release"] == ["shift", "mouse-left"]
-        assert client.post(path, headers=env.owner, json=INPUT).status_code == 404
+        assert let_gos == [1] and not hold.post(lease, env, "pointer", True, lambda: None)
         assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 404
-        assert [r.pressed for r in lease.receipts if r.action_class == "release"] == ["shift", "mouse-left"]
+        assert let_gos == [1]
 
 
 @pytest.mark.parametrize(
