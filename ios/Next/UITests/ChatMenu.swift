@@ -10,3 +10,17 @@ func chatMenuLine(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
     XCTAssertTrue(line.waitForExistence(timeout: 5), "\(identifier) in the ⋯ menu")
     return line
 }
+
+/// Holds the open ⋯ menu to saying `words` with its `line`: a line of two texts is read as one label, or as its title with
+/// the words as a text of their own, which stands in the line or right under it (the words on another line do not count).
+/// A menu that opened before the chat was whole takes them up as they come.
+func assertMenu(_ app: XCUIApplication, _ line: XCUIElement, says words: String, file: StaticString = #filePath, at: UInt = #line) {
+    let own: XCUIElementQuery = app.staticTexts.matching(NSPredicate(format: "label == %@", words))
+    let said: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+        predicate: NSPredicate { _, _ in
+            if line.label.contains(words) { return true }
+            let place: CGRect = line.frame.insetBy(dx: 0, dy: -8)
+            return own.allElementsBoundByIndex.contains { place.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 5), .completed, "\(line.label) says \(words)", file: file, line: at)
+}

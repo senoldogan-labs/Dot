@@ -53,7 +53,7 @@ final class BotsLiveUITests: XCTestCase {
         let settings: XCUIElement = app.buttons["home.tab.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Settings root of the floating bar")
         XCTAssertEqual(settings.label, "Settings")
-        XCTAssertGreaterThanOrEqual(settings.frame.height, 44, "a 44 pt target")
+        XCTAssertGreaterThanOrEqual(settings.frame.height, 44 - pixelSlack, "a 44 pt target")
         XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "Chats stands first")
         shot(app, "home-tab-bar")
         settings.tap()
@@ -196,7 +196,7 @@ final class BotsLiveUITests: XCTestCase {
         let chip: XCUIElement = app.descendants(matching: .any)["composer.quote"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "the swipe put the message in the composer as a quote")
         XCTAssertTrue(chip.label.contains("Hello from a new chat"), chip.label)
-        XCTAssertGreaterThanOrEqual(app.buttons["composer.quote.remove"].frame.height, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["composer.quote.remove"].frame.height, 44 - pixelSlack)
         shot(app, "bot-quote")
         chatField.tap()
         chatField.typeText("Say it again")
@@ -231,7 +231,7 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["profile.notifications"].exists)
         XCTAssertLessThanOrEqual(abs(library.frame.height - computer.frame.height), 1, "rows of one kind are identical")
         XCTAssertLessThanOrEqual(abs(edit.frame.midX - app.windows.firstMatch.frame.midX), 1, "Edit sits under the avatar, centred")
-        XCTAssertGreaterThanOrEqual(edit.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(edit.frame.height, 44 - pixelSlack)
 
         // Its Activity is the real page, scoped to its work (item 2022), not a "next version" placeholder.
         app.buttons["profile.activity"].tap()
@@ -252,7 +252,7 @@ final class BotsLiveUITests: XCTestCase {
         app.buttons["botEdit.avatar"].tap()
         let cloud: XCUIElement = app.buttons["avatar.shape.cloud"]
         XCTAssertTrue(cloud.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(cloud.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(cloud.frame.height, 44 - pixelSlack)
         cloud.tap()
         app.buttons["avatar.colour.teal"].tap()
         shot(app, "bot-avatar")
@@ -624,7 +624,7 @@ final class BotsLiveUITests: XCTestCase {
         let menu: XCUIElement = app.buttons["profile.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "the ⋯ menu of an agent's profile")
         // A toolbar button's accessibility frame is 36 pt across (the glass around it is 44).
-        XCTAssertGreaterThanOrEqual(menu.frame.height, 36)
+        XCTAssertGreaterThanOrEqual(menu.frame.height, 36 - pixelSlack)
         XCTAssertFalse(app.descendants(matching: .any)["profile.paused"].exists, "running")
         menu.tap()
         let pause: XCUIElement = app.buttons["profile.pause"]

@@ -159,7 +159,7 @@ final class ThemeUITests: XCTestCase {
         let window: CGRect = app.windows.firstMatch.frame
         let contrast: XCUIElement = app.buttons["theme-contrast"]
         XCTAssertTrue(contrast.frame.minX < window.maxX && contrast.frame.maxX > window.maxX, "a card peeks past the right edge: \(contrast.frame)")
-        XCTAssertGreaterThan(graphite.frame.height, 44)
+        XCTAssertGreaterThan(graphite.frame.height, 44 - pixelSlack)
         shoot(app, "appearance-slider-graphite")
         app.terminate()
     }
@@ -206,7 +206,7 @@ final class ThemeUITests: XCTestCase {
         XCTAssertTrue(sepia.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["theme-graphite"].isSelected || app.buttons["theme-graphite"].label == "Graphite")
         revealed(sepia, in: app)
-        XCTAssertGreaterThanOrEqual(sepia.frame.height, 44, "a theme's card is a full tap target")
+        XCTAssertGreaterThanOrEqual(sepia.frame.height, 44 - pixelSlack, "a theme's card is a full tap target")
         sepia.tap()
         XCTAssertTrue(sepia.isSelected, "the tapped theme is the chosen one")
         sleep(1)

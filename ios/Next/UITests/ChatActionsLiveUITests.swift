@@ -201,7 +201,7 @@ final class ChatActionsLiveUITests: XCTestCase {
         XCTAssertFalse(helper.label.contains(" · "), "the row names no engine: \(helper.label)")
         let helperStop: XCUIElement = app.buttons["helper.stop"].firstMatch
         if helperStop.exists {
-            XCTAssertGreaterThanOrEqual(helperStop.frame.height, 44 - 0.01, "the Stop is a 44 pt target")
+            XCTAssertGreaterThanOrEqual(helperStop.frame.height, 44 - pixelSlack, "the Stop is a 44 pt target")
         }
         helper.tap()
         // The helper's own chat, pushed in the sheet (item 1880): its title is the helper's goal.

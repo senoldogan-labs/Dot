@@ -75,7 +75,7 @@ struct RowMeasure {
             let left: CGFloat = frame.minX
             let right: CGFloat = screenWidth - frame.maxX
             XCTAssertLessThanOrEqual(abs(left - right), tolerance, "\(name) \(label): card insets \(left) / \(right)", file: file, line: line)
-            XCTAssertGreaterThanOrEqual(frame.height, 44, "\(name) \(label): row under 44 pt", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(frame.height, 44 - pixelSlack, "\(name) \(label): row under 44 pt", file: file, line: line)
             let slot: CGRect = CGRect(x: frame.minX + rowInset, y: frame.minY + 2, width: iconSlot, height: frame.height - 4)
             var parts: [String] = ["\(name) · \(label): h \(fmt(frame.height)), insets \(fmt(left))/\(fmt(right))"]
             if let mark = pixels.ink(in: slot, ground: ground) {

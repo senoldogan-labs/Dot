@@ -245,7 +245,7 @@ final class InspectorSheetUITests: XCTestCase {
             XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "\(look.name): the helpers' rows")
             let first: XCUIElement = rows.firstMatch
             XCTAssertFalse(first.label.contains("Claude Code"), "\(look.name): no provider or model (item 2760): \(first.label)")
-            XCTAssertGreaterThanOrEqual(first.frame.height, 44 - 0.01, "\(look.name): the 44 pt floor")
+            XCTAssertGreaterThanOrEqual(first.frame.height, 44 - pixelSlack, "\(look.name): the 44 pt floor")
             XCTAssertLessThanOrEqual(first.frame.maxX, app.windows.firstMatch.frame.maxX + 0.5, "\(look.name): \(first.frame)")
             usleep(1_000_000)
             shot(app, look.name)

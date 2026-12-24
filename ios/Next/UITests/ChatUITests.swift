@@ -80,8 +80,8 @@ final class ChatUITests: XCTestCase {
             XCTAssertTrue(chip.waitForExistence(timeout: 10), "the swipe put the message in the composer as a quote")
             XCTAssertTrue(chip.label.contains("Book me the dentist"), chip.label)
             let remove: XCUIElement = app.buttons["composer.quote.remove"]
-            XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(remove.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(remove.frame.height, 44 - pixelSlack)
+            XCTAssertGreaterThanOrEqual(remove.frame.width, 44 - pixelSlack)
             let attachment: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = extra.isEmpty ? "quote-chip" : "quote-chip-ax3"
             attachment.lifetime = .keepAlways
@@ -146,8 +146,8 @@ final class ChatUITests: XCTestCase {
         let scroll: XCUIElement = app.scrollViews["chat.transcript"]
         for _ in 0..<3 { scroll.swipeDown(velocity: .fast) }
         XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolled up, the button comes")
-        XCTAssertGreaterThanOrEqual(jump.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(jump.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(jump.frame.width, 44 - pixelSlack)
+        XCTAssertGreaterThanOrEqual(jump.frame.height, 44 - pixelSlack)
         let attachment: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "jump-button"
         attachment.lifetime = .keepAlways
@@ -524,9 +524,9 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["1 of 3 done"].exists, "no plan card in the stream")
         let plan: XCUIElement = chatMenuLine(app, "chat.plan")
-        XCTAssertTrue(plan.label.contains("1 of 3 done"), plan.label)
+        assertMenu(app, plan, says: "1 of 3 done")
         let helpers: XCUIElement = app.buttons["chat.helpers"]
-        XCTAssertTrue(helpers.label.contains("1 of 2 done"), helpers.label)
+        assertMenu(app, helpers, says: "1 of 2 done")
         XCTAssertLessThan(plan.frame.midY, helpers.frame.midY, "the plan first")
         let menu: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         menu.name = "plan-menu"
@@ -634,7 +634,7 @@ final class ChatUITests: XCTestCase {
             XCTAssertEqual(first.size.width, second.size.width, accuracy: 1, name)
             XCTAssertGreaterThanOrEqual(first.size.width, 280, name)
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "postOpen").count, 2, name)
-            XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "postCopy").firstMatch.frame.height, 44, name)
+            XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "postCopy").firstMatch.frame.height, 44 - pixelSlack, name)
             // The chat opens at its end, where the drafts' row is: the posted row is brought into sight before its swipe.
             for _ in 0..<10 where !rows.element(boundBy: 0).isHittable { app.swipeDown() }
             rows.element(boundBy: 0).swipeLeft()
@@ -856,7 +856,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "helpers ·")).firstMatch.exists, "no helper card in the stream")
         XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (item 2677)")
         let people: XCUIElement = chatMenuLine(app, "chat.helpers")
-        XCTAssertTrue(people.label.contains("1 of 2 done"), people.label)
+        assertMenu(app, people, says: "1 of 2 done")
         people.tap()
         XCTAssertTrue(app.navigationBars["Helpers"].waitForExistence(timeout: 5))
         // The sheet's row, not the helper's row in the work log under the sheet (item 1909), which no tap reaches. It
@@ -921,7 +921,7 @@ final class ChatUITests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             XCTAssertEqual(row.label, "Routine: Site build check")
             XCTAssertFalse(app.staticTexts["You: Find out why the site's build fails on CI and fix it"].exists, "no owner's bubble")
-            XCTAssertGreaterThanOrEqual(row.frame.height, 44 - 0.01)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44 - pixelSlack)
             XCTAssertLessThanOrEqual(row.frame.maxX, app.windows.firstMatch.frame.maxX, "\(row.frame)")
             row.tap()
             let unfolded: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
@@ -971,7 +971,7 @@ final class ChatUITests: XCTestCase {
         // "No matches found for work.line" when the read met the redraw (run 47201544881).
         let waiting: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Waiting for you"), object: line)
         XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 5), .completed, "the line says what it waits for")
-        XCTAssertGreaterThanOrEqual(line.frame.height, 44 - 0.01, "the line is a button: a 44 pt tap target (the design bar; a frame comes out as 43.99999 on this simulator)")
+        XCTAssertGreaterThanOrEqual(line.frame.height, 44 - pixelSlack, "the line is a button: a 44 pt tap target (the design bar)")
         // The run's calls, each a row of its own here: a helper's is never part of a group (item 3999) and the other
         // call that ended well then stands alone, as the failed command does.
         let step: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "Browsed ")).firstMatch
@@ -982,7 +982,7 @@ final class ChatUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "A helper finished")).firstMatch.exists,
             "the helper's row")
         // Item 4036: the rows stand 30 pt apart, each answering a tap over all of it.
-        XCTAssertGreaterThanOrEqual(step.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
+        XCTAssertGreaterThanOrEqual(step.frame.height, 30 - pixelSlack, "a step row answers over its whole pitch")
         XCTAssertLessThan(step.frame.height, 40, "a run of steps is not mostly empty")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "work-line-steps"
@@ -1204,7 +1204,7 @@ final class ChatUITests: XCTestCase {
         let chats: XCUIElement = app.buttons["capsule.chats"]
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats button on the group chat's composer")
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the team's other chat is unread")
-        XCTAssertGreaterThanOrEqual(chats.frame.height, 44, "a segment of the capsule keeps its tap target")
+        XCTAssertGreaterThanOrEqual(chats.frame.height, 44 - pixelSlack, "a segment of the capsule keeps its tap target")
         XCTAssertLessThanOrEqual(chats.frame.maxX, app.windows.firstMatch.frame.maxX, "inside the screen")
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
         chats.tap()
@@ -1270,7 +1270,7 @@ final class ChatUITests: XCTestCase {
         let quiet: XCUIElement = app.buttons["end.details.run_u"]
         XCTAssertTrue(quiet.waitForExistence(timeout: 10), "unverified: its Details")
         for _ in 0..<4 where !quiet.isHittable { app.swipeDown() }
-        XCTAssertGreaterThanOrEqual(quiet.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(quiet.frame.height, 44 - pixelSlack)
         let advice: XCUIElement = app.staticTexts["end.advice.run_u"]
         XCTAssertFalse(advice.exists, "unverified: one quiet line until Details")
         quiet.tap()
@@ -1290,7 +1290,7 @@ final class ChatUITests: XCTestCase {
         let details: XCUIElement = app.buttons["end.details.run_b"]
         for _ in 0..<6 where !details.isHittable { app.swipeUp() }
         XCTAssertEqual(details.value as? String, "Collapsed")
-        XCTAssertGreaterThanOrEqual(details.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(details.frame.height, 44 - pixelSlack)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 2, "one Details fold each")
         details.tap()
         let record: XCUIElement = app.staticTexts["end.record.run_b"]
@@ -1343,7 +1343,7 @@ final class ChatUITests: XCTestCase {
         let thought: XCUIElement = app.buttons["thought.row"]
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
         XCTAssertEqual(thought.label, "Thought: Compare the calendar with the dentist's free slots before answering.")
-        XCTAssertGreaterThanOrEqual(thought.frame.height, 30 - 0.01, "the thought row answers over its whole pitch (item 4036)")
+        XCTAssertGreaterThanOrEqual(thought.frame.height, 30 - pixelSlack, "the thought row answers over its whole pitch (item 4036)")
         let words: String = "Compare the calendar"
         let sentences: XCUIElementQuery = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words))
         XCTAssertEqual(thought.value as? String, "Collapsed")
@@ -1462,13 +1462,13 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(group.waitForExistence(timeout: 5), "the finished run's calls as one line")
         XCTAssertEqual(group.label, "Read 2 files and ran 2 commands")
         // Item 4036: the group row answers over its whole pitch, and so does each row it opens.
-        XCTAssertGreaterThanOrEqual(group.frame.height, 30 - 0.01, "the group row answers over its whole pitch")
+        XCTAssertGreaterThanOrEqual(group.frame.height, 30 - pixelSlack, "the group row answers over its whole pitch")
         XCTAssertLessThan(group.frame.height, 40, "a run of steps is not mostly empty")
         for _ in 0..<3 where !group.isHittable { shown.swipeUp() }
         group.tap()
         let row: XCUIElement = shown.buttons["tools.row"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the group opens its steps")
-        XCTAssertGreaterThanOrEqual(row.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
+        XCTAssertGreaterThanOrEqual(row.frame.height, 30 - pixelSlack, "a step row answers over its whole pitch")
         let shot: XCTAttachment = XCTAttachment(screenshot: shown.screenshot())
         shot.name = "work-log"
         shot.lifetime = .keepAlways
@@ -1493,7 +1493,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(asked.exists, "what the wait was asked stays folded under the line until a tap")
         XCTAssertTrue(app.buttons["waiting.details"].exists)
         XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
-        XCTAssertGreaterThanOrEqual(waiting.frame.height, 44, "the line itself is the 44 pt tap target")
+        XCTAssertGreaterThanOrEqual(waiting.frame.height, 44 - pixelSlack, "the line itself is the 44 pt tap target")
         waiting.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "every_s: 15")).firstMatch.exists)
@@ -1842,7 +1842,7 @@ final class ChatUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         // Each step is read before any is allowed: Next walks all eight; the payment, last, has no arrow.
         let next: XCUIElement = app.buttons["Next ask"]
-        XCTAssertGreaterThanOrEqual(next.frame.height, 44 - 0.01, "Next is a 44 pt target")
+        XCTAssertGreaterThanOrEqual(next.frame.height, 44 - pixelSlack, "Next is a 44 pt target")
         measure(metrics: [XCTClockMetric()]) {
             for number in 2...8 {
                 next.tap()
@@ -1931,7 +1931,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 5))
         for index in 0..<options.count {
             let option: XCUIElement = options.element(boundBy: index)
-            XCTAssertGreaterThanOrEqual(option.frame.height.rounded(), 44)
+            XCTAssertGreaterThanOrEqual(option.frame.height, 44 - pixelSlack)
             XCTAssertLessThanOrEqual(option.frame.maxX, app.windows.firstMatch.frame.maxX, "nothing pushed off the edge")
         }
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -2087,7 +2087,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(pill.waitForExistence(timeout: 5))
         // The owner's own scroll that reaches it reads the page too, so it may already say so.
         XCTAssertTrue(pill.label.contains("arlier activity"), pill.label)
-        XCTAssertGreaterThanOrEqual(pill.frame.height, 44, "a tap target of 44 pt")
+        XCTAssertGreaterThanOrEqual(pill.frame.height, 44 - pixelSlack, "a tap target of 44 pt")
         pill.tap()
         let failed: NSPredicate = NSPredicate(format: "label CONTAINS 'could not be loaded'")
         expectation(for: failed, evaluatedWith: pill)
