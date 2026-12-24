@@ -121,6 +121,18 @@ _LONG_LINES: dict[str, str] = {
     "a pipeline of 2,000 stages": "cat f | " * 2_000 + "cat",
     "a pipeline of 3,200 shells": "sh | " * 3_200 + "sh",
     "a path of 48,000 parts": "cat " + "a/" * 48_000,
+    # Item 4073: brace sequences, quoted subscripts and the shapes that were slowest at 16 KB.
+    "many brace sequences in one word": "echo " + "{a..b}" * 2_000,
+    "a brace sequence with a huge range": "echo {1..999999999}",
+    "a brace sequence to a number of 5,000 digits": "echo {1.." + "9" * 5_000 + "}",
+    "nested brackets in a quoted word": "printf -v '" + "[" * 8_000 + "$(x)" + "]" * 8_000 + "' 1",
+    "nested substitutions in a subscript": "printf -v 'a[" + "$(" * 3_000 + "x" + ")" * 3_000 + "]' 1",
+    "an open paren and a star, 8,192 times": "(*" * 8_192,
+    "a backtick 16,384 times": "`" * 16_384,
+    # Every command in nested groups with an input each, and a text handed to shells that hand on another.
+    "an input for each of 700 groups": "{ " * 700 + "sh;" * 2_800 + "".join(f"}} <<<{at};" for at in range(700)),
+    "a group that hands its shells a group": "{ " + "sh;" * 2_500 + "} <<<'{ " + "sh;" * 2_500 + "} <<<1;'",
+    "700 inputs of one descriptor": "".join(f"exec 3<<<{at};" for at in range(700)) + "sh /dev/fd/3;" * 500,
 }
 _LONG_LINE_CPU_S: float = 8.0
 

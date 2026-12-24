@@ -16,8 +16,8 @@ import re
 import shlex
 import tempfile
 import unicodedata
-from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass, field, replace
 from itertools import takewhile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -113,7 +113,19 @@ _NUMERIC_VARIABLES: frozenset[str] = frozenset({"RANDOM", "SECONDS", "LINENO", "
 # Any expansion of a word, for one :func:`_expansions` cannot spell out (``${HOME%/}``, a substitution's stand-in).
 _UNKNOWN_EXPANSION: re.Pattern[str] = re.compile(r"\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9$!?#@*-])")
 _RUNTIME_VARIABLES: frozenset[str] = frozenset({"_", "OLDPWD", "REPLY"})
-_BRACES: re.Pattern[str] = re.compile(r"\{([^{},]*(?:,[^{},]*)+)\}")
+_BRACES: re.Pattern[str] = re.compile(
+    r"\{([^{},]*(?:,[^{},]*)+|-?\d+\.\.-?\d+(?:\.\.-?0*[1-9]\d*)?|[^{},]\.\.[^{},])\}"
+)
+# A descriptor number right before a redirect (``3<<<``), which the reader marks so it is not taken for a word.
+_FD_DIGITS: re.Pattern[str] = re.compile(r"\d+(?=[<>])")
+_FD_MARK: str = "\x01"
+# A descriptor named by a variable (``<&$fd``, ``/dev/fd/${fd}``): the name ``exec {fd}<<<...`` opened it under, or
+# the number a variable of that name was given.
+_DESCRIPTOR_VARIABLE: re.Pattern[str] = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+# What stands for a ``$`` zsh does not expand: escaped in double quotes, and any other quoted or escaped one before
+# ``{`` or ``(``, so a literal ``'${commands[cat]::==rm}'`` is not read as the assignment it names (item 4073). It is
+# given back where a word is code, as the shell the word is handed to expands it.
+_LITERAL_DOLLAR: str = "\ue007"
 _NAME: re.Pattern[str] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # An assignment: a variable's name, an element's subscript (``arr[0]=x``) or ``+=``, then the value; and the start of
 # one that gives an array its values (``files=(*.txt)``).
@@ -128,6 +140,12 @@ _OPAQUE: str = "\x00"
 _MOST_UNKNOWN: int = 8
 _MOST_PLACES: int = 16
 _DEEPEST: int = 12
+# How many inputs one command is judged with where a line may give it one of several, and how much of a line is read in
+# all, in times its length: every text handed to a shell counts, with a little for the judging of it (item 4073). Nested
+# groups multiply both (``{ sh; sh; } <<<'{ sh; sh; } <<<...'``): past either, the line is asked about instead of read.
+_MOST_INPUTS: int = 4
+_READ_TIMES: int = 4
+_READ_EACH: int = 20
 _QUIET_TARGETS: frozenset[str] = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 # The reason of a part that only carries the files it changes (:func:`_changing`).
 _CHANGES: str = "changes files"
@@ -140,6 +158,31 @@ _KEYWORDS: frozenset[str] = frozenset(
 )
 _HEADERS: frozenset[str] = frozenset({"for", "select", "case", "foreach"})
 _DECLARERS: frozenset[str] = frozenset({"export", "local", "declare", "typeset", "readonly", "integer", "float"})
+# The builtins that evaluate a word of the form ``a[...]`` they are given, measured over zsh's builtins (item
+# 4073): a substitution inside the brackets of a quoted word runs when one of these takes the word, as in an
+# assignment's value, in the places :func:`_evaluating_words` names; ``echo`` and other programs take it as text.
+_EVALUATING_BUILTINS: frozenset[str] = frozenset(
+    (
+        "break", "continue", "declare", "export", "getln", "let", "local", "printf", "private", "read", "return",
+        "set", "shift", "strftime", "syserror", "sysread", "sysseek", "syswrite", "test", "[", "[[", "typeset",
+        "unset", "vared", "zformat", "zparseopts", "zregexparse", "zstyle", "integer", "float", "readonly",
+    )
+)  # fmt: skip
+# zsh's own builtins and precommand modifiers: a bare one runs as itself whatever the line put in the
+# name-to-program table or on ``PATH``, so neither changes its verdict (item 4073). A module builtin that is not
+# loaded by default (``stat``, ``strftime``) is not one: its name is an outside program's until the line loads it.
+_BUILTINS: frozenset[str] = frozenset(
+    (
+        ":", ".", "[", "[[", "alias", "autoload", "bg", "bindkey", "break", "builtin", "bye", "cd", "chdir", "command",
+        "continue", "declare", "dirs", "disable", "disown", "echo", "echotc", "echoti", "emulate", "enable", "eval",
+        "exec", "exit", "export", "false", "fc", "fg", "float", "functions", "getln", "getopts", "hash", "history",
+        "integer", "jobs", "kill", "let", "limit", "local", "log", "logout", "noglob", "nocorrect", "popd", "print",
+        "printf", "private", "pushd", "pwd", "r", "read", "readonly", "rehash", "repeat", "return", "sched", "set",
+        "setopt", "shift", "source", "suspend", "test", "times", "trap", "true", "ttyctl", "type", "typeset",
+        "ulimit", "umask", "unalias", "unfunction", "unhash", "unlimit", "unset", "unsetopt", "vared", "wait",
+        "whence", "where", "which", "zcompile", "zformat", "zle", "zmodload", "zparseopts", "zregexparse", "zstyle",
+    )
+)  # fmt: skip
 # The commands whose name holds a glob character and is not a pattern.
 _TEST_COMMANDS: frozenset[str] = frozenset({"[", "[["})
 # Variables whose value a program runs as a command line (git's ssh, pager and editor, ``less``'s preprocessor), and
@@ -162,24 +205,69 @@ _COMMAND_VARIABLES: frozenset[str] = frozenset(
         "SUDO_ASKPASS",
         "LESSOPEN",
         "LESSCLOSE",
+        "LESSEDIT",
         "PROMPT_COMMAND",
         "BROWSER",
         "RSYNC_RSH",
+        "RSYNC_CONNECT_PROG",
+        "GIT_PROXY_COMMAND",
     }
 )
-# ``ENV`` is not one: a POSIX shell reads it only when it is interactive, which a line's shells are not.
+# Variables that make a program load code from where they point, or take settings that run commands (git's
+# config from the environment, ``GIT_CONFIG_KEY_<n>``/``GIT_CONFIG_VALUE_<n>`` included): not read (item 4109).
 _LOADING_VARIABLES: frozenset[str] = frozenset(
     {
         "BASH_ENV",
+        "ENV",
         "ZDOTDIR",
+        "PYTHONSTARTUP",
         "DYLD_INSERT_LIBRARIES",
         "LD_PRELOAD",
+        "GIT_CONFIG",
         "GIT_CONFIG_PARAMETERS",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_GLOBAL",
         "GIT_CONFIG_SYSTEM",
         "GIT_EXEC_PATH",
     }
+)
+_LOADING_PREFIXES: tuple[str, ...] = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+# Variables whose value is options for an interpreter (item 4109). An interpreter takes one option in many spellings
+# (Node's quotes inside a word, Ruby's switches in one word), so the everyday options that load nothing are listed, and
+# a word that is neither one of them nor one plain load is asked about. Node reads ``_`` as ``-`` in an option's name,
+# Perl and Ruby their switches with or without the dash.
+_LOADS_NOTHING: dict[str, re.Pattern[str]] = {
+    "NODE_OPTIONS": re.compile(
+        r"--(?:max-old-space-size(?:-percentage)?|max-semi-space-size|max-http-header-size|stack-trace-limit)=\d+"
+        r"|--(?:no-)?(?:warnings|deprecation|addons|experimental-(?:fetch|strip-types|require-module|websocket))"
+        r"|--(?:trace|throw|pending)-deprecation|--trace-(?:warnings|uncaught|exit)|--(?:cpu|heap)-prof"
+        r"|--experimental-(?:vm-modules|modules|json-modules|wasm-modules|import-meta-resolve|transform-types|sqlite)"
+        r"|--(?:unhandled-rejections|dns-result-order|disable-warning|conditions|experimental-specifier-resolution"
+        r"|experimental-default-type)=[\w-]+"
+        r"|--(?:enable-source-maps|openssl-legacy-provider|use-(?:system|bundled|openssl)-ca|preserve-symlinks"
+        r"|preserve-symlinks-main|(?:no-)?network-family-autoselection|expose-gc)"
+        r"|--inspect(?:-brk)?(?:=(?:(?:localhost|127\.0\.0\.1):)?\d+)?"
+    ),
+    "PERL5OPT": re.compile(r"-?(?:[TtUWw]|C\w*)"),
+    "RUBYOPT": re.compile(
+        r"-?(?:[UWdvw]|W(?:\d|:[\w-]+)|K[A-Za-z]|E[\w:-]+)|--(?:[yz]?jit|(?:internal-|external-)?encoding=[\w:-]+)"
+        r"|--(?:enable|disable)[=-][\w,-]+"
+    ),
+}
+# One plain load: a bare module, or the file or folder it names, glued to the option or (Node and Ruby) the next word.
+_PLAIN_LOAD: dict[str, re.Pattern[str]] = {
+    "NODE_OPTIONS": re.compile(r"(?:-r$|--(?:require|import|loader|experimental-loader)(?:=|$))(?P<file>.*)"),
+    "PERL5OPT": re.compile(r"-?(?:[Mm]lib=|I)(?P<folder>.+)|-?(?:[Mm]-?|dt?:-?)(?P<file>\w+(?:::\w+)*)"),
+    "RUBYOPT": re.compile(r"-?(?:I(?P<folder>.*)|r(?P<file>.*))"),
+}
+_PLAIN_PLACE: re.Pattern[str] = re.compile(r"[\w@.+/-]+")
+_FILE_ADDRESS: re.Pattern[str] = re.compile(r"^file:///")
+# The programs a command variable or a run-another-program option may name that run nothing of their own (a
+# pager, an editor, the transport used anyway): named plainly they keep their verdict (item 4109).
+_HARMLESS_HANDED: frozenset[str] = (
+    frozenset({"cat", "less", "more", "most", "bat", "delta", "difft", "true", "false", ":", "echo", "ssh", "lesspipe"})
+    | frozenset({"lesspipe.sh", "vim", "nvim", "vi", "nano", "emacs", "emacsclient", "code", "subl", "mate", "open"})
+    | frozenset({"firefox", "google-chrome", "safari", "w3m", "lynx"})
 )
 
 _WRAPPERS: frozenset[str] = frozenset(
@@ -248,7 +336,7 @@ _RUNNER_SWITCHES: frozenset[str] = frozenset(
 _PRIVILEGE_WRAPPERS: frozenset[str] = frozenset({"sudo", "doas", "su", "pkexec"})
 # The options of a wrapper that take a value, so that the value is not taken for the command it runs.
 _WRAPPER_VALUES: dict[str, frozenset[str]] = {
-    "env": frozenset({"-u", "-C", "-S", "-P", "--unset", "--chdir", "--split-string"}),
+    "env": frozenset({"-u", "-C", "-S", "-P", "-a", "--unset", "--chdir", "--split-string", "--argv0"}),
     "timeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
     "time": frozenset({"-o"}),
     "nice": frozenset({"-n", "--adjustment"}),
@@ -297,8 +385,9 @@ _WRAPPER_VALUES: dict[str, frozenset[str]] = {
 # The C shells, which ship with macOS: their lines are not the Bourne shells' lines the guard reads (K1-04).
 _C_SHELLS: frozenset[str] = frozenset({"csh", "tcsh"})
 _SHELLS: frozenset[str] = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", *_C_SHELLS})
-# A shell's own standard input, named as the file it reads commands from (``source /dev/stdin``).
-_STDIN_FILES: frozenset[str] = frozenset({"/dev/stdin", "/dev/fd/0"})
+# A shell's own input, named as the file it reads commands from (``source /dev/stdin``, ``sh /dev/fd/3`` with the
+# text on descriptor 3): any descriptor, as the line may give the text on another one (item 4073).
+_STDIN_FILE: re.Pattern[str] = re.compile(r"/dev/(?:stdin|fd/\d+)")
 _SHELL_VALUES: frozenset[str] = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 _INTERPRETERS: frozenset[str] = frozenset(
     {"python", "python3", "node", "ruby", "perl", "php", "swift", "deno", "bun", "lua", "rscript", "julia"}
@@ -848,15 +937,63 @@ _FILTERS: frozenset[str] = frozenset({"sort", "uniq", "head", "tail", "grep", "e
 _TEXT_FILTERS: frozenset[str] = frozenset({"cat", "tee", "tr", "sed"})
 # The commands that print a count or a digest of what they read, so that a listing piped into one is no list of names.
 _COUNTERS: frozenset[str] = frozenset({"wc", "md5", "md5sum", "shasum", "sha1sum", "sha256sum", "cksum"})
-# The GNU tools Homebrew installs under a name of their own, read as the tools they are (item 531).
+# The GNU tools Homebrew installs under a name of their own, read as the tools they are (items 531, 4109): a
+# writer under its g-name writes what the tool writes (``gsed -i``, ``gtee``), a reader reads.
 _GNU_NAMES: dict[str, str] = {
-    "ggrep": "grep",
-    "gegrep": "egrep",
-    "gfgrep": "fgrep",
-    "gfind": "find",
-    "gcp": "cp",
-    "gdiff": "diff",
-    "gxargs": "xargs",
+    f"g{name}": name
+    for name in (
+        "grep",
+        "egrep",
+        "fgrep",
+        "find",
+        "cp",
+        "diff",
+        "xargs",
+        "sed",
+        "tee",
+        "mv",
+        "ln",
+        "install",
+        "mkdir",
+        "touch",
+        "chmod",
+        "chown",
+        "chgrp",
+        "truncate",
+        "sort",
+        "uniq",
+        "cat",
+        "head",
+        "tail",
+        "tr",
+        "cut",
+        "wc",
+        "dd",
+        "split",
+        "rm",
+        "rmdir",
+        "ls",
+        "date",
+        "du",
+        "df",
+        "stat",
+        "readlink",
+        "realpath",
+        "basename",
+        "dirname",
+        "true",
+        "false",
+        "sleep",
+        "seq",
+        "tac",
+        "rev",
+        "nl",
+        "md5sum",
+        "sha256sum",
+        "cksum",
+        "env",
+        "patch",
+    )
 }
 _LIST_SWITCH: re.Pattern[str] = re.compile(r"-[A-Za-z]*l[A-Za-z]*|--files|--files-with-matches|--files-without-match")
 
@@ -1036,9 +1173,11 @@ _TERMINAL_APPS: tuple[str, ...] = (
     "termius",
 )
 
+# A fetcher piped into a shell, however many comment or blank lines the continuation crosses (item 4073).
 _PIPE_TO_SHELL: re.Pattern[str] = re.compile(
-    r"(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(bash|sh|zsh|python3?|ruby|perl|node)\b|"
-    r"\b(bash|sh|zsh)\s+<\(\s*(curl|wget)\b|\beval\s+\"?\$\(\s*(curl|wget)\b",
+    r"(curl|wget)\b[^|;&]*\|\s*+(?:#[^\n]*\n\s*+)*+(sudo\s+)?(bash|sh|zsh|python3?|ruby|perl|node)\b|"
+    r"\b(bash|sh|zsh)\s+<\(\s*+(?:#[^\n]*\n\s*+)*+(curl|wget)\b|"
+    r"\beval\s+\"?\$\(\s*+(?:#[^\n]*\n\s*+)*+(curl|wget)\b",
     re.IGNORECASE,
 )
 _FORK_BOMB: re.Pattern[str] = re.compile(r":\(\)\s*\{")
@@ -1257,43 +1396,6 @@ class ShellAssessment(FrozenModel):
 
 
 @dataclass(frozen=True)
-class ShellScope:
-    """What a command is judged in: where the line may be, and what it set up before the command (item 116).
-
-    ``cwds`` are the directories the line may be in: the one it starts in and each one a ``cd`` may have moved it to (a
-    ``cd`` can fail or run in a subshell, so the earlier ones stay). ``links`` are the symbolic links the line made,
-    ``(link, target)``, so that a path through one is judged where it lands; ``variables`` hold every value the line
-    gave each variable; ``depth`` counts the command strings the command is nested in (``bash -c``, ``$(...)``);
-    ``downloaded`` are the files a fetcher saved and the folders ``git clone`` made earlier in the line (item 385);
-    ``decoded`` are the files a decoder wrote earlier in the line, opaque code the guard never read, like a download
-    (item 528)."""
-
-    cwds: tuple[Path, ...]
-    workspace: Path
-    protected: tuple[Path, ...]
-    dot_paths: tuple[Path, ...]
-    links: tuple[tuple[Path, Path], ...]
-    variables: Mapping[str, tuple[str, ...]]
-    depth: int
-    downloaded: tuple[Path, ...]
-    decoded: tuple[Path, ...]
-
-
-@dataclass(frozen=True)
-class _Reading:
-    """A line as the tokenizer is to read it (``text``), the commands substituted into it, the bodies of its
-    here-documents (``text`` names each by a ``_DOCUMENT`` word after its ``<<``), the code it runs that cannot be
-    read (zsh glob qualifiers that run code), and whether a substitution in it never closes, so that where it ends
-    cannot be told."""
-
-    text: str
-    substituted: tuple[str, ...]
-    documents: tuple[str, ...]
-    hidden: tuple[str, ...]
-    unclosed: bool
-
-
-@dataclass(frozen=True)
 class _Input:
     """What a command reads on its standard input, as far as the line shows it: the text (a here-document, a
     here-string, what an ``echo`` pipes in) and the paths it names (``find ... |``); an unknown path is
@@ -1315,6 +1417,65 @@ class _Input:
 
 
 _NO_INPUT: _Input = _Input(text=None, paths=(_SUBSTITUTED,))
+
+
+@dataclass(frozen=True)
+class _Source:
+    """What feeds a command, a compound or a descriptor: the input it reads, whether an earlier stage decoded
+    it, and the operands that name the files it may carry (items 4073, 4109)."""
+
+    given: _Input
+    decoded: bool = False
+    operands: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ShellScope:
+    """What a command is judged in: where the line may be, and what it set up before the command (item 116).
+
+    ``cwds`` are the directories the line may be in: the one it starts in and each one a ``cd`` may have moved it to (a
+    ``cd`` can fail or run in a subshell, so the earlier ones stay). ``links`` are the symbolic links the line made,
+    ``(link, target)``, so that a path through one is judged where it lands; ``variables`` hold every value the line
+    gave each variable; ``depth`` counts the command strings the command is nested in (``bash -c``, ``$(...)``);
+    ``downloaded`` are the files a fetcher saved and the folders ``git clone`` made earlier in the line (item 385);
+    ``decoded`` are the files a decoder wrote earlier in the line, opaque code the guard never read, like a download
+    (item 528). ``remapped`` and ``path_set``: the line set zsh's name-to-program table, or ``PATH``/``path``, so
+    a later bare name may run another program, or be found in a folder the line chose (item 4073).
+    ``builtins_off``: the name is looked up outside the shell (``command``, ``env``, ``=echo``, a ``disable``), so a
+    builtin's name there is an outside program's. ``descriptors`` are the inputs ``exec`` opened on a descriptor
+    (``exec 3<<<'...'``), by descriptor, that a later command may read (``sh <&3``, item 4073). ``left`` is one list for
+    every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first."""
+
+    cwds: tuple[Path, ...]
+    workspace: Path
+    protected: tuple[Path, ...]
+    dot_paths: tuple[Path, ...]
+    links: tuple[tuple[Path, Path], ...]
+    variables: Mapping[str, tuple[str, ...]]
+    depth: int
+    downloaded: tuple[Path, ...]
+    decoded: tuple[Path, ...]
+    remapped: bool
+    path_set: bool
+    builtins_off: bool
+    descriptors: tuple[tuple[str, tuple[_Source, ...]], ...] = ()
+    left: list[int] = field(default_factory=list, compare=False)
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """A line as the tokenizer is to read it (``text``), the commands substituted into it, the bodies of its
+    here-documents (``text`` names each by a ``_DOCUMENT`` word after its ``<<``), the code it runs that cannot be
+    read (zsh glob qualifiers that run code), whether a substitution in it never closes, so that where it ends
+    cannot be told, and the process substitutions it reads from (``<(...)``), each by the stand-in word the text
+    holds for it (item 4073)."""
+
+    text: str
+    substituted: tuple[str, ...]
+    documents: tuple[str, ...]
+    hidden: tuple[str, ...]
+    unclosed: bool
+    process: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1372,8 +1533,14 @@ def _changing(paths: list[str]) -> list[Finding]:
     return [Finding(risk="safe", flags=(), reason=_CHANGES, fetches=False, changes=tuple(paths), carried=())]
 
 
+def _as_code(given: str) -> str:
+    """``given`` as the code it is handed over as: a dollar the line quoted (``_LITERAL_DOLLAR``) expands there, so
+    a quoted ``'$(...)'`` handed to a program is read as the substitution it runs (item 4109)."""
+    return given.replace(_LITERAL_DOLLAR, "$")
+
+
 def _marked(found: Finding, given: str) -> Finding:
-    return found.model_copy(update={"carried": (*found.carried, given)})
+    return found.model_copy(update={"carried": (*found.carried, _as_code(given))})
 
 
 def _handed(given: str, findings: list[Finding]) -> list[Finding]:
@@ -1381,6 +1548,98 @@ def _handed(given: str, findings: list[Finding]) -> list[Finding]:
     delete, write or run something its own name does not say (``find -delete``, ``tar --to-command``). A rule of the
     owner's that names the command alone says nothing of it (item 3775, :func:`dotagent.policy.engine.match_rule`)."""
     return [found if found.risk == "safe" else _marked(found, given) for found in findings]
+
+
+# The options of ``ssh`` that take a value (``ssh -p 2222`` is no host), and the options that give a handed
+# program code to run or a file to load it from, which end harmlessness.
+_SSH_VALUES: frozenset[str] = frozenset({"-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L"}) | frozenset(
+    {"-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"}
+)
+_HANDED_CODE: frozenset[str] = frozenset({"-c", "--cmd", "--eval", "-u", "-S", "-F"})
+# The ``ssh`` settings whose value is a command line it runs, and those that make it load a file or run a program
+# of the line's choosing, which end harmlessness as ``-I`` (a PKCS#11 provider) does (item 4109).
+_SSH_COMMAND_SETTINGS: frozenset[str] = frozenset({"proxycommand", "localcommand", "knownhostscommand"})
+_SSH_LOADING_SETTINGS: frozenset[str] = frozenset({"pkcs11provider", "securitykeyprovider", "xauthlocation"})
+
+
+def _ssh_settings(args: list[str]) -> list[tuple[str, str]]:
+    """The settings ``ssh``'s ``-o`` options give it, ``(name, value)`` with the name folded: ``-o Key=value``,
+    ``-oKey value`` and a cluster ending in ``o`` are all read, as ``scp`` passes them on."""
+    settings: list[tuple[str, str]] = []
+    for index, arg in enumerate(args):
+        following: str = args[index + 1] if index + 1 < len(args) else ""
+        option: str = ""
+        if arg == "-o" or re.fullmatch(r"-[A-Za-z]*o", arg):
+            option = following
+        elif re.fullmatch(r"-[A-Za-z]*o.+", arg):
+            option = arg[arg.index("o") + 1 :]
+        key, _, value = option.replace("=", " ", 1).partition(" ")
+        if key:
+            settings.append((key.casefold(), value.strip()))
+    return settings
+
+
+def _handed_code(arg: str) -> bool:
+    """Whether ``arg`` hands a program code or a file to load it from, separate or glued (``-c!id``,
+    ``--eval=...``), which ends harmlessness."""
+    return arg.startswith("+") or any(
+        arg == option or arg.startswith(f"{option}=" if option.startswith("--") else option) for option in _HANDED_CODE
+    )
+
+
+def _harmless_handed(given: str, scope: ShellScope) -> bool:
+    """Whether ``given``, handed to another program, runs nothing of its own (item 4109): empty, or one program
+    of :data:`_HARMLESS_HANDED` with plain options, found where it always is (not through a set ``PATH``)."""
+    line: str = _as_code(given).strip().lstrip("|").strip()
+    if not line:
+        return True
+    if scope.path_set or any(char in line for char in ";&|<>`") or "$(" in line:
+        return False
+    words: list[str] | None = _split_words(line)
+    if not words:
+        return False
+    program: str = Path(words[0]).name.casefold()
+    if program not in _HARMLESS_HANDED or ("/" in words[0] and not _in_system_folder(words[0], scope)):
+        return False
+    args: list[str] = words[1:]
+    if any(_handed_code(arg) for arg in args):
+        return False
+    return program != "ssh" or _ssh_harmless(args)
+
+
+def _ssh_harmless(args: list[str]) -> bool:
+    """Whether a handed ``ssh`` only connects: no setting that runs or loads something, no ``-I`` provider, and
+    only connection options -- an operand is a host, and what follows it a command run there."""
+    if any(name in _SSH_COMMAND_SETTINGS | _SSH_LOADING_SETTINGS for name, _value in _ssh_settings(args)):
+        return False
+    if any(re.fullmatch(r"-[A-Za-z]*I.*", arg) for arg in args):
+        return False
+    index: int = 0
+    while index < len(args):
+        if not args[index].startswith("-"):
+            return False
+        index += 2 if args[index] in _SSH_VALUES else 1
+    return True
+
+
+def _handed_runs(given: str, findings: list[Finding], scope: ShellScope) -> list[Finding]:
+    """``findings`` for a line ``given`` that another program runs (item 4109): as :func:`_handed`, and at least
+    the running of a program, marked carried, when a shell given its own words only reads (``sh -c id`` is not
+    harmless because ``id`` is). A harmless value, and a plain read-only command, keep their findings: harmless
+    only means no extra finding is added, never that ``findings`` are dropped, and what it reaches (``open
+    ~/.ssh/id_rsa``) stays marked."""
+    given = _as_code(given)
+    if _harmless_handed(given, scope):
+        return _handed_risky(given, findings)
+    marked: list[Finding] = _handed(given, findings)
+    if any(found.risk != "safe" for found in marked):
+        return marked
+    run, _ = _run_by_wrappers(_plain(_split_words(given.strip().lstrip("|")) or []), scope)
+    # ``_run_by_wrappers`` stops at an ``env`` given a string to split, which may start one too.
+    shell: bool = bool(run) and _program(run[0]) in (_SHELLS | {"env"})
+    if not shell and not any(char in given for char in ";&|<>`") and "$(" not in given:
+        return findings
+    return [_marked(_finding("low", (), f"runs {given.strip()}"), given)]
 
 
 def _handed_risky(given: str, findings: list[Finding]) -> list[Finding]:
@@ -1403,12 +1662,22 @@ def _given_text(text: str) -> _Input:
 # ---------- reading the line ----------
 
 
+def _escaped_blank(text: str, index: int) -> bool:
+    """Whether the blank at ``index`` is escaped (an odd number of backslashes before it), so it is a letter of its
+    word and what follows it is still in that word (item 4073: ``echo \\ #`` prints `` #``)."""
+    slashes: int = 0
+    while index - slashes - 1 >= 0 and text[index - slashes - 1] == "\\":
+        slashes += 1
+    return slashes % 2 == 1
+
+
 def _reserved_word(text: str, index: int, word: str, ends: tuple[str, ...]) -> bool:
     """Whether the word ``word`` starts at ``index`` of ``text``, after a blank or an operator and followed by one of
     ``ends``; :func:`_command_starts` tells whether it is a reserved word there."""
     before: str = text[index - 1 : index]
     after: str = text[index + len(word) : index + len(word) + 1]
-    return text.startswith(word, index) and before in _COMMAND_START and after in ends
+    attached: bool = before in (" ", "\t") and _escaped_blank(text, index - 1)
+    return text.startswith(word, index) and before in _COMMAND_START and not attached and after in ends
 
 
 def _command_starts(text: str, start: int, index: int, patterns: Set[int]) -> bool:
@@ -1451,7 +1720,10 @@ def _closing_paren(text: str, start: int) -> int:
                 index += 2 if text[index] == "\\" else 1
         elif char in ("'", '"'):
             quote = char
-        elif char == "#" and (index == start or text[index - 1] in _WORD_BREAKS):
+        elif char == "#" and (
+            index == start
+            or (text[index - 1] in _WORD_BREAKS and not (text[index - 1] in " \t" and _escaped_blank(text, index - 1)))
+        ):
             newline: int = text.find("\n", index)
             index = len(text) if newline == -1 else newline
             continue
@@ -1532,6 +1804,23 @@ def _substitutions(text: str) -> list[str]:
         else:
             index += 1
     return found
+
+
+def _subscript_bodies(word: str) -> list[str]:
+    """The commands substituted inside ``[...]`` of ``word``, evaluated later by a builtin or assignment that
+    takes the word as a name (item 4073); each body whole, judged as its own line."""
+    bodies: list[str] = []
+    depth: int = 0
+    index: int = 0
+    while index < len(word):
+        if depth and (word[index : index + 2] in ("$(", _LITERAL_DOLLAR + "(") or word[index] == "`"):
+            end: int = _closing_paren(word, index + 2) if word[index] != "`" else _closing_backtick(word, index + 1)
+            bodies.append(word[index + (1 if word[index] == "`" else 2) : end])
+            index = end + 1
+        else:
+            depth = max(0, depth + (word[index] == "[") - (word[index] == "]"))
+            index += 1
+    return bodies
 
 
 def _heredoc(command: str, index: int) -> tuple[int, str, bool, bool] | None:
@@ -1624,17 +1913,25 @@ class _ReadPiece:
     arithmetic_until: int = -1
     arithmetic_body: str | None = None
     array_values: str | None = None
+    attached: bool | None = None  # a word is being written after this piece, where its text does not say (4073)
+    process: bool = False  # a process substitution read from, ``<(...)`` or ``=(...)`` (4073)
 
 
 def _escaped_piece(command: str, index: int, quote: str | None) -> _ReadPiece:
     escaped: str = command[index + 1 : index + 2]
     if escaped == "\n":
         return _ReadPiece(index + 2, None, quote)
+    if escaped == "$" and command[index + 2 : index + 3] in ("{", "("):
+        return _ReadPiece(index + 2, _LITERAL_DOLLAR, quote, ends_variable=True, attached=True)
+    if quote == '"' and escaped in ("$", "`"):
+        # The shell takes the backslash away here: a shell the word is handed to as code expands what stands after it.
+        shown: str = _LITERAL_DOLLAR if escaped == "$" else escaped.translate(_HIDE_OPERATORS)
+        return _ReadPiece(index + 2, shown, quote, ends_variable=True, attached=True)
     if quote == '"':
-        return _ReadPiece(index + 2, "\\" + escaped.translate(_HIDE_OPERATORS), quote)
+        return _ReadPiece(index + 2, "\\" + escaped.translate(_HIDE_OPERATORS), quote, attached=True)
     if escaped != "" and escaped in _OPERATOR_CHARS:
-        return _ReadPiece(index + 2, escaped.translate(_HIDE_OPERATORS))
-    return _ReadPiece(index + 2, command[index : index + 2], ends_variable=True)
+        return _ReadPiece(index + 2, escaped.translate(_HIDE_OPERATORS), attached=True)
+    return _ReadPiece(index + 2, command[index : index + 2], ends_variable=True, attached=True)
 
 
 def _substitution_piece(command: str, index: int, quote: str | None) -> _ReadPiece:
@@ -1645,21 +1942,23 @@ def _substitution_piece(command: str, index: int, quote: str | None) -> _ReadPie
     if char == "$" and body.startswith("(") and body.endswith(")"):
         return _ReadPiece(end + 1, "0", quote, arithmetic_body=body, unclosed=end == len(command))
     text: str = _TEMP_STAND_IN if char in "$`" and _MKTEMP.fullmatch(body) else _SUBSTITUTED
-    return _ReadPiece(end + 1, text, quote, substituted=(body,), unclosed=end == len(command))
+    return _ReadPiece(end + 1, text, quote, substituted=(body,), unclosed=end == len(command), process=char in "<=")
 
 
 def _ansi_piece(command: str, index: int) -> _ReadPiece:
     end: int = index + 2
     while end < len(command) and command[end] != "'":
         end += 2 if command[end] == "\\" else 1
-    text: str = shlex.quote(ansi_c_text(command[index + 2 : end]))
+    text: str = shlex.quote(re.sub(r"\$(?=[{(])", _LITERAL_DOLLAR, ansi_c_text(command[index + 2 : end])))
     return _ReadPiece(end + 1, text.translate(_HIDE_OPERATORS))
 
 
 def _word_piece(command: str, index: int, quote: str | None, attached: bool) -> _ReadPiece | None:
     char: str = command[index]
     if quote == "'":
-        return _ReadPiece(index + 1, char.translate(_HIDE_OPERATORS), None if char == quote else quote)
+        literal: bool = char == "$" and command[index + 1 : index + 2] in ("{", "(")
+        shown: str = _LITERAL_DOLLAR if literal else char.translate(_HIDE_OPERATORS)
+        return _ReadPiece(index + 1, shown, None if char == quote else quote)
     if char == "\\":
         return _escaped_piece(command, index, quote)
     if (
@@ -1683,9 +1982,12 @@ def _bare_piece(command: str, index: int, out: list[str], attached: bool, arithm
     char: str = command[index]
     if index < arithmetic_until:
         return _ReadPiece(index + 1, char.translate(_HIDE_OPERATORS))
+    if char.isdigit() and not attached and (digits := _FD_DIGITS.match(command, index)) is not None:
+        # A descriptor number touching its redirect (``3<<<``) is part of it, not a word (item 4073).
+        return _ReadPiece(digits.end(), digits.group(0) + _FD_MARK, attached=False)
     if char == "#" and not attached:
         newline: int = command.find("\n", index)
-        return _ReadPiece(len(command) if newline == -1 else newline, None)
+        return _ReadPiece(len(command) if newline == -1 else newline, None, attached=False)
     if command.startswith("((", index) and not attached:
         return _ReadPiece(index + 2, "((", arithmetic_until=_closing_paren(command, index + 1))
     if char == "(" and attached:
@@ -1693,10 +1995,36 @@ def _bare_piece(command: str, index: int, out: list[str], attached: bool, arithm
             # An array's values name no command; their substitutions and qualifiers still count.
             end: int = _closing_paren(command, index + 1)
             return _ReadPiece(end + 1, _SEVERAL, unclosed=end == len(command), array_values=command[index + 1 : end])
-        if out[-1][-1:] not in "$=" and _CODE_QUALIFIER.match(command, index):
+        close: int = command.find(")", index + 1)
+        if out[-1][-1:] not in "$=" and close != -1 and _CODE_QUALIFIER.match(command, index, close + 1):
             end = _closing_paren(command, index + 1)
-            return _ReadPiece(end + 1, None, hidden=(command[index + 1 : end],))
+            return _ReadPiece(end + 1, None, hidden=(command[index + 1 : end],), attached=True)
     return None
+
+
+def _attached_after(piece: _ReadPiece, attached: bool) -> bool:
+    """Whether a word is being written after ``piece`` (item 4073)."""
+    if piece.attached is not None:
+        return piece.attached
+    return piece.text[-1] not in _WORD_BREAKS if piece.text else attached
+
+
+def _repeated_standin(piece: _ReadPiece, standins: int) -> tuple[bool, int]:
+    """Whether ``piece`` is a substitution stand-in past the second of a run in one word, and the run's length
+    after it: a run stands as two, however long it is (item 4073)."""
+    if piece.text == _SUBSTITUTED and not piece.process:
+        return standins >= 2, standins + 1
+    return False, standins if not piece.text or piece.text in ("'", '"') else 0
+
+
+def _piece_text(piece: _ReadPiece, process: list[tuple[str, str]]) -> str | None:
+    """The text ``piece`` stands in the line as: a process substitution read from gets a stand-in of its own, so
+    what reads it can be told from any other substitution (item 4073)."""
+    if piece.process and piece.substituted:
+        shown: str = f"{_SUBSTITUTED}process{len(process)}"
+        process.append((shown, piece.substituted[0]))
+        return shown
+    return piece.text
 
 
 def _read(command: str) -> _Reading:
@@ -1709,27 +2037,35 @@ def _read(command: str) -> _Reading:
     holds. Every ``$(...)``, backtick and process substitution outside single quotes is returned to be judged as a
     command of its own and stands in the text as a word only the running line knows (``_SUBSTITUTED``, or a temp path
     for a plain ``mktemp``); a ``$((...))`` stands as a number."""
+    command = _as_code(command)  # here for every caller, as a text to read is code whoever hands it over
     out: list[str] = []
     substituted: list[str] = []
+    process: list[tuple[str, str]] = []
     documents: list[str] = []
     hidden: list[str] = []
     pending: list[tuple[str, bool, bool]] = []
     quote: str | None = None
     arithmetic_until: int = -1
     unclosed: bool = False
+    attached: bool = False
+    standins: int = 0
     index: int = 0
     while index < len(command):
         char: str = command[index]
         piece: _ReadPiece | None = None
-        if char in "'\"$`\\<>=#(\n":
-            attached: bool = bool(out) and out[-1][-1:] not in _WORD_BREAKS
+        if char in "'\"$`\\<>=#(\n0123456789":
             piece = _word_piece(command, index, quote, attached) or _bare_piece(
                 command, index, out, attached, arithmetic_until
             )
         if piece is not None:
             if piece.ends_variable:
                 _end_variable(out)
-            out.extend(() if piece.text is None else (piece.text,))
+            # A run of substitutions in one word stands as two: one only the running line knows, and a second so
+            # the word may still lead into a protected location as two do. Spelled out one by one, a backtick
+            # 16,384 times made a word of 8,192 stand-ins to tokenize and judge (item 4073).
+            repeated, standins = _repeated_standin(piece, standins if attached else 0)
+            shown: str | None = _piece_text(piece, process)
+            out.extend(() if shown is None or repeated else (shown,))
             substituted.extend(
                 piece.substituted if piece.arithmetic_body is None else _substitutions(piece.arithmetic_body)
             )
@@ -1741,17 +2077,21 @@ def _read(command: str) -> _Reading:
             hidden.extend(piece.hidden)
             unclosed = unclosed or piece.unclosed
             arithmetic_until = max(arithmetic_until, piece.arithmetic_until)
+            attached = _attached_after(piece, attached)
             quote, index = piece.quote, piece.end
         elif command.startswith("<<<", index):
             out.append("<<<")
+            attached = False
             index += 3
         elif (operator := _heredoc(command, index)) is not None:
             end, delimiter, strip, expands = operator
             pending.append((delimiter, strip, expands))
             out.append(f" << __dot_document_{len(documents) + len(pending) - 1} ")
+            attached = False
             index = end
         elif char == "\n":
             out.append(" ; ")
+            attached = False
             index += 1
             for delimiter, strip, expands in pending:
                 lines, index = _document(command, index, delimiter, strip)
@@ -1760,6 +2100,8 @@ def _read(command: str) -> _Reading:
             pending = []
         else:
             out.append(char.translate(_HIDE_OPERATORS) if quote is not None or index < arithmetic_until else char)
+            attached = quote is not None or index < arithmetic_until or char not in _WORD_BREAKS
+            standins = 0
             index += 1
     documents.extend("" for _ in pending)
     return _Reading(
@@ -1768,6 +2110,7 @@ def _read(command: str) -> _Reading:
         documents=tuple(documents),
         hidden=tuple(hidden),
         unclosed=unclosed,
+        process=tuple(process),
     )
 
 
@@ -1822,7 +2165,7 @@ def _without_patterns(tokens: list[str]) -> list[str]:
 
 def _split_words(text: str) -> list[str] | None:
     try:
-        return shlex.split(text)
+        return shlex.split(_as_code(text))
     except ValueError:
         return None
 
@@ -1841,8 +2184,9 @@ def _shown(token: str) -> str:
 
 
 def _commands(tokens: list[str]) -> list[tuple[str, list[str]]]:
-    """The simple commands of ``tokens``, each with the operator before it ("" for the first), their quoted operator
-    characters given back. A bare ``{`` or ``}`` ends a command too, so that zsh's ``if test { cmd }`` shows ``cmd``."""
+    """The simple commands of ``tokens``, each with the operator before it. An operator with no command before
+    the next keeps its place: a newline or comment after ``|``/``&&``/``||`` continues it (item 4073), and a
+    group opened after one keeps both (``|{``)."""
     commands: list[tuple[str, list[str]]] = []
     current: list[str] = []
     operator: str = ""
@@ -1850,8 +2194,15 @@ def _commands(tokens: list[str]) -> list[tuple[str, list[str]]]:
         if token in _OPERATORS:
             if current:
                 commands.append((operator, current))
-            current = []
-            operator = token
+                current, operator = [], token
+            elif token in ("|", "|&", "&&", "||") or token in _ARM_ENDS:
+                operator = token
+            elif token in ("{", "("):
+                operator = operator + token if operator in ("|", "|&", "&&", "||") else token
+            elif token == ";" and operator in ("|", "|&", "&&", "||"):
+                pass  # the newline after a pipe or a connector, or the end of a comment there
+            else:
+                operator = token
         else:
             current.append(_shown(token))
     if current:
@@ -1865,36 +2216,65 @@ def _is_redirect(token: str) -> bool:
     return token != "" and all(char in "<>&|" for char in token) and token not in _OPERATORS
 
 
-def _split_redirects(words: list[str], documents: tuple[str, ...]) -> tuple[list[str], list[str], list[str], list[str]]:
-    """Separate ``(words, output redirect targets, those of them a redirect empties first, the texts given in the
-    line)``: the body of each here-document (named by the ``_DOCUMENT`` word :func:`_read` put after its ``<<``) and
-    the word of each here-string, whatever descriptor it is given on. Descriptor targets such as ``&1`` are ignored."""
+def _descriptor(token: str) -> str | None:
+    """The descriptor ``token`` names before a redirect, by number (``3<<<``) or by the variable the shell
+    opens it into (``{fd}<<<``, read back as ``<&$fd``); None for a word."""
+    if token.endswith(_FD_MARK) and token[:-1].isdigit():
+        return str(int(token[:-1]))
+    named: re.Match[str] | None = re.fullmatch(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", token)
+    return named.group(1) if named is not None else None
+
+
+def _split_redirects(
+    words: list[str], documents: tuple[str, ...]
+) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+    """Separate ``(words, output targets, those emptied first, texts on the standard input, texts on another
+    descriptor)``. A text on another descriptor is not the standard input and does not replace it (item 4073)."""
     plain: list[str] = []
     targets: list[str] = []
     emptied: list[str] = []
     texts: list[str] = []
+    others: list[str] = []
+    descriptor: str | None = None
     index: int = 0
     while index < len(words):
         token: str = words[index]
         if _is_redirect(token):
             operand: str = words[index + 1] if index + 1 < len(words) else ""
             document: re.Match[str] | None = _DOCUMENT.fullmatch(operand)
+            given: list[str] = texts if descriptor in (None, "0") else others
             if token == "<<" and document is not None and int(document.group(1)) < len(documents):
-                texts.append(documents[int(document.group(1))])
+                given.append(documents[int(document.group(1))])
             elif token == "<<<":
-                texts.append(operand)
+                given.append(operand)
             elif ">" in token and not operand.isdigit() and operand not in ("-", ""):
                 targets.append(operand)
                 if token in _REPLACING_REDIRECTS:
                     emptied.append(operand)
+            descriptor = None
             index += 2
             continue
-        if token.isdigit() and index + 1 < len(words) and _is_redirect(words[index + 1]):
+        if (named := _descriptor(token)) is not None and index + 1 < len(words) and _is_redirect(words[index + 1]):
+            descriptor = named
             index += 1
             continue
         plain.append(token)
         index += 1
-    return plain, targets, emptied, texts
+    return plain, targets, emptied, texts, others
+
+
+def _stdin_files(words: list[str]) -> list[str]:
+    """The files ``words`` give on the standard input (``<``, ``<>``); one on another descriptor is not among them."""
+    files: list[str] = []
+    descriptor: str | None = None
+    for index, token in enumerate(words):
+        if _is_redirect(token):
+            if token in ("<", "<>") and descriptor in (None, "0") and index + 1 < len(words):
+                files.append(words[index + 1])
+            descriptor = None
+        elif (named := _descriptor(token)) is not None and index + 1 < len(words) and _is_redirect(words[index + 1]):
+            descriptor = named
+    return files
 
 
 def _plain(words: list[str]) -> list[str]:
@@ -2145,37 +2525,79 @@ def _held(name: str, scope: ShellScope) -> tuple[str, ...] | None:
     return None if value is None else (value,)
 
 
+# More digits than a 64-bit number has, the longest a shell counts with; ``int`` refuses the longest a line can hold.
+_MOST_DIGITS: int = 20
+
+
+def _brace_choices(content: str) -> list[str] | None:
+    """The words one brace group makes: a comma list, or a sequence ``{1..9}``, ``{a..z}`` (item 4073); None
+    past :data:`_MOST_VALUES`, counted before any is spelled out, so ``{1..999999999}`` costs nothing. A number
+    sequence past that is its first word and a digit pattern for the rest: every word it makes is digits (and a
+    minus), so the pattern reaches a protected location exactly where one of them may, and ``{1..100}`` in a loop
+    is read as the numbers it is instead of a word too many to judge."""
+    if "," in content:
+        return content.split(",")
+    numbers: re.Match[str] | None = re.fullmatch(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?", content)
+    if numbers is not None:
+        if any(len(part) > _MOST_DIGITS for part in numbers.groups() if part is not None):
+            return [numbers.group(1), "[-0-9]*"]
+        first, last = int(numbers.group(1)), int(numbers.group(2))
+        step: int = abs(int(numbers.group(3))) if numbers.group(3) is not None else 1
+        width: int = max(len(numbers.group(1)), len(numbers.group(2)))
+        padded: bool = any(
+            part.lstrip("-").startswith("0") and len(part.lstrip("-")) > 1 for part in numbers.groups()[:2]
+        )
+
+        def spelled(value: int) -> str:
+            return f"{value:0{width}d}" if padded else str(value)
+
+        if abs(last - first) // step + 1 > _MOST_VALUES:
+            pattern: str = "[0-9]*" if min(first, last) >= 0 else "-[0-9]*" if max(first, last) < 0 else "[-0-9]*"
+            return [spelled(first), pattern]
+        sign: int = 1 if last >= first else -1
+        return [spelled(value) for value in range(first, last + sign, sign * step)]
+    first, last = ord(content[0]), ord(content[-1])
+    if abs(last - first) + 1 > _MOST_VALUES:
+        return None
+    sign = 1 if last >= first else -1
+    return [chr(value) for value in range(first, last + sign, sign)]
+
+
 def _unbraced(values: list[str]) -> list[str] | None:
-    """``values`` with their brace expansions spelled out (``~/.{ssh,aws}`` is ``~/.ssh`` and ``~/.aws``); None when
-    there are too many to judge."""
+    """``values`` with their brace expansions spelled out; None when there are too many to judge."""
     done: list[str] = []
     pending: list[str] = list(values)
     while pending:
         value: str = pending.pop()
         match: re.Match[str] | None = _BRACES.search(value)
+        choices: list[str] | None = _brace_choices(match.group(1)) if match is not None else []
         if match is None:
             done.append(value)
+        elif choices is None:
+            return None
         else:
-            pending.extend(
-                f"{value[: match.start()]}{choice}{value[match.end() :]}" for choice in match.group(1).split(",")
-            )
+            pending.extend(f"{value[: match.start()]}{choice}{value[match.end() :]}" for choice in choices)
         if len(done) + len(pending) > _MOST_VALUES:
             return None
     return done
 
 
 def _brace_words(word: str) -> list[str]:
-    """The words the shell makes of ``word``'s braces, in its order (``{rm,-rf,x}`` is ``rm``, ``-rf`` and ``x``;
-    ``a{b,c}d`` is ``abd`` and ``acd``); past :data:`_MOST_VALUES` of them, ``word`` stands for one only the running
-    line knows. :func:`_unbraced` gives the same values as alternatives of one word, in no order."""
-    match: re.Match[str] | None = _BRACES.search(word)
-    if match is None:
-        return [word]
-    words: list[str] = []
-    for choice in match.group(1).split(","):
-        words.extend(_brace_words(f"{word[: match.start()]}{choice}{word[match.end() :]}"))
-        if len(words) > _MOST_VALUES:
+    """The words the shell makes of ``word``'s braces, in its order; past :data:`_MOST_VALUES`, one only the
+    running line knows. Each word is expanded in place, so many groups are read once per group."""
+    words: list[str] = [word]
+    index: int = 0
+    while index < len(words):
+        match: re.Match[str] | None = _BRACES.search(words[index])
+        if match is None:
+            index += 1
+            continue
+        choices: list[str] | None = _brace_choices(match.group(1))
+        if choices is None or len(words) + len(choices) - 1 > _MOST_VALUES:
             return [_SUBSTITUTED]
+        words[index : index + 1] = [
+            f"{words[index][: match.start()]}{choice}{words[index][match.end() :]}" for choice in choices
+        ]
     return words
 
 
@@ -2409,9 +2831,10 @@ def _kept_values(held: tuple[str, ...]) -> tuple[str, ...]:
 
 def _assigned(scope: ShellScope, name: str, raws: list[str]) -> ShellScope:
     """``scope`` with ``name`` also holding the values of ``raws`` (as :func:`_expansions` gives them, a stand-in for
-    one only the running line knows); a variable keeps every value the line gave it."""
+    one only the running line knows); a variable keeps every value the line gave it. What it holds may be run as code
+    later (``eval $x``), so a dollar the line quoted counts as one."""
     values: list[str] = []
-    for raw in raws:
+    for raw in map(_as_code, raws):
         values.extend(_expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED])
     held: tuple[str, ...] = tuple(dict.fromkeys([*scope.variables.get(name, ()), *values]))
     return replace(scope, variables={**scope.variables, name: _kept_values(held)})
@@ -2422,6 +2845,7 @@ def _appended(scope: ShellScope, name: str, raw: str) -> ShellScope:
     ``K=~/.s; K+=sh`` holds ``~/.ssh``, not ``~/.s`` or ``sh``): every value ``name`` may hold joined with every value
     of ``raw``, the old values kept too. A variable nothing set holds what the daemon's environment gives it, else a
     part only the running line knows."""
+    raw = _as_code(raw)
     before: tuple[str, ...] = _held(name, scope) or (_SUBSTITUTED,)
     added: list[str] = _expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED]
     joined: list[str] = [old + new for old in before for new in added]
@@ -2482,6 +2906,11 @@ def _past_modifiers(words: list[str]) -> list[str]:
     return rest
 
 
+def _eval_line(args: list[str]) -> str:
+    """The line an ``eval`` of ``args`` runs, without the ``--`` bash passes over."""
+    return " ".join(args[1:] if args[:1] == ["--"] else args)
+
+
 def _line_scope(line: str, scope: ShellScope) -> ShellScope:
     """The scope ``line`` leaves when the shell runs it in place (``eval``): its simple commands in turn. A line that
     cannot be parsed may have moved anywhere, which the home folder stands for."""
@@ -2490,7 +2919,7 @@ def _line_scope(line: str, scope: ShellScope) -> ShellScope:
         return _with_places(scope, [*scope.cwds, Path.home()])
     state: ShellScope = scope
     for _, segment in _commands(tokens):
-        words, _, _, _ = _split_redirects(segment, ())
+        words, _, _, _, _ = _split_redirects(segment, ())
         state = _next_scope(words, state)
     return state
 
@@ -2551,13 +2980,69 @@ def _with_filled_arrays(words: list[str], scope: ShellScope) -> ShellScope:
     return filled
 
 
+_PATH_NAMES: frozenset[str] = frozenset({"PATH", "path"})
+_PARAMETER_SET: re.Pattern[str] = re.compile(r"\$\{(commands|PATH|path|dis_builtins)(?:\[[^\]]*\])?[^}]*=[^}]*\}")
+
+
+def _marked_scope(words: list[str], scope: ShellScope) -> ShellScope:
+    """``scope`` after ``words`` set zsh's name-to-program table or ``PATH``/``path`` in any form (item 4073).
+    What the table then holds is not read: every later bare name is one the guard cannot know."""
+    plain: list[str] = _plain(words)
+    rest: list[str] = plain
+    while rest and _ENV_ASSIGNMENT.fullmatch(rest[0]):
+        rest = rest[1:]
+    rest = _past_modifiers(rest)
+    command: str = _program(rest[0]) if rest else ""
+    assigned: list[str] = plain[: len(plain) - len(rest)]
+    if command in _DECLARERS:
+        assigned = [*assigned, *(word for word in rest[1:] if _ENV_ASSIGNMENT.fullmatch(word))]
+    names: set[str] = {match.group(1) for word in assigned if (match := _ENV_ASSIGNMENT.fullmatch(word))}
+    names.update(_filled_arrays(command, rest[1:]) if rest else [])
+    if command == "hash" and "-d" not in rest[1:] and any("=" in word for word in rest[1:]):
+        names.add("commands")
+    names.update(match.group(1) for word in plain for match in _PARAMETER_SET.finditer(word))
+    off: bool = "dis_builtins" in names or (command == "disable" and len(rest) > 1)
+    off = off or (command == "enable" and "-n" in rest[1:])
+    return replace(
+        scope,
+        remapped=scope.remapped or "commands" in names,
+        path_set=scope.path_set or bool(names & _PATH_NAMES),
+        builtins_off=scope.builtins_off or off,
+    )
+
+
+def _scope_run_in_place(words: list[str], scope: ShellScope) -> ShellScope:
+    """The scope an ``eval``, a ``source`` or a ``.`` leaves. The text a ``source`` is given on its input may move
+    anywhere, as a line that cannot be parsed may; a script file is not read."""
+    if words[0] in ("source", "."):
+        given: bool = any(_descriptor_file(word) or word == "/dev/stdin" for word in words[1:])
+        return _with_places(scope, [*scope.cwds, Path.home()]) if given else scope
+    line: str = _eval_line(words[1:])
+    # As written, with what the line itself sets, and with each value its variables held before it (``eval $x``).
+    left: ShellScope = _line_scope(line, scope)
+    for spelled in _expansions(line, scope) or ():
+        if spelled != line:
+            left = _with_unknown_values(_line_scope(spelled, left), left.variables)
+    return left
+
+
+def _with_unknown_values(scope: ShellScope, before: Mapping[str, tuple[str, ...]]) -> ShellScope:
+    """``scope`` with each variable it gave a value beyond those of ``before`` also holding one that only the running
+    line knows: the names in a line that a variable holds were filled in when it was set, which may be too early."""
+    values: dict[str, tuple[str, ...]] = {
+        name: held if held == before.get(name) else _kept_values((*held, _SUBSTITUTED))
+        for name, held in scope.variables.items()
+    }
+    return replace(scope, variables=values)
+
+
 def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
     """The scope after one simple command: the directories a ``cd`` or ``pushd`` may have moved the line to, the
     values an assignment, ``export`` or ``for`` gave a variable, the links an ``ln -s`` made."""
     plain: list[str] = _plain(words)
     if not plain:
         return scope
-    scope = _with_filled_arrays(plain, scope)
+    scope = _marked_scope(plain, _with_filled_arrays(plain, scope))
     if plain[0] in ("for", "select", "foreach"):
         if len(plain) < 2 or not _NAME.fullmatch(plain[1]):
             return scope
@@ -2570,8 +3055,8 @@ def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
     assigned: ShellScope = _assign_words(scope, plain[:count])
     rest: list[str] = _past_modifiers(plain[count:])
     command: str = _program(rest[0]) if rest else ""
-    if command == "eval":
-        return _line_scope(" ".join(rest[1:]), assigned)
+    if command == "eval" or rest[:1] in (["source"], ["."]):
+        return _scope_run_in_place(rest, assigned)
     if command in _CHANGES_FOLDER:
         return _with_places(assigned, [*assigned.cwds, *_cd_places(_positional(rest[1:]), assigned)])
     if command == "ln":
@@ -2599,10 +3084,9 @@ def _filter_reads_input(command: str, args: list[str], operands: list[str]) -> b
 
 
 def _may_read_a_file(stage: list[str]) -> bool:
-    """Whether ``stage`` may have a file as its standard input (``cat < notes.txt``): its last input redirect says. Only
-    ever a reason to judge more, as a redirect may lead back to the pipe (``<&0``) or be of another descriptor."""
-    inputs: list[str] = [token for token in stage if _is_redirect(token) and token.startswith("<")]
-    return bool(inputs) and not inputs[-1].startswith("<<")
+    """Whether ``stage`` may have a file as its standard input (``cat < notes.txt``), on that descriptor; only
+    ever a reason to judge more, as a redirect may lead back to the pipe (``<&0``)."""
+    return bool(_stdin_files(stage)) or "<&" in stage
 
 
 def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Input:
@@ -2611,7 +3095,7 @@ def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Inpu
     ``printf`` prints, the paths a listing names (``find``, ``ls``, ``grep -l``), and what a line filter (``sort``,
     ``grep``, ``head``) passes on of either. Anything else is unknown. A pipeline is read stage by stage, each once:
     read again from its first stage for every stage, a long one took seconds (item 1945)."""
-    plain, targets, _emptied, texts = _split_redirects(stage, documents)
+    plain, targets, _emptied, texts, _aside = _split_redirects(stage, documents)
     words: list[str] = _plain(plain)
     program: str = _program(words[0]) if words else ""
     command: str = _GNU_NAMES.get(program, program)
@@ -3214,6 +3698,8 @@ def _git_settings(globals_: list[str]) -> list[str]:
     for index, arg in enumerate(globals_):
         if arg in ("-c", "--config-env") and index + 1 < len(globals_):
             keys.append(globals_[index + 1].partition("=")[0])
+        elif arg.startswith("-c") and not arg.startswith("--") and len(arg) > 2:
+            keys.append(arg[2:].partition("=")[0])
         elif arg.startswith("--config-env="):
             keys.append(arg.removeprefix("--config-env=").partition("=")[0])
         elif arg.startswith("--exec-path="):
@@ -3242,14 +3728,63 @@ def _git_config_key(rest: list[str]) -> str | None:
     return operands[0] if operands else None
 
 
+def _clone_cluster(arg: str, rest: list[str], index: int, operands: bool) -> tuple[tuple[str, bool] | None, int]:
+    """The setting a cluster of clone switches (``-qc``) gives, and where the next word stands: the first
+    switch that takes a value takes the rest of the word, or the next word."""
+    for at, letter in enumerate(arg[1:], start=1):
+        if f"-{letter}" in _GIT_CLONE_VALUES:
+            value: str = arg[at + 1 :] or (rest[index] if index < len(rest) else "")
+            return (value, operands) if letter == "c" else None, index + (0 if arg[at + 1 :] else 1)
+    return None, index
+
+
+def _clone_settings(rest: list[str]) -> list[str]:
+    """The keys a clone's ``-c``/``--config`` options set, wherever they stand: clone reads its options after
+    its address too (``git clone host:repo -c core.sshCommand=...``), and they take effect before it fetches.
+    After the address only a ``key=value`` counts: a bare word there is the transport's own (``git clone
+    ext::sh -c id`` runs ``sh -c id``), and a setting that runs a command is given its value. A value another
+    option takes is passed over, and ``--`` ends the options (item 4109)."""
+    settings: list[tuple[str, bool]] = []
+    operands: bool = False
+    index: int = 0
+    while index < len(rest):
+        arg: str = rest[index]
+        index += 1
+        if arg == "--":
+            break
+        if arg in _GIT_CLONE_VALUES:
+            if arg in ("-c", "--config") and index < len(rest):
+                settings.append((rest[index], operands))
+            index += 1
+        elif arg.startswith("--config="):
+            settings.append((arg.removeprefix("--config="), False))
+        elif arg.startswith("-") and not arg.startswith("--"):
+            setting, index = _clone_cluster(arg, rest, index, operands)
+            if setting is not None:
+                settings.append(setting)
+        elif not arg.startswith("-") or arg == "-":
+            operands = True
+    return [value.partition("=")[0] for value, after in settings if not after or "=" in value]
+
+
+def _own_settings(sub: str, rest: list[str]) -> list[str]:
+    """The keys a git subcommand's own line sets: the key a ``config`` line sets, and a clone's ``-c``/``--config``
+    settings, which take effect before it fetches (item 4109)."""
+    if sub == "config":
+        return [key for key in [_git_config_key(rest)] if key is not None]
+    return _clone_settings(rest) if sub == "clone" else []
+
+
 def _assess_git(args: list[str], scope: ShellScope) -> Finding:
     sub, rest = _git_subcommand(args)
-    settings: list[str] = _git_settings(args[: len(args) - len(rest)])
-    if sub == "config":
-        settings.extend(key for key in [_git_config_key(rest)] if key is not None)
+    settings: list[str] = [*_git_settings(args[: len(args) - len(rest)]), *_own_settings(sub, rest)]
     unsafe: list[str] = [key for key in settings if not _git_safe_key(key)]
     if unsafe:
-        return _unknown(f"git is given {', '.join(unsafe)}, a setting that can make it run a command or load a file")
+        # Marked carried: a rule naming only git does not decide a line whose setting makes git run a command
+        # the guard cannot read (item 4109).
+        return _unknown(
+            f"git is given {', '.join(unsafe)}, a setting that can make it run a command or load a file"
+        ).model_copy(update={"carried": tuple(unsafe)})
     where: ShellScope = _git_scope(args, rest, scope)
     outside: tuple[Flag, ...] = () if _cwd_class(where) in ("workspace", "temp") else ("outside_workspace",)
     destructive_args: set[str] = {"--hard", "--force", "-f", "-fd", "-fdx", "-df", "-D", "--delete", "drop", "clear"}
@@ -3340,8 +3875,11 @@ def _git_runs_and_writes(args: list[str], scope: ShellScope) -> list[Finding]:
         lines.extend(_git_filters(rest))
     if sub == "grep":
         lines.extend(_git_pagers(rest))
-    if sub == "submodule" and rest[:1] == ["foreach"]:
-        lines.append(" ".join(word for word in rest[1:] if word not in _GIT_FOREACH_SWITCHES))
+    if sub == "submodule" and "foreach" in rest:
+        after: list[str] = rest[rest.index("foreach") + 1 :]
+        lines.append(" ".join(word for word in after if word not in _GIT_FOREACH_SWITCHES))
+    # An ``ext::`` address runs the command after it through a shell, whatever the subcommand (item 4109).
+    lines.extend(arg[len("ext::") :] for arg in args if arg.startswith("ext::") and len(arg) > len("ext::"))
     findings: list[Finding] = [
         found
         for value in written
@@ -3349,8 +3887,10 @@ def _git_runs_and_writes(args: list[str], scope: ShellScope) -> list[Finding]:
         for found in _handed(value, _writes_to(f"git {sub}", [value], where))
     ]
     if sub == "bisect" and rest[:1] == ["run"]:
-        findings.extend(_handed(" ".join(rest[1:2]), _assess_simple(rest[1:], where, _NO_INPUT)))
-    findings.extend(found for line in lines if line.strip() for found in _handed(line, _assess_all(line, where)))
+        findings.extend(_handed_runs(" ".join(rest[1:]), _assess_simple(rest[1:], where, _NO_INPUT), where))
+    findings.extend(
+        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, where), where)
+    )
     return findings
 
 
@@ -3439,17 +3979,18 @@ def _same_file(path: Path, place: Path) -> bool:
 def _fed_a_download(stage: list[str], piped: Sequence[str], scope: ShellScope) -> list[Finding]:
     """A finding when ``stage``, a command of a pipeline, is a shell or an interpreter and a file the line downloaded
     or decoded reaches its standard input: by ``<`` (``sh < y.sh``) or as one of ``piped``, the operands of the commands
-    before it in the pipe (``cat y.sh | bash``). That runs the file as naming it does (item 385, item 528). A download
-    reached the network and marks the run; a decode did not."""
+    before it in the pipe (``cat y.sh | bash``). That runs the file as naming it does (item 385, item 528); so does one
+    it opens on another descriptor, which has no other use there. A download reached the network and marks the run; a
+    decode did not."""
     if not scope.downloaded and not scope.decoded:
         # Nothing to name: the line has fetched and decoded no file, so the pipe's operands are not read (item 1945).
         return []
-    words, _, _, _ = _split_redirects(stage, ())
+    words, _, _, _, _ = _split_redirects(stage, ())
     run, _ = _run_by_wrappers(_plain(words), scope)
     if not run or _program(run[0]) not in (_SHELLS | _INTERPRETERS):
         return []
-    redirected: list[str] = [stage[index + 1] for index, token in enumerate(stage[:-1]) if token == "<"]
-    fed: tuple[str, ...] = (*redirected, *piped)
+    opened: list[str] = [stage[index + 1] for index, token in enumerate(stage[:-1]) if token in ("<", "<>")]
+    fed: tuple[str, ...] = (*opened, *piped)
     if any(_names_one(word, scope.downloaded, scope, under=True) for word in fed):
         return [_fetching("high", ("install",), "runs a script the line downloaded, from its standard input")]
     if any(_names_one(word, scope.decoded, scope, under=False) for word in fed):
@@ -3534,10 +4075,11 @@ def _fed_a_decode(stage: list[str], decoded: bool, scope: ShellScope) -> list[Fi
     """A finding when ``stage``, a command of a pipeline, is a shell or an interpreter and an earlier command in the
     pipe decodes its standard input (``decoded``: ``base64 -d blob | sh``, ``cat blob | base64 -d | bash``). Decoding a
     blob and running it hides the code from the guard as a download does, and runs it with the owner's rights the same
-    way, so it is judged as ``curl | sh`` is (item 528)."""
+    way, so it is judged as ``curl | sh`` is (item 528). Another input beside the pipe (``sh < /dev/null``, a
+    here-string) does not spare it: zsh reads the pipe first and then that file too (MULTIOS, item 4073)."""
     if not decoded:
         return []
-    words, _, _, _ = _split_redirects(stage, ())
+    words, _, _, _texts, _ = _split_redirects(stage, ())
     run, _ = _run_by_wrappers(_plain(words), scope)
     if not run or _program(run[0]) not in (_SHELLS | _INTERPRETERS):
         return []
@@ -3792,6 +4334,22 @@ def _unpacked_into(command: str, args: list[str]) -> list[str]:
     return _option_values(args, "-d", "") or ["."]
 
 
+def _archive_written(command: str, args: list[str]) -> list[str]:
+    """The archive file ``tar`` writes when it creates or appends; nothing when it extracts or lists (4109)."""
+    if command not in _TARS:
+        return []
+    first: str = args[0] if args else ""
+    creates: bool = any(
+        arg in ("--create", "--append", "--update") or re.fullmatch(r"-[A-Za-z]*[cru][A-Za-z]*", arg) for arg in args
+    ) or (not first.startswith("-") and any(letter in first for letter in "cru"))
+    if not creates:
+        return []
+    files: list[str] = _option_values(args, "-f", "--file")
+    if not files and first and not first.startswith("-") and "f" in first and len(args) > 1:
+        files = [args[1]]
+    return [file for file in files if file not in _QUIET_TARGETS and file != "-"]
+
+
 def _hard_linked(command: str, args: list[str]) -> list[str]:
     """The files ``command`` gives a second name (``ln`` without ``-s``, ``link``, ``cp -l``): a later write in place
     through that name changes them."""
@@ -3861,6 +4419,113 @@ def _edited_lists(command: str, args: list[str], given: _Input) -> list[str]:
     if command == "plistbuddy":
         return _plistbuddy_writes(args, given)
     return []
+
+
+# Where a program writes, for the writers no other branch reads (item 4109): the options whose value is the file
+# written, the options that take a value to pass over, and which operands are written (``first``, ``second``,
+# ``all``, ``none``). The files are judged by the existing path rules (:func:`_writes_to`), as ``sed -i`` is.
+_WRITES_WHERE: dict[str, tuple[tuple[tuple[str, str], ...], frozenset[str], str]] = {
+    "patch": (
+        (("-o", "--output"), ("-r", "--reject-file")),
+        frozenset(
+            {
+                "-p",
+                "--strip",
+                "-d",
+                "--directory",
+                "-i",
+                "--input",
+                "-o",
+                "--output",
+                "-r",
+                "--reject-file",
+                "-B",
+                "--prefix",
+                "-z",
+                "--suffix",
+                "-F",
+                "--fuzz",
+            }
+        ),
+        "first",
+    ),
+    "ed": ((), frozenset({"-p"}), "all"),
+    "ex": ((), frozenset({"-c", "--cmd", "-u", "-S", "-t", "-w"}), "all"),
+    "openssl": ((("", "-out"), ("", "-keyout"), ("", "-writerand")), frozenset(), "none"),
+    "split": (
+        (),
+        frozenset({"-b", "--bytes", "-l", "--lines", "-n", "--number", "-a", "--suffix-length", "--filter"}),
+        "second",
+    ),
+}
+
+
+def _patch_targets(text: str, args: list[str]) -> list[str]:
+    """The files a patch text names on its ``+++`` lines (the ``---`` line of one it deletes), with the leading
+    parts ``-p`` strips taken off each (``patch -p1`` writes ``.zshrc`` for ``+++ b/.zshrc`` and for
+    ``+++ /.zshrc``), as patch itself reads them. A strip the line does not show leaves every suffix it may
+    leave, so none of them hides the file."""
+    strips: list[str] = _option_values(args, "-p", "--strip")
+    strip: int | None = int(strips[-1]) if strips and strips[-1].isdigit() else None if strips else 0
+    targets: list[str] = []
+    before: str = ""
+    for line in text.splitlines():
+        if line.startswith("--- "):
+            before = line[4:].split("\t")[0].strip()
+            continue
+        if not line.startswith("+++ ") or not line[4:].strip():
+            continue
+        named: str = line[4:].split("\t")[0].strip()
+        if named == "/dev/null":
+            named = before
+        if not named or named == "/dev/null":
+            continue
+        if strip is None:
+            parts: list[str] = named.split("/")
+            targets.extend("/".join(parts[at:]) for at in range(len(parts)) if parts[at:])
+            continue
+        for _ in range(strip):
+            _head, slash, named = named.partition("/")
+            if not slash:
+                named = ""
+                break
+        if named:
+            targets.append(named)
+    return targets
+
+
+def _writes_where(command: str, args: list[str], given: _Input) -> list[str] | None:
+    """The files ``command`` writes by :data:`_WRITES_WHERE`; None for a program the table does not name
+    (``plutil`` is weighed by :func:`_kept_beyond` alone). A checking ``patch`` writes nothing; one given no
+    file writes the files its patch text names; a ``split`` given no prefix writes where it is."""
+    spec = _WRITES_WHERE.get(command)
+    if spec is None:
+        return None
+    outputs, valued, operands_written = spec
+    if command == "patch" and any(arg in ("--dry-run", "--check", "-C") for arg in args):
+        return []
+    written: list[str] = [value for short, long in outputs for value in _option_values(args, short, long) if value]
+    operands: list[str] = _positional(_options(args, valued)[1])
+    if operands_written == "first":
+        written.extend(operands[:1])
+    elif operands_written == "second":
+        written.extend(operands[1:2])
+    elif operands_written == "all":
+        written.extend(operands)
+    if command == "patch":
+        if operands and _option_values(args, "-o", "--output"):
+            written.pop()  # the operand is the file read; the one written is named by ``-o``
+        if not operands and not _option_values(args, "-o", "--output") and given.text is not None:
+            written.extend(_patch_targets(given.text, args))
+        # ``-d DIR`` is where patch works: every relative target, the operand and the files its text names alike,
+        # is written there, not where the line is; of two folders, the last named is the one (item 4109).
+        folders: list[str] = _option_values(args, "-d", "--directory")
+        if folders:
+            written = [
+                str(Path(folders[-1]) / target) if target and not target.startswith(("/", "~", "$")) else target
+                for target in written
+            ]
+    return [target for target in written if target not in _QUIET_TARGETS]
 
 
 def _kept_beyond(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -4173,7 +4838,7 @@ def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: 
     inline, operands, reads_input = _shell_arguments(args)
     if inline:
         return _assess_all(operands[0], scope) if operands else []
-    if (reads_input or not operands or operands[0] in _STDIN_FILES) and given.text is not None:
+    if (reads_input or not operands or _STDIN_FILE.fullmatch(operands[0])) and given.text is not None:
         return _assess_all(given.text, scope)
     return [_finding("low", (), f"runs {command}"), *(_runs_download(operands[0], scope) if operands else [])]
 
@@ -4187,11 +4852,12 @@ def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Fi
     if not operands:
         return [_finding("low", (), "source names no file")]
     files: list[str] = _expansions(operands[0], scope) or [operands[0]]
-    if any(name in _STDIN_FILES for name in files):
+    if any(_STDIN_FILE.fullmatch(name) for name in files):
         if given.text is None:
             return [_unknown("sources what its standard input brings, which the line does not show")]
         return _assess_all(given.text, scope)
-    if _SUBSTITUTED in files:
+    if any(name.startswith(_SUBSTITUTED) for name in files):
+        # Also where the line shows that output: it runs in place, so what it moves or sets holds for the line's rest.
         return [_unknown("sources the output of a command, which only the running line knows")]
     return [_finding("low", (), "source runs a script file"), *_runs_download(operands[0], scope)]
 
@@ -4394,7 +5060,11 @@ def _substituted_listing(inner: str, scope: ShellScope) -> list[Finding]:
         return []
     written: _Input = _NO_INPUT
     for operator, segment in _commands(_without_patterns(tokens)):
-        written = _piped(written if operator in ("|", "|&") else _NO_INPUT, segment, reading.documents)
+        written = _piped(
+            written if operator.startswith("|") and not operator.startswith("||") else _NO_INPUT,
+            segment,
+            reading.documents,
+        )
     if _holds_protected(written.walked, scope):
         return [_maybe_protected("hands the files a search lists under a folder that holds a protected location on")]
     return []
@@ -4562,7 +5232,7 @@ def _words_read_code_from_input(words: list[str], scope: ShellScope) -> bool:
         return parts is None or _words_read_code_from_input([*parts, *rest], scope)
     if program in _SHELLS:
         inline, operands, reads_input = _shell_arguments(run[1:])
-        return not inline and (reads_input or not operands or operands[0] in _STDIN_FILES)
+        return not inline and (reads_input or not operands or bool(_STDIN_FILE.fullmatch(operands[0])))
     if program in _INTERPRETERS:
         return not any(word in _INLINE_CODE for word in run[1:]) and all(word == "-" for word in _positional(run[1:]))
     return False
@@ -4618,9 +5288,16 @@ def _assess_dd(args: list[str], scope: ShellScope) -> list[Finding]:
 
 
 def _assess_sed(args: list[str], scope: ShellScope) -> list[Finding]:
-    """sed judged on the files it writes: in place (``-i``), or with its ``w`` command or flag; and on the protected
-    files its ``r`` command reads."""
+    """sed judged on the files it writes: in place (``-i``), or with its ``w`` command or flag; on the command
+    GNU sed's ``e`` runs (item 4109); and on the protected files its ``r`` command reads."""
     findings: list[Finding] = []
+    scripts: list[str] = _option_values(args, "-e", "--expression") or _positional(args)[:1]
+    for script in scripts:
+        executed: re.Match[str] | None = re.match(r"\s*e\s+(\S.*)", script)
+        if executed is not None:
+            # GNU sed runs the command through a shell.
+            line: str = f"sh -c {executed.group(1)}"
+            findings.extend(_handed_runs(line, _assess_all(executed.group(1), scope), scope))
     if any(arg.startswith(("-i", "--in-place")) for arg in args):
         findings.append(_assess_writes("sed", [arg for arg in args if arg != ""], scope))
         # The files it edits in place: every operand after the script, or every one when -e or -f gives it.
@@ -4645,7 +5322,7 @@ def _assess_reader(command: str, args: list[str], scope: ShellScope) -> list[Fin
     if command == "sort":
         programs: list[str] = _option_values(args, "", "--compress-program")
         runs: list[Finding] = [
-            found for program in programs for found in _handed(program, _assess_simple([program], scope, _NO_INPUT))
+            found for program in programs for found in _handed_runs(program, _assess_all(program, scope), scope)
         ]
         return [*_writes_to("sort", _option_values(args, "-o", "--output"), scope), *runs] or [
             _finding("safe", (), "sort")
@@ -5065,7 +5742,7 @@ def _osascript_reads_input(args: list[str]) -> bool:
         for index, arg in enumerate(args)
         if (arg == "-" or not arg.startswith("-")) and (index == 0 or not _osascript_takes_next(args[index - 1]))
     ]
-    return not names or names[0] in {"-", "/dev/stdin", "/dev/fd/0"}
+    return not names or names[0] == "-" or _STDIN_FILE.fullmatch(names[0]) is not None
 
 
 def _osascript_language(args: list[str]) -> PressLanguage:
@@ -5172,7 +5849,7 @@ def _assess_shell_itself(command: str, args: list[str], scope: ShellScope, given
     if command in _SHELLS:
         return _assess_shell_call(command, args, scope, given)
     if command == "eval":
-        return _assess_all(" ".join(args), scope)
+        return _assess_all(_eval_line(args), scope)
     if command in ("source", "."):
         return _assess_source(args, scope, given)
     if command == "trap":
@@ -5222,8 +5899,37 @@ def _assess_reading_and_fetching(command: str, args: list[str], scope: ShellScop
         talks: Finding = _fetching(
             "medium", ("upload",) if _remote_sends(command, args) else (), f"{command} talks to a remote machine"
         )
-        return [talks, _assess_writes(command, args, scope)] if command in _COPIES else [talks]
+        writes: list[Finding] = [_assess_writes(command, args, scope)] if command in _COPIES else []
+        return [talks, *writes, *_remote_handed(command, args, scope)]
     return None
+
+
+def _ssh_option_commands(args: list[str]) -> list[str]:
+    """The lines ``ssh``'s ``-o`` options hand it (``ProxyCommand``, ``LocalCommand``, ``KnownHostsCommand``), as
+    ``scp`` passes on."""
+    return [value for name, value in _ssh_settings(args) if name in _SSH_COMMAND_SETTINGS and value]
+
+
+def _remote_handed(command: str, args: list[str], scope: ShellScope) -> list[Finding]:
+    """What a remote-copy program is handed to run or write beyond talking to the remote machine (item 4109):
+    ``rsync``'s ``-e``/``--rsync-path``, ``scp``'s ``-S``, ``ssh``'s proxy/local commands and log file."""
+    lines: list[str] = []
+    logs: list[str] = []
+    if command == "rsync":
+        lines.extend(_option_values(args, "-e", "--rsh"))
+        lines.extend(_option_values(args, "", "--rsync-path"))
+        logs.extend(_option_values(args, "", "--log-file"))
+    if command in ("scp", "sftp"):
+        lines.extend(_option_values(args, "-S", ""))
+    if command in ("ssh", "scp", "sftp"):
+        lines.extend(_ssh_option_commands(args))
+    if command == "ssh":
+        logs.extend(_option_values(args, "-E", ""))
+    findings: list[Finding] = [
+        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, scope), scope)
+    ]
+    findings.extend(_writes_to(command, [log for log in logs if log not in _QUIET_TARGETS], scope))
+    return findings
 
 
 def _assess_sending_and_secrets(
@@ -5319,16 +6025,34 @@ def _assess_the_rest(command: str, args: list[str], scope: ShellScope, given: _I
     if command in _INTERPRETERS:
         return _assess_interpreter(command, args, scope, given)
     if command in _WRITERS:
+        strip: list[str] = _option_values(args, "", "--strip-program") if command == "install" else []
         return [
             _assess_writes(command, args, scope),
             *_replaced_by(command, args, scope),
             *_changing(_written_paths(command, args, scope)),
+            *(found for program in strip for found in _handed_runs(program, _assess_all(program, scope), scope)),
         ]
     if command in _TARS or command == "unzip":
         return [
             _finding("low", (), f"runs {command}"),
             *_writes_to(command, _unpacked_into(command, args), scope),
+            *_writes_to(command, _archive_written(command, args), scope),
             *(_carried_lines(command, args, scope, given) or []),
+        ]
+    written: list[str] | None = _writes_where(command, args, given)
+    if written is not None:
+        filters: list[str] = _option_values(args, "", "--filter") if command == "split" else []
+        return [
+            _finding("low", (), f"runs {command}"),
+            *_writes_to(command, written, scope),
+            *(_carried_lines(command, args, scope, given) or []),
+            *(found for program in filters for found in _handed_runs(program, _assess_all(program, scope), scope)),
+        ]
+    if command == "man":
+        pagers: list[str] = _option_values(args, "-P", "--pager")
+        return [
+            _finding("low", (), "runs man"),
+            *(found for pager in pagers for found in _handed_runs(pager, _assess_all(pager, scope), scope)),
         ]
     if command in _SAFE_COMMANDS:
         return [_finding("safe", (), command)]
@@ -5440,7 +6164,25 @@ def _carried_lines(command: str, args: list[str], scope: ShellScope, given: _Inp
         return [found for program in programs for found in _lisp_findings(program, scope)]
     else:
         return None
-    return [found for line in lines if line.strip() for found in _handed(line, _assess_all(line, scope))]
+    findings: list[Finding] = [
+        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, scope), scope)
+    ]
+    if command in _VIMS:
+        findings.extend(_writes_to(command, _vim_writes(args), scope))
+    return findings
+
+
+def _vim_writes(args: list[str]) -> list[str]:
+    """The files an Ex command writes by name (``-c 'w ~/.zshrc'``), not the ``w !command`` escape (4109)."""
+    commands: list[str] = [value for short, long in _VIM_EX_OPTIONS for value in _option_values(args, short, long)]
+    commands.extend(word[1:] for word in args if word.startswith("+") and len(word) > 1)
+    writes: list[str] = []
+    for command in commands:
+        for part in command.lstrip(": \t").split("|"):
+            found: re.Match[str] | None = re.fullmatch(r"\s*wq?!?\s+(\S+)\s*", part)
+            if found is not None and not found.group(1).startswith("!"):
+                writes.append(found.group(1))
+    return writes
 
 
 def _given_lines(args: list[str], scope: ShellScope) -> list[Finding]:
@@ -5450,13 +6192,20 @@ def _given_lines(args: list[str], scope: ShellScope) -> list[Finding]:
     lines: list[str] = []
     for index, word in enumerate(args):
         name, glued, value = word.partition("=")
+        cluster: re.Match[str] | None = (
+            None if word.startswith("--") else re.fullmatch(r"-[A-Za-z]{0,2}?[ceE](.*)", word, re.DOTALL)
+        )
         if word in _LINE_OPTIONS and index + 1 < len(args):
             lines.append(args[index + 1])
         elif glued and name.startswith("--") and name in _LINE_OPTIONS:
             lines.append(value)
+        elif cluster is not None:
+            # A code option in a cluster of switches (``-xc``): its value is glued after it (``-xc<line>``) or
+            # the next word, as ``--eval=<line>`` is read. A one-word value is no line (``gcc -xc main.c``).
+            lines.append(cluster.group(1) or (args[index + 1] if index + 1 < len(args) else ""))
     return [
         found
-        for line in lines
+        for line in (_as_code(line) for line in lines)
         if any(char in line for char in _LINE_CHARS) or "$(" in line
         for found in _handed_risky(line, _assess_all(line, scope))
     ]
@@ -5525,6 +6274,8 @@ def _assess_wrapped(command: str, args: list[str], scope: ShellScope, given: _In
     """A wrapper judged by the command it runs, its options and their values passed over: ``env`` in the directory of
     its ``-C`` and with the words of its ``-S``, ``timeout`` past its duration, ``watch`` on the line it repeats."""
     options, rest = _options(args, _WRAPPER_VALUES.get(command, frozenset()))
+    if command not in ("builtin", "noglob", "nocorrect", "watch"):
+        scope = replace(scope, builtins_off=True)  # the name is looked up outside the shell (item 4073)
     if command == "env":
         places: list[str] = [value for name, value in options if name in ("-C", "--chdir")]
         here: ShellScope = _with_places(scope, _places(places[-1], scope)) if places else scope
@@ -5576,10 +6327,51 @@ def _assignment_findings(word: str, scope: ShellScope) -> list[Finding]:
             return [_unknown(f"sets zsh's {name} table to values only the running line knows")]
         return _assess_all(value, scope)
     if name in _COMMAND_VARIABLES:
-        return _assess_all(value, scope)
-    if name in _LOADING_VARIABLES and value:
+        # ``LESSOPEN``'s value may start with ``|``, the pipe less reads through the command after it.
+        line: str = value.lstrip("|")
+        return _handed_runs(line, _assess_all(line, scope), scope)
+    # ``ENV`` is also an everyday name for an environment (``ENV=prod make deploy``): only a value that names a
+    # file, with a slash in it, is the start file a POSIX shell reads (item 4109).
+    if (name in _LOADING_VARIABLES or name.startswith(_LOADING_PREFIXES)) and value and (name != "ENV" or "/" in value):
         return [_unknown(f"sets {name}, which makes programs load or run what it names")]
+    if name in _PLAIN_LOAD:
+        return _option_loading_findings(name, value, scope)
     return []
+
+
+def _option_loads(name: str, value: str) -> tuple[list[str], list[str]] | None:
+    """The modules and files that the interpreter options in ``value`` load, and the folders they look for modules in;
+    None when a word is neither an option listed as loading nothing nor one plain load. ``name``'s own former value
+    (``NODE_OPTIONS="$NODE_OPTIONS --no-warnings"``) adds nothing to what was loaded already. Pure."""
+    kept: tuple[str, ...] = (f"${name}", f"${{{name}}}", f"${{{name}:-}}", f"${{{name}-}}")
+    loaded: list[str] = []
+    folders: list[str] = []
+    words: Iterator[str] = iter(value.split())
+    for word in words:
+        if word in kept or _LOADS_NOTHING[name].fullmatch(word.replace("_", "-") if name == "NODE_OPTIONS" else word):
+            continue
+        load: re.Match[str] | None = _PLAIN_LOAD[name].fullmatch(word)
+        if load is None or load.lastgroup is None:
+            return None
+        given: str = load[load.lastgroup] or next(words, "")
+        folder: bool = load.lastgroup == "folder"
+        places: list[str] = given.split(":") if folder else [_FILE_ADDRESS.sub("/", given)]
+        if any(_PLAIN_PLACE.fullmatch(place) is None for place in places):
+            return None
+        (folders if folder else loaded).extend(places)
+    return loaded, folders
+
+
+def _option_loading_findings(name: str, value: str, scope: ShellScope) -> list[Finding]:
+    """What setting ``name`` loads (item 4109): a bare module or a file of the workspace loads as the script beside it
+    does, marked carried. Anything else is code the guard cannot read: a file, or a folder modules are looked for in,
+    outside the workspace, an address, and an option it does not know."""
+    loads: tuple[list[str], list[str]] | None = _option_loads(name, value)
+    loaded, folders = loads or ([], [])
+    placed: list[str] = [target for target in loaded if target.startswith(("/", ".")) or ".." in target]
+    if loads is None or any(_path_class(place, scope) != "workspace" for place in (*placed, *folders)):
+        return [_unknown(f"sets {name}, which makes programs load or run what it names")]
+    return [_marked(_finding("low", (), f"sets {name}, which loads {', '.join(loaded)}"), value)] if loaded else []
 
 
 def _assess_trap(args: list[str], scope: ShellScope) -> list[Finding]:
@@ -5626,9 +6418,113 @@ def _assess_runner(command: str, args: list[str], scope: ShellScope, given: _Inp
             return None
         rest = args[at + 1 :]
     starts: list[int] = _runner_starts(rest, _RUNNER_OPERANDS.get(command, 0))
-    readings: list[Finding] = [found for index in starts for found in _run_for(rest[index:], scope, given)]
+    outside: ShellScope = replace(scope, builtins_off=True)
+    readings: list[Finding] = [found for index in starts for found in _run_for(rest[index:], outside, given)]
     # ``npx -c 'line'``, ``npm exec --call 'line'`` and ``pnpm exec -c`` run their line in a shell (K1-04).
     return [_finding("low", (), f"runs {command}"), *readings, *_given_lines(rest, scope)]
+
+
+def _subscript_findings(words: list[str], scope: ShellScope) -> list[Finding]:
+    """What the substitutions inside ``[...]`` of ``words`` run, judged as commands of their own (item 4073)."""
+    return [found for word in words for body in _subscript_bodies(word) for found in _assess_all(body, scope)]
+
+
+def _moved_findings(command: str, plain: list[str], scope: ShellScope) -> list[Finding]:
+    """The words of ``plain`` read from each folder its options move the command to (item 531)."""
+    moves: list[ShellScope] | None = _moved_scopes(plain[1:], scope)
+    if moves is None:
+        return [
+            _maybe_protected("moves between more folders than the guard reads, one of which may be a protected one")
+        ]
+    return [
+        found
+        for moved in moves
+        for found in (*_protected_words(plain[1:], moved), *_walks_over_protected(command, plain[1:], moved))
+    ]
+
+
+_FORMAT_SLOT: re.Pattern[str] = re.compile(r"%(?:%|[-+ #0]*(\*|\d+)?(?:\.(\*|\d+))?([diouxXeEfFgGaAcsbq]))")
+
+
+def _format_words(form: str, args: list[str]) -> list[str]:
+    """The ``args`` a ``printf``/``print -f`` format ``form`` reads as numbers, which zsh evaluates as arithmetic
+    (``printf '%d' 'a[$(...)]'`` runs it; ``'%s'`` takes it as text). A format only the line knows reads any."""
+    if "$" in form:
+        return args
+    slots: list[bool] = []
+    for width, precision, letter in _FORMAT_SLOT.findall(form):
+        slots.extend([True] * (width == "*") + [True] * (precision == "*") + [letter in "diouxXeEfFgGaA"])
+    return [arg for index, arg in enumerate(args) if slots and slots[index % len(slots)]]
+
+
+def _evaluating_words(command: str, args: list[str]) -> list[str]:
+    """The words of ``command`` zsh evaluates a subscript in (item 4073): a name it is given, a number it reads, an
+    assignment; the rest are text (``printf '%s'``, ``set --``, ``test x = y``, ``zstyle`` without ``-g``)."""
+    if command in ("print", "printf"):
+        valued: frozenset[str] = frozenset({"-v", "-f", "-u", "-o", "-O", "-m", "-x", "-C"})
+        options, rest = _options(args, valued if command == "print" else frozenset({"-v"}))
+        names: list[str] = [value for name, value in options if name == "-v"]
+        forms: list[str] = [value for name, value in options if name == "-f"] if command == "print" else rest[:1]
+        given: list[str] = rest if command == "print" else rest[1:]
+        return names + (_format_words(forms[0], given) if forms else [])
+    if command == "set":
+        flags: list[str] = args[: next((i for i, a in enumerate(args) if not a.startswith(("-", "+"))), len(args))]
+        return _positional(args)[:1] if any("A" in flag[1:] for flag in flags) else []
+    if command in ("zstyle", "strftime"):
+        options, _ = _options(args, frozenset({"-g" if command == "zstyle" else "-s"}))
+        return [value for _, value in options]
+    if command in ("test", "[", "[["):
+        numeric: tuple[str, ...] = ("-eq", "-ne", "-lt", "-le", "-gt", "-ge")
+        return [
+            word
+            for index, arg in enumerate(args)
+            for word in (
+                args[max(0, index - 1) : index + 2]
+                if arg in numeric
+                else args[index + 1 : index + 2]
+                if arg == "-v"
+                else []
+            )
+        ]
+    if command == "read":
+        options, rest = _options(args, frozenset(f"-{letter}" for letter in "AadikKnNoOtu"))
+        names = [value for name, value in options if name in ("-A", "-a")] + rest
+        return [name.split("?", 1)[0] for name in names]  # ``read 'name?prompt'``: the prompt is text
+    if command in _DECLARERS or command == "private":
+        printing: bool = any(arg.startswith("-") and "p" in arg[1:].split("=", 1)[0] for arg in args)
+        return [arg for arg in args if _ENV_ASSIGNMENT.fullmatch(arg)] if printing else args
+    return args if command in _EVALUATING_BUILTINS else []
+
+
+def _evaluated_subscripts(command: str, plain: list[str], scope: ShellScope) -> list[Finding]:
+    """What the ``a[$(...)]`` words of a command that evaluates them run (item 4073). A program named by its path,
+    or looked up outside the shell, takes them as text: ``/usr/bin/printf`` is not the builtin."""
+    if "/" in plain[0] or scope.builtins_off:
+        return []
+    return _subscript_findings(_evaluating_words(command, plain[1:]), scope)
+
+
+def _in_system_folder(head: str, scope: ShellScope) -> bool:
+    """Whether the program ``head``, named by its path, is one of a system folder."""
+    return _path_class(head, scope) == "system" or re.fullmatch(r"/usr/local/bin/[^/]+", head) is not None
+
+
+def _name_findings(head: str, named: list[Finding], scope: ShellScope) -> list[Finding]:
+    """What the way ``head`` names its program adds (item 4073): a bare name the table can redirect cannot be
+    judged after a remap, and one found through a set PATH runs at least low; a builtin runs as itself either way,
+    as does a program named in a system folder (``/usr/bin``, ``/opt/homebrew/bin``, ``/usr/local/bin``)."""
+    builtin: bool = "/" not in head and head in _BUILTINS and not scope.builtins_off
+    if "/" not in head and scope.remapped and not builtin:
+        return (
+            []
+            if any(finding.risk == "high" for finding in named)
+            else [_unknown(f"runs {head}, whose program the line remapped")]
+        )
+    if any(finding.risk != "safe" for finding in named) or builtin:
+        return []
+    if "/" not in head:
+        return [_finding("low", (), f"runs {head} found through a PATH the line set")] if scope.path_set else []
+    return [] if _in_system_folder(head, scope) else [_finding("low", (), f"runs {head}")]
 
 
 def _assess_simple(words: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -5636,14 +6532,21 @@ def _assess_simple(words: list[str], scope: ShellScope, given: _Input) -> list[F
     are looked through to the command they run, and a command named by a variable is judged under each name the line
     gave the variable; one named by what only the running line knows cannot be judged."""
     plain: list[str] = _plain(words)
-    if not plain or plain[0] in _HEADERS:
+    if not plain:
         return []
+    if plain[0] in _HEADERS:
+        # A ``for`` name takes each word as an assignment's value does (item 4073).
+        return _subscript_findings(plain[1:], scope) if plain[0] in ("for", "select", "foreach") else []
     head: str = plain[0]
     if _ENV_ASSIGNMENT.fullmatch(head):
-        return [*_assignment_findings(head, scope), *_assess_simple(plain[1:], scope, given)]
+        return [
+            *_assignment_findings(head, scope),
+            *_subscript_findings([head], scope),
+            *_assess_simple(plain[1:], _marked_scope([head], scope), given),
+        ]
     if len(head) > 1 and head.startswith("="):
-        # zsh puts the path of the command in place of ``=rm``.
-        return _assess_simple([head[1:], *plain[1:]], scope, given)
+        # zsh puts the path of the command in place of ``=rm``: looked up outside the shell, builtin or not.
+        return _assess_simple([head[1:], *plain[1:]], replace(scope, builtins_off=True), given)
     if head == "-":
         # zsh's precommand modifier: ``- rm x`` runs ``rm x`` (K1-04).
         return _assess_simple(plain[1:], scope, given)
@@ -5671,16 +6574,9 @@ def _assess_simple(words: list[str], scope: ShellScope, given: _Input) -> list[F
                 "reads the names of the files a search lists under a folder that holds a protected location"
             )
         )
-    moves: list[ShellScope] | None = _moved_scopes(plain[1:], scope)
-    if moves is None:
-        named.append(
-            _maybe_protected("moves between more folders than the guard reads, one of which may be a protected one")
-        )
-    for moved in moves or []:
-        # The words it names are read from the folder its option moves it to (item 531: ``env -C ~/Library cat
-        # Safari/History.db``, ``git -C ~ diff --no-index .ssh/id_rsa /dev/null``), where the line, judged from the
-        # folder it is in, does not show them.
-        named.extend((*_protected_words(plain[1:], moved), *_walks_over_protected(command, plain[1:], moved)))
+    named.extend(_moved_findings(command, plain, scope))
+    named.extend(_evaluated_subscripts(command, plain, scope))
+    named.extend(_name_findings(head, named, scope))
     if "/" in head and head != command:
         # A program named by its path runs as itself: one the line downloaded or decoded counts as that run (items 385,
         # 528). What the program is is still read: a wrapper or a privilege command at that path still runs its command.
@@ -5716,23 +6612,426 @@ def _assess_given(words: list[str], scope: ShellScope, given: _Input) -> list[Fi
     return findings
 
 
+def _null_command(words: list[str], scope: ShellScope, texts: list[str], files: list[str]) -> list[Finding]:
+    """What a commandless segment runs when the line set ``NULLCMD`` or ``READNULLCMD`` (item 4073), judged with
+    what it is given; a value only the running line knows cannot be judged. With neither set, as before."""
+    plain: list[str] = _plain(words)
+    if any(not _ENV_ASSIGNMENT.fullmatch(word) for word in plain):
+        return []
+    own: ShellScope = _assign_words(scope, plain)
+    findings: list[Finding] = []
+    for name, given in (
+        ("NULLCMD", _Input(text="\n".join(texts), paths=tuple(texts)) if texts else None),
+        ("READNULLCMD", _Input(text=None, paths=tuple(files)) if files else None),
+    ):
+        if given is None:
+            continue
+        for value in own.variables.get(name, ()):
+            program: list[str] = value.split()
+            if not program or "$" in value:
+                findings.append(_unknown(f"runs what {name} names, which only the running line knows"))
+            else:
+                findings.extend(_assess_given(program, scope, given))
+    return findings
+
+
+@dataclass
+class _Frame:
+    """A compound command (``{ ...; }``, ``if ...; fi``, a loop, a ``case``) in one line: the segments inside it,
+    the stage of a pipe that feeds it, what its close redirects give it, and the snapshot of that pipe (item 4073)."""
+
+    kind: str
+    start: int
+    end: int
+    pipe_from: int | None
+    sources: tuple[_Source, ...] = ()
+    descriptors: tuple[tuple[str, tuple[_Source, ...]], ...] = ()
+    snapshot: _Source | None = None
+
+
+def _descriptor_sources(descriptors: tuple[tuple[str, tuple[_Source, ...]], ...], name: str) -> tuple[_Source, ...]:
+    return next((sources for held, sources in descriptors if held == name), ())
+
+
+def _held_by(reference: str, descriptors: Mapping[str, tuple[_Source, ...]], scope: ShellScope) -> list[_Source]:
+    """What the descriptor ``reference`` (what follows ``<&`` or ``/dev/fd/``) holds: its number's, or a variable's --
+    the name ``exec {fd}<<<...`` opened one under, and every number the line gave that variable. One that only the
+    running line knows (``<&$3``, ``<&$(echo 3)``) may be any that is open."""
+    variable: re.Match[str] | None = _DESCRIPTOR_VARIABLE.fullmatch(reference)
+    name: str = (variable.group(1) or variable.group(2)) if variable is not None else reference
+    given: tuple[str, ...] = tuple(scope.variables.get(name, ())) if variable is not None else (reference,)
+    known: list[str] = [str(int(number)) for number in given if number.isdigit()]
+    if variable is not None and name in descriptors:
+        known.append(name)
+    elif reference != "-" and (len(known) < len(given) or not given):
+        known = list(descriptors)
+    return [source for held in dict.fromkeys(known) for source in descriptors.get(held, ())][: _MOST_INPUTS + 1]
+
+
+def _descriptor_file(path: str) -> str | None:
+    """The descriptor ``path`` names as a file (``/dev/fd/3``, also climbed to by ``..``); None for any other file."""
+    named: re.Match[str] | None = re.fullmatch(r"(?:.*/)?dev/fd/(.+)", posixpath.normpath(path), re.DOTALL)
+    return named.group(1) if named is not None else None
+
+
+def _process_source(body: str, scope: ShellScope, cache: dict[str, _Source]) -> _Source:
+    """What a process substitution ``<(body)`` feeds what reads it: the text its pipeline prints, the operands it
+    names and whether a stage of it decodes, read as a pipeline in the line is (item 4073)."""
+    if body in cache:
+        return cache[body]
+    reading: _Reading = _read(body)
+    tokens: list[str] | None = _tokenize(reading.text)
+    written: _Input = _NO_INPUT
+    operands: list[str] = []
+    decoded: bool = False
+    for operator, segment in _commands(_without_patterns(tokens)) if tokens is not None else []:
+        if not (operator.startswith("|") and not operator.startswith("||")):
+            written, operands, decoded = _NO_INPUT, [], False
+        written = _piped(written, segment, reading.documents)
+        operands.extend(_positional(_plain(segment)[1:]))
+        decoded = decoded or _decodes(_run_by_wrappers(_plain(segment), scope)[0])
+    source: _Source = _Source(given=written, decoded=decoded, operands=tuple(operands))
+    cache[body] = source
+    return source
+
+
+def _redirect_sources(
+    words: list[str],
+    documents: tuple[str, ...],
+    process: tuple[tuple[str, str], ...],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+) -> list[tuple[str, _Source]]:
+    """The input each redirect in ``words`` opens, by descriptor: a here-string or here-document's text, a file, a
+    process substitution, or another descriptor duplicated (``3<&0``), one opened before it in ``words`` too. Output
+    redirects open no input."""
+    sources: list[tuple[str, _Source]] = []
+    held: dict[str, tuple[_Source, ...]] = dict(scope.descriptors)
+    own: set[str] = set()
+    descriptor: str | None = None
+    index: int = 0
+    while index < len(words):
+        token: str = words[index]
+        if _is_redirect(token):
+            operand: str = words[index + 1] if index + 1 < len(words) else ""
+            name: str = descriptor or "0"
+            document: re.Match[str] | None = _DOCUMENT.fullmatch(operand)
+            opened: list[_Source] = []
+            if token == "<<<":
+                opened = [_Source(given=_given_text(operand))]
+            elif token == "<<" and document is not None and int(document.group(1)) < len(documents):
+                opened = [_Source(given=_given_text(documents[int(document.group(1))]))]
+            elif token in ("<", "<>") and operand:
+                body: str | None = dict(process).get(operand)
+                fd: str | None = _descriptor_file(operand)
+                if body is not None:
+                    opened = [_process_source(body, scope, cache)]
+                elif fd is not None:
+                    opened = _held_by(fd, held, scope)
+                else:
+                    opened = [_Source(given=_Input(text=None, paths=(operand,)), operands=(operand,))]
+            elif token == "<&" and operand:
+                opened = _held_by(operand, held, scope)
+            sources.extend((name, source) for source in opened)
+            held[name] = (*(held[name] if name in own else ()), *opened)[: _MOST_INPUTS + 1]
+            own.add(name)
+            descriptor = None
+            index += 2
+            continue
+        if (named := _descriptor(token)) is not None and index + 1 < len(words) and _is_redirect(words[index + 1]):
+            descriptor = named
+            index += 1
+            continue
+        index += 1
+    return sources
+
+
+# The compounds of a line and the word that closes each: a group, a subshell, a conditional, a loop and a ``case``.
+_COMPOUND_OPENS: dict[str, str] = {
+    "if": "if",
+    "for": "loop",
+    "select": "loop",
+    "while": "loop",
+    "until": "loop",
+    "case": "case",
+    "foreach": "foreach",
+}
+_COMPOUND_CLOSES: dict[str, str] = {
+    "}": "brace",
+    ")": "paren",
+    "fi": "if",
+    "done": "loop",
+    "esac": "case",
+    "end": "foreach",
+}
+
+
+def _token_places(tokens: list[str]) -> tuple[list[int], list[bool]]:
+    """For each token, the segment it belongs to (an operator, the one after it) and whether a command begins
+    there, so a reserved word is one only where it stands as one."""
+    segment_of: list[int] = []
+    starts_of: list[bool] = []
+    completed: int = 0
+    current: bool = False
+    starts: bool = True
+    for token in tokens:
+        if token in _OPERATORS:
+            if current:
+                completed += 1
+                current = False
+            starts_of.append(starts)
+            segment_of.append(completed)
+            starts = True
+        else:
+            starts_of.append(starts)
+            segment_of.append(completed)
+            current = True
+            starts = starts and token in _BEFORE_COMMAND
+    return segment_of, starts_of
+
+
+def _pipe_before(tokens: list[str], segment_of: list[int], index: int) -> int | None:
+    """The pipe stage that feeds the compound opening at ``index``: the segment before its ``|``, past a ``!``
+    or ``time`` in front of the compound (``echo ... | ! { sh; }`` is fed as ``| { sh; }`` is)."""
+    at: int = index - 1
+    while at >= 0 and tokens[at] in ("!", "time"):
+        at -= 1
+    return segment_of[at] - 1 if at >= 0 and tokens[at] in ("|", "|&") else None
+
+
+def _close_redirects(tokens: list[str], index: int) -> list[str]:
+    """The redirects after the compound close at ``index``: each a redirect and its operand, with the
+    descriptor in front of it when one is named (``} 3<<<'...'`` is three tokens, ``} <<<'...'`` two)."""
+    after: list[str] = []
+    at: int = index + 1
+    while at < len(tokens):
+        if _descriptor(tokens[at]) is not None and at + 1 < len(tokens) and _is_redirect(tokens[at + 1]):
+            after.extend(tokens[at : at + 3])
+            at += 3
+        elif _is_redirect(tokens[at]):
+            after.extend(tokens[at : at + 2])
+            at += 2
+        else:
+            break
+    return after
+
+
+def _compound_frames(
+    tokens: list[str],
+    segments: list[tuple[str, list[str]]],
+    documents: tuple[str, ...],
+    process: tuple[tuple[str, str], ...],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+    descriptor_scopes: list[tuple[tuple[str, tuple[_Source, ...]], ...]],
+) -> list[_Frame]:
+    """The compounds of ``tokens`` matched over the token stream, before empty segments collapse (item 4073): a
+    nested group's close, and the ``fi``/``done``/``esac`` that closes a conditional, a loop or a ``case``, each
+    reach every command inside, with the input given at the close and the pipe that feeds the compound. A close
+    redirect that duplicates a descriptor (``{ sh; } <&3``) reads the descriptors open where the compound
+    starts (``descriptor_scopes``, by segment), so an ``exec`` before it is seen and one inside it is not."""
+    segment_of, starts_of = _token_places(tokens)
+    frames: list[_Frame] = []
+    stack: list[_Frame] = []
+    open_kinds: dict[str, int] = {}
+    closes_at: list[int] = [at for at, token in enumerate(tokens) if token == ")"]
+    close_pointer: int = 0
+    index: int = 0
+    while index < len(tokens):
+        token: str = tokens[index]
+        if token == "(" and tokens[index + 1 : index + 2] in (["("], [")"]):
+            # Arithmetic ``((...))`` and a function's ``()`` open no compound the guard reads.
+            while close_pointer < len(closes_at) and closes_at[close_pointer] <= index:
+                close_pointer += 1
+            index = closes_at[close_pointer] + 1 if close_pointer < len(closes_at) else len(tokens)
+            continue
+        kind: str | None = None
+        if token in ("{", "("):
+            kind = "brace" if token == "{" else "paren"
+        elif starts_of[index]:
+            kind = _COMPOUND_OPENS.get(token)
+        if kind is not None:
+            frame: _Frame = _Frame(
+                kind=kind, start=segment_of[index], end=len(segments), pipe_from=_pipe_before(tokens, segment_of, index)
+            )
+            frames.append(frame)
+            stack.append(frame)
+            open_kinds[kind] = open_kinds.get(kind, 0) + 1
+            index += 1
+            continue
+        closing: str | None = _COMPOUND_CLOSES.get(token) if token in ("}", ")") or starts_of[index] else None
+        if closing is not None and open_kinds.get(closing, 0):
+            while stack[-1].kind != closing:
+                dropped: _Frame = stack.pop()
+                dropped.end = segment_of[index]
+                open_kinds[dropped.kind] -= 1
+            frame = stack.pop()
+            open_kinds[closing] -= 1
+            frame.end = segment_of[index]
+            at_start: ShellScope = replace(
+                scope, descriptors=descriptor_scopes[min(frame.start, len(descriptor_scopes) - 1)]
+            )
+            opened: list[tuple[str, _Source]] = _redirect_sources(
+                _close_redirects(tokens, index), documents, process, at_start, cache
+            )
+            frame.sources = tuple(source for name, source in opened if name == "0")
+            frame.descriptors = tuple(
+                (name, tuple(source for held, source in opened if held == name))
+                for name in dict.fromkeys(name for name, _source in opened if name != "0")
+            )
+        index += 1
+    # A compound that is given nothing and fed by no pipe changes no judgement; keeping thousands of them (an open
+    # paren 8,192 times) would make the segment loop walk each one for every segment (item 4073).
+    return [frame for frame in frames if frame.sources or frame.descriptors or frame.pipe_from is not None]
+
+
+def _exec_descriptors(
+    segment: list[str],
+    words: list[str],
+    documents: tuple[str, ...],
+    process: tuple[tuple[str, str], ...],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+) -> tuple[tuple[str, tuple[_Source, ...]], ...]:
+    """The descriptors an ``exec`` with no command opens (``exec 3<<<'...'``), added to those the line already
+    opened: every value a descriptor may hold is kept, as a variable's are, up to one more than is judged (item
+    4073)."""
+    plain: list[str] = _plain(words)
+    if plain[:1] != ["exec"] or _options(plain[1:], frozenset({"-a"}))[1]:
+        return scope.descriptors
+    opened: list[tuple[str, _Source]] = _redirect_sources(segment, documents, process, scope, cache)
+    merged: dict[str, tuple[_Source, ...]] = dict(scope.descriptors)
+    for name, source in opened:
+        merged[name] = tuple(dict.fromkeys((*merged.get(name, ()), source)))[: _MOST_INPUTS + 1]
+    return tuple(merged.items())
+
+
+def _descriptor_scopes(
+    segments: list[tuple[str, list[str]]],
+    documents: tuple[str, ...],
+    process: tuple[tuple[str, str], ...],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+) -> list[tuple[tuple[str, tuple[_Source, ...]], ...]]:
+    """The descriptors open before each segment of a line, and after its last: what ``exec`` opened earlier in
+    the line, for a compound close that duplicates one (``exec 3<<<'...'; { sh; } <&3``, item 4073)."""
+    scopes: list[tuple[tuple[str, tuple[_Source, ...]], ...]] = []
+    current: ShellScope = scope
+    for _operator, segment in segments:
+        scopes.append(current.descriptors)
+        words: list[str] = _split_redirects(segment, documents)[0]
+        descriptors = _exec_descriptors(segment, words, documents, process, current, cache)
+        if descriptors != current.descriptors:
+            current = replace(current, descriptors=descriptors)
+    scopes.append(current.descriptors)
+    return scopes
+
+
+def _consumer_sources(
+    segment: list[str],
+    documents: tuple[str, ...],
+    process: tuple[tuple[str, str], ...],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+    frames: Sequence[_Frame],
+) -> tuple[list[_Source], list[Finding]]:
+    """The sources a segment reads by naming a descriptor or a process substitution (``sh <&3``, ``sh /dev/fd/3``,
+    ``sh <(base64 -d blob)``), and what a shell, a ``source`` or an interpreter given one as its script runs of the
+    text it holds, judged with the stand-in put as its standard input (item 4073)."""
+    sources: list[_Source] = list(_descriptor_sources(scope.descriptors, "0"))
+    descriptors: dict[str, tuple[_Source, ...]] = dict(scope.descriptors)
+    for frame in frames:
+        descriptors.update(frame.descriptors)
+    around: ShellScope = replace(scope, descriptors=tuple(descriptors.items()))
+    for name, source in _redirect_sources(segment, documents, process, around, cache):
+        if name != "0":
+            descriptors[name] = tuple(dict.fromkeys((*descriptors.get(name, ()), source)))[: _MOST_INPUTS + 1]
+    for index, token in enumerate(segment):
+        if token == "<&" and segment[index + 1 : index + 2]:
+            sources.extend(_held_by(segment[index + 1], descriptors, scope))
+    words, _targets, _emptied, _texts, _aside = _split_redirects(segment, documents)
+    run, where = _run_by_wrappers(_plain(words), scope)
+    # ``.`` is its own program name; ``_program`` would read it as a path and lose it, so ``. <(...)`` was
+    # judged as a script file where ``source <(...)`` was read.
+    program: str = run[0] if run and run[0] == "." else _program(run[0]) if run else ""
+    if program not in (_SHELLS | _INTERPRETERS | {"source", "."}):
+        return sources, []
+    operands: list[str] = _consumer_operands(program, run[1:])
+    references: list[str] = [*operands[:1], *_stdin_files(segment)]
+    findings: list[Finding] = []
+    for reference in references:
+        held: list[_Source] = _reference_sources(reference, process, descriptors, scope, cache)
+        sources.extend(held)
+        if reference in operands[:1]:
+            stand_in: str = "-" if program in _INTERPRETERS else "/dev/stdin"
+            rewritten: list[str] = [stand_in if word == reference else word for word in words]
+            findings.extend(
+                found for source in held[:_MOST_INPUTS] for found in _assess_given(rewritten, where, source.given)
+            )
+    return sources, findings
+
+
+def _consumer_operands(program: str, args: list[str]) -> list[str]:
+    """The operands a shell, a ``source`` or an interpreter reads its script from; none when it is given inline
+    code, whose operands are only its arguments."""
+    if program in _SHELLS:
+        inline, operands, _reads_input = _shell_arguments(args)
+        return [] if inline else operands
+    if program in ("source", "."):
+        return args[1:] if args[:1] == ["--"] else args
+    line: _InterpreterLine = _interpreter_line(program, args)
+    return [] if line.code else list(line.operands)
+
+
+def _reference_sources(
+    reference: str,
+    process: tuple[tuple[str, str], ...],
+    descriptors: dict[str, tuple[_Source, ...]],
+    scope: ShellScope,
+    cache: dict[str, _Source],
+) -> list[_Source]:
+    body: str | None = dict(process).get(reference)
+    if body is not None:
+        return [_process_source(body, scope, cache)]
+    fd: str | None = _descriptor_file(reference)
+    return _held_by(fd, descriptors, scope) if fd is not None else []
+
+
 def _assess_segment(
-    segment: list[str], scope: ShellScope, piped: _Input, documents: tuple[str, ...]
+    segment: list[str],
+    scope: ShellScope,
+    piped: _Input,
+    documents: tuple[str, ...],
+    inherited: tuple[_Source, ...],
+    process: tuple[tuple[str, str], ...] = (),
+    cache: dict[str, _Source] | None = None,
 ) -> tuple[list[Finding], ShellScope]:
-    """Judge one simple command of the line as written (redirects included), and the scope it leaves."""
-    words, targets, emptied, texts = _split_redirects(segment, documents)
-    given: _Input = replace(_given_text("\n".join(texts)), others=tuple(texts)) if texts else piped
+    """Judge one simple command of the line as written (redirects included), and the scope it leaves. ``inherited``
+    is what feeds it from around it -- a compound's close or pipe, a descriptor, a process substitution -- which
+    its commands read (item 4073)."""
+    words, targets, emptied, texts, aside = _split_redirects(segment, documents)
+    given: _Input = (
+        replace(_given_text("\n".join(texts)), others=tuple([*texts, *aside]))
+        if texts
+        else replace(piped, others=(*piped.others, *aside))
+    )
     if not texts and _may_read_a_file(segment):
-        given = replace(piped, rewritten=True)
+        given = replace(given, rewritten=True)
     # Beside a here-document zsh reads what the pipe gives too: a text the line shows there is judged as well (item
     # 3986).
     also_piped: bool = bool(texts) and piped.text is not None
     plain: list[str] = _plain(words)
     moves: bool = bool(plain) and plain[0] in _MOVES
     findings: list[Finding] = [
-        *_protected_words([word for word in segment if not _is_redirect(word)], scope, climbs=not moves),
+        *_protected_words(
+            [word for word in segment if not _is_redirect(word) and _descriptor(word) is None],
+            scope,
+            climbs=not moves,
+        ),
         *_assess_given(words, scope, given),
         *(_assess_given(words, scope, replace(piped, rewritten=False)) if also_piped else ()),
+        *(found for extra in inherited for found in _assess_given(words, scope, extra.given)),
+        *_null_command(words, scope, texts, _stdin_files(segment)),
         *_assess_redirects(targets, scope),
         *_replacing(emptied, [], scope),
         *_changing(_known_paths(targets, scope)),
@@ -5741,6 +7040,9 @@ def _assess_segment(
     decoded: tuple[Path, ...] = _decoded_writes(words, targets, scope)
     if decoded:
         after = replace(after, decoded=(*after.decoded, *decoded))
+    descriptors = _exec_descriptors(segment, words, documents, process, after, cache if cache is not None else {})
+    if descriptors != after.descriptors:
+        after = replace(after, descriptors=descriptors)
     return findings, after
 
 
@@ -5774,12 +7076,71 @@ def _clipboard_findings(text: str) -> list[Finding]:
     return findings
 
 
+def _frame_index(frames: list[_Frame]) -> tuple[dict[int, list[_Frame]], dict[int, list[_Frame]]]:
+    """The compounds by the segment each starts at and by the pipe stage that feeds each, so the segment loop
+    never walks every compound for every segment (item 4073)."""
+    starting: dict[int, list[_Frame]] = {}
+    fed_by: dict[int, list[_Frame]] = {}
+    for frame in frames:
+        starting.setdefault(frame.start, []).append(frame)
+        if frame.pipe_from is not None:
+            fed_by.setdefault(frame.pipe_from, []).append(frame)
+    return starting, fed_by
+
+
+@dataclass(frozen=True)
+class _Within:
+    """The compounds around a command of a line, and the inputs they give it, each once: the input given at the close of
+    each and the pipe that feeds it. One more than :data:`_MOST_INPUTS` at most, which says that there are more."""
+
+    frames: tuple[_Frame, ...] = ()
+    inputs: tuple[_Source, ...] = ()
+
+
+def _within_at(index: int, within: _Within, opening: Sequence[_Frame]) -> _Within:
+    """``within`` at the command ``index``: without the compounds that ended, with those ``opening`` there. What they
+    give is gathered again only when one of them changed, never for each command (item 4073)."""
+    frames: list[_Frame] = [frame for frame in (*within.frames, *opening) if frame.end > index]
+    if not opening and len(frames) == len(within.frames):
+        return within
+    inputs: dict[_Source, None] = {}
+    for frame in frames:
+        for source in (*frame.sources, *(() if frame.snapshot is None else (frame.snapshot,))):
+            if len(inputs) <= _MOST_INPUTS:
+                inputs[source] = None
+    return _Within(tuple(frames), tuple(inputs))
+
+
+def _inherited_sources(
+    segment: list[str], reading: _Reading, state: ShellScope, cache: dict[str, _Source], within: _Within
+) -> tuple[tuple[_Source, ...], list[Finding]]:
+    """What feeds one segment from around it: the descriptors and process substitutions it names, and what the
+    compounds around it give (item 4073). A command that may be given more inputs than are judged is asked about."""
+    named, consumer = _consumer_sources(segment, reading.documents, reading.process, state, cache, within.frames)
+    inputs: tuple[_Source, ...] = tuple(dict.fromkeys((*named, *within.inputs)))
+    if len(inputs) > _MOST_INPUTS:
+        consumer = [*consumer, _unknown("may give a command more inputs than can be judged")]
+    return inputs[:_MOST_INPUTS], consumer
+
+
+def _past_reading(command: str, scope: ShellScope) -> list[Finding]:
+    """Why ``command`` is asked about instead of read: it is nested too deep, or the texts of its line that were judged
+    already, each time one was, are past what is read of a line (item 4073)."""
+    if scope.depth > _DEEPEST:
+        return [_unknown("nests command strings too deeply to judge")]
+    if not scope.left:
+        scope.left.append(_READ_TIMES * max(len(command), GUARDED_LINE_CHARS))
+    scope.left[0] -= len(command) + _READ_EACH
+    return [_unknown("hands its shells more text than can be judged")] if scope.left[0] < 0 else []
+
+
 def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     """Judge a whole line: what it says anywhere (:func:`_universal_findings`), each simple command in order with the
     scope the commands before it leave and the input the pipe gives it, then the commands substituted into it, with
     the scope the line ends in (which holds every directory, value and link the line may have had)."""
-    if scope.depth > _DEEPEST:
-        return [_unknown("nests command strings too deeply to judge")]
+    if past := _past_reading(command, scope):
+        return past
+    command = command.replace(_LITERAL_DOLLAR, "$")  # a word handed over as code: its literal dollars expand there
     reading: _Reading = _read(command)
     findings: list[Finding] = _universal_findings(command, scope)
     if reading.hidden:
@@ -5797,18 +7158,35 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     written: _Input = _NO_INPUT
     piped: list[str] = []
     decoded: bool = False
-    for operator, segment in _commands(_without_patterns(tokens)):
-        if operator not in ("|", "|&"):
+    plain_tokens: list[str] = _without_patterns(tokens)
+    segments: list[tuple[str, list[str]]] = _commands(plain_tokens)
+    cache: dict[str, _Source] = {}
+    descriptor_scopes = _descriptor_scopes(segments, reading.documents, reading.process, state, cache)
+    frames: list[_Frame] = _compound_frames(
+        plain_tokens, segments, reading.documents, reading.process, state, cache, descriptor_scopes
+    )
+    within: _Within = _Within()
+    starting, fed_by = _frame_index(frames)
+    for index, (operator, segment) in enumerate(segments):
+        if not (operator.startswith("|") and not operator.startswith("||")):
             written, piped, decoded = _NO_INPUT, [], False
-        found, state = _assess_segment(segment, state, written, reading.documents)
+        within = _within_at(index, within, starting.get(index, ()))
+        inherited, consumer = _inherited_sources(segment, reading, state, cache, within)
+        found, state = _assess_segment(segment, state, written, reading.documents, inherited, reading.process, cache)
         findings.extend(found)
-        findings.extend(_fed_a_download(segment, piped, state))
-        findings.extend(_fed_a_decode(segment, decoded, state))
+        findings.extend(consumer)
+        findings.extend(
+            _fed_a_download(segment, [*piped, *(operand for source in inherited for operand in source.operands)], state)
+        )
+        findings.extend(_fed_a_decode(segment, decoded or any(source.decoded for source in inherited), state))
         written = _piped(written, segment, reading.documents)
         piped.extend(_positional(_plain(segment)[1:]))
         # The command the wrappers come to does not depend on where the line is, only the scope it runs in does.
         decoded = decoded or _decodes(_run_by_wrappers(_plain(segment), state)[0])
-    for inner in reading.substituted:
+        for frame in fed_by.get(index, ()):
+            frame.snapshot = _Source(given=written, decoded=decoded, operands=tuple(piped))
+    # The same substituted command twice is judged once (a backtick 16,384 times, item 4073).
+    for inner in dict.fromkeys(reading.substituted):
         findings.extend(_assess_all(inner, state))
         findings.extend(_substituted_listing(inner, state))
     return findings
@@ -5847,6 +7225,9 @@ def _scope(cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: t
         depth=0,
         downloaded=(),
         decoded=(),
+        remapped=False,
+        path_set=False,
+        builtins_off=False,
     )
 
 

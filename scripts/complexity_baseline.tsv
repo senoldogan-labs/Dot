@@ -18,9 +18,9 @@ src/dotagent/importers/read.py::_pack	11
 src/dotagent/opencode/run.py::_Follow._follow	11
 src/dotagent/opencode/run.py::_Follow.tool	11
 src/dotagent/policy/shell.py::_applescript_findings	11
-src/dotagent/policy/shell.py::_assess_git	12
+src/dotagent/policy/shell.py::_assess_git	11
 src/dotagent/policy/shell.py::_assess_reader	14
-src/dotagent/policy/shell.py::_assess_simple	13
+src/dotagent/policy/shell.py::_assess_simple	12
 src/dotagent/policy/shell.py::_closing_paren	18
 src/dotagent/policy/shell.py::_names_by_a_built_name	12
 src/dotagent/policy/shell.py::_read_switches	15
