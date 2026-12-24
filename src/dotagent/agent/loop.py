@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
@@ -3832,13 +3832,13 @@ def _cannot_answer(error: Exception) -> str | None:
     return None
 
 
-def filtered_stop(reply: ModelReply, model: str, dropped_before: int) -> ProviderFilterError | None:
+def filtered_stop(reply: ModelReply, model: str, dropped_by: Collection[str]) -> ProviderFilterError | None:
     """The error of a reply that the model service's content filter stopped (:data:`_FILTERED`), else ``None``.
 
-    A stop that held words and calls goes on with the words once (item 4139): ``dropped_before`` counts such stops
-    in a row before this one, and the second in a row is the stop that moves the run to a standby model, as every
-    filter stop did before item 4139 (item 1889), instead of ending cut short after the nudges (item 4148)."""
-    if reply.raw_finish not in _FILTERED or (reply.filtered_calls_dropped and dropped_before == 0):
+    A stop that held words and calls goes on with the words once (item 4139): ``dropped_by`` names the models whose
+    reply before this one was such a stop, and a second in a row of one model is the stop that moves the run to a
+    standby model, as any other filter stop is (item 1889), instead of ending cut short after the nudges (item 4148)."""
+    if reply.raw_finish not in _FILTERED or (reply.filtered_calls_dropped and model not in dropped_by):
         return None
     return ProviderFilterError(
         f"the model's service stopped its reply with its content filter ('{reply.raw_finish}'), and asked again with "
@@ -4323,14 +4323,14 @@ async def _notes_after_compaction(
 
 
 def _stopped_reply(
-    reply: ModelReply, model: str, routed: _Candidate | None, dropped_before: int
+    reply: ModelReply, model: str, routed: _Candidate | None, dropped_by: Collection[str]
 ) -> ProviderError | None:
     """The error of a reply of ``model`` that holds no answer to the step: one the content filter stopped
     (:func:`filtered_stop`), or, from a model the step was ``routed`` to, one that declined it with no words (item
     4106), as a routed step is a detour. What the run's own model declines is :func:`refusal_to_move`'s (item 4048)."""
     if routed is not None and _declined_in_silence(reply):
         return ProviderRefusalError(REFUSAL_REASON, {"model": model, "words": ""})
-    return filtered_stop(reply, model, dropped_before)
+    return filtered_stop(reply, model, dropped_by)
 
 
 def _left_after_route_failure(
@@ -5084,7 +5084,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # Acting steps in a row whose acts carried one step each on one page or application, and what the last one was.
     single_streak: int = 0
     written_in_a_row: int = 0  # Replies that held only a call written as words (item 4098).
-    filtered_dropped_in_a_row: int = 0  # Filter stops with words and calls dropped, in a row (item 4148).
+    # The models whose last reply a filter stopped after words and calls (item 4148).
+    dropped_by: frozenset[str] = frozenset()
     single_last: SingleAction | None = None
 
     # What the run stored last of its loop state (item 2320): the same state is not stored again, nor a string masked
@@ -5359,11 +5360,11 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             await sink.flush()
             # A reply that holds no answer: a routed step goes back to the run's own model; on the run's own model the
             # run ends saying so.
-            unanswered: ProviderError | None = _stopped_reply(reply, step_ref.label, routed, filtered_dropped_in_a_row)
+            unanswered: ProviderError | None = _stopped_reply(reply, step_ref.label, routed, dropped_by)
             if unanswered is not None:
                 log.warning("reply_stopped", run_id=run.id, step=steps, model=step_ref.label, finish=reply.raw_finish)
                 raise unanswered
-            filtered_dropped_in_a_row = filtered_dropped_in_a_row + 1 if reply.filtered_calls_dropped else 0
+            dropped_by = dropped_by - {step_ref.label} | ({step_ref.label} if reply.filtered_calls_dropped else set())
             # A reply that declines the owner's task moves the run to a model of another family, once (item 2201).
             moving: ProviderRefusalError | None = (
                 await refusal_to_move(agent, step_ref, reply, left)
@@ -5413,7 +5414,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     {"step": steps, "model": routed.ref.label, "error": mask_filled(str(error))[:300]},
                     True,
                 )
-                route_skip, written_in_a_row, filtered_dropped_in_a_row = True, 0, 0
+                route_skip, written_in_a_row = True, 0
                 left = _left_after_route_failure(error, left, routed)
                 candidates = still_routable(candidates, left)
                 await sink(_RESET)
@@ -5454,7 +5455,6 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             if isinstance(error, ProviderEmptyError):
                 # The new model is nudged as the old one was before it is called empty.
                 nudges = written_in_a_row = 0
-            filtered_dropped_in_a_row = 0  # The new model has stopped nothing yet (item 4148).
             # A step is routed to none of the models the run has worked on: one that stopped answering, or the one it
             # is on now (the outside audit of 2026-10-17, R3).
             candidates = still_routable(candidates, left)

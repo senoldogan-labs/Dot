@@ -101,7 +101,7 @@ run, and retries the same step once if it can make the prompt smaller. Dot never
 it fit. [Tools](runs.md#tools) explains what Dot keeps when it summarises.
 
 The iPhone's **Chat space used** measures against that same window: a model on this Mac shows its `num_ctx`,
-a cloud model the usual 400,000-token budget (item 4077). Older
+a cloud model the usual 400,000-token budget (item 4077), also where a provider stated a smaller limit during the run. Older
 settings for a custom context (`[agent] context_tokens`, `[agent] context_most_tokens`, `[models.context]`,
 `[memory] inject_share` and a custom model's `context`) are still ignored.
 
