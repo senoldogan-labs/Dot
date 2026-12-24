@@ -8,10 +8,13 @@ message as Dot's own loop does (:func:`prompt_facts`, :func:`handed_notes`, item
 questions a run that ends still waits for (:func:`let_go`)."""
 
 import asyncio
+import hashlib
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from pathlib import Path
+
+from pydantic import JsonValue
 
 from dotagent.agent.bounds import agent_tools as bounded_agent_tools
 from dotagent.agent.executor import ToolOutcome, execute_calls
@@ -36,8 +39,10 @@ from dotagent.agent.prompt_pin import note_to_tell
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
 from dotagent.agent.verify import RunFacts, new_facts
 from dotagent.core.cancel import check_stop, until_stopped
+from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
+from dotagent.llm.images import without_omitted_note
 from dotagent.llm.router import ModelRef
 from dotagent.llm.types import Message, ToolCall, user_message
 from dotagent.memory.service import Remembered
@@ -96,6 +101,8 @@ class SessionSummary(FrozenModel):
     covers: int
     tainted: bool
     model: str
+    # The mark of where it ends in the chat (:func:`message_mark`, item 4060); "" in a file kept before.
+    mark: str = ""
 
 
 class ChatSession(FrozenModel):
@@ -120,6 +127,61 @@ class ChatSession(FrozenModel):
     # The newest run on the Claude plan whose message the session took in: a run that goes on from it is not told that
     # its steps are missing (item 4059). "" for a session of OpenCode's and in a file kept before.
     run_id: str = ""
+    # The mark of the last messages the session has seen (:func:`message_mark`), which finds its place again when the
+    # chat was written anew (item 4060); "" in a file kept before, whose ``seen`` is taken as it stands.
+    mark: str = ""
+
+
+def message_mark(message: Message) -> str:
+    """A digest of ``message`` that stays the same through what a run rewrites in a stored chat without changing what
+    was said (item 4060): an old tool result shortened (``shrink_old_tool_results``: a result is known by its call) and
+    pictures dropped into a counted note (``drop_old_images``)."""
+    said: str = "" if message.role == "tool" else without_omitted_note(message.content)[0].strip()
+    calls: list[JsonValue] = [call.id for call in message.tool_calls]
+    identity: str = dumps_compact([message.role, message.tool_call_id, message.tool_name, calls, said])
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+# How many messages a place is known by: the one at it and those before it, as one answer's words recur in a chat.
+_MARKED: int = 3
+
+
+def _mark_at(messages: Sequence[Message], count: int) -> str:
+    """The mark of the place after the first ``count`` of ``messages``, "" when that is none of them."""
+    if not 0 < count <= len(messages):
+        return ""
+    return "".join(message_mark(message) for message in messages[max(0, count - _MARKED) : count])
+
+
+def _place_of(messages: Sequence[Message], count: int, mark: str) -> int | None:
+    """How many of ``messages`` now come up to the place marked ``mark``, which was ``count``: ``count`` where it still
+    is, as in a chat that was only written on, and for no mark (a file kept before); else the place with that mark
+    nearest to it, looked for in the whole chat; ``None`` when there is none."""
+    if mark == "" or _mark_at(messages, count) == mark:
+        return count
+    places: list[int] = [at for at in range(1, len(messages) + 1) if _mark_at(messages, at) == mark]
+    return min(places, key=lambda at: (abs(at - count), at), default=None)
+
+
+def marked(chat: ChatSession, messages: Sequence[Message]) -> ChatSession:
+    """``chat`` with the marks of the places it names in ``messages``, the stored chat, as it is kept."""
+    summary: SessionSummary | None = chat.summary
+    if summary is not None:
+        summary = summary.model_copy(update={"mark": _mark_at(messages, summary.covers)})
+    return chat.model_copy(update={"mark": _mark_at(messages, chat.seen), "summary": summary})
+
+
+def placed(chat: ChatSession, messages: Sequence[Message]) -> ChatSession | None:
+    """``chat`` with its places found again in ``messages``, the chat as it is stored now (item 4060); ``None`` when
+    what the session saw last is gone from it. A note whose end is gone is dropped."""
+    seen: int | None = _place_of(messages, chat.seen, chat.mark)
+    if seen is None:
+        return None
+    summary: SessionSummary | None = chat.summary
+    if summary is not None:
+        covers: int | None = _place_of(messages, summary.covers, summary.mark)
+        summary = None if covers is None else summary.model_copy(update={"covers": covers})
+    return chat.model_copy(update={"seen": seen, "summary": summary})
 
 
 # What a session is told first, before the next message, when the run that last worked in it was stopped (item 2434):

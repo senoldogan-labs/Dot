@@ -73,6 +73,8 @@ from dotagent.agent.handover import (
     bridged_outcome,
     door_tool,
     let_go,
+    marked,
+    placed,
     prompt_facts,
     read_chat,
     resumes_tainted,
@@ -228,6 +230,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.secrets import known_secrets
 from dotagent.server import REVIEW_SOURCE
 from dotagent.skills.types import Skill
+from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
 from dotagent.store.models import NO_PICKS, EventRecord, RunMode, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
@@ -2283,10 +2286,16 @@ def _untouched_at_limit(error: BaseException, follow: _Follow | None, resumed: C
     return follow.heard == 0 or (resumed is not None and follow.heard == resumed.seen)
 
 
-async def _write_whole(path: Path, session: ChatSession) -> None:
-    """:func:`write_chat` to its end: a cancel that comes meanwhile waits for the write, so that the file is whole and
-    nothing forgets the chat while it is written."""
-    writing: asyncio.Future[None] = asyncio.ensure_future(asyncio.to_thread(write_chat, path, session))
+async def _write_marked(store: Store, thread_id: str, session: ChatSession) -> None:
+    """Keep ``session`` for the chat ``thread_id``, its places marked in the chat as it is stored (item 4060)."""
+    messages: list[Message] = await store.load_messages(thread_id, 0)
+    await asyncio.to_thread(write_chat, chat_path(thread_id), marked(session, messages))
+
+
+async def _write_whole(store: Store, thread_id: str, session: ChatSession) -> None:
+    """:func:`_write_marked` to its end: a cancel that comes meanwhile waits for the write, so that the file is whole
+    and nothing forgets the chat while it is written."""
+    writing: asyncio.Future[None] = asyncio.ensure_future(_write_marked(store, thread_id, session))
     try:
         await asyncio.shield(writing)
     except asyncio.CancelledError:
@@ -2318,6 +2327,15 @@ async def _prepare_session(
     run: RunRecord = agent.run
     shares: bool = run.parent_run_id is None
     chat: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(run.thread_id)) if shares else None
+    found: ChatSession | None = None if chat is None else placed(chat, earlier)
+    if chat is not None and found is None:
+        # What it saw last is gone from the chat (item 4060): a new session, told the whole chat. The kept one's
+        # marks of a stop and of what it read stand.
+        log.info("claude_code_session_place_lost", run_id=run.id, session=chat.session_id, seen=chat.seen)
+        if starts_tainted(chat, None, owners_words(run)):
+            agent.gate.taint()
+        return chat, None, None
+    chat = found
     renewal: Renewal | None = None
     if chat is not None and renewal_due(chat, renew_tokens):
         renewal = await renew(runtime, run.id, run.thread_id, chat, earlier)
@@ -2533,7 +2551,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             run_id=run.id,
         )
         if session is not None:
-            await asyncio.to_thread(write_chat, chat_path(run.thread_id), session)
+            await _write_marked(runtime.store, run.thread_id, session)
             kept = True
     except (RunCancelled, asyncio.CancelledError, ClaudeCodeRenewalFailed, ClaudePlanLimitError) as error:
         # Stopped (a Stop sets the run's cancel and cancels its task, so either may come): the program is ended already
@@ -2555,7 +2573,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
         )
         if ended is not None:
             try:
-                await _write_whole(chat_path(run.thread_id), ended)
+                await _write_whole(runtime.store, run.thread_id, ended)
             except asyncio.CancelledError:
                 kept = True  # written all the same
                 raise
