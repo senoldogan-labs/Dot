@@ -16,6 +16,7 @@ from dotagent.core.errors import (
 
 _REQUEST = GoalRequest(
     goal="send the mail",
+    before=None,
     owner_words=("send the mail",),
     plan="",
     targets="",

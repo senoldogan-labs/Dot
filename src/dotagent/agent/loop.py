@@ -228,6 +228,7 @@ from dotagent.agent.resume import (
     resumed_event_data,
 )
 from dotagent.agent.review import (
+    BeforeTurn,
     CheckpointJudge,
     CheckpointRequest,
     CheckpointVerdict,
@@ -240,6 +241,7 @@ from dotagent.agent.review import (
     checkpoint_judge_for,
     goal_digest,
     progress_consultant_for,
+    render_before,
     shorten_reason,
 )
 from dotagent.agent.scaffold import (
@@ -2939,6 +2941,40 @@ async def _checked(agent: AgentRun, checker: GoalChecker, request: GoalRequest, 
     return await checker(request.model_copy(update={"evidence": evidence}))
 
 
+async def _before_turn(agent: AgentRun) -> BeforeTurn | None:
+    """The turn before this run's goal, for its goal check (item 4053): what the owner wrote then, how that turn
+    ended and the answer Dot gave it, from the chat's runs as the store keeps them, so that a goal which only points
+    at that turn ("yes, the second one", "go on" after a run that failed or was stopped) is judged by what it points
+    at. A run that goes on from another one (Continue, a restart) keeps that run's goal and none of the owner's words:
+    the turn before its goal is the one before the run it began with (:func:`origin_run`), and a turn before that went
+    on in this way is shown with the words it began with and the end it came to. ``None`` when there is no such turn
+    to point at: the goal is no message of the owner's (a helper's, a schedule's, a campaign's or a reaction's run),
+    the chat's last run before it was no turn of the owner's either (a schedule's firing, a helper's report: its goal
+    is Dot's wording, and an older turn behind it is not the one before this goal) or is still at work, or it is the
+    chat's first message. A run a rewind took out of the chat is not read, so the turn a rewound chat now ends on is
+    the one shown. The answer is the run's result without the notes under it (the goal check's, the not-verified list),
+    which are no part of what Dot answered."""
+    asked: RunRecord | None = await origin_run(agent.runtime, agent.run)
+    if asked is None or not owners_words(asked) or not asked.owner_words:
+        return None
+    recent: list[RunRecord] = await agent.runtime.store.list_runs(50, agent.run.thread_id)
+    places: list[int] = [place for place, record in enumerate(recent) if record.id == asked.id]
+    if not places:
+        return None
+    previous: RunRecord | None = next(
+        (record for record in recent[places[0] + 1 :] if record.parent_run_id is None), None
+    )
+    if previous is None or previous.finished_at is None:
+        return None
+    began: RunRecord | None = await origin_run(agent.runtime, previous)
+    if began is None or not owners_words(began):
+        return None
+    owner: str = "\n".join(reviewed(began.owner_words)).strip()
+    cuts: list[int] = [at for mark in (GOAL_CHECK_MARK, UNVERIFIED_MARK) if (at := previous.result.find(mark)) >= 0]
+    answer: str = previous.result[: min(cuts) if cuts else len(previous.result)].strip()
+    return BeforeTurn(owner=owner, ended=previous.status, answer=answer) if owner and answer else None
+
+
 async def _ask_checker(
     agent: AgentRun,
     checker: GoalChecker,
@@ -2959,6 +2995,7 @@ async def _ask_checker(
     plan: PlanPayload = await current_plan(agent)
     request: GoalRequest = GoalRequest(
         goal=run.goal,
+        before=await _before_turn(agent),
         owner_words=reviewed((*run.owner_words, *agent.gate.words[agent.starting_gate_words :])),
         plan=render_plan(plan.steps),
         targets=plan.targets,
@@ -2978,10 +3015,16 @@ async def _ask_checker(
     # then found done, and 6 sound runs (a mail check, comments read back on their pages) ended failed after the judge
     # alone sent them back until the patience was spent, the main model never asked.
     if request.claimed_success and sent_back == 0:
-        judged: ClaimJudgment = await agent.runtime.judge.judge_claim(
-            claim_state(request.goal, request.plan, request.targets, request.digest, request.facts, request.answer),
-            run.id,
+        # The typed judge reads the same turn before the goal as the checker (item 4053), cut and masked as the
+        # checker reads it: without it a goal that only points at that turn reads as a claim about nothing, and
+        # the judge refuses it before the checker is asked.
+        state: JsonObject = claim_state(
+            request.goal, request.plan, request.targets, request.digest, request.facts, request.answer
         )
+        if request.before is not None:
+            known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+            state = {**state, "turn_before_the_goal": render_before(request.before, known)}
+        judged: ClaimJudgment = await agent.runtime.judge.judge_claim(state, run.id)
         threshold: float = agent.runtime.config.judge.target_threshold
         if claim_refused(judged, threshold):
             log.info(

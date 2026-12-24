@@ -18,6 +18,7 @@ from dotagent.agent.owner_words import typed
 from dotagent.agent.review import (
     _GOAL_SYSTEM,
     _PROGRESS_SYSTEM,
+    BeforeTurn,
     GoalRequest,
     GoalVerdict,
     ProgressRequest,
@@ -66,6 +67,7 @@ def test_the_goal_check_shows_the_owners_words_apart_and_only_theirs() -> None:
     prompt: str = _goal_prompt(
         GoalRequest(
             goal=_GOAL,
+            before=None,
             owner_words=(_GOAL, _STEER),
             plan="",
             targets="",
@@ -110,10 +112,40 @@ async def test_the_goal_check_scopes_a_new_turn_without_changing_the_gate_histor
     # This chat's action gate retains its earlier instructions. The goal check must not treat them as unfinished work.
     gate = SimpleNamespace(words=(typed(old), typed(goal)), instructions=(old, goal))
     own = (old, goal) if continues_old_task else (goal,)
-    run = cast(RunRecord, SimpleNamespace(id="run_new", goal=goal, owner_words=tuple(map(typed, own))))
+    run = cast(
+        RunRecord,
+        SimpleNamespace(
+            id="run_new",
+            thread_id="chat",
+            goal=goal,
+            source="ui",
+            parent_run_id=None,
+            follows_reaction=None,
+            owner_words=tuple(map(typed, own)),
+        ),
+    )
+    earlier = SimpleNamespace(
+        id="run_old",
+        parent_run_id=None,
+        status="done",
+        finished_at=1.0,
+        source="ui",
+        follows_reaction=None,
+        owner_words=(typed(old),),
+        result="That directory does not exist. Shall I make it, or use another?",
+    )
+
+    async def list_runs(limit: int, thread_id: str) -> list[SimpleNamespace]:
+        assert thread_id == "chat"
+        return [cast(SimpleNamespace, run), earlier]
+
     runtime = cast(
         Runtime,
-        SimpleNamespace(workspace=tmp_path, config=SimpleNamespace(agent=SimpleNamespace(goal_patience=4))),
+        SimpleNamespace(
+            workspace=tmp_path,
+            config=SimpleNamespace(agent=SimpleNamespace(goal_patience=4)),
+            store=SimpleNamespace(list_runs=list_runs),
+        ),
     )
     agent = AgentRun(
         runtime,
@@ -137,6 +169,9 @@ async def test_the_goal_check_scopes_a_new_turn_without_changing_the_gate_histor
     async def checker(request: GoalRequest) -> GoalVerdict:
         assert request.goal == goal
         assert request.owner_words == (*own, steer)
+        # The turn before the goal is shown apart too (item 4053), and it holds no keep-going ask of its own.
+        assert request.before == BeforeTurn(owner=old, ended="done", answer=earlier.result)
+        assert not request.keep_going
         assert old in gate.instructions
         return GoalVerdict(decision="achieved", reason="The word is correct.", unproven_steps=())
 

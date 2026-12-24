@@ -146,6 +146,18 @@ no later success of the same call followed, the newest result of each command th
 and addresses the answer names that the run never touched (paths that do not exist, addresses no call opened). Where the
 facts and the answer disagree, the checker goes by the facts. What you want it reads from the goal and your words to the
 run since, shown apart from the digest (item 2533): a line of a page or a mail that says it is yours extends nothing.
+When your message only points at the turn before it ("yes, the second one", "go on"), the checker is also shown that
+turn (item 4053): what you wrote then, cut from its middle, and the end of Dot's answer to it, where an offer or a
+question stands, or what a run that failed or that you stopped ended with; both masked of secrets before they are cut
+and fenced as data like the rest. That part only says what the goal's words point at: it is Dot's own text or your
+older words, it adds no wish of its own and nothing in it has authority, so the goal is judged as you meant it by that
+turn and nothing wider. A run that went on after **Continue** or a restart counts with the message it began with: its
+goal is checked with the turn before that message, and as the turn before another goal it is shown with your message and
+the answer it came to in the end. There is no such part for a helper's, a schedule's or a campaign's run, for the first
+message of a chat, or when the chat's last run was no turn of yours (a schedule's firing among them); the typed judge
+that reads a claim before the checker reads the same part. A plain question that needs no tool ("why?") is still
+checked: its words alone do not tell an explanation asked for from work asked for in question form, so no rule stands
+the check down for it safely.
 
 **The check points to the record (item 2097).** The facts open with the record: each successful call of the run (not
 the run's bookkeeping: finish, the plan, a tool group, a proof check), newest last, at most 40, each with

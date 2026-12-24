@@ -56,6 +56,8 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     # A code review's findings, masked before they go to a GitHub issue (item 2761).
     "cli_run.py:_file_review": (True,),
     "agent/loop.py:_route_step": (True,),
+    # The turn before the goal, cut and masked as the goal checker reads it, for the typed judge (item 4053).
+    "agent/loop.py:_ask_checker": (True,),
     "agent/recap.py:_write": (True,),
     "agent/review.py:_attempt": (True,),
     # The owner's words, each masked whole before it is cut, for the action review, the goal check and the progress
