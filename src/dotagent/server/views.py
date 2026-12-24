@@ -89,6 +89,8 @@ _GOAL_CHARS: int = 50_000
 SOURCE_CHARS: int = 2000
 _TEXT_CHARS: int = 20_000
 _NAME_CHARS: int = 120
+# A schedule's name, which a rename that adds a loop's mark is cut to as well (item 4084).
+SCHEDULE_NAME_CHARS: int = _NAME_CHARS
 # What the composer picks for one message (item 318): at most this many servers and skills, each by its name.
 MAX_PICKED_PLUGINS: int = 8
 MAX_PICKED_SKILLS: int = 4
@@ -908,7 +910,7 @@ class ScheduleCreateRequest(FrozenModel):
     configured ones when the schedule fires (the standard speed for ``speed``). ``agent_id`` names the owner's agent its
     runs run as (item 462); left out, Dot."""
 
-    name: str = Field(min_length=1, max_length=_NAME_CHARS)
+    name: str = Field(min_length=1, max_length=SCHEDULE_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
     cron: str | None = None
     at: str | None = None
@@ -946,7 +948,7 @@ class ScheduleUpdateRequest(FrozenModel):
     never turns an agent's schedule into Dot's, whose runs have every tool; ``null`` makes it Dot's. ``enabled``
     left out keeps it switched on or off as it is (item 723)."""
 
-    name: str = Field(min_length=1, max_length=_NAME_CHARS)
+    name: str = Field(min_length=1, max_length=SCHEDULE_NAME_CHARS)
     goal: str = Field(min_length=1, max_length=_GOAL_CHARS)
     cron: str | None
     at: str | None
