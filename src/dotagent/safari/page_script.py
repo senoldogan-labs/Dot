@@ -42,8 +42,11 @@ _SCRIPT: str = r"""
   const CARD_WORDS = new RegExp(
     "(^|[^a-z])cc[-_ ]?num|^(?:debit|credit|bank|kredi|banka|luotto|pankki)[-_ ]?(?:card|kart[i\\u0131]?|kortti)$|" +
     "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
+  // The short names of a card's code count wherever they stand ("txtcvv", "cvcnummer", "CVCode"), but in the one word
+  // that holds one: "cvCoverLetter" (item 4156).
   const CARD_CODE = new RegExp(
-    "cvv|cvc|csc|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|cryptogramme", "u");
+    "cvv|cvc(?!over)|csc|cv[-_ ]code|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|" +
+    "cryptogramme", "u");
   const PAYS_NOTHING = new RegExp(
     "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
     "library|student|kimlik|\\u00f6\\u011frenci|sigorta|henkil\\u00f6|ajo|kirjasto|j\\u00e4sen|asiakas|lupa|" +
@@ -373,6 +376,9 @@ _SCRIPT: str = r"""
     const number = (one) => CARD_WORDS.test(one) ||
       Array.from(one.matchAll(CARD_NUMBER)).some((found) => !PAYS_NOTHING.test(found[1]));
     if (said.some(number)) return "cc-number";
+    // What the page says of its field comes before a guess by words: a code sent to the owner is no card's.
+    const tokens = String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+    if (tokens.includes("one-time-code")) return "";
     return said.some((one) => CARD_CODE.test(one)) ? "cc-csc" : "";
   }
 

@@ -941,6 +941,22 @@ def form_sent_nothing(*, asked: bool, elsewhere: bool, moved_on: bool, told: boo
     return not (asked or elsewhere or moved_on or told)
 
 
+def told_of_unsent_forms(report: StepReport, unsent: int) -> StepReport:
+    """``report`` of a step during which ``unsent`` forms were held back because nobody heard whether they were sent
+    anew (item 4156): none of its checks says verified, since the page it shows is not the form's answer."""
+    if unsent <= 0:
+        return report
+    held: OutcomeCheck = OutcomeCheck(
+        condition="the form reached the site",
+        status="uncertain",
+        evidence="it is like one sent before, so its page was asked for by its address, without the form",
+        reason="no answer told of it here is the form's: look whether it went through before sending it again",
+    )
+    return report.model_copy(
+        update={"checks": (*(check for check in report.checks if check.status != "verified"), held)}
+    )
+
+
 def unanswered(sent: Sequence[Sent]) -> Sent | None:
     """The first request of a step that the server has not answered and that did not fail, if there is one."""
     return next((one for one in sent if one.status is None and not one.failed), None)
@@ -4649,6 +4665,7 @@ class BrowserSession:
             # The page is heard from before the step until the step's own look at it is over (:meth:`_run_one`).
             sends: _Sends = _Sends(tab.page)
             sends.start()
+            unsent: int = self._form_frames.unheard(tab.page)
             try:
                 self._owner_hold.ticket()
                 made: _StepMade = await self._run_one(
@@ -4663,8 +4680,14 @@ class BrowserSession:
                 sends.stop()
                 # Every step Dot ran ends with its look (item 1744): what it set off is not the page changing by itself.
                 _looked(tab)
-            reports.append(made.report)
+            unsent = self._form_frames.unheard(tab.page) - unsent
+            reports.append(told_of_unsent_forms(made.report, unsent))
             stopped, left = made.stopped, made.left
+            if stopped is None and unsent > 0 and index < len(steps):
+                stopped = (
+                    f"the form of step {index} was held back, so the page is not its answer and the steps after it "
+                    "were not sent: look at the page first"
+                )
             if stopped is None and made.unjudged and index < len(steps):
                 stopped = gate_lost(index)
             if unverified is None and made.unverified:

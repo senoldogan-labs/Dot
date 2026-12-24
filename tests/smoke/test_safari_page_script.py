@@ -53,7 +53,46 @@ _OTHERS: tuple[str, ...] = (
     'aria-label="Kimlik kartı numarası"',
     'aria-label="Postcard number"',
 )
+# Fields as pages name a card's code and a code sent to the owner, each with what Dot is told of it (item 4156).
+_CODES: tuple[tuple[str, str], ...] = (
+    ('aria-label="CVC"', "cc-csc"),
+    ('aria-label="Güvenlik kodu"', "cc-csc"),
+    ('aria-label="Turvakoodi"', "cc-csc"),
+    ('aria-label="Security code" autocomplete="off"', "cc-csc"),
+    ('aria-label="Prüfnummer"', "cc-csc"),
+    ('aria-label="CVC-kod"', "cc-csc"),
+    ('name="cardCvc"', "cc-csc"),
+    ('name="cc_cvc"', "cc-csc"),
+    ('id="cvc2"', "cc-csc"),
+    ('name="card-cvv"', "cc-csc"),
+    ('name="CVCCode"', "cc-csc"),
+    ('name="cccvv"', "cc-csc"),
+    ('name="txtcvv"', "cc-csc"),
+    ('name="newcardcvc"', "cc-csc"),
+    ('name="cvvcode"', "cc-csc"),
+    ('id="cvvbox"', "cc-csc"),
+    ('name="cvcbox"', "cc-csc"),
+    ('name="CVCode"', "cc-csc"),
+    ('name="cvcnummer"', "cc-csc"),
+    ('name="cscpin"', "cc-csc"),
+    ('name="cVV"', "cc-csc"),
+    ('name="CvC"', "cc-csc"),
+    ('aria-label="CVC番号"', "cc-csc"),
+    ('aria-label="CV code"', "cc-csc"),
+    ('type="password" aria-label="CVV"', "password cc-csc"),
+    ('type="password" aria-label="Kortin turvakoodi"', "password cc-csc"),
+    ('aria-label="Turvakoodi" autocomplete="one-time-code"', "one-time-code"),
+    ('aria-label="Güvenlik kodu (SMS)" autocomplete="one-time-code"', "one-time-code"),
+    ('aria-label="Security code" autocomplete="section-a one-time-code"', "section-a one-time-code"),
+    ('name="cvc" autocomplete="one-time-code"', "one-time-code"),
+    ('type="password" aria-label="Code by SMS" autocomplete="ONE-TIME-CODE"', "password ONE-TIME-CODE"),
+    ('id="cvCoverLetter"', ""),
+    ('name="cvcoverletter"', ""),
+    ('name="CVCoverLetter"', ""),
+)
 _PAGES: dict[str, str] = {
+    "/codes": "<!doctype html><meta charset=utf-8><title>Codes</title>"
+    + "".join(f"<input {field}>" for field, _ in _CODES),
     "/": """<!doctype html><meta charset="utf-8"><title>Sign in</title>
 <h1>Sign in</h1>
 <form id="form" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'Sent ' +
@@ -221,6 +260,19 @@ async def test_only_a_card_that_pays_marks_a_field_its_page_left_unmarked(page: 
     noted: PageElement = (await _read(page))["Discard notes"]
     fill: JsonObject = {"action": "fill", "ref": noted.ref, "name": noted.name, "role": noted.role, "text": "two"}
     assert (await _step(page, {**fill, "mark": noted.mark})).verified
+
+
+async def test_a_code_sent_to_the_owner_is_no_cards_and_a_cards_code_is_never_missed(page: Page, site: str) -> None:
+    """Item 4156: a code sent by SMS was told as a card's security code, and the step asked the owner as a payment."""
+    await page.goto(f"{site}codes")
+    reply: ReadReply = ReadReply.model_validate(
+        json.loads(await _run(page, {"op": "read", "limit": 100, "text_chars": 500}))
+    )
+    assert reply.page is not None
+    told: list[tuple[str, str]] = [
+        (field, item.mark) for (field, _), item in zip(_CODES, reply.page.elements, strict=True)
+    ]
+    assert told == list(_CODES)
 
 
 async def test_steps_fill_tick_choose_and_send_as_a_person_would(page: Page) -> None:
