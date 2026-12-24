@@ -14911,17 +14911,6 @@
         }
       }
     },
-    "Move": {
-      "comment": "Toast of a routed message: sends it to another task",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taşı"
-          }
-        }
-      }
-    },
     "Move %lld work orders from %@ to %@": {
       "comment": "Manager review: a proposal to move orders",
       "localizations": {
@@ -14951,17 +14940,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aşağı taşı"
-          }
-        }
-      }
-    },
-    "Move to": {
-      "comment": "Title of the picker of where Move sends a routed message",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Şuraya taşı"
           }
         }
       }
@@ -15480,17 +15458,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni zamanlanmış görev"
-          }
-        }
-      }
-    },
-    "New task": {
-      "comment": "Move to: a task of its own",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni görev"
           }
         }
       }
@@ -16472,17 +16439,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ölçülmedi"
-          }
-        }
-      }
-    },
-    "Not moved: %@": {
-      "comment": "Toast: Move failed; the argument is the Mac's words",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taşınamadı: %@"
           }
         }
       }
@@ -22693,17 +22649,6 @@
         }
       }
     },
-    "Sent to %@": {
-      "comment": "Toast: the message went to another task of the chat; the argument is its title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ görevine gönderildi"
-          }
-        }
-      }
-    },
     "Sent to the running task": {
       "comment": "Under an owner's message: handed to the run at work",
       "localizations": {
@@ -24082,17 +24027,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başladı"
-          }
-        }
-      }
-    },
-    "Started a new task: %@": {
-      "comment": "Toast: the message started a task of its own; the argument is its title",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni görev başladı: %@"
           }
         }
       }
@@ -32448,23 +32382,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "devraldığı: %@"
-          }
-        }
-      }
-    },
-    "task.open": {
-      "comment": "Toast of a routed message: opens the task it went to",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aç"
           }
         }
       }

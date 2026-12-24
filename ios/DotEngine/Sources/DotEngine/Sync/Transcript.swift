@@ -362,12 +362,14 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     case limit(id: String, resetsAt: Double?)
     /// The work orders a batch of the chat's runs handed out, as one card (item 4095, `placingOrders`).
     case workOrders(id: String, card: OrderCard)
+    /// A task of the chat under the message it works on (item 4045, `taskRows`): how it stands, and a tap opens it.
+    case task(id: String, line: ChatTaskLine)
 
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
             .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
-            .images(let id, _), .seen(let id, _), .workOrders(let id, _):
+            .images(let id, _), .seen(let id, _), .workOrders(let id, _), .task(let id, _):
             id
         case .tool(let entry): entry.id
         case .decision(let anchor): anchor.id
@@ -426,8 +428,10 @@ public func transcript(
     of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext,
     lines: TranscriptLines = .asShipped, memo: TranscriptMemo
 ) -> [TranscriptItem] {
-    builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
-        .flatMap { $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps) }
+    withTasks(
+        of: chat, context: context, memo: memo,
+        builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
+            .map { ($0.began, $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps)) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -438,8 +442,17 @@ public func flow(
     lines: TranscriptLines, memo: TranscriptMemo
 ) -> [TranscriptItem] {
     let built: [MemoRun] = builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
-    return built.enumerated().flatMap { $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1) }
+    return withTasks(
+        of: chat, context: context, memo: memo,
+        built.enumerated().map { ($1.began, $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1)) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
+}
+
+/// The rows of the chat's runs, `blocks` by when each began, with those of its tasks between them (item 4045).
+private func withTasks(
+    of chat: ChatProjection, context: TranscriptContext, memo: TranscriptMemo, _ blocks: [(at: Double, items: [TranscriptItem])]
+) -> [TranscriptItem] {
+    withoutOwnTaskNotes(placing(taskRows(of: chat, context: context, memo: memo), among: blocks), in: chat)
 }
 
 /// A run's rows and whether it is over, for the transcript's filter and fold.
@@ -534,6 +547,9 @@ final class MemoRun {
         built = stored.with(inputs)
     }
 
+    /// When the run began: its block's place among the tasks' rows.
+    var began: Double { inputs.stored.run.createdAt }
+
     /// The run's rows filtered by `mode` and folded (`shaped`), each mode and switch once.
     func shaped(_ mode: ToolCallMode, workTime: Bool, foldSteps: Bool) -> [TranscriptItem] {
         let key: String = "\(mode.rawValue)|\(workTime)|\(foldSteps)"
@@ -567,6 +583,8 @@ final class MemoRun {
 /// one per chat screen, used on one actor. A run whose inputs changed is built again; a run no longer held is let go.
 public final class TranscriptMemo {
     var runs: [String: MemoRun] = [:]
+    /// The same of the chat's tasks' runs (item 4045).
+    var tasks: [String: MemoRun] = [:]
     var reported: (marks: [String: TimelineMark], ids: Set<String>)?
 
     public init() {}
@@ -604,7 +622,7 @@ private func builtRuns(
     }
     let runs: [RunRecord] = (listed + told).sorted { $0.createdAt < $1.createdAt }
     let helpers: [HelperView] = chat.view?.helpers ?? []
-    let shown: [String: [EventRecord]] = Dictionary(grouping: chat.view?.shownEvents ?? [], by: \.runId)
+    let shown: [String: [EventRecord]] = Dictionary(grouping: chat.shownEvents, by: \.runId)
     // A work order's attempt whose report the chat holds is told by that report alone (item 2588): the report may be in
     // another run of the chat than the attempt's lead, when the lead had ended and a newer run read the note.
     let reported: Set<String> = memo.reportedAttempts(in: chat.runs)
@@ -735,7 +753,9 @@ public func conversation(
     memo: TranscriptMemo
 ) -> [TranscriptItem] {
     // Approved lines follow their switch here too; the working-time line never stands in the conversation (item 3541).
-    builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo).flatMap { $0.conversed() }
+    withTasks(
+        of: chat, context: context, memo: memo,
+        builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo).map { ($0.began, $0.conversed()) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -921,7 +941,7 @@ private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [E
 }
 
 /// The rows of one run before mode filtering and folding, built from its record and its stored events. Pure.
-private func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], images: [String]) -> StoredRows {
+func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], images: [String]) -> StoredRows {
     let run: RunRecord = inputs.run
     let context: TranscriptContext = inputs.context
     var items: [Built] = openingItems(of: run, heard: inputs.heard, schedules: inputs.schedules)

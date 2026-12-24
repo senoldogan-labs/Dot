@@ -519,6 +519,8 @@ struct ChatListView: View {
         .focusEffectDisabled()
         .pageGround()
         .contentMargins(.bottom, searchFoot, for: .scrollContent)
+        // The rows fade before they reach the field, whose glass let their words stand among its own (item 4159).
+        .overlay(alignment: .bottom) { FootFade(ground: Tone.ground).frame(height: searchFoot + FootFade.rise) }
         .overlay {
             // No empty state over a foot that acts: a search's hidden matches, or older chats still to read (item 3583).
             if rows.isEmpty && !query.isEmpty && footer.hiddenCount == nil && !footer.showsMoreChats {
@@ -877,7 +879,10 @@ extension AppModel {
     }
 
     /// What the owner did in the chat and the Mac did not take, not said yet (item 3639).
-    func refusedDoings(in thread: String) -> [RefusedDoing] { refusedDoings.filter { $0.thread == thread } }
+    func refusedDoings(in thread: String) -> [RefusedDoing] {
+        let told: Set<String> = toldOf(thread, chat(thread)?.view)
+        return refusedDoings.filter { told.contains($0.thread) }
+    }
 
     /// The toast that says the newest of `refused`, which are told with it; `nil` when there is none.
     func tellRefused(_ refused: [RefusedDoing]) -> ToastMessage? {
@@ -1406,7 +1411,7 @@ struct BotNewChat: View {
     private func openDayRun(_ run: String, rootThread: String?) {
         Task {
             if case .success(let target) = await model.resolveRun(run, rootThread: rootThread) {
-                openedDayChat = model.route(for: target.thread, knownOwner: target.agent)
+                openedDayChat = model.route(to: target)
             }
         }
     }

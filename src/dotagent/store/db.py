@@ -1870,6 +1870,10 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_team ON threads(team_id)")
     # The chat an agent is with, which is its home chat however many chats are newer.
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_agent ON threads(agent_id, updated_at)")
+    # The messages a chat was rewound to before, which every read of its tasks' runs asks of (item 4043).
+    await connection.execute(
+        "CREATE INDEX IF NOT EXISTS runs_rewound ON runs(thread_id, created_at) WHERE rewound_at IS NOT NULL"
+    )
     # The lanes of a chat (item 1984), which its tasks at work are counted over and which go with it when it is deleted.
     await connection.execute("CREATE INDEX IF NOT EXISTS threads_lane ON threads(lane_of)")
     await connection.execute("CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created_at)")
@@ -2449,6 +2453,23 @@ _LANE_UNREAD_SQL: str = (
 )
 
 
+# A lane run ``{run}`` of the chat ``{chat}`` made between a rewound message of that chat and its rewind (item 4043):
+# what the owner went back before, so the chat shows it no more.
+_CUT_BY_REWIND: str = (
+    "EXISTS (SELECT 1 FROM runs AS cut WHERE cut.thread_id = {chat} AND cut.parent_run_id IS NULL"
+    " AND cut.rewound_at IS NOT NULL AND {run}.created_at BETWEEN cut.created_at AND cut.rewound_at)"
+)
+# The newest run of the chat ``t`` and its tasks (its lanes, item 4043), from the chat's own newest ``latest``: what
+# the chat's row says and is placed by.
+_NEWEST_OF_CHAT: str = (
+    "COALESCE((SELECT lane.rowid FROM threads AS l JOIN runs AS lane ON lane.rowid ="
+    f" (SELECT rowid FROM runs INDEXED BY runs_own_head WHERE thread_id = l.id AND {OWN_RUN}"
+    " ORDER BY created_at DESC, rowid DESC LIMIT 1) WHERE l.lane_of = t.id AND lane.created_at > latest.created_at"
+    f" AND NOT {_CUT_BY_REWIND.format(chat='t.id', run='lane')}"
+    " ORDER BY lane.created_at DESC, lane.rowid DESC LIMIT 1), latest.rowid)"
+)
+
+
 def _thread_summaries_sql(where: str, order: str, *, only_thread: bool = False) -> str:
     """The query of the chats' summaries (``Store.list_thread_summaries``), with ``where`` after its joins and
     ``order`` after its ORDER BY. Its marks are the team's (twice), the last message's length (twice), then
@@ -2456,24 +2477,29 @@ def _thread_summaries_sql(where: str, order: str, *, only_thread: bool = False) 
     restricts the candidate chats before the latest-run seek. The count is maintained when a run enters or leaves
     the chat's own visible history; the head is sought by its partial index, not duplicated in another table.
 
-    The page is materialised before the unread tasks, main-chat pointer and loop are looked up (item 3045)."""
+    The page is materialised before the unread tasks, main-chat pointer and loop are looked up (item 3045).
+    ``latest`` is the chat's own run, its status and unread mark the chat's; the row's words and time are of
+    ``newest``, the chat's or a task's (item 4043)."""
     selected = "t.id = ? AND " if only_thread else ""
     return (
         "WITH visible AS (SELECT t.* FROM threads AS t WHERE "
         f"{selected}(? IS NULL OR t.team_id = ?) AND t.lane_of IS NULL{_UNLISTED_SQL}),"
         " page AS MATERIALIZED ("
-        " SELECT t.id, t.title, t.source, t.created_at, MAX(t.updated_at, latest.created_at) AS updated_at,"
+        " SELECT t.id, t.title, t.source, t.created_at,"
+        "  MAX(t.updated_at, newest.created_at, said.updated_at) AS updated_at,"
         "  t.pinned_at, t.hidden_at, t.own_run_count AS run_count, latest.id AS latest_run_id,"
         "  latest.status AS latest_status, latest.mode AS latest_mode,"
-        "  latest.created_at AS latest_created_at, latest.end_reason AS latest_end_reason,"
+        "  newest.created_at AS latest_created_at, latest.end_reason AS latest_end_reason,"
         "  latest.finished_at IS NOT NULL AND (t.seen_at IS NULL OR latest.finished_at > t.seen_at) AS unread,"
         "  COALESCE(latest.agent_id, team.id) AS actor_id,"
         "  team.id AS team_id, team.name AS team_name, team.agents AS team_agents,"
         "  t.agent_id AS bound_agent, latest.agent_id AS latest_agent_id,"
-        "  substr(latest.goal, 1, ?) AS latest_goal, substr(latest.result, 1, ?) AS latest_result"
+        "  substr(newest.goal, 1, ?) AS latest_goal, substr(newest.result, 1, ?) AS latest_result"
         " FROM visible AS t JOIN runs AS latest ON latest.rowid = ("
         f" SELECT rowid FROM runs INDEXED BY runs_own_head WHERE thread_id = t.id AND {OWN_RUN}"
-        " ORDER BY created_at DESC, rowid DESC LIMIT 1) LEFT JOIN teams AS team ON team.id = t.team_id"
+        " ORDER BY created_at DESC, rowid DESC LIMIT 1)"
+        f" JOIN runs AS newest ON newest.rowid = {_NEWEST_OF_CHAT}"
+        " JOIN threads AS said ON said.id = newest.thread_id LEFT JOIN teams AS team ON team.id = t.team_id"
         f"{where} ORDER BY {order})"
         " SELECT page.*,"
         # The chat's tasks (its lanes, item 2013) the owner has not seen since they ended, by the same rule: no list
@@ -2699,6 +2725,28 @@ class Store:
         )
         return [_run(row) for row in reversed(rows[:tail])], len(rows) > tail
 
+    async def lane_runs_window(self, chat_id: str, lower: float | None, upper: float | None) -> list[RunRecord]:
+        """The runs of the chat's tasks (its lanes, item 4043) that were at work between ``lower`` and ``upper``, the
+        ends of a page of the chat's runs (``None``: open), oldest first; their helpers' runs left out, and the runs a
+        rewind took out, of the task or of the chat."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT * FROM runs WHERE thread_id IN (SELECT id FROM threads WHERE lane_of = ?) AND parent_run_id IS NULL"
+            " AND rewound_at IS NULL AND (? IS NULL OR created_at < ?)"
+            " AND (? IS NULL OR finished_at IS NULL OR finished_at >= ?)"
+            f" AND NOT {_CUT_BY_REWIND.format(chat='?', run='runs')} ORDER BY created_at, rowid",
+            (chat_id, upper, upper, lower, lower, chat_id),
+        )
+        return [_run(row) for row in rows]
+
+    async def list_lane_queued(self, chat_id: str) -> list[QueuedMessage]:
+        """The messages waiting in the queues of the chat's tasks (its lanes, item 4043), the first sent first."""
+        rows = await self._all(
+            f"{_QUEUED_ROWS} WHERE thread_id IN (SELECT id FROM threads WHERE lane_of = ?)"
+            " ORDER BY created_at, position, id",
+            (chat_id,),
+        )
+        return [_queued(row, row["mode_audit"]) for row in rows]
+
     async def thread_asks(self, thread_id: str) -> list[ApprovalRecord]:
         """The asks waiting for the owner of the chat's runs and of the helpers they started, oldest first: those a run
         waits for (``pending``) and those a run left for them and went on without (``left``: a question, a secret's
@@ -2712,16 +2760,19 @@ class Store:
         return [_approval(row) for row in rows]
 
     async def thread_ask_overview(self) -> dict[str, tuple[int, str, str]]:
-        """Each chat with asks waiting for the owner, a helper's counted in its parent's chat too (item 3590): how
-        many asks :meth:`thread_asks` lists for it, the newest ask's kind (a question, or anything else as an approval)
-        and a question's short topic from its header, empty when it has none. One query, no request for each chat."""
+        """Each chat with asks waiting for the owner, a helper's counted in its parent's chat too (item 3590) and a
+        task's (a lane's) in its chat (item 4043): how many asks :meth:`thread_asks` lists for it and its tasks, the
+        newest ask's kind (a question, or anything else as an approval) and a question's short topic from its header,
+        empty when it has none. One query, no request for each chat."""
         rows: list[aiosqlite.Row] = await self._all(
-            "SELECT id, chat, severity, args, created_at FROM (SELECT approvals.id AS id, ran.thread_id AS chat,"
+            "SELECT asked.id, COALESCE(lane.lane_of, asked.chat) AS chat, severity, args, asked.created_at"
+            " FROM (SELECT approvals.id AS id, ran.thread_id AS chat,"
             " approvals.severity AS severity, approvals.args AS args, approvals.created_at AS created_at FROM approvals"
             " JOIN runs AS ran ON ran.id = approvals.run_id WHERE approvals.status IN ('pending', 'left')"
             " UNION ALL SELECT approvals.id, parent.thread_id, approvals.severity, approvals.args, approvals.created_at"
             " FROM approvals JOIN runs AS ran ON ran.id = approvals.run_id JOIN runs AS parent ON parent.id ="
-            " ran.parent_run_id WHERE approvals.status IN ('pending', 'left')) ORDER BY created_at, id",
+            " ran.parent_run_id WHERE approvals.status IN ('pending', 'left')) AS asked"
+            " LEFT JOIN threads AS lane ON lane.id = asked.chat ORDER BY asked.created_at, asked.id",
             (),
         )
         counts: dict[str, int] = {}
@@ -2745,8 +2796,8 @@ class Store:
         return {chat: (count, *newest[chat]) for chat, count in counts.items()}
 
     async def ask_counts(self) -> dict[str, int]:
-        """How many asks wait for the owner in each chat, a helper's counted in its parent's chat too: those
-        :meth:`thread_asks` lists."""
+        """How many asks wait for the owner in each chat, a helper's counted in its parent's chat too and a task's in
+        its chat, as :meth:`thread_ask_overview` counts them."""
         return {chat: count for chat, (count, _, _) in (await self.thread_ask_overview()).items()}
 
     async def thread_drafts(self, thread_id: str) -> list[DraftRecord]:
@@ -5863,6 +5914,23 @@ class Store:
             "THEN json_extract(json_each.value, '$.kind') END IN ('chart', 'products', 'post', 'post_draft')"
             "))) ORDER BY id",
             (*run_ids, page_kind, cards_kind),
+        )
+        return [_event(row) for row in rows]
+
+    async def lane_events_for_runs(self, run_ids: Sequence[str]) -> list[EventRecord]:
+        """What a chat draws of its tasks' runs beside their pages and cards (item 4043), in stored order: the files a
+        run's message carried, the owner's own words steered into it (one that vouches for nothing is a note), the
+        pictures it made and its end."""
+        if not run_ids:
+            return []
+        marks: str = ", ".join("?" for _ in run_ids)
+        rows = await self._all(
+            f"SELECT * FROM events WHERE run_id IN ({marks}) AND (kind IN ('attachments', 'run_finished')"
+            " OR (kind = 'steer' AND json_type(data, '$.vouches') IS NULL)"
+            " OR (kind = 'tool_result' AND json_extract(data, '$.tool') = 'generate_image'"
+            " AND json_extract(data, '$.ok') = 1))"
+            " ORDER BY id",
+            tuple(run_ids),
         )
         return [_event(row) for row in rows]
 

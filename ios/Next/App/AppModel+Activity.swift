@@ -6,28 +6,45 @@ import Foundation
 
 extension AppModel {
     /// The one way a run opens a chat (item 2845): a push, a link and a row of Activity all come here. A root thread
-    /// (the chat at the top of the run's delegations, which an Activity row names) is the chat, and nothing is read;
-    /// otherwise the run is read from the Mac and so are the runs that delegated it, up to the one no run started, and
-    /// its chat is the one. An older push or link carries only the run's id, and that is enough. Why not, when the Mac
-    /// cannot be reached (`.unreachable`, which the callers offer to retry) or refuses.
+    /// (the chat at the top of the run's delegations, which an Activity row names) is that thread; otherwise the run is read
+    /// from the Mac and so are the runs that delegated it, up to the one no run started, and its thread is the one. A
+    /// task's thread opens the chat it is a task of, at the task's line (item 4046): the thread's tasks name that chat. A
+    /// chat of the list is no task's, so its root thread reads nothing: no list holds a task's thread. An older push or
+    /// link carries only the run's id, and that is enough. Why not, when the Mac cannot be reached (`.unreachable`, which
+    /// the callers offer to retry) or refuses.
     func resolveRun(_ run: String, rootThread: String?) async -> Result<RunTarget, SettingsFailureBox> {
-        if let known: RunTarget = runTarget(rootThread: rootThread, chain: []) { return .success(known) }
+        let named: RunTarget? = runTarget(rootThread: rootThread, chain: [])
+        if let named, list.rows.contains(where: { $0.summary.id == named.thread }) { return .success(named) }
         return await write { api throws(DaemonRequestError) in
-            var chain: [RunRecord] = [try await api.runHead(run).run]
-            while let parent = chain.last?.parentRunId, chain.count < runChainLimit {
-                do throws(DaemonRequestError) {
-                    chain.append(try await api.runHead(parent).run)
-                } catch {
-                    // A run above that the Mac no longer has (404) ends the climb at the run below it; any other failure
-                    // (no answer, a server error, a limit) fails the whole open, to be tried again.
-                    guard error.statusCode == 404 else { throw error }
-                    break
+            var top: String = run
+            let target: RunTarget
+            if let named {
+                target = named
+            } else {
+                var chain: [RunRecord] = [try await api.runHead(run).run]
+                while let parent = chain.last?.parentRunId, chain.count < runChainLimit {
+                    do throws(DaemonRequestError) {
+                        chain.append(try await api.runHead(parent).run)
+                    } catch {
+                        // A run above that the Mac no longer has (404) ends the climb at the run below it; any other
+                        // failure (no answer, a server error, a limit) fails the whole open, to be tried again.
+                        guard error.statusCode == 404 else { throw error }
+                        break
+                    }
                 }
+                guard let climbed: RunTarget = runTarget(rootThread: nil, chain: chain) else {
+                    throw DaemonRequestError.undecodable(path: "/api/runs/\(run)", detail: "no run")
+                }
+                target = climbed
+                top = chain.last?.id ?? run
             }
-            guard let target: RunTarget = runTarget(rootThread: nil, chain: chain) else {
-                throw DaemonRequestError.undecodable(path: "/api/runs/\(run)", detail: "no run")
+            do throws(DaemonRequestError) {
+                return target.inItsChat(try await api.tasks(of: target.thread), run: top)
+            } catch {
+                // A thread the Mac no longer has (404): its chat screen says that it was deleted.
+                guard error.statusCode == 404 else { throw error }
+                return target
             }
-            return target
         }
     }
 

@@ -141,7 +141,8 @@ struct ChatPictureStack: View {
     }
 }
 
-/// A stack thumb: the picture once it is read, else the nested ground and a photo glyph.
+/// A stack thumb: the picture once it is read, else the nested ground and a photo glyph. The picture fills the square
+/// from above it, so that a wide one is cut to the square and does not reach past the stack's own room (item 4159).
 private struct ChatPictureThumb: View {
     let id: String
     let name: String
@@ -149,18 +150,18 @@ private struct ChatPictureThumb: View {
     @State private var picture: UIImage?
 
     var body: some View {
-        ZStack {
-            Tone.nested
-            if let picture {
-                Image(uiImage: picture).resizable().scaledToFill()
-            } else {
-                AppGlyph(name: "photo", size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
+        Tone.nested
+            .overlay {
+                if let picture {
+                    Image(uiImage: picture).resizable().scaledToFill()
+                } else {
+                    AppGlyph(name: "photo", size: 24, font: .system(.title3, weight: .regular)).foregroundStyle(Tone.secondary)
+                }
             }
-        }
-        .clipShape(rounded(Radius.inner))
-        .overlay { rounded(Radius.inner).strokeBorder(Tone.separator, lineWidth: Metric.hair) }
-        .accessibilityHidden(true)
-        .task(id: id) { picture = await load(id) }
+            .clipShape(rounded(Radius.inner))
+            .overlay { rounded(Radius.inner).strokeBorder(Tone.separator, lineWidth: Metric.hair) }
+            .accessibilityHidden(true)
+            .task(id: id) { picture = await load(id) }
     }
 }
 

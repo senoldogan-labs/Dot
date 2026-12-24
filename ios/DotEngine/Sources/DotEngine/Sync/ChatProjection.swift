@@ -175,9 +175,40 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     public internal(set) var earlier: [RunRecord] = []
     /// Whether runs are left before `earlier`; `nil` until a page was read, when the view's `older` says it.
     public internal(set) var earlierLeft: Bool?
+    /// The tasks' runs of those pages and what the pages' runs showed (item 4045); never cached, as `earlier` is not.
+    public internal(set) var earlierLanes: [RunRecord] = []
+    public internal(set) var earlierShown: [EventRecord] = []
+
+    /// Whether a page from before the view's window is held.
+    var holdsEarlier: Bool { !earlier.isEmpty || !earlierLanes.isEmpty }
 
     /// Whether the chat has runs before those held: the transcript offers "Load earlier activity".
     public var hasEarlier: Bool { earlierLeft ?? view?.older ?? false }
+
+    /// Whether the chat draws its tasks itself (item 4045): the daemon tells their runs, and this is no task's own view.
+    public var drawsTasks: Bool { view?.laneRuns != nil && view?.thread.laneOf == nil }
+
+    /// The runs of the chat's tasks held, oldest first: one that is on two pages once, as the newer page tells it.
+    public var taskRuns: [RunRecord] {
+        guard drawsTasks else { return [] }
+        let newest: [RunRecord] = view?.laneRuns ?? []
+        let ids: Set<String> = Set(newest.map(\.id))
+        return (earlierLanes.filter { !ids.contains($0.id) } + newest).sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Whether a task of the chat works: Stop then has something to stop, though no run of the chat's own works.
+    public var taskWorks: Bool { taskRuns.contains(where: \.isActive) }
+
+    /// The run `id` of the chat or of a task of it, as far as it is held.
+    public func heldRun(_ id: String) -> RunRecord? { heldRuns.first { $0.id == id } ?? taskRuns.first { $0.id == id } }
+
+    /// What the held runs showed in the conversation, the pages read before the window among them.
+    public var shownEvents: [EventRecord] {
+        let newest: [EventRecord] = view?.shownEvents ?? []
+        guard !earlierShown.isEmpty else { return newest }
+        let ids: Set<Int> = Set(newest.map(\.id))
+        return earlierShown.filter { !ids.contains($0.id) } + newest
+    }
 
     /// When the oldest run held began: the page before it is read from then.
     public var oldestHeld: Double? { oldestHeldRun?.createdAt }
@@ -368,6 +399,9 @@ public enum ChatReducer {
         }
         next.view = withoutStoppedAsks(withoutEndedAsks(view, view.newestEvents))
         next.earlier = keptEarlier(state, view: view)
+        (next.earlierLanes, next.earlierShown) = keptEarlierTasks(state, earlier: next.earlier, view: view)
+        // With no page held, the view says again whether older runs are left.
+        if next.earlier.isEmpty, next.earlierLanes.isEmpty { next.earlierLeft = nil }
         next.marks.viewConnection = connection
         if let newest: RunDetail = view.newest {
             var timeline: RunTimeline = next.runs[newest.run.id] ?? RunTimeline()
@@ -395,13 +429,19 @@ public enum ChatReducer {
         return settle(next)
     }
 
-    /// A page of runs before those held came (`DaemonAPI.earlierRuns`, newest first): they go before the held ones, a run
-    /// held already once; `left` whether runs are left before them (the page was full). The page is turned round before
-    /// the stable sort by when each run began, so runs begun at the same instant keep the order they were made in
-    /// (item 3636).
-    public static func earlierLoaded(_ state: ChatProjection, runs: [RunRecord], left: Bool, connection: Int) -> ChatProjection {
-        // A page asked on an earlier connection was read from what that connection held (item 3968).
-        guard connection == state.marks.connection, state.freshness != .deleted else { return state }
+    /// Whether a page asked for before the run `before` on `connection` still goes before what is held: a page of an
+    /// earlier connection was read from what that one held (item 3968), and once that run is no longer the oldest held,
+    /// the page may tell what a rewind took out since, or lack a run that went out of the window.
+    static func takesEarlier(_ state: ChatProjection, before: String, connection: Int) -> Bool {
+        connection == state.marks.connection && state.oldestHeldRun?.id == before && state.freshness != .deleted
+    }
+
+    /// A page of runs before the oldest held, `before`, came (`DaemonAPI.earlierRuns`, newest first): they go before the
+    /// held ones, a run held already once; `left` whether runs are left before them (the page was full). The page is
+    /// turned round before the stable sort by when each run began, so runs begun at the same instant keep the order they
+    /// were made in (item 3636).
+    public static func earlierLoaded(_ state: ChatProjection, runs: [RunRecord], left: Bool, before: String, connection: Int) -> ChatProjection {
+        guard takesEarlier(state, before: before, connection: connection) else { return state }
         var next: ChatProjection = state
         let held: Set<String> = Set(state.heldRuns.map(\.id))
         next.earlier = runs.reversed().filter { !held.contains($0.id) }.sorted { $0.createdAt < $1.createdAt } + state.earlier
@@ -409,17 +449,45 @@ public enum ChatReducer {
         return next
     }
 
+    /// The same page as the view of a daemon that tells the chat's tasks (`DaemonAPI.earlierView`, item 4045): with the
+    /// tasks' runs at work in its time and what its runs showed.
+    public static func earlierLoaded(_ state: ChatProjection, page: ThreadView, before: String, connection: Int) -> ChatProjection {
+        guard takesEarlier(state, before: before, connection: connection) else { return state }
+        var next: ChatProjection = earlierLoaded(
+            state, runs: page.runs.reversed(), left: page.older, before: before, connection: connection)
+        let held: Set<String> = Set(state.taskRuns.map(\.id))
+        next.earlierLanes = (page.laneRuns ?? []).filter { !held.contains($0.id) } + state.earlierLanes
+        let shown: Set<Int> = Set(state.shownEvents.map(\.id))
+        next.earlierShown = (page.shownEvents ?? []).filter { !shown.contains($0.id) } + state.earlierShown
+        return next
+    }
+
+    /// The tasks' runs and the shown events of the pages before the window that a new `view` keeps, beside the runs
+    /// `earlier` that it keeps (`keptEarlier`): a task's run that ended before the window begins went out of it, while
+    /// one that the window lacks within its own time was rewound.
+    static func keptEarlierTasks(_ state: ChatProjection, earlier: [RunRecord], view: ThreadView) -> ([RunRecord], [EventRecord]) {
+        guard view.older, state.holdsEarlier else { return ([], []) }
+        let inWindow: Set<String> = Set((view.laneRuns ?? []).map(\.id))
+        let start: Double = view.runs.first?.createdAt ?? .infinity
+        let known: Set<String> = Set(state.earlierLanes.map(\.id))
+        let slid: [RunRecord] = (state.view?.laneRuns ?? []).filter { !known.contains($0.id) }
+        let lanes: [RunRecord] = (state.earlierLanes + slid).filter { !inWindow.contains($0.id) && ($0.finishedAt ?? .infinity) < start }
+        let kept: Set<String> = Set((earlier + lanes).map(\.id))
+        return (lanes, state.shownEvents.filter { kept.contains($0.runId) })
+    }
+
     /// The runs read before the window that a new `view` keeps: a run that went out of the window as newer ones came
     /// (it is older than the new window) joins them, so no run falls between the pages and the window; a run the window
-    /// now holds again leaves them. Nothing was read before the window: nothing is kept.
+    /// now holds again leaves them, and so does one that a rewind took out: the window holds every run since its first,
+    /// and the whole chat when none is older. Nothing was read before the window: nothing is kept.
     static func keptEarlier(_ state: ChatProjection, view: ThreadView) -> [RunRecord] {
-        guard !state.earlier.isEmpty else { return [] }
+        guard view.older, state.holdsEarlier else { return [] }
         let inWindow: Set<String> = Set(view.runs.map(\.id))
         let start: Double = view.runs.first?.createdAt ?? .infinity
-        let slid: [RunRecord] = (state.view?.runs ?? []).filter { !inWindow.contains($0.id) && $0.createdAt < start }
         let known: Set<String> = Set(state.earlier.map(\.id))
-        return (state.earlier + slid.filter { !known.contains($0.id) })
-            .filter { !inWindow.contains($0.id) }
+        let slid: [RunRecord] = (state.view?.runs ?? []).filter { !known.contains($0.id) }
+        return (state.earlier + slid)
+            .filter { !inWindow.contains($0.id) && $0.createdAt <= start }
             .sorted { $0.createdAt < $1.createdAt }
     }
 

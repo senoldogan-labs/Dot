@@ -98,53 +98,12 @@ final class UnreadLanesTests: XCTestCase {
                 ])
             return view
         }
-        XCTAssertEqual(laneToMarkSeen(view(unread: true)), "thr_lane")
-        XCTAssertNil(laneToMarkSeen(view(unread: false)), "a lane already seen is not marked again")
-        XCTAssertNil(laneToMarkSeen(view(unread: nil)), "an older daemon says nothing of it")
+        XCTAssertEqual(lanesToMarkSeen(view(unread: true)), ["thr_lane"])
+        XCTAssertEqual(lanesToMarkSeen(view(unread: false)), [], "a lane already seen is not marked again")
+        XCTAssertEqual(lanesToMarkSeen(view(unread: nil)), [], "an older daemon says nothing of it")
         XCTAssertEqual(unreadTaskCount(view(unread: true).tasks), 1)
         XCTAssertEqual(capsuleTaskCount(view(unread: true).tasks), 1, "an ended task unseen keeps the capsule's way to it")
         XCTAssertEqual(capsuleTaskCount(view(unread: false).tasks), 0)
-    }
-
-    func testTheTasksSheetOpensOnArrivalOnlyForUnseenLanesFromHomeOrUnread() {
-        func task(_ id: String, own: Bool = false, status: String = "done", state: String = "ended", unread: Bool?) -> ChatTaskView {
-            ChatTaskView(
-                threadId: id, title: id, runId: "run_\(id)", status: status, state: state, own: own, unread: unread,
-                agentId: nil, agentName: nil)
-        }
-        func view(_ tasks: [ChatTaskView], chat: String = "thr_chat") -> TasksView {
-            TasksView(chatId: chat, chatTitle: "Chat", cap: 3, tasks: tasks)
-        }
-        let ownRead: ChatTaskView = task("thr_chat", own: true, unread: false)
-        let ownUnread: ChatTaskView = task("thr_chat", own: true, unread: true)
-        let lane1: ChatTaskView = task("thr_lane1", unread: true)
-        let lane2: ChatTaskView = task("thr_lane2", unread: true)
-        let waiting: ChatTaskView = task("thr_wait", status: "running", state: "waits", unread: nil)
-        let working: ChatTaskView = task("thr_work", status: "running", state: "working", unread: false)
-
-        XCTAssertTrue(
-            opensTasksOnArrival(tasks: view([ownRead, lane1, lane2]), thread: "thr_chat", arrivedFromHome: true),
-            "two unseen lanes open the Tasks sheet on arrival")
-        XCTAssertTrue(
-            opensTasksOnArrival(tasks: view([ownUnread, lane1]), thread: "thr_chat", arrivedFromHome: true),
-            "the chat's own unseen end plus one unseen lane opens the Tasks sheet")
-        XCTAssertFalse(
-            opensTasksOnArrival(tasks: view([ownRead, lane1]), thread: "thr_chat", arrivedFromHome: true),
-            "one unseen lane alone opens that lane directly (item 3126)")
-        XCTAssertFalse(
-            opensTasksOnArrival(tasks: view([ownUnread]), thread: "thr_chat", arrivedFromHome: true),
-            "an unseen chat with no unseen lane opens nothing")
-        XCTAssertFalse(
-            opensTasksOnArrival(tasks: view([ownRead, waiting, working]), thread: "thr_chat", arrivedFromHome: true),
-            "a waiting lane alone opens nothing: its band and notice say so")
-        XCTAssertFalse(
-            opensTasksOnArrival(
-                tasks: view([ownUnread, lane1, lane2]), thread: "thr_chat", arrivedFromHome: false),
-            "an arrival from anywhere but Home or the Unread list never opens the Tasks sheet")
-        XCTAssertFalse(
-            opensTasksOnArrival(tasks: view([ownRead, lane1, lane2]), thread: "thr_lane1", arrivedFromHome: true),
-            "a lane's own screen holds the parent chat's tasks and opens no sheet")
-        XCTAssertFalse(opensTasksOnArrival(tasks: nil, thread: "thr_chat", arrivedFromHome: true))
     }
 
     /// The owner's database of 2026-12-07: Dot's face wore the mark for a schedule's question ("Morning brief", a left

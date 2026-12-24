@@ -575,9 +575,8 @@ public actor Supervisor {
         let rows: [(String, Int)] = chatsToMarkSeen(rows: picture.list.rows, open: Set(picture.chats.keys), sent: seenSent).map {
             ($0.summary.id, $0.revision)
         }
-        let lanes: [(String, Int)] = picture.chats.values.compactMap { chat in
-            guard let view = chat.view, let lane = laneToMarkSeen(view), seenSent[lane] != view.revision else { return nil }
-            return (lane, view.revision)
+        let lanes: [(String, Int)] = picture.chats.values.flatMap { chat in
+            chat.view.map { view in lanesToMarkSeen(view).filter { seenSent[$0] != view.revision }.map { ($0, view.revision) } } ?? []
         }
         for (thread, revision) in rows + lanes {
             guard !keptUnread.contains(thread), seenSent[thread] != revision else { continue }
@@ -716,8 +715,8 @@ public actor Supervisor {
             viewFailures[thread] = nil
             guard !isStopped, !Task.isCancelled else { return }
             perform(effects)
-            // A task opened is seen once its view says it is a lane with an unseen end (item 2756).
-            if laneToMarkSeen(view) != nil { await seeOpenChats() }
+            // A task on screen is seen once a view says that its end was not (item 2756).
+            if !lanesToMarkSeen(view).isEmpty { await seeOpenChats() }
         } catch {
             guard !isStopped, !Task.isCancelled else { return }
             let missing: Bool = error.statusCode == 404

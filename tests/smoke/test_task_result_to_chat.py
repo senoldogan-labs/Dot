@@ -1,7 +1,8 @@
 """The result of a task the owner handled beside a chat's run reaches that chat (item 2759), served by a real server.
 
-A lane of a chat (``[agent] chat_tasks`` above 1) that ends done while the chat's run works hands its result to that
-run, which reads it at its next step as a note of Dot's, once. A chat of its own the fast model's split started (one
+A lane of a chat (``[agent] chat_tasks`` above 1) that ends, however it ends, is told to that chat's run at work, else
+to its next run, as a short note of Dot's that holds none of its result (item 4043), once. A chat of its own the fast
+model's split started (one
 task a chat) that ends after the chat's run has ended waits for the chat's next run, which reads it at its first step;
 no run starts for it. **Send to the chat** (``POST /api/threads/{id}/send-result``) hands a task's result on demand and
 answers ``already_sent`` for one handed before.
@@ -25,8 +26,10 @@ from dotagent.agent.task_results import (
     TASK_RESULT_SOURCE,
     TASK_RESULTS_KEY,
     TaskResultMark,
+    untold_for,
 )
 from dotagent.config import AppConfig, load_default_config
+from dotagent.core.errors import ProviderError
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -34,11 +37,11 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.server import UI_SOURCE
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import SPOKEN_EVENT, EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -76,6 +79,9 @@ class _Model(ScriptedProvider):
         for word, gate in self.gates.items():
             if word in asked:
                 await gate.wait()
+        # A task's later run is given its first words first, so its new ones are looked for in all the user's.
+        if any("BROKEN" in message.content for message in request.messages if message.role == "user"):
+            raise ProviderError("the model refused", {})
         answer: str = _DENTIST if "DENTIST" in asked else "Done."
         return await ScriptedProvider(_PROVIDER, [_finish(answer)]).complete(request, sink)
 
@@ -201,10 +207,17 @@ async def test_a_lane_that_ends_while_the_chat_works_hands_its_result_to_the_run
         await _until(told, "the main run to read the task's result")
         (read,) = await _results_read(runtime, main.id)
         assert read["of_dot"] is True and read["task_run_id"] == task.id and read["task_thread_id"] == task.thread_id
-        assert isinstance(read["text"], str) and "While this chat's run worked, the owner handled" in read["text"]
-        assert _DENTIST in read["text"]
-        # The page's line names the task and who did it, and holds none of the result (item 4042).
         title: str = (await runtime.store.get_thread(task.thread_id)).title
+        # The note names the task and where to read it, and holds none of the result (item 4043): the owner saw it.
+        assert (
+            isinstance(read["text"], str) and f"“{title}” of this chat, done by Dot, has ended (done)" in read["text"]
+        )
+        assert task.thread_id in read["text"] and "do not repeat it" in read["text"]
+        assert "Mehta" not in read["text"]
+        # Nor does it pass on what the task read: the note of a lane taints nothing.
+        await runtime.bus.emit(task.id, "tool_result", {"tool": "read_page", "tainted": True}, True)
+        assert not (await manager._task_result_note(task, "auto")).tainted
+        # The page's line names the task and who did it, and holds none of the result (item 4042).
         assert read["shown"] == f"“{title}” with Dot"
         sent: EventRecord | None = await runtime.store.last_event(task.id, TASK_RESULT_SENT_EVENT)
         assert sent is not None and sent.data == {
@@ -284,6 +297,124 @@ async def test_a_chat_of_its_own_that_ends_later_waits_for_the_chats_next_run_an
         assert sent["chat_id"] == main.thread_id
         twice: JsonObject = await _send_result(client, task_thread, 200)
         assert twice["status"] == "already_sent" and twice["run_id"] == later.id
+
+
+async def test_a_task_that_fails_while_nothing_works_in_the_chat_is_told_to_its_next_run(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4043: every run of a lane is told to its chat, one started while the chat's own run does not work and one
+    that failed among them."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
+    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
+        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
+        gates["REPORT"].set()
+        await _ended(runtime, main.id)
+        await _send(client, task.thread_id, "Find a BROKEN clinic instead.")
+
+        async def failed() -> bool:
+            newest: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
+            return newest.id != task.id and newest.status == "failed"
+
+        await _until(failed, "the task's second run to fail")
+        again: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
+
+        async def kept() -> bool:
+            return await runtime.store.last_event(again.id, TASK_RESULT_SENT_EVENT) is not None
+
+        await _until(kept, "the failed task to be kept for the chat")
+        await _send(client, main.thread_id, "Now summarise the week.")
+
+        async def told() -> bool:
+            newest: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+            read: list[JsonObject] = await _results_read(runtime, newest.id)
+            return any(one["task_run_id"] == again.id and "(failed)" in str(one["text"]) for one in read)
+
+        await _until(told, "the chat's next run to read that the task failed")
+
+
+async def test_a_spoken_task_told_to_no_run_at_work_makes_no_later_run_ask(login_env: dict[str, str]) -> None:
+    """A run that reads the note of a spoken task asks as a spoken one (item 2652). Its end is told only where it was
+    before item 4043, while the chat's own run was at work as the task started, so a typed run hours later asks no
+    more than it did."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
+    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
+        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
+        gates["REPORT"].set()
+        await _ended(runtime, main.id)
+        for words in ("Find another DENTIST.", "Find a BROKEN clinic instead."):
+            spoken: httpx.Response = await client.post(
+                f"/api/threads/{task.thread_id}/queue",
+                json={"text": words, "mode": "task", "model": SCRIPTED_MODEL, "spoken": True},
+            )
+            assert spoken.status_code == 201, spoken.text
+
+            async def ended() -> bool:
+                newest: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
+                return newest.goal == words and newest.status in ("done", "failed")  # noqa: B023 (awaited in the loop)
+
+            await _until(ended, f"the end of: {words}")
+        assert (await runtime.store.list_runs(1, task.thread_id))[0].source == VOICE_SOURCE
+
+        await _send(client, main.thread_id, "Now summarise the week.")
+
+        async def answered() -> bool:
+            newest: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+            return newest.id != main.id and newest.status == "done"
+
+        await _until(answered, "the chat's next run")
+        typed: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+        told: list[JsonObject] = await _results_read(runtime, typed.id)
+        assert [one["task_run_id"] for one in told if one["task_run_id"] != task.id] == []
+        assert await runtime.store.last_event(typed.id, SPOKEN_EVENT) is None
+        assert await untold_for(runtime.store, main.thread_id) == []
+
+
+async def test_spoken_words_sent_on_to_a_typed_task_make_no_later_run_ask(login_env: dict[str, str]) -> None:
+    """A typed task that started while nothing worked in the chat was not told of before item 4043. Spoken words sent
+    on to it make it ask as a spoken one, and so would the typed run that reads its note: its end is not told."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "SLOW": asyncio.Event()}
+    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
+        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
+        gates["REPORT"].set()
+        await _ended(runtime, main.id)
+
+        async def newest() -> RunRecord:
+            return (await runtime.store.list_runs(1, task.thread_id))[0]
+
+        typed_words: httpx.Response = await client.post(
+            f"/api/threads/{task.thread_id}/queue",
+            json={"text": "A SLOW look for another DENTIST.", "mode": "task", "model": SCRIPTED_MODEL},
+        )
+        assert typed_words.status_code == 201, typed_words.text
+
+        async def works() -> bool:
+            return (await newest()).goal.startswith("A SLOW look") and (await newest()).status == "running"
+
+        await _until(works, "the typed task at work")
+        typed_task: RunRecord = await newest()
+        assert (
+            await manager.steer_at_work(task.thread_id, "Near the station.", (), source=VOICE_SOURCE) == typed_task.id
+        )
+        assert await runtime.store.last_event(typed_task.id, SPOKEN_EVENT) is not None
+        gates["SLOW"].set()
+        assert (await _ended(runtime, typed_task.id)).status == "done"
+
+        await _send(client, main.thread_id, "Now summarise the week.")
+
+        async def answered() -> bool:
+            last: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+            return last.id != main.id and last.status == "done"
+
+        await _until(answered, "the chat's next run")
+        typed: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+        assert await runtime.store.last_event(typed.id, SPOKEN_EVENT) is None
+        assert await untold_for(runtime.store, main.thread_id) == []
 
 
 async def test_a_result_that_reaches_a_run_as_it_ends_waits_for_the_chats_next_run(login_env: dict[str, str]) -> None:

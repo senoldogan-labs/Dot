@@ -38,6 +38,6 @@ public func messageTicks(of itemId: String, delivery: Delivery?, in chat: ChatPr
 /// while it waited read nothing, and its status alone does not tell it from one stopped at work.
 private func runHasStarted(_ id: String, in chat: ChatProjection) -> Bool {
     if chat.runs[id]?.events.contains(where: { $0.kind == "run_started" }) == true { return true }
-    guard let status: String = chat.heldRuns.first(where: { $0.id == id })?.status else { return false }
+    guard let status: String = chat.heldRun(id)?.status else { return false }
     return status != "queued" && status != "cancelled"
 }

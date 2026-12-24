@@ -79,7 +79,8 @@ private struct LibraryShown {
     let listing: LibraryListing
 }
 
-/// Why the last read gave nothing, and what it was reading after, so that Try again repeats it.
+/// Why the last read gave nothing, and what Try again reads after: the same page, or the first one where the Mac refused
+/// the place itself, which a Library that changed meanwhile no longer has.
 private struct LibraryFailure {
     let reason: SettingsFailure
     let after: LibraryListing
@@ -243,7 +244,9 @@ struct LibraryScreen: View {
             shown = LibraryShown(ask: wanted, listing: listing)
             failure = nil
         } catch {
-            if reads.accepts(mine) { failure = LibraryFailure(reason: settingsFailure(error), after: kept) }
+            guard reads.accepts(mine) else { return }
+            let refused: Bool = (400..<500).contains(error.statusCode ?? 0)
+            failure = LibraryFailure(reason: settingsFailure(error), after: refused ? LibraryListing() : kept)
         }
     }
 }

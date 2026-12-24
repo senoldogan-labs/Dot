@@ -106,6 +106,23 @@ final class ScreenFeedSharpTests: XCTestCase {
         XCTAssertEqual(feed.quality, .sharp, "the late picture is still a picture")
     }
 
+    /// A pinch out that settles while the way back to HD rests asks for nothing either.
+    func testAPinchThatSettlesDuringTheRestOpensNothing() async throws {
+        feed = ScreenFeed(handover: Handover(within: .seconds(10), rest: { _ in .seconds(60) }))
+        feed.choice = .hd
+        try await startLive()
+        feed.picture.shown(longestSide: 3000)
+        try await until("sharp is asked") { ScreenStandIn.asked("sharp") == 1 }
+        ScreenStandIn.send("sharp", Self.key(Self.large, late: 0))
+        try await until("sharp draws") { self.feed.quality == .sharp }
+        ScreenStandIn.refuse("hd", status: 422)
+        feed.picture.shown(longestSide: 1000)
+        for _ in 0..<LagMeter.tooSlowAfter { ScreenStandIn.send("sharp", Self.key(Self.large, late: 5)) }
+        try await until("HD is asked again") { ScreenStandIn.asked("hd") == 2 }
+        try await Task.sleep(for: zoomSettles * 3)
+        XCTAssertEqual(ScreenStandIn.asked("hd"), 2)
+    }
+
     func testAPinchThatPassesByAndLowDataOpenNothing() async throws {
         try await startLive()
         feed.picture.shown(longestSide: 3000)

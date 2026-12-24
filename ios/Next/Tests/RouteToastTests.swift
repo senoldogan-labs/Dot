@@ -3,11 +3,11 @@ import XCTest
 
 @testable import DotNext
 
-/// Item 3693: the notices of several routed messages come one after the other, each with its Open and Move.
+/// Item 3693: the notices of several stops come one after the other.
 final class RouteToastTests: XCTestCase {
     func testTheNextNoticeWaitsForTheOneOnScreen() {
         func send(_ thread: String) -> RoutedSend {
-            RoutedSend(id: UUID(), thread: thread, notice: .stoppedAll, tasks: TasksView(chatId: thread, chatTitle: "", cap: 1, tasks: []))
+            RoutedSend(id: UUID(), thread: thread, notice: .stoppedAll)
         }
         let first: RoutedSend = send("thr_1")
         let other: RoutedSend = send("thr_2")

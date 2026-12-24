@@ -55,7 +55,7 @@ struct HandoffsPage: View {
         switch await model.resolveRun(handoff.runId, rootThread: nil) {
         case .success(let target):
             problem = nil
-            chat = model.route(for: target.thread, knownOwner: target.agent)
+            chat = model.route(to: target)
         case .failure(let box): problem = box.failure
         }
     }

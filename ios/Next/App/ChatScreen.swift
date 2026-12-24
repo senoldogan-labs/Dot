@@ -134,11 +134,13 @@ final class ReadingPlace {
     var visible: [String] = []
 }
 
-/// What stands at a chat's end: its last row, and the line under it that says a run starts or works. The chat follows
-/// a change of it, never a change of its height (item 1932).
+/// What stands at a chat's end: its last row, the newest row of the run at work, which a task's row may stand under (item
+/// 4046), and the line that says a run starts or works. The chat follows a change of it, never a change of its height
+/// (item 1932).
 struct ChatEnd: Equatable {
     let thread: String
     let last: TranscriptItem?
+    let working: TranscriptItem?
     let starting: Bool
     let run: String?
 }
@@ -249,9 +251,9 @@ struct ChatScreen: View {
     /// The search's find in this chat: a message opens Find in chat on the search's words, at that message; a file
     /// opens at the message carrying it; both ring it for a moment (item 3577).
     let find: ChatFind?
-    /// The owner arrived from a chat's own Home row or a row of the Unread list (item 3602): once the chat's tasks load,
-    /// `opensTasksOnArrival` decides whether the This chat's tasks sheet opens with the chat. `false` for every other way in.
-    let arrivesFromHome: Bool
+    /// The task's run a notification or a link asked for (item 4046): once the chat is read, it stands at that task's line,
+    /// and the task's sheet opens while it waits for the owner. `nil` for every other way in.
+    let arrivesAt: TaskArrival?
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String?
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
@@ -321,16 +323,18 @@ struct ChatScreen: View {
     /// The steps shown for this chat from the live line (item 1769), over a tool mode that hides them, and with "Show
     /// steps" off for as long as the run works (item 3999): once it ended no line is left that would fold them back.
     @State private var stepsShown: Bool = false
-    /// The task the tasks sheet or a toast opened (item 2013).
+    /// The task the tasks sheet or a work order's row opened (item 2013).
     @State private var openedTask: String?
-    /// The task whose result's line was tapped: the sheet over this chat shows its chat (item 4042).
+    /// The task whose line was tapped: the sheet over this chat shows its own screen (items 4042 and 4046).
     @State private var resultTask: String?
     /// The videos and pictures the answers name (item 4057), asked about before their rows are drawn.
     @State private var mediaNames: [String] = []
-    /// The arrival's one look at the chat's tasks is done (item 3602): the This chat's tasks sheet never opens by itself again.
+    /// The chat stood where `arrivesAt` says, once: it never moves the owner there again.
     @State private var arrivalSettled: Bool = false
-    /// Where the owner's last message went, when it went to another task than this screen's (item 2013).
+    /// What the owner's last message stopped, when it was a stop (item 2013).
     @State private var routeToast: RoutedSend?
+    /// The tasks' runs the owner stopped from here (item 4046): Stop is not offered for them a second time.
+    @State private var stoppedTasks: Set<String> = []
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
     /// the floating capsule and the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
@@ -339,10 +343,10 @@ struct ChatScreen: View {
     @State private var arrivalsSeeded: Bool = false
     /// Counts the taps of the way down, whose scroll the follow finishes (item 4038).
     @State private var jumps: Int = 0
-    /// The routed message whose "Move to" picker is open.
-    @State private var moving: RoutedSend?
     /// The chat whose screen pushed this one: opening it again goes back to it.
     @Environment(\.pushedFrom) private var pushedFrom: String?
+    /// The chat under this screen while it is a task's sheet (item 4046), read through `sheetHost`.
+    @Environment(\.taskSheet) private var taskSheet: TaskSheetHost?
     @Environment(\.dismiss) private var dismiss: DismissAction
     /// The latest side question (`/btw`) and its answer, which the line over the composer opens again until the next
     /// message or the chat is left (item 4068); and the one whose sheet is open.
@@ -386,14 +390,14 @@ struct ChatScreen: View {
 
     init(
         thread: String, initialPanel: ChatPanel?, editsFirstQueued: Bool, find: ChatFind?,
-        arrivesFromHome: Bool = false,
+        arrivesAt: TaskArrival? = nil,
         showsEditedFile: Bool = false, showsRecoveredWords: Bool = false, showsQuote: Bool = false, waitingStartsOpen: Bool = false, talkRefused: Bool = false
     ) {
         self.thread = thread
         self.initialPanel = initialPanel
         self.editsFirstQueued = editsFirstQueued
         self.find = find
-        self.arrivesFromHome = arrivesFromHome
+        self.arrivesAt = arrivesAt
         self.showsEditedFile = showsEditedFile
         self.showsRecoveredWords = showsRecoveredWords
         self.showsQuote = showsQuote
@@ -406,6 +410,17 @@ struct ChatScreen: View {
     /// The chat's own runs (`ownRuns`): a helper's own chat shows the run that is its work.
     private var ownRuns: [RunRecord] { view.map(DotEngine.ownRuns(of:)) ?? [] }
     private var activeRun: RunRecord? { ownRuns.last { $0.isActive } }
+    /// The chat under this task's sheet (item 4046): the screen then has no message box, its Stop stops the task alone, and
+    /// words meant for a box go to that chat's. `nil` for a chat.
+    private var sheetHost: TaskSheetHost? {
+        if let view, view.thread.laneOf == nil { return nil }
+        return taskSheet
+    }
+    /// The runs of the chat's tasks at work (item 4046).
+    private var tasksAtWork: [String] { chat?.taskRuns.filter(\.isActive).map(\.id) ?? [] }
+    /// Whether Stop has something to stop: the chat's own run, or a task, which may work while none of the chat's does.
+    /// It says nothing of where a message goes (`composerSteers`).
+    private var stops: Bool { (activeRun != nil && !stopping) || !stoppedTasks.isSuperset(of: tasksAtWork) }
     private var helpers: [HelperView] { view?.helpers ?? [] }
     /// The helpers the chat's newest run started (item 1880): the ⋯ menu counts these, never an older run's.
     private var newestRunHelpers: [HelperView] {
@@ -601,7 +616,7 @@ struct ChatScreen: View {
             giveSecrets: { ask, answers, keep in model.giveSecrets(ask, answers: answers, keep: keep) },
             showed: { id in seenAsks.insert(id) },
             dismiss: { id in dismissedAsks.insert(id) },
-            stop: activeRun == nil ? nil : { stop() })
+            stop: activeRun != nil || stops ? { stop() } : nil)
     }
 
     /// How each ask of the transcript ended, by approval id, read once per picture (`ChatShown`).
@@ -707,7 +722,7 @@ struct ChatScreen: View {
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
             }
             .onChange(of: model.keyNotKept) { _, told in if let told { toast = keyNotKeptToast(told.reason) } }
-            .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
+            .modifier(RouteToastHost(thread: thread, routeToast: $routeToast))
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
             .reportsSettingsChatPush()
@@ -756,12 +771,10 @@ struct ChatScreen: View {
                         systemImage: "arrow.uturn.backward", actionTitle: nil)
                 }
             }
-            // The This chat's tasks sheet opens with the chat on arrival from Home or the Unread list (item 3602), once its tasks
-            // are read: several unseen lanes, or the chat's own unseen end with an unseen lane. One look per screen.
-            .onChange(of: view?.tasks, initial: true) { _, tasks in
-                guard arrivesFromHome, !arrivalSettled, let tasks else { return }
-                arrivalSettled = true
-                if opensTasksOnArrival(tasks: tasks, thread: thread, arrivedFromHome: arrivesFromHome) { panel = .tasks }
+            // A notification or a link of a task's run stands the chat at its line, once the Mac's own picture of the chat
+            // is here: a kept one may not hold the run yet, and one with nothing in it opens the task's own screen.
+            .onChange(of: chat?.freshness == .live, initial: true) { _, read in
+                if read { settleArrival(items) }
             }
             .onDisappear {
                 PhaseMeter.enter("list")
@@ -777,7 +790,8 @@ struct ChatScreen: View {
             .onChange(of: NewsMoment(version: model.chatVersion(thread), voiceOver: voiceOver)) { _, _ in sayNews() }
             .onChange(of: CallMoment(version: model.chatVersion(thread), phase: talk.phase)) { _, _ in
                 guard talk.isPhoneCall, talk.phase == .live else { return }
-                talk.chatChanged(chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), working: activeRun != nil)
+                talk.chatChanged(
+                    chatPicture(chat: chat, rows: built.items, asks: dockWithChoices), working: activeRun != nil || chat?.taskWorks == true)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { talk.leftTheScreen() }
@@ -823,6 +837,27 @@ struct ChatScreen: View {
                 }
                 return .ignored
             }
+    }
+
+    /// Stands the chat at the line of the task's run that was asked for, with the task's sheet while a card of it waits
+    /// (item 4046).
+    private func settleArrival(_ items: [TranscriptItem]) {
+        guard let arrivesAt, !arrivalSettled else { return }
+        arrivalSettled = true
+        let place: ArrivalPlace = arrivalPlace(arrivesAt, in: items, atWork: Set(tasksAtWork))
+        if let row = place.row {
+            pinned = false
+            if !window.drawn(built.blocks).contains(where: { $0.id == row }) { window = .all }
+            Task {
+                // Once the rows are in the stack, as the home search's find waits.
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                position.scrollTo(id: row, anchor: .center)
+            }
+        }
+        if place.opensSheet {
+            resultTask = arrivesAt.thread
+            panel = .taskResult
+        }
     }
 
     // MARK: The transcript
@@ -895,7 +930,9 @@ struct ChatScreen: View {
                     }
                     // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
                     // block is the first one drawn; a group chat's faces stand beside its messages.
-                    if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero(items: items, placeholder: false) {
+                    if !hidden, chat?.hasEarlier != true, sheetHost == nil, botChat?.team == nil,
+                        !(showsMascot && withDot) || mascotHero(items: items, placeholder: false)
+                    {
                         ChatHero(
                             id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId),
                             name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
@@ -1041,7 +1078,8 @@ struct ChatScreen: View {
             pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, moved: now.offset - before.offset)
         }
         .modifier(EndHoldFollow(
-            end: ChatEnd(thread: thread, last: lastBesideOrders(items), starting: startingSince != nil, run: activeRun?.id),
+            end: ChatEnd(
+                thread: thread, last: lastBesideOrders(items), working: newestAtWork(items), starting: startingSince != nil, run: activeRun?.id),
             reveal: waitingReveal, jumps: jumps, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         // A row far below what the owner reads is not made until they come back, so the wait ends as they leave, and a
         // message sent from up there has none (item 3890).
@@ -1113,6 +1151,13 @@ struct ChatScreen: View {
         guard !arrivalsSeeded else { return }
         arrivedBlockIds.formUnion(ids)
         arrivalsSeeded = true
+    }
+
+    /// The newest row of the run at work (item 4046): the last that is neither a task's, whose rows may stand under the
+    /// run, nor a message of the owner's still waiting, which is drawn after everything. `nil` while no run works.
+    private func newestAtWork(_ items: [TranscriptItem]) -> TranscriptItem? {
+        guard activeRun != nil, let chat else { return nil }
+        return items.last { !$0.id.hasPrefix("p:") && !isTaskRow($0.id, in: chat) }
     }
 
     /// One block of the transcript, in either of its stacks; `first` is the first block drawn, `line` the run's work line.
@@ -1333,6 +1378,11 @@ struct ChatScreen: View {
                 resultTask = task
                 panel = .taskResult
             }
+        case .task(_, let line):
+            TaskLineRow(line: line) {
+                resultTask = line.thread
+                panel = .taskResult
+            }
         case .modelSwitched(_, let from, let to, let reason):
             ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
         case .condensed(_, let flaw):
@@ -1344,14 +1394,16 @@ struct ChatScreen: View {
         case .automation(_, let title, let prompt):
             RoutineRow(title: title, prompt: prompt)
         case .answer(let id, let text, let writing, let endedAt):
+            // A task's answer in its chat takes no reaction: that is its own screen's (item 4046).
+            let ofTask: Bool = chat.map { isTaskRow(id, in: $0) } ?? false
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     AnswerBody(markdown: text, writing: writing)
                 }
-                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
+                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing || ofTask ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
                 // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
                 // its reactions and its time are a long press and a drag away, not a row under it.
-                if endedAt != nil, let target = chat.flatMap({ reactionTarget(of: id, in: $0) }) {
+                if endedAt != nil, !ofTask, let target = chat.flatMap({ reactionTarget(of: id, in: $0) }) {
                     StandingReactions(
                         on: reactionsOn(target),
                         toggle: { reaction in react(reaction, target: target) })
@@ -1512,13 +1564,17 @@ struct ChatScreen: View {
             ScrollJumpFollow(pinned: $pinned) { showsJump in
                 FloatingWorkingControl(
                     summary: WorkingSummary(
-                        // A run that simply works or starts has no segment (item 2105): the live line says it.
-                        status: model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
+                        // A run that simply works or starts has no segment (item 2105): the live line says it. A
+                        // task's sheet says under its title that the task waits.
+                        status: sheetHost == nil && model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
                         since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
-                        queued: view?.queue.messages.count ?? 0,
-                        link: model.visibleLink, tasks: capsuleTaskCount(view?.tasks), unreadTasks: unreadTaskCount(view?.tasks), chats: chatsAttention, live: offersLive),
+                        queued: chatQueue(view).count,
+                        link: model.visibleLink,
+                        // A chat that draws its tasks, and a task's own sheet, count no tasks: there is nothing to go to.
+                        tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks), unreadTasks: drawsNoTaskCount ? 0 : unreadTaskCount(view?.tasks),
+                        chats: chatsAttention, live: offersLive),
                     showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
                     openLive: { watchesLive = true }, openQueue: { panel = .queue }, openTasks: { panel = .tasks },
                     openChats: { panel = .chats },
@@ -1538,7 +1594,10 @@ struct ChatScreen: View {
                     unfoldsForNew: !composer.isWriting,
                     folded: $dockFolded, placement: .floating)
             }
-            if entries.isEmpty || dockFolded {
+            if sheetHost != nil {
+                // A task's sheet has no message box (item 4046): answers go into the chat. Its Stop stands where the box would.
+                if stops, entries.isEmpty || dockFolded { TaskStopButton { stop() } }
+            } else if entries.isEmpty || dockFolded {
                 ChatComposerBar(
                     thread: thread, composer: composer, voice: voice, attachments: $attachments, quote: $quoted,
                     quoteAuthor: quoted.flatMap { quoteSide(of: $0, in: items[...]) }.map(quoteAuthor),
@@ -1552,7 +1611,7 @@ struct ChatScreen: View {
                         } ?? String(localized: "Message Dot", comment: "Placeholder of the composer"),
                     // A chat the daemon has not named yet takes no message (item 2025): the words wait in the field for
                     // the second or two it takes, then go.
-                    named: model.startingChats[thread] == nil, runActive: activeRun != nil && !stopping,
+                    named: model.startingChats[thread] == nil, stops: stops,
                     perform: perform, choice: currentModel, openSettings: { panel = .model },
                     suggestions: ComposerSuggestions(sections: { trigger in
                         pickerSections(trigger, commands: composerCommands(), catalog: catalog, limit: 8)
@@ -1565,6 +1624,8 @@ struct ChatScreen: View {
         .padding(.horizontal, Space.s)
         .padding(.bottom, Space.xs)
     }
+
+    private var drawsNoTaskCount: Bool { chat?.drawsTasks == true || sheetHost != nil }
 
     /// When the owner's newest message went out, while it has not started a run yet (item 1919): the stream and the pill
     /// move at once instead of waiting 10-15 s for the run's first event. `nil` once a run works, while the message only
@@ -1619,7 +1680,8 @@ struct ChatScreen: View {
     /// keeps the note for the next opening, so its own words cannot overwrite the recovered ones. The note ends
     /// only once the words and files are kept for good; otherwise it stays for the next recovery.
     private func recoverRewinds() async {
-        guard composer.edit == nil else { return }
+        // A task's sheet has no box to recover into (item 4046): the note waits.
+        guard sheetHost == nil, composer.edit == nil else { return }
         if loadedDraft != thread { recoverDraft(thread) }
         let recovered = await model.recoverRewinds(thread: thread)
         // A queue edit that started while the notes were settled keeps them for the next opening, as one already
@@ -1649,6 +1711,10 @@ struct ChatScreen: View {
     /// Puts a message's words in the composer as the quote of the next message. One with no words of its own (a quote
     /// sent alone) leaves the quote that waits there.
     private func quoteMessage(_ words: String) {
+        if let sheetHost {
+            sheetHost.quote(words)
+            return
+        }
         guard let quote: String = quoteOf(words) else { return }
         quoted = quote
     }
@@ -1796,11 +1862,12 @@ struct ChatScreen: View {
             files: (changedFiles?.files ?? []).map { PickerItem(kind: .file, token: "#" + $0.path, name: $0.path, detail: "+\($0.added) −\($0.removed)") })
     }
 
-    /// Stops the run at work; while the chat has tasks, every task of it (the owner's decision, item 2013: each row of
-    /// the tasks sheet stops one).
+    /// Stops the run at work; while the chat has tasks, every task of it (the owner's decision, item 2013), though none of
+    /// the chat's own runs works. In a task's sheet, that task alone (item 4046).
     private func stop() {
-        if let tasks = view?.tasks, hasTasks(tasks) {
+        if sheetHost == nil, let tasks = view?.tasks, hasTasks(tasks) {
             stopping = activeRun != nil
+            stoppedTasks = Set(tasksAtWork)
             model.perform(.stopChat(thread: tasks.chatId))
             return
         }
@@ -1859,6 +1926,10 @@ struct ChatScreen: View {
     /// rewind's note must stay (item 3531).
     @discardableResult
     private func wordsToComposer(_ words: String) -> Bool {
+        if let sheetHost {
+            sheetHost.say(words)
+            return false
+        }
         composer.text = composer.text.isEmpty ? words : composer.text + "\n" + words
         // Kept at once also while an ask stands in the composer's place, where the composer that keeps its words is not drawn.
         guard composer.edit == nil else { return false }
@@ -1992,14 +2063,14 @@ struct ChatScreen: View {
                 alive: capsuleStatus == .working || capsuleStatus == .starting,
                 find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
                 atWork: mascotAtWork(work),
-                stopTask: activeRun != nil && !stopping ? { stop() } : nil)
+                stopTask: stops ? { stop() } : nil)
         } else {
             let who: String = view?.thread.agentId ?? dotAgentId
             TaskHeader(
                 title: title, line: subtitle, faceId: who, look: model.look(of: who),
                 alive: capsuleStatus == .working || capsuleStatus == .starting,
                 find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
-                stopTask: activeRun != nil && !stopping ? { stop() } : nil)
+                stopTask: stops ? { stop() } : nil)
         }
     }
 
@@ -2023,9 +2094,9 @@ struct ChatScreen: View {
     }
 
     /// Call <name> beside the ⋯ menu (items 2744 and 3802): Talk in this chat, once the Mac has named it (a new chat has
-    /// no ticket).
+    /// no ticket). Not in a task's sheet, where nothing is said to the task (item 4046).
     private var call: (() -> Void)? {
-        guard model.startingChats[thread] == nil else { return nil }
+        guard model.startingChats[thread] == nil, sheetHost == nil else { return nil }
         let thread: String = thread
         return {
             talk.call(thread: thread, api: model.engine?.api) { words, files in
@@ -2140,14 +2211,14 @@ struct ChatScreen: View {
             TasksSheet(thread: thread, open: { openTask($0) }, close: { self.panel = nil })
         case .taskResult:
             if let resultTask {
-                TaskChatSheet(thread: resultTask, from: thread, chatSwitch: chatSwitch, close: { self.panel = nil })
+                TaskChatSheet(thread: resultTask, host: taskSheetHost, close: { self.panel = nil })
             }
         case .chats:
             if let chatSwitch, chatsPlace != .elsewhere {
                 BotChatsSheet(chatSwitch: chatSwitch, close: { self.panel = nil })
             }
         case .queue:
-            QueueSheet(thread: thread, edit: { beginEdit($0) }, close: { self.panel = nil })
+            QueueSheet(thread: thread, edit: sheetHost == nil ? { beginEdit($0) } : nil, close: { self.panel = nil })
         case .inspector, .files, .screen:
             RunInspector(thread: thread, close: { self.panel = nil })
         case .model:
@@ -2157,6 +2228,20 @@ struct ChatScreen: View {
                 confirm: { keep($0) }, cancel: { self.panel = nil })
                 .task { await model.refreshModels() }
         }
+    }
+
+    /// What a task's sheet over this chat hands it (item 4046): words for a box close the sheet and stand in this chat's.
+    private var taskSheetHost: TaskSheetHost {
+        TaskSheetHost(
+            chat: thread,
+            say: { words in
+                panel = nil
+                wordsToComposer(words)
+            },
+            quote: { words in
+                panel = nil
+                quoteMessage(words)
+            })
     }
 
     private func isRejected(_ delivery: Delivery) -> Bool {
@@ -2465,19 +2550,20 @@ private struct PushedTaskChat: View {
     }
 }
 
-/// A task's chat in a sheet over the chat its result reached (item 4042), handed that chat's owner's chats by hand as a
-/// pushed task is: choosing a chat there closes the sheet and opens it on the owner's screen.
+/// A task's own screen in a sheet over its chat (items 4042 and 4046): what it did and what it asks, with its Stop. It is
+/// no second chat: no message box, no bot's menu and no other chats, which are the chat's.
 private struct TaskChatSheet: View {
     let thread: String
-    let from: String
-    let chatSwitch: ChatSwitch?
+    let host: TaskSheetHost
     let close: @MainActor @Sendable () -> Void
 
     var body: some View {
         NavigationStack {
             ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
-                .environment(\.pushedFrom, from)
-                .environment(\.chatSwitch, chatSwitch?.leaving(close))
+                .environment(\.taskSheet, host)
+                .environment(\.pushedFrom, host.chat)
+                .environment(\.botChat, nil)
+                .environment(\.chatSwitch, nil)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
@@ -2515,8 +2601,9 @@ private struct ChatComposerBar: View {
     let placeholder: String
     /// Whether the Mac has named the chat (a new chat takes no message until it has, item 2025).
     let named: Bool
-    /// Whether a run works and has not been stopped: the button over an empty box is its Stop (item 2982).
-    let runActive: Bool
+    /// Whether something works that has not been stopped, a task's run too: the button over an empty box is its Stop
+    /// (items 2982 and 4046).
+    let stops: Bool
     let perform: (ComposerAction) -> Void
     let choice: ModelChoice?
     let openSettings: () -> Void
@@ -2556,7 +2643,7 @@ private struct ChatComposerBar: View {
             placeholder: placeholder,
             buttons: composerButtons(
                 hasContent: named && (!words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty),
-                runActive: runActive, editing: composer.edit != nil),
+                runActive: stops, editing: composer.edit != nil),
             perform: perform,
             model: choice, openSettings: openSettings,
             suggestions: suggestions, focusChanged: { focused = $0 }, voice: voice

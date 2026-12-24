@@ -4,7 +4,7 @@ import XCTest
 @testable import DotEngine
 
 /// A chat's tasks on the phone (item 2013): the new fields of the contract decode, a task's state word, the capsule's
-/// count and the toast of a routed message.
+/// count and the toast of a stop.
 final class ChatTasksTests: XCTestCase {
     private func task(_ thread: String, _ title: String, state: String, status: String, own: Bool) -> ChatTaskView {
         ChatTaskView(threadId: thread, title: title, runId: "run_\(thread)", status: status, state: state, own: own, unread: nil, agentId: nil, agentName: nil)
@@ -59,37 +59,14 @@ final class ChatTasksTests: XCTestCase {
         XCTAssertFalse(hasTasks(nil))
     }
 
-    func testTheToastSaysWhereAMessageWentAndNothingForTheTaskOnScreen() {
+    func testTheToastSaysWhatAStopStoppedAndNothingOfWhereAMessageWent() {
+        for kind: String in ["new", "queued", "continued", "steered"] {
+            XCTAssertNil(routeNotice(RoutedMessage(kind: kind, threadId: "thr_lane", runId: "run_2", messageId: nil), tasks: tasks), "the chat shows it: \(kind)")
+        }
+        XCTAssertEqual(routeNotice(RoutedMessage(kind: "stopped", threadId: "thr_chat", runId: nil, messageId: nil), tasks: tasks), .stoppedAll)
         XCTAssertEqual(
-            routeNotice(RoutedMessage(kind: "new", threadId: "thr_lane", runId: "run_2", messageId: nil), shown: "thr_chat", tasks: tasks),
-            .startedNew(title: "Improve my x.com account", thread: "thr_lane", run: "run_2"))
-        XCTAssertEqual(
-            routeNotice(RoutedMessage(kind: "queued", threadId: "thr_lane", runId: nil, messageId: "q_1"), shown: "thr_chat", tasks: tasks),
-            .sentTo(title: "Improve my x.com account", thread: "thr_lane", message: "q_1", run: nil))
-        XCTAssertEqual(
-            routeNotice(RoutedMessage(kind: "continued", threadId: "thr_chat", runId: "run_3", messageId: nil), shown: "thr_lane", tasks: tasks),
-            .sentTo(title: "Gistsmith form", thread: "thr_chat", message: nil, run: "run_3"))
-        XCTAssertNil(
-            routeNotice(RoutedMessage(kind: "steered", threadId: "thr_lane", runId: "run_2", messageId: nil), shown: "thr_lane", tasks: tasks),
-            "it went to the task on screen")
-        XCTAssertEqual(
-            routeNotice(RoutedMessage(kind: "stopped", threadId: "thr_chat", runId: nil, messageId: nil), shown: "thr_chat", tasks: tasks), .stoppedAll)
-        XCTAssertEqual(
-            routeNotice(RoutedMessage(kind: "stopped", threadId: "thr_lane", runId: "run_2", messageId: nil), shown: "thr_chat", tasks: tasks),
+            routeNotice(RoutedMessage(kind: "stopped", threadId: "thr_lane", runId: "run_2", messageId: nil), tasks: tasks),
             .stopped(title: "Improve my x.com account"))
-        XCTAssertEqual(moveTargets(from: "thr_lane", tasks: tasks).map(\.threadId), ["thr_chat", "thr_old"])
-        // A steer went into a run already at work on its own task: Move would stop that run, so nothing moves.
-        let steered: RouteNotice? = routeNotice(
-            RoutedMessage(kind: "steered", threadId: "thr_lane", runId: "run_2", messageId: nil), shown: "thr_chat", tasks: tasks)
-        XCTAssertEqual(steered, .sentTo(title: "Improve my x.com account", thread: "thr_lane", message: nil, run: nil))
-        XCTAssertNil(steered.flatMap(moveSource))
-        XCTAssertEqual(
-            moveSource(.sentTo(title: "x", thread: "thr_lane", message: "q_1", run: nil)),
-            MoveSource(thread: "thr_lane", message: "q_1", run: nil, toNewTask: true))
-        XCTAssertEqual(
-            moveSource(.startedNew(title: "x", thread: "thr_lane", run: "run_2")),
-            MoveSource(thread: "thr_lane", message: nil, run: "run_2", toNewTask: false))
-        XCTAssertNil(moveSource(.stoppedAll))
     }
 
     func testAMoveToANewTaskSendsANullThread() throws {
@@ -106,7 +83,7 @@ final class ChatTasksTests: XCTestCase {
         let routed: (String, String, String?, String?) -> AcceptedMessage? = { kind, thread, run, message in
             var queue: QueueView = QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil)
             queue.routed = RoutedMessage(kind: kind, threadId: thread, runId: run, messageId: message)
-            return accepted(from: .delivered(item, queue: queue), at: 5, runsBefore: ["run_old"], newestEventBefore: 40)
+            return accepted(from: .delivered(item, queue: queue), at: 5, runsBefore: ["run_old"], newestEventBefore: 40, drawsTasks: false)
         }
         XCTAssertNil(routed("stopped", "thr_chat", nil, nil))
         let started: AcceptedMessage? = routed("new", "thr_lane", "run_lane", nil)
@@ -124,7 +101,7 @@ final class ChatTasksTests: XCTestCase {
         XCTAssertEqual(here?.newestEventBefore, 40)
         // A request of its own started in a chat of its own while the chat's run worked (item 915).
         let beside: QueueView = QueueView(held: false, messages: [], besideRunId: "run_b", besideThreadId: "thr_b")
-        let own: AcceptedMessage? = accepted(from: .delivered(item, queue: beside), at: 5, runsBefore: ["run_old"], newestEventBefore: 40)
+        let own: AcceptedMessage? = accepted(from: .delivered(item, queue: beside), at: 5, runsBefore: ["run_old"], newestEventBefore: 40, drawsTasks: false)
         XCTAssertEqual(own?.thread, "thr_b")
         XCTAssertEqual(own?.runId, "run_b")
     }

@@ -518,7 +518,7 @@ final class ChatRulesTests: XCTestCase {
         var queue: QueueView = QueueView(held: false, messages: [twin("q1", 1), twin("q2", 2)], besideRunId: nil, besideThreadId: nil)
         let item: OutboxItem = OutboxItem(
             id: "k1", action: .message(thread: "thr_1", text: "continue", images: [], uploaded: [], picks: .none), createdAt: 1)
-        func queuedId() -> String? { accepted(from: .delivered(item, queue: queue), at: 2, runsBefore: [], newestEventBefore: 0)?.queuedId }
+        func queuedId() -> String? { accepted(from: .delivered(item, queue: queue), at: 2, runsBefore: [], newestEventBefore: 0, drawsTasks: false)?.queuedId }
         XCTAssertEqual(queuedId(), "q2", "an older daemon names none")
         queue.messageId = "q1"
         XCTAssertEqual(queuedId(), "q1")

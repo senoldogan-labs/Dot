@@ -4,9 +4,9 @@ whole, a revision that says when to read it again, and one stream per chat.
 - ``GET /api/threads/{id}/view``: the chat's small state at its ``revision`` (:class:`ThreadView`): the chat, its
   newest runs, the newest run's page and the tail of its events, its queue, the asks waiting for the owner, its helpers
   (runs of other chats its runs started) with what each does now, its schedules, its reactions, its drafts, its
-  terminal sessions and the work orders its runs handed out. The revision is read first, so a change made while the
-  view is read moves it past the one given;
-  a view read beside a write that was taken back is read again (item 3641).
+  terminal sessions, the work orders its runs handed out, and the runs and queued messages of its tasks (its lanes, item
+  4043), which stand in the chat. The revision is read first, so a change made while the view is read moves it past the
+  one given; a view read beside a write that was taken back is read again (item 3641).
 - ``GET /api/threads/view``: the chats with their revisions, how many asks wait in each and the newest ask's kind
   and short topic (:class:`ThreadsView`).
 - ``GET /api/threads/{id}/stream``: the events of the chat's runs and of their helpers, each run from the client's
@@ -53,9 +53,10 @@ from dotagent.notify.live_now import LiveNow, live_now
 from dotagent.phone.asks import PhoneLink
 from dotagent.scheduler.loops import is_loop
 from dotagent.scheduler.plans import schedule_order
+from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_data import thread_automations
-from dotagent.server.routes_queue import queue_view
+from dotagent.server.routes_queue import queue_view, queued_views
 from dotagent.server.routes_runs import run_detail
 from dotagent.server.stream import (
     FLUSH_S,
@@ -70,6 +71,7 @@ from dotagent.server.stream import (
 )
 from dotagent.server.views import (
     ChatTaskView,
+    QueuedMessageView,
     QueueView,
     RunDetail,
     TaskState,
@@ -87,6 +89,7 @@ from dotagent.store.models import (
     DraftRecord,
     EventRecord,
     ListedHelper,
+    QueuedMessage,
     ReactionRecord,
     RunRecord,
     RunStatus,
@@ -115,6 +118,9 @@ PHONE_ASK_READY_EVENT: str = "phone_ask_ready"
 DELTA_BATCH_S: float = 0.08
 # The most runs a view holds, and the most events of its newest run.
 MOST_RUNS: int = 50
+# The most runs of the chat's tasks a view holds (item 4043): a page that would hold more begins at a later run of
+# the chat's own, so that the rest is a page back (:func:`lane_page`).
+MOST_LANE_RUNS: int = 200
 NEWEST_EVENTS: int = 200
 # The most helper runs a view lists, the newest first: a view is built again on every sync of the chat, reads each
 # working helper's newest step, and keeps one helper per helper's chat (:func:`one_per_chat`), so it needs the newest
@@ -230,7 +236,13 @@ class ThreadView(FrozenModel):
     cursor goes on; both are empty (``None``, no events) for a page of older runs read with ``before``.
     ``shown_events`` holds what the runs in this window showed in the conversation, independent of stream cursors:
     their page references and the card events that hold a chart, products or a social post. ``branched_from`` is where a
-    chat started from an answer came from (item 2864), ``None`` for any other."""
+    chat started from an answer came from (item 2864), ``None`` for any other.
+
+    ``lane_runs`` are the top-level runs of the chat's tasks (its lanes, item 4043) that were at work within this
+    page's time, oldest first (a long one may be on two pages), whose ``shown_events`` also hold the files their
+    message carried, the owner's words steered into them, their pictures and their end. ``lane_queue`` holds the
+    owner's messages waiting in the tasks' queues, and ``lane_queue_held`` the threads of those tasks whose queue
+    waits for the owner's Resume. All are empty in a task's own view."""
 
     revision: int
     thread: ThreadRecord
@@ -254,6 +266,9 @@ class ThreadView(FrozenModel):
     tasks: TasksView
     # The work orders the chat's runs handed out, the newest :data:`MOST_ORDERS`, oldest first (item 4095).
     orders: list[OrderRow] = Field(default_factory=list)
+    lane_runs: list[RunRecord] = Field(default_factory=list)
+    lane_queue: list[QueuedMessageView] = Field(default_factory=list)
+    lane_queue_held: list[str] = Field(default_factory=list)
 
 
 class AskPreview(FrozenModel):
@@ -379,6 +394,42 @@ def _is_page_reference(data: JsonObject) -> bool:
     return isinstance(page, str) and _PAGE_ID.fullmatch(page) is not None
 
 
+def lane_page(
+    runs: Sequence[RunRecord], older: bool, lanes: Sequence[RunRecord], most: int
+) -> tuple[list[RunRecord], bool, list[RunRecord]]:
+    """The page of a chat's ``runs`` (oldest first, ``older`` when older ones are left) and of its tasks' ``lanes``
+    at work within it: the three as they are while there are ``most`` lanes or fewer, else the page begun at the
+    first run of the chat whose lanes are that few, the newest run at the latest, and older then, so that what was
+    cut is a page back. Pure."""
+    start: int = 0
+    kept: list[RunRecord] = list(lanes)
+    while len(kept) > most and start < len(runs):
+        began: float = runs[start].created_at
+        kept = [lane for lane in lanes if lane.finished_at is None or lane.finished_at >= began]
+        if len(kept) <= most or start == len(runs) - 1:
+            break
+        start += 1
+    return list(runs[start:]), older or start > 0 or len(kept) < len(lanes), kept
+
+
+async def _lane_queue(ctx: ServerContext, chat: ThreadRecord) -> list[QueuedMessageView]:
+    """The owner's messages waiting in the queues of the tasks of ``chat`` (item 4043): a reaction's follow-up and
+    an answer to a card are no message of theirs."""
+    waiting: list[QueuedMessage] = [
+        message
+        for message in await ctx.runtime.store.list_lane_queued(chat.id)
+        if message.source in APP_MESSAGE_SOURCES and message.follow_up is None and message.answers is None
+    ]
+    return await queued_views(ctx, chat, waiting)
+
+
+async def _held_tasks(store: Store, waiting: list[QueuedMessageView]) -> list[str]:
+    """The tasks with a message in ``waiting`` whose queue waits for the owner's Resume. One held for a free place, or
+    until the run that goes on after a cut-off ends, starts by itself."""
+    tasks: list[str] = list(dict.fromkeys(message.thread_id for message in waiting))
+    return [task for task in tasks if await store.queue_hold_reason(task) == "owner"]
+
+
 def terminals_of(ctx: ServerContext, thread_id: str) -> list[TerminalView]:
     return [
         TerminalView(
@@ -422,6 +473,15 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
     revision: int = await store.thread_revision(thread_id)
     thread: ThreadRecord = await store.get_thread(thread_id)
     runs, older = await store.thread_runs_window(thread_id, tail, before)
+    lanes: list[RunRecord] = []
+    lane_queue: list[QueuedMessageView] = []
+    if thread.lane_of is None:
+        upper: float | None = None if before is None else (await store.get_run(before)).created_at
+        lower: float | None = runs[0].created_at if older else None
+        runs, older, lanes = lane_page(
+            runs, older, await store.lane_runs_window(thread_id, lower, upper), MOST_LANE_RUNS
+        )
+        lane_queue = await _lane_queue(ctx, thread)
     newest: RunDetail | None = None
     events: list[EventRecord] = []
     if before is None and runs:
@@ -441,8 +501,14 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         newest=newest,
         newest_events=events[-NEWEST_EVENTS:],
         newest_events_cut=len(events) > NEWEST_EVENTS,
-        shown_events=shown_in_conversation(
-            await store.shown_events_for_runs([run.id for run in runs], PAGE_EVENT, CARDS_EVENT)
+        shown_events=sorted(
+            [
+                *shown_in_conversation(
+                    await store.shown_events_for_runs([run.id for run in (*runs, *lanes)], PAGE_EVENT, CARDS_EVENT)
+                ),
+                *await store.lane_events_for_runs([run.id for run in lanes]),
+            ],
+            key=lambda event: event.id,
         ),
         branched_from=await store.branch_origin(thread_id),
         queue=await queue_view(ctx, thread_id),
@@ -455,6 +521,9 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         terminals=terminals_of(ctx, thread_id),
         tasks=await tasks_view(ctx, thread_id),
         orders=await chat_orders(store, thread_id),
+        lane_runs=[manager.as_shown(run) for run in lanes],
+        lane_queue=lane_queue,
+        lane_queue_held=await _held_tasks(store, lane_queue),
     )
 
 

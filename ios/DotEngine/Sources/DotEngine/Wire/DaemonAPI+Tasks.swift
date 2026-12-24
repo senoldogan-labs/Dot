@@ -1,7 +1,7 @@
 import Foundation
 
 // The routes of a chat's tasks (item 2013, `routes_threads.py` and `routes_queue.py`): the list of them, the Stop of
-// every task, and **Move** of a message or a run the router sent to the wrong task.
+// every task, and **Move** of a queued message to another task.
 
 /// The body of a Move: another task's thread, or `nil` for a new task, sent as `null` (the daemon requires the key).
 struct MoveBody: Encodable {
@@ -32,11 +32,6 @@ extension DaemonAPI {
     /// Moves a queued message the router put in a task's queue to `to` (a task's thread), or to a new task (`nil`).
     public func moveQueued(_ message: String, to thread: String?) async throws(DaemonRequestError) -> RoutedMessage {
         try await send("POST", "/api/queue/\(message)/move", body: Self.json(MoveBody(toThreadId: thread)))
-    }
-
-    /// Stops a run the router started for the wrong task and sends its words to `to`, or to a new task (`nil`).
-    public func moveRun(_ run: String, to thread: String?) async throws(DaemonRequestError) -> RoutedMessage {
-        try await send("POST", "/api/runs/\(run)/move", body: Self.json(MoveBody(toThreadId: thread)))
     }
 }
 

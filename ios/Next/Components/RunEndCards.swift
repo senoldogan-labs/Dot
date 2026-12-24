@@ -34,6 +34,8 @@ struct RunEndCard: View {
     @State private var failure: String?
     @State private var detailsOpen: Bool = false
     @State private var picking: ModelPick?
+    /// A task's sheet has no message box for the words a Retry could not send (item 4046).
+    @Environment(\.taskSheet) private var taskSheet: TaskSheetHost?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
@@ -74,6 +76,12 @@ struct RunEndCard: View {
     }
 
     private var offer: EndOffer {
+        let offer: EndOffer = runOffer
+        guard taskSheet != nil else { return offer }
+        return EndOffer(resume: offer.resume, retry: false, cutOff: offer.cutOff)
+    }
+
+    private var runOffer: EndOffer {
         guard let run else { return EndOffer(resume: false, retry: false, cutOff: nil) }
         let offer: EndOffer = endOffer(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
         guard case .ended(let status, _) = ending else { return offer }

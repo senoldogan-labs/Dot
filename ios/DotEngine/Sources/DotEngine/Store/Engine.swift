@@ -49,13 +49,25 @@ public struct Engine: Sendable {
     public static let earlierPage: Int = 30
 
     /// Reads the page of the open chat `thread`'s runs before those it holds and puts them in its picture; nothing when
-    /// it holds none or has none left. A failure is thrown for the pill to say.
+    /// it holds none or has none left. A page dropped because what is held changed meanwhile (a run that starts moves the
+    /// window on) is read once more. A failure is thrown for the pill to say.
     public func loadEarlier(_ thread: String) async throws(DaemonRequestError) {
-        guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let oldest: RunRecord = chat.oldestHeldRun else { return }
+        if try await earlierTaken(thread) { return }
+        _ = try await earlierTaken(thread)
+    }
+
+    /// Whether nothing is left to read of `thread`'s earlier pages, or the one read was taken.
+    private func earlierTaken(_ thread: String) async throws(DaemonRequestError) -> Bool {
+        guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let oldest: RunRecord = chat.oldestHeldRun else { return true }
         // The page is read from what this connection holds; a reconnect meanwhile drops it (item 3968).
         let connection: Int = chat.marks.connection
+        if chat.drawsTasks {
+            let page: ThreadView = try await api.earlierView(thread, before: oldest.id, tail: Self.earlierPage)
+            return await store.chatEarlierLoaded(thread, page: page, before: oldest.id, connection: connection)
+        }
         let runs: [RunRecord] = try await api.earlierRuns(thread, before: oldest.createdAt, cursor: oldest.cursor, limit: Self.earlierPage)
-        await store.chatEarlierLoaded(thread, runs: runs, left: runs.count == Self.earlierPage, connection: connection)
+        return await store.chatEarlierLoaded(
+            thread, runs: runs, left: runs.count == Self.earlierPage, before: oldest.id, connection: connection)
     }
 
     // MARK: Doings (through the outbox)

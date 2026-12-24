@@ -9,6 +9,10 @@ it is the owner's own side work, which the main chat takes into account when the
 the chat** on the task's page hands a result over on demand; a result is handed once, which its stored
 :data:`TASK_RESULT_SENT_EVENT` on the task's run says.
 
+A lane's run stands in its chat itself (item 4043), so every one of the owner's is handed on however it ends, and
+the note says only that and where to read it (:func:`lane_result_note`): the owner saw the answer, and the chat's run
+must not repeat it. What is below is about the note of a chat the split started.
+
 What is kept here is which result waits for which chat's next run, in the store's key/value table
 (:data:`TASK_RESULTS_KEY`), so that a restart of the daemon before that run loses nothing; the words are read from the
 task's run when they are handed.
@@ -132,6 +136,17 @@ def task_result_note(
         f"{opening}{ended}; its result follows. It is the owner's side work, not a new request: take it into "
         f"account in your own work, and read_chat {task_thread_id} reads that chat whole.\n"
         f'<task_result nonce="{nonce}" chat="{task_thread_id}">\n{body}\n</task_result nonce="{nonce}">'
+    )
+
+
+def lane_result_note(title: str, agent: str, status: str, task_thread_id: str) -> str:
+    """What the chat's run reads of a task of the chat (a lane) that ended (item 4043): its title, who did it and how
+    it ended, that the owner saw that in this chat, and the chat that holds the whole. None of the result's words,
+    which may be content third parties can author."""
+    return (
+        f"[system note] The owner's task “{title}” of this chat, done by {agent}, has ended ({status}). The owner saw "
+        "it end here, with its answer if it gave one, so do not repeat it. It is their side work, not a new request; "
+        f"read_chat {task_thread_id} reads it whole, should your own work need what it said."
     )
 
 

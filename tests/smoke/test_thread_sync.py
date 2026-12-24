@@ -356,6 +356,104 @@ async def test_a_cold_chat_view_includes_pages_and_charts_from_older_runs_in_its
     assert ThreadView.model_validate_json(narrow.content).shown_events == []
 
 
+async def _lane_run(store: Store, chat_id: str, goal: str) -> RunRecord:
+    lane: ThreadRecord | None = await store.create_lane(chat_id, goal, 10)
+    assert lane is not None
+    return await _run(store, lane.id, None, goal)
+
+
+async def test_a_chats_view_and_row_hold_the_runs_and_waiting_words_of_its_tasks(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4043: a task stands in the chat it was asked in. The chat's view holds its tasks' runs that were at work
+    within the page, with what their rows draw and the owner's words waiting for them; a steer moves its revision, a
+    rewind takes out the tasks sent after the cut, the row speaks of the newest of them and counts their asks; a task's
+    own view is as before."""
+    store: Store = served.runtime.store
+    bus = served.runtime.bus
+    chat: ThreadRecord = await store.create_thread("Chat", "ui")
+    first: RunRecord = await _run(store, chat.id, None, "First.")
+    await store.finish_run(first.id, "done", "One.")
+    early: RunRecord = await _lane_run(store, chat.id, "Find a dentist.")
+    await store.finish_run(early.id, "done", "Dr. Mehta.")
+    long: RunRecord = await _lane_run(store, chat.id, "Write the report.")
+    await store.set_run_status(long.id, "running")
+    second: RunRecord = await _run(store, chat.id, None, "Second.")
+    await store.finish_run(second.id, "done", "Two.")
+    await store.add_event(second.id, "attachments", {"files": []})
+    attached: EventRecord = await store.add_event(long.id, "attachments", {"files": []})
+    chart: EventRecord = await store.add_event(
+        long.id,
+        CARDS_EVENT,
+        {"version": 1, "cards": [{"kind": "chart", "title": "S", "chart_type": "bar", "x": ["a"], "series": []}]},
+    )
+    picture: EventRecord = await store.add_event(
+        long.id, "tool_result", {"tool": "generate_image", "ok": True, "images": ["a.png"]}
+    )
+    await store.add_event(long.id, "tool_result", {"tool": "generate_image", "ok": False, "images": []})
+    await store.add_event(long.id, "tool_result", {"tool": "shell", "ok": True, "text": "output"})
+    await store.add_event(long.id, "steer", {"text": "A note.", "files": [], "vouches": False, "of_dot": True})
+    await store.add_queued(
+        long.thread_id, "And a summary.", (), "task", None, None, "standard", None, NO_PICKS, None, None, None, "ui"
+    )
+    await store.add_queued_answer(long, "apr_asked", "Yes", "ui")
+    ask = await store.create_approval(long.id, "shell", "Push the branch", "handoff", {})
+    address: str = f"/api/threads/{chat.id}/view"
+
+    before_steer: int = (await served.http.get(address)).json()["revision"]
+    steered: EventRecord = await bus.emit(long.id, "steer", {"text": "Also the numbers.", "files": []}, True)
+    assert (await served.http.get(address)).json()["revision"] > before_steer
+    ended: EventRecord = await store.add_event(long.id, "run_finished", {"status": "done", "result": "The report."})
+    await store.finish_run(long.id, "done", "The report.")
+    third: RunRecord = await _run(store, chat.id, None, "Third.")
+    await store.finish_run(third.id, "done", "Three.")
+
+    page: ThreadView = ThreadView.model_validate_json((await served.http.get(address, params={"tail": 2})).content)
+    assert [run.id for run in page.runs] == [second.id, third.id] and page.older
+    assert [run.id for run in page.lane_runs] == [long.id], "older than the page, and ended inside it"
+    assert [event.id for event in page.shown_events] == [attached.id, chart.id, picture.id, steered.id, ended.id]
+    assert [message.text for message in page.lane_queue] == ["And a summary."] and page.queue.messages == []
+    for reason, held in (("tasks", []), ("owner", [long.thread_id])):
+        await store.hold_queue(long.thread_id, reason)
+        waits: ThreadView = ThreadView.model_validate_json((await served.http.get(address)).content)
+        assert waits.lane_queue_held == held, f"a queue held for a free place starts by itself: {reason}"
+        assert waits.revision > page.revision
+    await store.release_queue(long.thread_id)
+    assert page.asks == [], "a task's ask is answered in the task"
+    older: ThreadView = ThreadView.model_validate_json(
+        (await served.http.get(address, params={"tail": 2, "before": second.id})).content
+    )
+    assert [run.id for run in older.runs] == [first.id] and not older.older
+    assert [run.id for run in older.lane_runs] == [early.id, long.id]
+
+    own: ThreadView = ThreadView.model_validate_json(
+        (await served.http.get(f"/api/threads/{long.thread_id}/view")).content
+    )
+    assert [run.id for run in own.runs] == [long.id] and own.lane_runs == [] and own.lane_queue == []
+    assert own.shown_events == [chart] and [one.id for one in own.asks] == [ask.id]
+
+    with monkeypatch.context() as patched:
+        patched.setattr("dotagent.server.thread_sync.MOST_LANE_RUNS", 1)
+        cut: ThreadView = ThreadView.model_validate_json((await served.http.get(address)).content)
+    assert [run.id for run in cut.runs] == [second.id, third.id] and cut.older
+    assert [run.id for run in cut.lane_runs] == [long.id]
+
+    last: RunRecord = await _lane_run(store, chat.id, "Book the dentist.")
+    await store.finish_run(last.id, "done", "Booked for Monday.")
+    listed: dict[str, object] = (await served.http.get("/api/threads/view")).json()
+    (row,) = [one for one in listed["threads"] if one["summary"]["id"] == chat.id]  # type: ignore[attr-defined]
+    summary: dict[str, object] = row["summary"]
+    assert (summary["last_message"], summary["last_role"]) == ("Booked for Monday.", "assistant")
+    assert summary["latest_created_at"] == last.created_at
+    assert float(summary["updated_at"]) >= last.created_at  # type: ignore[arg-type]  # JSON
+    assert (summary["latest_run_id"], row["asks"], row["ask"]["kind"]) == (third.id, 1, "approval")
+
+    await store.rewind_chat(third.id, [third.id])
+    after: ThreadView = ThreadView.model_validate_json((await served.http.get(address)).content)
+    assert [run.id for run in after.lane_runs] == [early.id, long.id]
+    assert after.summary is not None and after.summary.last_message == "Two."
+
+
 async def test_a_row_says_how_many_helpers_its_run_waits_on(served: Served) -> None:
     """Item 1920: a chat whose run works and waits on two helpers says so in the list, a chat at rest reads none."""
     store: Store = served.runtime.store

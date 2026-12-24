@@ -169,7 +169,6 @@ struct RootView: View {
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
                             || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline || fixture == .homeAtWork
-                            || fixture == .homeTasks
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
@@ -209,6 +208,8 @@ struct RootView: View {
                                     ChatScreen(
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,
                                         editsFirstQueued: fixture == .editing, find: nil,
+                                        // `n2-task-sheet` arrives as the waiting task's notification does (item 4046).
+                                        arrivesAt: fixture == .taskSheet ? ChatFixture.waitingTask : nil,
                                         showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered,
                                         showsQuote: fixture == .quote,
                                         // `n2-waiting` shows its opened detail at launch (item 3569); `-DotNextWaitingOpen NO`

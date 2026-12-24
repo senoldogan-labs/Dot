@@ -6,6 +6,7 @@ then is."""
 
 import asyncio
 import time
+from collections.abc import Sequence
 from contextlib import suppress
 from typing import Annotated
 
@@ -108,16 +109,24 @@ async def _queue_view(ctx: ServerContext, thread_id: str) -> QueueView:
     store: Store = ctx.runtime.store
     thread: ThreadRecord = await store.get_thread(thread_id)
     chat: ThreadRecord = thread if thread.lane_of is None else await store.get_thread(thread.lane_of)
+    messages: list[QueuedMessageView] = await queued_views(ctx, chat, await store.list_queued(thread_id))
+    return QueueView(held=await store.queue_held(thread_id), messages=messages)
+
+
+async def queued_views(
+    ctx: ServerContext, chat: ThreadRecord, messages: Sequence[QueuedMessage]
+) -> list[QueuedMessageView]:
+    """``messages``, queued in the chat ``chat`` or in a task of it, as a page shows them: their files named and
+    whether each may start apart."""
     tasks: int = ctx.runtime.config.agent.chat_tasks
-    messages: list[QueuedMessageView] = [
+    return [
         QueuedMessageView(
             **message.model_dump(),
             files=await _named_files(ctx, message),
             separate=starts_apart(message, tasks, chat),
         )
-        for message in await store.list_queued(thread_id)
+        for message in messages
     ]
-    return QueueView(held=await store.queue_held(thread_id), messages=messages)
 
 
 async def queue_receipt(ctx: ServerContext, thread_id: str, target: str, started: RunRecord | None = None) -> QueueView:
