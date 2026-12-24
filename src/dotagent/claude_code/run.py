@@ -1749,18 +1749,26 @@ def opened_bounds(bounded: frozenset[str], opened: frozenset[str], names: Iterab
 
 
 # What a resumed run on the plan is told after the note of the run it goes on from (item 1076): that note says the
-# conversation holds every step of that run, which Dot's own loop keeps; a session of the program does not.
+# conversation holds every step of that run, which a session of the program that did not take them does not (item 4059).
 _RESUMED_HERE: str = (
     "[system note] On this model the steps of the run you go on from are not in your session: what it found is in the "
     "files and pages it left and in the chat above. Look at them again before you act on them."
 )
 
 
-async def _opening_of(agent: AgentRun, ref: ModelRef) -> str:
-    """The run's first message (:func:`_picked_opening`), and for a resumed run what it cannot see of the run it goes
-    on from (:data:`_RESUMED_HERE`)."""
-    text: str = await _picked_opening(agent, ref)
-    return text if agent.opening.resumed is None else f"{text}\n\n{_RESUMED_HERE}"
+async def _holds_steps(agent: AgentRun, resumed: ChatSession | None) -> bool:
+    """Whether ``resumed``, the session the run goes on in, did the work of the run it goes on from (item 4059): it
+    took that run's message in, and that run was on the same model."""
+    if resumed is None or agent.opening.resumed is None or resumed.run_id != agent.opening.resumed.from_run_id:
+        return False
+    old: RunRecord = await agent.runtime.store.get_run(resumed.run_id)
+    return old.model == agent.run.model
+
+
+def _told_again(text: str, resumed_run: bool, told: bool) -> str:
+    """``text`` with :data:`_RESUMED_HERE` after it, for a run that goes on from another one (``resumed_run``) and has
+    not been ``told`` it already."""
+    return f"{text}\n\n{_RESUMED_HERE}" if resumed_run and not told else text
 
 
 async def _picked_opening(agent: AgentRun, ref: ModelRef) -> str:
@@ -1773,6 +1781,20 @@ async def _picked_opening(agent: AgentRun, ref: ModelRef) -> str:
     offered: tuple[Skill, ...] = tuple((await run_skills(runtime, agent.run)).skills)
     scaffold: Scaffold = scaffold_for(runtime.config.agent, await runtime.store.model_profile(ref.label, PROFILE_RUNS))
     return await opening_text(agent.opening, offered, scaffold.tool_output_chars, {})
+
+
+async def _goal_of(agent: AgentRun, ref: ModelRef, held_steps: bool, vision: bool) -> Message:
+    """The run's first message as the chat keeps it (:func:`_picked_opening`, with the files), and for a resumed run
+    whose session does not hold the steps of the run it goes on from, what to do about that."""
+    words: str = await _picked_opening(agent, ref)
+    return await message_with_attachments(
+        agent.runtime,
+        agent.run.thread_id,
+        agent.run.id,
+        _told_again(words, agent.opening.resumed is not None, held_steps),
+        agent.opening.files,
+        vision,
+    )
 
 
 @dataclass
@@ -2226,9 +2248,12 @@ def kept_session(
     summary: SessionSummary | None,
     tainted: bool,
     stopped: bool,
+    answered: bool,
+    run_id: str,
 ) -> ChatSession | None:
-    """The :class:`ChatSession` a run that ended or stopped keeps for the chat's next run (item 2434), or ``None``
-    when the run does not share the chat's session, never took a message into a session, or ended cut short."""
+    """The :class:`ChatSession` a run that ended, stopped or met the plan's limit keeps for the chat's next run (item
+    2434), or ``None`` when the run does not share the chat's session, never took a message into a session, or ended
+    cut short. ``answered`` says the run's closing answer was stored in the chat; ``run_id`` is the run's."""
     if (
         follow is None
         or not shares_session
@@ -2237,15 +2262,36 @@ def kept_session(
         or (not stopped and follow.finish in _CUT_SHORT)
     ):
         return None
-    seen: int = follow.heard if stopped else seen_with_answer(follow.heard, follow.opened + follow.added)
+    seen: int = seen_with_answer(follow.heard, follow.opened + follow.added) if answered else follow.heard
     return ChatSession(
         session_id=follow.session_id,
+        # A session that took nothing of this run in is still the one of the run before.
+        run_id=resumed.run_id if resumed is not None and follow.heard == resumed.seen else run_id,
         seen=seen,
         stopped=stopped,
         tainted=tainted,
         tokens=session_size(follow.last_input, follow.steps, resumed),
         summary=summary,
     )
+
+
+def _untouched_at_limit(error: BaseException, follow: _Follow | None, resumed: ChatSession | None) -> bool:
+    """Whether the plan's limit (``error``) came before the session at work took anything in, the run's first one or one
+    started within it (a move, a refused resume, a cut): the file the chat keeps is as true as it was, and stays."""
+    if not isinstance(error, ClaudePlanLimitError) or follow is None:
+        return False
+    return follow.heard == 0 or (resumed is not None and follow.heard == resumed.seen)
+
+
+async def _write_whole(path: Path, session: ChatSession) -> None:
+    """:func:`write_chat` to its end: a cancel that comes meanwhile waits for the write, so that the file is whole and
+    nothing forgets the chat while it is written."""
+    writing: asyncio.Future[None] = asyncio.ensure_future(asyncio.to_thread(write_chat, path, session))
+    try:
+        await asyncio.shield(writing)
+    except asyncio.CancelledError:
+        await writing
+        raise
 
 
 async def _emit_opening(agent: AgentRun) -> None:
@@ -2363,9 +2409,8 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # (``meanwhile``), and a new session has heard none (the pre-push reviews of item 1055).
     heard: list[Message] = [] if resumed is None else earlier[: resumed.seen]
     carried: str = "\n".join(message.content for message in heard if message.role == "user")
-    goal: Message = await message_with_attachments(
-        runtime, run.thread_id, run.id, await _opening_of(agent, ref), agent.opening.files, info.vision
-    )
+    held_steps: bool = await _holds_steps(agent, resumed)
+    goal: Message = await _goal_of(agent, ref, held_steps, info.vision)
     # What the goal check and the lessons read of the run, as Dot's own loop keeps it (item 1694).
     record: _Record = _Record(goal=goal, history=[goal], facts=new_facts(), ledger=new_ledger(run.goal))
     door: Door = new_door(
@@ -2397,14 +2442,14 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     if lacking:
         raise tools_not_given(lacking, run.mode, await _agent_leaving_out(agent, bounds, lacking), {"run_id": run.id})
     # Which ends keep the chat's session for its next run, with what it heard of the chat (``seen``, item 2434):
-    # - an end with an answer (clean, cut at the run's limits, a program cut after the model's finish) keeps it: the
-    #   session holds the work and the answer, and the chat's next message goes on in it;
+    # - an end with an answer (clean, cut at the run's limits, a program cut after the model's finish) keeps it;
     # - a stop (the owner's, the emergency stop, the daemon's, a hold that lapsed) keeps it too, marked ``stopped``:
     #   the session holds the stopped run's goal and every step it took, and the next run is told the goal is no longer
     #   in force (:func:`after_stop`) rather than rediscovering the work in a new session;
-    # - a reply cut at the model's output limit lets it go, as its last reply is broken, and so does any error (the
-    #   session failed, the plan's window, a tool Dot refused at the start...): the next run starts a new session,
-    #   which hears the chat with its first message.
+    # - the plan's usage limit keeps it too (item 4059), not marked as stopped, so the work is not done again;
+    # - a reply cut at the model's output limit lets it go, as its last reply is broken, and so does any other error
+    #   (the session failed, a tool Dot refused at the start...): the next run starts a new session, which hears the
+    #   chat with its first message.
     # ``seen`` counts only the messages the session took in, so a resumed session never hears one twice.
     kept: bool = False
     # The note of the chat the session carries on (item 2474): the one it was renewed with now, or the one the resumed
@@ -2459,7 +2504,8 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 launch=launch,
                 allowed=provider.config.continue_cut,
                 earlier=earlier,
-                opening=opening,
+                # What a new session is sent (a refused resume, a cut, a move) holds none of those steps either way.
+                opening=_told_again(opening, agent.opening.resumed is not None, not held_steps),
                 pictures=pictures,
                 record=record,
                 summary=summary,
@@ -2483,42 +2529,43 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             summary=summary if moving is None else moving.carried(),
             tainted=agent.gate.tainted,
             stopped=False,
+            answered=True,
+            run_id=run.id,
         )
         if session is not None:
             await asyncio.to_thread(write_chat, chat_path(run.thread_id), session)
             kept = True
-    except (RunCancelled, asyncio.CancelledError, ClaudeCodeRenewalFailed):
+    except (RunCancelled, asyncio.CancelledError, ClaudeCodeRenewalFailed, ClaudePlanLimitError) as error:
         # Stopped (a Stop sets the run's cancel and cancels its task, so either may come): the program is ended already
         # (the ``finally`` above), and its session holds what it took in. So is one whose session grew to the ceiling
         # and whose note could not be written (item 2634): its session is kept as a stopped run's, at the size it
         # reached, so that the next message starts it anew from a note, which is tried again then. Neither it nor a
-        # new session with less of the run stands in for the note now.
-        stopped: ChatSession | None = kept_session(
+        # new session with less of the run stands in for the note now. The plan's limit (item 4059) keeps it too, not
+        # as stopped.
+        kept = kept or _untouched_at_limit(error, following, resumed)
+        ended: ChatSession | None = kept_session(
             None if kept else following,
             shares_session=shares_session,
             resumed=resumed,
             summary=summary if moving is None else moving.carried(),
             tainted=agent.gate.tainted,
-            stopped=True,
+            stopped=not isinstance(error, ClaudePlanLimitError),
+            answered=False,
+            run_id=run.id,
         )
-        if stopped is not None:
-            writing: asyncio.Future[None] = asyncio.ensure_future(
-                asyncio.to_thread(write_chat, chat_path(run.thread_id), stopped)
-            )
-            # A second cancel that comes meanwhile waits for the write to end, so that the file is whole and the
-            # ``finally`` below does not forget the chat while it is written.
+        if ended is not None:
             try:
-                await asyncio.shield(writing)
+                await _write_whole(chat_path(run.thread_id), ended)
             except asyncio.CancelledError:
-                await writing
-                kept = True
+                kept = True  # written all the same
                 raise
             kept = True
             log.info(
-                "claude_code_session_kept_after_stop",
+                "claude_code_session_kept_unanswered",
                 run_id=run.id,
-                session=stopped.session_id,
-                seen=stopped.seen,
+                session=ended.session_id,
+                seen=ended.seen,
+                plan_limit=isinstance(error, ClaudePlanLimitError),
             )
         raise
     finally:
