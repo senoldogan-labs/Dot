@@ -204,14 +204,18 @@ func hueHash(_ id: String) -> UInt32 {
     return hash
 }
 
-/// A bot's face at rest, in its saved shape and colour.
+/// A bot's face at rest, in its saved shape and colour; Dot's is `DotFace` (item 4108), whatever look the caller holds.
 struct BotFace: View {
     let id: String
     let look: AgentLook?
     let size: CGFloat
 
     var body: some View {
-        BotFaceDrawing(id: id, look: look, size: size, pose: .rest)
+        if id == dotAgentId {
+            DotFace(size: size)
+        } else {
+            BotFaceDrawing(id: id, look: look, size: size, pose: .rest)
+        }
     }
 }
 
@@ -293,8 +297,12 @@ struct LivingBotFace: View {
     let alive: Bool
 
     var body: some View {
-        LivingFace(alive: alive, seed: hueHash(id), size: size) { pose in
-            BotFaceDrawing(id: id, look: look, size: size, pose: pose)
+        if id == dotAgentId {
+            DotFace(size: size)
+        } else {
+            LivingFace(alive: alive, seed: hueHash(id), size: size) { pose in
+                BotFaceDrawing(id: id, look: look, size: size, pose: pose)
+            }
         }
     }
 }

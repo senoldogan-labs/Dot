@@ -1016,7 +1016,7 @@ struct ChatRow: View {
             if showsFace && (onHome || !dynamicTypeSize.isAccessibilitySize) {
                 switch chat.face {
                 case .dot:
-                    LivingFace(alive: chat.state.isLive, seed: hueHash(dotAgentId), size: faceSize) { DotFaceDrawing(size: faceSize, pose: $0) }
+                    DotFace(size: faceSize)
                 case .bot(let id, let look):
                     LivingFace(alive: chat.state.isLive, seed: hueHash(id), size: faceSize) { BotFaceDrawing(id: id, look: look, size: faceSize, pose: $0) }
                 case .team(let members):

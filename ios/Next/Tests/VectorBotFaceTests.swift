@@ -163,6 +163,17 @@ final class VectorBotFaceTests: XCTestCase {
         XCTAssertNil(DotLookStore.read(defaults))
     }
 
+    /// Item 4108: each size Dot is drawn at takes the smallest cut that holds it, and each cut is in the app.
+    func testDotsPortraitOfEverySizeIsInTheApp() {
+        XCTAssertEqual(dotPortraitName(size: 16), "DotPortrait16")
+        XCTAssertEqual(dotPortraitName(size: 18), "DotPortrait20")
+        XCTAssertEqual(dotPortraitName(size: 44), "DotPortrait44")
+        XCTAssertEqual(dotPortraitName(size: 200), "DotPortrait132")
+        for side in dotPortraitSizes {
+            XCTAssertNotNil(UIImage(named: "DotPortrait\(side)"), "the cut of \(side) points")
+        }
+    }
+
     func testOnlyTheDarkInkBodyNeedsCutoutEyes() {
         for colour in BotColour.allCases {
             XCTAssertEqual(colour.needsCutoutEyes(in: .light), colour == .ink)
