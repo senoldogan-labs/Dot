@@ -419,6 +419,10 @@ final class ChatSettingsUITests: XCTestCase {
         mac.tap()
         XCTAssertTrue(mac.isSelected)
         device.tap()
+        // The microphones are the page's last section, and the list draws only what is near the screen: the call's
+        // choices above (item 3952) put the last of them below it.
+        let last: XCUIElement = any(app, "voice.mic").matching(NSPredicate(format: "label BEGINSWITH %@", "CarPlay")).firstMatch
+        for _ in 0..<4 where !last.exists { app.swipeUp() }
         // The list adds a "Drag" handle of its own to each row: only the rows' own labels are compared.
         let mics: [String] = any(app, "voice.mic").allElementsBoundByIndex.map { $0.label }.filter { $0 != "Drag" }
         XCTAssertEqual(mics.map { $0.components(separatedBy: ",").first ?? "" }, ["Other wired", "Other Bluetooth", "Built-in microphone", "CarPlay"])

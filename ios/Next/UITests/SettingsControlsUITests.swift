@@ -123,7 +123,7 @@ final class SettingsControlsUITests: XCTestCase {
         for _ in 0..<3 {
             if app.sheets.firstMatch.exists || app.alerts.firstMatch.exists {
                 let cancel: XCUIElement = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close"])).firstMatch
-                if cancel.exists { cancel.tap() } else { app.tap() }
+                if cancel.exists { cancel.tap() } else { tapOutsideTheDialog() }
             } else if app.navigationBars.buttons["Cancel"].exists {
                 app.navigationBars.buttons["Cancel"].tap()
                 if app.buttons["Discard"].waitForExistence(timeout: 1) { app.buttons["Discard"].tap() }
@@ -143,9 +143,22 @@ final class SettingsControlsUITests: XCTestCase {
         }
     }
 
+    /// Closes a dialog that has no Cancel of its own: iOS draws it as a bubble from the row it was asked on, closed by a
+    /// tap anywhere else. The screen's middle can be inside the bubble ("Restart when idle?"), so the tap goes above it,
+    /// or below it when it starts near the top.
+    private func tapOutsideTheDialog() {
+        let dialog: XCUIElement = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.alerts.firstMatch
+        let window: CGRect = app.windows.firstMatch.frame
+        let above: CGFloat = window.height * 0.1
+        let y: CGFloat = dialog.frame.minY > above + 8 ? above : dialog.frame.maxY + 24
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX, dy: y)).tap()
+    }
+
     func testEveryRowOfSettingsOpensItsPage() {
-        // Connect apps opens a sheet of its own over the settings (checked below), not a page of the stack.
-        let rows: [String] = controls(skipping: ["Connect apps"])
+        // Connect apps opens a sheet of its own over the settings, and the Mac's screen (item 4028) a full screen cover:
+        // neither is a page of the stack. Both are checked below.
+        let mac: String = "See and use the Mac"
+        let rows: [String] = controls(skipping: ["Connect apps", mac])
         XCTAssertGreaterThan(rows.count, 14, "the rows of Settings: \(rows)")
         for row in rows {
             // The row itself: a section header is named General too, and a tap on it opened the row under it.
@@ -163,6 +176,12 @@ final class SettingsControlsUITests: XCTestCase {
         element("Connect apps").tap()
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 5), "Connect apps opens its sheet")
         app.navigationBars["Connect apps"].buttons["Close"].tap()
+        XCTAssertTrue(app.navigationBars["Connect apps"].waitForNonExistence(timeout: 5))
+        element(mac).tap()
+        let close: XCUIElement = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "\(mac) opens the Mac's screen")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Close gives Settings back")
     }
 
     func testProfileAndGeneralOpenDifferentPages() {

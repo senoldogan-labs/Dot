@@ -410,7 +410,8 @@ final class ChatUITests: XCTestCase {
         let app: XCUIApplication = launch("n2-mentions")
         let sent: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@Scout and @Writer")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent message stands")
-        XCTAssertTrue(app.descendants(matching: .any)["mention.@Scout"].exists, "its tags stand; VoiceOver skips them (`MentionVoiceOverTests`)")
+        // The sent message's tags are not in XCUITest's tree: VoiceOver skips them, and in the chat's last rows, which
+        // are not lazy (item 4038), the tree leaves such elements out. `MentionVoiceOverTests` holds that they are drawn.
         let field: XCUIElement = app.descendants(matching: .any)["composer.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -801,8 +802,9 @@ final class ChatUITests: XCTestCase {
         words.name = "answer-inline-references"
         words.lifetime = .keepAlways
         add(words)
-        // The file's symbol and its name stay on one line together (item 4013): the tap goes to the link's middle.
-        file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The name may wrap at its hyphen ("ci-", then "notes.md" below it): the link's frame then spans both lines and
+        // its middle is the words between them. The tap goes to the start of its last line.
+        file.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1)).withOffset(CGVector(dx: 20, dy: -10)).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Node 22 is pinned on CI.")).firstMatch.waitForExistence(timeout: 5))
         let sheet: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         sheet.name = "answer-file-sheet"
@@ -970,19 +972,18 @@ final class ChatUITests: XCTestCase {
         let waiting: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Waiting for you"), object: line)
         XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 5), .completed, "the line says what it waits for")
         XCTAssertGreaterThanOrEqual(line.frame.height, 44 - 0.01, "the line is a button: a 44 pt tap target (the design bar; a frame comes out as 43.99999 on this simulator)")
-        // The run's calls, one line in plain words since item 1909 ("Started 1 helper and opened 1 page").
-        let step: XCUIElement = app.buttons["tools.group"].firstMatch
+        // The run's calls, each a row of its own here: a helper's is never part of a group (item 3999) and the other
+        // call that ended well then stands alone, as the failed command does.
+        let step: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "Browsed ")).firstMatch
         XCTAssertFalse(step.exists, "the steps are hidden")
         line.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 3), "a tap shows the steps")
-        // Item 4036: the rows stand 30 pt apart, each answering a tap over all of it, the group and its steps alike.
-        XCTAssertGreaterThanOrEqual(step.frame.height, 30 - 0.01, "the group row answers over its whole pitch")
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "identifier == 'tools.row' AND label BEGINSWITH %@", "A helper finished")).firstMatch.exists,
+            "the helper's row")
+        // Item 4036: the rows stand 30 pt apart, each answering a tap over all of it.
+        XCTAssertGreaterThanOrEqual(step.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
         XCTAssertLessThan(step.frame.height, 40, "a run of steps is not mostly empty")
-        for _ in 0..<3 where !step.isHittable { app.swipeUp() }
-        step.tap()
-        let row: XCUIElement = app.buttons["tools.row"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 3), "the group opens its steps")
-        XCTAssertGreaterThanOrEqual(row.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "work-line-steps"
         shot.lifetime = .keepAlways
@@ -1332,7 +1333,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(fold.waitForExistence(timeout: 10))
         XCTAssertFalse(fold.label.contains("·"), "no counts: \(fold.label)")
         // A stored step's thinking is one folded row showing its first line, named "Thought" and that line for
-        // VoiceOver (item 4009); the whole of it shows once opened. The fold the
+        // VoiceOver (items 3999 and 4009); the whole of it shows once opened, under the row. The fold the
         // step's thinking stands in, the last one above the step's answer, holds the failed command: it is drawn open.
         let answer: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your Tuesday and Thursday")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
@@ -1343,10 +1344,20 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
         XCTAssertEqual(thought.label, "Thought: Compare the calendar with the dentist's free slots before answering.")
         XCTAssertGreaterThanOrEqual(thought.frame.height, 30 - 0.01, "the thought row answers over its whole pitch (item 4036)")
-        let words: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the calendar")).firstMatch
-        XCTAssertFalse(words.exists, "no sentence of the thinking while folded")
+        let words: String = "Compare the calendar"
+        let sentences: XCUIElementQuery = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words))
+        XCTAssertEqual(thought.value as? String, "Collapsed")
+        // XCUITest lists the folded row's own line as a text inside the button; no other text holds the thinking.
+        for shown in sentences.allElementsBoundByIndex {
+            XCTAssertTrue(thought.frame.insetBy(dx: -1, dy: -1).contains(shown.frame), "no sentence of the thinking outside its folded row: \(shown.frame)")
+        }
+        XCTAssertLessThan(thought.frame.height, 40, "folded it is one line: \(thought.frame)")
         thought.tap()
-        XCTAssertTrue(words.waitForExistence(timeout: 3), "the thinking opened")
+        let opened: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Expanded"), object: thought)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 3), .completed, "the thinking opened")
+        XCTAssertEqual(thought.label, "Thought", "opened, the row is named alone")
+        XCTAssertTrue(
+            sentences.allElementsBoundByIndex.contains { $0.frame.minY >= thought.frame.maxY - 1 }, "the whole of it stands under the row")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "failed-row"
         shot.lifetime = .keepAlways
@@ -1450,6 +1461,14 @@ final class ChatUITests: XCTestCase {
         let group: XCUIElement = shown.buttons["tools.group"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 5), "the finished run's calls as one line")
         XCTAssertEqual(group.label, "Read 2 files and ran 2 commands")
+        // Item 4036: the group row answers over its whole pitch, and so does each row it opens.
+        XCTAssertGreaterThanOrEqual(group.frame.height, 30 - 0.01, "the group row answers over its whole pitch")
+        XCTAssertLessThan(group.frame.height, 40, "a run of steps is not mostly empty")
+        for _ in 0..<3 where !group.isHittable { shown.swipeUp() }
+        group.tap()
+        let row: XCUIElement = shown.buttons["tools.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the group opens its steps")
+        XCTAssertGreaterThanOrEqual(row.frame.height, 30 - 0.01, "a step row answers over its whole pitch")
         let shot: XCTAttachment = XCTAttachment(screenshot: shown.screenshot())
         shot.name = "work-log"
         shot.lifetime = .keepAlways
