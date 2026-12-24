@@ -65,6 +65,8 @@ class _Sender:
 
     sent: set[bytes] = field(default_factory=set)
     session: CDPSession | None = None
+    # Its sessions are made one after the other. Frames do not wait for each other: one that hangs would hold a form.
+    turn: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class FormFrames:
@@ -77,7 +79,6 @@ class FormFrames:
         self._pages: dict[Page, _Known] = {}
         self._of_popups: deque[bytes] = deque(maxlen=_OF_POPUPS_KEPT)
         self._following: set[asyncio.Task[None]] = set()
-        self._one_at_a_time: asyncio.Lock = asyncio.Lock()
 
     def clear(self) -> None:
         """Forget every page: the browser is gone, and its sessions with it."""
@@ -169,14 +170,16 @@ class FormFrames:
     async def _follow(self, frame: Frame) -> None:
         """Listen to the target ``frame`` is in now, with a new session: the one of the document before may be with a
         target that is gone, and one of the same id hears nothing of the new one."""
+        sender: _Sender | None = self._senders.get(frame)
+        if sender is None:
+            return
         try:
-            async with self._one_at_a_time, asyncio.timeout(_SETUP_S):
+            async with sender.turn, asyncio.timeout(_SETUP_S):
                 session: CDPSession | None = await _session_around(frame)
                 if session is not None:
                     await self._listen(session, frame.page)
-                sender: _Sender | None = self._senders.get(frame)
                 before: CDPSession | None = session
-                if sender is not None:
+                if self._senders.get(frame) is sender:
                     before, sender.session = sender.session, session
                 if before is not None:
                     self._begin(_let_go(before))

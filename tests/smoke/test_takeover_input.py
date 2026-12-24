@@ -620,25 +620,27 @@ async def test_a_step_whose_form_was_held_back_unheard_does_not_say_verified(
     session: BrowserSession, site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Item 4156: where nobody heard whether a form like one that went is sent anew, it is not sent (item 4111), and the
-    step that sent it says that it may not have reached the site."""
+    step that sent it says that it may not have reached the site. The steps after it are not sent."""
     await session.open_url("unheard", f"{site.base}/frames-of/localhost", True)
     site.posts = 0
 
-    async def pay() -> StepReport:
+    async def pay() -> tuple[StepReport, StepReport]:
         view: PageView = await session.snapshot("unheard", True)
         ref: re.Match[str] | None = re.search(r'button "Pay"[^\n]*\[ref=([^\]]+)\]', view.body)
         assert ref is not None, view.body
         step: Step = Step(action="press", ref=ref.group(1), key="Enter")
-        outcome: ActOutcome = await session.act("unheard", [step], False, refuse_secret_field, True)
-        (report,) = outcome.steps
-        return report
+        after: Step = Step(action="press", key="Escape")
+        outcome: ActOutcome = await session.act("unheard", [step, after], False, refuse_secret_field, True)
+        paid, next_one = outcome.steps
+        return paid, next_one
 
-    heard: StepReport = await pay()
+    heard, sent_after = await pay()
+    assert sent_after.outcome == "done", sent_after
     assert site.posts == 1 and "the form reached the site" not in [check.condition for check in heard.checks]
     # Nothing is heard of the next navigation: the frame sent this form before.
     monkeypatch.setattr(session._form_frames, "started", lambda *heard_of: None)
-    held: StepReport = await pay()
-    assert site.posts == 1
+    held, not_sent = await pay()
+    assert site.posts == 1 and not_sent.outcome == "skipped", not_sent
     assert [check.status for check in held.checks] == ["uncertain"], held
     assert held.checks[-1].condition == "the form reached the site"
 

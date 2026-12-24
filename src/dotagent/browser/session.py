@@ -4680,8 +4680,14 @@ class BrowserSession:
                 sends.stop()
                 # Every step Dot ran ends with its look (item 1744): what it set off is not the page changing by itself.
                 _looked(tab)
-            reports.append(told_of_unsent_forms(made.report, self._form_frames.unheard(tab.page) - unsent))
+            unsent = self._form_frames.unheard(tab.page) - unsent
+            reports.append(told_of_unsent_forms(made.report, unsent))
             stopped, left = made.stopped, made.left
+            if stopped is None and unsent > 0 and index < len(steps):
+                stopped = (
+                    f"the form of step {index} was held back, so the page is not its answer and the steps after it "
+                    "were not sent: look at the page first"
+                )
             if stopped is None and made.unjudged and index < len(steps):
                 stopped = gate_lost(index)
             if unverified is None and made.unverified:
