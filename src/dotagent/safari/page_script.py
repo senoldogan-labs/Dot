@@ -44,10 +44,12 @@ _SCRIPT: str = r"""
     "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
   const CARD_CODE = new RegExp(
     "security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|cryptogramme", "u");
-  // The short names of a card's code count where a word ends with one, alone or with the word for a number or a code
-  // ("cccvv", "cvc2", "cvckod"), and not inside another word: "cvcoverletter". A name in camel case is read as its
-  // words (item 4156): "cvCoverLetter" holds none.
-  const CARD_CODE_NAME = /(?:cvv|cvc|csc)2?(?:code|kodu?|koodi|num|number|no|nr|field|input)?(?!\p{L})/u;
+  // The short names of a card's code count where a word ends with one, alone or with the word for what holds it
+  // ("newcardcvc", "cvc2", "cvckod", "cvcbox"), and not inside another word: "cvcoverletter". No word holds "cvv".
+  // A name in camel case is read as its words (item 4156): "cvCoverLetter" holds none, "CVCode" one.
+  const CARD_CODE_NAME = new RegExp(
+    "cvv|cv[-_ ]?code|" +
+    "(?:cvc|csc)2?(?:code|kodu?|koodi|num|number|no|nr|field|input|box|txt|text|entry|val|value)?(?!\\p{L})", "u");
   const HUMPS = /([\p{Ll}\p{N}])(?=\p{Lu})|(\p{Lu})(?=\p{Lu}\p{Ll})/gu;
   const PAYS_NOTHING = new RegExp(
     "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
