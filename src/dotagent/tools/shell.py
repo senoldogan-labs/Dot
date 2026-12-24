@@ -16,7 +16,7 @@ from dotagent.config import ShellConfig
 from dotagent.core.errors import PolicyDenied, ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.core.runenv import RUN_ID_MARKER, RUN_SHELL_MARKER
-from dotagent.core.text import SECRET_MASK, mask_held, truncate_middle
+from dotagent.core.text import mask_cut_fragment, mask_held, truncate_middle
 from dotagent.policy.paths import classify_path, expand_path
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON, ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag
@@ -183,8 +183,8 @@ class OutputWindow:
             head = self._whole[:_HEAD_BYTES].decode("utf-8", errors="replace")
             tail = self._whole[-_TAIL_BYTES:].decode("utf-8", errors="replace")
         assert tail is not None
-        start: str = _mask_cut_fragment(head, secrets, at_start=False)
-        end: str = _mask_cut_fragment(tail, secrets, at_start=True)
+        start: str = mask_cut_fragment(head, secrets, at_start=False)
+        end: str = mask_cut_fragment(tail, secrets, at_start=True)
         return f"{start}\n[... {omitted} bytes omitted ...]\n{end}"
 
     def retained_parts(self) -> tuple[str, str | None]:
@@ -308,31 +308,6 @@ def _shown_ends(body: str, budget: int) -> tuple[str, str, int]:
     return shown, _above(head_lines, tail_lines, total), head_lines + 1
 
 
-# The shortest fragment of a secret a cut edge is masked for: what a held value is masked from
-# (``HELD_SECRET_MIN_CHARS``). A shorter piece at an edge is not told from ordinary text.
-_FRAGMENT_MIN_CHARS: int = 4
-# What decoding leaves of a letter that is cut in the middle, as a Turkish one of two bytes can be.
-_CUT_LETTER: str = "\N{REPLACEMENT CHARACTER}"
-
-
-def _mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> str:
-    """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
-    (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
-    value the cap's cut divided, so the piece that was kept would be written and shown as it stands. What is left of a
-    letter the cut went through stands beside it, and goes."""
-    text = text.lstrip(_CUT_LETTER) if at_start else text.rstrip(_CUT_LETTER)
-    longest: int = 0
-    for secret in secrets:
-        for length in range(min(len(secret) - 1, len(text)), _FRAGMENT_MIN_CHARS - 1, -1):
-            fragment: str = secret[-length:] if at_start else secret[:length]
-            if text.startswith(fragment) if at_start else text.endswith(fragment):
-                longest = max(longest, length)
-                break
-    if not longest:
-        return text
-    return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
-
-
 async def _longer_than_a_result(header: str, output: OutputWindow, ctx: ToolContext, fetched: bool) -> str:
     """The result of a command whose output is longer than one result holds: kept whole in a file the result names
     (item 4058); for a run that reads no kept file back, its start and its end. The secrets Dot holds and the values the
@@ -378,8 +353,8 @@ def _long_result(
         masked: str = mask_held(head, known, held).strip()
     else:
         secrets: tuple[str, ...] = (*known, *held)
-        masked_head: str = _mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
-        masked_tail: str = _mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
+        masked_head: str = mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
+        masked_tail: str = mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
         masked = f"{masked_head}\n[... {dropped} bytes omitted ...]\n{masked_tail}".strip()
     if len(header) + 1 + len(masked) <= output_chars:
         return f"{header}\n{masked}"

@@ -47,11 +47,13 @@ from pathlib import Path
 
 from pydantic import AliasChoices, Field, model_validator
 
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.core.errors import DotError, PrivateHostRefused, ToolExecutionError, ToolInputError
-from dotagent.core.text import truncate_middle
+from dotagent.core.text import mask_held, truncate_middle
 from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.policy.shell import assess_shell
 from dotagent.policy.types import ActionInfo
+from dotagent.secrets import known_secrets
 from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_path_tool
 from dotagent.tools.context import OwnerWords, ToolContext, run_sandbox
 from dotagent.tools.files import _opened, read_action, resolve_path
@@ -285,7 +287,18 @@ def _command_check(args: WaitArgs, ctx: ToolContext, command: str) -> Check:
             )
         exited: bool = ending is Ending.EXITED
         held: bool = exited and code == 0 and (args.contains is None or args.contains in output)
-        tail: str = truncate_middle(output.strip(), _SEEN_CHARS)
+        # ``contains`` looked in the unmasked output above; what is shown is masked before it is cut to
+        # ``_SEEN_CHARS``, as a shell command's long output is (items 4058, 4112 and 4128): the executor masks
+        # whole values after the tool returns, and a secret this cut divided would stand in the result as a piece
+        # it cannot see. An output short enough to show whole is left to that pass, as a shell result is, unless
+        # the window already dropped its middle: stripped of the spaces around it, a fragment at that cut can be
+        # short enough to show and still be a piece.
+        shown: str = output.strip()
+        if len(shown) > _SEEN_CHARS or window.dropped:
+            known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+            cards: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+            shown = mask_held(window.render_without((*known, *cards)).strip(), known, cards)
+        tail: str = truncate_middle(shown, _SEEN_CHARS)
         head: str = f"exit {code}" if exited else f"timed out after {_minutes(limit_s)}"
         return held, f"{head}{': ' + tail if tail else ''}", untrusted
 
@@ -301,6 +314,13 @@ def _url_check(args: WaitArgs, ctx: ToolContext, url: str) -> Check:
             raise _NeverHolds(error.message) from error
         except (DotError, TimeoutError) as error:
             said: str = error.message if isinstance(error, DotError) else f"no answer within {_CHECK_S} s"
+            # Masked before the cut, as a command check's output is (item 4128): an error that names a secret
+            # across the 200 characters would else show a piece of it. The page itself is never echoed, and
+            # ``contains`` is answered with or without the text, never with the text.
+            if len(said) > 200:
+                known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+                cards: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+                said = mask_held(said, known, cards)
             return False, f"no answer ({truncate_middle(said, 200)})", False
         answered: bool = 200 <= document.status < 400
         if args.contains is None:
