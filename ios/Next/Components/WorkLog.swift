@@ -135,7 +135,8 @@ struct ToolGroupRow: View {
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: Metric.hit)
+                .padding(.vertical, Space.xxs)
+                .frame(minHeight: Metric.stepRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -153,7 +154,7 @@ struct ToolGroupRow: View {
             } else {
                 // A folded group never hides a picture (item 3999).
                 let pictures: [String] = stepPictures(entries, leavesMade: false)
-                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.bottom, Space.xs) }
+                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.vertical, Space.xxs) }
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
@@ -166,7 +167,7 @@ func groupSymbol(_ entries: [ToolEntry]) -> String {
     return toolSymbol(first)
 }
 
-/// A tool call as one quiet line on a 44 pt target (item 3646): a shimmer while it runs, a red ✕ when it failed; a tap opens what it was
+/// A tool call as one quiet line (item 4036): a shimmer while it runs, a red ✕ when it failed; a tap opens what it was
 /// asked and what it said in one card (`StepCard`), its pictures under the row open or closed; a long press copies both.
 struct WorkToolRow: View {
     let entry: ToolEntry
@@ -219,7 +220,8 @@ struct WorkToolRow: View {
                                 .rotationEffect(.degrees(open ? 180 : 0))
                         }
                     }
-                    .frame(minHeight: Metric.hit)
+                    .padding(.vertical, Space.xxs)
+                    .frame(minHeight: Metric.stepRow)
                     if !helperSaid.isEmpty {
                         // Under the line and not in it, so that the line's marks stand level with its title.
                         Text(helperSaid).textRole(.label).foregroundStyle(Tone.secondary)
@@ -227,7 +229,7 @@ struct WorkToolRow: View {
                             .multilineTextAlignment(.leading)
                             .iconSlotIndent()
                             // Up to a title of one line; a title that wraps at the large sizes fills the row and needs the room.
-                            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : -Space.s).padding(.bottom, Space.s)
+                            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : -Space.xxs).padding(.bottom, Space.xxs)
                     }
                 }
                 .contentShape(Rectangle())
@@ -257,7 +259,7 @@ struct WorkToolRow: View {
                     .padding(.bottom, Space.xs)
                     .transition(.opacity)
             }
-            if !entry.images.isEmpty { PictureStrip(names: entry.images).padding(.bottom, Space.xs) }
+            if !entry.images.isEmpty { PictureStrip(names: entry.images).padding(.vertical, Space.xxs) }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
         .sheet(item: $shownFile) { file in FilePreviewSheet(path: file.path, close: { shownFile = nil }) }
@@ -395,7 +397,7 @@ func stripTileWidth(_ size: CGSize) -> CGFloat {
     return min(max(ThumbSize.stripHeight * size.width / size.height, ThumbSize.stripWidth.lowerBound), ThumbSize.stripWidth.upperBound)
 }
 
-/// A finished stretch of work as one 44 pt line (plan §4.1): "Worked for 2 dk 14 sn · read 3 files, ran 2 commands";
+/// A finished stretch of work as one line (plan §4.1): "Worked for 2 dk 14 sn · read 3 files, ran 2 commands";
 /// a stretch with a failed step is drawn open.
 struct WorkFoldView: View {
     let fold: WorkFold
@@ -423,7 +425,8 @@ struct WorkFoldView: View {
                     Symbol(name: "chevron.right", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: Metric.hit)
+                .padding(.vertical, Space.xxs)
+                .frame(minHeight: Metric.stepRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -446,7 +449,7 @@ struct WorkFoldView: View {
                 // The fold hides steps, never their pictures (item 3999).
                 let pictures: [String] = stepPictures(
                     fold.items.compactMap { if case .tool(let entry) = $0 { entry } else { nil } }, leavesMade: true)
-                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.bottom, Space.xs) }
+                if !pictures.isEmpty { PictureStrip(names: pictures).padding(.vertical, Space.xxs) }
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
@@ -602,7 +605,8 @@ struct HelperReportRow: View {
                     Spacer(minLength: Space.xs)
                     Symbol(name: open ? "chevron.up" : "chevron.down", context: .chevron).foregroundStyle(Tone.glyph)
                 }
-                .frame(minHeight: Metric.hit)
+                .padding(.vertical, Space.xxs)
+                .frame(minHeight: Metric.stepRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -647,7 +651,8 @@ struct WorkReportRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Symbol(name: open ? "chevron.up" : "chevron.down", context: .chevron).foregroundStyle(Tone.glyph)
                 }
-                .frame(minHeight: Metric.hit)
+                .padding(.vertical, Space.xxs)
+                .frame(minHeight: Metric.stepRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -907,7 +912,8 @@ struct ThoughtRow: View {
                     Spacer(minLength: Space.xs)
                     Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .frame(minHeight: Metric.hit)
+                .padding(.vertical, Space.xxs)
+                .frame(minHeight: Metric.stepRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

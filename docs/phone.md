@@ -792,8 +792,9 @@ In the work log, the small mark beside Dot's own tools uses its saved shape and 
 look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
 light and dark alike (item 3970). The tool name still identifies the row to
 VoiceOver (item 3627).
-Every work-log row that answers a tap — a step, its group, a thought — is a 44 pt target, and a file or reaction
-chip keeps its small pill inside one (item 3646).
+The rows of the work log — a step, its group, a thought — stand 30 pt apart, each answering a tap over its whole
+line (item 4036). The live line and Hide steps take the same room and answer over 44 pt, and a file or reaction chip
+keeps its small pill inside 44 pt (item 3646).
 
 The composer's model chip stands for the run's choices (item 1121): after the model's name the mode when one is named
 and the reasoning level. In DotNext, the composer's model chip opens a sheet whose models stand on one panel: a star and

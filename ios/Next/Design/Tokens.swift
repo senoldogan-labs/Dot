@@ -202,12 +202,18 @@ enum Metric {
     static let row: CGFloat = 49
     static let rowWithDescription: CGFloat = 63
     /// A quiet line's visual pitch: a static work-log line, and a chip's pill drawn inside a `hit` target (item 3646).
-    /// A row that answers a tap stands on `hit`, never on this.
+    /// A row that answers a tap stands on `hit` or, in the work log, on `stepRow`, never on this.
     static let toolRow: CGFloat = 28
+    /// The pitch of the work log's rows, which is also how tall each answers a tap (item 4036): on `hit` a run of steps
+    /// was mostly empty. Rows stand on one another, so a taller target would take its neighbour's words.
+    static let stepRow: CGFloat = 30
     static let iconSlot: CGFloat = 22
     static let sendDisc: CGFloat = 30
     /// The face at the head of a chat (item 2997).
     static let heroFace: CGFloat = 72
+    /// The widest that a name and status word stand under the mascot: what the bar has room for in its middle between Back
+    /// and the two controls on a 375 pt phone. Wider, the bar moves the whole head aside (item 4039).
+    static let headerHeadWidth: CGFloat = 150
     static let floatingControl: CGFloat = 38.5
     /// Dot's mascot in the middle of a chat's header, on no glass at all: the character stands on the chat
     /// itself, bigger than the round glass circle it sat in before (item 3504), and larger still at the
@@ -249,6 +255,11 @@ extension View {
     /// Stand in the row's scaled icon slot (item 4006).
     func iconSlot() -> some View {
         modifier(IconSlot())
+    }
+
+    /// A lone line of the chat that takes a step row's room and answers a tap on `hit`, over the gap around it (item 4036).
+    func loneStepLine() -> some View {
+        padding(.vertical, (Metric.stepRow - Metric.hit) / 2)
     }
 
     /// Stand under a row's words, past its scaled icon slot (item 4006).
