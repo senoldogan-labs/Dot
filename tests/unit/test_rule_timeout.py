@@ -90,9 +90,10 @@ def test_a_later_hand_off_is_read_after_the_first_fit_and_a_slow_one_refuses_the
 async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 3498: five rules that each backtrack for a good part of the cap without fitting held the daemon's
     event loop for their whole walk when the gate judged a step on it. Judged off the loop, a task ticking every
-    10 ms keeps ticking with no long gap, and the decision is the one the preset makes when no rule fits. The cap
-    is raised here (item 3537): on a slow runner one walk passed the real 0.25 s cap and failed the test with the
-    timeout's own error, which is not what this test is about."""
+    10 ms keeps ticking, with no gap near the walk's own length (item 4103: a busy runner is late by itself, so no
+    fixed time holds there), and the decision is the one the preset makes when no rule fits. The cap is raised here
+    (item 3537): on a slow runner one walk passed the real 0.25 s cap and failed the test with the timeout's own
+    error, which is not what this test is about."""
     monkeypatch.setattr(engine, "RULE_MATCH_TIMEOUT_S", 5.0)
     rules: list[RuleRecord] = [
         _rule(r"(a|aa)+$").model_copy(update={"id": f"slow-{at}", "position": at, "behavior": "ask"}) for at in range(5)
@@ -110,12 +111,15 @@ async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: py
     ticking: asyncio.Task[None] = asyncio.create_task(ticker())
     await asyncio.sleep(0.02)
     gaps.clear()
+    started: float = time.monotonic()
     try:
         decision: Decision = await decide_off_loop(_action("a" * 23 + "b"), "task", False, "balanced", rules, None)
+        walked: float = time.monotonic() - started
     finally:
         ticking.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await ticking
     assert (decision.verdict, decision.source) == ("allow", "preset")
-    assert len(gaps) >= 8, gaps
-    assert max(gaps) < 0.05, gaps
+    # Held for one rule at a time, the loop would tick once a rule; held for the walk, once.
+    assert len(gaps) >= 2 * len(rules), gaps
+    assert max(gaps) < walked / 2, (walked, gaps)
