@@ -49,6 +49,32 @@ final class RulesRoutesTests: XCTestCase {
         XCTAssertEqual(body, ["enabled": false])
     }
 
+    /// What a rule's pattern fits arrives as data for the phone to word (item 4047); an older Mac sends none, and a
+    /// `fits` this phone does not know yet reads as `pattern`, shown whole.
+    func testPhoneReadsWhatARulesPatternFits() throws {
+        let withReads = #"{"id":"rule_1","enabled":true,"behavior":"ask","tool_glob":"shell","match_regex":"\\brm\\b","description":"Mine.","reads":{"fits":"mentions","words":["rm"]},"note":"Mine.","never_decided_by":null}"#
+        let rule: SavedRule = try JSONDecoder().decode(SavedRule.self, from: Data(withReads.utf8))
+        XCTAssertEqual(rule.reads, RuleReading(fits: .mentions, words: ["rm"]))
+        XCTAssertEqual(rule.note, "Mine.")
+        let older: SavedRule = try JSONDecoder().decode(
+            SavedRule.self,
+            from: Data(#"{"id":"rule_1","enabled":true,"behavior":"ask","tool_glob":"shell","match_regex":"rm","description":"Mine."}"#.utf8))
+        XCTAssertNil(older.reads)
+        XCTAssertNil(older.note)
+        let unknown: SavedRule = try JSONDecoder().decode(
+            SavedRule.self,
+            from: Data(
+                #"{"id":"rule_1","enabled":true,"behavior":"ask","tool_glob":"shell","match_regex":"rm","description":"","reads":{"fits":"nearby","words":[]},"note":""}"#
+                    .utf8))
+        XCTAssertEqual(unknown.reads?.fits, .pattern)
+        let draft: DraftRule = try JSONDecoder().decode(
+            DraftRule.self,
+            from: Data(
+                #"{"behavior":"ask","tool_glob":"shell","match_regex":"\\brm\\b","description":"For any shell command that mentions “rm”: Dot asks you first.","reads":{"fits":"mentions","words":["rm"]}}"#
+                    .utf8))
+        XCTAssertEqual(draft.reads, RuleReading(fits: .mentions, words: ["rm"]))
+    }
+
     /// The daemon takes from a phone only a change that makes Dot ask more (`routes_data.py`, items 678 and 981).
     func testAPhoneReachesOnlyWhatMakesDotAskMore() throws {
         let rules: [SavedRule] = try JSONDecoder().decode(

@@ -12,6 +12,38 @@ func ruleAnswerWords(_ answer: RuleAnswer) -> String {
     }
 }
 
+/// The scope of a rule in words, from what its pattern fits (item 4047), the answer standing under it
+/// (`ruleAnswerWords`); nil when an older Mac sent no reading, where the stored description stands in. A pattern
+/// that cannot be put in words is shown whole.
+func ruleScopeWords(tool: String, pattern: String, reads: RuleReading?) -> String? {
+    guard let reads else { return nil }
+    let words: String = reads.words.map { "“\($0)”" }.formatted(.list(type: .or))
+    switch reads.fits {
+    case .every:
+        return switch tool {
+        case "shell": String(localized: "Every command", comment: "Rules: a rule that fits every shell command")
+        case "*": String(localized: "Everything Dot does", comment: "Rules: a rule that fits every use of every tool")
+        default: String(localized: "Every use of \(tool)", comment: "Rules: a rule that fits every use of the tool named")
+        }
+    case .runs:
+        return String(localized: "\(words), run alone", comment: "Rules: the commands named, run alone with plain arguments")
+    case .mentions:
+        return switch tool {
+        case "shell": String(localized: "Commands that mention \(words)", comment: "Rules: shell commands that mention the words named, whole")
+        case "*": String(localized: "Anything that mentions \(words)", comment: "Rules: whatever Dot does that mentions the words named, whole")
+        default: String(localized: "\(tool) that mentions \(words)", comment: "Rules: uses of the tool named that mention the words named, whole")
+        }
+    case .contains:
+        return switch tool {
+        case "shell": String(localized: "Commands that contain \(words)", comment: "Rules: shell commands that contain the letters named, anywhere")
+        case "*": String(localized: "Anything that contains \(words)", comment: "Rules: whatever Dot does that contains the letters named, anywhere")
+        default: String(localized: "\(tool) that contains \(words)", comment: "Rules: uses of the tool named that contain the letters named, anywhere")
+        }
+    case .pattern:
+        return String(localized: "Cannot be put in words: \(pattern)", comment: "Rules: a pattern that cannot be put in words, shown whole")
+    }
+}
+
 struct SavedRulesSection: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var rules: Loadable<[SavedRule]> = .loading
@@ -26,7 +58,9 @@ struct SavedRulesSection: View {
                 }
                 ForEach(saved) { rule in
                     NavigationRow(
-                        systemImage: "shield", title: rule.description.isEmpty ? ruleAnswerWords(rule.behavior) : rule.description,
+                        systemImage: "shield",
+                        title: ruleScopeWords(tool: rule.toolGlob, pattern: rule.matchRegex, reads: rule.reads)
+                            ?? (rule.description.isEmpty ? ruleAnswerWords(rule.behavior) : rule.description),
                         description: !rule.enabled ? String(localized: "Off", comment: "Rules: a rule is switched off") : rule.neverDecidedBy == nil
                             ? ruleAnswerWords(rule.behavior) : String(localized: "Never used", comment: "Rules: another rule always decides first"),
                         detail: nil
@@ -91,7 +125,16 @@ private struct SavedRulePage: View {
         SettingsScroll(title: String(localized: "Details", comment: "Waiting line: opens the run inspector")) {
             if let problem { FailureBanner(failure: problem, retry: nil) }
             GroupedSection(header: nil, footer: ruleReachWords(reach, enabled: rule.enabled)) {
-                if !rule.description.isEmpty { ListRow(systemImage: nil, title: rule.description, description: nil, accessory: .none) }
+                if let shown = ruleScopeWords(tool: rule.toolGlob, pattern: rule.matchRegex, reads: rule.reads)
+                    ?? (rule.description.isEmpty ? nil : rule.description)
+                {
+                    ListRow(systemImage: nil, title: shown, description: nil, accessory: .none)
+                }
+                if let note = rule.note, !note.isEmpty {
+                    ListRow(
+                        systemImage: nil, title: String(localized: "Your note", comment: "Rules detail: the owner's own note on a rule, under its scope"),
+                        description: note, accessory: .none)
+                }
                 ToggleRow(
                     systemImage: nil, title: String(localized: "On", comment: "Rules detail: the rule's switch"), description: nil,
                     isOn: Binding(get: { rule.enabled }, set: { on in Task { await switchRule(on) } }), footnote: nil
@@ -226,7 +269,11 @@ private struct AddRuleSheet: View {
 
     private func reviewSection(_ reviewed: ReviewedRule) -> some View {
         GroupedSection(header: ruleAnswerWords(answer.answer), footer: nil) {
-            ListRow(systemImage: "shield", title: reviewed.draft.description, description: nil, accessory: .none)
+            ListRow(
+                systemImage: "shield",
+                title: ruleScopeWords(tool: reviewed.draft.toolGlob, pattern: reviewed.draft.matchRegex, reads: reviewed.draft.reads)
+                    ?? reviewed.draft.description,
+                description: nil, accessory: .none)
             DisclosureGroup(String(localized: "Details", comment: "Waiting line: opens the run inspector")) {
                 ListRow(systemImage: nil, title: String(localized: "Action", comment: "Rules detail: the action’s tool name"), description: reviewed.draft.toolGlob, accessory: .none)
                 ListRow(systemImage: nil, title: String(localized: "Pattern", comment: "Rules detail: the pattern an action must match"), description: reviewed.draft.matchRegex.isEmpty

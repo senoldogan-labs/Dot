@@ -51,7 +51,7 @@ from dotagent.memory.service import (
 from dotagent.memory.service import (
     set_owner_lines as write_owner_lines,
 )
-from dotagent.policy.drafting import DraftedRule
+from dotagent.policy.drafting import DraftedRule, rule_note, rule_reading
 from dotagent.proactive.brief import read_state
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.scheduler.command import command_goal
@@ -219,7 +219,12 @@ async def _list_rules(store: Store) -> list[RuleView]:
     return rule_views(await store.list_rules())
 
 
-async def _add_rule(ctx: ServerContext, request: RuleRequest, http: Request) -> RuleRecord:
+async def _rule_view(store: Store, rule_id: str) -> RuleView:
+    """The rule ``rule_id`` as the Rules page shows it, with what its pattern fits (item 4047)."""
+    return next(view for view in rule_views(await store.list_rules()) if view.id == rule_id)
+
+
+async def _add_rule(ctx: ServerContext, request: RuleRequest, http: Request) -> RuleView:
     """Add a rule; one that lets steps through unasked is added on the Mac, not from a phone."""
     store: Store = ctx.runtime.store
     if request.behavior in _WIDENING:
@@ -228,7 +233,7 @@ async def _add_rule(ctx: ServerContext, request: RuleRequest, http: Request) -> 
         request.behavior, request.tool_glob, _checked_pattern(request.match_regex), request.description
     )
     await _tell_rules_changed(ctx)
-    return rule
+    return await _rule_view(store, rule.id)
 
 
 async def _rules_usage(store: Store, query: RulesUsageQuery) -> RulesUsage:
@@ -262,7 +267,7 @@ async def _draft_rule(ctx: ServerContext, request: RuleDraftRequest) -> DraftedR
     return drafted
 
 
-async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
+async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleView:
     """Switch a rule on or off; a switch that widens what runs do unasked is made on the Mac."""
     store: Store = ctx.runtime.store
     rule: RuleRecord = await _rule(store, rule_id)
@@ -274,10 +279,10 @@ async def _set_rule_enabled(ctx: ServerContext, rule_id: str, request: RuleEnabl
         refuse_from_a_phone(http.scope, "switch a rule so that steps go through unasked")
     await store.set_rule_enabled(rule_id, request.enabled)
     await _tell_rules_changed(ctx)
-    return await _rule(store, rule_id)
+    return await _rule_view(store, rule_id)
 
 
-async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleRecord:
+async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleView:
     """Delete a rule; deleting one that asks, or one shielding a preapproved rule, is done on the Mac."""
     store: Store = ctx.runtime.store
     rule: RuleRecord = await _rule(store, rule_id)
@@ -287,7 +292,12 @@ async def _delete_rule(ctx: ServerContext, rule_id: str, http: Request) -> RuleR
         refuse_from_a_phone(http.scope, "delete an allow rule that a preapproved rule after it would stand in for")
     await store.delete_rule(rule_id)
     await _tell_rules_changed(ctx)
-    return rule
+    return RuleView(
+        **rule.model_dump(),
+        reads=rule_reading(rule.tool_glob, rule.match_regex),
+        note=rule_note(rule.tool_glob, rule.match_regex, rule.behavior, rule.description),
+        never_decided_by=None,
+    )
 
 
 def _add_list_rules(router: APIRouter, ctx: ServerContext) -> None:
@@ -302,7 +312,7 @@ def _add_add_rule(router: APIRouter, ctx: ServerContext) -> None:
     """Register adding a rule."""
 
     @router.post("/rules", status_code=201)
-    async def add_rule(request: RuleRequest, http: Request) -> RuleRecord:
+    async def add_rule(request: RuleRequest, http: Request) -> RuleView:
         return await _add_rule(ctx, request, http)
 
 
@@ -331,9 +341,9 @@ def _add_draft_rule(router: APIRouter, ctx: ServerContext) -> None:
 
     @router.post("/rules/draft")
     async def draft_rule(request: RuleDraftRequest) -> DraftedRule:
-        """A rule drafted by the main model from the owner's words, checked against the tools Dot has, with the
-        sentence it reads back as for its description; nothing is kept until the owner adds it. Words that make no
-        rule are answered 422 with the model's reason."""
+        """A rule drafted by the main model from the owner's words, checked against the tools Dot has, with what
+        its pattern fits for the phone to word; nothing is kept until the owner adds it. Words that make no rule
+        are answered 422 with the model's reason."""
         return await _draft_rule(ctx, request)
 
 
@@ -341,7 +351,7 @@ def _add_set_rule_enabled(router: APIRouter, ctx: ServerContext) -> None:
     """Register switching a rule on or off."""
 
     @router.patch("/rules/{rule_id}")
-    async def set_rule_enabled(rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleRecord:
+    async def set_rule_enabled(rule_id: str, request: RuleEnabledRequest, http: Request) -> RuleView:
         return await _set_rule_enabled(ctx, rule_id, request, http)
 
 
@@ -349,7 +359,7 @@ def _add_delete_rule(router: APIRouter, ctx: ServerContext) -> None:
     """Register deleting a rule."""
 
     @router.delete("/rules/{rule_id}")
-    async def delete_rule(rule_id: str, http: Request) -> RuleRecord:
+    async def delete_rule(rule_id: str, http: Request) -> RuleView:
         return await _delete_rule(ctx, rule_id, http)
 
 

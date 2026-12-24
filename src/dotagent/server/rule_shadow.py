@@ -9,6 +9,7 @@ Whether two different expressions overlap is not told here."""
 import fnmatch
 from collections.abc import Sequence
 
+from dotagent.policy.drafting import rule_note, rule_reading
 from dotagent.server.views import RuleView
 from dotagent.store.models import RuleRecord
 
@@ -49,10 +50,17 @@ def shadowing_rule(rule: RuleRecord, earlier: Sequence[RuleRecord], later: Seque
 
 
 def rule_views(rules: Sequence[RuleRecord]) -> list[RuleView]:
-    """``rules`` in the order the policy reads them (:meth:`dotagent.store.db.Store.list_rules`), each with the rule
-    that keeps it from ever deciding."""
+    """``rules`` in the order the policy reads them (:meth:`dotagent.store.db.Store.list_rules`), each with what
+    its pattern fits and the owner's note on it (item 4047) and the rule that keeps it from ever deciding."""
     views: list[RuleView] = []
     for at, rule in enumerate(rules):
         shadow: RuleRecord | None = shadowing_rule(rule, rules[:at], rules[at + 1 :])
-        views.append(RuleView(**rule.model_dump(), never_decided_by=None if shadow is None else shadow.id))
+        views.append(
+            RuleView(
+                **rule.model_dump(),
+                reads=rule_reading(rule.tool_glob, rule.match_regex),
+                note=rule_note(rule.tool_glob, rule.match_regex, rule.behavior, rule.description),
+                never_decided_by=None if shadow is None else shadow.id,
+            )
+        )
     return views

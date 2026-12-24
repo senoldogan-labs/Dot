@@ -98,7 +98,9 @@ def test_the_list_names_for_each_rule_the_rule_that_decides_in_its_place() -> No
     ]
     views = rule_views(rules)
     assert [view.never_decided_by for view in views] == ["rul_2", None, "rul_2", "rul_2"]
-    assert [view.model_dump(exclude={"never_decided_by"}) for view in views] == [rule.model_dump() for rule in rules]
+    assert [view.model_dump(exclude={"never_decided_by", "reads", "note"}) for view in views] == [
+        rule.model_dump() for rule in rules
+    ]
     # What the note says is what the policy does: the actions of the rules it names are decided by the rule named.
     for tool, summary in (("shell", "git push origin main"), ("shell", "git status"), ("write_file", "notes.md")):
         action: ActionInfo = ActionInfo(

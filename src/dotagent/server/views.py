@@ -44,6 +44,7 @@ from dotagent.mcp.catalogue import MacOnly, ServiceKind
 from dotagent.mcp.types import McpFailure, McpGoogleReturn, McpPrompt, McpResource
 from dotagent.memory.document import MemorySection
 from dotagent.payments.proof import PaymentProof
+from dotagent.policy.drafting import RuleReading
 from dotagent.policy.types import ApprovalMode
 from dotagent.repair.problems import ProblemKind
 from dotagent.scheduler import NightWork
@@ -905,10 +906,16 @@ class RuleEnabledRequest(FrozenModel):
 
 
 class RuleView(RuleRecord):
-    """A rule as the Rules page lists it (item 449): the rule, and the id of the rule that decides every action it fits
-    in its place, so that it never decides (:func:`dotagent.server.rule_shadow.shadowing_rule`): an earlier rule, or a
-    rule that hands the step off wherever it stands (item 481); None when it can decide."""
+    """A rule as the Rules page lists it (item 449): the rule, what its pattern fits as data for the phone to word,
+    read from its tool and its pattern alone and never from its stored description, and that description as the
+    owner's note when somebody wrote it, empty when the drafter wrote it itself (item 4047,
+    :func:`dotagent.policy.drafting.rule_reading` and :func:`dotagent.policy.drafting.rule_note`), and the id of
+    the rule that decides every action it fits in its place, so that it never decides
+    (:func:`dotagent.server.rule_shadow.shadowing_rule`): an earlier rule, or a rule that hands the step off
+    wherever it stands (item 481); None when it can decide."""
 
+    reads: RuleReading
+    note: str
     never_decided_by: str | None
 
 
