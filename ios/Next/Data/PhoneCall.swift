@@ -61,6 +61,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var speaking: Set<ObjectIdentifier> = []
     /// The voice sample among them, so that another one takes its place.
     private var sampled: ObjectIdentifier?
+    /// The sample asked for while an answer was being read: the last one only.
+    private var nextSample: (words: String, voice: String)?
     /// What is to be said once the owner's turn is over: the voice never cuts into their words, nor drops them.
     private var held: [(words: String, language: String?)] = []
     /// When the first of `held` began to wait; `nil` while nothing waits.
@@ -275,12 +277,17 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Says one sentence in the voice the owner is choosing during the call, through the call, so that its microphone
     /// does not take it for their words; nothing while a line waits or they speak, also before a word of it is written
-    /// down (`phoneAnswerWaits`). A sample that still plays is replaced; an answer being read is not cut.
+    /// down (`phoneAnswerWaits`). A sample that still plays is replaced; an answer being read is not cut, and the voice
+    /// chosen last is heard after it.
     func sample(_ words: String, voice: String) {
         guard !closed, held.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) else { return }
         if let sampled, speaking == [sampled] {
             speaking = []
             synthesizer.stopSpeaking(at: .immediate)
+        }
+        guard speaking.isEmpty else {
+            nextSample = (words, voice)
+            return
         }
         stopListening()
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
@@ -294,6 +301,11 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
 
     private func spoke(_ utterance: ObjectIdentifier) {
         guard speaking.remove(utterance) != nil, speaking.isEmpty, !closed else { return }
+        if let next = nextSample {
+            nextSample = nil
+            sample(next.words, voice: next.voice)
+            guard speaking.isEmpty else { return }
+        }
         movedAt = now
         listen()
         show()

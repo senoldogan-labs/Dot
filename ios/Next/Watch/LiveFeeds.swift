@@ -336,6 +336,9 @@ final class ScreenFeed {
         if reading.quality == .sharp, misses >= Handover.mostMisses { sharpOut = true }
         logger.warning(
             "screen feed not taken over quality=\(reading.quality.rawValue, privacy: .public) misses=\(self.misses, privacy: .public) why=\(why, privacy: .public)")
+        // A pinch that settles during the rest asks for nothing: the rest's end looks again.
+        settling?.task.cancel()
+        settling = nil
         let rest: Duration = handover.rest(misses)
         resting?.cancel()
         resting = Task { [weak self] in

@@ -33,7 +33,6 @@ extension DaemonAPI {
     public func moveQueued(_ message: String, to thread: String?) async throws(DaemonRequestError) -> RoutedMessage {
         try await send("POST", "/api/queue/\(message)/move", body: Self.json(MoveBody(toThreadId: thread)))
     }
-
 }
 
 /// What **Send to the chat** answers (`POST /api/threads/{id}/send-result`, item 2759, `TaskResultSent`): `sent` when
