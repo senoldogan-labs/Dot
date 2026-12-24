@@ -373,7 +373,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as the Chats button's sheet;
    no recent chats are listed on a profile, item 3505), the notices,
    Library and Computer, Configure and Notifications, in that order, with the
-   same rows; what is one's alone stands among them (Chat with a bot, an agent's settings and Dot's Mac below Configure); a group's Library is its latest chat's,
+   same rows; what is one's alone stands among them (Chat with a bot, an agent's settings and Dot's Mac below Configure); Library lists every chat's media, shown pages and files (item 4118), and Changes and files still opens the run inspector; a group's Library is the same global list,
    its Computer follows its chats' runs (Dot's, leading the team, on the Mac), its Set up the group holds Bots (each opening its own profile),
    Routines (the schedules whose chat is one of the team's, by their `thread_id`; one is made by asking in a chat of
    it) and Activity (the runs of its chats and what its bots did for them,

@@ -63,6 +63,7 @@ from dotagent.server.compress import GzipExceptEventStreams
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import chat_gallery_router
 from dotagent.server.guard import LocalGuard, needs_token
+from dotagent.server.library import library_router
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_about import about_router
 from dotagent.server.routes_access import access_router
@@ -323,6 +324,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
     app.include_router(pages_router(ctx))
     app.include_router(saved_router(ctx))
     app.include_router(chat_gallery_router(ctx))
+    app.include_router(library_router(ctx))
     app.include_router(files_router(ctx))
     app.include_router(phone_router(ctx, phones))
     app.include_router(reports_router(ctx))
