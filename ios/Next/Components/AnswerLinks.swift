@@ -7,18 +7,100 @@ import os
 /// What the rows under answers log: a site's icon that could not be fetched, a file that could not be shown.
 let answersLogger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "answers")
 
+extension EnvironmentValues {
+    /// The chat whose words and file sheets these are, so that a bare name is found where its runs made the file (items
+    /// 3307 and 4037). Set once by the chat's screen, never handed to a row.
+    @Entry var fileThread: String? = nil
+    /// The chat's newest ended run: once it changes, the Mac is asked again about the names drawn.
+    @Entry var filesAsOf: String? = nil
+}
+
+/// What the Mac said of the names in chats' words (item 4037), kept while the app runs, and the asking: the names that
+/// come together go in one request.
+@MainActor @Observable final class NamedFileBook {
+    static let shared: NamedFileBook = NamedFileBook()
+    /// By chat, then by name.
+    private(set) var said: [String: [String: FileWord]] = [:]
+    @ObservationIgnored private var queued: [String: Set<String>] = [:]
+    @ObservationIgnored private var asks: [String: Task<Void, Never>] = [:]
+
+    /// Which of `names`, in the words of the chat `thread`, are drawn as files; every one where there is no chat.
+    func chips(_ names: [String], thread: String?) -> FileChips {
+        guard let thread, !names.isEmpty else { return .every }
+        return fileChips(names, said: said[thread] ?? [:])
+    }
+
+    /// Asks the Mac about those of `names` it has not answered since the run `after` ended, and waits for the answer.
+    func ask(_ names: [String], thread: String, after: String?, api: DaemonAPI) async {
+        let wanted: [String] = namesToAsk(names, said: said[thread] ?? [:], after: after)
+        guard !wanted.isEmpty else { return }
+        queued[thread, default: []].formUnion(wanted)
+        let asking: Task<Void, Never> = asks[thread] ?? Task { await send(thread: thread, after: after, api: api) }
+        asks[thread] = asking
+        await asking.value
+    }
+
+    private func send(thread: String, after: String?, api: DaemonAPI) async {
+        // The rows drawn at the same moment, and those a scroll draws next, add their names before the request goes.
+        do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        let names: [String] = Array(queued.removeValue(forKey: thread) ?? [])
+        asks[thread] = nil
+        for start in stride(from: 0, to: names.count, by: openableNamesPerAsk) {
+            let batch: [String] = Array(names[start..<min(start + openableNamesPerAsk, names.count)])
+            do throws(DaemonRequestError) {
+                // A Mac with no route to ask is taken at the names' word, as before.
+                let shows: [Bool] = try await api.openableFiles(paths: batch, thread: thread) ?? batch.map { _ in true }
+                var words: [String: FileWord] = said[thread] ?? [:]
+                for (name, shown) in zip(batch, shows) { words[name] = FileWord(shows: shown, after: after) }
+                said[thread] = words
+            } catch {
+                // No answer: the names stay as words, and a row drawn again asks again.
+                answersLogger.info("the Mac did not say which files it can show thread=\(thread, privacy: .public) error=\(String(describing: error), privacy: .public)")
+                return
+            }
+        }
+    }
+}
+
+/// Asks the Mac about the names `names` of the words it stands on: when they are drawn, when they change, once a run of
+/// the chat ended and when the Mac is reached again (item 4037).
+struct AsksAboutFiles: ViewModifier {
+    let names: [String]
+    @Environment(\.fileThread) private var thread: String?
+    @Environment(\.filesAsOf) private var after: String?
+    @Environment(AppModel.self) private var model: AppModel?
+
+    private struct Question: Hashable {
+        let names: [String]
+        let thread: String?
+        let after: String?
+        let online: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: Question(names: names, thread: thread, after: after, online: !names.isEmpty && model?.online == true)) {
+            guard let thread, !names.isEmpty, let api: DaemonAPI = model?.settingsAPI else { return }
+            await NamedFileBook.shared.ask(names, thread: thread, after: after, api: api)
+        }
+    }
+}
+
 /// An answer whose references open in place (the owner, 2026-11-26): a link in its words opens in Safari's in-app view,
-/// a file it names (`answerInline`'s `dotfile:` address) in its preview sheet. Nothing is listed under the answer.
+/// a file it names (`answerInline`'s `dotfile:` address) in its preview sheet. Nothing is listed under the answer. A name
+/// is a file only once the Mac said it can show it (item 4037).
 struct AnswerBody: View {
     let markdown: String
     let writing: Bool
-    /// The chat this answer is in, so a file it names by its bare name opens where the chat's runs made it (item 3307).
-    var thread: String? = nil
+    @Environment(\.fileThread) private var thread: String?
     @State private var openedLink: OpenedLink?
     @State private var openedFile: OpenedFile?
 
     var body: some View {
-        AnswerView(markdown: markdown, writing: writing)
+        // Words still being written are not read for names: none of them is a file yet.
+        let names: [String] = writing || thread == nil ? [] : DrawnAnswers.names(of: markdown)
+        let files: FileChips = writing && thread != nil ? .only([]) : NamedFileBook.shared.chips(names, thread: thread)
+        AnswerView(markdown: markdown, writing: writing, files: files)
+            .modifier(AsksAboutFiles(names: names))
             .environment(
                 \.openURL,
                 OpenURLAction { url in
@@ -32,7 +114,7 @@ struct AnswerBody: View {
                 }
             )
             .sheet(item: $openedLink) { link in SafariSheet(url: link.url).ignoresSafeArea() }
-            .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }, thread: thread) }
+            .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }) }
     }
 }
 
