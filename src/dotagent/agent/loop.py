@@ -163,6 +163,7 @@ from dotagent.agent.prompt import (
     recalled_again,
     rules_text,
     started_note,
+    started_to_tell,
     turn_note,
     unasked,
 )
@@ -4892,7 +4893,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # same text (a note changed since, on the Memory page or by a run, comes again, and one folded into a summary is
     # handed again), the notes forgotten since a message was handed them (their old text stays in the chat), and the
     # fitting skills the instructions leave out.
-    carried: str = "\n".join(message.content for message in history if message.role == "user")
+    said: list[str] = [message.content for message in history if message.role == "user"]
+    carried: str = "\n".join(said)
     handed_notes: HandedNotes = await notes_to_hand(runtime, run, remembered, carried)
     fresh_notes: list[str] = list(handed_notes.fresh)
     forgotten: list[str] = list(handed_notes.forgotten)
@@ -4904,16 +4906,15 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             runtime, handed_notes, run.agent_id, recalled.tainted_left_out, extra_skills, present
         )
 
-    # How the run was started goes under its goal, not into the system prompt (item 1219), and comes again after a
-    # compaction that folded it away.
+    # How the run was started goes under its goal, not into the system prompt (item 1219), unless the newest such note
+    # in the chat says the same (item 4054), and whole again after a compaction that folded it away.
     started_text: str = started_note(prompt_inputs)
     # What the instructions list that stands otherwise now (item 2268): told unless the newest such note the chat's
     # history holds says it already, and, like the note of how the run was started, again after a compaction that
-    # folded it away.
-    # A run that sends the instructions of the moment has no difference to tell, and says so over a note of the kept
-    # ones that still stands in the chat.
+    # folded it away. A run that sends the instructions of the moment has no difference to tell, and says so over a
+    # note of the kept ones that still stands in the chat.
     listed_since: str = "" if listed is None else listed.since
-    listed_note: str = note_to_tell(listed_since, [message.content for message in history if message.role == "user"])
+    listed_note: str = note_to_tell(listed_since, said)
     if listed is not None:
         await runtime.bus.emit(
             run.id,
@@ -4933,7 +4934,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             "\n\n".join(
                 part
                 for part in (
-                    started_text,
+                    started_to_tell(started_text, said),
                     listed_note,
                     turn_note(
                         datetime.now().astimezone(), fresh_notes, recalled.tainted_left_out, extra_skills, forgotten
