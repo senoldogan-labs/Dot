@@ -40,6 +40,7 @@ struct WatchMacScreen: View {
     @State private var feed: ScreenFeed = ScreenFeed()
     @State private var control: MacControl = MacControl()
     @State private var fitToken: Int = 0
+    @State private var saidTrouble: String?
 
     private var wide: Bool { verticalSizeClass == .compact }
     private var pictureIsLive: Bool { feed.state == .live && feed.blackReason == nil }
@@ -48,10 +49,32 @@ struct WatchMacScreen: View {
 
     private var status: String {
         if let black = feed.blackReason { return blackWords(black) }
-        switch control.phase {
-        case .on: return usingItWords
-        case .reconnecting: return String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again")
-        default: return feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality)
+        if control.phase == .reconnecting {
+            return String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again")
+        }
+        // "You are using it" only over a live picture: a stale one says what is wrong with it.
+        if control.phase == .on, feed.state == .live { return usingItWords }
+        return feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality)
+    }
+
+    /// What is wrong with the picture now, in the status's words; `nil` while it is live and while it is being opened.
+    private var trouble: String? {
+        if feed.blackReason != nil || control.phase == .reconnecting { return status }
+        switch feed.state {
+        case .reconnecting, .stopped, .ended: return status
+        case .idle, .connecting, .live: return nil
+        }
+    }
+
+    /// VoiceOver hears a new trouble once, and once that the picture is back.
+    private func sayTrouble() {
+        if let trouble {
+            guard trouble != saidTrouble else { return }
+            saidTrouble = trouble
+            AccessibilityNotification.Announcement(trouble).post()
+        } else if saidTrouble != nil, pictureIsLive {
+            saidTrouble = nil
+            AccessibilityNotification.Announcement(status).post()
         }
     }
 
@@ -60,9 +83,11 @@ struct WatchMacScreen: View {
             title: title, status: status, statusCut: .tail,
             typeLabel: String(localized: "Type on the Mac", comment: "While the phone controls the Mac: shows the phone's keyboard"),
             keyboardID: "mac.keyboard",
-            menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), menuID: "mac.menu",
+            menuLabel: String(localized: "More", comment: "VoiceOver: the ⋯ menu of the Mac's screen"), menuID: "mac.menu",
             giveBack: String(localized: "Finish", comment: "Short button while the phone controls the Mac: gives the mouse and keyboard back"),
-            giveBackLabel: String(localized: "Done using it", comment: "Button while the phone controls the Mac: gives the mouse and keyboard back"),
+            giveBackLabel: String(
+                localized: "Finish using the Mac",
+                comment: "VoiceOver and Voice Control name of the Finish button: it begins with the words the button shows"),
             giveBackID: "mac.giveBack", givingBack: false)
     }
 
@@ -87,6 +112,7 @@ struct WatchMacScreen: View {
         .onDisappear(perform: disappear)
         .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
         .onChange(of: pictureIsLive, initial: true) { _, live in control.pictureIsLive = live }
+        .onChange(of: status) { _, _ in sayTrouble() }
         .onChange(of: control.holding) { _, holding in
             if !holding { fitToken += 1 }
         }
@@ -298,8 +324,17 @@ struct MacKeyRow: View {
         }
         .buttonStyle(MacKeyStyle())
         .accessibilityLabel(Self.name(modifier))
+        .accessibilityValue(Self.state(latch))
         .accessibilityAddTraits(latch == .off ? [] : .isSelected)
         .accessibilityIdentifier("mac.key.\(modifier.rawValue)")
+    }
+
+    private static func state(_ latch: MacLatch) -> String {
+        switch latch {
+        case .off: String(localized: "Off", comment: "VoiceOver value of a switch that is off")
+        case .once: String(localized: "Down for one key", comment: "VoiceOver value of a modifier key: down for the next key or click")
+        case .locked: String(localized: "Locked", comment: "VoiceOver value of a modifier key: down until it is tapped again")
+        }
     }
 
     private static func name(_ modifier: MacModifier) -> String {

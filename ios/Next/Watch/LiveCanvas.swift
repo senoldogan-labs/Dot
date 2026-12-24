@@ -220,8 +220,9 @@ private final class PointerMark: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { preconditionFailure("not made from a storyboard") }
 
+    /// The ring answers a press: it grows back from small, or under Reduce Motion only its fill flashes.
     func pulse() {
-        transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        if !UIAccessibility.isReduceMotionEnabled { transform = CGAffineTransform(scaleX: 0.6, y: 0.6) }
         backgroundColor = UIColor.white.withAlphaComponent(0.6)
         UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.transform = .identity
@@ -441,7 +442,7 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Back to the whole picture.
-    func fit(animated: Bool) { setZoomScale(1, animated: animated) }
+    func fit() { setZoomScale(1, animated: !UIAccessibility.isReduceMotionEnabled) }
 
     private func fraction(_ point: CGPoint) -> PictureFraction? {
         let size: CGSize = picture.bounds.size
@@ -458,12 +459,13 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
 
     @objc private func zoomTapped(_ recognizer: UITapGestureRecognizer) {
         if zoomScale > 1.01 {
-            setZoomScale(1, animated: true)
+            fit()
         } else {
             let point: CGPoint = recognizer.location(in: picture)
             let scale: CGFloat = 2.5
             let size: CGSize = CGSize(width: bounds.width / scale, height: bounds.height / scale)
-            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+            let around: CGRect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            zoom(to: around, animated: !UIAccessibility.isReduceMotionEnabled)
         }
     }
 
@@ -536,7 +538,7 @@ struct LiveCanvasView: UIViewRepresentable {
         canvas.onWatchTap = onWatchTap
         if context.coordinator.fitToken != fitToken {
             context.coordinator.fitToken = fitToken
-            canvas.fit(animated: true)
+            canvas.fit()
         }
     }
 }

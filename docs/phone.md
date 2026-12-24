@@ -950,6 +950,12 @@ afterwards is corrected on the Mac too, with Delete. A key of the row, a click, 
 keyboard send what waits and start anew; what has not gone when the Mac is given back, the screen is closed or the link
 is lost is dropped. A run's page and the sign-in window take the keyboard the same way (item 4123).
 
+Under the Mac's name the screen says that you are using it only over a live picture; otherwise it says what is wrong,
+and VoiceOver hears that once, and once that the picture is back. VoiceOver reads the trackpad's gestures and whether a
+modifier is off, down for one key or locked, and Voice Control finds **Finish** by its name. At the accessibility text
+sizes the name and status stand on a row of their own, and with Reduce Motion the pointer flashes instead of shrinking
+and the picture zooms at once (item 4124).
+
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
 new code takes the place of the one before; wrong tries leave a live code good, and after five from one source (or ten

@@ -7820,17 +7820,6 @@
         }
       }
     },
-    "Done using it": {
-      "comment": "Button while the phone controls the Mac: gives the mouse and keyboard back",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kullanmayı bitir"
-          }
-        }
-      }
-    },
     "Done, failed or blocked": {
       "comment": "Push kind: a task ended",
       "localizations": {
@@ -9328,6 +9317,17 @@
         }
       }
     },
+    "Down for one key": {
+      "comment": "VoiceOver value of a modifier key: down for the next key or click",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek tuş için basılı"
+          }
+        }
+      }
+    },
     "Draft": {
       "comment": "Draft card state: waits for the owner\nName line of the owner's own post card in the chat while it is a draft",
       "localizations": {
@@ -10684,6 +10684,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inde bitir: macOS'un sorusunu orada yanıtla ya da Dot'un tarayıcısında açılan sayfada oturum aç."
+          }
+        }
+      }
+    },
+    "Finish using the Mac": {
+      "comment": "VoiceOver and Voice Control name of the Finish button: it begins with the words the button shows",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitir, Mac'i geri ver"
           }
         }
       }
@@ -13657,6 +13668,17 @@
         }
       }
     },
+    "Locked": {
+      "comment": "VoiceOver value of a modifier key: down until it is tapped again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilitli"
+          }
+        }
+      }
+    },
     "Login": {
       "comment": "Vault: a new login",
       "localizations": {
@@ -14658,7 +14680,7 @@
       }
     },
     "More": {
-      "comment": "VoiceOver: the ⋯ menu of a bot's chat",
+      "comment": "VoiceOver: the ⋯ menu of a bot's chat\nVoiceOver: the ⋯ menu of the Mac's screen",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23501,13 +23523,13 @@
         }
       }
     },
-    "Slide to move the pointer, tap to click, two fingers to scroll.": {
-      "comment": "VoiceOver hint of the trackpad for the Mac",
+    "Slide to move the pointer, tap to click, hold and slide to drag. Slide two fingers to scroll, tap with two to right click.": {
+      "comment": "VoiceOver hint of the trackpad for the Mac: all its gestures, as the words on it say them",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İmleci götürmek için kaydır, tıklamak için dokun, sayfayı kaydırmak için iki parmak kullan."
+            "value": "İmleci götürmek için kaydır, tıklamak için dokun, sürüklemek için basılı tutup kaydır. Sayfayı kaydırmak için iki parmağını kaydır, sağ tık için iki parmakla dokun."
           }
         }
       }

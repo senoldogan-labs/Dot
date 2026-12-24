@@ -66,6 +66,7 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
     @ViewBuilder let foot: () -> Foot
     @Environment(\.verticalSizeClass) private var verticalSizeClass: UserInterfaceSizeClass?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     /// The trackpad says what it takes each time the screen is taken, until it is touched.
     @State private var padUsed: Bool = false
     @State private var typing: Bool = false
@@ -120,31 +121,41 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
         return (width * pictureSize.height / pictureSize.width).rounded()
     }
 
+    /// At the accessibility text sizes the title and the status have a row of their own, where they wrap.
     private var header: some View {
-        HStack(spacing: Space.s) {
-            closeButton
-            VStack(alignment: .leading, spacing: 1) {
-                Text(chrome.title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
-                HStack(spacing: 5) {
-                    LiveDot(live: live)
-                    Text(chrome.status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(chrome.statusCut)
-                        .tabularNumbers()
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.s) {
+                closeButton
+                if !typeSize.isAccessibilitySize { titleAndStatus }
+                Spacer(minLength: 0)
+                if control.holding {
+                    menu
+                    giveBackButton
+                } else {
+                    rotateButton
+                    menu
                 }
             }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            if control.holding {
-                menu
-                giveBackButton
-            } else {
-                rotateButton
-                menu
-            }
+            .floatingControlGroup(spacing: Space.s)
+            if typeSize.isAccessibilitySize { titleAndStatus }
         }
-        .floatingControlGroup(spacing: Space.s)
         .padding(.horizontal, Space.gutter)
         .padding(.vertical, Space.xs)
     }
+
+    private var titleAndStatus: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(chrome.title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(titleLines)
+            HStack(spacing: 5) {
+                LiveDot(live: live)
+                Text(chrome.status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(titleLines)
+                    .truncationMode(chrome.statusCut).tabularNumbers()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var titleLines: Int? { typeSize.isAccessibilitySize ? nil : 1 }
 
     private var leadingRail: some View {
         VStack(spacing: Space.s) {
