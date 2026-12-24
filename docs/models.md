@@ -491,14 +491,14 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   its tokens count (item 2586). The end of a step told twice counts once. The run closes when OpenCode says the work is
   done and its pending tools, approvals and owner messages have settled. Your messages reach the agent
   while it works, and Stop stops it. A chat keeps its OpenCode session from run to run, so the agent remembers it, and a
-  session that missed what the chat said on another model hears it with the next message; after a run you stopped, the
+  session that missed what the chat said on another model hears it with the next message (item 4062, as on the Claude plan below); after a run you stopped, the
   next message goes on in it, told that the stopped task is no longer in force, and none of what it took in is sent
   again. When the chat was written anew, the session's last messages are found again, and without them a new session is
   started (item 4060); after a run that failed in it, the session goes and the next message starts a new one, told the chat once (item
   3752); a run that goes on in a session whose last run was tainted, without your own words, starts tainted, as on
   the Claude plan (item 2434). The calls its agent makes, of Dot's tools and its own, are kept in the chat with their
   results, as on the Claude plan (item 4061), a page's words fenced as Dot's own web tools fence them. A run another run handed its work to (a helper, the work an agent is given) works in an
-  OpenCode session of its own, sent the whole chat, and leaves the chat's kept session as it was (item 2718), as on the
+  OpenCode session of its own, told the chat as a new session is, and leaves the chat's kept session as it was (item 2718), as on the
   Claude plan: a bot's fresh job starts a new session. The run's limits
   (`run_max_minutes`, `run_max_tokens`) bind the agent as they bind Dot's own loop (item 552): the first step that ends
   past one while the agent goes on tells it to stop and answer, and an agent that goes on two steps after that is
@@ -612,7 +612,12 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   calendars the door gives (item 1063); a message picked with Plan first is refused before it runs, as its plan and ask
   are Dot's own loop's. A chat keeps its Claude Code session from
   run to run: the next message resumes it, with everything the runs before it read and did, and it hears what the chat
-  said on other models since. A run you stop keeps it too (item 2434), so your next message goes on from where the work
+  said and did on other models since (item 4062): Dot's note of an older part whole, your own words as you wrote them
+  (the newest within `seed_owner_tokens`), the newest messages with their calls and results (within
+  `seed_tail_tokens`), and how many earlier messages are left out. A new session, on this program or on OpenCode, is
+  told the same of the whole chat. A run that your own words did not start (a schedule, a watcher, a note of Dot's), in
+  a chat that read content others can write, is told what was done and said, not what the steps brought nor that note,
+  so it does not count as having read that content. A run you stop keeps it too (item 2434), so your next message goes on from where the work
   was, told first that the stopped task is no longer in force unless the message asks for it; so does a run cut at its
   limits or cut after its finish, and one the plan's limit ended, not marked as stopped (item 4059). Dot counts the
   messages the session took in, so a resumed session never hears one twice, and one it missed (written in the last
@@ -651,8 +656,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   so your next message starts it anew from a note. `run_ceiling_tokens = 0` turns this off. The chat draws no line for a
   renewal (the owner's ask of 2026-12-08): it is Dot's own housekeeping, and the event stays
   in the run's record. A run another run handed its work to (a
-  helper, the work an agent is given) works in a Claude Code session of its own, told the chat's
-  newest messages with its first message, and leaves the chat's kept session as it was (item 2475); a lane of a chat
+  helper, the work an agent is given) works in a Claude Code session of its own, told the chat
+  as a new session is (above) with its first message, and leaves the chat's kept session as it was (item 2475); a
+  lane of a chat
   with several tasks is a chat of its own and has its own session. A run whose
   reply was cut at the model's output limit or that ended in an error other than the plan's limit lets the session go,
   and so does a rewind: the next run
@@ -700,8 +706,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   `[reactions] hold_minutes` counted from the turn's end (a tool at work is never cut by it), the chat told as for Dot's
   own runs; the chat keeps the answer of its `finish`; the emergency stop (the pointer in a corner) that a
   tool of it meets ends it as the emergency stop, not as an error the model reads; a message sent as it ends is kept or
-  marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from and is told that the steps
-  of that run are not in its session; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
+  marked unread as Dot's own loop does, not dropped; a resumed run says which it goes on from; and Claude Code's own limit on a call of Dot's tool is a day, so a question or an
   approval you take long over is not cut short. A Stop ends a call of Dot's tool at work for it too. Its end is
   decided as on Dot's own runs (item 1694): a turn that ends after the model worked without `finish` is nudged towards
   it (`finish_nudges`), a `finish` with plan steps open is reminded of them (`stall_limit`), and in goal mode a

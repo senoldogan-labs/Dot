@@ -32,10 +32,12 @@ The run's gate is its own and is left as it is."""
 
 import asyncio
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 
+from dotagent.agent.continuity import CONTINUITY_MARK
 from dotagent.agent.handover import ChatSession, SessionSummary
-from dotagent.agent.loop import owners_words, summary_output_cap
+from dotagent.agent.loop import AgentRun, owners_words, summary_output_cap
 from dotagent.agent.owner_words import said_text
 from dotagent.config import ClaudeCodeConfig
 from dotagent.core.errors import ClaudeCodeRenewalFailed, MissingSecretError, ProviderError
@@ -186,6 +188,12 @@ def owners_texts(message: Message, texts: Sequence[str]) -> str | None:
     return None
 
 
+def _inset(text: str) -> str:
+    """``text`` with its later lines set in: nothing in a result or in other words of no owner's can start a line as
+    the owner's words or a message's next part do (item 4062)."""
+    return text.replace("\n", "\n  ")
+
+
 def _block(message: Message, said: str | None, label: str, cut: int) -> str:
     """One message as a renewed session or the note's writer reads it: the owner's own words ``said`` of a message of
     theirs under ``label``, whole, and what else the message carries (a note of Dot's before or after them) as Dot's
@@ -193,19 +201,21 @@ def _block(message: Message, said: str | None, label: str, cut: int) -> str:
     short line. Only the owner's own words are ever under ``label``, whatever the message they were found in holds."""
     if said is not None:
         rest: str = message.content.strip().replace(said, "", 1).strip()
-        note: list[str] = [f"Dot's note with it: {truncate_middle(rest, cut)}"] if rest else []
+        note: list[str] = [f"Dot's note with it: {_inset(truncate_middle(rest, cut))}"] if rest else []
         return "\n".join([f"{label}: {said}", *note])
     if message.role == "assistant":
-        words: list[str] = [f"Dot: {truncate_middle(message.content.strip(), cut)}"] if message.content.strip() else []
+        words: list[str] = (
+            [f"Dot: {_inset(truncate_middle(message.content.strip(), cut))}"] if message.content.strip() else []
+        )
         calls: list[str] = [
             f"Dot called {call.name}: {truncate_middle(dumps_compact(call.arguments), _CALL_CHARS)}"
             for call in message.tool_calls
         ]
         return "\n".join([*words, *calls])
     if message.role == "tool":
-        return f"Tool result ({message.tool_name}): {truncate_middle(message.content.strip(), cut)}"
+        return f"Tool result ({message.tool_name}): {_inset(truncate_middle(message.content.strip(), cut))}"
     if message.role == "user":
-        return f"Dot's note: {truncate_middle(message.content.strip(), cut)}"
+        return f"Dot's note: {_inset(truncate_middle(message.content.strip(), cut))}"
     return ""
 
 
@@ -315,6 +325,67 @@ def tail_text(messages: Sequence[Message], owners: Sequence[str | None], start: 
     share: int = max(_LEAST_PART_CHARS, (room - theirs) // max(1, others))
     cut: list[str] = [_block(messages[at], owners[at], "owner", share) for at in range(start, len(messages))]
     return "\n\n".join(block for block in cut if block)
+
+
+_UNHEARD_LEAD: str = "Earlier in this conversation, which this session has not seen:"
+_UNHEARD_OWNER: str = "## The owner's own words from before the newest messages, oldest first"
+_UNHEARD_LEFT_OUT: str = (
+    "({count} earlier messages are left out here, {owners} of them the owner's; the chat keeps them.)"
+)
+# What stands for the result of a step, or a note that folded some, in a run that is not given them (item 4062).
+_NOT_TOLD: str = "(left out: it may hold words others wrote, and no message of the owner's starts this run)"
+# How a session is told what it has not heard of its chat, before the text of its message (:func:`teller`).
+type Teller = Callable[[str, Sequence[Message]], str]
+
+
+def told(text: str, messages: Sequence[Message], said: Sequence[str], owner_tokens: int, tail_tokens: int) -> str:
+    """``text`` as a session of another program's agent gets it when the chat holds ``messages`` it has not heard (item
+    4062), before it: Dot's note of the older part whole, the owner's own words (``said`` holds them) within
+    ``owner_tokens``, the newest messages with their calls and results within ``tail_tokens``, and how many messages
+    are left out."""
+    notes: list[str] = [m.content for m in messages if m.role == "user" and m.content.startswith(CONTINUITY_MARK)]
+    rest: list[Message] = [m for m in messages if m.role != "user" or m.content not in notes]
+    owners: list[str | None] = [owners_texts(message, said) for message in rest]
+    start: int = tail_start(rest, owners, tail_tokens)
+    lines, owners_left = owner_part(owners, start, owner_tokens)
+    tail: str = tail_text(rest, owners, start, tail_tokens)
+    left: int = start - len(lines)
+    parts: list[str] = [f"{_NOTE_HEADING}\n\n{note}" for note in notes]
+    if lines:
+        parts.append(f"{_UNHEARD_OWNER}\n\n" + "\n\n".join(lines))
+    if left:
+        parts.append(_UNHEARD_LEFT_OUT.format(count=left, owners=owners_left))
+    if tail:
+        parts.append(f"{_TAIL_HEADING}\n\n{tail}")
+    if not parts:
+        return text
+    return "\n\n".join([_UNHEARD_LEAD, *parts, "Now:", text])
+
+
+def without_results(messages: Sequence[Message]) -> list[Message]:
+    """``messages`` with what each step brought, and Dot's notes that folded some, left out and said to be; the words of
+    the owner and of Dot and the calls themselves stay."""
+    return [
+        message.model_copy(update={"content": _NOT_TOLD, "images": ()})
+        if message.role == "tool"
+        else message.model_copy(update={"content": f"{CONTINUITY_MARK}] {_NOT_TOLD}"})
+        if message.role == "user" and message.content.startswith(CONTINUITY_MARK)
+        else message
+        for message in messages
+    ]
+
+
+async def teller(agent: AgentRun, config: ClaudeCodeConfig) -> Teller:
+    """How a session ``agent``'s run works in is told what it has not heard of the chat (:func:`told`). A run that no
+    word of the owner's starts, in a chat a run of which read content others can write, is not told what the steps
+    brought (:func:`without_results`): given that content it would count as having read it, and a yolo run would have
+    steps refused that it may make (``docs/freedom.md``)."""
+    run: RunRecord = agent.run
+    said: list[str] = await owners_said(agent.runtime, run.thread_id)
+    tell: Teller = partial(told, said=said, owner_tokens=config.seed_owner_tokens, tail_tokens=config.seed_tail_tokens)
+    if owners_words(run) or not await agent.runtime.store.chat_ever_tainted(run.thread_id):
+        return tell
+    return lambda text, unheard: tell(text, without_results(unheard))
 
 
 def seed_text(lead: str, summary: SessionSummary | None, owner_lines: Sequence[str], left_out: int, tail: str) -> str:

@@ -764,7 +764,7 @@ async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: 
     first: str = await asyncio.to_thread((room.record / "first.json").read_text, encoding="utf-8")
     # What it never took in comes first, then the note, before the new message.
     said: str = json.loads(first)[0]["text"]
-    assert said.startswith("Earlier in this conversation") and "user: Also look at the disk." in said
+    assert said.startswith("Earlier in this conversation") and "owner: Also look at the disk." in said
     assert "Now:\n\n[system note] Your previous task in this conversation was stopped before it finished" in said
     assert "Run the slow command" not in said
     # It ended clean, the chat heard whole: the stopped run's goal, notes and call, the message, then this run's goal,
