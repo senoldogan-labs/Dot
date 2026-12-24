@@ -282,11 +282,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
   fi
 
+  # Only the reviews of the branch's own commits are looked for (item 4167): git was asked of every review ever kept
+  # here whether it belongs to the branch, 20 ms each, which took a push a minute and more once there were 3,000.
   blocked=0
-  for earlier in "$review_dir"/*.md; do
-    [[ -e "$earlier" ]] || continue
-    commit=$(basename "$earlier" .md)
-    if git merge-base --is-ancestor "$commit" "$local_sha" 2>/dev/null && grep -q '^VERDICT: BLOCK$' "$earlier"; then
+  for commit in $(git rev-list "$fork..$local_sha"); do
+    if grep -qs '^VERDICT: BLOCK$' "$review_dir/$commit.md"; then
       blocked=$((blocked + 1))
     fi
   done
@@ -347,8 +347,9 @@ review is in $previous. Check that each Important finding in it is fixed by this
 then review this diff; do not repeat a finding that was fixed."
   fi
   # The chat the review is kept in belongs to the branch being pushed, not to the one checked out: `git push origin
-  # other`, and `git push --all` push a branch that is not HEAD.
-  branch=${local_ref#refs/heads/}
+  # other`, and `git push --all` push a branch that is not HEAD. It has the name it gets on the remote: `git push origin
+  # HEAD:other` calls its own side HEAD, and every worktree pushing so shared one chat and one issue (item 4167).
+  branch=${remote_ref#refs/heads/}
   thread_file="$review_dir/thread-${branch//\//-}"
   # The tests the change edits, for the reviewer to answer for (REVIEW.md, "Test changes"; item 2100): in every
   # round's goal, the diff aside.
