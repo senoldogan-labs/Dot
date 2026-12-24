@@ -2085,6 +2085,18 @@
         }
       }
     },
+    "A helper did not read your message": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yardımcı mesajını okumadan bitti"
+          }
+        }
+      }
+    },
     "A helper failed: %@": {
       "comment": "Tool row: work handed to a helper that failed; the argument is its title",
       "localizations": {

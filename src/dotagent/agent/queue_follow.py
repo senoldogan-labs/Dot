@@ -146,8 +146,8 @@ def free_task_order(chat_id: str, lanes: Sequence[str]) -> tuple[str, ...]:
 
 def late_message_text(parent_run_id: str | None, owner_text: str, text: str) -> str | None:
     """The words of a message that reached a run too late to queue at its chat's end (item 2737), or ``None``
-    to drop it: a delegated run's thread is no chat and takes no queue. The owner's own words win over the
-    text as sent, when the input holds them apart."""
+    when no queue takes it: a delegated run's thread is no chat (the owner is told it was not read, item 4085).
+    The owner's own words win over the text as sent, when the input holds them apart."""
     if parent_run_id is not None:
         return None
     return owner_text if owner_text != "" else text

@@ -441,6 +441,7 @@ TURKISH: Words = Words(
         "Dot let go of a thing you said not to do": "Yapma dediğin işi bıraktım",
         "Dot let go of a thing": "Bir işi bıraktım",
         "A work order needs you": "Bir iş emri seni bekliyor",
+        "A helper did not read your message": "Bir yardımcı mesajını okumadan bitti",
         "Your morning brief": "Sabah özetin",
         "Your evening check-in": "Akşam yoklaman",
         "Dot noticed a problem of its own": "Kendimde bir sorun fark ettim",

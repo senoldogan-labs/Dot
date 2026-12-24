@@ -831,7 +831,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   does, and on none where nothing is routed: measured on 2026-11-28 with a scripted router that answers in 0.8 s, 808
   ms for a steer and 811 ms for a queued message (the median of 8 sends each), against 9 ms for a steer straight to
   the run. A held queue and a delegated run take the steer straight to their run (`POST /api/runs/{id}/steer`), as
-  before.
+  before. A message still waiting when a helper ends has no queue: a line on the helper's run says it was not read and
+  holds your words, you are told once for each such message (a tell made as the daemon stops may not arrive; the line
+  stays), and the words are sent to no other run (item 4085).
 - The tasks of a chat (item 2013, slice 3): the composer's capsule says *2 tasks* for a chat with a lane and opens the
   list of them in a sheet, **Tasks**, the chat's own first (*This chat*), each with how it stands (*Working*, *Waits
   for you*, *Done*, *Stopped*, *Failed*), a **Stop** for one at work and **Open** for another than the one on screen. A
