@@ -312,7 +312,8 @@ def test_the_ui_workflows_run_for_a_pull_request_with_a_select_job_and_no_privil
         assert "secrets." not in str(job), job_name
         assert not {"environment", "secrets"} & set(job), job_name
         if job_name != "select":
-            assert "select" in job.get("needs", []) or job_name in {"engine", "e2e", "ios"}, job_name
+            # `gate-parts` is the night's alone (item 4070).
+            assert "select" in job.get("needs", []) or job_name in {"engine", "e2e", "ios", "gate-parts"}, job_name
     for line in text.splitlines():
         match = re.match(r"\s*-?\s*uses:\s*(\S+)@(\S+)", line)
         if match and not match.group(1).startswith(("$", "./")):
@@ -370,9 +371,29 @@ def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
     job = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]["gate"]
     assert " ".join(job["runs-on"].split()) == (
         "${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main' "
-        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}"""
+        """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-26-intel' }}"""
     )
     assert "github.event_name != 'pull_request'" in job["if"]
+
+
+def test_the_night_runs_what_mains_gate_runs_on_an_intel_mac_on_apple_silicon() -> None:
+    """Item 4070: main's gate asks for an Intel Mac, so the night alone shows its unit tests and `dotx eval check` on
+    the owner's kind of Mac. Never on Dot's own, where the check fails (item 3410)."""
+    jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
+    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]
+    ran = {step["name"]: step["run"] for step in jobs["gate-parts"]["steps"] if "run" in step}
+    for part, name in (("gate", "Unit tests that need macOS"), ("smoke", "Eval references")):
+        assert ran[name] == next(step["run"] for step in gate[part]["steps"] if step.get("name") == name)
+    assert jobs["gate-parts"]["runs-on"] == "macos-26"
+    assert "github.event_name != 'pull_request'" in jobs["gate-parts"]["if"]
+    # A hang ends its step, which fails the job, before the job's own limit ends it as cancelled, which says nothing.
+    limits = [
+        step["timeout-minutes"]
+        for step in jobs["gate-parts"]["steps"]
+        if step.get("name") in ran and "uv run" in step["run"]
+    ]
+    assert len(limits) == 2 and sum(limits) < jobs["gate-parts"]["timeout-minutes"]
+    assert jobs["report"]["needs"] == ["smoke", "gate-parts"]
 
 
 # What a runs-on holds when it can name a Mac of Dot's: a label of theirs, or a value read from somewhere else.
@@ -436,9 +457,13 @@ def test_the_smoke_job_runs_for_the_night_or_the_files_a_pull_request_reaches() 
     assert jobs["smoke"]["env"]["FILES"] == "${{ needs.select.outputs.files }}"
     prepare = next(step for step in jobs["smoke"]["steps"] if step.get("uses") == "$/.github/actions/prepare")
     assert prepare["with"]["browsers"] == "${{ github.event_name != 'pull_request' }}"
-    assert (
-        jobs["report"]["if"]
-        == "${{ always() && github.ref == 'refs/heads/main' && needs.smoke.result != 'cancelled' }}"
+    # One job's failure is told whatever became of the other; one that got no machine ends cancelled (item 4070).
+    assert " ".join(jobs["report"]["if"].split()) == (
+        "${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure')"
+        " || needs.smoke.result == 'success' && needs.gate-parts.result == 'success') }}"
+    )
+    assert jobs["report"]["steps"][0]["env"]["NIGHT"] == (
+        "${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}"
     )
 
 

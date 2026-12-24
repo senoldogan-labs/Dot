@@ -62,7 +62,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   runs every test, so a test the selection missed is caught there. `uv run python scripts/test_impact.py plan --map
   <map> --base origin/main` prints what a branch would run. Main's run waits six minutes on Linux before it
   asks for a macOS runner, so a newer push replaces it (item 2714), and it runs the Linux smoke shards on the merged
-  tip, the unit tests and the smoke tests that need macOS. Separate from the gate, `ios.yml` compiles the iPhone app
+  tip, the unit tests and the smoke tests that need macOS. It asks for an Intel Mac of GitHub's, as an Apple silicon one
+  often never comes and every merge waits for this run (item 4070). Separate from the gate, `ios.yml` compiles the iPhone app
   and its test bundles on a review-ready pull request from this repository that changes native files, the workflow
   itself or the chat shard checker (item 3013), checks the String Catalog and the chat shard list.
   Drafts and forks do not
@@ -76,8 +77,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   macOS smoke job prepares bundled browsers only for full runs. Pull requests run the native offline selection
   without downloading browsers, on an Intel Mac of GitHub's (item 3939), whose locked environment `intel-cache.yml`
   keeps in the Actions cache (item 3945); a pull request's job ends after 25 minutes, and a test that goes on for five
-  prints where it stands (item 4034). The night runs on Apple silicon. Tests that launch a browser carry the
-  `browser` mark and run in `browser.yml`.
+  prints where it stands (item 4034). The night runs on Apple silicon, with the unit tests that need macOS and
+  `dotx eval check`, which main's push runs on Intel. The smoke tests that open a voice session of Talk to Dot skip
+  themselves on an Intel Mac, which the voice has no build for; Linux and the night run them. Tests that launch a
+  browser carry the `browser` mark and run in `browser.yml`.
   The repository variable `DOT_MACS` says whether jobs ask for Dot's own Macs (item 3865). While it is `true`, the
   smoke job, the gate's `engine` job and the iPhone build of a pull request of this repository and the split Settings
   walks ask for one (runner labels `self-hosted, macOS, ARM64, dot-mac`), and so does the gate's first macOS part on

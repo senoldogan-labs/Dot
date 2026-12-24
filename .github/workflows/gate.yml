@@ -630,10 +630,12 @@ jobs:
     # macOS runner in two attempts, and every merge waited. The dispatcher makes a runner with this label only for a run
     # of the gate on main and serves it before the pull requests' jobs. A release and a branch's run by hand keep
     # GitHub's runner. Part 2 stays there too: `dotx eval check` fails on Dot's Mac (item 3410).
-    # Main's runs ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise.
+    # Main's runs ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an
+    # Intel one, as GitHub ends a job no Apple silicon Mac took in 15 minutes and every merge then waits (item 4070). The
+    # night runs what these two jobs run on Apple silicon, the owner's kind of Mac (smoke-macos.yml).
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && github.ref == 'refs/heads/main'
-      && fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-latest' }}
+      && fromJSON('["self-hosted","macOS","ARM64","dot-mac-main"]') || 'macos-26-intel' }}
     timeout-minutes: 30
     env:
       DOT_HOME: ${{ github.workspace }}/.ci/home
@@ -682,9 +684,9 @@ jobs:
       ${{ !cancelled() && github.event_name != 'pull_request'
       && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     # Item 3410 moved main's runs to Dot's own Mac (label `dot-mac-main`); its first run there failed `dotx eval check`
-    # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back on
-    # `macos-latest` until that difference is understood. The dispatcher still serves the label first.
-    runs-on: macos-latest
+    # (three browser form tasks whose site took no request) that passes on GitHub's runner, so the job is back there
+    # until that difference is understood. The dispatcher still serves the label first. An Intel Mac, as above.
+    runs-on: macos-26-intel
     # Room for one retry of the smoke tests below. A second failure still ends the job, inside this bound.
     timeout-minutes: 50
     env:

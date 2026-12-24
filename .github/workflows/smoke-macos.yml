@@ -11,7 +11,8 @@
 # request run no macOS job, and scripts/merge_pr.py waits for this run and refuses a merge while it is red or going.
 # A red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green
 # night closes it; a night holds no merge, and the owner's deploy waits for the night's run to pass
-# (scripts/main_macos_green.py check).
+# (scripts/main_macos_green.py check). The night also runs the unit tests that need macOS and `dotx eval check`, which
+# main's gate runs on an Intel Mac (item 4070), so that Apple silicon, the owner's kind of Mac, sees them each day.
 name: smoke-macos
 
 on:
@@ -144,12 +145,45 @@ jobs:
           mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
           run_all --last-failed --last-failed-no-failures all
 
-  # After the night's run on main: when it failed, the fix item is opened, or told again with the run's page; when it
-  # passed, the fix item is closed. The label flaky-or-red-suite is made when missing (the other
-  # fix items of main_macos_green.py use it too).
+  # What else main's gate runs on macOS, on an Intel Mac (item 4070): the night runs it on Apple silicon, the owner's
+  # kind. GitHub's whatever DOT_MACS says, as `dotx eval check` fails on Dot's own Mac (item 3410). Each step has a
+  # limit of its own (both take three minutes): GitHub ends a job at its limit as cancelled, and a hang is a failure.
+  gate-parts:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DOT_HOME: ${{ github.workspace }}/.ci/home
+      DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
+      DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
+      TZ: UTC
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+          browsers: true
+      - name: Throw-away home
+        run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
+      - name: Unit tests that need macOS
+        timeout-minutes: 15
+        run: |
+          uv run pytest tests/unit -q -n auto -p no:cacheprovider --macos-only \
+            -m "not live and not internet and not hosted"
+      - name: Eval references
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: uv run dotx eval check
+
+  # After the night's run on main: when one of its jobs failed, the fix item is opened, or told again with the run's
+  # page; when both passed, the fix item is closed. A job that got no machine ends cancelled and says nothing, but it
+  # does not silence the other's failure (item 4070). The label flaky-or-red-suite is made when missing (the other fix
+  # items of main_macos_green.py use it too).
   report:
-    needs: [smoke]
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.smoke.result != 'cancelled' }}
+    needs: [smoke, gate-parts]
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure')
+      || needs.smoke.result == 'success' && needs.gate-parts.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -161,11 +195,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SMOKE: ${{ needs.smoke.result }}
+          NIGHT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
         run: |
           title="smoke-macos is red on main"
           number="$(gh issue list --state open --label flaky-or-red-suite --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
-          if [ "$SMOKE" = success ]; then
+          if [ "$NIGHT" = success ]; then
             if [ -n "$number" ]; then
               gh issue close "$number" --comment "Green again: $RUN_URL"
             fi
@@ -174,5 +208,5 @@ jobs:
           else
             gh label create flaky-or-red-suite --force --color d93f0b --description "A suite red on main"
             gh issue create --title "$title" --label flaky-or-red-suite \
-              --body "The night's run of every offline smoke test on macOS failed: $RUN_URL. Fix the test or quarantine it (scripts/quarantine.py)."
+              --body "The night's run of the offline smoke tests, the unit tests that need macOS and dotx eval check failed: $RUN_URL. Fix the test or quarantine it (scripts/quarantine.py)."
           fi
