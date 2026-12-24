@@ -59,7 +59,7 @@ from dotagent.proactive.todos import (
     todo_key,
 )
 from dotagent.runtime import Runtime
-from dotagent.store.db import Store
+from dotagent.store.db import Store, undecodable_row
 from dotagent.store.endings import PREFIX_EMERGENCY_STOP, RESULT_SHUTDOWN
 from dotagent.store.models import WORKING_STATUSES, RunMode, RunRecord, ThreadRecord, TodoRecord
 
@@ -176,6 +176,9 @@ def _fault_of_the_thing(error: Exception) -> bool:
     (:class:`RunConflict`), a model or a setting that refuses every start, and a store or a disk that cannot be used do
     not; a record that cannot be read or kept, and an error nothing foresaw, do."""
     if isinstance(error, UnreadableRowError | InvalidValueError):
+        return True
+    if isinstance(error, sqlite3.OperationalError) and undecodable_row(error):
+        # A row whose text is not UTF-8 comes as the database's own error.
         return True
     return not isinstance(error, RunConflict | ConfigError | StoreError | OSError | sqlite3.Error)
 

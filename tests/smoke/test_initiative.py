@@ -429,8 +429,17 @@ async def test_a_start_that_fails_leaves_no_chat_and_is_not_tried_again_at_once(
         assert [thread.title for thread in await runtime.store.list_threads(10)] == []
 
 
+@pytest.mark.parametrize(
+    ("failure", "why"),
+    [
+        (UnreadableRowError("the run could not be read", {}), "the run could not be read"),
+        # What the database raises for a row whose text is not UTF-8, which quotes the text: the note names no words.
+        (sqlite3.OperationalError("Could not decode to UTF-8 column 'result' with text 'x'"), "OperationalError"),
+    ],
+    ids=["unreadable row", "not utf-8"],
+)
 async def test_a_thing_that_cannot_start_is_let_go_and_the_next_one_done(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, failure: Exception, why: str
 ) -> None:
     """Item 4083: a failed start counted no try, so the oldest thing was taken again for ever."""
     monkeypatch.setattr("dotagent.proactive.initiative._AFTER_A_FAILED_START_S", 0.0)
@@ -450,14 +459,14 @@ async def test_a_thing_that_cannot_start_is_let_go_and_the_next_one_done(
             origin_run_id: str | None = None,
         ) -> RunRecord:
             if "receipts" in goal:
-                raise UnreadableRowError("the run could not be read", {})
+                raise failure
             return await start_own(goal, opening, mode, thread_id, tainted, origin_run_id)
 
         monkeypatch.setattr(manager, "start_own", unreadable)
         initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
         async with runtime.bus.subscribe(None) as subscription:
             for now in (10_000.0, 10_100.0, 10_200.0):
-                with pytest.raises(UnreadableRowError):
+                with pytest.raises(type(failure)):
                     await initiative.tick(now)
             await initiative.tick(10_300.0)
             await _settled(initiative)
@@ -465,7 +474,7 @@ async def test_a_thing_that_cannot_start_is_let_go_and_the_next_one_done(
         dropped: TodoRecord = await runtime.store.get_todo(stuck.id)
         # No run of it ran, so no try is counted.
         assert (dropped.status, dropped.attempts) == ("dropped", 0)
-        assert dropped.note == "Its run could not be started 3 times: the run could not be read"
+        assert dropped.note == f"Its run could not be started 3 times: {why}"
         assert (await runtime.store.get_todo(next_up.id)).status == "done"
         assert [event.data["title"] for event in told] == ["Dot let go of a thing", "Dot did on its own"]
 
