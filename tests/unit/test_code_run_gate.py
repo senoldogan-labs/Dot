@@ -10,6 +10,7 @@ runs in the kernel's sandbox.
 import asyncio
 import base64
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -19,6 +20,7 @@ from code_mode_stand_ins import Box, FakeGate, Run, box, run, tool
 from dotagent.agent import executor
 from dotagent.agent.executor import ToolOutcome, with_nested
 from dotagent.agent.verify import RunFacts, new_facts, with_outcomes
+from dotagent.browser.session import BrowserSession
 from dotagent.codemode import deny, sandbox
 from dotagent.codemode.deny import NOT_CALLABLE, NOT_CALLABLE_PREFIXES, refusal_for
 from dotagent.codemode.tool import build_code_run_tools, description_for
@@ -612,6 +614,57 @@ async def test_a_wait_in_a_loop_a_poll_and_a_filter_work_as_the_note_describes(c
         "100 of 10000 rows kept; first: [{'id': 0, 'tag': 'keep'}, {'id': 100, 'tag': 'keep'}]",
     ]
     assert cast(str, outcome.result.text.splitlines()[-1]).startswith("[4 tool calls, ")
+
+
+async def test_a_sleep_that_ended_with_the_page_is_said_and_an_act_is_given_longer_than_a_page_that_opens(
+    code_box: Box,
+) -> None:
+    """Item 4092: a code that slept ten seconds after a click read "Working" after one, and nothing said why."""
+    looked: list[float] = []
+
+    class StillPage:
+        def sends_of(self, _thread_id: str) -> int:
+            return 0
+
+        async def until_still(self, _thread_id: str, timeout_s: float, still_s: float) -> bool:
+            looked.append(still_s)
+            return timeout_s > still_s
+
+    scene: Run = run(code_box, [tool("browser_open", "opened"), tool("browser_act", "clicked")])
+    scene.ctx = replace(scene.ctx, browser=cast(BrowserSession, StillPage()))
+    outcome: ToolOutcome = await scene.code(
+        "import dot_tools, time\n"
+        "for step in ('browser_open', 'browser_act', 'browser_act'):\n"
+        "    dot_tools.call(step)\n    time.sleep(5)\n"
+        "dot_tools.call('browser_open')\ntime.sleep(0.4)\n"
+    )
+    footer: str = outcome.result.text.splitlines()[-1]
+    assert footer.startswith("[4 tool calls, ") and "; 3 sleeps after a page step ended early" in footer
+    opened, acted, again, short = looked
+    assert opened == short < acted == again
+
+
+@pytest.mark.parametrize("sends", [[0, 1, 1], [0, 0, 1]], ids=["with the act", "while it slept"])
+async def test_a_sleep_after_an_act_that_sent_something_lasts_as_long_as_the_code_said(
+    code_box: Box, sends: list[int]
+) -> None:
+    """Item 4092, the third review: a page asked its server every three seconds what came of an order. The code read it
+    after two, found no answer, and ordered again."""
+
+    class SendingPage:
+        def sends_of(self, _thread_id: str) -> int:
+            return sends.pop(0)
+
+        async def until_still(self, _thread_id: str, timeout_s: float, still_s: float) -> bool:
+            return True
+
+    scene: Run = run(code_box, [tool("browser_act", "clicked")])
+    scene.ctx = replace(scene.ctx, browser=cast(BrowserSession, SendingPage()))
+    outcome: ToolOutcome = await scene.code(
+        "import dot_tools, time\ndot_tools.call('browser_act')\nbegan = time.monotonic()\ntime.sleep(1)\n"
+        "print(time.monotonic() - began >= 1)\n"
+    )
+    assert outcome.result.text.startswith("True\n") and "ended early" not in outcome.result.text, outcome
 
 
 async def test_a_picture_the_code_made_impossible_to_save_is_an_error_to_the_call_not_a_crash(code_box: Box) -> None:

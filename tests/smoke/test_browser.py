@@ -926,6 +926,24 @@ async def test_a_wait_for_text_on_a_page_that_stands_still_ends_once_it_has_for_
     ), result.text
 
 
+async def test_a_code_sleeps_after_a_step_only_until_the_page_is_still(browser: BrowserSession, site: str) -> None:
+    """Item 4092: the page draws itself after 350 ms and then stands still; one that keeps changing is slept for as long
+    as the code said, and so is a chat with no page."""
+    try:
+        await browser.open_url("sleep-still", f"{site}/slow", True)
+        began: float = time.monotonic()
+        assert await browser.until_still("sleep-still", 8.0, 0.7)
+        assert time.monotonic() - began < 4.0
+        assert "Loaded late" in (await browser.read_text("sleep-still", None, 0, 2000)).text
+        await browser.open_url("sleep-still", f"{site}/ticking", True)
+        for thread, seconds in (("sleep-still", 1.5), ("no-page", 0.5)):
+            began = time.monotonic()
+            assert not await browser.until_still(thread, seconds, 0.7)
+            assert seconds - 0.1 <= time.monotonic() - began < seconds + 2.0
+    finally:
+        await browser.release_thread("sleep-still")
+
+
 async def test_a_page_that_keeps_changing_or_waits_on_its_server_is_waited_for(
     browser: BrowserSession, site: str
 ) -> None:

@@ -12,11 +12,12 @@ from typing import Any, cast
 import pytest
 
 from dotagent.browser import session
+from dotagent.browser.render import render_act_outcome
 from dotagent.browser.session import BrowserSession
 from dotagent.browser.types import PAGE_UNCHANGED, ActOutcome, PageView, ScriptRun, TextView
 from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError, DotError, ForbiddenUrlError, ToolExecutionError, ToolInputError
-from dotagent.core.outcomes import StepReport
+from dotagent.core.outcomes import OutcomeCheck, StepOutcome, StepReport, page_reacted
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.tools import browser as browser_tools
@@ -300,3 +301,29 @@ async def test_a_cancel_while_a_file_is_copied_leaves_no_copy(tmp_path: Path, mo
     os.write(writing, b"late")
     os.close(writing)
     await _until(lambda: not _copies(tmp_path / "home"))
+
+
+def _step(index: int, outcome: StepOutcome, *checks: OutcomeCheck) -> StepReport:
+    return StepReport(index=index, description="click e2", outcome=outcome, detail="", dispatched="sent", checks=checks)
+
+
+_SLOW: OutcomeCheck = OutcomeCheck(condition="the page shows Sent", status="uncertain", evidence="", reason="not yet")
+
+
+@pytest.mark.parametrize(
+    ("steps", "told"),
+    [
+        ((_step(1, "done", page_reacted("its content")),), True),
+        ((_step(1, "done", page_reacted("its content")), _step(2, "done", page_reacted("its address"))), True),
+        ((_step(1, "done", page_reacted("its content"), _SLOW),), False),
+        ((_step(1, "done"),), False),
+        ((_step(1, "done", page_reacted("its content")), _step(2, "failed")), False),
+        ((), False),
+    ],
+)
+def test_an_act_whose_steps_were_all_seen_to_do_something_says_where_to_look(
+    steps: tuple[StepReport, ...], told: bool
+) -> None:
+    """Item 4092: such an act was followed by a picture of the page its own answer had just shown."""
+    header: str = render_act_outcome(ActOutcome(steps=steps, stopped=None, view=_view()), "n0nce", 4_000).split("\n")[0]
+    assert ("what changed is below" in header) is told, header

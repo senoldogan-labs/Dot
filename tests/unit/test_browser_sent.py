@@ -2,7 +2,8 @@
 answer, and the one that has none yet."""
 
 from dotagent.browser.driver import MAY_HAVE_LANDED, NEVER_PRESSED, never_pressed, press_may_have_landed
-from dotagent.browser.session import Sent, _dispatch_of, form_sent_nothing, same_site, sent_words, unanswered
+from dotagent.browser.pages import same_site
+from dotagent.browser.session import Sent, _dispatch_of, form_sent_nothing, sent_words, unanswered
 from dotagent.core.errors import BrowserError, StepNotSent
 
 

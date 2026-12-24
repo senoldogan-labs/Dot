@@ -15,6 +15,9 @@ from pydantic import Field, ValidationError
 
 from dotagent.core.types import FrozenModel, JsonObject
 
+# What the code's side names a sleep it makes right after a step on a page (item 4092): no tool of anyone's, and no call
+# that counts. The sleep ends once the page stands still, which only the daemon sees.
+PAUSE_CALL: str = "dot_tools.pause"
 # The most one line of the bridge may be, both ways: a request carries a call's arguments (a file written whole), a
 # reply a tool's whole result, which code mode does not cut to the size of a model's result.
 MAX_FRAME_BYTES: int = 32 * 1024 * 1024

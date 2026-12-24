@@ -110,6 +110,7 @@ from dotagent.browser.labels import mark_screenshot
 from dotagent.browser.look import PageLook, color_scheme
 from dotagent.browser.network import Fetched, answer_text, call_lines, hidden_address
 from dotagent.browser.pages import (
+    READ_METHODS,
     DownloadLimits,
     EarlyEvents,
     Lineage,
@@ -127,6 +128,7 @@ from dotagent.browser.pages import (
     page_family,
     page_target_id,
     save_held,
+    sent_to_its_site,
     taken_in,
     target_id_of,
     unhanded_tab,
@@ -453,6 +455,8 @@ _DIALOG_OPENED: str = "a dialog opened in front of the page"
 _TEXT_STILL_S: float = 3.0
 _TEXT_STILL_AFTER_S: float = 5.0
 _TEXT_SLICE_S: float = 0.5
+# How often a page is looked at while the sleep of a code waits for it to stand still (item 4092).
+_PAGE_LOOK_S: float = 0.15
 # Why a chat's tabs were made new before a login was filled (item 697).
 _FRESH_FOR_LOGIN_NOTE: str = (
     "a script of this run ran in this chat's tabs and could copy what is typed there: before the login, Dot closed "
@@ -810,8 +814,7 @@ class _Capture:
     partial: str = ""
 
 
-# The methods of a request that only reads, and how much of what a script's page sent its value says (item 741).
-_READ_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
+# How much of what a script's page sent its value says (item 741).
 _SENT_LINES: int = 10
 _SENT_CHARS: int = 200
 # How long a step that should change the page is watched for a change after it (item 739), and how often: only a
@@ -852,9 +855,6 @@ _SENT_FLOOR_S: float = 0.25
 _FAILED_TURN_S: float = 1.5
 _SENT_SHOWN: int = 3
 _SENT_KEPT: int = 20
-# What a form or a script of the page sends and reads the answer of. A beacon (``ping``) is none: the page never
-# reads its answer, so no step was for it.
-_SENT_KINDS: frozenset[str] = frozenset({"document", "fetch", "xhr"})
 # The line of a press on a form's own button after which nothing left the page. It says what was seen and for how
 # long Dot looked, not that the press failed: a page that keeps its work in itself sends nothing either, and shows
 # what it took.
@@ -873,22 +873,6 @@ class Sent:
     where: str
     status: int | None
     failed: str
-
-
-def same_site(first: str, second: str) -> bool:
-    """Whether two addresses are of one site: the same host, or names that end in the same two labels
-    (``api.shop.example`` and ``www.shop.example``); a host written as numbers is itself alone. What a page sends
-    to another site (a counter, an advertiser) is not what its step was for. No list of the suffixes names are sold
-    under is read, so two names under ``co.uk`` count as one site: what such a page sends there is named in the
-    step's line and waited for like its own, and nothing else is done with it."""
-    one: str = (urlsplit(first).hostname or "").lower()
-    other: str = (urlsplit(second).hostname or "").lower()
-    if not one or not other:
-        return False
-    if one == other:
-        return True
-    numbers: bool = any(host.replace(".", "").isdigit() or ":" in host for host in (one, other))
-    return not numbers and "." in one and one.split(".")[-2:] == other.split(".")[-2:]
 
 
 def sent_words(sent: Sequence[Sent]) -> str:
@@ -1045,12 +1029,7 @@ class _Sends:
             self._page.remove_listener("request", self._heard)
 
     def _heard(self, request: Request) -> None:
-        if (
-            len(self._requests) < _SENT_KEPT
-            and request.method.upper() not in _READ_METHODS
-            and request.resource_type in _SENT_KINDS
-            and same_site(self._site, request.url)
-        ):
+        if len(self._requests) < _SENT_KEPT and sent_to_its_site(self._site, request):
             self._requests.append(request)
 
     def heard(self) -> bool:
@@ -4878,7 +4857,9 @@ class BrowserSession:
         """How a wait of at most ``timeout_s`` for what ``look`` looks for ended; with no time left, one look."""
         if timeout_s <= 0:
             return "seen" if await look(1, False) == "text" else "no_time"
-        end: TextWaitEnd | Literal["still"] = await self._sight_or_still(tab, look, timeout_s, _TEXT_STILL_S)
+        end: TextWaitEnd | Literal["still"] = await self._sight_or_still(
+            tab, look, timeout_s, _TEXT_STILL_S, _TEXT_STILL_S
+        )
         return "seen" if end == "text" else end
 
     def _text_look(self, tab: Tab, text: str) -> _Look:
@@ -5318,13 +5299,37 @@ class BrowserSession:
     async def _text_or_still(self, tab: Tab, text: str, timeout_s: float) -> TextWaitEnd | Literal["still"]:
         """What ended a wait of at most ``timeout_s`` for ``text`` (:func:`wait_for_text_or_dialog`), or ``"still"``:
         the page stood still once the wait had gone on for a while (item 774, :data:`_TEXT_STILL_S`)."""
-        return await self._sight_or_still(tab, self._text_look(tab, text), timeout_s, _TEXT_STILL_AFTER_S)
+        return await self._sight_or_still(
+            tab, self._text_look(tab, text), timeout_s, _TEXT_STILL_AFTER_S, _TEXT_STILL_S
+        )
+
+    def sends_of(self, thread_id: str) -> int:
+        """How often the pages of the chat's tabs sent their site something, other than reads (item 4092)."""
+        thread: ThreadTabs | None = self._threads.get(thread_id)
+        return 0 if thread is None else sum(tab.sends for tab in thread.tabs)
+
+    async def until_still(self, thread_id: str, timeout_s: float, still_s: float) -> bool:
+        """Wait until the chat's current tab stood still for ``still_s``, at most ``timeout_s`` (item 4092), and say
+        whether it did: for the sleep of a code that just opened a page or acted on one, which is a guess of how long
+        the page takes. Nothing of the page is told. A chat with no tab, and a page that is never still, wait the whole
+        time. The tab is only looked at, not kept from others: the owner can take the page over meanwhile."""
+        tab: Tab | None = self._tab_of(thread_id)
+        if tab is None:
+            await asyncio.sleep(timeout_s)
+            return False
+
+        async def nothing(slice_ms: int, watch_dialogs: bool) -> TextWaitEnd:
+            del watch_dialogs
+            await asyncio.sleep(min(slice_ms / 1000, _PAGE_LOOK_S))
+            return "timeout"
+
+        return await self._sight_or_still(tab, nothing, timeout_s, 0.0, still_s) == "still"
 
     async def _sight_or_still(
-        self, tab: Tab, look: _Look, timeout_s: float, still_after_s: float
+        self, tab: Tab, look: _Look, timeout_s: float, still_after_s: float, still_s: float
     ) -> TextWaitEnd | Literal["still"]:
         """What ended a wait of at most ``timeout_s`` for what ``look`` looks for, or ``"still"``: the page stood
-        still for :data:`_TEXT_STILL_S` once the wait had gone on for ``still_after_s``. The page is looked at between
+        still for ``still_s`` once the wait had gone on for ``still_after_s``. The page is looked at between
         short waits, each ending by its own time, so that none is left waiting in the page; a page whose changes
         cannot be read is never taken for still."""
         started: float = time.monotonic()
@@ -5372,7 +5377,7 @@ class BrowserSession:
             busy: bool = tab.requests != requests or tab.fetches > 0 or tab.sockets > 0 or not tab.nav_idle.is_set()
             if seen is None or seen != changes or busy:
                 changes, requests, moved = seen, tab.requests, now
-            elif now - moved >= _TEXT_STILL_S and now - started >= still_after_s:
+            elif now - moved >= still_s and now - started >= still_after_s:
                 return "still"
 
     def _refuse_fill(self, url: str, fills_on: Callable[[str], bool], kinds: Sequence[VaultFieldKind]) -> None:
@@ -5640,7 +5645,7 @@ class BrowserSession:
             sent: Counter[str] = Counter()
 
             def seen(request: Request) -> None:
-                if request.method.upper() not in _READ_METHODS:
+                if request.method.upper() not in READ_METHODS:
                     parts = urlsplit(request.url)
                     sent[f"{request.method.upper()} {parts.hostname or ''}{parts.path}"[:_SENT_CHARS]] += 1
 

@@ -20,7 +20,7 @@ from dotagent.browser.types import (
     TextView,
     TextWait,
 )
-from dotagent.core.outcomes import render_outcomes, render_step
+from dotagent.core.outcomes import StepTally, render_outcomes, render_step, tally_of
 from dotagent.core.text import text_window, truncate_middle
 
 _TITLE_CHARS: int = 120
@@ -158,12 +158,24 @@ def render_page_view(view: PageView, nonce: str, body_budget: int) -> str:
     return "\n".join((_view_header(view), fence_untrusted(view.url, "\n".join(_view_block(view, body_budget)), nonce)))
 
 
+# Said of a batch whose every step was seen to do something (item 4092): of the pictures taken right after an act, three
+# in four were of a page whose changes its own answer had shown, and each cost two turns of the model. It says where to
+# look, not that the work is done: a page that reacted may still have refused what the step was for.
+_LOOK_BELOW: str = "what changed is below: a picture or a snapshot only for what it leaves out"
+
+
+def _all_held(outcome: ActOutcome) -> bool:
+    """Whether every step of the batch went through and every check of each held."""
+    tally: StepTally = tally_of(outcome.steps)
+    return tally.verified == len(outcome.steps) and tally.verified > 0
+
+
 def render_act_outcome(outcome: ActOutcome, nonce: str, body_budget: int) -> str:
     counts: Counter[str] = Counter(report.outcome for report in outcome.steps)
     # Done says that a step went through; what was checked of it stands beside it (item 1145).
     summary: str = (
         f"Steps: {counts['done']} done, {counts['failed']} failed, {counts['skipped']} skipped · "
-        f"{render_outcomes(outcome.steps)}"
+        f"{render_outcomes(outcome.steps)}{f' · {_LOOK_BELOW}' if _all_held(outcome) else ''}"
     )
     inner: list[str] = ["steps:", *(_step_line(report) for report in outcome.steps)]
     if outcome.stopped is not None:

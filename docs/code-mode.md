@@ -97,6 +97,14 @@ What a code cannot call: `code_run` (no code starts code, and a call made from c
 and `phone_*`. The code is told which, and why, and the gate is not asked. Everything else the run's mode and
 its tool list allow is callable.
 
+A `time.sleep` right after a call that opened a page or acted on one (`browser_open`, `browser_new_tab`,
+`browser_switch_tab`, `browser_back`, `browser_act`, `browser_upload`) is a guess of how long the page takes, so it ends
+once the page has stood still for 0.7 s, or 2 s after `browser_act` and `browser_upload` (no change in its documents, no
+request, no WebSocket), and after the seconds it names at the latest (item 4092). It counts as no call, and the result
+of the `code_run` says how many ended early. After an act that had the page send its site something (an order, a
+message), the sleep lasts as long as it says: such a page may ask only every few seconds what came of it, and looks still
+in between. So does every other sleep, one between two looks at a page too.
+
 ### Where it is offered
 
 In Dot's own loop `code_run` is in the core group, so a run that has it has what it needs; the system prompt teaches it in a
