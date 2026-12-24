@@ -3420,7 +3420,7 @@ class RunManager:
         try:
             run: RunRecord = await self._runtime.store.get_run(handle.run_id)
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
-            told: bool = thread.lane_of is not None and run.source != VOICE_SOURCE
+            told: bool = thread.lane_of is not None and not await self._marked_spoken(run.id)
             # A run still shown at work is one whose end is not stored: it has not ended to be told of.
             if run.status == "done" or (told and run.status not in WORKING_STATUSES):
                 await self._hand_task_result(run, chat_id, "auto")
@@ -3493,8 +3493,9 @@ class RunManager:
                     reached = target.run_id
                 except RunConflict:
                     reached = None
-                # A result of a run started by voice carries spoken words on (item 2652), as a chat's note does.
-                if reached is not None and run.source == VOICE_SOURCE:
+                # A result of a run started by voice, or of one that goes on from it, carries spoken words on (item
+                # 2652), as a chat's note does.
+                if reached is not None and await self._marked_spoken(run.id):
                     await self._steered_by_voice(target)
             if reached is None:
                 await keep_untold(store, UntoldTaskResult(task_run_id=run.id, chat_id=chat_id, handed_by=handed_by))
@@ -3528,7 +3529,7 @@ class RunManager:
             handed.append(entry.task_run_id)
             # A result of a run started by voice carries spoken words on (item 2652), as when it is steered in.
             reader: RunHandle | None = self._handles.get(run_id)
-            if task_run.source == VOICE_SOURCE and reader is not None:
+            if reader is not None and await self._marked_spoken(task_run.id):
                 await self._steered_by_voice(reader)
         if handed:
             await forget_untold(store, handed)

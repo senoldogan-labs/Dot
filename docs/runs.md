@@ -865,9 +865,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - A task handled beside the chat (item 2759): every run of a lane of the chat started by the owner's own message is
   told to the chat when it ends, however it ends (item 4043), in a short note of Dot's with none of its result and no
   mark of outside content: the task's title, how it ended, that the owner saw it in this chat and it is not to be
-  repeated, and the chat to read. A spoken task is told only when it ends done and the chat's own run was at work as it
-  started: the run that reads its note asks as a spoken one does (item 2652), so telling more of them would make a run of
-  a typed message ask for no reason of its own. A chat of its own the main model's split started while the chat's run worked hands
+  repeated, and the chat to read. A spoken task is told only when it ends done, and only when the chat's own run was at
+  work as it started or it was resumed after a cut-off: the run that reads its note asks as a spoken one does (item
+  2652), so telling more of them would make a run of a typed message ask for no reason of its own. A chat of its own the main model's split started while the chat's run worked hands
   its result when its run ends done: the note ("While this chat's run worked, the owner handled “<task>” in another
   chat with <who>; its result follows") holds it fenced and cut to 4000 characters, marked as content third parties
   can author when the task ended so. Either way the chat's run at work reads it at its next step, as a helper's

@@ -5,6 +5,7 @@ stayed in the task's chat. No network and no model service is used: the scripted
 
 import asyncio
 
+import httpx
 import pytest
 import pytest_asyncio
 from test_task_result_to_chat import (
@@ -19,12 +20,15 @@ from test_task_result_to_chat import (
 )
 
 from dotagent.agent.busy import ROUTE_TOOL, SEPARATE_TOOL
-from dotagent.agent.task_results import TASK_RESULT_SENT_EVENT
+from dotagent.agent.resume import RESUME_SOURCE
+from dotagent.agent.task_results import TASK_RESULT_SENT_EVENT, untold_for
 from dotagent.config import load_default_config
 from dotagent.core.errors import EvalError
 from dotagent.core.types import JsonObject
+from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
-from dotagent.store.models import RunRecord
+from dotagent.server import VOICE_SOURCE
+from dotagent.store.models import SPOKEN_EVENT, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -90,3 +94,40 @@ async def test_a_task_that_was_resumed_hands_its_result_to_the_chat_it_was_start
         assert (_DENTIST in str(reads[-1]["text"])) == (chat_tasks == 1)
         gates["REPORT"].set()
         assert (await _ended(runtime, main.id)).status == "done"
+
+
+@pytest.mark.parametrize("ends", ["done", "failed"])
+async def test_a_spoken_task_that_was_resumed_is_a_spoken_one_still(login_env: dict[str, str], ends: str) -> None:
+    """Items 2652 and 4043: the run that goes on from a spoken task's has the source of a resume. The run that reads its
+    note asks as a spoken one does, and one that failed is told to no run."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
+    model: _FailsOnce = _FailsOnce(gates)
+    async with _served(login_env, model, 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        spoken: httpx.Response = await client.post(
+            f"/api/threads/{main.thread_id}/queue",
+            json={
+                "text": "Also find a DENTIST open on Saturday.",
+                "mode": "task",
+                "model": SCRIPTED_MODEL,
+                "spoken": True,
+            },
+        )
+        assert spoken.status_code == 201, spoken.text
+        failed: RunRecord = await _ended(runtime, str(spoken.json()["beside_run_id"]))
+        assert (failed.source, failed.status) == (VOICE_SOURCE, "failed"), failed
+        model.failed = ends == "done"
+        resumed: RunRecord = await _ended(runtime, (await manager.resume(failed.id)).id)
+        assert (resumed.source, resumed.status) == (RESUME_SOURCE, ends), resumed
+        if ends == "done":
+
+            async def told() -> bool:
+                return bool(await _results_read(runtime, main.id))
+
+            await _until(told, "the main run to read that the task ended")
+        gates["REPORT"].set()
+        assert (await _ended(runtime, main.id)).status == "done"
+        reads: list[JsonObject] = await _results_read(runtime, main.id)
+        assert [read["task_run_id"] for read in reads] == ([resumed.id] if ends == "done" else [])
+        assert (await runtime.store.last_event(main.id, SPOKEN_EVENT) is not None) == (ends == "done")
+        assert await untold_for(runtime.store, main.thread_id) == []
