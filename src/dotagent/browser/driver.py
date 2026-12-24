@@ -2679,6 +2679,21 @@ def _shown(scope: Page | Frame, text: str) -> Locator:
     )
 
 
+async def draws_within(page: Page, timeout_s: float) -> bool:
+    """Whether ``page`` drew a frame within ``timeout_s``. A click needs frames: Playwright presses only what stood
+    still from one to the next. A Chrome just started may draw none for a while (item 4091): when a new copy of it runs
+    for the first time, macOS reads the whole app through before the part of it that draws may start, 7 to 12 s in which
+    a click of 8 s failed (measured 2026-12-24, Chrome 159). One that ran before drew within 0.1 s."""
+    try:
+        async with asyncio.timeout(timeout_s):
+            await page.evaluate("() => new Promise(drawn => requestAnimationFrame(() => drawn(true)))")
+    except TimeoutError:
+        return False
+    except PlaywrightError as error:
+        raise _failure("waiting for the browser to draw failed", page, {}, error) from error
+    return True
+
+
 async def wait_for_text_or_dialog(
     page: Page, text: str, timeout_ms: int, watch_dialogs: bool | None = None
 ) -> TextWaitEnd:

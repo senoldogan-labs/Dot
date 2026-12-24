@@ -23,6 +23,7 @@ from dotagent.agent.loop import warm_help_vectors
 from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
 from dotagent.awake import keep_awake_while_working
+from dotagent.browser import kept
 from dotagent.channels.service import Channels
 from dotagent.config import ApnsConfig, AppConfig
 from dotagent.core.errors import ConfigError, DotError, RunConflict
@@ -455,6 +456,7 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
     await reconcile_shell_startup(runtime.desktop.remote_hold)  # Legacy sweep first; only new readback proves absence.
     await prune_loop_states(runtime.store)
     await reclaim_space_at_start(runtime.store)
+    await asyncio.to_thread(kept.drop_old)
     seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, same_chat)
     if seeded:
         log.info("main_chats_seeded", bots=sorted(seeded))

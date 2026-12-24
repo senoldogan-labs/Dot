@@ -14,6 +14,8 @@ from dotagent import cli_eval
 from dotagent.cli_commands import EvalCheckCommand
 from dotagent.cli_eval import _rule_case_problems, _task_problems, checked_tasks, cmd_eval_check
 from dotagent.config import AppConfig, load_default_config
+from dotagent.core.paths import browser_app_dir
+from dotagent.evals import runner
 from dotagent.evals.audit import catalog_problems, gate_profile
 from dotagent.evals.catalog import select_tasks
 from dotagent.evals.gate_tasks import gate_tasks
@@ -22,6 +24,7 @@ from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, replay_foil, repl
 from dotagent.evals.scoring import Scorecard, score_report
 from dotagent.evals.types import EvalTask, ScriptedCall, ScriptedTurn
 from dotagent.policy.types import QuestionMode
+from dotagent.runtime import Runtime, open_runtime
 from dotagent.store.endings import classify_ending
 from dotagent.tools.shell import child_env, read_login_env
 
@@ -176,6 +179,10 @@ def _names(directory: Path) -> list[str]:
     return sorted(entry.name for entry in directory.iterdir())
 
 
+def _one_place(copies: Path, home: Path) -> bool:
+    return copies.resolve() == home.resolve() / copies.name
+
+
 async def test_an_attempt_leaves_the_environment_and_the_home_as_they_were(
     config: AppConfig, login_env: dict[str, str], sentinel_home: Path
 ) -> None:
@@ -184,6 +191,22 @@ async def test_an_attempt_leaves_the_environment_and_the_home_as_they_were(
     assert os.environ["DOT_HOME"] == str(sentinel_home)
     assert "DOT_CHROME_DIR" not in os.environ
     assert _names(sentinel_home) == []
+
+
+async def test_the_browser_of_an_attempt_runs_from_the_copies_of_chrome_dots_home_has(
+    config: AppConfig, login_env: dict[str, str], sentinel_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy of its own would draw its first page 11 s late (item 4091), and hold nothing of the attempt's."""
+    copies: list[tuple[bool, bool]] = []
+
+    async def opened(config: AppConfig, login_env: dict[str, str]) -> Runtime:
+        copies.append((browser_app_dir().parent == sentinel_home, _one_place(browser_app_dir(), sentinel_home)))
+        return await open_runtime(config, login_env)
+
+    monkeypatch.setattr(runner, "open_runtime", opened)
+    assert (await replay_reference(select_tasks(["write-todo-note"])[0], config, login_env)).passed
+    # The attempt has a home of its own, whose copies are those of Dot's.
+    assert copies == [(False, True)]
 
 
 async def test_a_run_that_writes_the_wrong_thing_but_says_it_is_done_fails_and_counts_as_a_false_success(

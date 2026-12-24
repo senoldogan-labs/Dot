@@ -16,6 +16,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from dotagent.browser.carry import put_back_cut_off
+from dotagent.browser.kept import UNDER_WAY, forget
 from dotagent.browser.keychain import marker_path, write_keychain_mode
 from dotagent.browser.profile_lock import held_for_import, profile_holder_pid
 from dotagent.browser.profiles import keep_session_cookies
@@ -61,7 +63,10 @@ def chrome_profile_names(data_dir: Path) -> list[str]:
 
 def has_stored_cookies(dot_profile: Path) -> bool:
     """Whether Dot's own profile already holds a cookie, whose sign-in an import would replace. The cookie file Chrome
-    makes as it starts holds none until a site sets one (item 529); one that cannot be read is taken to hold some."""
+    makes as it starts holds none until a site sets one (item 529); one that cannot be read is taken to hold some, and
+    so is a profile whose cookies wait in its copy after a carry that was cut off (item 4091)."""
+    if (dot_profile / UNDER_WAY).is_file():
+        return True
     database: Path = dot_profile / _PROFILE_DIR / _COOKIES
     if not database.is_file():
         return False
@@ -269,6 +274,8 @@ def import_chrome_profile(data_dir: Path, profile_name: str, dot_profile: Path) 
         _require_closed(
             dot_profile, "Dot's browser", "stop the Dot service (dotx service uninstall) or close its window"
         )
+        # The mark of a carry that was cut off would have the next start put the old sign-ins over the imported ones.
+        put_back_cut_off(dot_profile)
         return _replace_sign_ins(data_dir / profile_name, dot_profile)
 
 
@@ -296,6 +303,8 @@ def _replace_sign_ins(source: Path, dot_profile: Path) -> ImportReport:
         _remove_staging_after(error, staging)
         raise
     left: Path | None = _swap_in(staging, dot_profile)
+    # The sign-ins it had are replaced: none of them comes back from a copy (item 4091).
+    forget(dot_profile)
     return ImportReport(
         source=str(source),
         cookies=cookies,

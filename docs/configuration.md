@@ -45,6 +45,8 @@ logs), `DOT_CHROME_DIR` (where your own Chrome keeps its profiles, which Dot rea
 | `browser-profile/`                               | the Default profile of Dot's Chrome, the browser tools' own          |
 | `browser-incognito/`                             | the Incognito profile of Dot's Chrome, emptied as Chrome starts and closes |
 | `browser-profiles/`                              | the profiles of Dot's Chrome added in Settings › Access › Browser, one folder each |
+| `browser-app/`                                   | the copy of Chrome that Dot's browser runs from, a folder for its version (item 4091) |
+| `browser-before/`                                | a profile of Dot's Chrome as it was before an older Chrome took it over, sign-ins included, for two weeks |
 | `meetings-profile/`                              | left by an older Dot that joined calls: Dot no longer opens it and runs cannot read it; delete it: Dot's own Google account may still be signed in there (item 2712) |
 | `screenshots/`, `downloads/`                     | what the tools capture and download                                  |
 | `undo/`                                          | journals of the file changes of runs, for `dotx undo`                |

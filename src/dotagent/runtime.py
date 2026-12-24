@@ -31,6 +31,8 @@ from dotagent.core.logs import get_logger
 from dotagent.core.notify import Notifier, show_notification
 from dotagent.core.paths import (
     added_servers_path,
+    browser_app_dir,
+    browser_before_dir,
     browser_incognito_dir,
     browser_profile_dir,
     browser_profiles_dir,
@@ -394,6 +396,8 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         browser_profile_dir(),
         browser_incognito_dir(),
         browser_profiles_dir(),
+        # The profiles as they were before an older Chrome took them over (item 4091): the same sign-ins.
+        browser_before_dir(),
         chrome_data_dir(),
         meetings_profile_dir(),
         config_path(),
@@ -446,8 +450,8 @@ def _dot_paths(config: AppConfig) -> tuple[Path, ...]:
     server of its record of those added from
     other agents (item 165) and of its record of those added on Settings › Connect apps, the data of the web-research
     server that comes with Dot, which starts with the daemon and reads it back (item 583), the programs the updater
-    kept to put back (item 2488), the folder the daemon builds the program that writes recordings down in and runs it
-    from (item 626), the home of the OpenCode
+    kept to put back (item 2488), the copy of Chrome its browser runs from, on its sign-ins (item 4091), the folder the
+    daemon builds the program that writes recordings down in and runs it from (item 626), the home of the OpenCode
     server it starts (its config says what OpenCode's agent may do), its skills (the copies of those added from other
     agents too) and the playbooks it saved, which shape later runs, the owner's checks, which schedules and watchers
     run without a model (item 1855), and the file of its emergency stop."""
@@ -457,6 +461,7 @@ def _dot_paths(config: AppConfig) -> tuple[Path, ...]:
         plugins_data_dir(),
         web_research_dir(),
         updates_dir(),
+        browser_app_dir(),
         voice_dir(),
         added_servers_path(),
         connected_servers_path(),

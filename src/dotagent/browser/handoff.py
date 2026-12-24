@@ -20,10 +20,11 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
+from dotagent.browser.carry import fit_profile
 from dotagent.browser.challenge import challenge_title
-from dotagent.browser.channels import chrome_app
 from dotagent.browser.keychain import KeychainMode, read_keychain_mode
 from dotagent.browser.login import chrome_arguments
+from dotagent.browser.own_app import own_app
 from dotagent.browser.profile_lock import profile_holder_pid
 from dotagent.browser.profiles import keep_session_cookies
 from dotagent.connections.web import COOKIE_FILES, chrome_time
@@ -63,11 +64,10 @@ class WindowEnd(NamedTuple):
 async def open_window(profile: Path, url: str, channel: str) -> int:
     """Open ``profile`` on ``url`` in a window of the Chrome of ``channel`` that nothing drives; returns the pid of
     its Chrome. The profile must be free. A call stopped while the window comes up quits it again."""
-    app: Path = chrome_app(channel)
-    if not await asyncio.to_thread(app.exists):
-        raise BrowserError(f"{app.stem} is not installed", {"expected": str(app)})
-    await asyncio.to_thread(keep_session_cookies, profile)
+    app: Path = await asyncio.to_thread(own_app, channel)
     keychain: KeychainMode = await asyncio.to_thread(read_keychain_mode, profile)
+    await fit_profile(profile, app, keychain)
+    await asyncio.to_thread(keep_session_cookies, profile)
     # The program's own path is left out: macOS starts the app (``open -na``), as a window of the user's. Sync is off,
     # as it is in Dot's own Chrome: without the switch Chrome deleted the history of pages last visited over 30 days
     # ago within a minute of opening this profile (measured 2026-12-24 with Chrome 161 on a copy of one).

@@ -753,11 +753,10 @@ enabled = true
 mode = "own"
 # How long a connection to your open Chrome waits for you to click Allow in the dialog that Chrome shows.
 attach_timeout_s = 60.0
-# Used in "own" mode: the Chrome app Dot's visible browser and its sign-in window run on. "chrome" is your own Google
-# Chrome; "chrome-beta" or "chrome-canary" (install Google Chrome Beta or Canary) give Dot a Chrome app of its own with
-# its own Dock icon, so that Dot's windows no longer take over yours (while any process of the Google Chrome app runs,
-# macOS takes it for running, and a click on its Dock icon or a link opened in your Chrome shows nothing). Headless
-# sessions (headless = true) run on it too.
+# Used in "own" mode: the Chrome app Dot's browser and its sign-in window run on: "chrome", the Google Chrome installed on
+# this Mac, or "chrome-beta" or "chrome-canary" (install Google Chrome Beta or Canary). Dot runs a copy of it from its
+# own home, so that its windows never take over yours (item 4091). A change to an older Chrome takes the sign-ins of the
+# profile along while the newer one is still installed. Headless sessions (headless = true) run on it too.
 channel = "chrome"
 headless = false
 # Whether Dot's Chrome comes to the front while a run works: false keeps the window where it is (the app that had the
