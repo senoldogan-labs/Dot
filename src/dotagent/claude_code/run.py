@@ -258,7 +258,7 @@ _TERM_GRACE_S: float = 5.0
 _WATCH_EVERY_S: float = 1.0
 _THINKING_CHARS: int = 12_000
 # How a reply that the run counts as cut short stopped (Dot's own loop counts one so, item 552).
-_CUT_SHORT: frozenset[str] = frozenset({"max_tokens"})
+_CUT_SHORT: frozenset[str] = frozenset({"max_tokens", "model_context_window_exceeded"})
 # The steps that end after the model was told that the run's limit is reached before one that goes on ends the run.
 _LIMIT_GRACE_STEPS: int = 2
 _LIMIT_NOTE: str = (

@@ -36,7 +36,8 @@ def test_the_version_is_read_from_what_the_program_says() -> None:
 def test_the_table_says_how_dot_fares_on_a_version() -> None:
     assert verdict_of((2, 1, 331), CLAUDE_VERSIONS).support == "supported"
     assert verdict_of((2, 1, 330), CLAUDE_VERSIONS).support == "supported"
-    assert verdict_of((2, 1, 100), CLAUDE_VERSIONS).support == "graceful"
+    assert verdict_of((2, 1, 300), CLAUDE_VERSIONS).support == "graceful"
+    assert verdict_of((2, 1, 100), CLAUDE_VERSIONS).support == "broken"
     assert verdict_of((3, 0, 0), CLAUDE_VERSIONS).support == "unknown"
     assert verdict_of(None, CLAUDE_VERSIONS).support == "unknown"
     broken = verdict_of((2, 1, 401), (BROKEN, *CLAUDE_VERSIONS))

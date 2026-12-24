@@ -17,6 +17,7 @@ from dotagent.config import AppConfig, load_default_config
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
+from dotagent.llm.traits import effective_effort
 from dotagent.llm.types import ModelInfo
 from dotagent.opencode import run as opencode_run
 from dotagent.opencode.bridge import ToolBridge
@@ -37,6 +38,7 @@ class _Server:
 
     prompts: list[tuple[str, str]] = field(default_factory=list)
     taken: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    levels: list[str | None] = field(default_factory=list)
     created: int = 0
 
     def confined(self, sandbox: tuple[str, ...]) -> "_Server":
@@ -57,7 +59,8 @@ class _Server:
 
     async def await_model(self, directory: Path, model: str) -> None: ...
 
-    async def use_model(self, session_id: str, model: str, variant: str | None) -> None: ...
+    async def use_model(self, session_id: str, model: str, variant: str | None) -> None:
+        self.levels.append(variant)
 
     async def keep_to(self, session_id: str, rules: list[JsonValue]) -> None: ...
 
@@ -151,6 +154,22 @@ async def test_a_run_whose_answer_could_not_be_kept_lets_the_session_go(monkeypa
         failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
         assert failed.status == "failed", failed.result
         assert await asyncio.to_thread(read_chat, _chat_path(thread_id)) is None
+
+
+async def test_a_run_with_no_level_picked_goes_at_the_one_the_composer_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4097: the level of ``[models] effort``, taken to the nearest one the model has."""
+
+    async def answered(_: _Follow) -> str:
+        return "Sorted."
+
+    async def with_levels(_: _Provider, model: str) -> ModelInfo:
+        return ModelInfo(id=model, vision=False, tools=True, thinking=True, efforts=("low", "high"), free=True)
+
+    async with _in_a_kept_session(monkeypatch) as (manager, server, thread_id):
+        monkeypatch.setattr(_Follow, "follow", answered)
+        monkeypatch.setattr(_Provider, "model_info", with_levels)
+        await _run(manager, "Sort the files by date.", thread_id)
+        assert server.levels == [effective_effort(("low", "high"), load_default_config().models.effort)]
 
 
 async def test_a_session_that_cannot_be_forgotten_leaves_the_runs_own_failure(monkeypatch: pytest.MonkeyPatch) -> None:

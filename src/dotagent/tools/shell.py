@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from secrets import token_hex
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 from dotagent.agent.held_secrets import all_held_values, held_values
 from dotagent.config import ShellConfig
@@ -217,7 +217,11 @@ class ShellArgs(ToolArgs):
     command: str = Field(description="Command line for zsh. Chain steps with &&; use absolute paths.")
     cwd: str | None = Field(default=None, description="Default: the workspace.")
     timeout_s: int | None = Field(default=None, ge=1, description="Seconds before it is killed.")
-    title: str | None = Field(default=None, description=COMMAND_TITLE)
+    # Also read as ``description`` (item 4097), the word for the same line in the command tool a model on the Claude
+    # plan was trained with.
+    title: str | None = Field(
+        default=None, validation_alias=AliasChoices("title", "description"), description=COMMAND_TITLE
+    )
 
 
 def reads_any_length(ctx: ToolContext) -> bool:

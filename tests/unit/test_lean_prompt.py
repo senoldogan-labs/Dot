@@ -59,6 +59,7 @@ def _prompt(style: PromptStyle, approvals: ApprovalMode) -> str:
             [
                 "shell",
                 "read_file",
+                "edit_file",
                 "browser_act",
                 "desktop_act",
                 "web_search",

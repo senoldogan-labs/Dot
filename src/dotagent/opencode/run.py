@@ -115,6 +115,7 @@ from dotagent.core.types import JsonObject
 from dotagent.llm.call_markup import call_without_markup, without_call_markup
 from dotagent.llm.opencode import OpenCodeProvider
 from dotagent.llm.router import ModelRef, parse_model_ref
+from dotagent.llm.traits import effective_effort
 from dotagent.llm.types import ChatProvider, Message, ModelInfo, StreamDelta, ToolCall, assistant_message
 from dotagent.llm.wire import get_obj, get_str
 from dotagent.opencode.bridge import CallRunner, Door, ToolBridge, door_name, new_door, server_config, session_rules
@@ -231,10 +232,12 @@ _HARNESS: str = (
     "grep for finding and searching files, webfetch and websearch for web_fetch and web_search. "
     "Dot's other tools are those of the MCP server {door} ({door}_<tool>): {tools}. Each call goes through Dot's "
     "rules and, where they say so, the owner's approval; a refused call says why, and you go on another way. "
-    "Subagents are not available. {commands} {ending} Write every message in the language the owner writes in. Files "
-    "you make go in Dot's workspace, {workspace}, unless the owner names another place."
+    "Subagents are not available. {skills}{commands} {ending} Write every message in the language the owner writes "
+    "in. Files you make go in Dot's workspace, {workspace}, unless the owner names another place."
 )
 _COMMANDS_WITH_SHELL: str = "What the instructions above name the shell tool for is done with {door}_shell."
+# OpenCode has a ``skill`` tool of its own, which knows none of Dot's skills (item 4097).
+_DOTS_SKILL: str = "Where the instructions above say to call the skill tool, call {door}_skill. "
 _NO_COMMANDS: str = "This run has no shell: do not try to run commands."
 _ENDS_WITH_FINISH: str = (
     "When the work is done, or cannot be done, call finish with your final answer, success true only if the goal was "
@@ -248,7 +251,10 @@ def harness_text(door: str, tools: Sequence[str], workspace: Path) -> str:
     """:data:`_HARNESS` for a run with the door's ``tools`` in ``workspace``."""
     ending: str = _ENDS_WITH_FINISH if FINISH_TOOL in tools else _ENDS_WITH_REPLY
     commands: str = _COMMANDS_WITH_SHELL.format(door=door) if "shell" in tools else _NO_COMMANDS
-    return _HARNESS.format(door=door, tools=", ".join(tools), commands=commands, workspace=workspace, ending=ending)
+    skills: str = _DOTS_SKILL.format(door=door) if "skill" in tools else ""
+    return _HARNESS.format(
+        door=door, tools=", ".join(tools), skills=skills, commands=commands, workspace=workspace, ending=ending
+    )
 
 
 def instruction_entries(sections: Sequence[PromptSection], free_line: str, harness: str) -> dict[str, str]:
@@ -1304,7 +1310,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         runtime.sandbox.for_run(run.approvals, agent.gate.unattended, free=runtime.approvals.free).commands
     )
     info: ModelInfo = await provider.model_info(ref.model)
-    variant: str | None = run.effort if run.effort is not None and run.effort in info.efforts else None
+    variant: str | None = effective_effort(info.efforts, run.effort or runtime.config.models.effort)
     directory: Path = runtime.workspace
     earlier: list[Message] = await runtime.store.load_messages(run.thread_id, 0)
     # Those Dot's own loop withholds from the run as it starts are left out here too (items 1063 and 1068).
@@ -1319,16 +1325,13 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     finished: list[FinishArgs] = []
     context: ToolContext = await tool_context(agent, ref, frozenset(tools.tools), None)
     calls: ChatCalls = ChatCalls(runtime.store, run.thread_id, context.output_chars, info.vision)
+    kept: CallRunner = partial(_kept_call, calls, partial(bridged_call, tools, context, agent.gate))
     door: Door = new_door(
         door_name(run.thread_id),
         tuple(tool.spec for tool in tools.tools.values()),
         # OpenCode puts every tool of a server in its prompt: none is looked up.
         frozenset(),
-        partial(
-            _noting_finish,
-            finished,
-            partial(_kept_call, calls, partial(bridged_call, tools, context, agent.gate)),
-        ),
+        partial(_noting_finish, finished, partial(_seen_call, info.vision, kept)),
     )
     async with server.hold():
         await server.await_model(directory, ref.model)
@@ -1446,6 +1449,16 @@ async def _kept_call(chat: ChatCalls, run: CallRunner, call: ToolCall) -> ToolRe
     result: ToolResult = await run(call)
     await chat.ended(call, result.text, result.images)
     return result
+
+
+async def _seen_call(vision: bool, run: CallRunner, call: ToolCall) -> ToolResult:
+    """A call of Dot's tool as the model can take its result (item 4097): one that reads no pictures (``vision``) gets
+    the text, and that a picture was left out."""
+    result: ToolResult = await run(call)
+    if vision or not result.images:
+        return result
+    note: str = "[A picture was left out: this model reads none.]"
+    return result.model_copy(update={"images": (), "text": f"{result.text}\n{note}"})
 
 
 async def _noting_finish(finished: list[FinishArgs], run: CallRunner, call: ToolCall) -> ToolResult:

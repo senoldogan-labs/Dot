@@ -359,6 +359,9 @@ def test_a_command_under_another_title_is_the_same_call() -> None:
     other: ToolCall = ToolCall(id="c", name="shell", arguments={"command": "ls /y", "title": "List the folder"})
     assert compared_arguments(first) == {"command": "ls /x"}
     assert refused_signature(first) == refused_signature(again) != refused_signature(other)
+    # ``shell`` reads a ``description`` as the title (item 4097).
+    described: ToolCall = ToolCall(id="h", name="shell", arguments={"command": "ls /x", "description": "Try again"})
+    assert refused_signature(described) == refused_signature(first)
     said: ToolResult = ToolResult(text="a", images=(), is_error=False)
     outcomes: list[ToolOutcome] = [ToolOutcome(call, said, 0.1, None) for call in (first, again, other)]
     seen, once_more, elsewhere = _calls_seen(outcomes)

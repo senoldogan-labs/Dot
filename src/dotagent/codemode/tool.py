@@ -74,16 +74,16 @@ _EXTENSIONS: dict[str, str] = {"image/png": "png", "image/jpeg": "jpg", "image/g
 
 _DESCRIPTION_HEAD: str = (
     "Run Python 3 in a sandbox: no network, no programs, no files but its scratch folder (its cwd, kept between "
-    "code_runs; not your working dir). Use it for many tool calls, a lot of data, a loop or a poll: call the tools "
+    "code_runs; not your working dir). Use it for many tool calls, much data, a loop or a poll: call the tools "
     "from the code, filter and count in Python, and print only what you need (a count and at most 5 rows, never the "
     "raw dump): only what the code prints reaches you, with the number of tool calls and the time.\n"
-    "Tools are functions, parameters as keywords: `from dot_tools.servers.dot import read_file` (Dot's own), `from "
-    "dot_tools.servers.<server> import <tool>` (an MCP server's). A result is the JSON the tool said, as Python "
+    "Tools are functions, parameters as keywords: `from dot_tools.servers.dot import <tool>` (Dot's own), `from "
+    "dot_tools.servers.<server> import <tool>` (an MCP server's). A result is the tool's JSON as Python "
     'objects, else its text. `import dot_tools`: dot_tools.search_tools("words", detail="name"|"description"|"schema") '
     'finds tools, dot_tools.list_servers() says where they are, dot_tools.call("<name>", ...) calls one by name.\n'
     "Every call goes through the same approvals as if you made it: a refused call raises dot_tools.ToolRefused (do not "
     "try another way round), a failed one dot_tools.ToolError. Not callable: code_run, finish, ask_user, delegate, "
-    "terminal_*, phone_*. "
+    "wait_until, terminal_*, phone_*. "
 )
 
 
