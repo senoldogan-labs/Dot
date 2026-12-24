@@ -116,9 +116,14 @@ enum WatchProbe {
     }
 }
 
+/// A picture that stays behind says so again after this many more late frames.
+private let behindAgainAfter: Int = 60
+
 // MARK: The Mac's screen
 
-/// The Mac's screen, live (`GET /api/screen/live`), drawn on `picture` by the phone's own H.264 decoder.
+/// The Mac's screen, live (`GET /api/screen/live`), drawn on `picture` by the phone's own H.264 decoder. A picture drawn
+/// larger than HD has is read in `sharp` without a break (item 4125): the new stream takes the picture over with its
+/// first key frame, and only then is the old one ended.
 @MainActor
 @Observable
 final class ScreenFeed {
@@ -134,7 +139,7 @@ final class ScreenFeed {
     /// Why the picture is black, while it is (item 3779): the view says this instead of "Live" over black.
     private(set) var black: BlackNotice = BlackNotice(reason: nil)
     var blackReason: BlackReason? { black.reason }
-    /// The quality read now.
+    /// The quality read now: that of the stream that draws.
     private(set) var quality: WatchQuality = .hd
     /// The owner's choice (Settings of the viewer); Auto lets the link decide.
     var choice: WatchQualityChoice = .auto {
@@ -146,13 +151,33 @@ final class ScreenFeed {
     }
     @ObservationIgnored let picture: VideoPicture = VideoPicture()
     @ObservationIgnored private var api: DaemonAPI?
-    @ObservationIgnored private var task: Task<Void, Never>?
+    /// The stream that draws, and one opened to take the picture over from it: never more than these two.
+    @ObservationIgnored private var drawing: Reading?
+    @ObservationIgnored private var coming: Reading?
+    /// The quality the picture's size asks for, until it has asked long enough.
+    @ObservationIgnored private var settling: (quality: WatchQuality, task: Task<Void, Never>)?
+    @ObservationIgnored private var opened: Int = 0
+    @ObservationIgnored private let turn: PictureTurn = PictureTurn()
+    @ObservationIgnored private var shownLongestSide: Double = 0
     @ObservationIgnored private var fellBehind: Bool = false
+    /// The link fell behind in `sharp`, or the Mac does not know it: HD stays while this viewer is open.
+    @ObservationIgnored private var sharpOut: Bool = false
     @ObservationIgnored private var costly: Bool = false
     @ObservationIgnored private let path: NWPathMonitor = NWPathMonitor()
     @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "watch")
 
+    /// One stream being read, by the number it draws under.
+    private struct Reading {
+        let number: Int
+        let quality: WatchQuality
+        let task: Task<Void, Never>
+    }
+
     init() {
+        picture.onShown = { [weak self] longestSide in
+            self?.shownLongestSide = longestSide
+            self?.reconsider()
+        }
         path.pathUpdateHandler = { [weak self] update in
             let costly: Bool = update.isExpensive || update.isConstrained
             Task { @MainActor [weak self] in self?.linkChanged(costly: costly) }
@@ -162,10 +187,13 @@ final class ScreenFeed {
 
     isolated deinit {
         path.cancel()
-        task?.cancel()
+        endStreams()
     }
 
-    var running: Bool { task != nil }
+    var running: Bool { drawing != nil }
+
+    /// What the choice and the link give, before the picture's size has its say.
+    private var base: WatchQuality { watchQuality(choice: choice, costlyLink: costly, fellBehindInHD: fellBehind) }
 
     /// Starts reading (or again, after a stop or a refusal).
     func start(api: DaemonAPI) {
@@ -189,11 +217,19 @@ final class ScreenFeed {
 
     /// Stops reading: the Mac stops its capture a moment after its last viewer goes.
     func stop() {
-        task?.cancel()
-        task = nil
+        endStreams()
         state = .idle
         fps = 0
         black = BlackNotice(reason: nil)
+    }
+
+    private func endStreams() {
+        drawing?.task.cancel()
+        coming?.task.cancel()
+        settling?.task.cancel()
+        drawing = nil
+        coming = nil
+        settling = nil
     }
 
     private func linkChanged(costly: Bool) {
@@ -204,34 +240,41 @@ final class ScreenFeed {
 
     private func restart() {
         guard let api else { return }
-        task?.cancel()
-        quality = watchQuality(choice: choice, costlyLink: costly, fellBehindInHD: fellBehind)
+        endStreams()
+        quality = base
         firstFrameMs = nil
         fps = 0
         black = BlackNotice(reason: nil)
         state = .connecting
-        let quality: WatchQuality = quality
+        drawing = open(api: api, quality: quality)
+    }
+
+    /// Reads a stream of `quality`, again after it breaks while it is the one that draws.
+    private func open(api: DaemonAPI, quality: WatchQuality) -> Reading {
+        opened += 1
+        let number: Int = opened
+        let turn: PictureTurn = turn
         let feeder: H264Feeder = H264Feeder(renderer: picture.displayLayer.sampleBufferRenderer)
         let report: @Sendable (FeedReport) async -> Void = { [weak self] report in
-            await self?.heard(report, quality: quality)
+            await self?.heard(report, from: number)
         }
-        task = Task { [weak self] in
+        let task: Task<Void, Never> = Task { [weak self] in
             var attempt: Int = 0
             while !Task.isCancelled {
-                let opened: Double = ProcessInfo.processInfo.systemUptime
+                let began: Double = ProcessInfo.processInfo.systemUptime
                 do {
-                    try await Self.pump(api: api, quality: quality, feeder: feeder, opened: opened, report: report)
-                    if Task.isCancelled { return }
+                    try await Self.pump(api: api, quality: quality, stream: number, turn: turn, feeder: feeder, opened: began, report: report)
+                    if Task.isCancelled || self?.letGo(number, error: nil) == true { return }
                     // The Mac stopped sending (its capture failed, or it slept): tried again.
                     attempt += 1
                     self?.state = .reconnecting(reason: String(localized: "The Mac stopped sending its screen.", comment: "Watch: the live screen's stream ended (web watch.ended)"))
                 } catch is CancellationError {
                     return
                 } catch {
-                    if Task.isCancelled { return }
+                    if Task.isCancelled || self?.letGo(number, error: error) == true { return }
                     guard feedRetries(error) else {
                         self?.state = .stopped(reason: feedReason(error))
-                        self?.task = nil
+                        self?.endStreams()
                         return
                     }
                     attempt += 1
@@ -248,16 +291,100 @@ final class ScreenFeed {
                 // Reconnecting, with why, stays until a frame comes.
             }
         }
+        return Reading(number: number, quality: quality, task: task)
     }
 
-    private func heard(_ report: FeedReport, quality: WatchQuality) {
-        guard !Task.isCancelled, quality == self.quality, task != nil else { return }
+    /// A stream that ended or failed before it took the picture over is let go without a word: the one that draws goes on,
+    /// and what the picture's size asks for is looked at again a moment later.
+    private func letGo(_ number: Int, error: (any Error)?) -> Bool {
+        guard let coming, coming.number == number else { return false }
+        self.coming = nil
+        let code: Int? = (error as? DaemonRequestError)?.statusCode
+        // A Mac from before `sharp` refuses the word: it is not asked again.
+        if coming.quality == .sharp, code == 422 { sharpOut = true }
+        let why: String = error.map { String(describing: $0) } ?? "ended"
+        logger.warning("screen feed not taken over quality=\(coming.quality.rawValue, privacy: .public) why=\(why, privacy: .public)")
+        Task { [weak self] in
+            do {
+                try await Task.sleep(for: feedRetryDelay(attempt: 1))
+            } catch {
+                return
+            }
+            self?.reconsider()
+        }
+        return true
+    }
+
+    /// The stream on its way has the picture: the one before it is ended.
+    private func takeOver() {
+        guard let next = coming else { return }
+        drawing?.task.cancel()
+        drawing = next
+        coming = nil
+        quality = next.quality
+        WatchProbe.note("screen took_over quality=\(next.quality.rawValue)")
+        reconsider()
+    }
+
+    /// Ends the stream on its way, unless its first key frame is on the picture already: then it draws.
+    private func dropComing() {
+        guard let next = coming else { return }
+        guard turn.bar(next.number) else { return takeOver() }
+        next.task.cancel()
+        coming = nil
+    }
+
+    /// Notes the quality the picture's drawn size asks for; it is followed once it has been asked for `zoomSettles` long.
+    private func reconsider() {
+        let reading: WatchQuality = coming?.quality ?? quality
+        let wanted: WatchQuality = zoomedQuality(base: base, reading: reading, shown: shownLongestSide, sharpOut: sharpOut)
+        guard state == .live, black.reason == nil, wanted != reading else {
+            settling?.task.cancel()
+            settling = nil
+            return
+        }
+        guard settling?.quality != wanted else { return }
+        settling?.task.cancel()
+        let task: Task<Void, Never> = Task { [weak self] in
+            do {
+                try await Task.sleep(for: zoomSettles)
+            } catch {
+                return
+            }
+            self?.settling = nil
+            self?.follow(wanted)
+        }
+        settling = (wanted, task)
+    }
+
+    /// Goes to `wanted` without a break: the picture stays until the new stream's first key frame is there.
+    private func follow(_ wanted: WatchQuality) {
+        guard coming?.quality != wanted else { return }
+        dropComing()
+        guard wanted != quality, let api else { return }
+        coming = open(api: api, quality: wanted)
+    }
+
+    private func heard(_ report: FeedReport, from number: Int) {
+        guard !Task.isCancelled else { return }
+        if number == coming?.number {
+            // Only a frame it drew says a size: with its first key frame the picture is its own.
+            guard case .size(let size) = report else { return }
+            takeOver()
+            // The same screen in more or fewer pixels keeps the shape it is laid out in, so zoom and place stay.
+            if abs(size.width / size.height - pictureSize.width / pictureSize.height) > 0.01 { pictureSize = size }
+            return
+        }
+        guard number == drawing?.number else { return }
         switch report {
         case .size(let size):
             pictureSize = size
         case .meter(let first, let rate):
             if black.framesAreFresh { freshness.arrived() }  // black frames arrive, but are not a fresh picture (3779)
-            if state != .live { state = .live }
+            if state != .live {
+                state = .live
+                reconsider()
+            }
             if firstFrameMs == nil, let first {
                 firstFrameMs = first
                 WatchProbe.note("screen quality=\(quality.rawValue) first_frame_ms=\(first)")
@@ -266,43 +393,65 @@ final class ScreenFeed {
             WatchProbe.note("screen quality=\(quality.rawValue) fps=\(String(format: "%.1f", rate))")
         case .notice(let reason):
             black = black.hearing(reason)
-            if !black.framesAreFresh { freshness.reset() }
+            if !black.framesAreFresh {
+                freshness.reset()
+                dropComing()
+            }
+            reconsider()
         case .behind:
+            linkFellBehind()
+        }
+    }
+
+    private func linkFellBehind() {
+        if quality == .sharp {
+            // Back to HD first, and there while this viewer is open.
+            sharpOut = true
+            WatchProbe.note("screen fell_behind quality=sharp")
+            follow(base)
+        } else if coming?.quality == .sharp {
+            // Opening `sharp` is what the link cannot take: HD stays.
+            sharpOut = true
+            dropComing()
+        } else if quality == .hd, choice == .auto, !fellBehind {
             // HD fell behind the link: Auto goes on in the light quality.
-            guard quality == .hd, choice == .auto, !fellBehind else { return }
             fellBehind = true
             WatchProbe.note("screen fell_behind quality=hd")
             restart()
         }
     }
 
-    /// Reads the stream until it ends, drawing each frame; tells the main thread what it needs, at most twice a second.
+    /// Reads the stream until it ends, drawing each frame once the picture is its own; tells the main thread what it
+    /// needs, at most twice a second.
     private nonisolated static func pump(
-        api: DaemonAPI, quality: WatchQuality, feeder: H264Feeder, opened: Double, report: @escaping @Sendable (FeedReport) async -> Void
+        api: DaemonAPI, quality: WatchQuality, stream: Int, turn: PictureTurn, feeder: H264Feeder, opened: Double,
+        report: @escaping @Sendable (FeedReport) async -> Void
     ) async throws {
         var rest: Data = Data()
         var meter: LiveFrameMeter = LiveFrameMeter(opened: opened)
         var lag: LagMeter = LagMeter()
         var told: Double = 0
-        var toldBehind: Bool = false
         for try await chunk in api.screenLive(quality: quality) {
             let split = try splitLiveFrames(rest.isEmpty ? chunk : rest + chunk)
             rest = split.rest
             for frame in split.frames {
-                // A reader that was replaced (a quality change) draws nothing more: the new one owns the layer.
+                // A reader that was replaced draws nothing more: another owns the picture.
                 try Task.checkCancellation()
                 if frame.kind == .notice {  // not a picture: never the decoder or the meter (item 3779)
                     if let reason: BlackReason = DotEngine.blackReason(of: frame) { await report(.notice(reason)) }
                     continue
                 }
-                if let size: CGSize = try feeder.feed(frame) { await report(.size(size)) }
+                var size: CGSize?
+                let drew: Bool = try turn.draw(stream: stream, key: frame.kind == .key) { () throws(VideoFeedError) -> Void in
+                    size = try feeder.feed(frame)
+                }
+                guard drew else { continue }
+                if let size { await report(.size(size)) }
                 let now: Double = ProcessInfo.processInfo.systemUptime
                 meter = meter.seeing(at: now)
                 lag = lag.seeing(micros: frame.micros, arrival: now)
-                if lag.tooSlow, !toldBehind {
-                    toldBehind = true
-                    await report(.behind)
-                }
+                // Said again while it lasts: what was done about it the first time may not have been enough.
+                if lag.lateInARow % behindAgainAfter == LagMeter.tooSlowAfter { await report(.behind) }
                 if meter.frames == 1 || now - told >= 0.5 {
                     told = now
                     await report(.meter(firstFrameMs: meter.firstFrameMs, fps: meter.fps(at: now)))

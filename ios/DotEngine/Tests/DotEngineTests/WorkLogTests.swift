@@ -444,9 +444,9 @@ final class WorkLogTests: XCTestCase {
     }
 
     func testToolKindsReadDotsAndTheClaudePlansNames() {
-        XCTAssertEqual(["read_file", "Read", "shell", "Bash", "edit_file", "Write", "grep", "Glob", "wait_until", "browser_open", "WebFetch",
+        XCTAssertEqual(["read_file", "Read", "shell", "Bash", "edit_file", "Write", "grep", "Glob", "wait_until", "browser_open", "safari_read", "WebFetch",
             "screen_click", "delegate", "Task", "remember"].map { ToolKind.of($0) },
-            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .screen, .helper, .helper, .other])
+            [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .other])
     }
 
     // MARK: The live line (item 1769)

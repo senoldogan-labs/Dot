@@ -126,17 +126,6 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(foldWords(fold, locale: english), "Worked for 2m 14s", "how long only, no counts (item 1904)")
     }
 
-    /// Item 3629: the live line counts no seconds — nothing in the first minute, then whole minutes; the
-    /// finished run's fold above keeps its seconds.
-    func testTheLiveLineCountsNoSeconds() {
-        XCTAssertNil(workedFor(0, locale: turkish))
-        XCTAssertNil(workedFor(14, locale: turkish), "no · 14 sn while a run is live")
-        XCTAssertNil(workedFor(59, locale: english))
-        XCTAssertEqual(workedFor(60, locale: turkish), "1 dk")
-        XCTAssertEqual(workedFor(119, locale: english), "1 min")
-        XCTAssertEqual(workedFor(180, locale: turkish), "3 dk")
-    }
-
     /// Item 3802: the line under a chat's name says the work, unless the chat below says it better; else who it is.
     func testTheHeadersLineSaysTheWorkElseWhoTheBotIs() throws {
         let writing: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: true)
@@ -636,7 +625,8 @@ final class ChatWordsTests: XCTestCase {
     /// and the removed tools this once listed are not experimental, prefix kin included.
     func testOnlyStillUnprovenToolsAreExperimental() {
         XCTAssertTrue(isExperimentalTool("show_cards"))
-        for removed in ["add_proof", "browser_extension_load", "search_flights", "objective_lines", "safari_open", "theme_set"] {
+        XCTAssertTrue(isExperimentalTool("safari_open"), "Safari is back (item 4093) and still unproven")
+        for removed in ["add_proof", "browser_extension_load", "search_flights", "objective_lines", "theme_set"] {
             XCTAssertFalse(isExperimentalTool(removed), "\(removed) no longer exists")
         }
         XCTAssertFalse(isExperimentalTool("shell"))

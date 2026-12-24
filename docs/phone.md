@@ -579,7 +579,8 @@ the bot's header.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**.
-   Tap a photo and swipe to see another. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
+   Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
+   selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
@@ -695,9 +696,8 @@ also with **Show steps** off (item 3999); a second tap, or the end of the task, 
 read as one line ("Ran 3 commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
 gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
 helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
-the chat whether the steps show or not. The live line says what the task is doing, as one quiet row of the face and the current activity (item 4127) —
-with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
-seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+the chat whether the steps show or not. The live line says what the task is doing, as one quiet row of the face and the current activity (item 4127),
+with no arrow and no time beside it (item 4138), and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
 and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
 While Dot summarises the older part of a long chat before its next step, the line says "Summarising earlier messages"
@@ -835,12 +835,17 @@ change of Dot's own files take a tap, and so does a card you have not had open; 
 sent as a message. **Stop** in the dock and **Stop** over an empty
 composer box both say in their VoiceOver hint that they stop the whole task.
 
-Once a run ended, the pictures it made (`generate_image`, its helpers' too) stand in one strip of thumbnails under its
+Once a run ended, the pictures it made (`generate_image`, its helpers' too) stand under its
 answer (item 2432): a finished run folded its steps under "Worked for", and the
-pictures stood only in those rows. The strip is the tool rows' own thumbnails (120 × 76 pt) in the order
-they were made, each once, swiped sideways and drawn only as they come into it; a tap opens one full size. It stays
-hidden while the run works, shows in every way of showing the steps, and leaves out what the run only read and its
-screenshots.
+pictures stood only in those rows. One picture stays the tool rows' own thumbnail; two or more stand as one compact
+stack of up to three overlapping thumbs with the count underneath (item 4126). A tap opens the photo browser at that
+picture. The stack stays hidden while the run works, shows in every way of showing the steps, and leaves out what the
+run only read and its screenshots. A tool's screenshots stay one tile each.
+
+Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
+documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
+picture: fitted pictures swipe, a zoomed picture pans, a lazy filmstrip follows the swipe, and the × or a pull down
+closes it.
 
 In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink
 circle if no look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
@@ -1324,7 +1329,7 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/stream` | any token | 1686 | the list's event stream |
 | `GET /api/threads/{id}/view?tail=&before=` | any token | 1686 | 200, the chat at its revision |
 | `GET /api/threads/{id}/stream?cursors=` | any token | 1686 | the chat's event stream |
-| `GET /api/screen/live?quality=hd\|light&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779 | the Mac's screen, H.264 frames and black notices |
+| `GET /api/screen/live?quality=hd\|light\|sharp&notices=1` | any token; not a phone's while another phone holds the Mac | 1264, 1837, 3770, 3779, 4125 | the Mac's screen, H.264 frames and black notices |
 | `GET /api/runs/{id}/screencast` | any token | 1838 | the run's browser tab, JPEG frames |
 | `POST /api/runs/{id}/takeover/screen` | any token | 470, 1840 | 202, the run held for this screen |
 | `POST /api/runs/{id}/input` | any token | 470, 1840 | 200, what the page took |
@@ -1841,7 +1846,11 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   side, 60 frames a second, a key frame every 4 s); `light` (item 1837) is a capture of its own at 1280 pixels, 30
   frames a second, a fifth of the bit rate and a key frame every 2 s, for a weak link. The viewer's Automatic
   reads `light` on a link iOS calls expensive or constrained (cellular, Low Data Mode) and after twelve frames in a row
-  came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Nothing is read while the
+  came more than a second behind the Mac in `hd`; HD and Low data are the owner's to choose. Where `hd` would be read, a
+  picture drawn at more than 1.15 times its 1920 pixels (zoomed in, or on a large screen) for 0.3 s is read in `sharp`
+  (item 4125), the Mac's own pixels, and back in `hd` below 1920. The running picture stays until the new stream's first
+  key frame, then the old stream ends; zoom, place and the hold of the Mac stay, and the status still says HD. A link
+  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header

@@ -762,6 +762,133 @@ Both modes share what follows.
   Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
   daemon stopping), the sign-in window being the one exception: it is yours to quit, or Done on the phone closes it, and ten idle minutes close it only after the phone has used its cast or input (item 3447).
 
+## The owner's own Safari
+
+**Experimental (Deneysel).** See [Maturity](maturity.md).
+
+Dot's Chrome is a profile of its own. When the work needs your own Safari, where you are signed in and Safari's AutoFill
+holds your passwords, three tools drive its pages the way the browser tools drive Chrome's (item 1959): `safari_open`
+(an address in a window of Dot's own: a new window the first time, then that one again; a tab of yours is never loaded
+over), `safari_read` (the page's controls, each with a ref `s12`, and its visible text; a `query` keeps only what
+mentions it) and `safari_act` (a batch of `click`, `fill`, `select`, `check`, `uncheck`, `press` and `scroll_into_view`
+steps on those refs, with `expect_text` on the step whose result matters). They are a
+tool group of their own, `safari`, apart from `desktop` (item 2841): a task in Safari turns on only these three and
+carries none of the Mac's schemas, and a task on the Mac carries none of Safari's. They exist where the desktop tools
+do: switching those off (`[desktop] enabled`) takes them away, and switching Dot's own Chrome off (`[browser] enabled`)
+does not.
+
+- They run inside the page, through Safari's `do JavaScript`: no pointer and no keyboard. A read brings no window
+  forward and goes at once while you work at the Mac; the first open brings Dot's window to the front of Safari's and a
+  step focuses and presses in the page, so those two wait while your own hand has the Mac from the phone, as
+  `browser_act` waits (item 4093). There is no `safari_eval`, ever: a page script of the run's own would press what no
+  step judged.
+- **Which tab.** A chat keeps the tab it started in: the one `safari_open` opened, or, for a chat that starts with
+  `safari_read`, the front tab of Safari's front window, unless another chat worked in it within a quarter of an hour. Safari gives a tab no id, only
+  its place in the window, which shifts when you close a tab beside it. So Dot leaves a mark in the tab: in the page's
+  document, and in what the site keeps for that tab alone. The page script does nothing in a page without the mark and
+  says only that it is another one. A tab that went to another site has no mark there. It is followed in the window Dot
+  opened alone, while that has one tab, within half a minute of a step that reached its page. Else the run is told that
+  the tab is lost, and the page that stands in its place is neither read nor loaded over, in Dot's own window too, where
+  you may open tabs of yours (item 4093). A chat that lost its tab goes on with `safari_open`; the tab you have in front
+  is read in its place only where the run asks for that one (`front_tab`). A step goes only to the page it was read on.
+- An element keeps its ref while it stays on the page, and a step whose element no longer shows the name and role it was
+  read with is refused before anything is done. Enter sends the key only: it clicks nothing and submits no form, because
+  what it would press was not judged as a click is; the button is clicked by its ref. It goes to the element it was
+  judged at, never to whatever the page gave the focus to since, and when the buttons beside its field changed it is
+  judged again by those that stand there now (item 4093). Those are the buttons of its form, wherever the page put them;
+  one outside it counts where it pays, and a field with none beside it sends what it holds, as a chat's box does. A
+  batch starts steps for 75 s at most, and nothing more is asked of Safari after 95 s; the steps left then are skipped
+  and reported, so a call never runs past its time with steps sent and none told. An error after a step went out (a page
+  Dot may not read, a closed tab) stops the batch with its report kept. A step Safari does not answer in 20 s may still
+  have been done, and its report says so; one that never reached the page counts as not sent.
+- `expect_text` proves a step only by words that were not there before it and that the batch did not type; what was not
+  looked for, because the page or the time was gone, leaves the step uncertain. They are looked for in the whole of the
+  page's text.
+- A page the browser tools may not open is not read nor acted on in Safari either: Dot's own interface (you may be
+  signed in to it in Safari, and a run there could answer its own questions), a host of `[browser] blocked_hosts`, and
+  one outside `allowed_hosts` when you set it. The tab's address is judged before any script is sent to it, a
+  document's own address again before what it says is used, and a step checks the document against the read before
+  it acts. Safari gives no request hook as Chrome does, so a redirect or a page's own request can still reach such a
+  host with your session; what comes back is never read nor acted on, and a tab of yours that shows such a page is not
+  kept as the chat's. The address a step is judged by, your card shows and the run reads is the one Safari gives for
+  the tab, never the page's own word.
+- What they reach: the page and the frames of its own site, and open shadow roots. A frame of another site, Safari's
+  own windows (its AutoFill list, the sheet that asks for your Mac's password, a download prompt) and a check that
+  wants a real key or click stay with `desktop_act` on Safari's window, whose results then say so.
+- A batch is judged as `browser_act`'s is, by the same function on the elements of the chat's latest read: the same
+  flags (a payment, a message sent, a public post, a credential), one payment and one paced public action a call, the
+  typed judge on a click whose label no pattern knows, and the payment's amount from its labels and the page's total.
+  `tests/unit/test_freedom_contract.py` has their rows. An element is named by what a person reads on it: the words the
+  page draws from a slot, a style or a picture too, without the signs that draw nothing. A label and other words that
+  stand on the control are judged apart, a long name by the whole of it. A control is not pressed where nobody could
+  judge it: it shows no word and its page's code does not say what the icon is, a secret stands among its words, or it
+  holds more words than Dot reads; a box to tick or a field with no word is let through. A rule of yours that hands over or asks at the browser's tools holds for Safari's
+  too; one that lets them through does not. A payment in Safari stays a hand-over in every mode: Dot stops
+  before the button and you press it, and neither the caps' allowance, a typed yes nor the one-click choice reaches it
+  (item 4093). A field the page marks secret (a password, a one-time code) takes text in a yolo or free run with the
+  step's flag on the record, a card number is handed to you as a payment is (also in a field its page left unmarked but
+  named for a card that pays, and any text that is a card's number by its digits; an identity card pays for nothing), and
+  in any other mode only text you wrote in the run; its value is shown to the run by its length alone, in every mode,
+  since Safari's AutoFill puts your own passwords there. A password, a card's number or a one-time code the page then
+  shows as text ("show password"), or copies elsewhere, stays hidden from it, and an address is shown without the value
+  of a parameter named as a secret. Dot's vault is
+  not filled into Safari; Safari's AutoFill is yours, through its own windows. The page answers through a script that
+  runs in its own world, so a page can misname its elements to it as it can to Chrome's snapshot through its labels.
+- Two settings are yours to turn on once, and Dot never turns them on: macOS's Automation permission for Dot to send
+  Apple events to Safari (System Settings › Privacy & Security › Automation), and Safari's "Allow JavaScript from Apple
+  Events" (Safari › Settings… › Advanced › "Show features for web developers", then Settings… › Developer). While one
+  is off, the first call says which and where, and the run tells you in one line and goes on with the desktop tools or
+  Dot's Chrome.
+- Why not Safari's WebDriver (`safaridriver`): it drives a separate automation window that shares none of your
+  cookies, sign-ins or AutoFill, holds one session at a time and stops when you touch that window; its own setting
+  ("Allow remote automation") is off on a Mac by default, and asking for a session while it is off still starts Safari
+  (2.8 s, measured on 2026-11-26). Your session is the reason to use Safari at all.
+
+## Teaching a task
+
+The composer's "+" offers **Teach a task** (item 423). The owner shows the task once in the chat's tab: the tab comes to
+the front on the Mac, and the panel shows it as Chrome paints it and lists the steps as they come: a page of the web
+opened, a click on a named control, a field filled, a choice made, Enter pressed. A tab still blank goes to Google first
+(item 510), and a blank tab or a page of Chrome's own is no step. The script that reports them goes into the page and
+runs again in every document the tab loads, so a task that moves from page to page is one recording. It reports no value
+of any field, and for a password, one-time-code or card field (a `password` input, or an `autocomplete` of
+`one-time-code`, `cc-number`, `cc-exp` or `cc-csc`) not the field's name either: the step says a secret field was
+filled.
+
+**Stop** ends it, and **Write the skill** has the main model write what the owner showed: the kind of work, one line
+of what it does, when it fits, the steps and their parameters, and the lines the owner's own steps made. The owner reads
+it and saves it or throws it away; a saved one is a skill under the playbooks with the header of a taught skill, offered
+by the `skill` tool to later runs like a learned one and listed by `dotx skills list`, and **Run it now** starts the run it is for
+in the chat, with the skill picked. No run stands behind it, so no failure retires it: whether it still fits is the
+owner's to say.
+
+A saved task can do itself from then on (item 666): **Repeat it by itself**, under the skill, takes how often (every
+day, on weekdays, or every week on a day the owner picks) and a time, and **Repeat it** makes a task schedule in the
+chat it was taught in (`POST /api/teach/<chat>/repeat` with the skill's `name` and the `cron`). Its goal is the skill's
+line of what it does, it starts as a schedule a run of that chat makes (the chat's model, reasoning level, speed,
+approvals and goal mode, item 291), and every run of it starts with the taught skill picked, as Run it now's does and as
+a message with the skill picked in the composer does: the skill's instructions are in its first request. The panel then
+says when it repeats ("It repeats on Mondays at 08:30, in this chat") and leads to it in Settings › Scheduled tasks, where its
+row says **Taught task**, and the chat shows each run as any schedule's. The schedule keeps its skill (the `skills` of
+its options) when it is edited there, whose form has no field for it; a name that is no task the owner taught, a chat
+that is not there (404) and a rhythm the scheduler refuses (422) make nothing.
+
+A main model that is not one of the strong ones may give the steps or the parameters as one text instead of a list
+(a JSON array in a string, or a line to each step, numbered or with a bullet), or leave the parameters out (a skill with
+none): Dot reads them as the list they mean (item 543). All the steps run together in one line are no list of them. An
+answer that is still no skill (no steps, one line of them, more than twenty, a kind too short) is asked for once more,
+and when it fails again the panel says which field was wrong and how (`kind: Field required; steps: Input should be a
+valid list`), not only that the answer was no verdict.
+
+A browser without a window refuses to record (there is nothing for the owner to work in: turn `[browser] headless` off),
+a second recording is refused while the first goes on, as is one started while a run works in that chat (a run's own
+clicks are real ones, and a step of them would read as the owner's; while a run is at work in the chat mid-recording, its
+steps are not taken). A recording is only ever of the tab it was started on and only while it goes on: closing the panel,
+or the tab, throws it away. The recorder reports through a binding in the page's own world, so a script of the page
+can call it too and add steps the owner never took, as the labels of the page's own buttons already are the page's words
+(item 554): a recording keeps at most 400 steps, and when it is full the skill writer is told the rest was not kept. The
+owner reads the steps, and the skill drafted from them, before saving it, as above.
+
 ## Site actions
 
 A run can keep browser work it did on a site as a **site action** that later runs replay without the model planning
@@ -943,7 +1070,9 @@ Launch Services may resolve to the other copy; an `activate` step brings forward
 remote debugging is the owner's: a desktop step on chrome://inspect's switch or on the Allow Chrome asks is refused in
 every mode but `yolo` (item 433).
 - Work inside a web page goes through the browser tools, which act in the run's own tab whatever other Chromes run;
-  the desktop tools are for what lies outside the page: a native dialog, a file picker, an extension's window. A script
+  the desktop tools are for what lies outside the page: a native dialog, a file picker, an extension's window. A page
+  of the owner's own Safari goes through the Safari tools ([above](#the-owners-own-safari)); a snapshot, an opened
+  application or a batch whose application is Safari says so on its first line (item 1960). A script
   sent to Chrome with AppleScript reaches whichever Chrome window macOS picks; `browser_eval` runs in the run's tab.
 - `desktop_snapshot` lists an application's window as elements with a role, a name, a value, a state, a position and a
   ref (`a12`). A second view lists only what changed; `query` finds elements anywhere in the application and
@@ -1181,11 +1310,16 @@ be hidden (item 3770), which takes about 2 ms more a frame.
   closes or goes out of sight, so nothing is captured while nobody watches, and macOS shows its screen recording mark
   meanwhile. A viewer that falls behind (a slow network) drops frames until the next key frame and so shows the screen
   as it is now, not with a growing delay.
+- A screen that stops changing sends no frames, so what the encoder left coarse in a fast scroll would stay. In `hd` and
+  `sharp`, a quarter of a second after the screen stood still, a picture that took such a hurry is sent once more, whole
+  and sharp (item 4125). In every quality a viewer that waits for a key frame gets one of a still screen too.
 - `GET /api/screen/live` is read with the installation's token or a phone's key, like any other answer of the API: a
   plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652)
   and the one a phone steers the Mac by (item 4027).
   `?quality=light` (item 1837) is a capture of its own for a phone on a weak link: 1280 pixels, 30 frames a second, a
-  fifth of the bit rate and a key frame every 2 s rather than 4; `hd` is the default. Its format is in
+  fifth of the bit rate and a key frame every 2 s rather than 4; `?quality=sharp` (item 4125) is one for a phone that
+  zooms in: the display's own pixels (3840 on the longest side at most), 30 frames a second and twice the bit rate; `hd`
+  is the default. The format is in
   `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers 403 with that
   error and `context.reason` `permission`, and the phone stops reading and says so (item 3799).
 - A black picture is never shown as live (item 3779): frames that stay black (no pixel's luma over 20, every row read

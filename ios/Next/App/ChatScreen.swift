@@ -415,6 +415,11 @@ struct ChatScreen: View {
     /// "Show steps" for this chat: its own where its This chat sheet set it, else the chat that started it (a helper's),
     /// else Settings › Chat's (item 1915).
     private var showsSteps: Bool { model.showsSteps(of: thread, everywhere: showStepsEverywhere) }
+    /// Whose face stands on the live line.
+    private var workFace: WorkLineFace {
+        let bot: String = botChat?.record.id ?? dotAgentId
+        return WorkLineFace(id: bot, look: model.look(of: bot))
+    }
     /// Whether the steps are hidden, so that the live line says the work (items 1769 and 1915).
     private var linesTheWork: Bool { !showsSteps || chosenMode == .hideAll || chosenMode == .zen }
     private var mode: DotEngine.ToolCallMode { stepsShown && linesTheWork ? .showAll : chosenMode }
@@ -925,7 +930,7 @@ struct ChatScreen: View {
                                     waitingReveal += 1
                                 })
                         case .fold:
-                            HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
+                            HideStepsLine(face: workFace) { stepsShown = false }
                         case .live where flows:
                             FlowLiveLine(
                                 now: work.now, thought: streaming ? chat.thinking[run.id]?.text : nil,
@@ -933,9 +938,7 @@ struct ChatScreen: View {
                         case .live:
                             WorkLineView(
                                 now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
-                                face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
-                                since: Date(timeIntervalSince1970: run.createdAt), toggle: { stepsShown.toggle() },
-                                wordsInSight: streaming)
+                                face: workFace, toggle: { stepsShown.toggle() }, wordsInSight: streaming)
                         }
                     }
                     ChatDrafts(thread: thread)

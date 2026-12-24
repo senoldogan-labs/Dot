@@ -271,6 +271,13 @@ final class AppModel {
             for (name, picture) in pictures { images.setObject(picture, forKey: name as NSString, cost: imageCost(picture)) }
         }
 
+        /// Attachment pictures a fixture scene holds, keyed as ``attachmentPicture`` keeps them.
+        func holdAttachmentPictures(_ pictures: [String: UIImage]) {
+            for (id, picture) in pictures {
+                images.setObject(picture, forKey: "att:\(id)" as NSString, cost: imageCost(picture))
+            }
+        }
+
         /// Draws a fixture's snapshot with no engine (the screenshot harness and the UI tests). `teams` is the fixture's
         /// own team list when its scene carries one; `nil` reads the fixture daemon's teams.
         func showFixture(_ fixture: EngineSnapshot, mac: String, teams kept: [TeamSummary]?) {
@@ -1679,6 +1686,7 @@ extension AppModel {
     /// The picture of an image a message carried decoded for the full-screen photo (item
     /// 2752): ``attachmentPicture`` is the tile's, the thumbnail. Not kept: it is read again each time it is opened.
     func wholeAttachmentPicture(_ id: String) async throws(ImageSizing.PreviewFailure) -> UIImage? {
+        if engine == nil { return images.object(forKey: "att:\(id)" as NSString) }
         guard let engine else { return nil }
         let data: Data
         do {

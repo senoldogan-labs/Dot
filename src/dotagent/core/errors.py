@@ -262,6 +262,10 @@ class DesktopError(DotError):
     """Desktop (computer use) automation failed."""
 
 
+class ScriptTimedOut(DesktopError):
+    """A script did not end in its time: the app it asked may still do what it was asked."""
+
+
 class PhoneError(DotError):
     """No iPhone could be picked to install Dot Next on (item 3078)."""
 

@@ -287,12 +287,12 @@ struct FlowLiveLine: View {
         let expanded: Bool = toggle == nil ? openThought : stepsShown
         VStack(alignment: .leading, spacing: 0) {
             if let tap {
-                Button(action: tap) { line(detail, expanded: expanded) }
+                Button(action: tap) { line(detail) }
                     .buttonStyle(.plain)
                     .haptic(.selection, trigger: expanded)
                     .accessibilityValue(expanded ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
             } else {
-                line(detail, expanded: expanded).accessibilityElement(children: .ignore)
+                line(detail).accessibilityElement(children: .ignore)
             }
             if openThought, toggle == nil, let thought { ThoughtBox(text: thought, live: true) }
         }
@@ -302,7 +302,7 @@ struct FlowLiveLine: View {
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: openThought)
     }
 
-    private func line(_ detail: String?, expanded: Bool) -> some View {
+    private func line(_ detail: String?) -> some View {
         // At the large sizes the thought stands under the word, not squeezed beside it.
         let beside: AnyLayout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xs))
@@ -325,9 +325,6 @@ struct FlowLiveLine: View {
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if tap != nil {
-                Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(expanded ? 180 : 0))
-            }
         }
         .padding(.vertical, Space.xxs)
         .frame(minHeight: Metric.stepRow)

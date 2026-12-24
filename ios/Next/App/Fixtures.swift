@@ -218,6 +218,9 @@
         /// back as each run changes. The moments come in time (`AppModel.showStepsFoldFixture`); the UI test's
         /// scene alone, no screenshot (`UITests/ChatUITests.swift`).
         case stepsFold = "n2-steps-fold"
+        /// Owner photos and pictures a run made (item 4126): one photo alone, two of the same name, six with a video
+        /// and a document beside them, and three pictures the run made. The screenshot harness and the UI tests.
+        case photos = "n2-photos"
 
         /// The moments `n2-steps-fold` draws in turn (item 4019).
         enum StepsFoldPhase {
@@ -641,6 +644,7 @@
 
         private func viewJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
             if self == .stepsFold { return stepsFoldViewJSON(now: now, phase: phase) }
+            if self == .photos { return photosViewJSON(now: now) }
             if self == .devflow { return devflowViewJSON(now: now) }
             if self == .devflowDone { return devflowDoneViewJSON(now: now) }
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
@@ -699,6 +703,7 @@
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
             if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
+            if self == .photos { return photosEventsJSON(now: now) }
             if self == .devflow { return devflowEventsJSON(now: now) }
             if self == .devflowDone { return devflowDoneEventsJSON(now: now) }
             if self == .emptyChat { return "[]" }
@@ -1173,6 +1178,26 @@
     }
 
     extension ChatFixture {
+        /// The pictures `n2-photos` holds for owner attachments, by attachment id.
+        @MainActor static let attachedPhotoPictures: [String: UIImage] = [
+            "att_one_aaa111": picture(CGSize(width: 800, height: 600), hue: 0.08),
+            "att_twoa_bbb222": picture(CGSize(width: 800, height: 600), hue: 0.28),
+            "att_twob_ccc333": picture(CGSize(width: 640, height: 800), hue: 0.48),
+            "att_s1_ddd001": picture(CGSize(width: 700, height: 700), hue: 0.02),
+            "att_s2_ddd002": picture(CGSize(width: 700, height: 700), hue: 0.14),
+            "att_s3_ddd003": picture(CGSize(width: 700, height: 700), hue: 0.26),
+            "att_s4_ddd004": picture(CGSize(width: 700, height: 700), hue: 0.38),
+            "att_s5_ddd005": picture(CGSize(width: 700, height: 700), hue: 0.50),
+            "att_s6_ddd006": picture(CGSize(width: 700, height: 700), hue: 0.62),
+        ]
+
+        /// The pictures `n2-photos`' run made, by stored name.
+        @MainActor static let madePhotoPictures: [String: UIImage] = [
+            "made-a.png": picture(CGSize(width: 640, height: 480), hue: 0.72),
+            "made-b.png": picture(CGSize(width: 640, height: 480), hue: 0.82),
+            "made-c.png": picture(CGSize(width: 640, height: 480), hue: 0.92),
+        ]
+
         /// The pictures `n2-live-work`'s steps gave back, by name: one wide, two tall.
         @MainActor static let liveWorkPictures: [String: UIImage] = [
             "live-sheet.png": picture(CGSize(width: 1200, height: 520), hue: 0.6),
@@ -1205,6 +1230,33 @@
               ➜  Local:   http://localhost:4173/
               ➜  Network: use --host to expose
             """
+
+        /// `n2-photos`: four finished runs, the newest last.
+        private func photosViewJSON(now: Double) -> String {
+            func run(_ id: String, goal: String, start: Double) -> String {
+                #"{"id":"\#(id)","thread_id":"thr_fixture","goal":"\#(goal)","mode":"chat","model":"claude_code:opus","status":"done","created_at":\#(start),"finished_at":\#(start + 20),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":100,"output_tokens":40,"approvals":"auto"}"#
+            }
+            return """
+                {"revision":1,"thread":{"id":"thr_fixture","title":"Harbour photos","source":"phone","created_at":\(now - 900),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[\(run("run_one", goal: "Here is the harbour.", start: now - 400)),\(run("run_two", goal: "Two shots of the same quay.", start: now - 300)),\(run("run_six", goal: "Six pages, a clip and the notes.", start: now - 200)),\(run("run_made", goal: "Make three cards of the harbour.", start: now - 100))],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+                """
+        }
+
+        private func photosEventsJSON(now: Double) -> String {
+            func file(_ id: String, _ name: String, _ kind: String) -> String {
+                #"{"id":"\#(id)","name":"\#(name)","kind":"\#(kind)","size":1200}"#
+            }
+            let six: String = (1...6).map { file("att_s\($0)_ddd00\($0)", "page.jpg", "image") }.joined(separator: ",")
+            return """
+                [{"id":1,"run_id":"run_one","ts":\(now - 399),"kind":"attachments","data":{"files":[\(file("att_one_aaa111", "harbour.jpg", "image"))]}},
+                 {"id":2,"run_id":"run_one","ts":\(now - 380),"kind":"run_finished","data":{"status":"done","result":"The harbour looks calm."}},
+                 {"id":3,"run_id":"run_two","ts":\(now - 299),"kind":"attachments","data":{"files":[\(file("att_twoa_bbb222", "shot.jpg", "image")),\(file("att_twob_ccc333", "shot.jpg", "image"))]}},
+                 {"id":4,"run_id":"run_two","ts":\(now - 280),"kind":"run_finished","data":{"status":"done","result":"Both shots are in."}},
+                 {"id":5,"run_id":"run_six","ts":\(now - 199),"kind":"attachments","data":{"files":[\(six),\(file("att_vid_eee777", "clip.mp4", "video")),\(file("att_doc_fff888", "notes.md", "file"))]}},
+                 {"id":6,"run_id":"run_six","ts":\(now - 180),"kind":"run_finished","data":{"status":"done","result":"The pages, the clip and the notes are here."}},
+                 {"id":7,"run_id":"run_made","ts":\(now - 90),"kind":"tool_result","data":{"call_id":"m1","tool":"generate_image","ok":true,"text":"cards","images":["made-a.png","made-b.png","made-c.png"]}},
+                 {"id":8,"run_id":"run_made","ts":\(now - 80),"kind":"run_finished","data":{"status":"done","result":"Three cards are ready."}}]
+                """
+        }
 
         fileprivate static func liveWorkEventsJSON(now: Double) -> String {
             let b: Double = now - 236

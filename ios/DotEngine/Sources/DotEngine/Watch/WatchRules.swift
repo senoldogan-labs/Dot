@@ -178,6 +178,8 @@ public struct LiveFrameMeter: Sendable, Equatable {
 public enum WatchQuality: String, Sendable, Equatable, CaseIterable {
     case hd
     case light
+    /// The Mac's own pixels, for a picture zoomed past HD (item 4125): the phone asks for it, nobody chooses it.
+    case sharp
 }
 
 /// The owner's choice in the viewer: Auto (the link decides) or one quality.
@@ -226,4 +228,20 @@ public func watchQuality(choice: WatchQualityChoice, costlyLink: Bool, fellBehin
     case .light: .light
     case .auto: costlyLink || fellBehindInHD ? .light : .hd
     }
+}
+
+/// The longest side of the daemon's `hd`, in pixels.
+public let hdLongestSide: Double = 1920
+
+/// The quality follows a picture's size once the size has asked for it this long, so a pinch passes by without one.
+public let zoomSettles: Duration = .milliseconds(300)
+
+/// The quality to read for a picture whose longest side is drawn at `shown` pixels of the phone's screen (item 4125),
+/// while `reading` is read and `base` is what the choice and the link give. Only HD gives way to `sharp`: from more than
+/// 1.15 of HD's pixels on, and back below HD's own; in between, what is read stays. `sharpOut`: the link fell behind in
+/// `sharp`, or the Mac does not know it.
+public func zoomedQuality(base: WatchQuality, reading: WatchQuality, shown: Double, sharpOut: Bool) -> WatchQuality {
+    guard base == .hd, !sharpOut else { return base }
+    if shown > hdLongestSide * 1.15 { return .sharp }
+    return shown >= hdLongestSide && reading == .sharp ? .sharp : .hd
 }

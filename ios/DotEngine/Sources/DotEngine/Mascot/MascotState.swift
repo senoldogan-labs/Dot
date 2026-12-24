@@ -83,9 +83,10 @@ private func mascotToolState(_ name: String) -> MascotState? {
     switch tool {
     case "browser_console", "browser_extract", "browser_find", "browser_links",
         "browser_logins", "browser_read_text", "browser_requests", "browser_screenshot", "browser_snapshot",
-        "browser_wait_text", "find_files", "list_dir", "memory_search", "read_file", "search_files",
+        "browser_wait_text", "find_files", "list_dir", "memory_search", "read_file", "safari_read", "search_files",
         "web_fetch", "web_search":
         return .searching
+    case "safari_act", "safari_open": return .browserUse
     case "write_file": return .creating
     case "edit_file", "mail_draft", "send_to_chat", "write_notes": return .writing
     default: return tool.hasPrefix("browser_") ? .browserUse : nil
