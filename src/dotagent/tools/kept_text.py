@@ -6,6 +6,7 @@ import contextlib
 import os
 import re
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from dotagent.core.held import workspace_folder, write_new
@@ -21,47 +22,54 @@ _KEPT_NAME: re.Pattern[str] = re.compile(r"-\d{8}-\d{6}-[0-9a-f]{1,6}\.txt$")
 _LINE_END: re.Pattern[str] = re.compile(r"\r\n|\r|\n")
 
 
-def _lines(body: str) -> list[tuple[int, int, int]]:
-    """The lines of ``body`` as ``read_file`` reads them: each line's start, its end without its line end, and the
-    next line's start. A body ending in a line end has no line after it."""
-    lines: list[tuple[int, int, int]] = []
-    start: int = 0
-    for end in _LINE_END.finditer(body):
-        lines.append((start, end.start(), end.end()))
+def _lines(body: str, start: int) -> Iterator[tuple[int, int, int]]:
+    """The lines of ``body`` from ``start`` as ``read_file`` reads them, one at a time: each line's start, its end
+    without its line end, and the next line's start. A body ending in a line end has no line after it. An output may be
+    millions of blank lines, so no caller keeps them all (item 4112)."""
+    for end in _LINE_END.finditer(body, start):
+        yield start, end.start(), end.end()
         start = end.end()
     if start < len(body):
-        lines.append((start, len(body), len(body)))
-    return lines
+        yield start, len(body), len(body)
 
 
 def line_count(body: str) -> int:
     """How many lines ``read_file`` reads in ``body``."""
-    return len(_lines(body))
+    return sum(1 for _ in _lines(body, 0))
 
 
 def leading_lines(body: str, budget: int) -> tuple[str, int]:
     """The whole lines at the start of ``body`` that ``budget`` characters hold, and how many they are; when not even
     the first does, its first ``budget`` characters and 0. What is shown is a slice of ``body``, its own line ends
     kept, never rewritten."""
-    lines: list[tuple[int, int, int]] = _lines(body)
-    for count, (_start, _end, after) in enumerate(lines):
+    count: int = 0
+    shown: int = 0
+    for _start, end, after in _lines(body, 0):
         if after > budget:
-            return (body[: lines[count - 1][1]], count) if count else (body[:budget], 0)
-    return body, len(lines)
+            return (body[:shown], count) if count else (body[:budget], 0)
+        count += 1
+        shown = end
+    return body, count
 
 
 def trailing_lines(body: str, budget: int) -> tuple[str, int]:
     """The whole lines at the end of ``body`` that ``budget`` characters hold, and how many they are; when not even
     the last does, its last ``budget`` characters and 0. A slice of ``body``, as :func:`leading_lines` shows."""
-    lines: list[tuple[int, int, int]] = _lines(body)
+    # The lines that may fit stand in this much of the end, with the start of the first cut off when it is not all.
+    near: int = max(0, len(body) - budget - 2)
+    lines: list[tuple[int, int, int]] = list(_lines(body, near))[1 if near else 0 :]
     used: int = 0
-    for count, (start, end, after) in enumerate(reversed(lines)):
+    count: int = 0
+    for start, end, after in reversed(lines):
         used += (end - start) + max(after - end, 1)
         if used > budget:
-            if not count:
-                return (body[-budget:] if budget else "", 0)
-            return body[lines[len(lines) - count][0] : lines[-1][1]], count
-    return body, len(lines)
+            break
+        count += 1
+    if not near and count == len(lines):
+        return body, count
+    if not count:
+        return (body[-budget:] if budget else "", 0)
+    return body[lines[-count][0] : lines[-1][1]], count
 
 
 def kept_file_name(parts: tuple[str, ...], nonce: str) -> str:

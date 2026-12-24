@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from secrets import token_hex
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, JsonValue, model_validator
 
 from dotagent.agent.held_secrets import all_held_values, held_values
 from dotagent.config import ShellConfig
@@ -169,17 +169,23 @@ class OutputWindow:
     def render(self) -> str:
         """The start and the end, with what between them is not shown counted: what a wait reads, bounded as it was
         before item 4058 however much was kept whole."""
+        return self.render_without(())
+
+    def render_without(self, secrets: tuple[str, ...]) -> str:
+        """:meth:`render`, with no piece of one of ``secrets`` where the middle was cut out (item 4112): the masking of
+        whole values that comes after cannot see it."""
+        if self._whole is not None and len(self._whole) <= _HEAD_BYTES + _TAIL_BYTES:
+            return self._whole.decode("utf-8", errors="replace")
+        omitted: int = self.dropped
+        head, tail = self.retained_parts()
         if self._whole is not None:
-            if len(self._whole) <= _HEAD_BYTES + _TAIL_BYTES:
-                return self._whole.decode("utf-8", errors="replace")
-            head: str = self._whole[:_HEAD_BYTES].decode("utf-8", errors="replace")
-            tail: str = self._whole[-_TAIL_BYTES:].decode("utf-8", errors="replace")
-            omitted: int = len(self._whole) - _HEAD_BYTES - _TAIL_BYTES
-            return f"{head}\n[... {omitted} bytes omitted ...]\n{tail}"
-        head, kept_tail = self.retained_parts()
-        assert kept_tail is not None
-        tail = kept_tail
-        return f"{head}\n[... {self.dropped} bytes omitted ...]\n{tail}"
+            omitted = len(self._whole) - _HEAD_BYTES - _TAIL_BYTES
+            head = self._whole[:_HEAD_BYTES].decode("utf-8", errors="replace")
+            tail = self._whole[-_TAIL_BYTES:].decode("utf-8", errors="replace")
+        assert tail is not None
+        start: str = _mask_cut_fragment(head, secrets, at_start=False)
+        end: str = _mask_cut_fragment(tail, secrets, at_start=True)
+        return f"{start}\n[... {omitted} bytes omitted ...]\n{end}"
 
     def retained_parts(self) -> tuple[str, str | None]:
         """All that was kept, as text: the whole output and ``None``, or past the cap its start and its end, so the
@@ -222,6 +228,15 @@ class ShellArgs(ToolArgs):
     title: str | None = Field(
         default=None, validation_alias=AliasChoices("title", "description"), description=COMMAND_TITLE
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def one_title(cls, given: JsonValue) -> JsonValue:
+        """A call that names the line twice is not refused for it (item 4112): ``title`` stands."""
+        if not isinstance(given, dict) or not {"title", "description"} <= given.keys():
+            return given
+        spare: str = "title" if given["title"] is None else "description"
+        return {name: value for name, value in given.items() if name != spare}
 
 
 def reads_any_length(ctx: ToolContext) -> bool:
@@ -296,12 +311,16 @@ def _shown_ends(body: str, budget: int) -> tuple[str, str, int]:
 # The shortest fragment of a secret a cut edge is masked for: what a held value is masked from
 # (``HELD_SECRET_MIN_CHARS``). A shorter piece at an edge is not told from ordinary text.
 _FRAGMENT_MIN_CHARS: int = 4
+# What decoding leaves of a letter that is cut in the middle, as a Turkish one of two bytes can be.
+_CUT_LETTER: str = "\N{REPLACEMENT CHARACTER}"
 
 
 def _mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> str:
     """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
     (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
-    value the cap's cut divided, so the piece that was kept would be written and shown as it stands."""
+    value the cap's cut divided, so the piece that was kept would be written and shown as it stands. What is left of a
+    letter the cut went through stands beside it, and goes."""
+    text = text.lstrip(_CUT_LETTER) if at_start else text.rstrip(_CUT_LETTER)
     longest: int = 0
     for secret in secrets:
         for length in range(min(len(secret) - 1, len(text)), _FRAGMENT_MIN_CHARS - 1, -1):
@@ -312,6 +331,20 @@ def _mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> s
     if not longest:
         return text
     return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
+
+
+async def _longer_than_a_result(header: str, output: OutputWindow, ctx: ToolContext, fetched: bool) -> str:
+    """The result of a command whose output is longer than one result holds: kept whole in a file the result names
+    (item 4058); for a run that reads no kept file back, its start and its end. The secrets Dot holds and the values the
+    chats' cards hold are masked first, as the executor masks what it is shown, and their pieces at a cut."""
+    known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+    held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+    if not ctx.keep_long_output:
+        return f"{header}\n{output.render_without((*known, *held)).strip()}"
+    head, tail = output.retained_parts()
+    return await asyncio.to_thread(
+        _long_result, header, head, tail, output.dropped, ctx.workspace, fetched, ctx.output_chars, known, held
+    )
 
 
 def _drop_old_outputs(workspace: Path, folder_name: str) -> None:
@@ -444,7 +477,6 @@ def build_shell_tool() -> RegisteredTool:
         fetched: bool = assess_shell(
             args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
         ).fetches or await asyncio.to_thread(mentions_third_party, args.command, cwd, ctx.workspace)
-        head_part, tail_part = output.retained_parts()
         retained: str = output.retained().strip()
         text: str
         if not retained:
@@ -454,26 +486,8 @@ def build_shell_tool() -> RegisteredTool:
             # shown whole rather than its start, a count and its end, which is more than it showed before.)
             body: str = output.render().strip()
             text = f"{header}\n{body if len(body) >= len(retained) else retained}"
-        elif not ctx.keep_long_output:
-            # Nobody reads a kept file back for this run: the start and end it always showed, and no file.
-            text = f"{header}\n{output.render().strip()}"
         else:
-            # Longer than one result holds: kept whole in a file the result names (item 4058), masked first with
-            # the secrets Dot holds and the values the chats' cards hold, as the executor masks what it is shown.
-            known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
-            held_all: tuple[str, ...] = await asyncio.to_thread(all_held_values)
-            text = await asyncio.to_thread(
-                _long_result,
-                header,
-                head_part,
-                tail_part,
-                output.dropped,
-                ctx.workspace,
-                fetched,
-                ctx.output_chars,
-                known,
-                held_all,
-            )
+            text = await _longer_than_a_result(header, output, ctx, fetched)
         return ToolResult(text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched)
 
     tool = make_tool(
