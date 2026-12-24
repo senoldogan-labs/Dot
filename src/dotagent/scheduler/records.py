@@ -1,7 +1,8 @@
 """What the scheduler's records of the store's key/value table share (item 3660): one that cannot be read is moved aside
 and begun again, so that an unreadable row never stops the schedules, and the entries of schedules that no longer exist
 are dropped, but for a try still waiting, of which the scheduler tells the owner (item 3685). It imports nothing that
-starts runs, so that :mod:`dotagent.scheduler.plans` can use it.
+starts runs, so that :mod:`dotagent.scheduler.plans` can use it. The runs waiting for the Claude plan's reset are read
+with :func:`read_record` too (item 4066).
 """
 
 from collections.abc import Callable

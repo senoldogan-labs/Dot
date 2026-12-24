@@ -1564,6 +1564,8 @@ class RunDetail(FrozenModel):
     # "Chat space used" measures a step's prompt against: the run's scaffold event names it too, but a phone holds only
     # the newest events of a long run.
     context_tokens: int
+    # When the run goes on by itself after the plan's reset (epoch seconds, item 4066), ``None`` when it does not.
+    auto_resume_at: float | None = None
 
 
 class ReactionRequest(FrozenModel):

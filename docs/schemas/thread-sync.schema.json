@@ -1650,6 +1650,18 @@
             }
           ]
         },
+        "auto_resume_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auto Resume At"
+        },
         "children": {
           "items": {
             "$ref": "#/$defs/RunRecord"

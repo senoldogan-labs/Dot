@@ -89,6 +89,15 @@ final class RunEndWordsTests: XCTestCase {
         XCTAssertEqual(failureReasonWords("Internal error: KeyError: 'x'"), "Internal error: KeyError: 'x'")
     }
 
+    func testATaskSaysWhenItGoesOnByItselfWithTheDayWhenThatIsNotToday() {
+        let now: Date = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)).addingTimeInterval(3_600)
+        let english: Locale = Locale(identifier: "en_US")
+        let said: (TimeInterval) -> String = { goesOnWords(at: now.addingTimeInterval($0), now: now, format: .twentyFour, locale: english) }
+        XCTAssertEqual(said(5_400), String(localized: "Dot goes on by itself at \("02:30").", comment: "Usage limit card: when the task goes on by itself; the argument is the clock time"))
+        let day: String = now.addingTimeInterval(86_400).formatted(Date.FormatStyle(locale: english).weekday(.wide))
+        XCTAssertTrue(said(86_400).contains(day) && said(86_400).contains("01:00"), said(86_400))
+    }
+
     func testOtherEndsKeepTheirOwnDrawing() {
         XCTAssertNil(words(failureReason: plain, detail: raw, cutOff: true))
         XCTAssertNil(words(endReason: "partial", failureReason: plain, detail: raw))

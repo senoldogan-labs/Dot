@@ -37,6 +37,7 @@ from dotagent.agent.context_parts import ContextParts
 from dotagent.agent.handover import ChatSession
 from dotagent.agent.helper_reports import DetachedHelper
 from dotagent.agent.lanes import RoutedMessage
+from dotagent.agent.plan_limit_resumes import PlanLimitResumes
 from dotagent.agent.playbooks import PlaybookMeta
 from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.questions import QuestionOption
@@ -170,6 +171,7 @@ STORED: tuple[Stored, ...] = (
         "the `detached_helpers` key of the store's kv table",
         TypeAdapter(list[DetachedHelper]),
     ),
+    Stored("plan_limit_resumes", "PlanLimitResumes", "the `plan_limit_resumes` kv key", PlanLimitResumes),
     Stored(
         "untold_task_result",
         "UntoldTaskResult",

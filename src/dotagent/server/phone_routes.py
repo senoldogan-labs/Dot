@@ -339,6 +339,7 @@ POST /api/reports
 POST /api/rules/draft
 POST /api/rules/preview
 POST /api/runs
+POST /api/runs/{run_id}/auto-resume/cancel
 POST /api/runs/{run_id}/btw
 POST /api/runs/{run_id}/cancel
 POST /api/runs/{run_id}/handback

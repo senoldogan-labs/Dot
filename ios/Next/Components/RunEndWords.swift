@@ -113,3 +113,15 @@ private func nonEmpty(_ text: String?) -> String? {
     guard let trimmed: String = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
     return trimmed
 }
+
+/// When a task that the plan's limit ended goes on by itself (item 4066): the time, and the day when it is not today.
+func goesOnWords(at moment: Date, now: Date, format: TimestampFormat, locale: Locale) -> String {
+    let clock: String = clockWords(moment, format: format, locale: locale)
+    guard !Calendar.current.isDate(moment, inSameDayAs: now) else {
+        return String(localized: "Dot goes on by itself at \(clock).", comment: "Usage limit card: when the task goes on by itself; the argument is the clock time")
+    }
+    let day: String = moment.formatted(Date.FormatStyle(locale: locale).weekday(.wide))
+    return String(
+        localized: "Dot goes on by itself on \(day) at \(clock).",
+        comment: "Usage limit card: when the task goes on by itself on another day; the arguments are the weekday and the clock time")
+}

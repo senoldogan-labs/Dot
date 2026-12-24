@@ -653,11 +653,19 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   tried once more on its own at once, as a resumed run, when it had made no tool call with a side effect (nothing
   written, sent, paid, posted or deleted, no work handed to a helper, no question asked) and left no call without
   a result, so nothing it already did is done twice; the try is not tried again, a run that did any of those waits
-  for you, and so does every other end (a lasting error, the plan's limit, a stall, a limit, the goal check's no).
-  `[agent] resume = "off"` leaves that run to you too (item 3251). The chat's next queued message is not held by
+  for you, and so does every other end (a lasting error, a stall, a limit, the goal check's no).
+  `[agent] resume = "off"` leaves that run to you too (item 3251). A run you started in the app that the Claude
+  plan's usage limit ended goes on by itself a minute after the reset, with its held queue (item 4066); the
+  chat says when (`auto_resume_at`), and "Don't go on" cancels it (`POST /api/runs/{id}/auto-resume/cancel`). It goes
+  on once, also after Dot restarts or the Mac sleeps through the reset. A start that fails is tried again at most
+  three times, five minutes apart; then you are told once and the run waits for you. Your Resume tap, a starting
+  message, Stop, the emergency stop, or moving it to a picked model (item 4048) drops it; a waiting message goes on
+  after it. One that meets the limit again arms again only after a tool step, at most five times in a row; no
+  reset named, or `[agent] resume = "off"`, arms none. The chat's next queued message is not held by
   that failure, though: it starts on its own after a failed run, as after a done one, unless the model declined the
-  task, a limit (of minutes, tokens or the plan) or a stall ended it, which hold the queue until you resume it, as
-  your stop and the emergency stop do (item 3129). A queue held because the daemon crashed stays held while the
+  task, a limit (of minutes, tokens or the plan) or a stall ended it, which hold the queue until you resume it, or,
+  for the plan's limit, until the run goes on by itself after the reset (item 4066), as your stop and the
+  emergency stop do (item 3129). A queue held because the daemon crashed stays held while the
   resumed run works, and opens when that run ends done or fails in a way that moves the queue. The queue of a chat
   whose cut run the daemon did not resume when it started (a run of a messaging
   app, a schedule or `dotx`, a helper's, one with a call held back, or any with `[agent] resume = "off"`): nothing would
@@ -874,7 +882,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended
   done or failed, one message after the other (item 3129). Your stop, the emergency stop, the model declining the
   task, a limit (of minutes, tokens or the plan), a stall or a crash of the daemon holds the queue until you resume
-  it; a shutdown of the daemon does not, and once the run it cut off is resumed and the new run ends done or fails,
+  it, or, for the plan's limit, until the run goes on by itself after the reset (item 4066); a shutdown of the
+  daemon does not, and once the run it cut off is resumed and the new run ends done or fails,
   the queue goes on (a run the daemon does not resume on its own leaves its queue held for you, as after a crash). A
   stop also holds what was about to start (item 3722): a message queued behind a run that has ended and is still
   tidying up stays in the held queue, and a run still in its checks when you stop its chat, engage the emergency stop

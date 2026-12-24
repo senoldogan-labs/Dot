@@ -54,6 +54,12 @@ extension DaemonAPI {
         try await send("POST", "/api/runs/\(run)/resume", body: nil)
     }
 
+    /// Keep a run that the plan's limit ended from going on by itself after the reset
+    /// (`POST /api/runs/{id}/auto-resume/cancel`, item 4066): it waits for the owner.
+    public func cancelAutoResume(run: String) async throws(DaemonRequestError) -> RunDetail {
+        try await send("POST", "/api/runs/\(run)/auto-resume/cancel", body: nil)
+    }
+
     /// `resume(run:)` on the `model` the owner picked (item 4048); the chat's own model stays as it is.
     public func resume(run: String, on model: String) async throws(DaemonRequestError) -> RunRecord {
         try await send("POST", "/api/runs/\(run)/resume", body: Self.json(PickedModelBody(model: model)))
