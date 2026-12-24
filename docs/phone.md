@@ -1825,7 +1825,7 @@ clock, one and the same for all the sockets of a hold, and an event is one of
 
 and hears `{"kind": "done", "seq"}`, `{"kind": "refused", "seq", "reason"}` or `{"kind": "ended", "reason"}`, after
 which the socket closes. A `reason` is one word (`RefusalReason` and `EndReason` in the code), which the app has its own
-sentence for, and `seq` is the last message of those done together. A message of no events says that the phone is still
+sentence for, and `seq` is the message, or the last of those done together. A message of no events says that the phone is still
 there, and is when the Mac looks whether it was locked meanwhile. Messages that pile up are caught
 up with: the moves among them become one. A press, a scroll, a key or text that comes a second later than the others
 did is not done and answered `late`, so that nothing clicks in a picture the owner no longer sees. A button let go of

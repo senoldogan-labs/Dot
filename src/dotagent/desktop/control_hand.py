@@ -209,6 +209,9 @@ class ControlHand(threading.Thread):
         for event in merge_backlog(wanted):
             self._fling = None  # whatever comes after a scroll that runs out stops it
             self._do(lease, seq, event)
+            if self._stopped():
+                self._hold.end_lease(lease, "revoke")
+                return
         if not wanted and (over := self._judge.over()) is not None and over.ends is not None:
             self._hold.end_lease(lease, over.ends)
         if self._hold.holds(lease) and lease.hand is self:  # a message that the end cut off is not done
@@ -348,7 +351,7 @@ class ControlHand(threading.Thread):
                 self._told(ControlRefused(seq=seq, reason="keyboard_moved"))
                 return
             if self._stopped():
-                return  # the next round ends the hold
+                return  # which ends the hold too
             if not self._press(lease, press):
                 return
             time.sleep(_CHARACTER_S)

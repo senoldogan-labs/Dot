@@ -165,10 +165,11 @@ class TargetJudge:
     def _read(self, age_s: float) -> None:
         now: float = time.monotonic()
         if now - self._read_at > age_s:
-            self._windows = self._reader.windows()
-            self._read_at = now
-            if not self._windows:  # the menu bar alone is one: a list of none was not read (item 3825)
+            windows: tuple[WindowInfo, ...] = self._reader.windows()
+            if not windows:  # the menu bar alone is one: a list of none was not read (item 3825), nor is it kept
                 raise DesktopError("macOS listed no window on the screen", {})
+            self._windows = windows
+            self._read_at = now
 
     def _locked(self) -> Refusal | None:
         state: ScreenState = self._reader.screen_state(self._windows)

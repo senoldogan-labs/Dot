@@ -6,7 +6,15 @@ from dataclasses import dataclass, field
 import pytest
 
 from dotagent.core.errors import DesktopError
-from dotagent.desktop.control_events import ControlDown, ControlEvent, ControlKey, ControlMove, ControlText, ControlUp
+from dotagent.desktop.control_events import (
+    ControlDown,
+    ControlEvent,
+    ControlKey,
+    ControlMove,
+    ControlText,
+    ControlUp,
+    ControlWheel,
+)
 from dotagent.desktop.control_target import MacReader, MainDisplay, Refusal, TargetJudge
 from dotagent.desktop.types import Rect, ScreenState, WindowInfo
 
@@ -133,7 +141,12 @@ def _ends(mac: _Mac, event: ControlEvent) -> str | None:
 
 
 def test_a_mac_that_cannot_be_read_refuses() -> None:
-    assert _Mac(windows=()).judge().over() is None  # and is not over for it
+    judge = _Mac(windows=()).judge()
+    assert judge.over() is None  # and is not over for it
+    scroll = ControlWheel(kind="wheel", x=0.5, y=0.5, dx=0, dy=9, modifiers=())
+    for event, dragging in ((scroll, False), (scroll, False), (MOVE, True), (MOVE, True)):
+        refused = judge.refusal(event, dragging)  # nor does the next event go by the list that was not read
+        assert refused is not None and refused.reason == "unread"
     assert _Mac(windows=()).judge().refusal(_down(0.5, 0.5), dragging=False) is not None
 
     def broken() -> int | None:

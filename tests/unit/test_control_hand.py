@@ -168,7 +168,7 @@ def test_whatever_ends_it_lets_go_once_and_nothing_follows(monkeypatch: pytest.M
         assert len(desk.posted) == posted and desk.names().count("up") == 1
 
 
-def test_a_key_on_a_hold_of_the_pointer_alone_is_refused_and_not_said_to_be_done(
+def test_a_key_on_a_hold_of_the_pointer_alone_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with _desk(monkeypatch, Scope("main", frozenset({"pointer"}), 900)) as desk:
@@ -280,6 +280,18 @@ def test_the_stop_file_ends_a_fling_too(monkeypatch: pytest.MonkeyPatch) -> None
         desk.until(lambda: desk.names().count("wheel") >= 3)
         desk.stop.set()
         desk.until(lambda: desk.lease.ended == "revoke")
+
+
+def test_a_text_cut_off_by_the_stop_file_is_not_said_to_be_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(control_hand, "_CHARACTER_S", 0.02)
+    with _desk(monkeypatch) as desk:
+        events = [_text("x" * 100), _pointer("down", 0.5)]
+        now_ms = int(time.monotonic() * 1000)
+        desk.hand.submit(ControlBatch.model_validate({"seq": 1, "at_ms": now_ms, "events": events}))
+        desk.until(lambda: len(desk.posted) >= 4)
+        desk.stop.set()
+        desk.until(lambda: bool(desk.told))
+        assert [what.kind for what in desk.told] == ["ended"] and "down" not in desk.names()
 
 
 def test_a_drag_given_up_presses_no_escape_into_a_password_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
