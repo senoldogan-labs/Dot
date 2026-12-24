@@ -24,6 +24,16 @@ GEMINI_SAFETY_FINISHES: frozenset[str] = frozenset(
     }
 )
 
+# What Google documents for a call that carries no thought signature of the model it is sent to: one the client made
+# itself, or another model's.
+STAND_IN_SIGNATURE: str = "skip_thought_signature_validator"
+
+
+def checks_thought_signatures(model: str) -> bool:
+    """Whether ``model`` is a Gemini that answers HTTP 400 when the first call of a step of the current turn has no
+    thought signature: every Gemini from 3 on, the ``-latest`` names included (2.5 and earlier check none)."""
+    return model.startswith("gemini-") and not model.startswith(("gemini-1.", "gemini-2."))
+
 
 @dataclass(frozen=True, slots=True)
 class Gathered[T]:

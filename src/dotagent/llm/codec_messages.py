@@ -493,7 +493,11 @@ def _finish_of(stop_reason: str, has_calls: bool) -> FinishReason:
 
 
 def messages_reply(state: MessagesState) -> ModelReply:
-    ordered: list[BlockState] = [state.blocks[index] for index in sorted(state.blocks)]
+    # What came before a refusal is to be thrown away (Anthropic's page on refusals, item 4099): no word of it is an
+    # answer, and no call of it is run or sent back, one that was already whole included.
+    ordered: list[BlockState] = (
+        [] if state.stop_reason == "refusal" else [state.blocks[index] for index in sorted(state.blocks)]
+    )
     calls: list[ToolCall] = []
     raw: list[JsonObject] = []
     used: set[str] = set()
