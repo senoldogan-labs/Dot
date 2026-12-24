@@ -67,14 +67,19 @@ async def _opened(session: BrowserSession) -> PageView:
 _LONG_SCRIPT: str = "(document.documentElement.dataset.began = 'yes', new Promise(r => setTimeout(r, 1500)))"
 
 
-async def _until_admitted(hold: RemoteHold) -> None:
-    """Wait until a step is at work under the hold's admission, so a hold asked for is refused as finishing rather
-    than given at once. A script is admitted some way before it starts: :func:`_until_script_runs`."""
-    for _ in range(200):
-        if hold._writers or hold._workers:
-            return
-        await asyncio.sleep(0.05)
-    raise AssertionError("nothing began work under the hold")
+def _step_begun(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """An event set when ``run_step`` itself begins. Admission is not that state: ``_acting`` admits a call before
+    its tab is read, its landing is checked and the step's sights are taken, so a wait on the hold's writers could
+    return, and the hold asked for be refused as finishing, while no step had begun to wait for its control."""
+    began: asyncio.Event = asyncio.Event()
+    real = browser_session.run_step
+
+    async def begun(*args: object) -> object:
+        began.set()
+        return await real(*args)
+
+    monkeypatch.setattr(browser_session, "run_step", begun)
+    return began
 
 
 async def _until_script_runs(session: BrowserSession) -> None:
@@ -138,20 +143,23 @@ async def test_a_step_that_still_waits_for_its_control_is_waited_for_however_lon
     session, hold = held
     view = await _opened(session)
     save: str = _ref(view, "Save")
-    await _script(
-        session,
-        "const b = document.querySelector('button'); b.disabled = true; setTimeout(() => b.disabled = false, 1500)",
-    )
+    # Disabled until the test enables it below, not for a fixed time: the wait for run_step itself begins later
+    # than admission did, and a timer could run out before the hold is asked for on a loaded machine.
+    await _script(session, "document.querySelector('button').disabled = true")
     take = _phone(hold)
     monkeypatch.setattr("dotagent.desktop.remote_hold._WORKER_HANDOVER_S", 0.0)
+    began: asyncio.Event = _step_begun(monkeypatch)
     acting = asyncio.create_task(
         session.act("chat", [Step(action="click", ref=save)], False, refuse_secret_field, True)
     )
-    await _until_admitted(hold)
+    async with asyncio.timeout(10):
+        await began.wait()
     for _ in range(2):
         with pytest.raises(HoldRefused, match="finishing"):
             take()
         assert not acting.done()
+    page = session._threads["chat"].tabs[0].page
+    await page.evaluate("document.querySelector('button').disabled = false")
     assert "Saved" in (await acting).view.body
     assert take() is hold.lease
 
