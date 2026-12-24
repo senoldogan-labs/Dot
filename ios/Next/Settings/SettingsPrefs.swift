@@ -27,6 +27,8 @@ enum PrefKey {
     /// Whether a chat with Dot shows Dot's mascot in its header (item 3009, on until turned off); the web keeps its
     /// own under `dot.mascot`, in the browser.
     static let showMascot: String = "showMascot"
+    /// How large Dot's mascot stands in a chat with Dot (item 4064), a `MascotSize`; this phone only.
+    static let mascotSize: String = "mascotSize"
     /// Whether Dot's mascot and the bots' faces move while they work (item 3548, on until turned off); the web keeps
     /// its own under `dot.characters`, in the browser. This phone only: it never goes to the Mac.
     static let movingFaces: String = "movingFaces"
@@ -170,6 +172,44 @@ enum DotMessageStyle: String, CaseIterable, Sendable {
 
     /// The style kept under `raw`, the bubble when none is.
     static func chosen(_ raw: String) -> DotMessageStyle { DotMessageStyle(rawValue: raw) ?? .bubble }
+}
+
+/// Settings › Chat › Size (item 4064): how large Dot's mascot stands in a chat with Dot, its head and its empty chat.
+/// Medium is the size it had before the setting.
+enum MascotSize: String, CaseIterable, Sendable {
+    case small
+    case medium
+    case large
+
+    /// The mascot's side in the middle of the header, on no glass at all (items 3504 and 3605).
+    var head: CGFloat {
+        switch self {
+        case .small: 48
+        case .medium: 64
+        case .large: 88
+        }
+    }
+
+    /// The mascot's side in an empty chat.
+    var hero: CGFloat {
+        switch self {
+        case .small: 56
+        case .medium: 72
+        case .large: 104
+        }
+    }
+
+    /// How far the header's whole head (mascot, name and status word) stands below the bar's centre (items 3605 and
+    /// 3629). The larger the mascot the lower, by half of what it grew, so its top stays clear of the status bar.
+    var drop: CGFloat { head / 2 - 4 }
+
+    var title: String {
+        switch self {
+        case .small: String(localized: "Small", comment: "Settings › Chat › Size: Dot's mascot small (item 4064)")
+        case .medium: String(localized: "Medium", comment: "Settings › Chat › Size: Dot's mascot as it was (item 4064)")
+        case .large: String(localized: "Large", comment: "Settings › Chat › Size: Dot's mascot large (item 4064)")
+        }
+    }
 }
 
 /// Light, dark, or as the iPhone is.

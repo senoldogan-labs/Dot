@@ -12907,6 +12907,17 @@
         }
       }
     },
+    "Large": {
+      "comment": "Settings › Chat › Size: Dot's mascot large (item 4064)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Büyük"
+          }
+        }
+      }
+    },
     "Last 24 hours · read at %@": {
       "comment": "Diagnostics: rolling window and time the summary was read",
       "localizations": {
@@ -14061,7 +14072,7 @@
       }
     },
     "Medium": {
-      "comment": "Reasoning level",
+      "comment": "Reasoning level\nSettings › Chat › Size: Dot's mascot as it was (item 4064)",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23098,7 +23109,7 @@
       }
     },
     "Size": {
-      "comment": "File preview row: the file's size",
+      "comment": "File preview row: the file's size\nSettings › Chat: how large Dot's mascot stands (item 4064)",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23258,6 +23269,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yavaş"
+          }
+        }
+      }
+    },
+    "Small": {
+      "comment": "Settings › Chat › Size: Dot's mascot small (item 4064)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Küçük"
           }
         }
       }

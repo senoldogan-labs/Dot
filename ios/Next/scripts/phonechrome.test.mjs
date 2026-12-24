@@ -39,13 +39,14 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   // text scrolled under them (item 3699); the face itself wears no glass or background.
   assert.equal((head.match(/composerGlass|interactiveGlass|glassEffect|\.background\(/g) ?? []).length, 1);
   assert.match(head, /\.composerGlass\(in: Capsule\(\)\)/);
-  assert.match(head, /DotMascot\(session: session, feed: feed, size: Self\.side\)/);
+  assert.match(head, /DotMascot\(session: session, feed: feed, size: size\.head\)/);
   assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
-  const tokens = source("Design/Tokens");
-  const side = Number(tokens.match(/headerMascot: CGFloat = (\d+)/)[1]);
+  // Settings › Chat › Size (item 4064): Medium, the size before the setting, is 64 pt and stands 28 pt lower.
+  const sizes = source("Settings/SettingsPrefs").split("enum MascotSize")[1].split("var hero")[0];
+  const side = Number(sizes.match(/case \.medium: (\d+)/)[1]);
   assert.equal(side, 64, "the header mascot is 64 pt (item 3605), bigger than the 40 pt glass circle it was in");
-  assert.match(tokens, /headerMascotDrop: CGFloat = 28/, "and its head stands 28 pt lower (item 3629)");
-  assert.match(head, /\.offset\(y: showsPlayer \? Metric\.headerMascotDrop : 0\)/);
+  assert.match(source("Settings/SettingsPrefs"), /var drop: CGFloat \{ head \/ 2 - 4 \}/, "and its head stands lower (item 3629)");
+  assert.match(head, /\.offset\(y: showsPlayer \? size\.drop : 0\)/);
   const chat = source("App/ChatScreen");
   assert.match(chat, /\.toolbarBackground\(\.hidden, for: \.navigationBar\)/);
   assert.match(chat, /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);

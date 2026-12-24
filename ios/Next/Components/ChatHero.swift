@@ -11,12 +11,12 @@ struct ChatHero: View {
     let name: String
     /// Dot's mascot in place of the face (item 3067), in a truly empty chat with Dot alone; `nil` for every other
     /// chat, whose face stands as before. While it shows, the header's small mascot stands down.
-    var mascot: (session: MascotSession, feed: MascotFeed)?
+    var mascot: (session: MascotSession, feed: MascotFeed, size: CGFloat)?
 
     var body: some View {
         VStack(spacing: Space.xs) {
             if let mascot {
-                DotMascot(session: mascot.session, feed: mascot.feed, size: Metric.heroFace)
+                DotMascot(session: mascot.session, feed: mascot.feed, size: mascot.size)
             } else {
                 BotFace(id: id, look: look, size: Metric.heroFace)
             }

@@ -309,11 +309,12 @@ struct MascotHead: View {
     let atWork: MascotAtWork?
     let session: MascotSession
     let feed: MascotFeed
+    /// Settings › Chat › Size (item 4064).
+    let size: MascotSize
     var showsPlayer: Bool = true
     /// The size of the capsule with the name and status word, which the chat fades its transcript under (item 4074).
     let wordsSized: (CGSize) -> Void
 
-    static let side: CGFloat = Metric.headerMascot
     /// The glass capsule's room above and below the name and status word (item 3629); the chat's
     /// `headerClearance` counts it in the head's height, so the two cannot drift.
     static let titleVerticalPadding: CGFloat = Space.xxs
@@ -322,7 +323,7 @@ struct MascotHead: View {
         VStack(spacing: 0) {
             if showsPlayer {
                 // No circle, no material: the character stands on the chat itself (item 3504).
-                DotMascot(session: session, feed: feed, size: Self.side)
+                DotMascot(session: session, feed: feed, size: size.head)
             }
             // The name and the status word on a capsule of their own, with the composer's fill in its glass: bare
             // (item 3629), and on clear glass (item 3699), they could not be read over text scrolled under the header.
@@ -345,7 +346,7 @@ struct MascotHead: View {
         // The whole head stands a little lower while it holds the player (item 3605); the name alone keeps
         // the bar's centre, the layout and the 44 pt target stay where they were, and the chat reserves the
         // drop under the bar (`headerClearance`).
-        .offset(y: showsPlayer ? Metric.headerMascotDrop : 0)
+        .offset(y: showsPlayer ? size.drop : 0)
         .contentShape(Rectangle())
         .animation(.easeInOut(duration: 0.25), value: atWork)
         .accessibilityElement(children: .ignore)

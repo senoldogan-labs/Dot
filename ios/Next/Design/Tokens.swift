@@ -217,14 +217,6 @@ enum Metric {
     /// and the two controls on a 375 pt phone. Wider, the bar moves the whole head aside (item 4039).
     static let headerHeadWidth: CGFloat = 150
     static let floatingControl: CGFloat = 38.5
-    /// Dot's mascot in the middle of a chat's header, on no glass at all: the character stands on the chat
-    /// itself, bigger than the round glass circle it sat in before (item 3504), and larger still at the
-    /// owner's ask (item 3605).
-    static let headerMascot: CGFloat = 64
-    /// How far the header's whole head — mascot, name and status word — stands below the bar's centre
-    /// (items 3605 and 3629): lower, clear of the Dynamic Island and the status bar, so the mascot's whole
-    /// animation shows while a run works, with the 44 pt target kept.
-    static let headerMascotDrop: CGFloat = 28
     static let bubbleFraction: CGFloat = 0.85
     /// Dot's bubble may be wider than the owner's: its answers are longer, and fewer lines read faster (item 2122).
     static let answerBubbleFraction: CGFloat = 0.92

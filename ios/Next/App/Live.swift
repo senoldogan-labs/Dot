@@ -1109,6 +1109,8 @@ struct BotNewChat: View {
     private var bot: Bot? { model.bots.first { $0.id == botId } }
     /// Settings › Chat › Show Dot in chats (item 3009): Dot in the header of a new chat with Dot as in the chat it starts.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
+    /// Settings › Chat › Size (item 4064): the greeting's mascot, as in the empty chat it becomes.
+    @AppStorage(PrefKey.mascotSize) private var mascotSize: MascotSize = .medium
     /// Settings › Chat › Messages › Show the day in a new chat (item 3553): off until turned on, kept on this phone.
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
     /// The day's activity and away card, read only while the day shows; `nil` before they land and whenever it
@@ -1140,7 +1142,8 @@ struct BotNewChat: View {
     private var mascotHead: MascotHead? {
         guard showsMascot, team == nil, botId == dotAgentId, let botChat else { return nil }
         return MascotHead(
-            name: botChat.record.name, atWork: nil, session: mascot, feed: mascotFeed, showsPlayer: false, wordsSized: { _ in })
+            name: botChat.record.name, atWork: nil, session: mascot, feed: mascotFeed, size: mascotSize, showsPlayer: false,
+            wordsSized: { _ in })
     }
 
     /// Dot's welcome stands while Dot has no chat at all (item 2185): the list is read and empty.
@@ -1332,7 +1335,7 @@ struct BotNewChat: View {
     private func greeting(_ bot: Bot) -> some View {
         VStack(spacing: Space.s) {
             if mascotGreeting {
-                DotMascot(session: mascot, feed: mascotFeed, size: 72)
+                DotMascot(session: mascot, feed: mascotFeed, size: mascotSize.hero)
             } else {
                 BotFace(id: bot.id, look: bot.record.look, size: 72)
             }

@@ -309,4 +309,15 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(session.state, .idle, "switching back on does not replay it")
         XCTAssertEqual(session.playId, DotEngine.MascotState.idle.rawValue)
     }
+
+    /// Item 4064: whatever the size, the head's top stays where Medium's is, clear of the status bar, and Medium is what
+    /// stood before the setting.
+    func testEachMascotSizeKeepsTheHeadsTopInPlace() {
+        XCTAssertEqual(MascotSize.medium.head, 64)
+        XCTAssertEqual(MascotSize.medium.hero, 72)
+        XCTAssertEqual(MascotSize.medium.drop, 28)
+        for size in MascotSize.allCases {
+            XCTAssertEqual(size.drop - size.head / 2, MascotSize.medium.drop - MascotSize.medium.head / 2, "\(size)")
+        }
+    }
 }
