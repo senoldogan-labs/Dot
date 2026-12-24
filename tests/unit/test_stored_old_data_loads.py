@@ -155,11 +155,12 @@ MODELS: dict[str, type[BaseModel]] = {
 NOT_YET: frozenset[str] = frozenset()
 
 # Read from storage by Dot but not kept by it across releases: what another program or server answered, and a
-# message between two processes that start together. Each is read as it is written in the same release.
+# message between two processes that start together, or a phone and the daemon (the control socket's hello and
+# batches are sent and read live and kept nowhere). Each is read as it is written in the same release.
 OUTSIDE: frozenset[str] = frozenset(
     {
-        "AnswerBody", "ApnsRefusal", "BridgeRequest", "HealthView", "OAuthMetadata", "OAuthToken",
-        "PermissionsView", "PointerCommand", "Probe", "ProofView",
+        "AnswerBody", "ApnsRefusal", "BridgeRequest", "ControlBatch", "ControlHello", "HealthView", "OAuthMetadata",
+        "OAuthToken", "PermissionsView", "PointerCommand", "Probe", "ProofView",
         "ProtectedResourceMetadata", "RoutedMessage", "model", "_Answer", "_AnthropicMessage", "_CrateAnswer",
         "_DaemonNight", "_Health", "_Listing", "_ModelList", "_OllamaAnswer", "_PullRecord", "_PypiAnswer", "_Reply",
         "_Message", "_NpmVersion", "_RevokeAnswer", "_SearxAnswer", "_Serve", "_Status",
