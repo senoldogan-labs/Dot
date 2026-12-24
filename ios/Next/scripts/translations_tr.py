@@ -979,7 +979,6 @@ TR: dict[str, str] = {
     "Version": "Sürüm",
     "Waiting on you": "Seni bekliyor",
     "Waits for your answer about the deposit": "Kapora için yanıtını bekliyor",
-    "Watch the Mac": "Mac'i izle",
     "Weekly client mail": "Haftalık müşteri e-postası",
     "Which invoices are overdue": "Hangi faturaların vadesi geçti",
     "Why does the parser test fail only on CI?": "Ayrıştırıcı testi neden yalnızca CI'da başarısız oluyor?",

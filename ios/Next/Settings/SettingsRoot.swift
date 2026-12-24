@@ -152,6 +152,7 @@ struct SettingsSheet: View {
                 PageRow(page: .agents, systemImage: "person.2", title: String(localized: "Agents", comment: "Title of the agents list"), description: nil, detail: nil)
             }
             GroupedSection(header: SettingsSection.devices.title, footer: nil) {
+                WatchMacRow()
                 PageRow(page: .mac, systemImage: "iphone", title: String(localized: "Devices", comment: "Access row: the phones paired with Dot"), description: nil, detail: nil)
                     .accessibilityIdentifier("settings.devices")
             }

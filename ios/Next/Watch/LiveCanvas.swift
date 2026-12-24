@@ -118,12 +118,62 @@ final class H264Feeder: @unchecked Sendable {
     }
 }
 
-/// What the owner's touches on a held run's picture become (`InputPipe` sends them).
+/// What the owner's touches on a held picture become: a run's page (`RunControl`) or the Mac (`MacControl`).
 @MainActor
 protocol CanvasControl: AnyObject {
+    /// How long a finger rests before it is a press.
+    var pressSeconds: TimeInterval { get }
+    /// What VoiceOver says of the picture while it is held.
+    var spokenHint: String { get }
+    /// The canvas whose touches come here from now on, to be told where the pointer is.
+    func attached(to canvas: LiveCanvas)
     func tap(at place: PictureFraction, clicks: Int)
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat)
-    func press(_ phase: UIGestureRecognizer.State, at place: PictureFraction)
+    /// The finger left the scroll at `velocity`, points a second of the picture.
+    func scrollEnded(velocity: CGVector, at place: PictureFraction, drawnWidth: CGFloat)
+    /// `travel` is how far the finger is from where it was pressed, in points of the screen.
+    func press(_ phase: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat)
+    /// A tap with two fingers.
+    func secondTap(at place: PictureFraction)
+}
+
+/// A page's: it has no pointer of the phone's, no scroll that runs out and no second button.
+extension CanvasControl {
+    var pressSeconds: TimeInterval { 0.45 }
+    var spokenHint: String {
+        String(localized: "You control this page.", comment: "VoiceOver hint: the owner holds the run's page and touches go to it")
+    }
+    func attached(to canvas: LiveCanvas) {}
+    func scrollEnded(velocity: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {}
+    func secondTap(at place: PictureFraction) {}
+}
+
+/// The pointer over the picture: a ring that reads on a light and on a dark window.
+private final class PointerMark: UIView {
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 22, height: 22))
+        isUserInteractionEnabled = false
+        layer.cornerRadius = 11
+        layer.borderWidth = 2.5
+        layer.borderColor = UIColor.white.cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.9
+        layer.shadowRadius = 1.5
+        layer.shadowOffset = .zero
+        backgroundColor = UIColor.black.withAlphaComponent(0.12)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { preconditionFailure("not made from a storyboard") }
+
+    func pulse() {
+        transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        backgroundColor = UIColor.white.withAlphaComponent(0.6)
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.transform = .identity
+            self.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+        }
+    }
 }
 
 /// A scroll view that fits its picture, zooms it from 1x to 5x (two fingers, or a double tap while only watched), keeps
@@ -145,12 +195,18 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     var onWatchTap: (() -> Void)?
 
     private var fitted: CGSize = .zero
+    private var laidOut: CGSize = .zero
     private var lastTap: (at: Date, point: CGPoint, clicks: Int)?
     private let watchTap: UITapGestureRecognizer = UITapGestureRecognizer()
     private let zoomTap: UITapGestureRecognizer = UITapGestureRecognizer()
     private let controlTap: UITapGestureRecognizer = UITapGestureRecognizer()
     private let controlDrag: UIPanGestureRecognizer = UIPanGestureRecognizer()
     private let controlPress: UILongPressGestureRecognizer = UILongPressGestureRecognizer()
+    private let controlSecond: UITapGestureRecognizer = UITapGestureRecognizer()
+    private var pressedAt: CGPoint = .zero
+    /// The pointer of a trackpad under the picture, drawn here at once: the Mac's own comes with the picture, later.
+    private let pointer: PointerMark = PointerMark()
+    private var pointerPlace: PictureFraction?
 
     init(picture: UIView) {
         self.picture = picture
@@ -172,10 +228,13 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         controlTap.addTarget(self, action: #selector(controlTapped(_:)))
         controlDrag.maximumNumberOfTouches = 1
         controlDrag.addTarget(self, action: #selector(controlDragged(_:)))
-        controlPress.minimumPressDuration = 0.45
         controlPress.addTarget(self, action: #selector(controlPressed(_:)))
         controlDrag.require(toFail: controlPress)
-        for recognizer in [watchTap, zoomTap, controlTap, controlDrag, controlPress] { picture.addGestureRecognizer(recognizer) }
+        controlSecond.numberOfTouchesRequired = 2
+        controlSecond.addTarget(self, action: #selector(controlSecondTapped(_:)))
+        for recognizer in [watchTap, zoomTap, controlTap, controlDrag, controlPress, controlSecond] { picture.addGestureRecognizer(recognizer) }
+        pointer.isHidden = true
+        addSubview(pointer)
         picture.isUserInteractionEnabled = true
         // The picture itself is what VoiceOver stops at (item 3969), as in `ZoomableImage`: the label and hint sat on
         // this scroll view, which is no accessibility element, so they were never read. The value (status, frames a
@@ -204,13 +263,19 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         controlTap.isEnabled = controlling
         controlDrag.isEnabled = controlling
         controlPress.isEnabled = controlling
+        controlSecond.isEnabled = controlling
+        if let control {
+            controlPress.minimumPressDuration = control.pressSeconds
+            control.attached(to: self)
+        } else {
+            show(pointer: nil)
+        }
         // While the page is used, one finger is the page's: the picture moves with two.
         panGestureRecognizer.minimumNumberOfTouches = controlling ? 2 : 1
         // The zoom hint is only for watching: while the page is held, touches go to the page, not the picture. This
         // runs on every SwiftUI update, so an unchanged hint is not rewritten under VoiceOver's finger.
-        let hint: String = controlling
-            ? String(localized: "You control this page.", comment: "VoiceOver hint: the owner holds the run's page and touches go to it")
-            : String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
+        let hint: String = control?.spokenHint
+            ?? String(localized: "Pinch to zoom, double-tap to zoom in", comment: "VoiceOver hint: how to zoom the live picture")
         if picture.accessibilityHint != hint { picture.accessibilityHint = hint }
     }
 
@@ -220,14 +285,50 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         let scale: CGFloat = min(bounds.width / pictureSize.width, bounds.height / pictureSize.height)
         let size: CGSize = CGSize(width: (pictureSize.width * scale).rounded(), height: (pictureSize.height * scale).rounded())
         if size != fitted {
+            // The keyboard takes height, not width: the picture stays as large as it was and shows the pointer's place,
+            // rather than shrink to a stamp above it.
+            let shrunk: Bool = control != nil && bounds.width == laidOut.width && fitted.width > 0
+            let zoom: CGFloat = shrunk ? min(max(zoomScale * fitted.width / size.width, minimumZoomScale), maximumZoomScale) : zoomScale
             fitted = size
-            let zoom: CGFloat = zoomScale
             zoomScale = 1
             picture.frame = CGRect(origin: .zero, size: size)
             contentSize = size
             zoomScale = zoom
+            centre()
+            if let pointerPlace { reveal(pointerPlace) }
         }
+        laidOut = bounds.size
         centre()
+        placePointer()
+    }
+
+    /// Where the pointer is, drawn over the picture; `nil` takes the mark away.
+    func show(pointer place: PictureFraction?) {
+        pointerPlace = place
+        pointer.isHidden = place == nil
+        placePointer()
+    }
+
+    /// The pointer pressed: the mark answers the finger before the Mac's picture can.
+    func pulsePointer() { pointer.pulse() }
+
+    /// Moves a zoomed picture so that `place` is in sight, a little inside the edge.
+    func reveal(_ place: PictureFraction) {
+        guard zoomScale > 1 else { return }
+        let point: CGPoint = CGPoint(x: place.x * contentSize.width, y: place.y * contentSize.height)
+        func offset(_ at: CGFloat, now: CGFloat, length: CGFloat, whole: CGFloat) -> CGFloat {
+            let margin: CGFloat = min(56, length / 4)
+            guard whole > length else { return now }
+            return min(max(min(max(now, at - length + margin), at - margin), 0), whole - length)
+        }
+        contentOffset = CGPoint(
+            x: offset(point.x, now: contentOffset.x, length: bounds.width, whole: contentSize.width),
+            y: offset(point.y, now: contentOffset.y, length: bounds.height, whole: contentSize.height))
+    }
+
+    private func placePointer() {
+        guard let pointerPlace else { return }
+        pointer.center = CGPoint(x: pointerPlace.x * contentSize.width, y: pointerPlace.y * contentSize.height)
     }
 
     private func centre() {
@@ -239,6 +340,7 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centre()
+        placePointer()
         updateSpokenValue()
     }
 
@@ -311,15 +413,30 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func controlDragged(_ recognizer: UIPanGestureRecognizer) {
-        guard recognizer.state == .changed else { return }
-        let moved: CGPoint = recognizer.translation(in: picture)
-        recognizer.setTranslation(.zero, in: picture)
         let place: PictureFraction = clampedFraction(recognizer.location(in: picture))
-        control?.scroll(by: CGVector(dx: moved.x, dy: moved.y), at: place, drawnWidth: picture.bounds.width)
+        switch recognizer.state {
+        case .changed:
+            let moved: CGPoint = recognizer.translation(in: picture)
+            recognizer.setTranslation(.zero, in: picture)
+            control?.scroll(by: CGVector(dx: moved.x, dy: moved.y), at: place, drawnWidth: picture.bounds.width)
+        case .ended, .cancelled, .failed:
+            let left: CGPoint = recognizer.state == .ended ? recognizer.velocity(in: picture) : .zero
+            control?.scrollEnded(velocity: CGVector(dx: left.x, dy: left.y), at: place, drawnWidth: picture.bounds.width)
+        default:
+            break
+        }
+    }
+
+    @objc private func controlSecondTapped(_ recognizer: UITapGestureRecognizer) {
+        guard let place: PictureFraction = fraction(recognizer.location(in: picture)) else { return }
+        control?.secondTap(at: place)
     }
 
     @objc private func controlPressed(_ recognizer: UILongPressGestureRecognizer) {
-        control?.press(recognizer.state, at: clampedFraction(recognizer.location(in: picture)))
+        let onScreen: CGPoint = recognizer.location(in: nil)
+        if recognizer.state == .began { pressedAt = onScreen }
+        control?.press(
+            recognizer.state, at: clampedFraction(recognizer.location(in: picture)), travel: hypot(onScreen.x - pressedAt.x, onScreen.y - pressedAt.y))
     }
 }
 

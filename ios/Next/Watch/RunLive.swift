@@ -450,7 +450,7 @@ struct RunLiveScreen: View {
         ) {
             foot
         }
-        .background { KeyCatcher(active: $typing, control: follow.control).frame(width: 1, height: 1).opacity(0.01) }
+        .background { KeyCatcher(active: typing, taker: follow.control).frame(width: 1, height: 1).opacity(0.01) }
         .onChange(of: follow.control.controlling) { _, controlling in
             if !controlling {
                 typing = false
@@ -549,20 +549,27 @@ struct RunLiveScreen: View {
 
 // MARK: The keyboard
 
-/// An invisible view that takes the phone's keyboard while `active`, and hands what is typed to the page: text, Return
-/// as Enter, ⌫ as Backspace.
+/// What is typed on the phone's keyboard while a page or the Mac is held.
+@MainActor
+protocol KeyTaker: AnyObject {
+    func type(_ text: String)
+    func enter()
+    func backspace()
+}
+
+/// An invisible view that takes the phone's keyboard while `active`, and hands what is typed to `taker`.
 struct KeyCatcher: UIViewRepresentable {
-    @Binding var active: Bool
-    let control: RunControl
+    let active: Bool
+    let taker: any KeyTaker
 
     func makeUIView(context: Context) -> KeyCatcherView {
         let view: KeyCatcherView = KeyCatcherView()
-        view.control = control
+        view.taker = taker
         return view
     }
 
     func updateUIView(_ view: KeyCatcherView, context: Context) {
-        view.control = control
+        view.taker = taker
         if active, !view.isFirstResponder {
             view.becomeFirstResponder()
         } else if !active, view.isFirstResponder {
@@ -572,7 +579,7 @@ struct KeyCatcher: UIViewRepresentable {
 }
 
 final class KeyCatcherView: UIView, UIKeyInput {
-    weak var control: RunControl?
+    weak var taker: (any KeyTaker)?
     var autocorrectionType: UITextAutocorrectionType = .no
     var autocapitalizationType: UITextAutocapitalizationType = .none
     var spellCheckingType: UITextSpellCheckingType = .no
@@ -583,19 +590,21 @@ final class KeyCatcherView: UIView, UIKeyInput {
     var returnKeyType: UIReturnKeyType = .default
 
     override var canBecomeFirstResponder: Bool { true }
+    /// No undo, copy or paste of the phone's on three fingers: they are on the picture of another computer.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
     var hasText: Bool { true }
 
     func insertText(_ text: String) {
         MainActor.assumeIsolated {
             if text == "\n" {
-                control?.key("Enter")
+                taker?.enter()
             } else {
-                control?.type(text)
+                taker?.type(text)
             }
         }
     }
 
     func deleteBackward() {
-        MainActor.assumeIsolated { control?.key("Backspace") }
+        MainActor.assumeIsolated { taker?.backspace() }
     }
 }

@@ -2274,6 +2274,17 @@
         }
       }
     },
+    "A password manager can only be used on the Mac itself.": {
+      "comment": "Using the Mac: a tap on a password manager did nothing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şifre yöneticisi yalnızca Mac'in başında kullanılır."
+          }
+        }
+      }
+    },
     "A picture Dot made": {
       "comment": "VoiceOver: a picture the run made, in the strip under its answer",
       "localizations": {
@@ -3538,6 +3549,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Araba servisini de ayarla"
+          }
+        }
+      }
+    },
+    "Another phone is using the Mac.": {
+      "comment": "Using the Mac failed: another phone holds it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i başka bir telefon kullanıyor."
+          }
+        }
+      }
+    },
+    "Another window took the keyboard, so typing stopped.": {
+      "comment": "Using the Mac: the keyboard focus moved while text was typed",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir pencere öne geçti, yazma durdu."
           }
         }
       }
@@ -5508,6 +5541,17 @@
         }
       }
     },
+    "Click where the text should go first.": {
+      "comment": "Using the Mac: no app has the keyboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce yazının gideceği yere tıkla."
+          }
+        }
+      }
+    },
     "Clicked “Thu 15:30”": {
       "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
@@ -5719,6 +5763,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komut"
+          }
+        }
+      }
+    },
+    "Command key": {
+      "comment": "VoiceOver: a modifier key of the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command tuşu"
           }
         }
       }
@@ -6226,6 +6281,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Göreve devam ediliyor…"
+          }
+        }
+      }
+    },
+    "Control key": {
+      "comment": "VoiceOver: a modifier key of the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control tuşu"
+          }
+        }
+      }
+    },
+    "Control of the Mac ended.": {
+      "comment": "Using the Mac ended for another reason",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in kontrolü bitti."
           }
         }
       }
@@ -6770,7 +6847,7 @@
       }
     },
     "Delete": {
-      "comment": "Browser: delete the profile\nConfirmation button that deletes a chat\nSchedule menu: delete\nVault: removes an item",
+      "comment": "Browser: delete the profile\nConfirmation button that deletes a chat\nSchedule menu: delete\nVault: removes an item\nVoiceOver: the Mac's Delete key, which erases to the left",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7579,6 +7656,17 @@
         }
       }
     },
+    "Done using it": {
+      "comment": "Button while the phone controls the Mac: gives the mouse and keyboard back",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanmayı bitir"
+          }
+        }
+      }
+    },
     "Done, failed or blocked": {
       "comment": "Push kind: a task ended",
       "localizations": {
@@ -7927,6 +8015,17 @@
         }
       }
     },
+    "Dot could not use the Mac's mouse and keyboard. On the Mac, allow Dot in System Settings › Privacy & Security › Accessibility.": {
+      "comment": "Using the Mac from the phone failed: the Mac's permission is missing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, Mac'in faresini ve klavyesini kullanamadı. Mac'te Sistem Ayarları › Gizlilik ve Güvenlik › Erişilebilirlik bölümünde Dot'a izin ver."
+          }
+        }
+      }
+    },
     "Dot could not verify it can restart automatically. It was not stopped.": {
       "comment": "System: the Mac could not check that Dot can start again",
       "localizations": {
@@ -8182,6 +8281,17 @@
         }
       }
     },
+    "Dot is finishing a step…": {
+      "comment": "Button that takes the Mac: Dot's own work on the screen ends first",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot bir adımı bitiriyor…"
+          }
+        }
+      }
+    },
     "Dot is not paired with a Mac.": {
       "comment": "Talk: the button was pressed with no paired Mac",
       "localizations": {
@@ -8200,6 +8310,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot bir Mac ile eşleşmemiş. Ayarlar › Ses'te Bu cihaz'ı seç."
+          }
+        }
+      }
+    },
+    "Dot is still busy on the Mac's screen. Try again in a moment.": {
+      "comment": "Using the Mac failed: Dot's own step did not end in time",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot hâlâ Mac'in ekranında çalışıyor. Birazdan yeniden dene."
           }
         }
       }
@@ -8427,6 +8548,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki Dot bir hatayla yanıt verdi. Tekrar dene; sürerse Mac'indeki Dot'u yeniden başlat."
+          }
+        }
+      }
+    },
+    "Dot on your Mac is too old for this. Update it first.": {
+      "comment": "Using the Mac failed: the Mac's Dot has no such route",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'indeki Dot bunun için eski. Önce onu güncelle."
           }
         }
       }
@@ -8978,6 +9110,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çalışmıyor"
+          }
+        }
+      }
+    },
+    "Down arrow": {
+      "comment": "VoiceOver: an arrow key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aşağı ok"
           }
         }
       }
@@ -9588,6 +9731,17 @@
         }
       }
     },
+    "Escape": {
+      "comment": "VoiceOver: the Escape key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escape"
+          }
+        }
+      }
+    },
     "Evening check-in": {
       "comment": "Activity: name of the section whose read failed\nActivity: what Dot writes at the end of the day",
       "localizations": {
@@ -9920,6 +10074,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onaylamak için Face ID gerekir; burada parola kabul edilmez."
+          }
+        }
+      }
+    },
+    "Face ID is not set up on this phone, and the Mac is only given to a face it knows.": {
+      "comment": "Using the Mac failed: no Face ID on this phone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu telefonda Face ID kurulu değil. Mac yalnızca tanıdığı bir yüze verilir."
           }
         }
       }
@@ -10266,7 +10431,7 @@
       }
     },
     "Finish": {
-      "comment": "Tool row of Dot's own tool: the run gives its answer",
+      "comment": "Short button while the phone controls the Mac: gives the mouse and keyboard back\nTool row of Dot's own tool: the run gives its answer",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -12871,6 +13036,17 @@
         }
       }
     },
+    "Left arrow": {
+      "comment": "VoiceOver: an arrow key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sol ok"
+          }
+        }
+      }
+    },
     "Lesson 2 of 5: proposals go down, sizes come up.": {
       "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
@@ -14054,6 +14230,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eksik"
+          }
+        }
+      }
+    },
+    "Mission Control": {
+      "comment": "Menu while the phone controls the Mac: shows all windows; Apple's own name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mission Control"
           }
         }
       }
@@ -16470,6 +16657,17 @@
         }
       }
     },
+    "Nothing was touched for five minutes, so the Mac took control back.": {
+      "comment": "Using the Mac ended: idle",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beş dakika dokunulmadı, kontrol Mac'e döndü."
+          }
+        }
+      }
+    },
     "Nothing yet today": {
       "comment": "Speed › Day by day: no sample today",
       "localizations": {
@@ -17479,7 +17677,7 @@
       }
     },
     "Opens the Mac's live screen; nothing plays until you open it.": {
-      "comment": "Activity screen: footer under Watch the Mac",
+      "comment": "Activity screen: footer under See and use the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -17595,6 +17793,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Operasyon"
+          }
+        }
+      }
+    },
+    "Option key": {
+      "comment": "VoiceOver: a modifier key of the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option tuşu"
           }
         }
       }
@@ -20383,7 +20592,7 @@
       }
     },
     "Return": {
-      "comment": "General › Messages: Return sends (item 3542)",
+      "comment": "General › Messages: Return sends (item 3542)\nVoiceOver: the Return key",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -20510,6 +20719,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Doğru"
+          }
+        }
+      }
+    },
+    "Right arrow": {
+      "comment": "VoiceOver: an arrow key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sağ ok"
           }
         }
       }
@@ -21482,6 +21702,17 @@
         }
       }
     },
+    "See and use the Mac": {
+      "comment": "Activity screen row: opens the Mac's live screen, which the phone can also control",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i gör ve kullan"
+          }
+        }
+      }
+    },
     "See the attachments.": {
       "comment": "Message text for a send with only attached files",
       "localizations": {
@@ -22187,6 +22418,17 @@
         }
       }
     },
+    "Shift key": {
+      "comment": "VoiceOver: a modifier key of the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift tuşu"
+          }
+        }
+      }
+    },
     "Short one": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -22852,6 +23094,28 @@
         }
       }
     },
+    "Slide to move the pointer, tap to click, two fingers to scroll.": {
+      "comment": "VoiceOver hint of the trackpad for the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İmleci götürmek için kaydır, tıklamak için dokun, sayfayı kaydırmak için iki parmak kullan."
+          }
+        }
+      }
+    },
+    "Slide: pointer · Tap: click · Hold: drag\nTwo fingers: slide to scroll, tap for right click": {
+      "comment": "On the trackpad for the Mac until it is touched; two lines",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydır: imleç · Dokun: tıkla · Basılı tut: sürükle\nİki parmak: kaydırınca sayfa kayar, dokununca sağ tık"
+          }
+        }
+      }
+    },
     "Slow": {
       "comment": "Call settings: the voice speaks slower than usual",
       "localizations": {
@@ -22892,6 +23156,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bazı adımlarda denetim yok ya da hata tablosu eksik: düzenle veya yeniden yaz."
+          }
+        }
+      }
+    },
+    "Someone used the Mac's own mouse or keyboard, so it has control again.": {
+      "comment": "Using the Mac ended: the Mac's own input was used",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in kendi faresi veya klavyesi kullanıldı, kontrol Mac'e döndü."
           }
         }
       }
@@ -22991,6 +23266,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ botunu böl: %2$@"
+          }
+        }
+      }
+    },
+    "Spotlight": {
+      "comment": "Menu while the phone controls the Mac: opens macOS search; Apple's own name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight"
           }
         }
       }
@@ -23382,6 +23668,17 @@
         }
       }
     },
+    "Stop is on, so nothing moves the Mac. Turn it off first.": {
+      "comment": "Using the Mac failed: the emergency stop is on",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur açık, Mac'i hiçbir şey kullanamaz. Önce onu kapat."
+          }
+        }
+      }
+    },
     "Stop reading": {
       "comment": "Message menu: stops reading the message aloud",
       "localizations": {
@@ -23433,6 +23730,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buradan düzenlemek için çalışan görevi durdur."
+          }
+        }
+      }
+    },
+    "Stop was pressed on the Mac, so control ended.": {
+      "comment": "Using the Mac ended: the emergency stop",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'te Durdur'a basıldı, kontrol bitti."
           }
         }
       }
@@ -23812,6 +24120,17 @@
         }
       }
     },
+    "Tab": {
+      "comment": "VoiceOver: the Tab key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab"
+          }
+        }
+      }
+    },
     "Tab bar · regular": {
       "comment": "Symbol sample sheet: a context and the symbol weight used there",
       "localizations": {
@@ -23951,6 +24270,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu alan adlarını programın kapsamından çıkarır"
+          }
+        }
+      }
+    },
+    "Taking the Mac…": {
+      "comment": "Button that takes the Mac: the Mac is being asked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac alınıyor…"
           }
         }
       }
@@ -24549,6 +24879,28 @@
         }
       }
     },
+    "That is Dot's own window. Use this app instead.": {
+      "comment": "Using the Mac: a tap on Dot's own window did nothing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orası Dot'un kendi penceresi. Bunun yerine bu uygulamayı kullan."
+          }
+        }
+      }
+    },
+    "That key does not work with ⌘, ⌥ or ⌃.": {
+      "comment": "Using the Mac: a letter such as ç typed with a modifier held",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu tuş ⌘, ⌥ veya ⌃ ile çalışmaz."
+          }
+        }
+      }
+    },
     "That message already started; your words stay here": {
       "comment": "Toast: a queued message being edited left the queue",
       "localizations": {
@@ -24747,6 +25099,28 @@
         }
       }
     },
+    "The Mac did not take that. Try again.": {
+      "comment": "Using the Mac: a touch was refused for a passing reason",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac bunu almadı. Yeniden dene."
+          }
+        }
+      }
+    },
+    "The Mac is being used from another screen of this app.": {
+      "comment": "Using the Mac ended: a later connection took over",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac, bu uygulamanın başka bir ekranından kullanılıyor."
+          }
+        }
+      }
+    },
     "The Mac is locked, so its screen cannot be shown.": {
       "comment": "Live picture: the Mac is locked",
       "localizations": {
@@ -24754,6 +25128,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac kilitli, bu yüzden ekranı gösterilemiyor."
+          }
+        }
+      }
+    },
+    "The Mac is locked. Unlock it on the Mac first.": {
+      "comment": "Using the Mac failed: the screen is locked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac kilitli. Önce Mac'in başında kilidini aç."
           }
         }
       }
@@ -24846,6 +25231,28 @@
         }
       }
     },
+    "The Mac took control back. Take it again to go on.": {
+      "comment": "Using the Mac ended: the phone was away too long, or the hour is over",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrol Mac'e döndü. Devam etmek için yeniden al."
+          }
+        }
+      }
+    },
+    "The Mac was locked, so control ended.": {
+      "comment": "Using the Mac ended: the screen locked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac kilitlendi, kontrol bitti."
+          }
+        }
+      }
+    },
     "The Mac writes down five minutes at most; what was said is in the box.": {
       "comment": "Composer: the Mac's recording limit was reached",
       "localizations": {
@@ -24864,6 +25271,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in adresi"
+          }
+        }
+      }
+    },
+    "The Mac's display changed, so control ended.": {
+      "comment": "Using the Mac ended: another main display",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'in ekranı değişti, kontrol bitti."
           }
         }
       }
@@ -25393,6 +25811,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” satırı silinecek. Çöp'e taşınmayacak."
+          }
+        }
+      }
+    },
+    "The link was slow, so that touch was left out.": {
+      "comment": "Using the Mac: a tap that came too late did nothing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantı yavaştı, o dokunuş atlandı."
           }
         }
       }
@@ -26934,6 +27363,17 @@
         }
       }
     },
+    "Trackpad": {
+      "comment": "VoiceOver: the area that moves the Mac's pointer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokunmatik alan"
+          }
+        }
+      }
+    },
     "Transcribe on": {
       "comment": "Settings › Voice section: where a recording is written down",
       "localizations": {
@@ -27139,6 +27579,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bunu kapatmak yerleşik web araştırmasını hemen durdurur, sayfa okuma ve site tarama eylemlerini yeni görevlerden çıkarır ve web aramasında atlar."
+          }
+        }
+      }
+    },
+    "Type on the Mac": {
+      "comment": "While the phone controls the Mac: shows the phone's keyboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'te yaz"
           }
         }
       }
@@ -27414,6 +27865,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başlıksız sohbet"
+          }
+        }
+      }
+    },
+    "Up arrow": {
+      "comment": "VoiceOver: an arrow key",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yukarı ok"
           }
         }
       }
@@ -27715,6 +28177,17 @@
         }
       }
     },
+    "Use the Mac": {
+      "comment": "Button under the Mac's live screen: takes its mouse and keyboard after Face ID",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i kullan"
+          }
+        }
+      }
+    },
     "Use the Mac’s time zone": {
       "comment": "Schedule edit: no time zone override",
       "localizations": {
@@ -27755,6 +28228,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu taslağı kullan"
+          }
+        }
+      }
+    },
+    "Use your Mac from this phone.": {
+      "comment": "Face ID prompt: why the phone asks before it takes the Mac's mouse and keyboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'ini bu telefondan kullan."
           }
         }
       }
@@ -28052,6 +28536,17 @@
         }
       }
     },
+    "Waiting for Face ID": {
+      "comment": "Button that takes the Mac: Face ID is asked",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID bekleniyor"
+          }
+        }
+      }
+    },
     "Waiting for a condition": {
       "comment": "Tool row: a wait_until step at work",
       "localizations": {
@@ -28301,17 +28796,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her sabah gelen kutumu izle ve neyin yanıt beklediğini söyle"
-          }
-        }
-      }
-    },
-    "Watch the Mac": {
-      "comment": "Activity screen row: opens the Mac's live screen",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'i izle"
           }
         }
       }
@@ -29527,6 +30011,28 @@
         }
       }
     },
+    "You are using it": {
+      "comment": "Status under the Mac's name while the phone controls it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu an sen kullanıyorsun"
+          }
+        }
+      }
+    },
+    "You are using the Mac. Tap to click, hold to drag.": {
+      "comment": "VoiceOver hint: the phone holds the Mac and touches on the picture go to it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i sen kullanıyorsun. Tıklamak için dokun, sürüklemek için basılı tut."
+          }
+        }
+      }
+    },
     "You confirm with Face ID. Dot clicks this one button, once; the next payment asks you again.": {
       "comment": "Ask dock: what allowing a payment does",
       "localizations": {
@@ -30586,6 +31092,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "mac.your-tailnet.ts.net"
+          }
+        }
+      }
+    },
+    "macOS is asking for a password. Answer it on the Mac.": {
+      "comment": "Using the Mac: no key is typed while macOS asks for a password",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS şifre soruyor. Mac'te yanıtla."
+          }
+        }
+      }
+    },
+    "macOS is asking something there. Answer it on the Mac.": {
+      "comment": "Using the Mac: a tap on a macOS permission window did nothing",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS orada bir şey soruyor. Mac'te yanıtla."
           }
         }
       }
