@@ -256,7 +256,8 @@ def _log_missed(record: ScheduleRecord, missed: int, due: float, newest: float, 
 def _log_daily_missed(job: str, cron: str, anchor: float, now: float, zone: ZoneInfo) -> None:
     """Log the slots of a daily job that do not run (item 3286), as a schedule's missed firings are logged (item
     3252): the newest slot due since ``anchor`` starts now, late, and the older ones collapse into it, named in the
-    log with how many, when the oldest and newest were due, and why, never silently."""
+    log with how many, when the oldest and newest were due, and why, never silently. Counting them can walk a long
+    absence, so call it off the event loop (item 3734)."""
     first: float | None = next_firing(cron, anchor, zone)
     if first is None or first > now:
         return
@@ -357,7 +358,8 @@ def due_at(record: ScheduleRecord) -> float:
 def firing_window(
     record: ScheduleRecord, due: float, now: float, zone: ZoneInfo, config: SchedulerConfig
 ) -> FiringWindow:
-    """The timing of ``record``'s firing read due at ``due`` and weighed at ``now`` in ``zone``."""
+    """The timing of ``record``'s firing read due at ``due`` and weighed at ``now`` in ``zone``. Counting its missed
+    firings can walk a long absence, so call it off the event loop (item 3734)."""
     following: float | None = _following(record, now, zone)
     one_time: bool = record.cron is None
     missed: MissedFirings = (
@@ -904,7 +906,7 @@ class Scheduler:
         anchor = await self._daily.claim("repair_look", cron, PROCESS_STARTED_AT, kept.looked_at, now)
         if anchor is None:
             return
-        _log_daily_missed("repair_look", cron, anchor, now, self._zone)
+        await asyncio.to_thread(_log_daily_missed, "repair_look", cron, anchor, now, self._zone)
         self._looked_from = now
         self.look_now()
 
@@ -993,7 +995,7 @@ class Scheduler:
         last = None if before is None else before.checked_at
         anchor = await self._daily.claim("program_update", cron, PROCESS_STARTED_AT, last, now)
         if anchor is not None:
-            _log_daily_missed("program_update", cron, anchor, now, self._zone)
+            await asyncio.to_thread(_log_daily_missed, "program_update", cron, anchor, now, self._zone)
             self._updating = asyncio.create_task(self._check_programs(before, now), name="program-updates")
         elif config.auto and before is not None and due(before) and await self._idle_for_updates():
             self._updating = asyncio.create_task(self._install_programs(before), name="program-updates")
@@ -1051,7 +1053,7 @@ class Scheduler:
         anchor = await self._daily.claim("plugin_scout", cron, PROCESS_STARTED_AT, last.last_run, now)
         if anchor is None:
             return
-        _log_daily_missed("plugin_scout", cron, anchor, now, self._zone)
+        await asyncio.to_thread(_log_daily_missed, "plugin_scout", cron, anchor, now, self._zone)
         self._scouted_from = now
         if scout_service.running(self._runtime):
             # A look the owner started (Look now) counts as this firing.
@@ -1205,7 +1207,9 @@ class Scheduler:
         take minutes, so the firing is weighed again once they are done (item 3685)."""
         due: float = due_at(record)
         zone: ZoneInfo = await schedule_zone(record.options, self._zone)
-        window: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
+        window: FiringWindow = await asyncio.to_thread(
+            firing_window, record, due, now, zone, self._runtime.config.scheduler
+        )
         if await self._blocked_before_start(record, window, now) or not self._claim_late_slot(window.late, now):
             return
         try:
@@ -1216,7 +1220,9 @@ class Scheduler:
                 return
             woken, watched = gates
             now = read_again(now)
-            starting: FiringWindow = firing_window(record, due, now, zone, self._runtime.config.scheduler)
+            starting: FiringWindow = await asyncio.to_thread(
+                firing_window, record, due, now, zone, self._runtime.config.scheduler
+            )
             await self._start_due(record, starting, now, zone, woken, watched)
         finally:
             if window.late and record.id not in self._in_flight:
