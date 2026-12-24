@@ -671,7 +671,8 @@ Both modes share what follows.
   blocked host nor Dot's interface, so a page of an allowed site still loads its parts from wherever it keeps them; what
   a page makes itself (`blob:` and `data:` addresses) reaches no server and passes. A form somebody sends goes once:
   Back, Forward and Reload, whoever goes there, ask for the page that answered it by its address, with nothing the
-  form sent (item 4111). In your Chrome (`mode = "attach"`)
+  form sent (item 4111). Where Dot could not hear whether a form like one that went is sent anew (a frame of another site
+  that submits itself as it opens), it is not sent either, and the step says so (item 4156). In your Chrome (`mode = "attach"`)
   Dot holds none of its requests, so as not to slow or stall your own tabs.
   What is not held is judged where it lands (item 554): a tab of Dot's on a refused address, and a frame of its page on
   one, is reset before anything is read from it or done in it. Every view, text, picture and search of a tab, every
@@ -754,7 +755,7 @@ Both modes share what follows.
   wrote can drop its cookies for good, so before each start Dot reads which version used the profile last. When that was
   a newer one, the newer Chrome is started once more without a window and says the cookies, and the older one is given
   them; all else in the profile stays as it is. One such carry works at a time, and one that ends with fewer cookies than
-  the profile had (more than five in a hundred missing) puts the profile back and says so. The profile as it was is kept
+  the profile had (more than five in a hundred missing; one may always be) puts the profile back and says so. The profile as it was is kept
   in `<home>/browser-before/`, which no run can read. It goes when Dot or its browser next starts after fourteen days,
   and at once when you clear or delete the profile or import sign-ins into it, none of which runs while a Chrome of
   Dot's starts on the profile.
@@ -829,7 +830,9 @@ does not.
   step's flag on the record, a card number is handed to you as a payment is (also in a field its page left unmarked but
   named for a card that pays, and any text that is a card's number by its digits; an identity card pays for nothing), and
   in any other mode only text you wrote in the run; its value is shown to the run by its length alone, in every mode,
-  since Safari's AutoFill puts your own passwords there. A password, a card's number or a one-time code the page then
+  since Safari's AutoFill puts your own passwords there. A field the page marks for a one-time code (`one-time-code`) is
+  not marked as a card's code for its words (item 4156); one named "Security code" or "CVV" is still judged a payment by
+  that name. A password, a card's number or a one-time code the page then
   shows as text ("show password"), or copies elsewhere, stays hidden from it, and an address is shown without the value
   of a parameter named as a secret. Dot's vault is
   not filled into Safari; Safari's AutoFill is yours, through its own windows. The page answers through a script that

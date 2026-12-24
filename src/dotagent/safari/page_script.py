@@ -43,7 +43,12 @@ _SCRIPT: str = r"""
     "(^|[^a-z])cc[-_ ]?num|^(?:debit|credit|bank|kredi|banka|luotto|pankki)[-_ ]?(?:card|kart[i\\u0131]?|kortti)$|" +
     "n[u\\u00fa]m[e\\u00e9]ro de (?:la )?(?:carte|tarjeta)", "u");
   const CARD_CODE = new RegExp(
-    "cvv|cvc|csc|security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|cryptogramme", "u");
+    "security code|card code|g\\u00fcvenlik kodu|turvakoodi|pr\\u00fcfnummer|cryptogramme", "u");
+  // The short names of a card's code count where a word ends with one, alone or with the word for a number or a code
+  // ("cccvv", "cvc2", "cvckod"), and not inside another word: "cvcoverletter". A name in camel case is read as its
+  // words (item 4156): "cvCoverLetter" holds none.
+  const CARD_CODE_NAME = /(?:cvv|cvc|csc)2?(?:code|kodu?|koodi|num|number|no|nr|field|input)?(?!\p{L})/u;
+  const HUMPS = /([\p{Ll}\p{N}])(?=\p{Lu})|(\p{Lu})(?=\p{Lu}\p{Ll})/gu;
   const PAYS_NOTHING = new RegExp(
     "^(?:id|sim|dis|post|score|flash|kela)$|(?:identity|residence|permit|insurance|health|member|membership|loyalty|" +
     "library|student|kimlik|\\u00f6\\u011frenci|sigorta|henkil\\u00f6|ajo|kirjasto|j\\u00e4sen|asiakas|lupa|" +
@@ -369,11 +374,16 @@ _SCRIPT: str = r"""
   }
 
   function cardWords(element) {
-    const said = labelsOf(element, { nodes: 400 }).map((one) => clean(one, 200).toLowerCase());
+    const written = labelsOf(element, { nodes: 400 }).map((one) => clean(one, 200));
+    const said = written.map((one) => one.toLowerCase());
     const number = (one) => CARD_WORDS.test(one) ||
       Array.from(one.matchAll(CARD_NUMBER)).some((found) => !PAYS_NOTHING.test(found[1]));
     if (said.some(number)) return "cc-number";
-    return said.some((one) => CARD_CODE.test(one)) ? "cc-csc" : "";
+    // What the page says of its field comes before a guess by words: a code sent to the owner is no card's.
+    const tokens = String(element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+    if (tokens.includes("one-time-code")) return "";
+    const names = written.map((one) => one.replace(HUMPS, "$1$2 ").toLowerCase());
+    return said.some((one) => CARD_CODE.test(one)) || names.some((one) => CARD_CODE_NAME.test(one)) ? "cc-csc" : "";
   }
 
   const seen = new Map();

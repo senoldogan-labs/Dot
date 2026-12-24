@@ -8,6 +8,7 @@ The run is played by the scripted model (no model quota)."""
 
 import asyncio
 import json
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator, Sequence
@@ -26,10 +27,12 @@ from structlog.testing import capture_logs
 from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
 from dotagent.agent.manager import RunManager
 from dotagent.browser.remote_input import InputBatch, InputResult, InputTally, PageEvent, ScreenHold, dispatch
+from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import ScriptRun, Viewport
+from dotagent.browser.types import ActOutcome, PageView, ScriptRun, Step, Viewport
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.core.errors import BrowserError, RunConflict
+from dotagent.core.outcomes import StepReport
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -583,6 +586,61 @@ async def test_a_frame_that_left_its_site_and_came_back_sends_its_next_form_once
     for step in steps:
         await _takes(frame, step)
     assert (site.posts, frame.url) == (2, f"{elsewhere}/pay")
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("way", ["reload", "open anew"])
+async def test_a_form_of_a_new_frame_of_another_site_is_sent_after_the_page_was_loaded_again(
+    session: BrowserSession, site: _Site, way: str
+) -> None:
+    """Item 4156: the frame that sent the form is gone with its page, and nobody listened to the new one before it sent
+    the same form: it was taken for Chrome sending it again, and the form never left.
+
+    The button is pressed with a key: a mouse press on a frame of another site that was just loaded is at times lost in
+    headless Chrome, with or without this item (8 of 25 measured, none of 25 with the key)."""
+    await session.open_url("again", f"{site.base}/frames-of/localhost", True)
+    page: Page = session._threads["again"].tabs[0].page
+    site.posts = 0
+    async with page.expect_event("framenavigated"):
+        await page.frame_locator("[name=one]").locator("button").press("Enter")
+    assert site.posts == 1
+    if way == "reload":
+        await page.reload()
+    else:
+        await session.open_url("again", f"{site.base}/frames-of/localhost", False)
+        page = session._threads["again"].tabs[0].page
+    await page.wait_for_load_state()
+    async with page.expect_event("framenavigated"):
+        await page.frame_locator("[name=one]").locator("button").press("Enter")
+    assert site.posts == 2, "a form somebody sends goes"
+
+
+@pytest.mark.browser
+async def test_a_step_whose_form_was_held_back_unheard_does_not_say_verified(
+    session: BrowserSession, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4156: where nobody heard whether a form like one that went is sent anew, it is not sent (item 4111), and the
+    step that sent it says that it may not have reached the site."""
+    await session.open_url("unheard", f"{site.base}/frames-of/localhost", True)
+    site.posts = 0
+
+    async def pay() -> StepReport:
+        view: PageView = await session.snapshot("unheard", True)
+        ref: re.Match[str] | None = re.search(r'button "Pay"[^\n]*\[ref=([^\]]+)\]', view.body)
+        assert ref is not None, view.body
+        step: Step = Step(action="press", ref=ref.group(1), key="Enter")
+        outcome: ActOutcome = await session.act("unheard", [step], False, refuse_secret_field, True)
+        (report,) = outcome.steps
+        return report
+
+    heard: StepReport = await pay()
+    assert site.posts == 1 and "the form reached the site" not in [check.condition for check in heard.checks]
+    # Nothing is heard of the next navigation: the frame sent this form before.
+    monkeypatch.setattr(session._form_frames, "started", lambda *heard_of: None)
+    held: StepReport = await pay()
+    assert site.posts == 1
+    assert [check.status for check in held.checks] == ["uncertain"], held
+    assert held.checks[-1].condition == "the form reached the site"
 
 
 @pytest.mark.browser

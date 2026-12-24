@@ -3,11 +3,14 @@
 A page that goes back, or loads itself again, asks for what it showed, and Chrome sends the form it was the answer of
 once more. The session of a tab hears how each navigation starts, and whether it asks for a page shown before. A frame
 of another site is a target of its own, of which that session hears nothing: a bank's check of a card is such a frame.
-So a frame has a session of its own from the moment it sends a form, a new one for each document it goes to.
+So a frame has a session of its own from the moment it sends a form, a new one for each document it goes to. A page
+that lost such a frame, loaded again or gone elsewhere, may send the same form from a new one: the frames of such a page
+have a session from the moment they show a document (item 4156).
 
-No session hears everything: a frame within such a frame that never sent a form, a page that loads itself again in the
-moment before its session stands. So a form like one that went is taken for a new one only when its navigation was heard
-to start as a new one. Else the page is asked for by its address: a form sent twice cannot be taken back.
+No session hears everything: a frame that sends its form before its session stands, as a page that submits itself as it
+opens does. So a form like one that went is taken for a new one only when its navigation was heard to start as a new
+one. Else the page is asked for by its address: a form sent twice cannot be taken back. Where it was not heard at all,
+it is counted, for the step that sent it to say so.
 """
 
 import asyncio
@@ -48,23 +51,25 @@ class _Start:
 @dataclass
 class _Known:
     """What is known of a page: the forms its frames that are gone sent, which a page that comes back brings back with
-    them, and the navigations heard to start whose request has not come."""
+    them, the navigations heard to start whose request has not come, and how many forms were held back unheard."""
 
     gone: set[bytes] = field(default_factory=set)
+    unheard: int = 0
     starts: OrderedDict[str, _Start] = field(default_factory=OrderedDict)
 
 
 @dataclass
 class _Sender:
-    """A frame that sent a form: which ones, and the session it is listened to with; ``None`` where the tab's hears."""
+    """A frame that is listened to: the forms it sent, and the session it is listened to with; ``None`` where the tab's
+    hears."""
 
     sent: set[bytes] = field(default_factory=set)
     session: CDPSession | None = None
 
 
 class FormFrames:
-    """The forms the browser's pages sent, and the frames that sent one, each with its session. ``listen`` has the
-    browser's guard judge what a session tells."""
+    """The forms the browser's pages sent, and the frames listened to for them, each with its session. ``listen`` has
+    the browser's guard judge what a session tells."""
 
     def __init__(self, listen: Listen) -> None:
         self._listen: Listen = listen
@@ -89,7 +94,7 @@ class FormFrames:
 
     async def before(self, request: Request) -> bool:
         """Called before ``request`` goes: the frame of one that sends a form is listened to from here on. Whether it
-        sends a form that went already and that nobody was heard to send again."""
+        sends a form that went already and that nobody was heard to send anew."""
         if not request.is_navigation_request():
             return False
         form: bytes | None = _form(request) if request.method == "POST" else None
@@ -113,7 +118,14 @@ class FormFrames:
             sender.sent.add(form)
             if sender.session is None:
                 await self._follow(frame)
+        if went and start is None:
+            known.unheard += 1
         return went and (start is None or start.again)
+
+    def unheard(self, page: Page) -> int:
+        """How many forms of ``page`` were held back without anybody having heard whether they were sent anew."""
+        known: _Known | None = self._pages.get(page)
+        return 0 if known is None else known.unheard
 
     def _known(self, page: Page) -> _Known:
         if page not in self._pages:
@@ -124,7 +136,16 @@ class FormFrames:
         return self._pages[page]
 
     def _on_moved(self, frame: Frame) -> None:
+        known: _Known | None = self._pages.get(frame.page)
         if frame in self._senders:
+            self._begin(self._follow(frame))
+        elif known is not None and known.gone:
+            self._listen_from_now(frame)
+
+    def _listen_from_now(self, frame: Frame) -> None:
+        """Listen to ``frame``, a frame within a page, before it sends anything."""
+        if frame.parent_frame is not None and frame not in self._senders:
+            self._senders[frame] = _Sender()
             self._begin(self._follow(frame))
 
     def _begin(self, work: Coroutine[None, None, None]) -> None:
@@ -134,8 +155,11 @@ class FormFrames:
 
     def _on_gone(self, frame: Frame) -> None:
         sender: _Sender | None = self._senders.pop(frame, None)
-        if sender is not None and frame.page in self._pages:
+        if sender is not None and sender.sent and frame.page in self._pages:
             self._pages[frame.page].gone.update(sender.sent)
+            # The frames that stand beside it may be the ones to send the same form.
+            for other in frame.page.frames:
+                self._listen_from_now(other)
 
     def _on_closed(self, page: Page) -> None:
         self._pages.pop(page, None)

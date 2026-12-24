@@ -68,9 +68,11 @@ _COOKIE_FIELDS: frozenset[str] = frozenset(
 )
 # Chrome keeps times as microseconds since 1601.
 _CHROME_EPOCH_OFFSET_S: int = 11_644_473_600
-# Of a hundred cookies this many may be missing after a step: some expire meanwhile, and a Chrome refuses a few of its
-# own rules' making. More, and the profile is put back.
+# Of a hundred cookies this many may be missing after a step, and one of however few: some expire meanwhile, and a
+# Chrome refuses a few of its own rules' making. More, and the profile is put back. Without the one, a profile of under
+# twenty cookies with one such was refused at every start, and Dot had no browser (item 4156).
 _MISSING_PERCENT: int = 5
+_MAY_ALWAYS_MISS: int = 1
 _LAUNCH_TIMEOUT_MS: float = 60_000.0
 _LOCK: str = "carry.lock"
 # How long a start waits for a carry another process of Dot's makes, which takes seconds.
@@ -295,7 +297,7 @@ def _stored(profile: Path) -> int:
 
 def _require(profile: Path, found: int, wanted: int, who: str) -> None:
     """Refuse a carry that came up short: ``found`` cookies where there should be ``wanted``."""
-    if found * 100 < wanted * (100 - _MISSING_PERCENT):
+    if wanted - found > max(_MAY_ALWAYS_MISS, wanted * _MISSING_PERCENT // 100):
         raise BrowserError(
             f"{who} all the sign-ins of Dot's browser, which stay as they were: try again, or keep the Chrome the "
             "profile was used with ([browser] channel)",

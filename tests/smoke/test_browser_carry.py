@@ -162,6 +162,34 @@ async def test_a_carry_that_loses_sign_ins_puts_the_profile_back(
     assert await _cookies(profile, []) == wrote
 
 
+@pytest.mark.parametrize("lost", [1, 2])
+async def test_one_cookie_of_a_few_may_be_missing_and_two_may_not(
+    profile: Path, monkeypatch: pytest.MonkeyPatch, lost: int
+) -> None:
+    """Item 4156: with under twenty cookies one that the older Chrome did not take was more than five in a hundred, so
+    every start was refused, and Dot had no browser."""
+    wrote: dict[str, JsonObject] = await _signed_in(profile, 10)
+    kept_set = carry._set
+
+    async def takes_fewer(session: object, cookies: list[JsonObject]) -> int:
+        await kept_set(session, cookies[lost:])
+        return lost
+
+    monkeypatch.setattr(carry, "_set", takes_fewer)
+    if lost > 1:
+        with pytest.raises(BrowserError, match="Google Chrome did not keep all the sign-ins"):
+            await fit_profile(profile, own_app("chrome"), "mock")
+        assert await _cookies(profile, []) == wrote
+        return
+    await fit_profile(profile, own_app("chrome"), "mock")
+
+    assert (last_version(profile) or "").split(".")[0] != "1001"
+    assert len(await _cookies(profile, [])) == 9
+    # The profile as it was, with the one that is missing now, stays for a while.
+    kept: Path = Path(os.environ["DOT_HOME"]) / "browser-before" / profile.name
+    assert (kept / "Last Version").read_text(encoding="utf-8") == "1001.0.1.1"
+
+
 async def test_what_each_chrome_may_lose_does_not_add_up(profile: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Each may miss five of a hundred sign-ins, and the second was held against what the first had said: together they
     lost eight, and nobody was told (item 4091, the third review)."""
