@@ -31,17 +31,15 @@ struct AdaptiveSplit<Item: Hashable, Sidebar: View, Detail: View, Placeholder: V
     }
 }
 
-/// The phone's three roots (item 3615, slice 1): Chats, Tasks and Settings, under one floating glass bar.
-/// There is no Bots root: bots stand in Chats as they did on Home.
+/// The phone's two roots (item 3615; item 4131): Chats and Settings, under one floating glass bar. The bar's middle
+/// place is no root: it opens the Mac's screen over the root that stands. There is no Bots root: bots stand in Chats.
 enum HomeTab: String, CaseIterable, Hashable, Sendable {
     case chats
-    case tasks
     case settings
 
     var title: String {
         switch self {
         case .chats: String(localized: "Chats", comment: "Home: the Chats root of the floating bar (item 3615)")
-        case .tasks: String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
         case .settings: String(localized: "Settings", comment: "Title of the settings tab")
         }
     }
@@ -49,14 +47,10 @@ enum HomeTab: String, CaseIterable, Hashable, Sendable {
     var systemImage: String {
         switch self {
         case .chats: "bubble.left.and.bubble.right"
-        case .tasks: "checklist"
         case .settings: "gearshape"
         }
     }
 }
-
-/// Chats and Tasks share the stack that presents a linked run. Settings has its own stack.
-func homeTabAfterChatOpens(_ tab: HomeTab) -> HomeTab { tab == .tasks ? .tasks : .chats }
 
 /// The start the Settings root is given after a switch of roots: what a first step or a shortcut asked for is done once
 /// (item 3615), so leaving Settings forgets it. The page itself stays open where the owner left it (item 3648).
@@ -198,33 +192,22 @@ extension View {
     func clearHomeBarOnPushedPage() -> some View { modifier(PushedScrollEnd()) }
 }
 
-/// The floating glass bar of the three roots (item 3615): icons alone, no words under them (item 3804, the owner's
-/// shake report), the chosen one filled on a darker pill. Each root is a 44 pt target with its name as the VoiceOver
-/// label, the selected trait on the chosen one, and its name large on a long press at the accessibility text sizes,
-/// where a bar's icon does not grow with the text. The round write button stands beside it, handed in by the shell that owns writing.
+/// The floating glass bar (item 3615): icons alone, no words under them (item 3804, the owner's shake report), the
+/// chosen root filled on a darker pill. Chats and Settings are roots; the middle place opens the Mac's screen full
+/// screen and is never chosen (item 4131). Each place is a 44 pt target with its name as the VoiceOver label, the
+/// selected trait on the chosen root, and its name large on a long press at the accessibility text sizes, where a bar's
+/// icon does not grow with the text. The round write button stands beside it, handed in by the shell that owns writing.
 struct HomeTabBar<Compose: View>: View {
     @Binding var tab: HomeTab
+    let watchMac: () -> Void
     @ViewBuilder let compose: () -> Compose
 
     var body: some View {
         HStack(spacing: Space.s) {
             HStack(spacing: Space.xxs) {
-                ForEach(HomeTab.allCases, id: \.self) { root in
-                    Button { tab = root } label: {
-                        Image(systemName: root.systemImage)
-                            .font(.system(size: 20, weight: .medium))
-                            .symbolVariant(tab == root ? .fill : .none)
-                            .foregroundStyle(tab == root ? Tone.text : Tone.secondary)
-                            .frame(maxWidth: .infinity, minHeight: Metric.hit)
-                        .background(tab == root ? Tone.nested : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(root.title)
-                    .accessibilityShowsLargeContentViewer { Label(root.title, systemImage: root.systemImage) }
-                    .accessibilityAddTraits(tab == root ? [.isSelected] : [])
-                    .accessibilityIdentifier("home.tab.\(root.rawValue)")
-                }
+                root(.chats)
+                place(title: watchMacTitle, systemImage: "play.display", chosen: false, identifier: "home.mac", action: watchMac)
+                root(.settings)
             }
             .padding(Space.xxs)
             .interactiveGlass(in: Capsule())
@@ -235,6 +218,27 @@ struct HomeTabBar<Compose: View>: View {
         .padding(.bottom, Space.xs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.tabBar")
+    }
+
+    private func root(_ root: HomeTab) -> some View {
+        place(title: root.title, systemImage: root.systemImage, chosen: tab == root, identifier: "home.tab.\(root.rawValue)") { tab = root }
+    }
+
+    private func place(title: String, systemImage: String, chosen: Bool, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 20, weight: .medium))
+                .symbolVariant(chosen ? .fill : .none)
+                .foregroundStyle(chosen ? Tone.text : Tone.secondary)
+                .frame(maxWidth: .infinity, minHeight: Metric.hit)
+                .background(chosen ? Tone.nested : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+        .accessibilityIdentifier(identifier)
     }
 }
 

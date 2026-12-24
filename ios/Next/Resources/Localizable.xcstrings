@@ -5162,17 +5162,6 @@
         }
       }
     },
-    "Chats Dot is working on and recently finished chats stand here.": {
-      "comment": "Tasks: the empty state sentence (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un üzerinde çalıştığı ve yakın zamanda biten sohbetler burada durur."
-          }
-        }
-      }
-    },
     "Chats that are running show here while Dot works.": {
       "comment": "Home: the empty state's line when the Working filter has no chats",
       "extractionState": "manual",
@@ -8486,17 +8475,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışıyor"
-          }
-        }
-      }
-    },
-    "Dot is working now": {
-      "comment": "Tasks: the heading over the chats at work now",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot şu an çalışıyor"
           }
         }
       }
@@ -14044,17 +14022,6 @@
         }
       }
     },
-    "Manage scheduled tasks": {
-      "comment": "Tasks: opens the page of all scheduled tasks",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlanmış görevleri yönet"
-          }
-        }
-      }
-    },
     "Managed on your Mac": {
       "comment": "Plugins: set up in the Mac's configuration",
       "localizations": {
@@ -15969,17 +15936,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu aralıkta hiçbir görev çalışmadı."
-          }
-        }
-      }
-    },
-    "No tasks yet": {
-      "comment": "Tasks: the empty state title (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Henüz görev yok"
           }
         }
       }
@@ -21960,7 +21916,7 @@
       }
     },
     "See and use the Mac": {
-      "comment": "Activity screen row: opens the Mac's live screen, which the phone can also control",
+      "comment": "Activity screen row and the floating bar's middle place: opens the Mac's live screen, which the phone can also control",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22731,7 +22687,7 @@
       }
     },
     "Show %lld more": {
-      "comment": "Away card: shows the rest of its lists\nTasks: shows the rest of a section",
+      "comment": "Away card: shows the rest of its lists",
       "localizations": {
         "en": {
           "variations": {
@@ -23915,7 +23871,7 @@
       }
     },
     "Stop everything": {
-      "comment": "Tasks: the button that stops every task at work",
+      "comment": "The button that stops every task at work",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24824,17 +24780,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev geçmişi"
-          }
-        }
-      }
-    },
-    "Tasks": {
-      "comment": "General › Start screen: the Tasks root (item 3626)\nHome: the Tasks root of the floating bar (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görevler"
           }
         }
       }

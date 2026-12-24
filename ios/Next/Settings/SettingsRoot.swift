@@ -10,7 +10,7 @@ struct SettingsSheet: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var path: [SettingsPage]
     @State private var query: String
-    @State private var failsafe: Loadable<FailsafeState> = .loading
+    @State private var failsafe: FailsafeRead = FailsafeRead()
     @State private var owner: String = ""
     /// Why the owner's name could not be read (the card then says "You").
     @State private var ownerProblem: SettingsFailure?
@@ -72,7 +72,7 @@ struct SettingsSheet: View {
         #if DEBUG
             .overlay(alignment: .topTrailing) { if VaultOpenMeter.enabled { VaultOpenReadout() } }
         #endif
-        .task { failsafe = await model.read { api throws(DaemonRequestError) in try await api.failsafe() } }
+        .task(id: ActivityWake(heard: model.heard, live: model.transport == .up)) { readFailsafe($failsafe, on: model) }
         .task { await readOwner() }
         .task { await readToCheck() }
         .onChange(of: path) { if path.isEmpty { Task { await readToCheck() } } }
@@ -160,14 +160,19 @@ struct SettingsSheet: View {
                 PageRow(page: .maintenance, systemImage: "arrow.triangle.2.circlepath", title: String(localized: "Maintenance", comment: "Settings row: updates and what happens after a restart"), description: nil, detail: nil)
                 PageRow(page: .backups, systemImage: "externaldrive", title: BackupsPage.title, description: nil, detail: nil)
                     .accessibilityIdentifier("settings.backups")
-                // Health and version is developer mode's (item 3020); the emergency stop's release stays below.
+                // Health and version is developer mode's (item 3020); the emergency stop and its release stay below.
                 if model.developerMode {
                     PageRow(page: .system, systemImage: "heart.text.square", title: String(localized: "Health and version", comment: "Settings row: the daemon's health, version, emergency stop"), description: nil, detail: nil)
                     PageRow(page: .problems, systemImage: "exclamationmark.bubble", title: ProblemsPage.title, description: nil, detail: nil)
                         .accessibilityIdentifier("settings.problems")
                 }
             }
-            EverythingStopped(failsafe: $failsafe)
+            // Stop everything always stands here, whether or not this phone sees work (item 4131).
+            if failsafe.state.value?.engaged == true {
+                EverythingStopped(failsafe: $failsafe.state)
+            } else {
+                StopEverythingButton(failsafe: $failsafe.state)
+            }
             Text(String(localized: "More settings are in Dot Pair on your Mac.", comment: "Settings: the quiet footnote at the end; the Mac's own setup is in Dot Pair"))
                 .textRole(.footnote).foregroundStyle(Tone.tertiary)
                 .frame(maxWidth: .infinity, alignment: .center)

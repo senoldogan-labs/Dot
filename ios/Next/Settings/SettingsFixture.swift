@@ -215,7 +215,6 @@
         nonisolated(unsafe) static var behaviour: FixtureBehaviour = .normal
         static let ownerLines = Mutex((lines: ["I answer mail in the morning."], writes: 0))
         static let firstDoctorRead = Mutex(true)
-        private static let slowScheduleReplySent = Mutex(false)
         static let readActivityParts = Mutex<Set<String>>([])
         static let galleryNotesInstalled = Mutex(false)
         static let beforeNextGalleryReply = Mutex<(@Sendable () -> Void)?>(nil)
@@ -298,26 +297,6 @@
             let reactions: (Int, String)? = path == "/api/reactions/settings" && behaviour != .keyRefused && ["GET", "POST"].contains(method)
                 ? reactionSettings(write: method == "POST", defaults: answer(method: "GET", path: path, behaviour: behaviour).1) : nil
             let (code, body): (Int, String) = reactions ?? answer(method: method, path: path, behaviour: behaviour)
-            // `-slowSchedules YES`: the schedules take the time a Mac over a phone network takes (item 3946).
-            if path == "/api/schedules", method == "GET", UserDefaults.standard.bool(forKey: "slowSchedules") {
-                let timer: DispatchSourceTimer = DispatchSource.makeTimerSource(queue: .global())
-                timer.schedule(deadline: .now() + 0.7)
-                timer.setEventHandler { [weak self] in
-                    guard let self else { return }
-                    // In the return-to-Tasks test a later read never answers: only the saved list can appear.
-                    if UserDefaults.standard.bool(forKey: "holdScheduleRefresh") {
-                        let sent: Bool = Self.slowScheduleReplySent.withLock { sent in
-                            defer { sent = true }
-                            return sent
-                        }
-                        if sent { return }
-                    }
-                    self.send(code: code, body: body)
-                }
-                timer.resume()
-                trickle = timer
-                return
-            }
             send(code: code, body: body)
         }
 

@@ -59,6 +59,33 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(needsOwnerChats(bots: built, groups: [], except: nil).map(\.id), ["asking"])
     }
 
+    /// Item 3891: a chat with only background work, or only helpers, is at work, and one two owners hold counts once.
+    func testWorkInTheBackgroundOrByHelpersIsAtWorkOnce() throws {
+        func atWork(_ id: String, helpers: Int, background: String) throws -> ThreadRow {
+            let json: String = """
+                {"summary":{"id":"\(id)","title":"\(id)","source":"phone","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_\(id)","latest_status":"done","latest_created_at":1,"unread":false,
+                "actor_id":null,"last_message":"","last_role":"assistant"},"revision":1,"asks":0,"helpers":\(helpers),
+                "background":\(background)}
+                """
+            return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        }
+        let background: ThreadRow = try atWork("background", helpers: 0, background: #"[{"kind":"command","id":"bg","title":"npm run dev","started_at":1}]"#)
+        let helped: ThreadRow = try atWork("helped", helpers: 1, background: "[]")
+        let dot: AgentRecord = AgentRecord(
+            id: "dot", name: "Dot", role: "", instructions: "", effort: nil, approvals: nil, tools: [], createdAt: 0, updatedAt: 0, look: nil,
+            pausedAt: nil, refuses: nil)
+        let built: [Bot] = DotEngine.bots(
+            agents: [], rows: [background, helped], pinned: [], fallbackDot: dot, gone: [], teams: [])
+        let group: GroupChat = GroupChat(
+            team: TeamSummary(
+                record: try JSONDecoder().decode(NamedRecord.self, from: Data(#"{"id":"team_1","name":"Crew"}"#.utf8)),
+                members: nil, home: nil, main: .unread),
+            chats: [background], main: .unread, unread: 0, asks: 0)
+        XCTAssertEqual(homeChatsAtWork(bots: built, groups: [group]).map(\.id).sorted(), ["background", "helped"])
+        XCTAssertEqual(homeFilterCount(.working, bots: built, groups: [group], muted: []), 2)
+    }
+
     /// Item 3127: one Unread list. The chip opens the chats that need the owner and the ordinarily unread
     /// together, each once.
     func testTheOneUnreadListHoldsNeedsYouAndUnreadTogether() throws {

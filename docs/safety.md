@@ -1870,7 +1870,7 @@ event and approval.
 
 **Emergency stop.** Any of these stops Dot from controlling the desktop:
 
-- **Stop everything** on the phone's Tasks page (item 3905), **Stop all** in Dot Pair, or `POST /api/failsafe` (a chat's
+- **Stop everything** on the phone, in Chats while a chat is at work and in Settings (items 3905 and 4131), **Stop all** in Dot Pair, or `POST /api/failsafe` (a chat's
   own run stops with the stop button of its message box) creates the `STOP` file in the home
   directory and ends every run as an emergency stop, a run that was starting at that moment too, and the run of a `dotx` command that works in its own terminal: the command asks its
   process to end it so, which it does within a second (item 553); it closes every terminal session of a run too, so

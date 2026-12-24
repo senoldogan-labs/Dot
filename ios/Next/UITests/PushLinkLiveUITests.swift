@@ -3,13 +3,13 @@ import XCTest
 /// Exercises the run link with a fixture and a paired, throwaway daemon. APNs delivery requires a signed phone.
 final class PushLinkLiveUITests: XCTestCase {
     @MainActor
-    func testBackFromARunLinkReturnsToTasks() throws {
+    func testBackFromARunLinkReturnsToChats() throws {
         let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = ["-DotNextScene", "n2-tasks-root", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-DotNextScene", "n2-home-at-work", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let tasks: XCUIElement = app.buttons["home.tab.tasks"]
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10))
-        XCTAssertTrue(tasks.isSelected)
+        let chats: XCUIElement = app.buttons["home.tab.chats"]
+        XCTAssertTrue(chats.waitForExistence(timeout: 10))
+        XCTAssertTrue(chats.isSelected)
 
         // This fixture run resolves through the same run resolver as a notification.
         app.open(try XCTUnwrap(URL(string: "dotnext://run/run_lead")))
@@ -17,8 +17,8 @@ final class PushLinkLiveUITests: XCTestCase {
         let edge: XCUICoordinate = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         edge.withOffset(CGVector(dx: 2, dy: 0)).press(
             forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "Back returned to the root bar")
-        XCTAssertTrue(tasks.isSelected, "Back must not switch from Tasks to Chats")
+        XCTAssertTrue(chats.waitForExistence(timeout: 10), "Back returned to the root bar")
+        XCTAssertTrue(chats.isSelected, "Back returns to Chats")
     }
 
     @MainActor

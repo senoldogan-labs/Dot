@@ -2,8 +2,7 @@ import XCTest
 
 @testable import DotNext
 
-/// The floating bar's roots (item 3615, slice 1): Chats, Tasks and Settings, and where a chat opened by a
-/// notification, a push or a link leaves the owner.
+/// The floating bar's roots (item 3615, slice 1): Chats and Settings, with the Mac's screen between them (item 4131).
 final class TabBarTests: XCTestCase {
     func testRootEndPaysOnlyThePartItsViewportDoesNotAlreadyReserve() {
         XCTAssertEqual(homeBarGap(viewportBottom: 780, barTop: nil, gap: 10), 0)
@@ -13,16 +12,9 @@ final class TabBarTests: XCTestCase {
         XCTAssertEqual(homeBarGap(viewportBottom: 700, barTop: 720, gap: 10), 0)
     }
 
-    /// The bar holds exactly the three roots, in order; there is no Bots root.
-    func testTheBarHoldsChatsTasksAndSettings() {
-        XCTAssertEqual(HomeTab.allCases, [.chats, .tasks, .settings])
-    }
-
-    /// Settings still opens a linked chat over Chats. Tasks already owns a stack that can show the chat.
-    func testALinkedChatKeepsTasksAsItsRoot() {
-        XCTAssertEqual(homeTabAfterChatOpens(.settings), .chats)
-        XCTAssertEqual(homeTabAfterChatOpens(.tasks), .tasks)
-        XCTAssertEqual(homeTabAfterChatOpens(.chats), .chats)
+    /// The bar holds exactly the two roots, in order; there is no Bots root, and the Mac's screen is no root.
+    func testTheBarHoldsChatsAndSettings() {
+        XCTAssertEqual(HomeTab.allCases, [.chats, .settings])
     }
 
     /// The bar hides over a pushed chat and while the keyboard is up, and stands otherwise.
@@ -59,13 +51,12 @@ final class TabBarTests: XCTestCase {
     }
 
     /// A page a first step or ⌥⌘A named is forgotten once the owner leaves Settings, so the bar's Settings tab opens
-    /// on Settings' own page next time; staying on Settings or moving between Chats and Tasks keeps the start.
+    /// on Settings' own page next time; staying on Settings or on Chats keeps the start.
     func testLeavingSettingsForgetsTheNamedPage() {
         let root: SettingsStart = SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)
         let named: SettingsStart = SettingsStart(path: [.appearance], query: "", editsFirstSchedule: false, connectApps: .closed)
         XCTAssertEqual(settingsStartAfterSwitch(from: .settings, to: .chats, start: named), root)
-        XCTAssertEqual(settingsStartAfterSwitch(from: .settings, to: .tasks, start: named), root)
         XCTAssertEqual(settingsStartAfterSwitch(from: .chats, to: .settings, start: named), named)
-        XCTAssertEqual(settingsStartAfterSwitch(from: .chats, to: .tasks, start: named), named)
+        XCTAssertEqual(settingsStartAfterSwitch(from: .chats, to: .chats, start: named), named)
     }
 }
