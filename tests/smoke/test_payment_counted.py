@@ -277,6 +277,21 @@ async def test_a_payment_counts_once_unless_its_click_was_surely_not_sent(room: 
     assert await room.store.spent_since(HOST, 0.0) == spent
 
 
+async def test_a_payment_over_the_cap_that_the_owner_lets_dot_make_counts_too(room: Room) -> None:
+    """Item 3965: the day had room for one payment; the second is handed off, and allowed on its card with a proof."""
+    browser: _Browser = _Browser("sent", "$12.00")
+    await _clicked(room, browser, PAY)
+    gate: RunGate = _gate(room)
+    calling: asyncio.Task[_Checked] = _start(_context(room, gate, browser), gate, PAY)
+    (card,) = await _waiting(room.store, 1)
+    assert card.severity == "handoff"
+    await room.broker.resolve(card.id, True, "ui", "", room.face.proof(card.id), True)
+    async with asyncio.timeout(WAIT_S):
+        await calling
+    assert browser.clicks == 2
+    assert await room.store.spent_since(HOST, 0.0) == 24.0
+
+
 async def test_a_click_refused_before_it_is_made_leaves_the_cap_for_the_next_payment(room: Room) -> None:
     browser: _Browser = _Browser("sent", "$12.00")
     gate: RunGate = _gate(room)
