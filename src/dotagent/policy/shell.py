@@ -4923,6 +4923,12 @@ def _payment_findings(script: str, language: PressLanguage) -> list[Finding]:
     return [_finding("high", ("financial",), "presses a control that pays")] if presses_to_pay(script, language) else []
 
 
+def _login_item_findings(script: str, unescaped: str) -> list[Finding]:
+    if _MAKES_LOGIN_ITEM.search(script) is None and _MAKES_LOGIN_ITEM.search(unescaped) is None:
+        return []
+    return [_finding("high", ("launch_job",), "makes a login item, which starts at every login")]
+
+
 def _applescript_findings(script: str, scope: ShellScope, language: PressLanguage) -> list[Finding]:
     flags: list[Flag] = []
     reasons: list[str] = []
@@ -4964,8 +4970,7 @@ def _applescript_findings(script: str, scope: ShellScope, language: PressLanguag
         findings.append(_finding("high", (), "types into whatever application has the keyboard focus"))
     if _AS_NATIVE.search(script):
         findings.append(_finding("high", (), "calls native system APIs through the Objective-C bridge"))
-    if _MAKES_LOGIN_ITEM.search(script) or _MAKES_LOGIN_ITEM.search(unescaped):
-        findings.append(_finding("high", ("launch_job",), "makes a login item, which starts at every login"))
+    findings.extend(_login_item_findings(script, unescaped))
     return findings
 
 
