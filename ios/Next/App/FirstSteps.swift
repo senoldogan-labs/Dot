@@ -45,6 +45,7 @@ struct FirstStepsCard: View {
     let openSettings: (SettingsStart) -> Void
     let openChat: () -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @AppStorage(PrefKey.firstStepsHidden) private var hidden: Bool = false
     @State private var view: FirstStepsView?
 
@@ -68,10 +69,28 @@ struct FirstStepsCard: View {
 
     private func card(_ rows: [FirstStepRow]) -> some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
+            head(rows).padding(.horizontal, Space.m)
+            ForEach(rows) { row in stepRow(row) }
+        }
+        .padding(.vertical, Space.xs).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.card, in: rounded(Radius.section))
+        .padding(.horizontal, Space.gutter).padding(.bottom, Space.s)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home.firstSteps")
+    }
+
+    /// The heading, the count and Hide. At the accessibility sizes they stand on two lines, so none of the words wrap
+    /// through each other.
+    private func head(_ rows: [FirstStepRow]) -> some View {
+        let heading = HStack(spacing: Space.xs) {
+            Symbol(name: "checklist", context: .tool).foregroundStyle(Tone.secondary).accessibilityHidden(true)
+            Text(String(localized: "First steps", comment: "Home: the first steps card's heading"))
+                .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary).accessibilityAddTraits(.isHeader)
+        }
+        let large: Bool = dynamicTypeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: Space.xxs) {
+            if large { heading }
             HStack(spacing: Space.xs) {
-                Symbol(name: "checklist", context: .tool).foregroundStyle(Tone.secondary).accessibilityHidden(true)
-                Text(String(localized: "First steps", comment: "Home: the first steps card's heading"))
-                    .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.secondary).accessibilityAddTraits(.isHeader)
+                if !large { heading }
                 Text(String(
                     localized: "\(rows.filter { $0.done }.count) of \(rows.count) done",
                     comment: "Home first steps: how many steps are done, of how many"))
@@ -82,13 +101,7 @@ struct FirstStepsCard: View {
                     .frame(minHeight: Metric.hit).contentShape(Rectangle())
                     .accessibilityIdentifier("home.firstSteps.hide")
             }
-            .padding(.horizontal, Space.m)
-            ForEach(rows) { row in stepRow(row) }
         }
-        .padding(.vertical, Space.xs).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tone.card, in: rounded(Radius.section))
-        .padding(.horizontal, Space.gutter).padding(.bottom, Space.s)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("home.firstSteps")
     }
 
     @ViewBuilder private func stepRow(_ row: FirstStepRow) -> some View {

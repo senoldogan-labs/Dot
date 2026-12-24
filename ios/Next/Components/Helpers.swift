@@ -104,18 +104,32 @@ struct HelperRowView: View {
                         }
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Space.xxs) {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
+                        // At the accessibility sizes the status takes its own line: beside the name it squeezed the
+                        // name into broken wraps ("Yardı / mcı").
+                        if large {
                             Text(name).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
-                                .lineLimit(large ? 3 : 1).truncationMode(.tail)
-                                .layoutPriority(0)
-                            Text("· " + facts.phase.word).textRole(.footnote).foregroundStyle(helperInk(facts.phase))
-                                .lineLimit(1).fixedSize().layoutPriority(1)
+                                .lineLimit(3).truncationMode(.tail)
+                            Text(facts.phase.word).textRole(.footnote).foregroundStyle(helperInk(facts.phase))
+                                .lineLimit(2)
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
+                                Text(name).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.text)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .layoutPriority(0)
+                                Text("· " + facts.phase.word).textRole(.footnote).foregroundStyle(helperInk(facts.phase))
+                                    .lineLimit(1).fixedSize().layoutPriority(1)
+                            }
                         }
                         if !facts.title.isEmpty {
-                            Text(facts.title).textRole(.label).foregroundStyle(Tone.tertiary).lineLimit(large ? 2 : 1).truncationMode(.tail)
+                            // At the accessibility sizes the goal wraps whole: two lines still cut it on a small phone.
+                            Text(facts.title).textRole(.label).foregroundStyle(Tone.tertiary)
+                                .lineLimit(large ? nil : 1).truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if let doing = line.doing {
-                            Text(doing).textRole(.label).foregroundStyle(Tone.tertiary).lineLimit(large ? 3 : 1).truncationMode(.tail)
+                            Text(doing).textRole(.label).foregroundStyle(Tone.tertiary)
+                                .lineLimit(large ? nil : 1).truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if large { HelperClock(start: facts.startedAt, end: facts.endedAt) }
                     }

@@ -79,6 +79,7 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     @ViewBuilder let more: () -> More
 
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var library: String?
     @State private var showsGallery: Bool = false
 
@@ -105,7 +106,9 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
             Text(name).dotRole(.profileName).foregroundStyle(Tone.text).multilineTextAlignment(.center)
             if let line, !line.isEmpty {
                 Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
-                    .lineLimit(botStatus == nil ? nil : 1)
+                    // A bot's purpose may be long: three lines of it, whole at the accessibility sizes.
+                    .lineLimit(botStatus == nil || dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let botStatus { BotProfileStatusLabel(status: botStatus) }
             if let edit {
