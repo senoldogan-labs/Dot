@@ -53,8 +53,8 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(access.waitForExistence(timeout: 10))
         access.tap()
         XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 5))
-        app.buttons["home.tab.tasks"].tap()
-        XCTAssertTrue(app.buttons["home.tab.tasks"].isSelected)
+        app.buttons["home.tab.chats"].tap()
+        XCTAssertTrue(app.buttons["home.tab.chats"].isSelected)
         XCTAssertFalse(app.navigationBars["Access"].exists, "the page left the screen")
         app.buttons["home.tab.settings"].tap()
         XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 5), "the page stands as it was left")
@@ -64,23 +64,22 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.bot.dot"].waitForExistence(timeout: 5))
     }
 
-    /// Item 3946: Tasks opened from Settings has its scheduled tasks, over a network that takes its time, and they stand at
-    /// once when the owner comes back to it.
-    func testTasksHasItsScheduledTasksWhenOpenedFromSettings() {
-        let app: XCUIApplication = launch("n2-home-write", defaults: ["-slowSchedules", "YES", "-holdScheduleRefresh", "YES"])
-        let settings: XCUIElement = app.buttons["home.tab.settings"]
-        let tasks: XCUIElement = app.buttons["home.tab.tasks"]
-        let row: XCUIElement = app.descendants(matching: .any)["home.tasks.schedule.sch_mail"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 15))
-        settings.tap()
-        XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
-        tasks.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the first visit reads a scheduled task from the Mac")
-        settings.tap()
-        XCTAssertTrue(app.buttons["settings.access"].waitForExistence(timeout: 10))
-        XCTAssertFalse(row.exists, "Tasks has left the screen")
-        tasks.tap()
-        XCTAssertTrue(row.exists, "the saved row is there on return, before any second answer")
+    /// Item 4131: the bar's middle place opens the Mac's screen over the page that stands, and closing it returns there.
+    func testTheMacOpensOverAPageAndClosesBackToIt() {
+        let app: XCUIApplication = launch("n2-home-write")
+        let mac: XCUIElement = app.buttons["home.mac"]
+        XCTAssertTrue(mac.waitForExistence(timeout: 15))
+        app.buttons["home.tab.settings"].tap()
+        let access: XCUIElement = app.buttons["settings.access"]
+        XCTAssertTrue(access.waitForExistence(timeout: 10))
+        access.tap()
+        XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 5))
+        mac.tap()
+        let take: XCUIElement = app.buttons["mac.take"].firstMatch
+        XCTAssertTrue(take.waitForExistence(timeout: 10), "the Mac's screen, only watched")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Access"].waitForExistence(timeout: 10), "the page it was opened from")
+        XCTAssertTrue(app.buttons["home.tab.settings"].isSelected)
     }
 
     /// On a Turkish phone the last Settings row clears the floating bar and opens; a scrolled

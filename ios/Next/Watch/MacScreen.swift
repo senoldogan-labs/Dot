@@ -5,6 +5,11 @@ import UIKit
 // The Mac on the phone (items 1838 and 4028): its live screen, and after one Face ID its mouse and keyboard, on the
 // screen used by hand (`HandScreen`), whose rails never cover the Mac's own menu bar.
 
+/// The name of the way to the Mac's screen: its row, and the floating bar's middle place (item 4131).
+var watchMacTitle: String {
+    String(localized: "See and use the Mac", comment: "Activity screen row and the floating bar's middle place: opens the Mac's live screen, which the phone can also control")
+}
+
 /// The row that opens the Mac's screen: in Settings, and at the end of Activity (which Dot's profile opens too).
 struct WatchMacRow: View {
     @State private var watching: Bool = false
@@ -15,7 +20,7 @@ struct WatchMacRow: View {
         } label: {
             ListRow(
                 systemImage: "play.display",
-                title: String(localized: "See and use the Mac", comment: "Activity screen row: opens the Mac's live screen, which the phone can also control"),
+                title: watchMacTitle,
                 description: nil, accessory: .chevron)
         }
         .buttonStyle(RowPressStyle())

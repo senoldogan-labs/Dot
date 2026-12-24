@@ -86,7 +86,7 @@ final class AccessibilityAuditUITests: XCTestCase {
     func testChats() throws { try audit("n2-home-waiting", language: "tr", dark: false) }
 
     @MainActor
-    func testTasks() throws { try audit("n2-tasks-root", language: "tr", dark: true) }
+    func testChatsAtWork() throws { try audit("n2-home-at-work", language: "tr", dark: true) }
 
     @MainActor
     func testSettings() throws { try audit("settings-home", language: "tr", dark: false) }

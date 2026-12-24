@@ -70,7 +70,7 @@ final class LastChatTests: XCTestCase {
     }
 
     func testOwnerNavigationBeforeTheListPreventsALateRestore() {
-        for (tab, sheetOpen) in [(HomeTab.tasks, false), (.settings, false), (.chats, true)] {
+        for (tab, sheetOpen) in [(HomeTab.settings, false), (.chats, true)] {
             var gate = LastChatGate()
             func update(_ root: HomeTab, _ sheet: Bool, listRead: Bool) -> Bool {
                 gate.take(lastChatStartSignal(
@@ -144,14 +144,14 @@ final class LastChatTests: XCTestCase {
         }
     }
 
-    func testAChosenTasksStartDoesNotWaitForBotsAndAPendingLinkWins() {
+    func testAChatsStartDoesNotWaitForBotsAndAPendingLinkWins() {
         var gate = LastChatGate()
         XCTAssertTrue(gate.take(lastChatStartSignal(
-            tab: .chats, sheetOpen: false, otherDestination: false, listRead: true, choice: .tasks, botsRead: false)))
-        XCTAssertEqual(startScreen(choice: .tasks, pendingLink: false, restoringLastChat: false, dotChatExists: false), .tasks)
+            tab: .chats, sheetOpen: false, otherDestination: false, listRead: true, choice: .chats, botsRead: false)))
+        XCTAssertEqual(startScreen(choice: .chats, pendingLink: false, restoringLastChat: false, dotChatExists: false), .chats)
         var link = LastChatGate()
         XCTAssertFalse(link.take(lastChatStartSignal(
-            tab: .chats, sheetOpen: false, otherDestination: true, listRead: true, choice: .tasks, botsRead: false)))
+            tab: .chats, sheetOpen: false, otherDestination: true, listRead: true, choice: .chats, botsRead: false)))
         XCTAssertFalse(link.take(.ready))
     }
 

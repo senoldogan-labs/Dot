@@ -247,24 +247,26 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    The phone also hears that the daemon started again after it did not stop cleanly (it was killed, crashed or ended with
    an error; it leaves `<home>/daemon.running` while it runs), with how many runs that cut off.
 
-4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
+4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Two roots
+   and the way to the Mac's screen stand under a floating glass bar at the foot (items 3615 and 4131): **Chats**, **See
+   and use the Mac** and **Settings**, as icons
    without words (item 3804; VoiceOver says each name, and a long press shows it large at the accessibility text
-   sizes), the chosen one filled on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
+   sizes), the chosen root filled on a darker pill, with the round write button beside the bar; there is no Bots root. The
+   middle place is no root and is never chosen: it opens the Mac's screen full screen (below), and closing it returns
+   to the page and the place in it you came from. Opening it only watches; taking the mouse stays a step of its own. Chats opens
    under Dot's mark and the word **Dot** at the left with one round glass search button at the right (items 3616 and
    4065), which opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes
-   it (item 3804). Tasks and Settings have their large title at the same place, at the left of the navigation bar's
-   own row, with no empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
-   Stop ends without opening it, then the scheduled tasks, the next to start first, each with its next start, or that its
-   last tasks failed, and its switch (item 3626; a tap opens its edit, **Manage scheduled tasks** the page of all), then the newest chats
-   (item 3905). At its foot, while something works, **Stop everything**
-   asks once and engages the Mac's emergency stop; Tasks and Settings then offer **Release the stop**. It is never kept
-   for later: with the Mac out of reach it says so. The bar hides
+   it (item 3804). Settings has its large title at the same place, at the left of the navigation bar's
+   own row, with no empty row above it (item 3810). **Stop everything** stands under the chats of the **Working** filter,
+   and at the foot of Settings at all times; it asks once and engages the Mac's emergency stop (items 3905 and 4131).
+   While the stop holds, the top of Chats and the foot of Settings say so and offer **Release the stop**. It is never kept
+   for later: with the Mac out of reach it says so. One chat's own Stop is in that chat, and the scheduled tasks are in
+   **Settings › Scheduled tasks**. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
-   opens its chat over Tasks if you're on Tasks, so Back returns there. From Chats or Settings it opens over Chats.
+   opens its chat over Chats; from Settings on an iPhone, Back returns to Settings.
    On a cold launch, the app opens on the start screen the owner picked
-   (item 3619; Chats by default, Tasks standing on the Tasks root, Dot's chat pushed over Chats), the
+   (item 3619; Chats by default, or Dot's chat pushed over Chats; the Mac's screen never opens by itself), the
    owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
    (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
    per agent with its face and its latest line (a swipe to the left on a bot's row, or Hide in its menu, hides it, item
@@ -305,7 +307,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    press offers **New chat**, the empty chat above it that makes nothing until a message is sent there. From six bots on,
    a search field finds one by its name or its purpose. A long press on the button
    opens Dot at once, as its row does (item 3573). There is no "+" on
-   Chats or Tasks, and no Tasks | Chats switch or Settings switch for Tasks — Tasks is the bar's middle root.
+   Chats.
    A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
    that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
    mark are that same chat's. A muted row points at no unread chat. A chat that waits on you has a row of its own in **All**
@@ -424,7 +426,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default) or **Dot's chat** (Dot's main chat, or the chats list while Dot has none); a stored Tasks or Today choice, from before item 4131, opens Chats; the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
    The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
    switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
