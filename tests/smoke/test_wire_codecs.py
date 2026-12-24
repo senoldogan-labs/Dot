@@ -747,6 +747,7 @@ def go_provider(model: str, route: GoRoute) -> ChatProvider:
         base_url=f"{OLLAMA_ROOT}/v1",
         api_key_env="UNUSED",
         route_overrides={model: route},
+        models_ttl_s=3600.0,
         connect_timeout_s=10.0,
         read_timeout_s=240.0,
         attempts=3,

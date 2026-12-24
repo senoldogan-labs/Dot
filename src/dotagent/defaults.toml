@@ -201,6 +201,9 @@ base_url = "https://opencode.ai/zen/go/v1"
 api_key_env = "OPENCODE_API_KEY"
 # Model id -> "chat" | "responses" | "messages" for ids the built-in catalog does not know (or knows differently).
 route_overrides = {}
+# How long Go's list of its models (the route each is served on, pictures, reasoning levels, limits) is kept
+# before it is read again. A model Dot's catalog knows keeps the catalog's word where the two differ.
+models_ttl_s = 3600.0
 connect_timeout_s = 10.0
 read_timeout_s = 600.0
 attempts = 6

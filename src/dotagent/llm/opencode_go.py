@@ -1,11 +1,17 @@
 """OpenCode Go provider: one gateway that serves each model over Chat Completions, Responses or Messages.
 
 Every model is valid on exactly one route, so the connector picks the route (and the matching codec, auth header
-and reasoning labels) from a built-in catalog, then from the id's family prefix, and finally from the user's
-``route_overrides``. Gateway behaviour the codecs depend on: it forces usage reporting on chat streams, appends one
-cost/ping event after the provider's own end marker, and reads the last literal ``"stream"`` in the body.
+and reasoning labels) from a built-in catalog where the catalog knows the model, else from Go's own list of its
+models (item 4145), then from the id's family prefix, and finally from the user's ``route_overrides``, which win
+over both. The list is kept for ``models_ttl_s``, read one at a time with a short time limit of its own, as
+OpenRouter's is: a call does not wait long for it, a held list answers while it is read again and after a read
+that failed, and while none could be read a model the catalog does not know is taken as it was before the list.
+Gateway behaviour the codecs depend on: it forces usage reporting on chat streams, appends one cost/ping event
+after the provider's own end marker, and reads the last literal ``"stream"`` in the body.
 """
 
+import asyncio
+import time
 from collections.abc import Mapping
 
 import httpx
@@ -13,7 +19,9 @@ from pydantic import JsonValue
 
 from dotagent import __version__
 from dotagent.config import GoRoute, OpenCodeGoConfig
+from dotagent.core.errors import ProviderError, ProviderProtocolError, ProviderTransportError
 from dotagent.core.jsonutil import dumps_compact
+from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
@@ -23,9 +31,11 @@ from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stre
 from dotagent.llm.http import build_client, request_context
 from dotagent.llm.places import CallPlaces
 from dotagent.llm.provider_errors import classify_opencode
-from dotagent.llm.traits import ModelTraits, info_from_traits
+from dotagent.llm.traits import ModelTraits, info_from_traits, is_known_label, label_rank
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
-from dotagent.llm.wire import get_obj, get_objects, get_scalar_text, get_str
+from dotagent.llm.wire import get_int, get_list, get_obj, get_scalar_text, get_str
+
+log = get_logger(__name__)
 
 _ANTHROPIC_VERSION: str = "2023-06-01"
 _USAGE_WINDOWS: tuple[str, ...] = ("rolling", "weekly", "monthly")
@@ -57,14 +67,21 @@ _MESSAGES_OPTIONS: MessagesOptions = MessagesOptions(
 # OpenCode names the models it serves at no cost with this ending (Go's list on 2026-10-12: `longcat-2.5-preview-free`,
 # `step-5-preview-free`).
 _FREE_SUFFIX: str = "-free"
-# Go's list also names models that do not chat (decision and embedding models, 2026-12-24); they are not offered
-# as chat models. A listed model with no type stated is kept: an older list must not empty the picker.
-_NOT_CHAT_TYPES: frozenset[str] = frozenset({"decision", "embedding"})
+# A model call may wait for Go's list, so its read has short retries of its own and one time limit for all of
+# them, as OpenRouter's list does.
+_LIST_POLICY: RetryPolicy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0)
+_LIST_TIMEOUT_S: float = 20.0
+# How long after a read that failed the next one starts.
+_LIST_PAUSE_S: float = 60.0
+# The output limit of a model Go lists without one, or does not list at all: assumed, as other providers assume.
+_ASSUMED_OUTPUT: int = 32_768
 
 
 class GoModel(FrozenModel):
     route: GoRoute
     traits: ModelTraits
+    free: bool = False
+    tools: bool = True
 
 
 def _model(
@@ -189,6 +206,13 @@ _PREFIX_ROUTES: tuple[tuple[str, GoRoute], ...] = (
 )
 
 
+def _prefix_route(model: str) -> GoRoute:
+    for prefix, route in _PREFIX_ROUTES:
+        if model.startswith(prefix):
+            return route
+    return "chat"
+
+
 def route_of(model: str, overrides: Mapping[str, GoRoute]) -> GoRoute:
     """The route a model is served on: the user's override, then the catalog, then the id's family prefix."""
     override: GoRoute | None = overrides.get(model)
@@ -197,10 +221,7 @@ def route_of(model: str, overrides: Mapping[str, GoRoute]) -> GoRoute:
     known: GoModel | None = CATALOG.get(model)
     if known is not None:
         return known.route
-    for prefix, route in _PREFIX_ROUTES:
-        if model.startswith(prefix):
-            return route
-    return "chat"
+    return _prefix_route(model)
 
 
 def go_free(model: str) -> bool:
@@ -211,6 +232,97 @@ def go_free(model: str) -> bool:
 def go_traits(model: str) -> ModelTraits:
     known: GoModel | None = CATALOG.get(model)
     return known.traits if known is not None else _UNKNOWN_TRAITS
+
+
+# The routes Go's list names, as Dot speaks them. A model served only over another route (the list's
+# ``interactions``, say) is left out whole rather than offered on a route that cannot carry it.
+_API_ROUTES: dict[str, GoRoute] = {"chat-completions": "chat", "responses": "responses", "messages": "messages"}
+
+
+def _listed_route(entry: JsonObject, model: str) -> GoRoute | None:
+    recommended: str = get_str(entry, "recommended_api")
+    if recommended:
+        return _API_ROUTES.get(recommended)
+    api: JsonObject = get_obj(entry, "api")
+    known: list[GoRoute] = [_API_ROUTES[name] for name in api if name in _API_ROUTES]
+    if known:
+        prefix: GoRoute = _prefix_route(model)
+        return prefix if prefix in known else known[0]
+    # A list that names routes Dot cannot speak leaves the model out; one that names none (an older list)
+    # falls back to the id's family, so it cannot empty the picker.
+    return None if api else _prefix_route(model)
+
+
+def _price(cost: JsonObject, key: str) -> float | None:
+    price: JsonValue = get_obj(cost, key).get("price")
+    return float(price) if isinstance(price, int | float) and not isinstance(price, bool) else None
+
+
+def listed_go_model(entry: JsonObject) -> GoModel | None:
+    """One entry of Go's list as Dot reads it, or ``None`` for a model that does not chat (the list's decision
+    and embedding models, item 4140) or is served only over a route Dot cannot speak. A model with no type
+    stated is kept. The route is the list's recommended one; pictures are an ``image/`` input; the reasoning
+    labels are the ones Dot knows, fewer than two being no choice; a thinking switch is offered only where
+    the Messages route can send it, and beside labels it stands as ``off`` below them. Temperature is taken
+    only where the list says so: a list silent about it is not proof the model accepts one. Free is a zero
+    price both ways, or the ``-free`` ending."""
+    model: str = get_str(entry, "id")
+    kind: str = get_str(entry, "type")
+    if not model or (kind and kind != "chat"):
+        return None
+    route: GoRoute | None = _listed_route(entry, model)
+    if route is None:
+        return None
+    capabilities: JsonObject = get_obj(entry, "capabilities")
+    reasoning: JsonObject = get_obj(capabilities, "reasoning")
+    reasons: bool = reasoning.get("supported") is not False
+    labels: tuple[str, ...] = (
+        tuple(
+            dict.fromkeys(
+                label for label in get_list(reasoning, "effort") if isinstance(label, str) and is_known_label(label)
+            )
+        )
+        if reasons
+        else ()
+    )
+    efforts: tuple[str, ...] = labels if len(labels) > 1 else ()
+    toggle: bool = reasons and reasoning.get("toggle") is True and route == "messages"
+    if toggle and efforts and all(label_rank(label) > 0 for label in efforts):
+        efforts = ("off", *efforts)
+    inputs: list[JsonValue] = get_list(get_obj(entry, "modalities"), "input")
+    cost: JsonObject = get_obj(get_obj(entry, "cost"), "text")
+    traits: ModelTraits = ModelTraits(
+        vision=any(isinstance(item, str) and (item == "image" or item.startswith("image/")) for item in inputs),
+        max_output_tokens=get_int(get_obj(entry, "limit"), "output") or _ASSUMED_OUTPUT,
+        efforts=efforts,
+        reasoning=reasons,
+        thinking_toggle=toggle and not efforts,
+        temperature=capabilities.get("temperature") is True,
+    )
+    return GoModel(
+        route=route,
+        traits=traits,
+        free=model.endswith(_FREE_SUFFIX) or (_price(cost, "input") == 0 and _price(cost, "output") == 0),
+        tools=get_obj(capabilities, "tools").get("supported") is not False,
+    )
+
+
+def listed_catalog(listing: JsonObject) -> dict[str, GoModel]:
+    """Go's list as Dot keeps it: the chat models it names on a route Dot speaks, by id. An answer without a
+    list of models in ``data`` is not one."""
+    entries: JsonValue = listing.get("data")
+    if not isinstance(entries, list) or not entries:
+        raise ProviderProtocolError(
+            "Go's list of models came without models",
+            {"keys": ", ".join(sorted(listing)), "data": str(entries)[:200]},
+        )
+    found: dict[str, GoModel] = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            listed: GoModel | None = listed_go_model(entry)
+            if listed is not None:
+                found[get_str(entry, "id")] = listed
+    return found
 
 
 def route_path(route: GoRoute) -> str:
@@ -286,6 +398,11 @@ class OpenCodeGoProvider:
         self._client: httpx.AsyncClient = build_client(config.connect_timeout_s, config.read_timeout_s)
         self._places: CallPlaces = CallPlaces(config.max_concurrent)
         self._policy: RetryPolicy = RetryPolicy(attempts=config.attempts, base_delay_s=1.0, max_delay_s=30.0)
+        # Go's list of its models, by id (``None`` before the first read that worked), when the next read is
+        # due, and the read that is running.
+        self._listed: dict[str, GoModel] | None = None
+        self._next_read: float = 0.0
+        self._reading: asyncio.Task[dict[str, GoModel]] | None = None
 
     @property
     def name(self) -> str:
@@ -297,27 +414,89 @@ class OpenCodeGoProvider:
     def _listing_headers(self) -> dict[str, str]:
         return route_headers("chat", self._api_key, "")
 
+    async def _read_list(self) -> dict[str, GoModel]:
+        """Read the list once. A read that fails leaves the held list in place, and raises when there is none."""
+        url: str = self._url("/models")
+        try:
+            try:
+                async with asyncio.timeout(_LIST_TIMEOUT_S):
+                    listing: JsonObject = await get_json(
+                        self._client,
+                        url,
+                        self._listing_headers(),
+                        classify_opencode,
+                        _LIST_POLICY,
+                        "opencode_go.models",
+                    )
+            except TimeoutError as error:
+                raise ProviderTransportError(
+                    "Go's list of models did not come in time", {"url": url, "timeout_s": _LIST_TIMEOUT_S}
+                ) from error
+            self._listed = listed_catalog(listing)
+        except ProviderError as error:
+            self._next_read = time.monotonic() + _LIST_PAUSE_S
+            if self._listed is None:
+                raise
+            log.warning("opencode_go_list_stale", error=error.message, retry_in_s=_LIST_PAUSE_S)
+            return self._listed
+        self._next_read = time.monotonic() + self._config.models_ttl_s
+        return self._listed
+
+    async def _list(self) -> dict[str, GoModel]:
+        """The chat models Go lists on a route Dot speaks, by id. A due read starts unless one is running.
+        Only a caller with no held list waits for it."""
+        if self._listed is not None and time.monotonic() < self._next_read:
+            return self._listed
+        if self._reading is None or self._reading.done():
+            self._reading = asyncio.create_task(self._read_list())
+        if self._listed is not None:
+            return self._listed
+        return await asyncio.shield(self._reading)
+
+    async def _listed_for(self, model: str) -> GoModel | None:
+        """What Go's list says of ``model``, for a call to it. A list that could not be read does not stop
+        the call: the model is taken as unlisted, and no new read is waited for until the pause has passed."""
+        if self._listed is None and time.monotonic() < self._next_read:
+            return None
+        try:
+            return (await self._list()).get(model)
+        except ProviderError as error:
+            log.warning("opencode_go_list_unread", model=model, error=error.message)
+            return None
+
+    @staticmethod
+    def _merged(model: str, listed: GoModel | None) -> GoModel:
+        """``model`` as Dot sends to it: the catalog where it knows the model (it corrects the list, so a
+        label the gateway does not honour is never offered for it), else the list, else the assumed traits
+        on the id's family route. Free and tools are the list's to say even for a catalog model."""
+        known: GoModel | None = CATALOG.get(model)
+        if known is None:
+            if listed is not None:
+                return listed
+            return GoModel(route=_prefix_route(model), traits=_UNKNOWN_TRAITS, free=go_free(model))
+        return GoModel(
+            route=known.route,
+            traits=known.traits,
+            free=go_free(model) or (listed.free if listed is not None else False),
+            tools=listed.tools if listed is not None else True,
+        )
+
+    async def _resolved(self, model: str) -> GoModel:
+        """A model the catalog knows waits for no list: what the list adds to it comes once the list is held."""
+        if model in CATALOG and self._listed is None:
+            return self._merged(model, None)
+        return self._merged(model, await self._listed_for(model))
+
+    @staticmethod
+    def _info(model: str, resolved: GoModel) -> ModelInfo:
+        return info_from_traits(model, resolved.traits, resolved.free).model_copy(update={"tools": resolved.tools})
+
     async def model_info(self, model: str) -> ModelInfo:
-        return info_from_traits(model, go_traits(model), go_free(model))
+        return self._info(model, await self._resolved(model))
 
     async def list_models(self) -> tuple[ModelInfo, ...]:
-        listed: JsonObject = await get_json(
-            self._client,
-            self._url("/models"),
-            self._listing_headers(),
-            classify_opencode,
-            self._policy,
-            "opencode_go.models",
-        )
-        identifiers: list[str] = sorted(
-            {
-                get_str(entry, "id")
-                for entry in get_objects(listed, "data")
-                if get_str(entry, "type") not in _NOT_CHAT_TYPES
-            }
-            - {""}
-        )
-        return tuple(info_from_traits(model, go_traits(model), go_free(model)) for model in identifiers)
+        listed: dict[str, GoModel] = await self._list()
+        return tuple(self._info(model, self._merged(model, listed[model])) for model in sorted(listed))
 
     async def usage(self) -> GoUsage:
         """The subscription's quota windows (needs an active Go subscription; otherwise a 403 is raised)."""
@@ -354,8 +533,10 @@ class OpenCodeGoProvider:
         )
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        route: GoRoute = route_of(request.model, self._config.route_overrides)
-        traits: ModelTraits = go_traits(request.model)
+        resolved: GoModel = await self._resolved(request.model)
+        override: GoRoute | None = self._config.route_overrides.get(request.model)
+        route: GoRoute = override if override is not None else resolved.route
+        traits: ModelTraits = resolved.traits
         origin: str = f"opencode_go:{request.model}"
         match route:
             case "chat":
@@ -370,4 +551,7 @@ class OpenCodeGoProvider:
                 return await self._stream(route, messages_body, messages_codec(classify_opencode), request, sink)
 
     async def aclose(self) -> None:
+        if self._reading is not None:
+            self._reading.cancel()
+            await asyncio.gather(self._reading, return_exceptions=True)
         await self._client.aclose()
