@@ -229,7 +229,7 @@ final class RemoteInputTests: XCTestCase {
     func testEventsAreWrittenAsTheDaemonTakesThem() throws {
         let place: PictureFraction = PictureFraction(x: 0.25, y: 0.5)
         let written: [[String: JSONValue]] = try json(
-            tapEvents(at: place, button: .left, clicks: 1) + [.wheel(place, dx: 0, dy: 120), .key("Enter"), .text("hi")])
+            tapEvents(at: place, button: .left, clicks: 1, modifiers: []) + [.wheel(place, dx: 0, dy: 120), .key("Enter"), .text("hi")])
         XCTAssertEqual(written.map { $0["kind"]?.string }, ["move", "down", "up", "wheel", "key", "text"])
         XCTAssertEqual(written[1], ["kind": .string("down"), "x": .double(0.25), "y": .double(0.5), "button": .string("left"), "clicks": .int(1)])
         XCTAssertEqual(written[3]["dy"]?.double, 120)
@@ -307,7 +307,7 @@ final class WatchAPITests: XCTestCase {
 
     func testInputIsPostedAndThePagesSizeRead() async throws {
         WatchStandIn.answer = (200, Data(#"{"accepted": 3, "url": "https://example.com/", "width": 1280, "height": 720}"#.utf8))
-        let taken: RemoteInputResult = try await api().sendInput(run: "run_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1))
+        let taken: RemoteInputResult = try await api().sendInput(run: "run_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1, modifiers: []))
         XCTAssertEqual(taken, RemoteInputResult(accepted: 3, url: "https://example.com/", width: 1280, height: 720))
         XCTAssertEqual(WatchStandIn.seen, ["POST /api/runs/run_1/input"])
     }

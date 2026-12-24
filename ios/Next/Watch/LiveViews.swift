@@ -187,10 +187,7 @@ struct LiveViewer<Foot: View>: View {
             landscape = verticalSizeClass == .compact
             if live { scheduleHide() }
         }
-        .onDisappear {
-            hideTask?.cancel()
-            if landscape { rotateWindow(to: false) }
-        }
+        .onDisappear { hideTask?.cancel() }
     }
 
     private var top: some View {

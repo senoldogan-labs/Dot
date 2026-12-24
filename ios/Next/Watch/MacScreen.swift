@@ -2,9 +2,8 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-// The Mac on the phone (items 1838 and 4028): its live screen, and after one Face ID its mouse and keyboard. Upright, the
-// picture stands over a row of keys and a trackpad; on its side, it fills the height between two rails of buttons, so
-// that no button ever covers the Mac's own menu bar.
+// The Mac on the phone (items 1838 and 4028): its live screen, and after one Face ID its mouse and keyboard, on the
+// screen used by hand (`HandScreen`), whose rails never cover the Mac's own menu bar.
 
 /// The row that opens the Mac's screen: in Settings, and at the end of Activity (which Dot's profile opens too).
 struct WatchMacRow: View {
@@ -32,15 +31,10 @@ struct WatchMacScreen: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass: UserInterfaceSizeClass?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @AppStorage("watchQuality") private var choiceRaw: String = WatchQualityChoice.auto.rawValue
-    /// The trackpad says what it takes each time the Mac is taken, until it is touched.
-    @State private var padUsed: Bool = false
     @State private var feed: ScreenFeed = ScreenFeed()
     @State private var control: MacControl = MacControl()
-    @State private var typing: Bool = false
     @State private var fitToken: Int = 0
-    @State private var width: CGFloat = 0
 
     private var wide: Bool { verticalSizeClass == .compact }
     private var pictureIsLive: Bool { feed.state == .live && feed.blackReason == nil }
@@ -50,44 +44,45 @@ struct WatchMacScreen: View {
     private var status: String {
         if let black = feed.blackReason { return blackWords(black) }
         switch control.phase {
-        case .on: return String(localized: "You are using it", comment: "Status under the Mac's name while the phone controls it")
+        case .on: return usingItWords
         case .reconnecting: return String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again")
         default: return feedLine(feed.state, connecting: connecting, fps: feed.fps, quality: feed.quality)
         }
     }
 
+    private var chrome: HandChrome {
+        HandChrome(
+            title: title, status: status, statusCut: .tail,
+            typeLabel: String(localized: "Type on the Mac", comment: "While the phone controls the Mac: shows the phone's keyboard"),
+            keyboardID: "mac.keyboard",
+            menuLabel: String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), menuID: "mac.menu",
+            giveBack: String(localized: "Finish", comment: "Short button while the phone controls the Mac: gives the mouse and keyboard back"),
+            giveBackLabel: String(localized: "Done using it", comment: "Button while the phone controls the Mac: gives the mouse and keyboard back"),
+            giveBackID: "mac.giveBack", givingBack: false)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if !wide { header }
-            HStack(spacing: 0) {
-                if wide { leadingRail }
-                picture
-                if wide { trailingRail }
-            }
-            .layoutPriority(1)
-            if control.holding {
-                if !wide || typing { MacKeyRow(control: control, typing: $typing).padding(.vertical, Space.xs) }
-                if !wide { trackpad }
-            }
-            if !wide, !control.holding { foot }
-        }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { width = $0 })
-        .background(Color.black.ignoresSafeArea())
-        .background { KeyCatcher(active: typing, taker: control).frame(width: 1, height: 1).opacity(0.01) }
-        .environment(\.colorScheme, .dark)
-        .statusBarHidden(control.holding || wide)
-        .persistentSystemOverlays(control.holding ? .hidden : .automatic)
-        .defersSystemGestures(on: control.holding ? .all : [])
-        .animation(motionAnimation(.adjust, reduceMotion: reduceMotion), value: control.holding)
+        HandScreen(
+            control: control, chrome: chrome, live: pictureIsLive && control.phase != .reconnecting,
+            reconnecting: control.phase == .reconnecting, pictureSize: feed.pictureSize, close: close, giveBack: control.release,
+            picture: { picture }, notices: { notice },
+            actions: {
+                Button(String(localized: "Spotlight", comment: "Menu while the phone controls the Mac: opens macOS search; Apple's own name")) { control.press(chord: "cmd+space") }
+                Button(String(localized: "Mission Control", comment: "Menu while the phone controls the Mac: shows all windows; Apple's own name")) { control.press(chord: "ctrl+up") }
+            },
+            choices: {
+                Picker(String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), selection: quality) {
+                    ForEach(WatchQualityChoice.allCases, id: \.self) { choice in Text(qualityTitle(choice)).tag(choice) }
+                }
+            },
+            take: { railTake }, foot: { foot }
+        )
         .haptic(.success, trigger: control.feel)
-        .haptic(.medium, trigger: control.armed)
         .onAppear(perform: appear)
         .onDisappear(perform: disappear)
         .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
         .onChange(of: pictureIsLive, initial: true) { _, live in control.pictureIsLive = live }
         .onChange(of: control.holding) { _, holding in
-            typing = false
-            padUsed = false
             if !holding { fitToken += 1 }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in control.release() }
@@ -111,14 +106,6 @@ struct WatchMacScreen: View {
                     .accessibilityLabel(String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again"))
             }
         }
-        .overlay(alignment: .bottom) { if wide { notice.padding(Space.s) } }
-        .frame(maxWidth: .infinity, maxHeight: control.holding && !wide ? heldHeight : .infinity)
-    }
-
-    /// Held upright, the picture takes the height it needs at the screen's whole width, and the trackpad the rest.
-    private var heldHeight: CGFloat {
-        guard width > 0, feed.pictureSize.width > 0, feed.pictureSize.height > 0 else { return .infinity }
-        return (width * feed.pictureSize.height / feed.pictureSize.width).rounded()
     }
 
     @ViewBuilder private var notice: some View {
@@ -130,86 +117,14 @@ struct WatchMacScreen: View {
         }
     }
 
-    // MARK: Around it
+    // MARK: Around it, while it is only watched
 
-    private var header: some View {
-        HStack(spacing: Space.s) {
-            closeButton
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1)
-                HStack(spacing: 5) {
-                    LiveDot(live: pictureIsLive && control.phase != .reconnecting)
-                    Text(status).textRole(.caption).foregroundStyle(Tone.secondary).lineLimit(1).tabularNumbers()
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            if control.holding {
-                menu
-                doneButton
-            } else {
-                rotateButton
-                menu
-            }
+    @ViewBuilder private var railTake: some View {
+        if control.busy {
+            ProgressView().tint(.white).frame(width: Metric.hit, height: Metric.hit)
+        } else {
+            ChromeButton(systemImage: "cursorarrow.click", label: takeTitle, action: take).accessibilityIdentifier("mac.take")
         }
-        .floatingControlGroup(spacing: Space.s)
-        .padding(.horizontal, Space.gutter)
-        .padding(.vertical, Space.xs)
-    }
-
-    private var leadingRail: some View {
-        VStack(spacing: Space.s) {
-            closeButton
-            Spacer(minLength: 0)
-            if !typing {  // the keyboard leaves room for one button on each side
-                menu
-                if !control.holding { rotateButton }
-            }
-        }
-        .padding(.horizontal, Space.xs)
-        .padding(.vertical, Space.s)
-    }
-
-    private var trailingRail: some View {
-        VStack(spacing: Space.s) {
-            if control.holding {
-                if !typing {  // the row of keys has it then
-                    ChromeButton(systemImage: "keyboard", label: MacKeyRow.keyboardLabel(typing), action: { typing = true })
-                        .accessibilityIdentifier("mac.keyboard")
-                }
-                Spacer(minLength: 0)
-                doneButton
-            } else {
-                Spacer(minLength: 0)
-                if control.busy {
-                    ProgressView().tint(.white).frame(width: Metric.hit, height: Metric.hit)
-                } else {
-                    ChromeButton(systemImage: "cursorarrow.click", label: takeTitle, action: take).accessibilityIdentifier("mac.take")
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, Space.xs)
-        .padding(.vertical, Space.s)
-    }
-
-    private var trackpad: some View {
-        ZStack {
-            rounded(Radius.section).fill(Tone.card)
-            if !padUsed {
-                Text(String(
-                    localized: "Slide: pointer · Tap: click · Hold: drag\nTwo fingers: slide to scroll, tap for right click",
-                    comment: "On the trackpad for the Mac until it is touched; two lines"))
-                    .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center).padding(Space.m)
-                    .accessibilityHidden(true)
-            }
-            MacTrackpad(control: control, used: { if !padUsed { padUsed = true } })
-        }
-        .overlay(alignment: .top) { notice.padding(Space.xs) }
-        .padding(.horizontal, Space.s)
-        .padding(.bottom, Space.xs)
-        .frame(minHeight: 120, maxHeight: .infinity)
-        .opacity(control.phase == .reconnecting ? 0.5 : 1)
     }
 
     private var foot: some View {
@@ -226,22 +141,7 @@ struct WatchMacScreen: View {
         .padding(.vertical, Space.xs)
     }
 
-    /// Gives the Mac back: at the same corner of the header or the rail as long as the phone has it, keyboard or not.
-    private var doneButton: some View {
-        Button(action: control.release) {
-            Text(String(localized: "Finish", comment: "Short button while the phone controls the Mac: gives the mouse and keyboard back"))
-                .textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.text).lineLimit(1).fixedSize()
-                .padding(.horizontal, Space.m)
-                .frame(minWidth: Metric.hit, minHeight: Metric.hit)
-                .interactiveGlass(in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(giveBackTitle)
-        .accessibilityIdentifier("mac.giveBack")
-    }
-
     private var takeTitle: String { String(localized: "Use the Mac", comment: "Button under the Mac's live screen: takes its mouse and keyboard after Face ID") }
-    private var giveBackTitle: String { String(localized: "Done using it", comment: "Button while the phone controls the Mac: gives the mouse and keyboard back") }
 
     private var workingTitle: String? {
         switch control.phase {
@@ -250,51 +150,6 @@ struct WatchMacScreen: View {
         case .finishing: String(localized: "Dot is finishing a step…", comment: "Button that takes the Mac: Dot's own work on the screen ends first")
         default: nil
         }
-    }
-
-    private var closeButton: some View {
-        ChromeButton(systemImage: "xmark", label: String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), action: close)
-    }
-
-    private var rotateButton: some View {
-        ChromeButton(
-            systemImage: wide ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate",
-            label: rotateTitle, action: rotate)
-    }
-
-    private var rotateTitle: String {
-        wide
-            ? String(localized: "Rotate to portrait", comment: "Live viewer: turns the picture upright")
-            : String(localized: "Rotate to landscape", comment: "Live viewer: turns the picture on its side, as wide as the screen")
-    }
-
-    private func rotate() {
-        typing = false
-        rotateWindow(to: !wide)
-    }
-
-    private var menu: some View {
-        Menu {
-            if control.holding {
-                Section {
-                    Button(String(localized: "Spotlight", comment: "Menu while the phone controls the Mac: opens macOS search; Apple's own name")) { control.press(chord: "cmd+space") }
-                    Button(String(localized: "Mission Control", comment: "Menu while the phone controls the Mac: shows all windows; Apple's own name")) { control.press(chord: "ctrl+up") }
-                    Button(rotateTitle, action: rotate)
-                }
-            }
-            Picker(String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"), selection: quality) {
-                ForEach(WatchQualityChoice.allCases, id: \.self) { choice in Text(qualityTitle(choice)).tag(choice) }
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(.body, weight: .medium))
-                .foregroundStyle(Tone.text)
-                .frame(width: Metric.hit, height: Metric.hit)
-                .interactiveGlass(in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Quality", comment: "Live viewer: the menu of the picture's quality"))
-        .accessibilityIdentifier("mac.menu")
     }
 
     private var quality: Binding<WatchQualityChoice> {
@@ -362,14 +217,10 @@ func qualityTitle(_ choice: WatchQualityChoice) -> String {
 /// The keys a phone's keyboard does not have. A modifier stays down for the next key or click; tapped twice, until it is
 /// tapped again.
 struct MacKeyRow: View {
-    let control: MacControl
+    let control: any HandControl
     @Binding var typing: Bool
-
-    static func keyboardLabel(_ typing: Bool) -> String {
-        typing
-            ? String(localized: "Hide the keyboard", comment: "Live viewer: hides the keyboard that types on the page")
-            : String(localized: "Type on the Mac", comment: "While the phone controls the Mac: shows the phone's keyboard")
-    }
+    let typeLabel: String
+    let keyboardID: String
 
     var body: some View {
         Group {
@@ -405,37 +256,38 @@ struct MacKeyRow: View {
             MacKeyFace(on: typing, locked: false) { Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard") }
         }
         .buttonStyle(MacKeyStyle())
-        .accessibilityLabel(Self.keyboardLabel(typing))
-        .accessibilityIdentifier("mac.keyboard")
+        .accessibilityLabel(
+            typing ? String(localized: "Hide the keyboard", comment: "Live viewer: hides the keyboard that types on the page") : typeLabel)
+        .accessibilityIdentifier(keyboardID)
     }
 
     @ViewBuilder private var modifiers: some View {
-        key("escape", label: String(localized: "Escape", comment: "VoiceOver: the Escape key")) { Text(verbatim: "esc") }
-        key("tab", label: String(localized: "Tab", comment: "VoiceOver: the Tab key")) { AppGlyph(name: "arrow.right.to.line", size: 20) }
+        key(.escape, label: String(localized: "Escape", comment: "VoiceOver: the Escape key")) { Text(verbatim: "esc") }
+        key(.tab, label: String(localized: "Tab", comment: "VoiceOver: the Tab key")) { AppGlyph(name: "arrow.right.to.line", size: 20) }
         ForEach([MacModifier.shift, .ctrl, .alt, .cmd], id: \.self) { modifier($0) }
     }
 
     @ViewBuilder private var arrows: some View {
-        key("left", label: String(localized: "Left arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.left", size: 20) }
-        key("down", label: String(localized: "Down arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.down", size: 20) }
-        key("up", label: String(localized: "Up arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.up", size: 20) }
-        key("right", label: String(localized: "Right arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.right", size: 20) }
+        key(.left, label: String(localized: "Left arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.left", size: 20) }
+        key(.down, label: String(localized: "Down arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.down", size: 20) }
+        key(.up, label: String(localized: "Up arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.up", size: 20) }
+        key(.right, label: String(localized: "Right arrow", comment: "VoiceOver: an arrow key")) { AppGlyph(name: "arrow.right", size: 20) }
     }
 
     @ViewBuilder private var erasing: some View {
-        key("delete", label: String(localized: "Delete", comment: "VoiceOver: the Mac's Delete key, which erases to the left")) { AppGlyph(name: "delete.left", size: 20) }
-        key("return", label: String(localized: "Return", comment: "VoiceOver: the Return key")) { AppGlyph(name: "return", size: 20) }
+        key(.delete, label: String(localized: "Delete", comment: "VoiceOver: the Mac's Delete key, which erases to the left")) { AppGlyph(name: "delete.left", size: 20) }
+        key(.enter, label: String(localized: "Return", comment: "VoiceOver: the Return key")) { AppGlyph(name: "return", size: 20) }
     }
 
-    private func key(_ name: String, label: String, @ViewBuilder face: @escaping () -> some View) -> some View {
-        Button { control.press(key: name) } label: { MacKeyFace(on: false, locked: false, content: face) }
+    private func key(_ key: RowKey, label: String, @ViewBuilder face: @escaping () -> some View) -> some View {
+        Button { control.press(key) } label: { MacKeyFace(on: false, locked: false, content: face) }
             .buttonStyle(MacKeyStyle())
             .buttonRepeatBehavior(.enabled)
             .accessibilityLabel(label)
     }
 
     private func modifier(_ modifier: MacModifier) -> some View {
-        let latch: MacLatch = control.latches[modifier, default: .off]
+        let latch: MacLatch = control.latches.latch(modifier)
         return Button { control.latch(modifier) } label: {
             MacKeyFace(on: latch != .off, locked: latch == .locked) { Text(verbatim: modifier.symbol) }
         }

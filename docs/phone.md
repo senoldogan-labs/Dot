@@ -883,10 +883,14 @@ next key or click, and until tapped again after a double tap. **⋯** has Spotli
 screen. **Finish**, closing the screen or locking the phone gives the Mac back; so does a touch of the Mac's own mouse
 or keyboard. A locked phone gives it back about ten seconds later, when iOS tells the app, and at the latest after the
 minute that the Mac waits while the app is away.
-**Take over** holds the run and uses its page from the phone (item 475): a tap clicks, a drag scrolls the page, a finger
-held still and then dragged drags on it, two fingers zoom
-the picture, and **Keyboard** types into the page; the card of a browser step handed to you offers it too, and **Hand
-back** gives the run back (item 491). A tab a tap opens is not the one the picture shows.
+**Take over** holds the run and uses its page from the phone (items 475 and 4090), on the same screen as the Mac's: the
+page stands over the row of keys and the trackpad, or between two rails with the phone on its side, and a ring shows the
+phone's pointer on it, as a page shows none. On the picture a tap clicks, a tap with two fingers right clicks, a drag
+scrolls the page, a finger held still and then dragged drags on it, and two fingers zoom the picture. The trackpad moves
+the pointer and clicks, scrolls and drags there. ⌘, ⌥, ⌃ and ⇧ go with the next key or click, and **⋯** has Back,
+Forward, Reload, turning the screen and, when a chat has more than one run at work, which one to watch. The card of a
+browser step handed to you offers it too, and **Hand back** gives the run back (item 491). A tab a tap opens is not the
+one the picture shows.
 
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
@@ -1818,12 +1822,14 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header
   while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
-  "Task ended." The run viewer's menu is announced as Choose run, the Mac viewer's as Quality, and the picture
+  "Task ended." The run viewer's menu is announced as Choose run while watched and More while its page is held, the Mac
+  viewer's as Quality, and the picture
   itself is VoiceOver's element (item 3969): it reads the title, the status and the zoom as a percentage, so
   VoiceOver can hear the status on the picture as well as in the header, its hint names the zoom only while watching
   and says "You control this page." while the page is held, and Zoom in and Zoom out actions zoom it. The sign-in
   sheet's picture reads the host the same way once the host is known; before its first frame it reads its label
-  alone, with no bare percentage. No VoiceOver tap or scroll reaches the held page itself yet.
+  alone, with no bare percentage. No VoiceOver tap or scroll reaches the picture of a held page itself; the trackpad
+  under it takes them.
 - **Following a run** (a chat): a mini player floats at the top of the chat after a frame arrives from the run's
   browser (`GET /api/runs/{id}/screencast`) or from the Mac's screen during a desktop call. It closes when the task
   ends, the browser loses its page, the desktop call ends, the run waits for you or is queued, or five seconds pass
@@ -1835,7 +1841,7 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   same way (item 2288): the chat's own run first, else its newest helper at work, and the full screen's menu switches
   between every run of the chat that can be followed now, the title naming the helper. Only the chat on screen is
   followed. The browser subscription stays open while the chat is on screen so that fresh frames can bring back the
-  player or its folded Live pill. No click point is drawn: a step names its element by a ref, whose place
+  player or its folded Live pill. No click point of Dot's is drawn: a step names its element by a ref, whose place
   on the picture the phone does not know.
 - **A question while you watch** (full screen, item 2936): while the full screen is open, a question, approval,
   hand-off or secret of the chat that waits on you shows a banner over the picture ("Dot needs you", its first line,
@@ -1844,9 +1850,17 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   which stays open behind it; the banner goes when the card is answered, and a step that needs nothing from you shows
   none.
 - **Taking over** (full screen, a run's browser): Take over is `POST /takeover/screen` (nothing comes to the front of
-  the Mac); the owner's taps click (a second tap within 0.35 s is a double click), a one-finger drag scrolls the page on
-  its own scale, a press held drags, two fingers move the picture, and the keyboard button types on the page (Return is
-  Enter, ⌫ Backspace), sent as `POST /input` batches. Hand back is `POST /handback`. A
+  the Mac), and the viewer then becomes the screen used by hand (item 4090), the Mac's own: header with the page's host,
+  picture, row of keys and trackpad upright; two rails on its side. The owner's taps on the picture click (a second tap
+  within 0.35 s is a double click, two fingers right click), a one-finger drag scrolls the page on its own scale, a press
+  held drags, two fingers move the picture. The trackpad moves a pointer of the phone's own, as far as the Mac's would on
+  the page's CSS size, and clicks, double clicks, right clicks, drags and scrolls there. A latched modifier goes with the
+  next key as a chord ("Meta+a"), and with a click or a drag as the press's `modifiers`, held down from the press until
+  its release and let go at once if a batch fails, else at the hold's end. A link pressed with one opens in a tab of its
+  own, which is the chat's as any tab its pages open is. ⋯ has Back, Forward and Reload (`go` events:
+  where there is nowhere to go nothing happens, and the answer of a form is reloaded by its address, never sent again),
+  turning the screen and the chat's other runs. All of it goes as `POST /input` batches. Hand back is `POST /handback`; a
+  Mac older than the phone refuses a `go` or a modifier with its 422. A
   409 is said as the daemon means it: `remote_input` off (with where to switch it on), a step still going ("Dot is
   finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). While
   the Mac is held from a phone, this one too, `POST /takeover/screen` answers 422 with "Desktop input paused" and leaves

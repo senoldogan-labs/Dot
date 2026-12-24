@@ -2,10 +2,10 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-/// The trackpad under the Mac's picture: hands every touch to `TrackpadTouch` as it comes, with no recognizer in between
+/// The trackpad under the picture used by hand: hands every touch to `TrackpadTouch` as it comes, with no recognizer in between
 /// that would wait before the pointer moves.
 struct MacTrackpad: UIViewRepresentable {
-    let control: MacControl
+    let control: any HandControl
     /// The owner moved or clicked with it, so the words on it may go.
     let used: () -> Void
 
@@ -23,7 +23,7 @@ struct MacTrackpad: UIViewRepresentable {
 }
 
 final class MacTrackpadView: UIView {
-    weak var control: MacControl?
+    weak var control: (any HandControl)?
     var used: (() -> Void)?
     private var touch: TrackpadTouch = TrackpadTouch()
     private var ids: [ObjectIdentifier: Int] = [:]
