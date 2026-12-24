@@ -189,6 +189,7 @@ class OpenCodeGoConfig(FrozenModel):
     base_url: ServiceAddress
     api_key_env: str
     route_overrides: dict[str, GoRoute]
+    models_ttl_s: float = Field(gt=0, allow_inf_nan=False)
     connect_timeout_s: float = Field(gt=0, allow_inf_nan=False)
     read_timeout_s: float = Field(gt=0, allow_inf_nan=False)
     attempts: int = Field(ge=1)

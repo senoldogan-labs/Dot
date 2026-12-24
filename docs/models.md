@@ -100,7 +100,8 @@ room for the fixed prompt and tools), remembers a provider-stated smaller ceilin
 run, and retries the same step once if it can make the prompt smaller. Dot never drops your latest message to make
 it fit. [Tools](runs.md#tools) explains what Dot keeps when it summarises.
 
-The iPhone's **Chat space used** still shows the usual 400,000-token budget. Older
+The iPhone's **Chat space used** measures against that same window: a model on this Mac shows its `num_ctx`,
+a cloud model the usual 400,000-token budget (item 4077), also where a provider stated a smaller limit during the run. Older
 settings for a custom context (`[agent] context_tokens`, `[agent] context_most_tokens`, `[models.context]`,
 `[memory] inject_share` and a custom model's `context`) are still ignored.
 
@@ -119,7 +120,8 @@ such grounds (one Dot began itself, a part another run handed on), ends the run:
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
 again). Dot does not word the model's answer for it. A refusal beside a tool call wins over the call on every service.
 A reply its service's content filter stopped with no words reads as a refusal, and one that held words and calls loses
-the calls while the run goes on with the words (item 4139); on Antigravity a filter's stop moves the run whatever the
+the calls while the run goes on with the words; a second such stop in a row moves the run to a standby model as any
+filter stop does (items 4139 and 4148). On Antigravity a filter's stop moves the run whatever the
 reply held, as below. A reply that ends as a refusal with no words at all moves to an available standby or main model of another family when the task has grounds (item 4048); with
 no such model, or none that can take the run over, it ends the run at once the same way, failed under "The model
 declined this task" and saying the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no
@@ -393,18 +395,27 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   refused access: the error names what excluded the providers and where to change it
   (https://openrouter.ai/settings/privacy), or to choose another model. As after a 403, a run whose own model it is
   ends saying so, and the model is paused (item 361).
-- **OpenCode Go**: Dot knows the route of the models in its catalog, and of a new Claude, Qwen, MiniMax, Grok, GPT or
-  Muse model by the start of its name; any other new model goes to Chat Completions. `route_overrides = { "<model-id>" =
-  "chat" }` in `[providers.opencode_go]` adds or corrects one (`chat`, `responses` or `messages`). The Messages route
+- **OpenCode Go**: Dot knows the route of the models in its catalog. A model the catalog does not know takes
+  its route, pictures, tools, output limit, temperature, reasoning levels or thinking switch and free-ness
+  from Go's own list of its models (item 4145), which is kept for `models_ttl_s` in `[providers.opencode_go]`
+  and read one at a time with a short time limit, so a call never waits long for it; while no list could be
+  read, a new Claude, Qwen, MiniMax, Grok, GPT or Muse model goes by the start of its name and any other new
+  model to Chat Completions, as before. A model Go serves only over a route Dot cannot speak is not offered.
+  `route_overrides = { "<model-id>" = "chat" }` in `[providers.opencode_go]` adds or corrects a route (`chat`,
+  `responses` or `messages`) and wins over the catalog and the list both. The Messages route
   marks the prompt for caching, so Claude, Qwen and MiniMax read a run's prompt back from the cache from its second step
   on, at a tenth of the price and with a faster first token (Claude caches only so); the Chat Completions models cache
   it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. Go's list also names
-  decision and embedding models, which do not chat; they are not offered as chat models (item 4140). The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
+  decision and embedding models, which do not chat; they are not offered as chat models (item 4140). A model
+  Go lists at a zero price both ways says Free too, whatever its id ends in. The free models of OpenCode Zen do not answer Dot's own calls: Zen serves them only to OpenCode's
   programs and answers any other with a 403 (checked on 2026-10-12 and 2026-10-15, with and without a key), so they
   run as OpenCode's own agent (**OpenCode**, below). The reasoning levels offered are the
-  ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
-  2026-10-15, item 258), so Ultrathink and Ultracode do not show for them, but for DeepSeek V4.1 Flash, which keeps Low,
-  High and Max at the owner's choice (item 290); GLM 5.2, Grok, GPT Luna, Muse Spark, Longcat, MiMo and Hy keep theirs.
+  ones the gateway honours: for a model in the catalog the catalog corrects Go's list, so DeepSeek's models offer
+  none, since the chat route thought the same at every label (measured 2026-10-15, item 258), and Ultrathink and
+  Ultracode do not show for them, but for DeepSeek V4.1 Flash, which keeps Low, High and Max at the owner's choice
+  (item 290); GLM 5.2, Grok, GPT Luna, Muse Spark, Longcat, MiMo and Hy keep theirs. A model only the list knows
+  offers the levels the list names (one label alone is no choice), or Off and On where the list gives it a
+  thinking switch the Messages route can send.
 - **Anthropic**: nothing of a reply that ends in `stop_reason: "refusal"` is read as an answer, run or sent back, a call
   that was already whole included: the task goes on as one the model declined with no words (item 4099). What a model can do (pictures, its output limit, whether it thinks and at which levels) is
   read from the Models API, so a new Claude model needs no update of Dot. A model that thinks gets adaptive thinking at

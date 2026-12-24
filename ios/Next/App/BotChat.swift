@@ -678,16 +678,15 @@ private struct PanelMenuLines: View {
 
     var body: some View {
         if let plan = panels.plan {
+            let title: String = String(localized: "Plan", comment: "Inspector section: the run's plan")
             Button(action: panels.openPlan) {
-                AppMenuDetailLabel(
-                    String(localized: "Plan", comment: "Inspector section: the run's plan"),
-                    detail: plan.detail,
-                    systemImage: "checklist")
+                AppMenuDetailLabel(title, detail: plan.detail, systemImage: "checklist")
             }
+            .accessibilityLabel(menuLineWords(title, detail: plan.detail))
             .accessibilityIdentifier("chat.plan")
         }
+        let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
         Button(action: panels.openHelpers) {
-            let title: String = String(localized: "Helpers", comment: "Chat header quick panel: the chat's helpers")
             if let helpers = panels.helpers {
                 AppMenuDetailLabel(
                     title, detail: helpers.countWords,
@@ -696,6 +695,7 @@ private struct PanelMenuLines: View {
                 AppMenuLabel(title, systemImage: "person.2")
             }
         }
+        .accessibilityLabel(panels.helpers.map { menuLineWords(title, detail: $0.countWords) } ?? title)
         .accessibilityIdentifier("chat.helpers")
         Button(action: panels.openGallery) { AppMenuLabel(String(localized: "Gallery", comment: "Chat menu and sheet: photos and files from this chat"), systemImage: "photo.on.rectangle") }
         Button(action: panels.openFiles) { AppMenuLabel(String(localized: "Changes and files", comment: "Chat header quick panel: what the run changed"), systemImage: "folder") }

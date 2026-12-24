@@ -224,6 +224,11 @@ struct AppMenuDetailLabel: View {
     }
 }
 
+/// What VoiceOver says of a menu line with a second line: the system reads the title of such a line alone (item 4154).
+func menuLineWords(_ title: String, detail: String) -> String {
+    ([title] + detail.split(separator: "\n").map(String.init)).joined(separator: ", ")
+}
+
 /// What a system symbol name the app uses draws as (item 3067): Dot's own icon, or the system symbol kept by
 /// design. The table is item 3066's mapping (`roadmap/3066.md`) for every name the iPhone interface uses, plus
 /// `checklist.checked`, `graduationcap` and `macwindow`, which that table missed. It is explicit, not a silent
@@ -328,6 +333,7 @@ enum AppSymbol: Equatable, Sendable {
         "doc.questionmark": .icon(.fileText, rotation: 0, badge: false),
         "doc.richtext": .icon(.fileText, rotation: 0, badge: false),
         "doc.text": .icon(.fileText, rotation: 0, badge: false),
+        "doc.text.magnifyingglass": .keepSF,
         "doc.viewfinder": .keepSF,
         "dot.radiowaves.left.and.right": .icon(.vibrate, rotation: 0, badge: false),
         "ellipsis": .icon(.ellipsis, rotation: 0, badge: false),

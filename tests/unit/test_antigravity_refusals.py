@@ -74,7 +74,7 @@ async def test_a_reply_a_filter_stopped_is_a_filter_stop_with_no_call_and_no_sec
     monkeypatch: pytest.MonkeyPatch, stream: str
 ) -> None:
     reply, asked = await _ask(monkeypatch, stream)
-    assert filtered_stop(reply, f"antigravity:{MODEL}") is not None
+    assert filtered_stop(reply, f"antigravity:{MODEL}", ()) is not None
     assert reply.tool_calls == ()
     assert reply.finish == "other"
     assert asked == 1
@@ -82,7 +82,7 @@ async def test_a_reply_a_filter_stopped_is_a_filter_stop_with_no_call_and_no_sec
 
 async def test_a_reply_no_filter_stopped_keeps_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
     reply, _asked = await _ask(monkeypatch, _events(_candidate([_CALL], "STOP")))
-    assert filtered_stop(reply, f"antigravity:{MODEL}") is None
+    assert filtered_stop(reply, f"antigravity:{MODEL}", ()) is None
     assert (reply.finish, len(reply.tool_calls)) == ("tool_calls", 1)
 
 

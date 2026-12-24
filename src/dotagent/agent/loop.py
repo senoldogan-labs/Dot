@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
@@ -948,7 +948,7 @@ async def _checked_summary(
     log.warning(
         "summary_identifiers_unverified", run_id=agent.run.id, model=ref.label, attempt=attempts, count=len(invented)
     )
-    limits: _SummaryLimits = _summary_limits(_context_tokens(agent.runtime.config, ref), transcript, part_chars)
+    limits: _SummaryLimits = _summary_limits(context_tokens_for(agent.runtime.config, ref), transcript, part_chars)
     history: str = limits.transcript + _SUMMARY_UNKNOWN_HEADING.format(names=", ".join(invented)) + draft
     prompt: str = _SUMMARY_IDENTIFIERS_PROMPT + _SUMMARY_PROMPT.format(max_words=limits.max_words)
     try:
@@ -978,7 +978,7 @@ async def _model_summary(
     a second reply that still lacks a section is returned as it is, for the check to say so. A provider error or a
     timeout ends the attempts at once, as the provider already retried what can be retried.
     """
-    limits: _SummaryLimits = _summary_limits(_context_tokens(agent.runtime.config, ref), transcript, part_chars)
+    limits: _SummaryLimits = _summary_limits(context_tokens_for(agent.runtime.config, ref), transcript, part_chars)
     max_words: int = limits.max_words
     cap: int = limits.cap
     transcript = limits.transcript
@@ -1255,10 +1255,11 @@ def summary_point(summarise_at: float, compacted_at: int | None, context_tokens:
     return min(float(context_tokens), max(summarise_at, compacted_at + summarise_at * _COMPACTION_ROOM))
 
 
-def _context_tokens(config: AppConfig, ref: ModelRef) -> int:
-    """The loop's usual budget (:data:`~dotagent.config.CONTEXT_TOKENS`), cut to the window Dot asks of a model that
-    runs on this Mac (``num_ctx``) when that is smaller. A cloud model keeps the whole budget, whatever
-    ``num_ctx_cloud`` asks of its server."""
+def context_tokens_for(config: AppConfig, ref: ModelRef) -> int:
+    """The window a run on ``ref`` really has: the usual budget (:data:`~dotagent.config.CONTEXT_TOKENS`), cut to
+    the window Dot asks of a model that runs on this Mac (``num_ctx``) when that is smaller. A cloud model keeps
+    the whole budget, whatever ``num_ctx_cloud`` asks of its server. The loop fits its steps to it and the run
+    page sends it for the phone's "Chat space used" (item 4077), so the meter divides by the same window."""
     if ref.provider == "ollama" and not is_cloud_model(ref.model):
         return min(CONTEXT_TOKENS, num_ctx_for(ref.model, config.providers.ollama))
     return CONTEXT_TOKENS
@@ -1271,9 +1272,9 @@ def _calibrated(counted: int, estimated: int, ratio: float) -> float:
 
 
 def _effective_context_tokens(config: AppConfig, ref: ModelRef, learned: Mapping[str, int]) -> int:
-    """The step's context window: :func:`_context_tokens`, narrowed to a smaller ceiling learned after an earlier
+    """The step's context window: :func:`context_tokens_for`, narrowed to a smaller ceiling learned after an earlier
     provider context-length rejection of ``ref`` in this run (item 2925)."""
-    base: int = _context_tokens(config, ref)
+    base: int = context_tokens_for(config, ref)
     seen: int | None = learned.get(ref.label)
     return base if seen is None else min(base, seen)
 
@@ -3831,9 +3832,13 @@ def _cannot_answer(error: Exception) -> str | None:
     return None
 
 
-def filtered_stop(reply: ModelReply, model: str) -> ProviderFilterError | None:
-    """The error of a reply that the model service's content filter stopped (:data:`_FILTERED`), else ``None``."""
-    if reply.raw_finish not in _FILTERED or reply.filtered_calls_dropped:
+def filtered_stop(reply: ModelReply, model: str, dropped_by: Collection[str]) -> ProviderFilterError | None:
+    """The error of a reply that the model service's content filter stopped (:data:`_FILTERED`), else ``None``.
+
+    A stop that held words and calls goes on with the words once (item 4139): ``dropped_by`` names the models whose
+    reply before this one was such a stop, and a second in a row of one model is the stop that moves the run to a
+    standby model, as any other filter stop is (item 1889), instead of ending cut short after the nudges (item 4148)."""
+    if reply.raw_finish not in _FILTERED or (reply.filtered_calls_dropped and model not in dropped_by):
         return None
     return ProviderFilterError(
         f"the model's service stopped its reply with its content filter ('{reply.raw_finish}'), and asked again with "
@@ -4317,13 +4322,15 @@ async def _notes_after_compaction(
     return notes_again(started, this_run, listed_since, said, recalled_text)
 
 
-def _stopped_reply(reply: ModelReply, model: str, routed: _Candidate | None) -> ProviderError | None:
+def _stopped_reply(
+    reply: ModelReply, model: str, routed: _Candidate | None, dropped_by: Collection[str]
+) -> ProviderError | None:
     """The error of a reply of ``model`` that holds no answer to the step: one the content filter stopped
     (:func:`filtered_stop`), or, from a model the step was ``routed`` to, one that declined it with no words (item
     4106), as a routed step is a detour. What the run's own model declines is :func:`refusal_to_move`'s (item 4048)."""
     if routed is not None and _declined_in_silence(reply):
         return ProviderRefusalError(REFUSAL_REASON, {"model": model, "words": ""})
-    return filtered_stop(reply, model)
+    return filtered_stop(reply, model, dropped_by)
 
 
 def _left_after_route_failure(
@@ -5077,6 +5084,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     # Acting steps in a row whose acts carried one step each on one page or application, and what the last one was.
     single_streak: int = 0
     written_in_a_row: int = 0  # Replies that held only a call written as words (item 4098).
+    # The models whose last reply a filter stopped after words and calls (item 4148).
+    dropped_by: frozenset[str] = frozenset()
     single_last: SingleAction | None = None
 
     # What the run stored last of its loop state (item 2320): the same state is not stored again, nor a string masked
@@ -5351,10 +5360,11 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             await sink.flush()
             # A reply that holds no answer: a routed step goes back to the run's own model; on the run's own model the
             # run ends saying so.
-            unanswered: ProviderError | None = _stopped_reply(reply, step_ref.label, routed)
+            unanswered: ProviderError | None = _stopped_reply(reply, step_ref.label, routed, dropped_by)
             if unanswered is not None:
                 log.warning("reply_stopped", run_id=run.id, step=steps, model=step_ref.label, finish=reply.raw_finish)
                 raise unanswered
+            dropped_by = dropped_by - {step_ref.label} | ({step_ref.label} if reply.filtered_calls_dropped else set())
             # A reply that declines the owner's task moves the run to a model of another family, once (item 2201).
             moving: ProviderRefusalError | None = (
                 await refusal_to_move(agent, step_ref, reply, left)

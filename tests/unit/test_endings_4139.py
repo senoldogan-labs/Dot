@@ -77,7 +77,10 @@ def test_chat_a_content_filter_with_words_and_a_call_goes_on_with_the_words() ->
     )
     assert reply.tool_calls == ()
     assert reply.text == "Here is what I found."
-    assert filtered_stop(reply, "custom:m") is None
+    assert filtered_stop(reply, "custom:m", ()) is None
+    # Item 4148: a second such stop in a row of one model is the filter stop that moves the run (item 1889).
+    assert filtered_stop(reply, "custom:m", {"custom:other"}) is None
+    assert filtered_stop(reply, "custom:m", {"custom:m"}) is not None
 
 
 def test_chat_a_nameless_call_is_a_call_not_a_dead_reply() -> None:
@@ -138,7 +141,7 @@ def test_responses_a_content_filter_with_words_and_a_call_goes_on_with_the_words
     reply = _responses(_terminal("response.incomplete", [message, _FUNCTION_CALL], "content_filter"))
     assert reply.tool_calls == ()
     assert reply.text == "What I found."
-    assert filtered_stop(reply, "custom:m") is None
+    assert filtered_stop(reply, "custom:m", ()) is None
 
 
 def test_responses_a_content_filter_with_no_words_is_a_refusal() -> None:
@@ -172,7 +175,7 @@ def test_messages_a_content_filter_with_words_and_a_call_goes_on_with_the_words(
     reply = _messages("content_filter", "What I found.")
     assert reply.tool_calls == ()
     assert reply.text == "What I found."
-    assert filtered_stop(reply, "custom:m") is None
+    assert filtered_stop(reply, "custom:m", ()) is None
 
 
 def test_messages_a_nameless_call_is_a_call() -> None:
@@ -211,7 +214,7 @@ def test_ollama_a_content_filter_with_words_and_a_call_goes_on_with_the_words() 
     )
     assert reply.tool_calls == ()
     assert reply.text == "What I found."
-    assert filtered_stop(reply, "ollama:m") is None
+    assert filtered_stop(reply, "ollama:m", ()) is None
 
 
 def _said_again(reply: ModelReply) -> tuple[Message, ...]:
