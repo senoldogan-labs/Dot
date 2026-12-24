@@ -94,7 +94,8 @@ _PLACES: tuple[str, ...] = ("/opt/homebrew/bin", "/usr/local/bin", str(Path.home
 # The variables of the login environment OpenCode's agent gets: what a program and its commands expect, no key.
 _PASSED: tuple[str, ...] = ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM")
 _POLL_S: float = 0.25
-_IDLE_CHECK_S: float = 30.0
+# How often a server is looked at for having nothing left to do: it stays up to this much longer than `idle_stop_s`.
+_IDLE_CHECK_S: float = 10.0
 _STOP_GRACE_S: float = 10.0
 _REQUEST_TIMEOUT_S: float = 60.0
 # How long one look at a starting server's health may take: a server that took the connection and has not answered yet

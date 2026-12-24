@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.config import OpenCodeConfig
+from dotagent.config import OpenCodeConfig, load_default_config
 from dotagent.core.errors import OpenCodeStartTimedOut
 from dotagent.core.paths import process_groups_dir
+from dotagent.opencode import server as server_module
 from dotagent.opencode.server import OpenCodeServer
 from dotagent.process_groups import process_seen
 
@@ -78,11 +79,19 @@ _HANGING_START_S: float = 3.0
 _GONE_S: float = 45.0
 
 
-def _server(start_timeout_s: float) -> OpenCodeServer:
+def _server_idle(start_timeout_s: float, idle_stop_s: float) -> OpenCodeServer:
     config: OpenCodeConfig = OpenCodeConfig(
-        command="opencode", start_timeout_s=start_timeout_s, idle_stop_s=600.0, models_ttl_s=60.0, silence_s=600.0
+        command="opencode",
+        start_timeout_s=start_timeout_s,
+        idle_stop_s=idle_stop_s,
+        models_ttl_s=60.0,
+        silence_s=600.0,
     )
     return OpenCodeServer(config, {"PATH": "/usr/bin:/bin"})
+
+
+def _server(start_timeout_s: float) -> OpenCodeServer:
+    return _server_idle(start_timeout_s, 600.0)
 
 
 async def test_a_start_that_hangs_is_started_afresh_and_the_run_goes_on(
@@ -113,6 +122,31 @@ async def test_a_second_start_that_hangs_fails_with_what_the_process_did_and_wro
     assert str(context["process"]).startswith("S"), context
     assert "loading config" in str(context["output"])
     assert len(str(context["load"]).split()) == 3
+
+
+async def test_a_server_stops_soon_after_its_last_run_and_not_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await asyncio.to_thread(_stand_in, tmp_path, 0, monkeypatch)
+    monkeypatch.setattr(server_module, "_IDLE_CHECK_S", 0.05)
+    server: OpenCodeServer = _server_idle(_ANSWERING_START_S, 0.2)
+    try:
+        async with server.hold():
+            await server.drop_mcp(tmp_path, "dot_1a2b3c4d")
+            live = server._live
+            assert live is not None
+            # Longer than the idle time, with a run still at work.
+            await asyncio.sleep(0.5)
+            assert live.process.returncode is None
+        async with asyncio.timeout(_GONE_S):
+            await live.process.wait()
+    finally:
+        await server.aclose()
+
+
+async def test_the_shipped_idle_time_is_short() -> None:
+    """The server holds 340 MB: it does not stay for ten minutes after a run (item 4164)."""
+    assert load_default_config().providers.opencode.idle_stop_s <= 60.0
 
 
 # What the server started, in its group: one that takes no notice of SIGTERM, as a program that hangs does.
