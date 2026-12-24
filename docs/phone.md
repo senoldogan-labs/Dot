@@ -579,7 +579,8 @@ the bot's header.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**.
-   Tap a photo and swipe to see another. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
+   Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
+   selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
@@ -833,12 +834,17 @@ change of Dot's own files take a tap, and so does a card you have not had open; 
 sent as a message. **Stop** in the dock and **Stop** over an empty
 composer box both say in their VoiceOver hint that they stop the whole task.
 
-Once a run ended, the pictures it made (`generate_image`, its helpers' too) stand in one strip of thumbnails under its
+Once a run ended, the pictures it made (`generate_image`, its helpers' too) stand under its
 answer (item 2432): a finished run folded its steps under "Worked for", and the
-pictures stood only in those rows. The strip is the tool rows' own thumbnails (120 × 76 pt) in the order
-they were made, each once, swiped sideways and drawn only as they come into it; a tap opens one full size. It stays
-hidden while the run works, shows in every way of showing the steps, and leaves out what the run only read and its
-screenshots.
+pictures stood only in those rows. One picture stays the tool rows' own thumbnail; two or more stand as one compact
+stack of up to three overlapping thumbs with the count underneath (item 4126). A tap opens the photo browser at that
+picture. The stack stays hidden while the run works, shows in every way of showing the steps, and leaves out what the
+run only read and its screenshots. A tool's screenshots stay one tile each.
+
+Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
+documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
+picture: fitted pictures swipe, a zoomed picture pans, a lazy filmstrip follows the swipe, and the × or a pull down
+closes it.
 
 In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink
 circle if no look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in

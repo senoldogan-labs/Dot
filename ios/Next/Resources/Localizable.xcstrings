@@ -1363,6 +1363,35 @@
         }
       }
     },
+    "%lld photos": {
+      "comment": "Chat: how many pictures stand in one stack; the argument is the count",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photos"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fotoğraf"
+          }
+        }
+      }
+    },
     "%lld pictures": {
       "comment": "Share sheet: how many pictures are shared",
       "localizations": {
