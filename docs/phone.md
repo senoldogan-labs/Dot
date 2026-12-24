@@ -91,9 +91,11 @@ as it does Google's client after you gave it once (item 4041), the sheet shows C
 The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
 adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
-only there says so, with the words to copy for Dot Pair. Its row's pill says Connect, Connecting, Connected or
-Authorize, and the search lists apps, skills and
-installed plugins (items 2460 and 2473). A service connected there is offered to the
+only there gives the steps for Dot Pair under **How to set up on the Mac**, with **Copy steps**. A row's pill says what
+its tap comes to (item 4136): **Connect** where the phone finishes it, **Start setup** where the phone starts a step
+that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Connected or Authorize. A
+service's details name it once. The search lists apps, skills and installed plugins (items 2460 and 2473), a skill by a
+readable name ("Weekly summary" for `weekly-summary`, which the search also finds). A service connected there is offered to the
 next task without a restart of Dot. A plugin's server that is not approved yet stands above the services under
 **Waiting for your approval** (item 3735): its sheet shows what it runs or calls, what it is given and the secrets it
 asks for, with **Approve with Face ID** and **Not now**; approving starts it at once

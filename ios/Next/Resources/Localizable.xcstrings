@@ -6486,6 +6486,17 @@
         }
       }
     },
+    "Copy steps": {
+      "comment": "Connect apps detail: copies the steps of setting a service up on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adımları kopyala"
+          }
+        }
+      }
+    },
     "Copy the address": {
       "comment": "Connect apps key sheet: copies the address a sign-in comes back to",
       "localizations": {
@@ -10615,17 +10626,6 @@
         }
       }
     },
-    "Finish on your Mac: connect %@ in Dot Pair, under Set up on this Mac.": {
-      "comment": "Connect apps detail: where a service of the Mac alone is connected; the argument is the service",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac'inde bitir: %@ bağlantısını Dot Pair'deki “Bu Mac'te ayarla” bölümünden kur."
-          }
-        }
-      }
-    },
     "Finishing": {
       "comment": "Plan: the run is ending",
       "localizations": {
@@ -11917,6 +11917,17 @@
         }
       }
     },
+    "How to set up on the Mac": {
+      "comment": "Connect apps: the pill and heading of a service only the Mac can set up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'te nasıl kurulur"
+          }
+        }
+      }
+    },
     "Human check": {
       "comment": "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass",
       "localizations": {
@@ -12051,6 +12062,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'ta var"
+          }
+        }
+      }
+    },
+    "In Dot Pair on your Mac, open Set up on this Mac and connect %@.": {
+      "comment": "Connect apps detail: the steps of setting up a service of the Mac alone; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde Dot Pair'i aç ve “Bu Mac'te ayarla” bölümünden %@ uygulamasını bağla."
           }
         }
       }
@@ -23645,6 +23667,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Açılış ekranı"
+          }
+        }
+      }
+    },
+    "Start setup": {
+      "comment": "Connect apps: the pill and button of a step the phone starts and the Mac finishes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulumu başlat"
           }
         }
       }
