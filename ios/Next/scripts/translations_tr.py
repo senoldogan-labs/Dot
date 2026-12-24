@@ -1772,7 +1772,7 @@ TR.update(
         "It has not looked yet: %@": "Henüz bakmadı: %@",
         "Its last look failed: %@": "Son bakışı başarısız oldu: %@",
         "Its list": "Listesi",
-        "Its tasks ask you only before a message, a post or a release.": "İşleri sana yalnızca bir mesaj, bir gönderi ya da bir yayından önce sorar.",
+        "Its tasks ask you only before a payment.": "İşleri sana yalnızca bir ödemeden önce sorar.",
         "Its tasks start in the %@ approval mode.": "İşleri %@ onay kipinde başlar.",
         "Later today": "Bugün daha sonra",
         "Let go": "Bırakıldı",
