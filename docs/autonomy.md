@@ -546,8 +546,8 @@ the config file (item 231), and the daemon's next start reads it. A cut-off run 
 cut it off and offers **Continue**.
 
 **Notes and how runs fared with them.** Every note a run is handed (at its start, by `memory_search`, or changed while it
-ran) is recorded with how the run ended, so the Memory page says "Handed to 5 runs, 4 done" under a note and `dotx stats`
-scores the notes ([Memory and schedules](memory-and-schedules.md)).
+ran) is recorded with how the run ended, and `dotx stats` scores the notes by it ([Memory and
+schedules](memory-and-schedules.md)).
 
 **Taking back the file changes of a run.** **Changes** under **This chat** on the phone lists the files the chat's runs
 changed, each with **Undo**, which does what follows (items 597 and 841).

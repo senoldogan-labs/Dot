@@ -11,12 +11,12 @@ contract, and `tests/unit/test_freedom_contract.py` is what makes it executable.
 **A run in yolo, and every run while free mode is on, asks the owner nothing but a payment (and, in a run started by
 voice, a message, a post, a release or a deletion), and every other tool action runs unasked.**
 
-- **Yolo** (`approvals = "yolo"` of the run; the chat's pill "Pay", item 443): the gate waives every question and
-  every hand-off, each with the reason it would have asked for: the question that outside content raises, the one about
-  Dot's own files (`_OWN_FILES_REASON`), credentials, a login filled from a vault (`_VAULT_REASON`), a message
-  or a post in the owner's name, a release, the preset's and the owner's `ask` rules', and the refusal of a read of
-  their secrets or of data sent out; all but the asks of the table below. The step runs and its record says what it
-  would have asked.
+- **Yolo** (`approvals = "yolo"` of the run; **Ask only to pay** on the phone, item 443): the gate waives every question
+  and every hand-off, each with the reason it would have asked for: the question that outside content raises, the one
+  about Dot's own files (`_OWN_FILES_REASON`), credentials, a login filled from a vault (`_VAULT_REASON`), a message or
+  a post in the owner's name, a release, the preset's and the owner's `ask` rules', and the refusal of a read of their
+  secrets or of data sent out; all but the asks of the table below. The step runs and its record says what it would have
+  asked.
 - **Free mode** (`[policy] free = true`, Settings › Access › How Dot asks, `PUT /api/policy/free`, item 922): the same
   for every run of every chat, whatever its own approval mode, from its next step on (a run reads the switch for its
   own questions when it starts), the message or mail sent for the owner, the public post and the release too. The

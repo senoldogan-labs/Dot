@@ -164,15 +164,15 @@ showing the work and in every turn of the chat, and none when a work order's rep
 that is no bot's message, a run that ended well and a run still at work have no line.
 
 A helper's chat shows its steps as the chat that started it does, unless its own This chat sheet chose, and opens as
-the bottom sheet from the chat's Helpers sheet and its switcher strip; a helper is listed by its goal's first sentence,
-a label it opens with ("Task:") left out, and what it does names a file by its name, never its path. Every list of
-helpers, This chat › Helpers and the Helpers sheet, draws one row (item 2760): the face of the bot at work with a ring
-or dot in the colour of how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "·
-Working" in that colour, its time and a chevron, and under them its job (a work order's attempt by its order's title);
-never its provider, model or level, which its own This chat says; the Helpers sheet adds what it does now as a quiet
-third line and a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with
-its glyph, the model's with its provider's mark, and its Cost row says the run's estimated dollars ("~$0.42", "On a
-plan", "Cost unknown"; the tokens from a Mac that gives no estimate).
+the bottom sheet from the chat's Helpers sheet; a helper is listed by its goal's first sentence, a label it opens with
+("Task:") left out, and what it does names a file by its name, never its path. Every list of helpers, This chat ›
+Helpers and the Helpers sheet, draws one row (item 2760): the face of the bot at work with a ring or dot in the colour
+of how the helper stands, who works on it (the bot's name the daemon sends, else "Helper") and "· Working" in that
+colour, its time and a chevron, and under them its job (a work order's attempt by its order's title); never its
+provider, model or level, which its own This chat says; the Helpers sheet adds what it does now as a quiet third line
+and a Stop glyph of the row's size (the owner's look of 2026-11-28). The This chat sheet leads each row with its glyph,
+the model's with its provider's mark, and its Cost row says the run's estimated dollars ("~$0.42", "On a plan", "Cost
+unknown"; the tokens from a Mac that gives no estimate).
 
 A run says what it does as it works, in a short line with its calls, as a colleague would in a chat ("On it: …", "Found
 it, now …"): those lines are its messages in the conversation. A long chat draws its newest messages and steps first;

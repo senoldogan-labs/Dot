@@ -17,8 +17,8 @@ The language the microphone listens in and an answer is read aloud in is in **Se
 
 **Experimental (Deneysel).** See [Maturity](maturity.md).
 
-**Talk to Dot** is a spoken conversation in a chat of the iPhone app (**Call \<name\>** in the chat's
-⋯ menu, which opens a call screen with Mute and End): you speak, Dot answers aloud, and what needs work becomes a
+**Talk to Dot** is a spoken conversation in a chat of the iPhone app (**Call \<name\>**, the call button beside ⋯ in the
+chat's header, which opens a call screen with Mute and End): you speak, Dot answers aloud, and what needs work becomes a
 task in the chat.
 
 ### A call on the iPhone, free
