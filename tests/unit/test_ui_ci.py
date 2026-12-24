@@ -378,12 +378,12 @@ def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
 # What a runs-on holds when it can name a Mac of Dot's: a label of theirs, or a value read from somewhere else.
 _MAY_BE_DOTS_MAC: tuple[str, ...] = ("self-hosted", "dot-mac", "fromJSON", "matrix.", "inputs.", "needs.", "vars.")
 # The one way such a runs-on may be written: the switch first, then conditions joined by `&&` alone (an `||` or a
-# parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise, a pull request's an Intel one
-# where the job says so (item 3939).
+# parenthesis could lead around the switch), and one of GitHub's macOS runners otherwise; a job may name another one for a
+# pull request (item 3939) or for a push (item 4034).
 _SWITCHED: re.Pattern[str] = re.compile(
     r"\$\{\{ vars\.DOT_MACS == 'true' && (?:(?!\|\|)[^()])*?"
     r"""fromJSON\('\["self-hosted",[^\]]*\]'\) \|\| """
-    r"""(?:github\.event_name == 'pull_request' && 'macos-26-intel' \|\| )?"""
+    r"""(?:github\.event_name == '(?:pull_request|push)' && 'macos-26(?:-intel)?' \|\| )?"""
     r"""'macos-(?:26|26-intel|latest)' \}\}"""
 )
 
