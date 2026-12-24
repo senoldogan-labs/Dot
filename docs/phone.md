@@ -733,9 +733,10 @@ capsule, filled as the composer is, so they read over the transcript scrolling u
 header itself has no background colour of its own, scrolled or unscrolled, in light
 and dark alike; only the back button, the ⋯ menu and the name's capsule sit in their own glass over the chat,
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
-(item 3605) — so scrolled text passes under the mascot and its name; the room the transcript keeps under the
-header keeps the row of chat chips clear of the head. At the accessibility text sizes the large words would run
-through the name, so there the transcript fades out under the head instead (item 3904). A chat without that head
+(item 3605): the transcript fades out under the head instead, so no words or pictures run through the mascot or its
+name (items 3904 and 4039); the room the transcript keeps under the header keeps the row of chat chips clear of the
+head. The head stays in the middle whatever the chat does: the bar holds only Back, the call and ⋯ beside it, and the
+name and status word are at most 150 pt wide (item 4039). A chat without that head
 keeps the band: a task's chat opened
 from another chat and a helper's, the chats of other bots and of groups, and
 Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
@@ -1777,8 +1778,8 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   without a frame. It comes back when live use resumes. The player shows what the run does now, read from the run's newest unanswered call with the mark and
   the words of that call's row in the chat's work log (item 1996: a page's call wears the globe and reads "Browsed
   example.com", as in the chat); while the run makes another call (a command, a file), that call's row the same way;
-  between calls, Thinking or Writing. A tap opens it full screen (zoom with two fingers or a double tap, landscape), and the header's Watch live does
-  too. A helper of the chat that drives its browser or the desktop (a part Dot handed out, a team's bot) is followed the
+  between calls, Thinking or Writing. A tap opens it full screen (zoom with two fingers or a double tap, landscape), and Watch live in the capsule over
+  the composer does too (item 4039). A helper of the chat that drives its browser or the desktop (a part Dot handed out, a team's bot) is followed the
   same way (item 2288): the chat's own run first, else its newest helper at work, and the full screen's menu switches
   between every run of the chat that can be followed now, the title naming the helper. Only the chat on screen is
   followed. The browser subscription stays open while the chat is on screen so that fresh frames can bring back the
