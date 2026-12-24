@@ -241,11 +241,16 @@ _API_ROUTES: dict[str, GoRoute] = {"chat-completions": "chat", "responses": "res
 
 def _listed_route(entry: JsonObject, model: str) -> GoRoute | None:
     recommended: str = get_str(entry, "recommended_api")
-    if recommended:
-        return _API_ROUTES.get(recommended)
+    if recommended in _API_ROUTES:
+        return _API_ROUTES[recommended]
     api: JsonObject = get_obj(entry, "api")
     known: list[GoRoute] = [_API_ROUTES[name] for name in api if name in _API_ROUTES]
     if known:
+        # A recommended route Dot cannot speak does not leave the model out while `api` names one it can:
+        # the first of those, in the list's own order (item 4153). With no recommendation at all, the id's
+        # family route wins where the list offers it, as before the list.
+        if recommended:
+            return known[0]
         prefix: GoRoute = _prefix_route(model)
         return prefix if prefix in known else known[0]
     # A list that names routes Dot cannot speak leaves the model out; one that names none (an older list)
@@ -261,11 +266,13 @@ def _price(cost: JsonObject, key: str) -> float | None:
 def listed_go_model(entry: JsonObject) -> GoModel | None:
     """One entry of Go's list as Dot reads it, or ``None`` for a model that does not chat (the list's decision
     and embedding models, item 4140) or is served only over a route Dot cannot speak. A model with no type
-    stated is kept. The route is the list's recommended one; pictures are an ``image/`` input; the reasoning
-    labels are the ones Dot knows, fewer than two being no choice; a thinking switch is offered only where
-    the Messages route can send it, and beside labels it stands as ``off`` below them. Temperature is taken
-    only where the list says so: a list silent about it is not proof the model accepts one. Free is a zero
-    price both ways, or the ``-free`` ending."""
+    stated is kept. The route is the list's recommended one, or the first one Dot speaks where the
+    recommendation names none it can (item 4153); pictures are an ``image/`` input; the reasoning labels are
+    the ones Dot knows, fewer than two being no choice. The thinking switch and the labels are kept as the
+    list states them, whichever route the model is listed on: which of them a route can send is settled
+    where the route is, in ``_traits_on_route``, so an owner's override moves the switch with the route.
+    Temperature is taken only where the list says so: a list silent about it is not proof the model accepts
+    one. Free is a zero price both ways, or the ``-free`` ending."""
     model: str = get_str(entry, "id")
     kind: str = get_str(entry, "type")
     if not model or (kind and kind != "chat"):
@@ -286,9 +293,7 @@ def listed_go_model(entry: JsonObject) -> GoModel | None:
         else ()
     )
     efforts: tuple[str, ...] = labels if len(labels) > 1 else ()
-    toggle: bool = reasons and reasoning.get("toggle") is True and route == "messages"
-    if toggle and efforts and all(label_rank(label) > 0 for label in efforts):
-        efforts = ("off", *efforts)
+    toggle: bool = reasons and reasoning.get("toggle") is True
     inputs: list[JsonValue] = get_list(get_obj(entry, "modalities"), "input")
     cost: JsonObject = get_obj(get_obj(entry, "cost"), "text")
     traits: ModelTraits = ModelTraits(
@@ -296,7 +301,7 @@ def listed_go_model(entry: JsonObject) -> GoModel | None:
         max_output_tokens=get_int(get_obj(entry, "limit"), "output") or _ASSUMED_OUTPUT,
         efforts=efforts,
         reasoning=reasons,
-        thinking_toggle=toggle and not efforts,
+        thinking_toggle=toggle,
         temperature=capabilities.get("temperature") is True,
     )
     return GoModel(
@@ -488,8 +493,28 @@ class OpenCodeGoProvider:
         return self._merged(model, await self._listed_for(model))
 
     @staticmethod
-    def _info(model: str, resolved: GoModel) -> ModelInfo:
-        return info_from_traits(model, resolved.traits, resolved.free).model_copy(update={"tools": resolved.tools})
+    def _traits_on_route(resolved: GoModel, route: GoRoute) -> ModelTraits:
+        """A model's traits as ``route`` can send them (item 4153). Only the Messages route can send a plain
+        thinking switch, so on the other routes the switch is dropped and the labels alone carry the choice;
+        on Messages a switch beside labels stands as ``off`` below them, and a switch alone is the choice.
+        Settled here, where the route is known, so an owner's override neither sends the old route's switch
+        on the new one nor loses a switch the new route could have sent."""
+        traits: ModelTraits = resolved.traits
+        if route != "messages" or not traits.thinking_toggle:
+            return traits.model_copy(update={"thinking_toggle": False})
+        if traits.efforts and all(label_rank(label) > 0 for label in traits.efforts):
+            return traits.model_copy(update={"efforts": ("off", *traits.efforts), "thinking_toggle": False})
+        if traits.efforts:
+            return traits.model_copy(update={"thinking_toggle": False})
+        return traits
+
+    def _route_for(self, model: str, resolved: GoModel) -> GoRoute:
+        override: GoRoute | None = self._config.route_overrides.get(model)
+        return override if override is not None else resolved.route
+
+    def _info(self, model: str, resolved: GoModel) -> ModelInfo:
+        traits: ModelTraits = self._traits_on_route(resolved, self._route_for(model, resolved))
+        return info_from_traits(model, traits, resolved.free).model_copy(update={"tools": resolved.tools})
 
     async def model_info(self, model: str) -> ModelInfo:
         return self._info(model, await self._resolved(model))
@@ -534,9 +559,8 @@ class OpenCodeGoProvider:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         resolved: GoModel = await self._resolved(request.model)
-        override: GoRoute | None = self._config.route_overrides.get(request.model)
-        route: GoRoute = override if override is not None else resolved.route
-        traits: ModelTraits = resolved.traits
+        route: GoRoute = self._route_for(request.model, resolved)
+        traits: ModelTraits = self._traits_on_route(resolved, route)
         origin: str = f"opencode_go:{request.model}"
         match route:
             case "chat":

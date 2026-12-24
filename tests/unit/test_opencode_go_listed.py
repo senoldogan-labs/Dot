@@ -65,6 +65,21 @@ _LIST: JsonObject = {
             },
             cost={"text": {"input": {"price": 0}, "output": {"price": 0}}},
         ),
+        # The recommended route is one Dot cannot speak, but the list also names routes it can (item 4153).
+        _entry(
+            id="new-elsewhere-first",
+            recommended_api="interactions",
+            api={"interactions": {}, "messages": {}, "chat-completions": {}},
+        ),
+        # A switch the listed route cannot send, kept for an override to a route that can (item 4153).
+        _entry(
+            id="new-chat-switch",
+            capabilities={
+                "tools": {"supported": True},
+                "reasoning": {"supported": True, "toggle": True},
+                "temperature": True,
+            },
+        ),
         _entry(id="a-decision", type="decision", recommended_api="systemone", api={"systemone": {}}),
         _entry(id="an-embedding", type="embedding", recommended_api="embeddings", api={"embeddings": {}}),
         _entry(id="elsewhere", recommended_api="interactions", api={"interactions": {}, "generate-content": {}}),
@@ -251,6 +266,52 @@ async def test_the_catalog_corrects_the_list_and_an_override_corrects_both(
     assert "reasoning_effort" not in sent[0][1]
     assert sent[1][0].endswith("/responses")
     assert sent[1][1]["reasoning"]["effort"] == "high"
+
+
+async def test_a_model_recommended_elsewhere_takes_the_first_route_dot_speaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, sent = _provider(monkeypatch, _LIST)
+    try:
+        infos = {info.id: info for info in await provider.list_models()}
+        assert "new-elsewhere-first" in infos
+        await provider.complete(_request("new-elsewhere-first", "high"), _discard)
+    finally:
+        await provider.aclose()
+    # `messages` is the first route in the list's `api` that Dot speaks, before `chat-completions`.
+    assert sent[0][0].endswith("/messages")
+
+
+async def test_an_override_moves_the_thinking_switch_with_the_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A Messages switch overridden to Chat is not sent there, and is not offered there either; the levels
+    # beside a switch stay, without the `off` the Messages route added below them.
+    provider, sent = _provider(
+        monkeypatch, _LIST, overrides={"new-messages-switch": "chat", "new-messages-levels": "chat"}
+    )
+    try:
+        infos = {info.id: info for info in await provider.list_models()}
+        assert infos["new-messages-switch"].efforts == ()
+        assert infos["new-messages-levels"].efforts == ("low", "high")
+        await provider.complete(_request("new-messages-switch", "off"), _discard)
+        await provider.complete(_request("new-messages-levels", "off"), _discard)
+    finally:
+        await provider.aclose()
+    assert all(url.endswith("/chat/completions") for url, _body in sent)
+    assert "thinking" not in sent[0][1] and "reasoning_effort" not in sent[0][1]
+    assert sent[1][1]["reasoning_effort"] == "low"
+    # The other way: a switch the listed Chat route could not send is offered and sent once the owner
+    # overrides the model to Messages.
+    provider, sent = _provider(monkeypatch, _LIST, overrides={"new-chat-switch": "messages"})
+    try:
+        info = await provider.model_info("new-chat-switch")
+        assert info.efforts == ("off", "on")
+        await provider.complete(_request("new-chat-switch", "off"), _discard)
+        await provider.complete(_request("new-chat-switch", "on"), _discard)
+    finally:
+        await provider.aclose()
+    assert all(url.endswith("/messages") for url, _body in sent)
+    assert sent[0][1]["thinking"] == {"type": "disabled"}
+    assert sent[1][1]["thinking"] == {"type": "adaptive"}
 
 
 async def test_a_model_of_the_catalog_waits_for_no_list(monkeypatch: pytest.MonkeyPatch) -> None:
