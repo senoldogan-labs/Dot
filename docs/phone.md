@@ -652,13 +652,16 @@ the bot's header.
 While a run writes, the conversation follows its new words only while the reader is at its end (item 2110, DotNext's
 `followsAfterScroll`): their own move up stops it at once, and only the end itself or the way down starts it again. A
 chat opens at its newest message, whatever message it was left on (item 2748), also when its messages reach the screen
-after it was first drawn, a slow phone or a chat not yet on the phone (item 2618); and a row measured after the opening
-(a picture, a card, a work log group) brings a chat that follows back to its end, once the height has stopped moving for
-120 ms, at most 24 times for a chat (`EndHold`, item 2770), never while a finger is on it. A long chat draws its newest
-messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds, then reads older
-turns from the Mac, and Find in chat looks through all of them. Typing in a chat redraws the composer alone, never the
-conversation (item 2633). The first chat opened after the app starts opens as fast as the ones after it: half a second
-after launch the app makes the chat screen once, unseen (item 2637).
+after it was first drawn, a slow phone or a chat not yet on the phone (item 2618). Its last 20 messages and steps are
+laid out whatever height the rows above them are estimated at, so a scroll to its end lands on drawn rows, and a tap on
+a notification or a link opens the chat anew, also the one already open and read further up, with the words half typed
+kept (item 4038). A row measured after the opening (a picture, a card, a work log group) brings a chat that follows back
+to its end, once the height has stopped moving for 120 ms, at most 24 times for a chat (`EndHold`, item 2770), never
+while a finger is on it. A long chat draws its newest messages and steps first; scrolling up to Load earlier activity
+draws the older ones the phone holds, then reads older turns from the Mac, and Find in chat looks through all of them.
+Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
+starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
+2637).
 
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work

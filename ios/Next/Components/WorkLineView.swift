@@ -219,7 +219,7 @@ struct WorkLineView: View {
                         .rotationEffect(.degrees(stepsShown ? 180 : 0))
                     Spacer(minLength: 0)
                 }
-                // A button alone on its line: the 44 pt tap target (the design bar), as a tool row's is since item 3646.
+                // A button alone on its line: the 44 pt tap target of the design bar.
                 .frame(minHeight: Metric.hit)
                 .contentShape(Rectangle())
             }
