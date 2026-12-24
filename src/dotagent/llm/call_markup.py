@@ -1,10 +1,12 @@
-"""The markup a model writes its tool calls in, cut out of what it meant for the owner (item 4042).
+"""The markup a model writes its tool calls in, cut out of what it meant for the owner (items 4042 and 4098).
 
-DeepSeek's models write a call as tags between full-width bars. A model server that does not read one leaves it in the
-reply's words, the whole call or its closing half alone, and a finish's answer may take in the rest of its own call.
-The owner then reads it in the chat, and the model reads it again in its next prompt. Only markup that stands as a call
-is cut; a tag that prose or code talks about stays. A call written as words is never run. The phone cuts the same from
-answers stored before (``CallMarkup.swift``).
+Each family of models writes a call in markup of its own, which its model server reads. A server that does not read one
+leaves it in the reply's words: DeepSeek's tags between full-width bars, the whole call or its closing half alone, and a
+finish's answer may take in the rest of its own call; or the special tokens and tags of another family, cut where whole
+calls end the words. The owner then reads it in the chat, and the model reads it again in its next prompt. Only markup
+that stands as a call is cut; a tag prose or code talks about stays. A call written as words is never run: the reply
+says it held one (``written_call``), and the loop tells the model. The phone cuts DeepSeek's from answers stored before
+(``CallMarkup.swift``).
 """
 
 import re
@@ -43,6 +45,37 @@ _WRITTEN_CALL: re.Pattern[str] = re.compile(
 _CLOSING_HALF: re.Pattern[str] = re.compile(
     rf"(?:{_OPEN}{_VALUE}{_CLOSE}|{_CLOSE}\s*{_ELEMENT})(?:\s*{_ELEMENT})*+\s*\Z|{_LINE_START}{_CLOSE}\s*\Z"
 )
+
+
+# One whole call of another family, from its opening token or tag to the closing one: Gemma 4, Kimi, DeepSeek V3,
+# MiniMax, gpt-oss, the ``<tool_call>`` tag of Qwen, GLM and Hermes, and Mistral's line. Each asks for the structure of
+# a call after the opener, so that a sentence that names a token is none. No call holds another opener, which keeps the
+# search to one pass.
+def _whole(opener: str, inside: str, closer: str) -> str:
+    return rf"{opener}{inside}(?:(?!{opener}|{closer})[\s\S])*+{closer}"
+
+
+_OTHER_CALL: re.Pattern[str] = re.compile(
+    "|".join(
+        (
+            _whole(r"<\|tool_call>", r"\s*call:[\w.-]+\{", r"<tool_call\|>"),
+            _whole(r"<\|tool_calls_section_begin\|>", r"\s*<\|tool_call_begin\|>", r"<\|tool_calls_section_end\|>"),
+            _whole(
+                r"<\uff5ctool\u2581calls\u2581begin\uff5c>", r"\s*<\uff5c", r"<\uff5ctool\u2581calls\u2581end\uff5c>"
+            ),
+            _whole(r"<minimax:tool_call>", r"\s*<invoke\b", r"</minimax:tool_call>"),
+            _whole(
+                r"(?:<\|start\|>assistant)?<\|channel\|>", r"\s*(?:commentary|analysis)\s+to=functions\.", r"<\|call\|>"
+            ),
+            _whole(
+                r"<tool_call>",
+                r"\s*(?:<function=[\w.-]+>|[\w.-]+\s*(?:<arg_key>|(?=</tool_call>))|\{\s*\"name\"\s*:)",
+                r"</tool_call>",
+            ),
+            rf"{_LINE_START}\[TOOL_CALLS\][ \t]*(?:\[[ \t]*\{{|[\w.-]+(?:\[ARGS\])?[ \t]*\{{)[^\n]*[\]}}](?![^\n])",
+        )
+    )
+)
 # A fenced block (to its fence, or to the end when none closes it) and a code span within a paragraph.
 _CODE: re.Pattern[str] = re.compile(
     r"^[ \t]*+(`{3,}+|~{3,}+)[\s\S]*?(?:^[ \t]*+\1|\Z)|(?<!`)(`++)(?:(?!\n[ \t]*\n)[\s\S])+?(?<!`)\2(?!`)",
@@ -65,11 +98,31 @@ def _cut(text: str, markup: re.Pattern[str]) -> str:
     return "\n\n".join(part.strip() for part in kept if part.strip())
 
 
+def _without_other_calls(text: str) -> str:
+    """``text`` without the calls of another family it ends with; ``text`` itself when words follow the last one, as
+    they do where prose shows how one is written."""
+    outside_code: str = _CODE.sub(lambda code: "x" * len(code.group()), text)
+    start: int | None = None
+    end: int = 0
+    for found in _OTHER_CALL.finditer(outside_code):
+        if start is None or outside_code[end : found.start()].strip():
+            start = found.start()
+        end = found.end()
+    if start is None or outside_code[end:].strip():
+        return text
+    return text[:start].strip()
+
+
+def _wrote_a_call(text: str) -> bool:
+    """Whether ``text`` holds a call written from its start, and not only the closing half of one."""
+    return _cut(text, _WRITTEN_CALL) != text or _without_other_calls(text) != text
+
+
 def without_call_markup(text: str) -> str:
     """``text`` without the markup of tool calls written into it; ``text`` itself when it holds none."""
-    if "\uff5c" not in text:
-        return text
-    return _cut(_cut(text, _WRITTEN_CALL), _CLOSING_HALF)
+    if "\uff5c" in text:
+        text = _cut(_cut(text, _WRITTEN_CALL), _CLOSING_HALF)
+    return _without_other_calls(text) if "<" in text or "[TOOL_CALLS]" in text else text
 
 
 def call_without_markup(call: ToolCall) -> ToolCall:
@@ -122,7 +175,8 @@ def reply_without_call_markup(reply: ModelReply) -> ModelReply:
     raw: tuple[JsonObject, ...] = _blocks_without_markup(reply.raw)
     if text == reply.text and calls == reply.tool_calls and raw == reply.raw:
         return reply
-    return reply.model_copy(update={"text": text, "tool_calls": calls, "raw": raw})
+    written: bool = not calls and _wrote_a_call(reply.text)
+    return reply.model_copy(update={"text": text, "tool_calls": calls, "raw": raw, "written_call": written})
 
 
 def message_without_call_markup(message: Message) -> Message:

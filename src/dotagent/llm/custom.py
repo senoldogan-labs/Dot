@@ -18,7 +18,7 @@ from dotagent.core.errors import ConfigError, DotError, ProviderHttpError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.llm.codec_chat import ChatOptions, build_chat_body, chat_codec
+from dotagent.llm.codec_chat import ChatOptions, asks_reasoning_back, build_chat_body, chat_codec
 from dotagent.llm.codec_messages import MessagesOptions, build_messages_body, messages_codec
 from dotagent.llm.codec_responses import ResponsesOptions, build_responses_body, responses_codec
 from dotagent.llm.connector import StreamCodec, get_json, retry_with_reset, stream_model_reply
@@ -49,6 +49,7 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
     cache_key_in_body=False,
     reasoning_object=False,
     replay_details=False,
+    think_tags=True,
 )
 # How long a check of a provider may take, its retries included, and how much of its answer is told.
 CHECK_TIMEOUT_S: float = 60.0
@@ -69,15 +70,15 @@ def messages_options(max_output: int) -> MessagesOptions:
     )
 
 
-def model_traits(model: CustomModel) -> ModelTraits:
+def model_traits(model: CustomModel, protocol: CustomProtocol) -> ModelTraits:
     """What the configuration says ``model`` can do, as the codecs read it; a model that thinks without labels on the
-    Messages wire takes the plain switch."""
+    Messages wire takes the plain switch, which the other wires have no field for (item 4098)."""
     return ModelTraits(
         vision=model.vision,
         max_output_tokens=model.max_output,
         efforts=model.efforts,
         reasoning=model.thinking,
-        thinking_toggle=model.thinking and not model.efforts,
+        thinking_toggle=protocol == "messages" and model.thinking and not model.efforts,
         temperature=True,
     )
 
@@ -94,9 +95,9 @@ def assumed_model(model: str) -> CustomModel:
     )
 
 
-def model_info(model: CustomModel) -> ModelInfo:
+def model_info(model: CustomModel, protocol: CustomProtocol) -> ModelInfo:
     """The model as the pickers and the runs read it."""
-    return info_from_traits(model.id, model_traits(model), False).model_copy(update={"tools": model.tools})
+    return info_from_traits(model.id, model_traits(model, protocol), False).model_copy(update={"tools": model.tools})
 
 
 def protocol_path(protocol: CustomProtocol) -> str:
@@ -267,7 +268,7 @@ class CustomProvider:
         )
 
     async def model_info(self, model: str) -> ModelInfo:
-        return model_info(self._model(model))
+        return model_info(self._model(model), self._config.protocol)
 
     async def listed(self) -> list[str]:
         """The ids the provider's ``GET /models`` lists: one call."""
@@ -284,7 +285,7 @@ class CustomProvider:
 
     def configured_models(self) -> tuple[ModelInfo, ...]:
         """The models the configuration describes: known without asking the provider."""
-        return tuple(model_info(model) for model in self._config.models)
+        return tuple(model_info(model, self._config.protocol) for model in self._config.models)
 
     async def list_models(self) -> tuple[ModelInfo, ...]:
         """The configured models, and with ``list_models`` those the provider lists beside them."""
@@ -292,7 +293,9 @@ class CustomProvider:
         if not self._config.list_models:
             return configured
         more: list[ModelInfo] = [
-            model_info(assumed_model(model)) for model in await self.listed() if model not in self._models
+            model_info(assumed_model(model), self._config.protocol)
+            for model in await self.listed()
+            if model not in self._models
         ]
         return (*configured, *more)
 
@@ -327,18 +330,21 @@ class CustomProvider:
 
     async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         model: CustomModel = self._model(request.model)
-        traits: ModelTraits = model_traits(model)
+        traits: ModelTraits = model_traits(model, self._config.protocol)
         origin: str = f"{self._name}:{request.model}"
         match self._config.protocol:
             case "chat":
-                chat_body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, origin)
-                return await self._stream(chat_body, chat_codec(self._classify, _CHAT_OPTIONS), request, sink)
+                options: ChatOptions = _CHAT_OPTIONS.model_copy(
+                    update={"replay_reasoning": asks_reasoning_back(request.messages, origin)}
+                )
+                chat_body: JsonObject = build_chat_body(request, traits, options, origin)
+                return await self._stream(chat_body, chat_codec(self._classify, options), request, sink)
             case "responses":
                 responses_body: JsonObject = build_responses_body(request, traits, origin, _RESPONSES_OPTIONS)
                 return await self._stream(responses_body, responses_codec(self._classify), request, sink)
             case "messages":
-                options: MessagesOptions = messages_options(model.max_output)
-                messages_body: JsonObject = build_messages_body(request, traits, origin, options)
+                marked: MessagesOptions = messages_options(model.max_output)
+                messages_body: JsonObject = build_messages_body(request, traits, origin, marked)
                 return await self._stream(messages_body, messages_codec(self._classify), request, sink)
 
     async def aclose(self) -> None:

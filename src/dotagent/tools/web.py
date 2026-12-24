@@ -1362,6 +1362,19 @@ def _mode_of(arguments: JsonObject) -> str:
     return mode if isinstance(mode, str) and mode in _MODE_TRAITS else "text"
 
 
+def _check_mode_named(arguments: JsonObject) -> None:
+    """A call with no ``mode`` that gives the parameters of another mode than text is told which to name (item 4098):
+    refused as text it would only hear that they are not permitted."""
+    for mode, its_own in (("fields", ("sources", "fields")), ("crawl", ("scope", "max_pages", "max_depth"))):
+        given: list[str] = [name for name in its_own if arguments.get(name) is not None]
+        if given:
+            raise ToolInputError(
+                f"Invalid arguments for web_fetch: {', '.join(given)} belong to mode='{mode}', and no mode was named. "
+                f"Nothing was run: send the whole call again with mode='{mode}'.",
+                {"tool": "web_fetch", "received": arguments},
+            )
+
+
 def _web_fetch_tool() -> RegisteredTool:
     """``web_fetch`` (item 2773): the reading of a page, of many pages and of fields in pages, one tool with a ``mode``.
     Each mode is the tool it was (:func:`_fetch_tool`, :func:`_crawl_tool`, :func:`_extract_tool`), which checks its own
@@ -1373,14 +1386,22 @@ def _web_fetch_tool() -> RegisteredTool:
     }
 
     async def prepare(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
-        asked: object = arguments.get("mode", "text")
+        asked: object = arguments.get("mode")
+        if asked is None:
+            _check_mode_named(arguments)
+            asked = "text"
         if not isinstance(asked, str) or asked not in kinds:
             raise ToolInputError(
                 f"Invalid arguments for web_fetch: mode must be one of {', '.join(WEB_MODES)}, not {asked!r}. "
                 "Nothing was run: send the whole call again, corrected.",
                 {"tool": "web_fetch", "received": arguments},
             )
-        return await kinds[asked].prepare({key: value for key, value in arguments.items() if key != "mode"}, ctx)
+        try:
+            return await kinds[asked].prepare({key: value for key, value in arguments.items() if key != "mode"}, ctx)
+        except ToolInputError as error:
+            # The kind lists its own parameters, and a model that keeps to them would leave the mode out.
+            said: str = error.message.replace("Valid parameters: ", "Valid parameters: mode, ")
+            raise ToolInputError(said, error.context) from error
 
     return RegisteredTool(
         spec=ToolSpec(

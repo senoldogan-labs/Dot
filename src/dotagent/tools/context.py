@@ -231,6 +231,10 @@ class ToolContext:
     # step acts, that its element still has the name the card showed. ``False`` for a call the policy let through,
     # every call of a yolo run and while free mode is on, and outside a run of the loop.
     approved: bool = False
+    # Whether the step offers only some of the run's tools (a progress alert, a run limit), and whether the reply that
+    # made these calls ended at its output limit: what a call that cannot run is told (item 4098).
+    limited_step: bool = False
+    cut_off: bool = False
     # The owner's proven yes to this one payment click (item 2965), handed to the tool by the executor: ``browser_act``
     # clicks only the one button, on the page and at the amount it was asked at, before it lapses.
     allowance: PaymentAllowance | None = None

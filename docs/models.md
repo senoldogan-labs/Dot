@@ -299,7 +299,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
 
 - **Ollama**: `[providers.ollama] base_url` is `http://localhost:11434` by default. Cloud models go through the local
   server, so nothing else is needed once you are signed in. `OLLAMA_API_KEY` is only for the hosted web search and for
-  talking to ollama.com directly.
+  talking to ollama.com directly, whose models are all cloud models whatever their names. Dot asks the server to refuse
+  a prompt longer than its window (`truncate: false`) rather than drop the oldest messages unsaid, and then compacts
+  (item 4098). A tool call the server's parser could not read (Gemma 4, GLM) is asked again as any server error is, and
+  one that stays unread after the tries is told to the model, not waited out as a server out of reach.
 - **Ollama on this Mac in every model list** (item 2203): while the local server answers, Ollama stays in each model
   list (the chat's settings, Settings › AI services, **Try another model** on a declined task), though it has no model
   the list can take. `GET /api/models` lists only the models that can chat: an embedding model (`bge-m3`, which the
@@ -365,8 +368,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   asks beside tool calls, so a model that thinks keeps its thread across a run's tool calls. A model whose id ends in
   `:free`, or whose prices are both zero, says Free; OpenRouter limits the free ones to a few requests a minute and a
   day. Dot sends no `HTTP-Referer` or `X-OpenRouter-Title`, so its requests do not count Dot in OpenRouter's rankings.
-  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; the cache marks Claude
-  would need through OpenRouter are not sent. A model that the account's privacy settings leave no provider of, as a
+  The prompt caching OpenRouter does by itself (OpenAI, DeepSeek, Gemini and others) applies; a conversation with a
+  Claude model (`anthropic/…`) is also sent OpenRouter's automatic cache mark, which Claude needs (item 4098). A model that the account's privacy settings leave no provider of, as a
   model whose providers keep what they are sent is under Zero Data Retention, is answered 404; Dot reads that as a
   refused access: the error names what excluded the providers and where to change it
   (https://openrouter.ai/settings/privacy), or to choose another model. As after a 403, a run whose own model it is
@@ -382,6 +385,11 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
   2026-10-15, item 258), so Ultrathink and Ultracode do not show for them, but for DeepSeek V4.1 Flash, which keeps Low,
   High and Max at the owner's choice (item 290); GLM 5.2, Grok, GPT Luna, Muse Spark, Longcat, MiMo and Hy keep theirs.
+  The models first listed on 2026-12-24 (GLM 5.4, Kimi K3.1 and K3.2, MiniMax M4 and others) offer none yet and think
+  at their own default; their route, pictures, output limit and temperature are the list's own (item 4098). The picker
+  leaves out the listed models that only decide between answers or make embeddings. A 403 the gateway words "Upstream
+  response was not valid JSON" is retried as a bad gateway; a spent budget or free allowance is a spent quota, not a
+  rate limit.
 - **Anthropic**: what a model can do (pictures, its output limit, whether it thinks and at which levels) is
   read from the Models API, so a new Claude model needs no update of Dot. A model that thinks gets adaptive thinking at
   the run's reasoning level, with the summary of its thinking shown; `off` turns thinking off where the model allows it,
@@ -863,10 +871,15 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   authorization is refused, as are the ones Dot sets itself: a secret has no place in the config file. It is a check of
   the name: a secret under another name is still written into the file as typed.
 - **Models**: what a model can do is what its entry says, as such an API does not say it: `tools` (true by default),
-  `vision`, `thinking` with its reasoning labels in `efforts` (none on Messages sends the plain thinking switch),
+  `vision`, `thinking` with its reasoning labels in `efforts` (with none, Messages offers the plain thinking switch and
+  the other two no choice),
   and `max_output` (8,192); a `context` that an older Dot wrote is ignored, as every model has the one context. With
   `list_models = true` the models its `GET /models` lists join them, each taken to call tools and read no images; a
   model it neither lists nor names is refused before any call. At least one model, or `list_models`, is required.
+
+On Chat Completions, a server that sends a model's thinking as `reasoning_content` gets it back with the turns of that
+model, which DeepSeek asks for beside tools; thinking in typed parts of `content` (Mistral) or in a `<think>` block at
+the start of the words is kept as thinking, though such a block shows as words until the reply ends (item 4098).
 
 What is supported is the protocol and nothing beyond it: Dot sends what a run sends (the conversation, its tools, its
 images to a model marked `vision`, the reasoning level as `reasoning_effort` on Chat Completions, `reasoning` on

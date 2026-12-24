@@ -57,11 +57,14 @@ from dotagent.llm.types import (
     ToolCall,
     Usage,
     empty_usage,
+    invalid_arguments,
+    invalid_arguments_text,
     own_call_id,
 )
 from dotagent.llm.wire import function_tools, hoist_tool_images, parse_tool_arguments
 
 log = get_logger(__name__)
+_HOSTED_HOST: str = "ollama.com"
 # The status Ollama answers for a cloud model its service retired (item 1195): `/api/tags` still lists the model while
 # the account keeps it, and every question of it is refused with this.
 _RETIRED_STATUS: int = 410
@@ -71,6 +74,12 @@ _GONE_STATUS: int = 404
 _DESCRIBED_AT_ONCE: int = 4
 # How long a retirement is remembered before the model is asked about again (item 1309).
 RETIRED_TTL_S: float = 6 * 3600.0
+# How the server's parsers of a model's own call format name the tool of a call they could not read (ollama's
+# ``model/parsers``, gemma4 and GLM).
+_UNREAD_CALL: re.Pattern[str] = re.compile(
+    r'(?:invalid arguments in call to tool|required argument "[^"]*" is missing for tool|'
+    r'tool(?= "[^"]*" (?:arguments:|is not declared))) "([A-Za-z0-9_.-]+)"'
+)
 # The replacement the service names: "minimax-m2.7 was retired on November 9, 2026. Try glm-5.3-flash:cloud."
 _REPLACEMENT: re.Pattern[str] = re.compile(r"\bTry\s+([A-Za-z0-9][A-Za-z0-9_.:/\-]*[A-Za-z0-9_])")
 
@@ -163,7 +172,9 @@ def _as_int(value: JsonValue) -> int:
 
 
 def _wire_tool_call(call: ToolCall) -> JsonObject:
-    return {"id": call.id, "function": {"name": call.name, "arguments": call.arguments}}
+    # Arguments the model got wrong go back empty: the stand-in is Dot's own, and the call's result quotes the text.
+    arguments: JsonObject = {} if invalid_arguments_text(call.arguments) is not None else call.arguments
+    return {"id": call.id, "function": {"name": call.name, "arguments": arguments}}
 
 
 def _wire_images(images: tuple[ImageData, ...]) -> list[JsonValue]:
@@ -262,10 +273,16 @@ def is_cloud_model(model: str) -> bool:
     return colon == ":" and name != "" and (tag == "cloud" or tag.endswith("-cloud"))
 
 
+def runs_in_cloud(model: str, config: OllamaConfig) -> bool:
+    """Whether a call to ``model`` is answered on Ollama's servers: every model of ollama.com itself, which names none
+    with a cloud tag (item 4098), and a cloud model asked through a server of the owner's (:func:`is_cloud_model`)."""
+    return httpx.URL(config.base_url).host == _HOSTED_HOST or is_cloud_model(model)
+
+
 def num_ctx_for(model: str, config: OllamaConfig) -> int:
-    """The window asked of ``model`` with every request: ``num_ctx_cloud`` for a cloud model (:func:`is_cloud_model`),
+    """The window asked of ``model`` with every request: ``num_ctx_cloud`` for a cloud model (:func:`runs_in_cloud`),
     ``num_ctx`` for one that runs on this Mac."""
-    return config.num_ctx_cloud if is_cloud_model(model) else config.num_ctx
+    return config.num_ctx_cloud if runs_in_cloud(model, config) else config.num_ctx
 
 
 def build_chat_payload(request: ChatRequest, details: OllamaModelDetails, config: OllamaConfig) -> JsonObject:
@@ -279,6 +296,9 @@ def build_chat_payload(request: ChatRequest, details: OllamaModelDetails, config
         "model": request.model,
         "messages": list(to_wire_messages(request.messages, f"ollama:{request.model}")),
         "stream": True,
+        # A prompt longer than the window is refused, not cut from its oldest messages without a word (item 4098):
+        # Dot then compacts and asks again.
+        "truncate": False,
         "keep_alive": config.keep_alive,
         "options": options,
     }
@@ -401,6 +421,30 @@ def to_reply(state: StreamState) -> ModelReply:
     )
 
 
+def unread_call_reply(model: str, error: ProviderHttpError) -> ModelReply | None:
+    """The reply that tells the model of a call Ollama's server could not read, or ``None`` for another error. The
+    server answers such a call with an error alone, which asking again often passes; one that lasted through the tries
+    is the model's to mend, not a server out of reach (item 4098)."""
+    found: re.Match[str] | None = _UNREAD_CALL.search(error.message)
+    if found is None:
+        return None
+    call: ToolCall = ToolCall(
+        id=own_call_id("", set()),
+        name=found.group(1),
+        arguments=invalid_arguments(f"(the model server could not read this call: {error.message})"),
+    )
+    return ModelReply(
+        model=model,
+        text="",
+        thinking="",
+        tool_calls=(call,),
+        usage=empty_usage(),
+        finish="tool_calls",
+        raw_finish="",
+        raw=(),
+    )
+
+
 def _parse_think_values(raw: JsonValue) -> tuple[str | bool, ...]:
     if not isinstance(raw, dict):
         return ()
@@ -424,9 +468,10 @@ def parse_model_details(model: str, shown: JsonObject) -> OllamaModelDetails:
         efforts=think_ladder(thinking, values),
         free=False,
     )
-    # A model that says it embeds and not that it completes is an embedding model; any other, one a server too old to
-    # list capabilities says nothing of among them, is taken to chat, as before.
-    chat: bool = "embedding" not in caps or "completion" in caps
+    # A model that says it embeds or decides (a model of Ollama's cloud that only picks between answers) and not that
+    # it completes cannot chat; any other, one a server too old to list capabilities says nothing of among them, is
+    # taken to chat, as before.
+    chat: bool = not ({"embedding", "decision"} & caps) or "completion" in caps
     return OllamaModelDetails(info=info, think_values=values, chat=chat)
 
 
@@ -645,7 +690,11 @@ class OllamaProvider:
         except ProviderHttpError as error:
             if error.status == _RETIRED_STATUS:
                 self._retired.note(server, request.model, error.message)
-            raise
+            unread: ModelReply | None = unread_call_reply(request.model, error)
+            if unread is None:
+                raise
+            log.warning("ollama_call_not_read", model=request.model, error=error.message)
+            return unread
 
     async def _stream_once(
         self, url: str, payload: JsonObject, context: JsonObject, model: str, sink: DeltaSink

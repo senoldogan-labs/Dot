@@ -270,7 +270,7 @@ async def test_a_run_past_its_token_limit_may_only_finish_and_ends_at_the_limit_
     # The refused call did not run: it was answered as a call of a tool the step does not have.
     writes: list[JsonObject] = [result for result in played.data("tool_result") if result["tool"] == "write_file"]
     assert [result["ok"] for result in writes] == [True, False]
-    assert str(writes[1]["text"]).startswith("Unknown tool 'write_file'")
+    assert str(writes[1]["text"]).startswith("Nothing ran: write_file is not available in this step.")
 
 
 async def test_a_run_that_replies_with_text_past_its_limit_ends_there_with_the_text_kept(

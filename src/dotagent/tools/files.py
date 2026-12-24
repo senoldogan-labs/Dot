@@ -343,8 +343,12 @@ def _read_held(
     return ok(_numbered(_file_lines(text_handle), path, offset, limit, budget))
 
 
+# Read as ``file_path`` too (item 4098): the name another program's file tools give it, a call refused and sent again.
+_PATH: AliasChoices = AliasChoices("path", "file_path")
+
+
 class ReadFileArgs(ToolArgs):
-    path: str = Field(description="File to read. Relative paths resolve against the workspace.")
+    path: str = Field(validation_alias=_PATH, description="File to read. Relative paths resolve against the workspace.")
     offset: int | None = Field(default=None, ge=1, description="First line to return (1-based).")
     limit: int | None = Field(default=None, ge=1, description="Maximum number of lines to return.")
 
@@ -537,7 +541,9 @@ def _write_blocking(path: Path, content: str, journal: JournalTarget, turn: Writ
 
 
 class WriteFileArgs(ToolArgs):
-    path: str = Field(description="File to create or overwrite. Parent directories are created.")
+    path: str = Field(
+        validation_alias=_PATH, description="File to create or overwrite. Parent directories are created."
+    )
     # Read by the name Anthropic's text editor tool gives it too (item 1902): Claude models sent ``file_text`` five
     # times in two days on the owner's Mac, each call refused and sent again.
     content: str = Field(
@@ -583,7 +589,7 @@ _MAX_CHARS_WEIGHED: int = 4 * 1024 * 1024
 
 
 class EditFileArgs(ToolArgs):
-    path: str = Field(description="File to edit.")
+    path: str = Field(validation_alias=_PATH, description="File to edit.")
     # Never empty (item 556): an empty text is found between every two characters, and replace_all wrote new there.
     # The names other agents' edit tools give them are read too (item 879): on the owner's Mac a model sent
     # ``new_text`` or ``new_string`` 17 times in two days, each a call refused and sent again.

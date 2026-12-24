@@ -318,7 +318,7 @@ from dotagent.llm.calls import CallOrigin
 from dotagent.llm.context_overflow import is_context_overflow, wire_and_message
 from dotagent.llm.decisions import ChoiceAnswer
 from dotagent.llm.http import hearing_stream, is_retryable_provider_error, retry_after_hint
-from dotagent.llm.ollama import is_cloud_model, num_ctx_for
+from dotagent.llm.ollama import num_ctx_for, runs_in_cloud
 from dotagent.llm.reach import OFFLINE, host_of, out_of_reach
 from dotagent.llm.router import ModelRef, offers_fast_mode, parse_model_ref, unavailable_reason
 from dotagent.llm.traits import effective_effort
@@ -608,13 +608,20 @@ NO_TOOL_NOTE: str = (
     "by calling the tools you need."
 )
 EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
+# Told to a model whose call was in its words, where nothing reads it (item 4098).
+WRITTEN_CALL_NOTE: str = (
+    "[system note] Your last reply had a tool call written as text, so it did not run. Call the tool itself, through "
+    "the tool interface."
+)
+# The words with which a service says it stopped a reply at its output limit.
+_AT_OUTPUT_LIMIT: frozenset[str] = frozenset({"length", "max_tokens"})
 # How a reply ends that the model service stopped before it was complete: at its output limit, or for an abnormal
 # reason it gave (a reason the codecs do not know).
 _CUT_SHORT: frozenset[FinishReason] = frozenset({"length", "other"})
 # The ends, in the service's own words, of a reply its content filter stopped (OpenCode Go's DeepSeek gave
 # 'content_filter' with no output on a 340k-token chat, 2026-10-20): asked again with the same conversation, the model
 # is stopped again, so the run ends at once saying so instead of being nudged.
-_FILTERED: frozenset[str] = frozenset({"content_filter"})
+_FILTERED: frozenset[str] = frozenset({"content_filter", "sensitive"})
 # The end, in the service's own words, of a reply the model declined to give (item 3043): with no words of its own
 # there is nothing for the text-based refusal path to read, and asked again with the same conversation it declines
 # again, so the run ends at once saying the model declined instead of being nudged as cut short.
@@ -1233,7 +1240,7 @@ def _context_tokens(config: AppConfig, ref: ModelRef) -> int:
     """The loop's usual budget (:data:`~dotagent.config.CONTEXT_TOKENS`), cut to the window Dot asks of a model that
     runs on this Mac (``num_ctx``) when that is smaller. A cloud model keeps the whole budget, whatever
     ``num_ctx_cloud`` asks of its server."""
-    if ref.provider == "ollama" and not is_cloud_model(ref.model):
+    if ref.provider == "ollama" and not runs_in_cloud(ref.model, config.providers.ollama):
         return min(CONTEXT_TOKENS, num_ctx_for(ref.model, config.providers.ollama))
     return CONTEXT_TOKENS
 
@@ -1317,7 +1324,8 @@ def _kept_beside_a_note(
 
 
 _CONTEXT_LIMIT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"maximum context length is (\d[\d,]*)", re.IGNORECASE),
+    re.compile(r"maximum context length(?: is|:) (\d[\d,]*)", re.IGNORECASE),
+    re.compile(r"(?:available|max) context size \((\d[\d,]*)", re.IGNORECASE),
     re.compile(r">\s*(\d[\d,]*)\s+maximum\b", re.IGNORECASE),
     re.compile(r"maximum number of tokens allowed\s*(?:\(|:\s*|\s+is\s+)(\d[\d,]*)", re.IGNORECASE),
     re.compile(
@@ -1779,8 +1787,8 @@ def _calls_seen(outcomes: Sequence[ToolOutcome]) -> tuple[CallSeen, ...]:
 
 
 def _only(registry: ToolRegistry, allowed: frozenset[str]) -> ToolRegistry:
-    """The tools of ``registry`` that ``allowed`` names; a call of any other one is answered as a call of an unknown
-    tool, so a step that is limited stays limited even for a model that calls a tool it was not offered."""
+    """The tools of ``registry`` that ``allowed`` names; a call of any other one is refused as not available in the
+    step, so a step that is limited stays limited even for a model that calls a tool it was not offered."""
     return ToolRegistry(tools={name: tool for name, tool in registry.tools.items() if name in allowed})
 
 
@@ -3822,6 +3830,37 @@ async def _refusal_models(runtime: Runtime, ref: ModelRef, left: frozenset[str])
     return [model for model in roster.available if model not in left and other_family(ref.label, model)]
 
 
+def _names_refusal(reply: ModelReply) -> bool:
+    """Whether the service itself marked ``reply`` a refusal, whatever its words."""
+    return reply.raw_finish == _DECLINED
+
+
+def _words_end_it(reply: ModelReply, mode: RunMode, used_tools: bool, out_of_nudges: bool) -> bool:
+    """Whether a reply of words with no call ends the run: a chat's, one before any tool ran, or the last the model is
+    allowed; not one that only held a call written as text (item 4098)."""
+    return out_of_nudges or (not reply.written_call and (mode == "chat" or not used_tools))
+
+
+def _unfinished_note(reply: ModelReply, answered: bool) -> str:
+    """What a model is told of a reply with no call that does not end the run."""
+    if reply.written_call:
+        return WRITTEN_CALL_NOTE
+    return NO_TOOL_NOTE if answered else EMPTY_NOTE
+
+
+def _step_context(
+    context: ToolContext, superseded: Callable[[], bool], limited: bool, reply: ModelReply
+) -> ToolContext:
+    """``context`` as the calls of ``reply`` run in it (item 4098: what a call that cannot run is told)."""
+    return replace(context, superseded=superseded, limited_step=limited, cut_off=_cut_at_the_limit(reply))
+
+
+def _cut_at_the_limit(reply: ModelReply) -> bool:
+    """Whether ``reply`` ended at its output limit: a codec says so as its finish, or, beside calls, only in the
+    service's own word."""
+    return reply.finish == "length" or reply.raw_finish in _AT_OUTPUT_LIMIT
+
+
 async def refusal_to_move(
     agent: AgentRun, ref: ModelRef, reply: ModelReply, left: frozenset[str]
 ) -> ProviderRefusalError | None:
@@ -3831,7 +3870,8 @@ async def refusal_to_move(
     reads any other."""
     wordless: bool = reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
     text: str | None = declined_text(reply)
-    if (not wordless and (text is None or not looks_like_refusal(text))) or _grounds_of(agent) is None:
+    declines: bool = reply.raw_finish == _DECLINED or (text is not None and looks_like_refusal(text))
+    if (not wordless and (text is None or not declines)) or _grounds_of(agent) is None:
         return None
     if not await _refusal_models(agent.runtime, ref, left):
         return None
@@ -3839,16 +3879,17 @@ async def refusal_to_move(
 
 
 async def _refusal_turn(
-    agent: AgentRun, ref: ModelRef, text: str, asked: bool, narrowed: bool
+    agent: AgentRun, ref: ModelRef, text: str, named: bool, asked: bool, narrowed: bool
 ) -> str | RunOutcome | None:
     """What a final answer ``text`` of the model ``ref`` that may decline the task leads to (items 1889 and 2201):
-    ``None`` when it does not decline it. When the task has grounds (:func:`~dotagent.agent.refusal.refusal_grounds`),
+    ``None`` when it does not decline it. ``named`` says the service itself marked the reply a refusal (item 4098): the
+    words are then not read for one. When the task has grounds (:func:`~dotagent.agent.refusal.refusal_grounds`),
     the note that gives them to the model, once (``asked`` says it was, a move to another family gives them too), then
     the note that asks it to say in one line what it will not do and do the rest, once (``narrowed``). Otherwise the
     run's end, failed with the model's own words: the owner restarts the task on a model they pick from its page. A
     stop asked for by now ends the run stopped instead (item 3784)."""
     _raise_if_stopped(agent)
-    if not looks_like_refusal(text):
+    if not named and not looks_like_refusal(text):
         return None
     run: RunRecord = agent.run
     grounds: RefusalGrounds | None = _grounds_of(agent)
@@ -5415,7 +5456,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                         reply.tool_calls,
                         registry,
                         hidden,
-                        replace(context, superseded=step_guard),
+                        _step_context(context, step_guard, registry is not callable_tools, reply),
                         agent.gate,
                         step_parallelism(reply.tool_calls, group_parallelism, config.parallel_tools),
                         calls_ended.append,
@@ -5477,7 +5518,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             if step_guard():
                 continue
             refused_turn: str | RunOutcome | None = (
-                await _refusal_turn(agent, ref, _finish_result(finished).result, refusal_asked, refusal_narrowed)
+                await _refusal_turn(agent, ref, _finish_result(finished).result, False, refusal_asked, refusal_narrowed)
                 if finished is not None and past_limit is None
                 else None
             )
@@ -5577,7 +5618,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             # Past its limit, _declined_end returns None and the run ends with its limit below.
             said_no: str | RunOutcome | None = await _unless_stopped(
                 agent,
-                _refusal_turn(agent, ref, reply.text, refusal_asked, refusal_narrowed)
+                _refusal_turn(agent, ref, reply.text, _names_refusal(reply), refusal_asked, refusal_narrowed)
                 if answered and past_limit is None
                 else _declined_end(agent, reply, step_ref.label, past_limit is not None),
             )
@@ -5598,13 +5639,13 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 nudges += 1
                 history.append(await _stored_note(agent, _CUT_SHORT_NOTE.format(reason=_ended_with(reply))))
                 continue
-            elif answered and (run.mode == "chat" or not used_tools or nudges >= config.finish_nudges):
+            elif answered and _words_end_it(reply, run.mode, used_tools, nudges >= config.finish_nudges):
                 ended = RunOutcome(status="done", result=reply.text, needs="")
             else:
                 nudges += 1
                 if answered:
                     noted_replies.append((steps, reply.text))
-                history.append(await _stored_note(agent, NO_TOOL_NOTE if answered else EMPTY_NOTE))
+                history.append(await _stored_note(agent, _unfinished_note(reply, answered)))
                 continue
         # The run wants to end here. Past its limit it ends with this finish: nothing sends it back, goal mode's verdict
         # on it is final, and what the user sent during the step comes too late for it (the manager keeps an answer in

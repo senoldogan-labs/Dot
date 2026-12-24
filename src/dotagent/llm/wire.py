@@ -126,7 +126,8 @@ def image_note(sources: list[tuple[str, str | None]]) -> str:
 
 
 def parse_tool_arguments(raw: str) -> JsonObject:
-    """Decode the JSON text of a tool call. Text that is not a JSON object becomes stand-in arguments.
+    """Decode the JSON text of a tool call. Text that is not a JSON object becomes stand-in arguments; ``null``, which
+    some models write for a tool that takes none, is no arguments (item 4098).
 
     The model is told about its malformed JSON by the executor instead of the whole run failing.
     """
@@ -136,6 +137,8 @@ def parse_tool_arguments(raw: str) -> JsonObject:
         parsed: JsonValue = parse_json_value(raw, "tool call arguments")
     except JsonParseError:
         return invalid_arguments(raw)
+    if parsed is None:
+        return {}
     return parsed if isinstance(parsed, dict) else invalid_arguments(raw)
 
 

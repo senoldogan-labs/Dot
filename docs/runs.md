@@ -493,27 +493,31 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   its `finish` goes to the same goal check, read from Dot's record of its calls, which settles it or sends it back to
   work with its reason, `goal_patience` times.
 - A reply the model service cut short (at its output limit, or for another abnormal reason it gave) is never taken
-  as the answer, in any mode: the model is told how the reply ended and asked to go on with its tools or give the
+  as the answer, in any mode (a stop word by which a service says it broke the reply off, `network_error`,
+  `insufficient_system_resource` or `aborted`, is a cut stream on Chat Completions, and the call is tried again; a call
+  whose arguments were cut at the output limit is told to work in smaller parts): the model is told how the reply ended and asked to go on with its tools or give the
   complete answer again in fewer words. Each such reply counts as a nudge; after `finish_nudges` of them in a row the
   run fails with "The model's replies were cut short" and the reason the last one ended with. A reply in which the
   model declined (it ends with `refusal`: Anthropic's stop reason, and a refusal of an OpenAI model, on either of its
-  wires) is never taken as the answer either (item 552): with words, it goes the text-based refusal way (the one note
+  wires) is never taken as the answer either (item 552): with words, whatever they are (item 4098), it goes the text-based refusal way (the one note
   with the task's grounds, item 1889); with no words at all, it moves to an available standby or main model of another
   family when grounds exist and that model can take the run over (item 4048), else the run ends at once, failed under "The model declined this task" (item
   3043).
-- The markup a model writes its tool calls in (DeepSeek's `DSML` tags between full-width bars) is cut out of a reply
-  and of a `finish`'s answer before anything is stored, shown or sent to the model again, and the daemon logs
+- The markup a model writes its tool calls in (DeepSeek's `DSML` tags between full-width bars; the call tokens and
+  tags of Gemma 4, Kimi, Qwen, GLM, MiniMax, Mistral and gpt-oss, item 4098) is cut out of a reply and of a `finish`'s
+  answer before anything is stored, shown or sent to the model again, and the daemon logs
   `model_call_markup_cut` (item 4042). Only markup that stands as a call goes: a call written whole as words, or its
-  closing half at the end. A tag that prose or a code block talks about stays. A call written as words is not run, and
-  a reply that was nothing else counts as an empty one. Words streamed while a reply is written are not cut. The phone
-  cuts the same from answers stored before.
+  closing half at the end; another family's only where whole calls end the words. A tag that prose or a code block talks
+  about stays. A call written as words is not run: the model is told so and asked to make the call, which counts as a
+  nudge (item 4098). Words streamed while a reply is
+  written are not cut. The phone cuts DeepSeek's from answers stored before.
 - A `finish` in the same reply as a call that did not work (an error, a refusal of the policy, a step kept for you; the
   plan's bookkeeping apart) does not end the run: its answer was written before the model saw the result. The run is
   sent back once with a note naming the call, and the timeline's data has a `finish_after_failure` event (item 552).
 - A `finish` that is not the last call of its reply does not end the run either: it gets an error result saying that
   `finish` must come last, the calls after it run as any call does, and the model calls `finish` again once it has read
   their results (item 685).
-- A reply the service's content filter stopped (it ends with `content_filter`) is no nudge: asked again with the same
+- A reply the service's content filter stopped (it ends with `content_filter`, or Z.ai's `sensitive`) is no nudge: asked again with the same
   conversation the model is stopped again (item 437). The run moves to its first standby model that can take it over,
   as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails
   on its own model, saying that the filter stopped it and that another model would answer (see [Helpers and

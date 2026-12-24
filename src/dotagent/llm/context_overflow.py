@@ -27,7 +27,11 @@ _CONTEXT_WORDS: re.Pattern[str] = re.compile(
     r"(?:the )?input (?:is too long\b|length exceeds the context length\b|"
     r"token count \(\d+\) exceeds the maximum number of tokens allowed\b)|"
     r"exceeds (?:the )?(?:model(?:'s)? )?(?:maximum )?context (?:length|window|limit)\b|"
-    r"request (?:is )?too large\b.*\btokens?\b)",
+    r"request (?:is )?too large\b.*\btokens?\b|"
+    # Ollama's own words and llama.cpp's (item 4098).
+    r"longer than the context length|"
+    r"exceeds the available context size\b|"
+    r"larger than the max context size\b)",
     re.IGNORECASE,
 )
 

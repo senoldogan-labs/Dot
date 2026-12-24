@@ -133,6 +133,9 @@ def _merge_optional(inner: JsonValue, node: JsonObject) -> JsonValue:
     return merged
 
 
+_ENUM_TYPES: dict[type, str] = {str: "string", bool: "boolean", int: "integer"}
+
+
 def _transform_entry(
     key: str, value: JsonValue, walk: _Walk, depth: int, path: frozenset[str]
 ) -> tuple[str, JsonValue] | None:
@@ -159,7 +162,20 @@ def _transform_entries(node: JsonObject, walk: _Walk, depth: int, path: frozense
         entry: tuple[str, JsonValue] | None = _transform_entry(key, value, walk, depth, path)
         if entry is not None:
             out[entry[0]] = entry[1]
+    named: str | None = _enum_type(out)
+    if named is not None:
+        out["type"] = named
     return out
+
+
+def _enum_type(node: JsonObject) -> str | None:
+    """The type of an ``enum`` that names none, where its values have one: Moonshot's models refuse a schema without it
+    (item 4098; opencode's ``tool-schema.ts``)."""
+    values: JsonValue = node.get("enum")
+    if "type" in node or not isinstance(values, list) or not values:
+        return None
+    kinds: set[type] = {type(value) for value in values}
+    return _ENUM_TYPES.get(kinds.pop()) if len(kinds) == 1 else None
 
 
 def _transform(node: JsonValue, walk: _Walk, depth: int, path: frozenset[str]) -> JsonValue:

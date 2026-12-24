@@ -2,8 +2,10 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import get_args
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue, ValidationError
+from pydantic.fields import FieldInfo
 
 from dotagent.core.errors import ToolExecutionError, ToolInputError
 from dotagent.core.outcomes import StepTally
@@ -209,6 +211,20 @@ def describe_validation_error(tool_name: str, exc: ValidationError, schema: Json
     )
 
 
+def _without_nulls(args_model: type[ToolArgs], raw: JsonObject) -> JsonObject:
+    """``raw`` without the ``null`` of a field that has a default and takes no null (item 4098): a model that fills in
+    every parameter it knows of writes it for "not given"."""
+    fields: dict[str, FieldInfo] = args_model.model_fields
+    return {
+        key: value
+        for key, value in raw.items()
+        if value is not None
+        or key not in fields
+        or fields[key].is_required()
+        or type(None) in get_args(fields[key].annotation)
+    }
+
+
 def _build[A: ToolArgs](
     name: str,
     description: str,
@@ -223,7 +239,7 @@ def _build[A: ToolArgs](
 
     async def prepare(raw: JsonObject, ctx: ToolContext) -> PreparedCall:
         try:
-            args: A = args_model.model_validate(raw)
+            args: A = args_model.model_validate(_without_nulls(args_model, raw))
         except ValidationError as exc:
             raise ToolInputError(describe_validation_error(name, exc, schema), {"tool": name, "received": raw}) from exc
         action: ActionInfo = await classify(args, ctx)

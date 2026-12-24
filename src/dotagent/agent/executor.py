@@ -48,6 +48,7 @@ from dotagent.mcp.masking import masked_error
 from dotagent.policy.types import TAINTING_KINDS, ActionInfo, ApprovalMode
 from dotagent.secrets import known_secrets
 from dotagent.store.models import CountedStep, OwnerWord
+from dotagent.tools.aliases import meant_tool
 from dotagent.tools.apple import APPLE_SCRIPT_TOOL, script_apps
 from dotagent.tools.base import CallTraits, PreparedCall, RegisteredTool, ToolResult, fail, ok, refuse
 from dotagent.tools.channels import channel_of
@@ -962,6 +963,31 @@ def _group_turned_on_note(tool: str, group: str) -> str:
     )
 
 
+def _no_such_tool(name: str, registry: ToolRegistry, ctx: ToolContext) -> str:
+    """What the model reads when it calls a tool this step cannot call: one the step leaves out, or a name that is no
+    tool, with the tool it means where the name is another program's for it (item 4098)."""
+    offered: list[str] = sorted(held for held, entry in registry.tools.items() if ctx.mode in entry.modes)
+    listed: str = ", ".join(offered)
+    if ctx.limited_step and name in ctx.runtime.registry.tools:
+        return f"Nothing ran: {name} is not available in this step. This step offers only: {listed}."
+    meant: str | None = meant_tool(name, offered)
+    hint: str = "" if meant is None else f" The tool for that is {meant}."
+    return f"Unknown tool '{name}'.{hint} Available tools: {listed}."
+
+
+def _broken_arguments(name: str, broken: str, ctx: ToolContext) -> str:
+    if ctx.cut_off:
+        return (
+            f"Nothing ran: your reply was cut at the output limit while the arguments of {name} were still being "
+            f"written. Do not send the same call again: do it in smaller parts, such as a shorter file first and then "
+            f"edits that add to it."
+        )
+    return (
+        f"The arguments of {name} were not valid JSON, so nothing ran. Send the call again with one well-formed JSON "
+        f"object. What you sent: {truncate_middle(broken, _BROKEN_ARGUMENTS_CHARS)}"
+    )
+
+
 async def _execute_one(
     call: ToolCall,
     registry: ToolRegistry,
@@ -1008,16 +1034,11 @@ async def _execute_one(
     elif refused is not None:
         result = fail(refused)
     elif tool is None:
-        available: str = ", ".join(sorted(name for name, entry in registry.tools.items() if ctx.mode in entry.modes))
-        result = fail(f"Unknown tool '{call.name}'. Available tools: {available}.")
+        result = fail(_no_such_tool(call.name, registry, ctx))
     elif ctx.mode not in tool.modes:
         result = fail(f"Tool '{call.name}' is not available in {ctx.mode} mode.")
     elif (broken := invalid_arguments_text(call.arguments)) is not None:
-        result = fail(
-            f"The arguments of {call.name} were not valid JSON, so nothing ran. "
-            f"Send the call again with one well-formed JSON object. What you sent: "
-            f"{truncate_middle(broken, _BROKEN_ARGUMENTS_CHARS)}"
-        )
+        result = fail(_broken_arguments(call.name, broken, ctx))
     else:
         if parent is None:
             # The call told as a line of the conversation when it turns the run to other work (item 1976), once it is

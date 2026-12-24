@@ -54,7 +54,13 @@ _OPENAI_QUOTA: frozenset[str] = frozenset(
         "organization_usage_limit_exceeded",
     }
 )
-_OPENCODE_QUOTA: frozenset[str] = frozenset({"MonthlyLimitError", "UserLimitError"})
+_OPENCODE_QUOTA: frozenset[str] = frozenset(
+    {"MonthlyLimitError", "UserLimitError", "BudgetLimitError", "FreeUsageLimitError"}
+)
+# How the gateway words, with HTTP 403, an answer of its own upstream that it could not read: a failure that passes,
+# not a refused access (item 4098; opencode's issue 50897). Its error type, ``server_error``, is on real refusals too.
+_OPENCODE_UPSTREAM_UNREAD: str = "upstream response was not valid json"
+_BAD_GATEWAY: int = 502
 # OpenCode Go's usage limit of a rolling window (five hours, a week), which comes back by itself.
 _OPENCODE_WINDOW: str = "GoUsageLimitError"
 _OPENCODE_CREDITS: str = "CreditsError"
@@ -316,6 +322,9 @@ def classify_opencode(
         return ProviderQuotaError(
             error_message(status, wire), status, retry_after_s, {**detail, "limit_name": wire.limit_name}
         )
+    if status == 403 and wire is not None and _OPENCODE_UPSTREAM_UNREAD in wire.message.lower():
+        # Read as the bad gateway it is, which is retried and waited for; the words keep the status that came.
+        return ProviderHttpError(error_message(status, wire), _BAD_GATEWAY, detail)
     return classify_generic(status, wire, retry_after_s, detail)
 
 

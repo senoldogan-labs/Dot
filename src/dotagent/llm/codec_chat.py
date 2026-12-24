@@ -1,10 +1,11 @@
 """Chat Completions wire format (``POST /chat/completions``): OpenCode Go's chat route and OpenAI-style servers."""
 
+import re
 from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import JsonParseError, ProviderProtocolError
+from dotagent.core.errors import JsonParseError, ProviderIncompleteReplyError, ProviderProtocolError
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object
 from dotagent.core.types import FrozenModel, JsonObject
@@ -46,6 +47,13 @@ _EFFORT_NONE: str = "none"
 _DETAIL_TEXTS: frozenset[str] = frozenset({"text", "summary", "data"})
 # The details whose words are shown as the model's thinking, by type, and the field that holds them.
 _DETAIL_WORDS: dict[str, str] = {"reasoning.text": "text", "reasoning.summary": "summary"}
+# What a call keeps of a server that names its thinking ``reasoning_content``, which some ask back (item 4098). It is
+# the call's own note: with no ``extra_origin`` it is never sent, and no codec reads it as a block of the reply.
+_REASONING_FIELD: JsonObject = {"reasoning_field": "reasoning_content"}
+# The words with which a service says it broke its own reply off (Z.ai's ``network_error``, DeepSeek's
+# ``insufficient_system_resource`` and ``aborted``): no answer, and asked again as a cut stream is (item 4098).
+_BROKEN_OFF: frozenset[str] = frozenset({"network_error", "insufficient_system_resource", "aborted"})
+_THINK_BLOCK: re.Pattern[str] = re.compile(r"\A\s*<think>([\s\S]*?)</think>\s*")
 
 
 class ChatOptions(FrozenModel):
@@ -53,7 +61,9 @@ class ChatOptions(FrozenModel):
     a ``reasoning`` object (OpenRouter's: ``{"effort": label}``, or ``{"enabled": ...}`` for a model whose reasoning is
     a switch) instead of ``reasoning_effort``. ``replay_details``: a reply keeps the ``reasoning_details`` the server
     sent (and takes the words of its thinking from them when no string carries them), and an assistant turn of the
-    same model carries them back, unchanged, as OpenRouter asks beside tool calls; without it they are not read."""
+    same model carries them back, unchanged, as OpenRouter asks beside tool calls; without it they are not read.
+    ``think_tags``: a ``<think>`` block the words open with is the model's thinking, as a local server with no parser of
+    it sends it (item 4098)."""
 
     max_tokens_field: str
     request_usage: bool
@@ -61,6 +71,7 @@ class ChatOptions(FrozenModel):
     cache_key_in_body: bool
     reasoning_object: bool
     replay_details: bool
+    think_tags: bool = False
 
 
 # --------------------------------------------------------------------------------------------- request
@@ -198,6 +209,8 @@ class ChatState(FrozenModel):
     done: bool
     # Whether the model declined: a refusal came in the stream (item 552).
     refused: bool = False
+    # Whether the server sent its thinking as ``reasoning_content``.
+    reasoning_content: bool = False
 
 
 def initial_chat_state(model: str) -> ChatState:
@@ -253,6 +266,21 @@ def _detail_words(pieces: Sequence[JsonObject]) -> str:
         if field is not None:
             words.append(get_str(piece, field))
     return "".join(words)
+
+
+def _content_pieces(delta: JsonObject) -> tuple[str, str]:
+    """The thinking and the words of a delta's ``content``: a string of words, or a list of typed parts as Mistral
+    streams a thinking model's (``thinking``, whose ``thinking`` holds text parts, and ``text``)."""
+    if not isinstance(delta.get("content"), list):
+        return "", get_str(delta, "content")
+    parts: list[JsonObject] = get_objects(delta, "content")
+    thought: str = "".join(
+        get_str(inner, "text")
+        for part in parts
+        if get_str(part, "type") == "thinking"
+        for inner in get_objects(part, "thinking")
+    )
+    return thought, "".join(get_str(part, "text") for part in parts if get_str(part, "type") == "text")
 
 
 def _arguments_piece(function: JsonObject) -> str:
@@ -358,11 +386,12 @@ def fold_chat_event(
     thinking: Gathered[str] = state.thinking
     pieces: list[JsonObject] = get_objects(delta, "reasoning_details") if options.replay_details else []
     # The words of the thinking come once: as a string where the server sends one, else from the details.
-    reasoning: str = get_str(delta, "reasoning_content") or get_str(delta, "reasoning") or _detail_words(pieces)
+    named: str = get_str(delta, "reasoning_content")
+    part_thinking, content = _content_pieces(delta)
+    reasoning: str = named or get_str(delta, "reasoning") or _detail_words(pieces) or part_thinking
     if reasoning:
         thinking = thinking.added(reasoning)
         deltas.append(StreamDelta(kind="thinking", text=reasoning))
-    content: str = get_str(delta, "content")
     if content:
         text = text.added(content)
         deltas.append(StreamDelta(kind="text", text=content))
@@ -390,6 +419,7 @@ def fold_chat_event(
             else state.usage,
             "finish": get_str(choice, "finish_reason") or state.finish,
             "refused": state.refused or bool(refusal),
+            "reasoning_content": state.reasoning_content or bool(named),
         }
     )
     return new_state, tuple(deltas)
@@ -424,7 +454,13 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
 
 
 def chat_reply(state: ChatState) -> ModelReply:
+    if state.finish in _BROKEN_OFF:
+        raise ProviderIncompleteReplyError(
+            f"the model's service broke its reply off ({state.finish})", {"model": state.model, "finish": state.finish}
+        )
     calls: tuple[ToolCall, ...] = _tool_calls_of(state.calls)
+    if state.reasoning_content:
+        calls = tuple(call if call.extra else call.model_copy(update={"extra": _REASONING_FIELD}) for call in calls)
     # A model that declined and made no call has not answered: its reply ends as the Messages codec ends Anthropic's
     # refusal (item 552).
     declined: bool = state.refused and not calls
@@ -440,6 +476,25 @@ def chat_reply(state: ChatState) -> ModelReply:
     )
 
 
+def split_think(reply: ModelReply) -> ModelReply:
+    """``reply`` with the ``<think>`` block its words open with moved to its thinking; ``reply`` itself when they open
+    with none, or the server sent the thinking apart."""
+    found: re.Match[str] | None = None if reply.thinking else _THINK_BLOCK.match(reply.text)
+    if found is None:
+        return reply
+    return reply.model_copy(update={"thinking": found.group(1).strip(), "text": reply.text[found.end() :]})
+
+
+def asks_reasoning_back(messages: Sequence[Message], origin: str) -> bool:
+    """Whether the server that wrote a turn of this conversation named its thinking ``reasoning_content``: such a server
+    may refuse a later request whose turns carry none (DeepSeek does beside tools), and one that never used the name may
+    refuse the field (Mistral and Groq do)."""
+    return any(
+        message.thinking_origin == origin and any(call.extra == _REASONING_FIELD for call in message.tool_calls)
+        for message in messages
+    )
+
+
 def chat_codec(classify: StatusClassifier, options: ChatOptions) -> StreamCodec[ChatState]:
     """The stream codec of a server that fills in the format as ``options`` say (the body's options)."""
     return StreamCodec(
@@ -447,5 +502,5 @@ def chat_codec(classify: StatusClassifier, options: ChatOptions) -> StreamCodec[
         fold=lambda state, event, context: fold_chat_event(state, event, context, classify, options),
         is_final=lambda state: state.done,
         accepts_eof=lambda state: state.finish != "",
-        to_reply=chat_reply,
+        to_reply=(lambda state: split_think(chat_reply(state))) if options.think_tags else chat_reply,
     )

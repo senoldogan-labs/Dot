@@ -204,6 +204,8 @@ class ModelReply(FrozenModel):
     finish: FinishReason
     raw_finish: str
     raw: tuple[JsonObject, ...]
+    # A call the model wrote into its words and made none of: the router cut it, and it never ran (item 4098).
+    written_call: bool = False
 
 
 class StreamDelta(FrozenModel):

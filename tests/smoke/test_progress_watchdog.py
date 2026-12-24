@@ -199,7 +199,7 @@ async def test_a_run_that_gets_nowhere_climbs_the_ladder_and_is_stopped_with_wha
     assert all("read_file" in _offered(step) for index, step in enumerate(played.steps) if index != 8)
     refused: list[str] = [message.content for message in played.steps[9].messages if message.tool_call_id == "call_9_1"]
     assert len(refused) == 1
-    assert refused[0].startswith("Unknown tool 'read_file'")
+    assert refused[0].startswith("Nothing ran: read_file is not available in this step.")
 
     (consult,) = played.consults
     assert _offered(consult) == {PROGRESS_TOOL}

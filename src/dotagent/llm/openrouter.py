@@ -66,6 +66,8 @@ _CHAT_OPTIONS: ChatOptions = ChatOptions(
 # before it says anything, so the 402 stands.
 _LEAST_AFFORDABLE_TOKENS: int = 1_024
 _FREE_SUFFIX: str = ":free"
+# The labs whose models cache a prompt only when the request marks it (item 4098).
+_MARKS_ITS_CACHE: str = "anthropic/"
 _ZERO_PRICE: str = "0"
 # A model call may wait for the list, so its read has short retries of its own and one time limit for all of them.
 _LIST_POLICY: RetryPolicy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0)
@@ -188,6 +190,16 @@ def with_routing(body: JsonObject, routing: OpenRouterRouting) -> JsonObject:
     if "stream" in body:
         routed["stream"] = body["stream"]
     return routed
+
+
+def with_cache_mark(body: JsonObject) -> JsonObject:
+    """``body`` with the automatic cache mark, which a Claude model needs to read a conversation's prompt back from its
+    cache (OpenRouter's prompt caching guide), ``stream`` still its last key."""
+    marked: JsonObject = {key: value for key, value in body.items() if key != "stream"}
+    marked["cache_control"] = {"type": "ephemeral"}
+    if "stream" in body:
+        marked["stream"] = body["stream"]
+    return marked
 
 
 def classify_routed(
@@ -350,6 +362,8 @@ class OpenRouterProvider:
     async def _complete_once(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
         traits: ModelTraits = await self._traits(request.model)
         body: JsonObject = build_chat_body(request, traits, _CHAT_OPTIONS, f"openrouter:{request.model}")
+        if request.model.startswith(_MARKS_ITS_CACHE) and request.prompt_reuse == "conversation":
+            body = with_cache_mark(body)
         routing: OpenRouterRouting | None = routing_for(self._config.routing, request.model)
         classify: StatusClassifier = classify_openrouter
         if routing is not None:
