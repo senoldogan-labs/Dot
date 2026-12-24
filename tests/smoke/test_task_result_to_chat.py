@@ -26,6 +26,7 @@ from dotagent.agent.task_results import (
     TASK_RESULT_SOURCE,
     TASK_RESULTS_KEY,
     TaskResultMark,
+    untold_for,
 )
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ProviderError
@@ -36,11 +37,11 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.server import UI_SOURCE
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import SPOKEN_EVENT, EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -331,6 +332,45 @@ async def test_a_task_that_fails_while_nothing_works_in_the_chat_is_told_to_its_
             return any(one["task_run_id"] == again.id and "(failed)" in str(one["text"]) for one in read)
 
         await _until(told, "the chat's next run to read that the task failed")
+
+
+async def test_a_spoken_task_told_to_no_run_at_work_makes_no_later_run_ask(login_env: dict[str, str]) -> None:
+    """A run that reads the note of a spoken task asks as a spoken one (item 2652). Its end is told only where it was
+    before item 4043, while the chat's own run was at work as the task started, so a typed run hours later asks no
+    more than it did."""
+    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
+    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
+        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
+        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
+        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
+        gates["REPORT"].set()
+        await _ended(runtime, main.id)
+        for words in ("Find another DENTIST.", "Find a BROKEN clinic instead."):
+            spoken: httpx.Response = await client.post(
+                f"/api/threads/{task.thread_id}/queue",
+                json={"text": words, "mode": "task", "model": SCRIPTED_MODEL, "spoken": True},
+            )
+            assert spoken.status_code == 201, spoken.text
+
+            async def ended() -> bool:
+                newest: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
+                return newest.goal == words and newest.status in ("done", "failed")  # noqa: B023 (awaited in the loop)
+
+            await _until(ended, f"the end of: {words}")
+        assert (await runtime.store.list_runs(1, task.thread_id))[0].source == VOICE_SOURCE
+
+        await _send(client, main.thread_id, "Now summarise the week.")
+
+        async def answered() -> bool:
+            newest: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+            return newest.id != main.id and newest.status == "done"
+
+        await _until(answered, "the chat's next run")
+        typed: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
+        told: list[JsonObject] = await _results_read(runtime, typed.id)
+        assert [one["task_run_id"] for one in told if one["task_run_id"] != task.id] == []
+        assert await runtime.store.last_event(typed.id, SPOKEN_EVENT) is None
+        assert await untold_for(runtime.store, main.thread_id) == []
 
 
 async def test_a_result_that_reaches_a_run_as_it_ends_waits_for_the_chats_next_run(login_env: dict[str, str]) -> None:

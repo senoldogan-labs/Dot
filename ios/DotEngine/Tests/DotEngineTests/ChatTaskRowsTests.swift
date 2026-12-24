@@ -71,6 +71,21 @@ final class ChatTaskRowsTests: XCTestCase {
         XCTAssertFalse(isTaskRow("r:run_a", in: made))
     }
 
+    func testWordsWaitingForATaskSayWhenItsQueueIsHeldAndTheChatsQueueHoldsThem() {
+        let lane: RunRecord = run("run_t", in: "thr_t", "Book a table", at: 5, ended: 30)
+        let words: [QueuedMessageView] = [
+            QueuedMessageView(id: "que_1", threadId: "thr_t", position: 1, text: "For four", createdAt: 6, source: "ui"),
+            QueuedMessageView(id: "que_2", threadId: "thr_t", position: 2, text: "By the window", createdAt: 7, source: "ui"),
+        ]
+        var held: ThreadView = view([], lanes: [lane], queue: words)
+        XCTAssertEqual(queuedPlace(of: "que_2", in: chat(held)), .queued(position: 2))
+        XCTAssertEqual(heldQueues(held), [])
+        held.laneQueueHeld = ["thr_t"]
+        XCTAssertEqual(queuedPlace(of: "que_2", in: chat(held)), .held(position: 2))
+        XCTAssertEqual(heldQueues(held), ["thr_t"], "what the chat's Resume lets go on")
+        XCTAssertEqual(chatQueue(held).map(\.id), ["que_1", "que_2"])
+    }
+
     func testARunOfTheChatStaysWholeAboveATaskAskedWhileItWorks() {
         let working: RunRecord = run("run_a", "A long job", at: 1, ended: nil)
         let lane: RunRecord = run("run_t", in: "thr_t", "Something else", at: 5, ended: nil)

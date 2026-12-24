@@ -780,12 +780,15 @@ public struct ThreadView: Codable, Sendable, Hashable {
     public var laneRuns: [RunRecord]? = nil
     /// The owner's messages waiting in the queues of the chat's tasks (item 4043).
     public var laneQueue: [QueuedMessageView]? = nil
+    /// The threads of those tasks whose queue waits for the owner's Resume.
+    public var laneQueueHeld: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case revision, thread, summary, runs, older, newest, queue, asks, helpers, background, reactions, drafts
         case schedules, tasks, orders
         case laneRuns = "lane_runs"
         case laneQueue = "lane_queue"
+        case laneQueueHeld = "lane_queue_held"
         case branchedFrom = "branched_from"
         case newestEvents = "newest_events"
         case newestEventsCut = "newest_events_cut"
@@ -810,6 +813,7 @@ public struct ThreadView: Codable, Sendable, Hashable {
         view.orders = other.orders
         view.laneRuns = other.laneRuns
         view.laneQueue = other.laneQueue
+        view.laneQueueHeld = other.laneQueueHeld
         return view
     }
 

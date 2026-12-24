@@ -10,3 +10,15 @@ public func shownQueue(_ messages: [QueuedMessageView], leaving: Set<String>, ou
     }
     return messages.filter { !hidden.contains($0.id) }
 }
+
+/// The messages waiting in the chat: those of its own queue, then those of its tasks' (item 4045). Pure.
+public func chatQueue(_ view: ThreadView?) -> [QueuedMessageView] {
+    (view?.queue.messages ?? []) + (view?.laneQueue ?? [])
+}
+
+/// The threads whose waiting messages start only once the owner resumes their queue: the chat's own, and its tasks'. Pure.
+public func heldQueues(_ view: ThreadView?) -> [String] {
+    guard let view else { return [] }
+    let own: [String] = view.queue.held && !view.queue.messages.isEmpty ? [view.thread.id] : []
+    return own + (view.laneQueueHeld ?? [])
+}

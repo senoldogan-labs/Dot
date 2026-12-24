@@ -143,6 +143,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     func interrupt() {
         guard !speaking.isEmpty else { return }
         speaking = []
+        nextSample = nil
         synthesizer.stopSpeaking(at: .immediate)
         listen()
     }

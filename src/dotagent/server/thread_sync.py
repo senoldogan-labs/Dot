@@ -241,7 +241,8 @@ class ThreadView(FrozenModel):
     ``lane_runs`` are the top-level runs of the chat's tasks (its lanes, item 4043) that were at work within this
     page's time, oldest first (a long one may be on two pages), whose ``shown_events`` also hold the files their
     message carried, the owner's words steered into them, their pictures and their end. ``lane_queue`` holds the
-    owner's messages waiting in the tasks' queues. Both are empty in a task's own view."""
+    owner's messages waiting in the tasks' queues, and ``lane_queue_held`` the threads of those tasks whose queue
+    waits for the owner's Resume. All are empty in a task's own view."""
 
     revision: int
     thread: ThreadRecord
@@ -267,6 +268,7 @@ class ThreadView(FrozenModel):
     orders: list[OrderRow] = Field(default_factory=list)
     lane_runs: list[RunRecord] = Field(default_factory=list)
     lane_queue: list[QueuedMessageView] = Field(default_factory=list)
+    lane_queue_held: list[str] = Field(default_factory=list)
 
 
 class AskPreview(FrozenModel):
@@ -421,6 +423,13 @@ async def _lane_queue(ctx: ServerContext, chat: ThreadRecord) -> list[QueuedMess
     return await queued_views(ctx, chat, waiting)
 
 
+async def _held_tasks(store: Store, waiting: list[QueuedMessageView]) -> list[str]:
+    """The tasks with a message in ``waiting`` whose queue waits for the owner's Resume. One held for a free place, or
+    until the run that goes on after a cut-off ends, starts by itself."""
+    tasks: list[str] = list(dict.fromkeys(message.thread_id for message in waiting))
+    return [task for task in tasks if await store.queue_hold_reason(task) == "owner"]
+
+
 def terminals_of(ctx: ServerContext, thread_id: str) -> list[TerminalView]:
     return [
         TerminalView(
@@ -514,6 +523,7 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         orders=await chat_orders(store, thread_id),
         lane_runs=[manager.as_shown(run) for run in lanes],
         lane_queue=lane_queue,
+        lane_queue_held=await _held_tasks(store, lane_queue),
     )
 
 

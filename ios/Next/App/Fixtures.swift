@@ -137,6 +137,8 @@
         /// The same chat, arrived at as by the waiting task's notification: its line in the chat and its sheet open, with
         /// the question, no message box and the sheet's own Stop.
         case taskSheet = "n2-task-sheet"
+        /// The same chat after its Stop, its queue sheet open: a message of its own and one for a task, both held.
+        case taskQueue = "n2-task-queue"
         /// The working chat of `n2-chat`, with its two helpers, as a team's group chat with another chat of the team
         /// (the owner's shot of 2026-12-07): no strip of the helpers' chats under the header, the composer's Chats button
         /// and its sheet (`UITests/ChatUITests.swift`).
@@ -261,7 +263,7 @@
 
         var panel: ChatPanel? {
             switch self {
-            case .queue, .queueIdle, .queueOffline: .queue
+            case .queue, .queueIdle, .queueOffline, .taskQueue: .queue
             case .agents: .agents
             case .inspector: .inspector
             case .model: .model
@@ -311,7 +313,7 @@
                 if self == .liveWork { chat = chat.printing(Self.liveWorkPrinted, call: "c8", run: "run_b") }
                 snapshot.chats[Self.thread] = chat
                 // The waiting task's own screen, which its line opens (item 4046).
-                if self == .taskLines || self == .taskSheet {
+                if drawsTasks {
                     snapshot.chats[Self.waitingTask.thread] = ChatProjection.drawn(
                         view: decode(waitingTaskViewJSON(now: now)), events: decode(waitingTaskEventsJSON(now: now)), freshness: freshness)
                 }
@@ -687,7 +689,7 @@
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
             if self == .runEnds { return runEndsViewJSON(now: now) }
             if self == .firstMessage { return firstMessageViewJSON(now: now) }
-            if self == .taskLines || self == .taskSheet { return taskLinesViewJSON(now: now) }
+            if drawsTasks { return taskLinesViewJSON(now: now) }
             if self == .mentions { return mentionsViewJSON(now: now) }
             if self == .quote { return quoteViewJSON(now: now) }
             let queue: String =
@@ -736,7 +738,7 @@
         }
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
-            if self == .taskLines || self == .taskSheet {
+            if drawsTasks {
                 return #"[{"id":1,"run_id":"run_q","ts":\#(now - 690),"kind":"run_finished","data":{"status":"done","result":"Sunny in the morning, 4°, with rain from three in the afternoon."}}]"#
             }
             if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
@@ -937,7 +939,12 @@
         private static let taskLinesTasksJSON: String =
             #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"running","state":"waits","own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
 
+        private var drawsTasks: Bool { self == .taskLines || self == .taskSheet || self == .taskQueue }
+
         private func taskLinesViewJSON(now: Double) -> String {
+            let held: Bool = self == .taskQueue
+            let waiting: String =
+                held ? #"{"id":"q_own","thread_id":"thr_fixture","position":1,"text":"And how windy will it be?","created_at":\#(now - 100),"source":"phone"}"# : ""
             let own: String = taskRunJSON("run_q", Self.thread, "What's the weather tomorrow?", now: now, started: 700, ended: 690, status: "done")
             let lanes: String = [
                 taskRunJSON("run_table", "thr_table", "Can you get us a table for four on Friday evening?", now: now, started: 900, ended: 120, status: "done"),
@@ -949,10 +956,10 @@
                 {"revision":7,
                  "thread":{"id":"thr_fixture","title":"Dentist and the website","source":"phone","created_at":\(now - 3600),"updated_at":\(now),"agent_id":null},
                  "summary":null,"runs":[\(own)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
-                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
+                 "queue":{"held":\(held),"messages":[\(waiting)],"beside_run_id":null,"beside_thread_id":null},
                  "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[],
                  "tasks":\(Self.taskLinesTasksJSON),
-                 "lane_runs":[\(lanes)],
+                 "lane_runs":[\(lanes)],"lane_queue_held":[\(held ? "\"thr_work\"" : "")],
                  "lane_queue":[{"id":"q_work","thread_id":"thr_work","position":1,"text":"And pin the best post of the month","created_at":\(now - 200),"source":"phone"}],
                  "shown_events":[
                    {"id":10,"run_id":"run_work","ts":\(now - 300),"kind":"steer","data":{"text":"Also follow the three designers I like"}},

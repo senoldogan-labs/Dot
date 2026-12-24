@@ -3358,7 +3358,8 @@ class RunManager:
 
     async def _task_run_started(self, run: RunRecord, resumed_from: str | None) -> None:
         """A run of the owner's started in a chat (item 2759): it reads the results of the tasks that wait for this
-        chat's next run, and, when it is a lane of a chat, its end is told to that chat (item 4043).
+        chat's next run, and, when it is a lane of a chat, its end is told to that chat (item 4043); one started by
+        voice only while the chat's own run works, since the run that reads its note asks as a spoken one does.
         A task the owner's request started that was cut off and resumed (a restart, a failure, their Resume) goes on
         with its result handed on as the first run's was, whether it is a lane or a chat of its own the main model's
         split started (item 3070): the follower lives in memory and is made again here (``resumed_from`` is the run it
@@ -3368,7 +3369,9 @@ class RunManager:
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
             if run.source == RESUME_SOURCE and resumed_from is not None:
                 await self._follow_resumed_task(run, thread, resumed_from)
-            elif thread.lane_of is not None:
+            elif thread.lane_of is not None and (
+                run.source != VOICE_SOURCE or self._top_run_on(thread.lane_of) is not None
+            ):
                 self._follow_task_run(run, thread.lane_of, None)
         except Exception:
             log.exception("task_results_not_handed", thread_id=run.thread_id, run_id=run.id)
@@ -3407,8 +3410,9 @@ class RunManager:
 
     async def _hand_when_ended(self, handle: RunHandle, chat_id: str) -> None:
         """Wait for the task run of ``handle`` to end, and hand its result to the chat ``chat_id`` when it ended done,
-        or however a lane's ended, since its note says how (item 4043). What goes wrong is logged: nothing awaits this
-        task, and **Send to the chat** still hands the result."""
+        or however a lane's ended, since its note says how (item 4043), but for one started by voice: more runs would
+        ask as spoken ones do (item 2652). What goes wrong is logged: nothing awaits this task, and **Send to the
+        chat** still hands the result."""
         await handle.finished.wait()
         self._task_runs_followed.discard(handle.run_id)
         if self._stopping:
@@ -3416,8 +3420,9 @@ class RunManager:
         try:
             run: RunRecord = await self._runtime.store.get_run(handle.run_id)
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
+            told: bool = thread.lane_of is not None and run.source != VOICE_SOURCE
             # A run still shown at work is one whose end is not stored: it has not ended to be told of.
-            if run.status == "done" or (thread.lane_of is not None and run.status not in WORKING_STATUSES):
+            if run.status == "done" or (told and run.status not in WORKING_STATUSES):
                 await self._hand_task_result(run, chat_id, "auto")
         except Exception:
             log.exception("task_result_not_handed", run_id=handle.run_id, chat_id=chat_id)

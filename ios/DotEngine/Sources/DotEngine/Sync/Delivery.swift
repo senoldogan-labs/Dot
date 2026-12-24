@@ -115,8 +115,7 @@ private func accepted(
 /// An accepted queued message with the words its queued message holds now: an edit (on this phone or the Mac) changes
 /// the words the run it starts will have, so the overlay follows them and is dropped once that run shows. Pure.
 public func following(_ message: AcceptedMessage, in chat: ChatProjection) -> AcceptedMessage {
-    let waiting: [QueuedMessageView] = (chat.view?.queue.messages ?? []) + (chat.view?.laneQueue ?? [])
-    guard message.kind == .queue, let id: String = message.queuedId, let queued: QueuedMessageView = waiting.first(where: { $0.id == id }),
+    guard message.kind == .queue, let id: String = message.queuedId, let queued: QueuedMessageView = chatQueue(chat.view).first(where: { $0.id == id }),
         queued.text != message.text
     else { return message }
     return AcceptedMessage(
@@ -153,8 +152,8 @@ func queuedPlace(of id: String, in chat: ChatProjection) -> Delivery? {
     }
     let waiting: [QueuedMessageView] = view.laneQueue ?? []
     guard let message: QueuedMessageView = waiting.first(where: { $0.id == id }) else { return nil }
-    let ahead: Int = waiting.filter { $0.threadId == message.threadId && $0.position < message.position }.count
-    return .queued(position: ahead + 1)
+    let place: Int = waiting.filter { $0.threadId == message.threadId && $0.position < message.position }.count + 1
+    return heldQueues(view).contains(message.threadId) ? .held(position: place) : .queued(position: place)
 }
 
 /// Whether `event` is the steer of `message`: the one its name is on (`sent_as`, item 3710), so that of two messages of

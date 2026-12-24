@@ -1568,7 +1568,7 @@ struct ChatScreen: View {
                         since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
-                        queued: view?.queue.messages.count ?? 0,
+                        queued: chatQueue(view).count,
                         link: model.visibleLink,
                         // A chat that draws its tasks, and a task's own sheet, count no tasks: there is nothing to go to.
                         tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks), unreadTasks: drawsNoTaskCount ? 0 : unreadTaskCount(view?.tasks),

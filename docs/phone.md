@@ -725,7 +725,8 @@ was cut off, are cards of their own directly over the capsule, never folded into
 A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
 one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
 where the message does not say the same, and its answer comes as an ordinary bubble at the time it came. Words sent on
-to a task, or waiting for it, are your bubbles too. A task's rows in the chat take no reaction, Edit from here, New chat
+to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them after
+the chat's own, where **Resume queue** lets both go on. A task's rows in the chat take no reaction, Edit from here, New chat
 from here or Retry. A tap on the line opens the task's own screen in a sheet: what it did and what it asks, its cards
 answered there, and no message box, since answers go into the chat, which sends them to the waiting task. **Stop the
 task** stands where the box would (the dock's **Stop** while a question is open) and stops that task alone; ✕ closes the

@@ -39,8 +39,11 @@ struct QueueSheet: View {
     @State private var toast: ToastMessage?
     @State private var steerProblem: String?
 
-    private var queue: QueueView? { model.chat(thread)?.view?.queue }
-    private var messages: [QueuedMessageView] { shownQueue(queue?.messages ?? [], leaving: leaving, outbox: model.outbox) }
+    private var view: ThreadView? { model.chat(thread)?.view }
+    /// The chat's own messages, then those waiting for one of its tasks (item 4045).
+    private var messages: [QueuedMessageView] { shownQueue(chatQueue(view), leaving: leaving, outbox: model.outbox) }
+    /// Every chat whose queue is listed: what the Mac refuses of any is told here.
+    private var threads: [String] { [thread] + (view?.laneQueue ?? []).map(\.threadId) }
 
     var body: some View {
         Group {
@@ -51,32 +54,25 @@ struct QueueSheet: View {
                     actionTitle: nil, action: {})
             } else {
                 List {
-                    if queue?.held == true {
+                    if !heldQueues(view).isEmpty {
                         HStack(spacing: Space.s) {
                             Text(String(localized: "Queue paused.", comment: "Queue sheet: the queue is held"))
                                 .textRole(.footnote).foregroundStyle(Tone.secondary)
                             Spacer(minLength: 0)
-                            Button(String(localized: "Resume queue", comment: "Queue sheet: lets a held queue go on")) { model.perform(.resumeQueue(thread: thread)) }
-                                .buttonStyle(SecondaryButtonStyle())
+                            Button(String(localized: "Resume queue", comment: "Queue sheet: lets a held queue go on")) {
+                                for held in heldQueues(view) { model.perform(.resumeQueue(thread: held)) }
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
                         }
                         .listRowBackground(Color.clear)
                     }
-                    ForEach(messages, id: \.id) { message in
-                        row(message)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) { remove(message) } label: { AppMenuLabel(String(localized: "Remove", comment: "Queue sheet: removes a queued message"), systemImage: "trash") }
-                                .tint(Tone.failure)
-                                .disabled(model.steeringQueued.contains(message.id))
+                    ForEach(messages.filter { $0.threadId == thread }, id: \.id) { listed($0) }
+                        .onMove { from, to in
+                            var ids: [String] = ownIds
+                            ids.move(fromOffsets: from, toOffset: to)
+                            model.perform(.reorder(thread: thread, ids: ids))
                         }
-                    }
-                    .onMove { from, to in
-                        var ids: [String] = messages.map(\.id)
-                        ids.move(fromOffsets: from, toOffset: to)
-                        model.perform(.reorder(thread: thread, ids: ids))
-                    }
+                    ForEach(messages.filter { $0.threadId != thread }, id: \.id) { listed($0) }
                 }
                 .listStyle(.plain)
             }
@@ -90,18 +86,35 @@ struct QueueSheet: View {
         }
         .toastHost($toast, seconds: 4) { _ in }
         // A removal the Mac refused (item 3639): the message will still run, so it shows again, and why is said.
-        .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
+        .onChange(of: threads.flatMap { model.refusedDoings(in: $0) }, initial: true) { _, refused in
             leaving.subtract(refused.compactMap(\.keptInQueue))
             if let said = model.tellRefused(refused) { toast = said }
         }
         // What the Mac's queue no longer holds needs no hiding.
-        .onChange(of: queue?.messages.map(\.id) ?? []) { _, ids in leaving.formIntersection(ids) }
+        .onChange(of: chatQueue(view).map(\.id)) { _, ids in leaving.formIntersection(ids) }
         .inspectorSheet(title: String(localized: "Queued", comment: "Title of the queue sheet"), close: close)
     }
 
+    /// The chat's own messages in their order, which the owner may change; a task's wait in that task's queue.
+    private var ownIds: [String] { messages.filter { $0.threadId == thread }.map(\.id) }
+
+    private func listed(_ message: QueuedMessageView) -> some View {
+        row(message)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.gutter, bottom: Space.xxs, trailing: Space.gutter))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) { remove(message) } label: { AppMenuLabel(String(localized: "Remove", comment: "Queue sheet: removes a queued message"), systemImage: "trash") }
+                    .tint(Tone.failure)
+                    .disabled(model.steeringQueued.contains(message.id))
+            }
+    }
+
     private func row(_ message: QueuedMessageView) -> some View {
-        let ids: [String] = messages.map(\.id)
-        let at: Int = ids.firstIndex(of: message.id) ?? 0
+        let place: Int = messages.firstIndex { $0.id == message.id } ?? 0
+        let ids: [String] = ownIds
+        let at: Int? = ids.firstIndex(of: message.id)
+        let edit: ((QueuedMessageView) -> Void)? = at == nil ? nil : self.edit
         return VStack(alignment: .leading, spacing: 0) {
             if let edit {
                 Button { edit(message) } label: { words(message) }
@@ -112,8 +125,11 @@ struct QueueSheet: View {
             } else {
                 words(message).accessibilityIdentifier("queue.row")
             }
+            if let task = task(of: message) {
+                Text(task.title).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).padding(.bottom, Space.xs)
+            }
             WrappingRow(spacing: Space.xs) {
-                if model.offersQueuedSteer(in: thread) { steerButton(message) }
+                if model.offersQueuedSteer(in: message.threadId) { steerButton(message) }
                 if message.separate { apartButton(message) }
                 nowButton(message)
             }
@@ -122,21 +138,21 @@ struct QueueSheet: View {
         .padding(.vertical, Space.xs)
         .background(Tone.card, in: rounded(Radius.section))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Queued \(at + 1) of \(ids.count): \(message.text)", comment: "VoiceOver: a queued message; the arguments are its place, the count and its words"))
+        .accessibilityLabel(String(localized: "Queued \(place + 1) of \(messages.count): \(message.text)", comment: "VoiceOver: a queued message; the arguments are its place, the count and its words"))
         .accessibilityActions {
             if !model.steeringQueued.contains(message.id) {
-                Button(sendNowWords) { model.perform(.sendQueuedNow(thread: thread, message: message.id)) }
+                Button(sendNowWords(message)) { model.perform(.sendQueuedNow(thread: message.threadId, message: message.id)) }
                 if let edit {
                     Button(String(localized: "Edit", comment: "Under a refused message: puts its words back in the composer")) { edit(message) }
                 }
                 Button(String(localized: "Remove", comment: "Queue sheet: removes a queued message")) { remove(message) }
             }
-            if at > 0 {
+            if let at, at > 0 {
                 Button(String(localized: "Move up", comment: "VoiceOver action: moves a queued message one place earlier")) {
                     model.perform(.reorder(thread: thread, ids: reordered(ids, moving: message.id, to: at - 1)))
                 }
             }
-            if at < ids.count - 1 {
+            if let at, at < ids.count - 1 {
                 Button(String(localized: "Move down", comment: "VoiceOver action: moves a queued message one place later")) {
                     model.perform(.reorder(thread: thread, ids: reordered(ids, moving: message.id, to: at + 1)))
                 }
@@ -150,33 +166,42 @@ struct QueueSheet: View {
             .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading).contentShape(Rectangle())
     }
 
-    private var taskAtWork: Bool { model.chat(thread)?.view?.newest?.active == true }
+    /// The task whose queue the message waits in; `nil` for one of the chat's own.
+    private func task(of message: QueuedMessageView) -> ChatTaskView? {
+        message.threadId == thread ? nil : view?.tasks?.tasks.first { $0.threadId == message.threadId }
+    }
+
+    /// Whether what the message waits for is at work, which **Send now** stops.
+    private func atWork(_ message: QueuedMessageView) -> Bool {
+        if let task = task(of: message) { return taskPhase(task) == .working }
+        return message.threadId == thread && view?.newest?.active == true
+    }
 
     /// What VoiceOver says of Send now: that it stops the task at work too.
-    private var sendNowWords: String {
-        if taskAtWork {
+    private func sendNowWords(_ message: QueuedMessageView) -> String {
+        if atWork(message) {
             return String(localized: "Stop task and send now", comment: "Queue sheet: stops any running task and starts a queued message now")
         }
         return String(localized: "Send now", comment: "Queue sheet: starts a queued message now when no task is shown at work")
     }
 
     private func nowButton(_ message: QueuedMessageView) -> some View {
-        Button { model.perform(.sendQueuedNow(thread: thread, message: message.id)) } label: {
+        Button { model.perform(.sendQueuedNow(thread: message.threadId, message: message.id)) } label: {
             Text(
-                taskAtWork
+                atWork(message)
                     ? String(localized: "Stop and send", comment: "Queue sheet, a short button: stops the running task and starts the queued message now")
                     : String(localized: "Send now", comment: "Queue sheet: starts a queued message now when no task is shown at work"))
         }
         .buttonStyle(ChipButtonStyle())
         .disabled(model.steeringQueued.contains(message.id))
-        .accessibilityLabel(sendNowWords)
+        .accessibilityLabel(sendNowWords(message))
         .accessibilityIdentifier("queue.now")
     }
 
     private func steerButton(_ message: QueuedMessageView) -> some View {
         Button {
             steerProblem = nil
-            model.steerQueued(message.id, in: thread) { problem in
+            model.steerQueued(message.id, in: message.threadId) { problem in
                 steerProblem = problem
                 if problem == nil { leaving.insert(message.id) }
             }
@@ -221,7 +246,7 @@ struct QueueSheet: View {
     /// sheet closed within its 4 seconds never sent it, so the message started after all.
     private func remove(_ message: QueuedMessageView) {
         leaving.insert(message.id)
-        model.perform(.removeQueued(thread: thread, message: message.id))
+        model.perform(.removeQueued(thread: message.threadId, message: message.id))
         AccessibilityNotification.Announcement(String(localized: "Removed from the queue", comment: "Toast after removing a queued message")).post()
     }
 }

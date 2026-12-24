@@ -413,6 +413,12 @@ async def test_a_chats_view_and_row_hold_the_runs_and_waiting_words_of_its_tasks
     assert [run.id for run in page.lane_runs] == [long.id], "older than the page, and ended inside it"
     assert [event.id for event in page.shown_events] == [attached.id, chart.id, picture.id, steered.id, ended.id]
     assert [message.text for message in page.lane_queue] == ["And a summary."] and page.queue.messages == []
+    for reason, held in (("tasks", []), ("owner", [long.thread_id])):
+        await store.hold_queue(long.thread_id, reason)
+        waits: ThreadView = ThreadView.model_validate_json((await served.http.get(address)).content)
+        assert waits.lane_queue_held == held, f"a queue held for a free place starts by itself: {reason}"
+        assert waits.revision > page.revision
+    await store.release_queue(long.thread_id)
     assert page.asks == [], "a task's ask is answered in the task"
     older: ThreadView = ThreadView.model_validate_json(
         (await served.http.get(address, params={"tail": 2, "before": second.id})).content

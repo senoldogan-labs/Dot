@@ -811,9 +811,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   that holds its queue (a refusal, a limit, a stall: item 3129), while a plain failure lets the message start
   once a task is free. The queue's answer says where the message went
   (`routed`), and says it again when the same message is sent again with its key (an answer that was lost, item
-  2615). The phone draws the message in the task it went to, not in the chat it was sent to, which never shows it: a
-  message that started a task of its own no longer waits there under *Starting…*, and leaves its task's view once
-  that task's run is in it, though the phone heard none of its events. **Move** (`POST /api/queue/{id}/move`, and
+  2615). The phone keeps the message in the chat it was sent to (item 4045): one that waits for a task says its place in
+  that task's queue, and whether that queue is held, and one that started a task has that task's line under it; both
+  hold though the phone heard none of the task's events. A move (`POST /api/queue/{id}/move`, and
   `POST /api/runs/{id}/move` for a task's run at work, which is stopped first) sends a message to another task of the
   same chat, as the owner's own word, or to a new task (`to_thread_id: null`). A run that a `dotx` command drives is not
   moved (409), nor is one already being stopped or one that finished before the stop reached it. A move is checked
@@ -835,8 +835,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   owner's decision of 2026-12-07): a message written while a run works goes through the same
   way as a queued one (`POST /api/threads/{id}/queue` with `"steer": true`): a stop, a quote, `/new`, the main model's verdict
   with `chat_tasks` above 1, or the request of its own of `busy_parallel` with `chat_tasks = 1`. An unrelated request
-  starts a task of its own, said by the same toast with **Move** (which, sending it to the task at work, steers it
-  there), and the run at work is not given it. What the router leaves where it was sent (it belongs to that task, a
+  starts a task of its own, whose line stands under it in the chat (item 4046), and the run at work is not given it. What
+  the router leaves where it was sent (it belongs to that task, a
   doubt, a model that fails or 5 seconds without a verdict, a chat that is not routed) goes into the run at work there
   instead of its queue, as a steer did before (`steered_run_id` in the answer); with no run at work any more it is
   queued and starts as the chat's next run. One that reached the run as its end was checked, too late for it to read,
@@ -851,14 +851,13 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   before. A message still waiting when a helper ends has no queue: a line on the helper's run says it was not read and
   holds your words, you are told once for each such message (a tell made as the daemon stops may not arrive; the line
   stays), and the words are sent to no other run (item 4085).
-- The tasks of a chat (item 2013, slice 3): the composer's capsule says *2 tasks* for a chat with a lane and opens the
-  list of them in a sheet, **Tasks**, the chat's own first (*This chat*), each with how it stands (*Working*, *Waits
-  for you*, *Done*, *Stopped*, *Failed*), a **Stop** for one at work and **Open** for another than the one on screen. A
-  task's own chat draws no line of whose task it is. The run's Stop, the composer's send over an empty box (item 2982),
-  stops every task of a chat with tasks; a row's Stop stops its task alone. A message routed elsewhere is told in a
-  toast (*Sent to <task>*, *Started a new task: <task>*, *Stopped every task*), with **Move** for a message queued in a
-  task, a task's run its words started, or a new task: it offers the chat's other tasks and, but for a new task, **New
-  task**. A message steered into a run already at work on its own task offers no Move, which would stop that run. With
+- The tasks of a chat (items 2013, 4045 and 4046): each stands in the chat as a line under the message that started it,
+  with how it stands (*Working*, *Waits for you*, *Done*, *Stopped*, *Failed*), and a tap on it opens the task's own
+  screen, whose Stop stops that task alone. The run's Stop, the composer's send over an empty box (item 2982), stops
+  every task of the chat. The queue sheet lists the chat's waiting messages and then its tasks', and **Resume queue**
+  lets each held queue among them go on. Only a stop is told in a toast (*Stopped every task*): where any other message
+  went, the chat shows. With a Mac from before item 4043 the composer's capsule says *2 tasks* and opens the list of
+  them in a sheet, **Tasks**. With
   `chat_tasks` above 1 Dot Next sends every message of a chat of Dot's own or an agent's through its queue, which
   routes it. `GET /api/threads/{id}/tasks` and the chat's view (`tasks`) say the tasks; a thread's revision is the
   newest of its family's (the chat's and every lane's of it), since the chat's view and each lane's show the chat's
