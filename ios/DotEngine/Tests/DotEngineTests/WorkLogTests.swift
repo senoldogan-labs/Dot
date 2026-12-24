@@ -598,6 +598,11 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(ended.printing, ["run_a": ["c1": "still"]])
         XCTAssertEqual(after([told("c2", "one"), told("c2", "")]).printing["run_a"], [:], "an empty text takes back the one before")
         XCTAssertEqual(after([result, told("c2", "late")]).printing, [:], "a text that comes after the result says nothing")
+        let again: ChatProjection = after([
+            .event(event(4, "tool_result", ["call_id": .string("c1"), "ok": .bool(true), "text": .string("done")])),
+            .event(began(5, "c1")), told("c1", "new"),
+        ])
+        XCTAssertEqual(rows(again).map(\.printed), ["", "", "new"], "a call that began again prints on its new row")
 
         XCTAssertEqual(after([told("c1", "one"), .event(event(4, "run_finished", ["status": .string("stopped")]))]).printing, [:])
         XCTAssertEqual(after([.event(event(4, "run_finished", ["status": .string("stopped")])), told("c1", "late")]).printing, [:])
