@@ -87,6 +87,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testStepsOpenedFromTheLiveLineFoldBackWhenTheRunEnds",
     ),
     "chat3": (
+        "testASentMessageLeavesTheBoxEmptyWhenItsLastWordIsStillCorrected",
         "testACardOfSeveralSecretsTakesEachFieldAndWaitsForTheKeyFile",
         "testAChatLeftScrolledUpOpensAgainAtItsNewestMessage",
         "testAPhotoInTheComposerOpensFullScreenAtItsOwnSizeAndCloses",

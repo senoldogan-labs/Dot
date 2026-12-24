@@ -323,8 +323,15 @@ struct ComposerView: View {
 
     /// The button's doing, after the keyboard went away for a message that goes (`putsKeyboardAway`, item 2133).
     private func went(_ action: ComposerAction) {
-        if putsKeyboardAway(action, recording: voice.phase.isActive) { isFocused = false }
-        perform(action)
+        guard putsKeyboardAway(action, recording: voice.phase.isActive) else {
+            perform(action)
+            return
+        }
+        // The keyboard writes the correction it still offers as the field gives the cursor up. That has to land before the
+        // words are read: read first, the box held other words than the ones sent, so it was not emptied (item 4035).
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        isFocused = false
+        Task { @MainActor in perform(action) }
     }
 
     /// Whether the round button beside the box is the microphone: not while words wait for the Mac to name a new chat,
