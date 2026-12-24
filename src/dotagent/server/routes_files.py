@@ -2,26 +2,32 @@
 attachment, a PDF's pages and an image as pictures, a video or a sound in ranges for a player, a document
 opened in its application on the Mac and a file shown in the Finder. Every route finds its
 file with ``located_file``, so none reaches a file outside the places the panel shows. A route given the ``thread``
-the file was named in first matches a bare or relative name against the paths that chat's runs wrote or read, so a
-file made outside the workspace opens by its bare name; no thread, the workspace search as before (item 3307)."""
+the file was named in first matches a bare or relative name against the paths that chat's runs wrote or read and the
+folders its commands ran in or named, so a file made outside the workspace opens by its bare name; no thread, the
+workspace search as before (item 3307). The phone asks which of the names in a chat it can show before it draws them
+as files (item 4037)."""
 
 import asyncio
 import mimetypes
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
+from pydantic import Field
 
 from dotagent.agent.attachments import StoredAttachment, load_attachment
-from dotagent.core.errors import InvalidValueError
+from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.types import FrozenModel
+from dotagent.policy.paths import expand_path
 from dotagent.previews.delivery import download_name, serve_asset, serve_thumbnail
 from dotagent.previews.paths import (
     HEAD_BYTES,
     command_paths,
     image_type,
+    in_folders,
     located_file,
     opens_on_mac,
     playable_type,
@@ -30,14 +36,41 @@ from dotagent.previews.pdfpages import page_png
 from dotagent.previews.shown import ShownFile, shown_file
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
-from dotagent.store.db import Store
+from dotagent.store.db import FileCall, Store
 from dotagent.store.models import GalleryAsset, GalleryKind
+
+# The most names one question of which files can be shown carries: the phone's ``openableNamesPerAsk``.
+_ASKED_NAMES: int = 50
+# The tools whose target is a command line, not a file.
+_COMMAND_TOOLS: frozenset[str] = frozenset({"shell", "terminal_open"})
 
 
 class OpenRequest(FrozenModel):
     path: str
     # The chat the file was named in, when the caller knows it (item 3307); an old app sends none.
     thread: str | None = None
+
+
+class OpenableRequest(FrozenModel):
+    paths: list[Annotated[str, Field(max_length=4096)]] = Field(min_length=1, max_length=_ASKED_NAMES)
+    thread: str | None = None
+
+
+class OpenableView(FrozenModel):
+    # For each asked path, in order, whether the preview finds it in a place it shows; nothing else about it.
+    openable: list[bool]
+
+
+@dataclass(frozen=True)
+class ChatPaths:
+    """What a chat's calls say of where its files are, newest first: the paths they named, and the folders its commands
+    ran in or named, each once."""
+
+    named: tuple[str, ...]
+    folders: tuple[str, ...]
+
+
+_NO_CHAT: ChatPaths = ChatPaths(named=(), folders=())
 
 
 def _head(path: Path) -> bytes:
@@ -99,16 +132,59 @@ def _located(home: Path, workspace: Path, raw: str) -> Path:
     return located_file(raw, home, workspace)
 
 
+def _chat_paths(calls: Sequence[FileCall], workspace: Path) -> ChatPaths:
+    """What ``calls`` (newest first) say of where the chat's files are. The folders the commands ran in come before
+    those they only named (a ``cd``'s, but an ``ls``'s and a ``grep``'s too): a file made where a command ran is never
+    taken for one of its name in a folder a command only looked at. Pure but for following the links of the first."""
+    named: list[str] = []
+    ran_in: list[str] = []
+    looked_at: list[str] = []
+    for call in calls:
+        if call.tool not in _COMMAND_TOOLS:
+            # OpenCode's call on several files names each on a line of its own.
+            named.extend(call.target.splitlines())
+            continue
+        words: tuple[str, ...] = command_paths(call.target)
+        named.extend(words)
+        looked_at.extend(words)
+        ran_in.append(str(workspace if call.cwd is None else expand_path(call.cwd, workspace)))
+    return ChatPaths(named=tuple(dict.fromkeys(named)), folders=tuple(dict.fromkeys((*ran_in, *looked_at))))
+
+
+async def _read_chat(store: Store | None, workspace: Path, thread: str | None) -> ChatPaths:
+    if store is None or thread is None:
+        return _NO_CHAT
+    calls: list[FileCall] = await store.thread_file_targets(thread)
+    return await asyncio.to_thread(_chat_paths, calls, workspace)
+
+
+def _located_in(chat: ChatPaths, home: Path, workspace: Path, raw: str) -> Path:
+    """``raw`` located as every route does: a bare or relative name first among the paths of ``chat``, then in its
+    folders, then in the workspace (items 3307 and 4037). ``located_file`` judges the place of each."""
+    return located_file(raw, home, workspace, (*chat.named, *in_folders(raw, chat.folders)))
+
+
 async def _located_named(store: Store | None, home: Path, workspace: Path, thread: str | None, raw: str) -> Path:
-    """``raw`` located as ``_located`` does, except that a bare or relative name with the ``thread`` it was named
-    in first matches the paths that chat's runs wrote or read (item 3307); attachments pass no thread."""
-    if store is None or thread is None or raw.startswith("~/") or Path(raw).is_absolute():
-        return await asyncio.to_thread(_located, home, workspace, raw)
-    targets = await store.thread_file_targets(thread)
-    named = tuple(
-        path for tool, target in targets for path in (command_paths(target) if tool == "shell" else (target,))
+    """``raw`` located with the ``thread`` it was named in (``_located_in``); attachments pass no thread."""
+    absolute: bool = raw.startswith("~/") or Path(raw).is_absolute()
+    chat: ChatPaths = _NO_CHAT if absolute else await _read_chat(store, workspace, thread)
+    return await asyncio.to_thread(_located_in, chat, home, workspace, raw)
+
+
+def _found(chat: ChatPaths, home: Path, workspace: Path, raw: str) -> bool:
+    try:
+        _located_in(chat, home, workspace, raw)
+    except (NotFoundError, InvalidValueError):
+        return False
+    return True
+
+
+async def _openable(store: Store, home: Path, workspace: Path, request: OpenableRequest) -> OpenableView:
+    """Which of the asked paths the preview would find. The chat is read once for all of them."""
+    chat: ChatPaths = await _read_chat(store, workspace, request.thread)
+    return OpenableView(
+        openable=await asyncio.to_thread(lambda: [_found(chat, home, workspace, path) for path in request.paths])
     )
-    return await asyncio.to_thread(located_file, raw, home, workspace, named)
 
 
 def _shown(home: Path, workspace: Path, raw: str) -> ShownFile:
@@ -198,6 +274,12 @@ def _register_preview_routes(router: APIRouter, store: Store, home: Path, worksp
         or, with ``thread``, first where that chat's runs wrote or read it, item 3307)."""
         found: Path = await _located_named(store, home, workspace, thread, path)
         return await asyncio.to_thread(shown_file, found)
+
+    @router.post("/files/openable")
+    async def openable_files(request: OpenableRequest) -> OpenableView:
+        """Which of the names a chat's words hold the preview would find (item 4037). It changes nothing: a POST for
+        the list it carries."""
+        return await _openable(store, home, workspace, request)
 
     @router.get("/attachments/{attachment_id}/preview")
     async def preview_attachment(attachment_id: str) -> ShownFile:

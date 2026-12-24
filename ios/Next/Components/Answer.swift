@@ -12,6 +12,8 @@ import Synchronization
 struct AnswerView: View {
     let markdown: String
     let writing: Bool
+    /// Which of the names in the words are drawn as files (item 4037).
+    let files: FileChips
     /// How many characters show; the whole text unless words are being revealed.
     @State private var shown: Int
     /// How many of the newest shown characters are still fading in.
@@ -21,9 +23,10 @@ struct AnswerView: View {
     @State private var reader: MarkdownReader = MarkdownReader()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
-    init(markdown: String, writing: Bool) {
+    init(markdown: String, writing: Bool, files: FileChips) {
         self.markdown = markdown
         self.writing = writing
+        self.files = files
         _shown = State(initialValue: writing ? 0 : markdown.count)
     }
 
@@ -31,7 +34,8 @@ struct AnswerView: View {
         // A whole answer's blocks are parsed once and kept (`DrawnAnswers`); words still being revealed are read on from
         // the last frame's (`MarkdownReader`).
         let total: Int = reader.count(of: markdown)
-        let blocks: [DrawnBlock] = shown >= total ? DrawnAnswers.blocks(of: markdown) : reader.blocks(of: String(markdown.prefix(shown)))
+        let blocks: [DrawnBlock] =
+            shown >= total ? DrawnAnswers.blocks(of: markdown, files: files) : reader.blocks(of: String(markdown.prefix(shown)), files: files)
         // As wide as its words (items 2122 and 3506: Dot's bubble hugs a short answer; `answerHugsWords` lets its
         // words keep their own width); each caller sets the width it fills.
         VStack(alignment: .leading, spacing: Space.s) {
@@ -123,18 +127,29 @@ enum DrawnBlock {
 /// The blocks of `markdown` (`markdownBlocks`) with the words of each parsed (`answerInline`; words it cannot parse
 /// show as they are).
 func drawnBlocks(_ markdown: String) -> [DrawnBlock] {
-    markdownBlocks(markdown).map(drawnBlock)
+    drawnBlocks(markdown, files: .every)
+}
+
+/// `drawnBlocks` with only the files `files` draws as files (item 4037).
+func drawnBlocks(_ markdown: String, files: FileChips) -> [DrawnBlock] {
+    markdownBlocks(markdown).map { drawnBlock($0, files: files) }
 }
 
 /// One block with its words parsed for drawing (`answerInline`; words it cannot parse show as they are). Pure.
 func drawnBlock(_ block: MarkdownBlock) -> DrawnBlock {
-    func inline(_ text: String) -> AttributedString { (try? answerInline(markdown: text)) ?? AttributedString(text) }
+    drawnBlock(block, files: .every)
+}
+
+/// `drawnBlock` with only the files `files` draws as files (item 4037).
+func drawnBlock(_ block: MarkdownBlock, files: FileChips) -> DrawnBlock {
+    func inline(_ text: String) -> AttributedString { (try? answerInline(markdown: text, files: files)) ?? AttributedString(text) }
+    func cell(_ words: String) -> AttributedString { tableCellWords(words, files: files) }
     return switch block {
     case .heading(let level, let text): .heading(level: level, text: inline(text))
     case .paragraph(let text): .paragraph(inline(text))
     case .listItem(let depth, let number, let text): .listItem(depth: depth, number: number, text: inline(text))
     case .code(let language, let text): .code(language: language, text: text)
-    case .table(let header, let rows): drawnTable(header: header.map(tableCellWords), rows: rows.map { $0.map(tableCellWords) })
+    case .table(let header, let rows): drawnTable(header: header.map(cell), rows: rows.map { $0.map(cell) })
     case .quote(let text): .quote(inline(text))
     case .rule: .rule
     }
@@ -155,8 +170,32 @@ func isLiteralTableCell(_ words: String) -> Bool {
 }
 
 func tableCellWords(_ words: String) -> AttributedString {
+    tableCellWords(words, files: .every)
+}
+
+/// `tableCellWords` with only the files `files` draws as files (item 4037).
+func tableCellWords(_ words: String, files: FileChips) -> AttributedString {
     if isLiteralTableCell(words) { return AttributedString(words) }
-    return (try? answerInline(markdown: words)) ?? AttributedString(words)
+    return (try? answerInline(markdown: words, files: files)) ?? AttributedString(words)
+}
+
+/// The names the words of `blocks` draw as files, each once (pure).
+func namedFiles(_ blocks: [DrawnBlock]) -> [String] {
+    let texts: [AttributedString] = blocks.flatMap { block -> [AttributedString] in
+        switch block {
+        case .heading(_, let text), .paragraph(let text), .listItem(_, _, let text), .quote(let text): [text]
+        case .table(let header, let rows, _): header + rows.flatMap { $0 }
+        case .code, .rule: []
+        }
+    }
+    var names: [String] = []
+    var seen: Set<String> = []
+    for text in texts {
+        for run in text.runs {
+            if let path: String = run.link.flatMap(fileReferencePath), seen.insert(path).inserted { names.append(path) }
+        }
+    }
+    return names
 }
 
 /// A table's block, with what its cells are drawn as made once (`tableSignature`). Pure.
@@ -166,15 +205,19 @@ func drawnTable(header: [AttributedString], rows: [[AttributedString]]) -> Drawn
 
 /// The parsed blocks of whole answers, kept while the app runs (owner 2026-11-27: scrolling a long chat stuttered; the
 /// lazy transcript makes a row again each time it comes into sight, and each time its answer was parsed anew, headings,
-/// tables and links). Keyed by the answer's words, so an answer that changes is parsed again; at most 400 are kept.
+/// tables and links). Keyed by the answer's words and the names that are not files, so an answer that changes is parsed
+/// again; at most 400 are kept.
 @MainActor
 enum DrawnAnswers {
     /// The blocks of one answer, boxed for the cache.
     final class Kept {
         let blocks: [DrawnBlock]
+        /// The names the blocks draw as files (`namedFiles`), read once.
+        let names: [String]
 
         init(blocks: [DrawnBlock]) {
             self.blocks = blocks
+            names = namedFiles(blocks)
         }
     }
 
@@ -185,12 +228,30 @@ enum DrawnAnswers {
     }()
 
     static func blocks(of markdown: String) -> [DrawnBlock] {
-        let key: NSString = markdown as NSString
-        if let held: Kept = kept.object(forKey: key) { return held.blocks }
-        let blocks: [DrawnBlock] = drawnBlocks(markdown)
-        kept.setObject(Kept(blocks: blocks), forKey: key)
+        parsed(markdown, files: .every).blocks
+    }
+
+    /// The blocks with only the files `files` draws as files (item 4037).
+    static func blocks(of markdown: String, files: FileChips) -> [DrawnBlock] {
+        parsed(markdown, files: files).blocks
+    }
+
+    /// The names a whole answer's words hold, for the Mac to be asked about (item 4037).
+    static func names(of markdown: String) -> [String] {
+        parsed(markdown, files: .every).names
+    }
+
+    private static func parsed(_ markdown: String, files: FileChips) -> Kept {
+        let key: NSString =
+            switch files {
+            case .every: markdown as NSString
+            case .only(let shown): (markdown + "\u{1F}" + shown.sorted().joined(separator: "\u{1F}")) as NSString
+            }
+        if let held: Kept = kept.object(forKey: key) { return held }
+        let made: Kept = Kept(blocks: drawnBlocks(markdown, files: files))
+        kept.setObject(made, forKey: key)
         PerfCounters.shared.parsed()
-        return blocks
+        return made
     }
 }
 
@@ -473,7 +534,6 @@ struct TableGrid: Layout {
 /// The owner's message, folded at twice its folded height with "Show full message" (plan §4.1, R-c #10).
 struct OwnerMessage: View {
     let text: String
-    var thread: String? = nil
     @State private var unfolded: Bool = false
     @Environment(\.messageStamp) private var stamp: MessageStamp?
     @Environment(\.quoteAuthor) private var quoteAuthor: QuoteAuthor?
@@ -487,7 +547,7 @@ struct OwnerMessage: View {
             if let quote, words.isEmpty { QuoteBlock(quote: quote) }
             if !words.isEmpty {
                 UserBubble(
-                    text: words, quote: quote, quoteAuthor: quoteAuthor, thread: thread,
+                    text: words, quote: quote, quoteAuthor: quoteAuthor,
                     lineLimit: long && !unfolded ? Self.foldedLines : nil)
             } else if let stamp {
                 // A message of files alone has no bubble to wear them.
@@ -518,12 +578,18 @@ final class MarkdownReader {
     private var drawn: [DrawnBlock] = []
     private var counted: String = ""
     private var characters: Int = 0
+    /// The files the blocks held were drawn with: another set draws them all again.
+    private var drawnFiles: FileChips = .every
 
-    @MainActor func blocks(of text: String) -> [DrawnBlock] {
+    @MainActor func blocks(of text: String, files: FileChips) -> [DrawnBlock] {
         let before: [MarkdownBlock] = read?.blocks ?? []
         let next: GrowingMarkdown = readGrowing(read, text)
+        if files != drawnFiles {
+            drawn = []
+            drawnFiles = files
+        }
         drawn = next.blocks.enumerated().map { index, block in
-            index < before.count && index < drawn.count && before[index] == block ? drawn[index] : drawnBlock(block)
+            index < before.count && index < drawn.count && before[index] == block ? drawn[index] : drawnBlock(block, files: files)
         }
         read = next
         return drawn

@@ -49,7 +49,10 @@ public struct DaemonAPI: Sendable {
     public func request(method: String, path: String, query: [URLQueryItem], body: Data?) -> URLRequest {
         var url: URL = host.url(path: path)
         // A query item, not part of the path: `appending(path:)` writes a `?` as `%3F`.
-        if !query.isEmpty { url.append(queryItems: query) }
+        if !query.isEmpty {
+            url.append(queryItems: query)
+            url = Self.plusEncoded(url)
+        }
         var request: URLRequest = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = method == "GET" ? 10 : 30
@@ -60,6 +63,17 @@ public struct DaemonAPI: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         return request
+    }
+
+    /// `url` with every `+` of its query written as `%2B`: Foundation leaves a `+` as it is, and the Mac reads one as
+    /// a space, so a file named `a+b.md` was asked for as `a b.md` (item 4037).
+    private static func plusEncoded(_ url: URL) -> URL {
+        guard var parts: URLComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            preconditionFailure("the daemon's address cannot be taken apart: \(url)")
+        }
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let encoded: URL = parts.url else { preconditionFailure("the daemon's address cannot be put together: \(url)") }
+        return encoded
     }
 
     func data(_ request: URLRequest, path: String) async throws(DaemonRequestError) -> Data {

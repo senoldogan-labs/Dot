@@ -625,11 +625,13 @@ public func isAtEnd(distanceFromEnd: Double) -> Bool {
 /// Whether the chat follows new words after the scroll changed (pure, item 2110). The owner's own move up stops it at once,
 /// even a few points from the end; at the end it follows; away from it, the owner's scroll stops it, and without one it
 /// keeps what it was (a lazy stack's moving height is no scroll of theirs). `ownerScrolls` is their finger on the
-/// transcript (touching, dragging) or the glide after it; `ownerMovedUp` that the transcript moved toward its start then.
-public func followsAfterScroll(following: Bool, atEnd: Bool, ownerScrolls: Bool, ownerMovedUp: Bool) -> Bool {
-    if ownerScrolls, ownerMovedUp { return false }
-    if atEnd { return true }
-    return ownerScrolls ? false : following
+/// transcript (touching, dragging) or the glide after it; `moved` the points the transcript moved toward its end since the
+/// last look, below 0 toward its start. Under the owner's scroll the end counts only once they moved to it: a height that
+/// shrinks for one frame brings the end up to where they read, and is no return to it (item 4038).
+public func followsAfterScroll(following: Bool, atEnd: Bool, ownerScrolls: Bool, moved: Int) -> Bool {
+    guard ownerScrolls else { return atEnd || following }
+    if moved < 0 { return false }
+    return atEnd && (following || moved > 0)
 }
 
 // MARK: Titles

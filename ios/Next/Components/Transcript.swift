@@ -108,12 +108,11 @@ struct UserBubble: View {
     /// The message these words answer, and who said it.
     var quote: String? = nil
     var quoteAuthor: QuoteAuthor? = nil
-    /// The chat these words are in, for a file they name by its bare name (item 3307).
-    var thread: String? = nil
     /// The lines shown while a long message is folded; `nil` shows it whole.
     var lineLimit: Int? = nil
     /// The file the owner's words name that was tapped (item 2781): it shows in its preview sheet.
     @State private var openedFile: OpenedFile?
+    @Environment(\.fileThread) private var thread: String?
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.messageStamp) private var stamp: MessageStamp?
     @Environment(\.bubbleTail) private var tail: Bool
@@ -148,7 +147,8 @@ struct UserBubble: View {
                 return .handled
             }
         )
-        .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }, thread: thread) }
+        .modifier(AsksAboutFiles(names: names))
+        .sheet(item: $openedFile) { file in FilePreviewSheet(path: file.path, close: { openedFile = nil }) }
     }
 
     /// The words with the tags over them and their time, `width` wide at most when a quote's panel sets the measure.
@@ -177,9 +177,13 @@ struct UserBubble: View {
         .padding(.vertical, BubblePadding.vertical)
     }
 
+    /// The files the words name, for the Mac to be asked about (item 4037).
+    private var names: [String] { thread == nil ? [] : fileMentions(text).map(\.path) }
+
     private var words: AttributedString {
-        guard let stamp, lineLimit == nil else { return ownerWords(text) }
-        return ownerWords(text) + BubbleStamp.room(for: stamp, font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
+        let read: AttributedString = ownerWords(text, files: NamedFileBook.shared.chips(names, thread: thread))
+        guard let stamp, lineLimit == nil else { return read }
+        return read + BubbleStamp.room(for: stamp, font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
     }
 
     /// Read out with the words, as their value.

@@ -70,6 +70,16 @@ struct BotRoute: Hashable, Sendable, Identifiable {
     /// The tap came from a chat's own row on Home or a row of the Unread list (item 3602): the chat screen may open its
     /// This chat's tasks sheet on arrival when `opensTasksOnArrival` says so. Any other way into a chat leaves it false.
     let arrivesFromHome: Bool
+    /// The tap on a notification or a link that made this route (item 4038): a later tap on the same chat is another
+    /// route, so its screen is made again and opens at its newest message. `nil` for a route made inside the app.
+    private(set) var arrival: UUID?
+
+    /// This route as the tap `arrival` asks for it. Pure.
+    func arriving(_ arrival: UUID?) -> BotRoute {
+        var route: BotRoute = self
+        route.arrival = arrival
+        return route
+    }
 
     init(bot: String, thread: String?, find: ChatFind?, arrivesFromHome: Bool = false) {
         self.bot = bot
