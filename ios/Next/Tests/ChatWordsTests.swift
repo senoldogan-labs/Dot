@@ -411,7 +411,7 @@ final class ChatWordsTests: XCTestCase {
             id: "c", tool: "shell", kind: .command, target: "pytest -q", args: "", output: "", state: .done, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil)
         XCTAssertEqual(toolLine(command.saying(command: "pytest -q", title: "Run the policy tests")), "Run the policy tests")
         XCTAssertNotEqual(toolLine(command), "")
-        XCTAssertEqual(workLineWords(.tool(HelperStep(tool: "shell", target: "pytest -q", line: "Run the policy tests", at: 0))), "Run the policy tests")
+        XCTAssertEqual(workLineWords(.tool(HelperStep(tool: "shell", target: "pytest -q", line: "Run the policy tests", at: 0)), wordsInSight: true), "Run the policy tests")
     }
 
     /// Item 3999: a command that went well shows what it wrote; one that failed keeps the line that says how.
@@ -580,7 +580,7 @@ final class ChatWordsTests: XCTestCase {
     func testCompactWorkLineKeepsTheCommandInTheSteps() {
         let step = HelperStep(tool: "shell", target: "sleep 20", line: "", at: 0)
         XCTAssertEqual(
-            workLineWords(.tool(step)),
+            workLineWords(.tool(step), wordsInSight: true),
             String(localized: "Working", comment: "Status word: a run is at work"))
         let row: ToolEntry = ToolEntry(
             id: "t:1", tool: "shell", kind: .command, target: step.target, args: "", output: "",

@@ -529,7 +529,7 @@ extension ComposerView {
     }
 
     private func take(_ action: ComposerAttachAction) {
-        switch action {
+        switch action.kind {
         case .photos: choosePhotos()
         case .camera: picking = .camera
         case .scan: picking = .scan
@@ -1131,5 +1131,88 @@ struct FloatingWorkingControl: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One action of the composer's + sheet (item 4116).
+enum ComposerAttachKind: String, Equatable, Sendable {
+    case camera, photos, files, scan, paste
+}
+
+struct ComposerAttachAction: Identifiable, Equatable, Sendable {
+    let kind: ComposerAttachKind
+    let title: String
+    let systemImage: String
+    var id: String { kind.rawValue }
+}
+
+/// The + sheet's actions, in the order the menu had: camera when the phone has one, photos, files, a scan when it is
+/// supported, paste when the clipboard holds an image. Pure.
+func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAttachAction] {
+    var actions: [ComposerAttachAction] = []
+    if camera {
+        actions.append(
+            ComposerAttachAction(
+                kind: .camera, title: String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video"),
+                systemImage: "camera"))
+    }
+    actions.append(
+        ComposerAttachAction(
+            kind: .photos, title: String(localized: "Photos and videos", comment: "Composer + menu: opens the photo library"),
+            systemImage: "photo.on.rectangle"))
+    actions.append(
+        ComposerAttachAction(
+            kind: .files, title: String(localized: "Files", comment: "Composer + menu: picks documents or other files"), systemImage: "folder"))
+    if scan {
+        actions.append(
+            ComposerAttachAction(
+                kind: .scan, title: String(localized: "Scan a document", comment: "Composer + menu: scans paper pages"),
+                systemImage: "doc.viewfinder"))
+    }
+    if paste {
+        actions.append(
+            ComposerAttachAction(
+                kind: .paste, title: String(localized: "Paste image", comment: "Composer + menu: adds the image on the clipboard"),
+                systemImage: "doc.on.clipboard"))
+    }
+    return actions
+}
+
+/// The + sheet: large tiles of the attach actions, on the sheet's own ground.
+struct ComposerAttachSheet: View {
+    let actions: [ComposerAttachAction]
+    let pick: (ComposerAttachAction) -> Void
+    let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    var body: some View {
+        let columns: [GridItem] = Array(
+            repeating: GridItem(.flexible(), spacing: Space.s), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: Space.s) {
+                ForEach(actions) { action in
+                    Button { pick(action) } label: {
+                        VStack(spacing: Space.s) {
+                            Symbol(name: action.systemImage, context: .toolbar)
+                                .foregroundStyle(Tone.text)
+                                .frame(width: Metric.hit, height: Metric.hit)
+                                .background(Tone.nested, in: Circle())
+                            Text(action.title).textRole(.footnote).foregroundStyle(Tone.text).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: Metric.hit * 2)
+                        .padding(Space.m)
+                        .background(Tone.card, in: rounded(Radius.section))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(action.title)
+                    .accessibilityIdentifier("composer.attach.\(action.id)")
+                }
+            }
+            .padding(Space.gutter)
+        }
+        .background(Tone.sheet)
+        .accessibilityIdentifier("composer.attachSheet")
+        .inspectorSheet(title: String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"), close: close)
+        .presentationDetents([.medium, .large])
     }
 }

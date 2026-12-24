@@ -6,16 +6,16 @@ import XCTest
 /// Item 4127: the composer's + menu lists the actions Dot can take, and a message that arrives after the chat
 /// has opened rises into the stream unless Reduce Motion is on.
 final class ChatDesignTests: XCTestCase {
-    func testTheAttachMenuListsPhotosThenCameraScanAndFiles() {
+    func testTheAttachMenuListsCameraPhotosFilesAndScan() {
         XCTAssertEqual(
-            composerAttachActions(camera: true, scan: true, paste: false),
-            [.photos, .camera, .scan, .files])
+            composerAttachActions(camera: true, scan: true, paste: false).map(\.id),
+            ["camera", "photos", "files", "scan"])
     }
 
     func testTheAttachMenuLeavesOutWhatThisPhoneCannotDoAndAddsPasteWhenTheClipboardHoldsAPicture() {
-        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false), [.photos, .files])
-        XCTAssertEqual(composerAttachActions(camera: true, scan: false, paste: true), [.photos, .camera, .files, .paste])
-        XCTAssertEqual(composerAttachActions(camera: false, scan: true, paste: true), [.photos, .scan, .files, .paste])
+        XCTAssertEqual(composerAttachActions(camera: false, scan: false, paste: false).map(\.id), ["photos", "files"])
+        XCTAssertEqual(composerAttachActions(camera: true, scan: false, paste: true).map(\.id), ["camera", "photos", "files", "paste"])
+        XCTAssertEqual(composerAttachActions(camera: false, scan: true, paste: true).map(\.id), ["photos", "files", "scan", "paste"])
     }
 
     func testAMessageAlreadyOnScreenWhenTheChatOpensDoesNotRise() {

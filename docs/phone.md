@@ -1133,8 +1133,8 @@ It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next
 
-In a new or existing Dot Next chat, tap **+** to take a photo or record a video with Camera, open the photo library
-for photos and videos, or choose a document with Files — in that order (item 3620). The phone re-encodes video for a target size, not a preset
+In a new or existing Dot Next chat, tap **+** to open a glass menu of attach actions: take a photo or record a video with
+Camera, open the photo library for photos and videos, or choose a document with Files (items 3620, 4116 and 4127). The phone re-encodes video for a target size, not a preset
 (item 1933): H.264 at 1.8 Mbps with 80 kbps AAC sound, its longest side at most 1280 pixels, at most 30 frames a
 second, so a minute is about 14 MB and a quarter of an hour fits the limit. It shows the video's thumbnail, duration and
 upload size. Every file goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's key, written
@@ -1402,7 +1402,7 @@ nothing goes anywhere but the paired Mac. Launch can draw while the key, saved c
 away from the screen's work (item 2991). The performance report file is also read and saved separately.
 
 **How long a message waited** (item 3890). Dot Next measures, from the tap on Send, when the first words of Dot's
-answer are drawn in the chat (written word by word or whole, as **Response streaming** shows it), and apart from that
+answer are drawn in the chat (once whole, or word by word when **Response streaming** is on), and apart from that
 when Dot's line before the answer is drawn. A message is timed when the link is up and it goes into a new chat, or into
 a chat that is current with nothing at work, queued or still to be sent. It is counted but not timed when it is sent
 with no link, into or behind a run at work, or when its answer was not in front of the owner: the chat left, the app

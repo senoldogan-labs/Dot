@@ -16,7 +16,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 - Dot is one character. Where it stands as someone it is the mascot: its clips in the chat's head, the empty chat, the
   profile and the call, else its round portrait (`DotFace`). The disc with two eyes is only its sign: the app icon, the
   mark of the chats list's head and the mark beside a tool's words (item 4108).
-- An answer's words show as they are written. With **Response streaming** off, the answer shows once it is whole.
+- An answer's words show once they are whole. With **Response streaming** on, they appear as they are written. While a
+  task writes with streaming off, the live line says **Writing**; a whole message arrives as a bubble.
 - Liquid Glass is for floating controls and the chat list's filters only (the owner's ask of 2026-12-24, item 4065),
   never for pages or cards, with a solid fill under Reduce Transparency (`Glass.swift`).
 

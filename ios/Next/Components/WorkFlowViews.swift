@@ -265,7 +265,7 @@ struct FlowLiveLine: View {
         switch now {
         // Asked or thinking is one word to the owner.
         case .thinking, .typing: String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
-        default: workLineWords(now) ?? ""
+        default: workLineWords(now, wordsInSight: true) ?? ""
         }
     }
 

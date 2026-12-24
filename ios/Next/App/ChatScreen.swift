@@ -266,7 +266,7 @@ struct ChatScreen: View {
     /// Settings › Chat › Messages (item 3575): a finished run's steps start folded, on until turned off, kept on
     /// this phone. The chat's own Show steps still says whether steps show at all.
     @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
-    @AppStorage("responseStreaming") private var streaming: Bool = true
+    @AppStorage(PrefKey.responseStreaming) private var streaming: Bool = ChatStreaming.shipped
     @AppStorage(PrefKey.readingWidth) private var readingWidthRaw: String = ReadingWidth.standard.rawValue
     /// The Chat text choices (`textArea(.chat)` reads the same keys): the column's cap is measured in them.
     @AppStorage(TextArea.chat.faceKey) private var chatTextFaceRaw: String = TextFace.system.rawValue
@@ -498,8 +498,8 @@ struct ChatScreen: View {
         // Developer mode's flow always has one live line, the steps shown or not (item 4096).
         let line: ChatWorkLine =
             flows
-            ? flowWorkLine(now, line: chatWorkLine(now, activity: activity, linesTheWork: true, stepsOpen: false), blocks: blocks)
-            : chatWorkLine(now, activity: activity, linesTheWork: linesTheWork, stepsOpen: stepsShown)
+            ? flowWorkLine(now, line: chatWorkLine(now, activity: activity, linesTheWork: true, stepsOpen: false, wordsInSight: streaming), blocks: blocks)
+            : chatWorkLine(now, activity: activity, linesTheWork: linesTheWork, stepsOpen: stepsShown, wordsInSight: streaming)
         return ActiveWork(run: run, now: now, line: line)
     }
 
@@ -934,14 +934,15 @@ struct ChatScreen: View {
                             WorkLineView(
                                 now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
                                 face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
-                                since: Date(timeIntervalSince1970: run.createdAt)
-                            ) { stepsShown.toggle() }
+                                since: Date(timeIntervalSince1970: run.createdAt), toggle: { stepsShown.toggle() },
+                                wordsInSight: streaming)
                         }
                     }
                     ChatDrafts(thread: thread)
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: ids)
             }
             .frame(maxWidth: proseWidth)
             .frame(maxWidth: .infinity)
@@ -1140,6 +1141,11 @@ struct ChatScreen: View {
             block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
         } action: { _ in }
         .id(block.id)
+        // A whole message arrives as a bubble (item 4117): it rises a little and fades in, and stands still under Reduce Motion.
+        .transition(
+            reduceMotion
+                ? .opacity
+                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         // A message's answer is timed by its first row drawn in front of the owner (item 3890).
         .onAppear {
             arrivedBlockIds.insert(block.id)
