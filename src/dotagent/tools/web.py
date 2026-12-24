@@ -40,6 +40,7 @@ from dotagent.core.text import text_window
 from dotagent.core.types import JsonObject
 from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import ToolSpec
+from dotagent.llm.wire import get_obj
 from dotagent.mcp.builtin import SEARCH_TOOL, WEB_RESEARCH
 from dotagent.policy.elements import looks_like_key
 from dotagent.policy.sandbox import Sandbox
@@ -1362,6 +1363,31 @@ def _mode_of(arguments: JsonObject) -> str:
     return mode if isinstance(mode, str) and mode in _MODE_TRAITS else "text"
 
 
+def _refuse_another_modes(arguments: JsonObject, mode: str, takes: dict[str, tuple[str, ...]]) -> None:
+    """Refuse a parameter that another mode than ``mode`` takes, with the mode it is for (item 4097): the mode's own
+    refusal lists its parameters alone, so that the next call drops what it asked for instead of naming the mode. A
+    parameter no mode takes is left to that refusal."""
+    given: list[str] = [name for name in arguments if name != "mode"]
+    foreign: list[str] = [name for name in given if name not in takes[mode]]
+    if not foreign or not {name for names in takes.values() for name in names}.issuperset(given):
+        return
+    fitting: list[str] = [kind for kind, names in takes.items() if set(names).issuperset(given)]
+    if fitting:
+        belongs: str = "belongs" if len(foreign) == 1 else "belong"
+        said: str = (
+            f"{' and '.join(foreign)} {belongs} to mode {' or '.join(fitting)}, not {mode}, which takes "
+            f"{' and '.join(takes[mode])}"
+        )
+    else:
+        each: str = "; ".join(f"mode {kind} takes {', '.join(names)}" for kind, names in takes.items())
+        said = f"no mode takes {' and '.join(given)} together: {each}"
+    raise ToolInputError(
+        f"Invalid arguments for web_fetch: {said}. Nothing was run: send the call again with one mode and its "
+        "parameters.",
+        {"tool": "web_fetch", "received": arguments},
+    )
+
+
 def _web_fetch_tool() -> RegisteredTool:
     """``web_fetch`` (item 2773): the reading of a page, of many pages and of fields in pages, one tool with a ``mode``.
     Each mode is the tool it was (:func:`_fetch_tool`, :func:`_crawl_tool`, :func:`_extract_tool`), which checks its own
@@ -1370,6 +1396,9 @@ def _web_fetch_tool() -> RegisteredTool:
         "text": _fetch_tool(),
         "crawl": _crawl_tool(),
         "fields": _extract_tool(),
+    }
+    takes: dict[str, tuple[str, ...]] = {
+        kind: tuple(get_obj(tool.spec.parameters, "properties")) for kind, tool in kinds.items()
     }
 
     async def prepare(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
@@ -1380,6 +1409,7 @@ def _web_fetch_tool() -> RegisteredTool:
                 "Nothing was run: send the whole call again, corrected.",
                 {"tool": "web_fetch", "received": arguments},
             )
+        _refuse_another_modes(arguments, asked, takes)
         return await kinds[asked].prepare({key: value for key, value in arguments.items() if key != "mode"}, ctx)
 
     return RegisteredTool(

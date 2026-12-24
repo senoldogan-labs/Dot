@@ -31,8 +31,8 @@ type BlockKind = Literal["text", "thinking", "tool"]
 MCP_TOOL_PREFIX: str = "mcp__"
 # The words of a result that says the plan's limit stopped the turn ("Claude AI usage limit reached|<epoch>", "5-hour
 # limit reached ∙ resets 3pm", "You've hit your limit"): Claude Code's own. A passing "rate limit" of the API (a 429)
-# is none of them (item 2385).
-_LIMIT_WORDS: re.Pattern[str] = re.compile(r"usage limit|limit reached|hit your limit", re.IGNORECASE)
+# is none of them (item 2385), nor is the program's "Context limit reached" (item 4097).
+_LIMIT_WORDS: re.Pattern[str] = re.compile(r"usage limit|(?<!context )limit reached|hit your limit", re.IGNORECASE)
 # The words of a turn's error when the model's provider declined the message itself (item 1761): "Opus 5's safeguards
 # flagged this message (https://www.anthropic.com/legal/aup)", and the older "appears to violate our Usage Policy".
 _REFUSED_WORDS: re.Pattern[str] = re.compile(r"safeguards flagged|violates? our usage policy", re.IGNORECASE)

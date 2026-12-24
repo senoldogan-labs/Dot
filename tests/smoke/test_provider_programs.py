@@ -1,8 +1,9 @@
 """Settings › System › Maintenance reads the provider programs on the Mac (item 1794), through the API of a real
 in-process server: a Claude Code whose version Dot was measured on reads ``supported``, one older reads ``graceful``,
-the OpenCode Dot was measured on reads ``supported`` and one Dot cannot work with ``broken`` with what to do, and a
-program that is not there reads ``missing``. The programs are stand-ins in a folder of the test's own (``DOT_CLAUDE``,
-``DOT_OPENCODE``); nothing outside this Mac is reached and the owner's own programs are never started."""
+one too old to start reads ``broken``, the OpenCode Dot was measured on reads ``supported`` and one Dot cannot work
+with ``broken`` with what to do, and a program that is not there reads ``missing``. The programs are stand-ins in a
+folder of the test's own (``DOT_CLAUDE``, ``DOT_OPENCODE``); nothing outside this Mac is reached and the owner's own
+programs are never started."""
 
 import asyncio
 import time
@@ -83,8 +84,11 @@ async def test_each_program_says_its_version_and_how_dot_fares_on_it(
     assert found["OpenCode"]["version"] == "2.6.4"
     assert found["OpenCode"]["support"] == "supported"
 
-    patch.setenv("DOT_CLAUDE", str(_program(programs, "claude-old", "2.1.100 (Claude Code)")))
+    patch.setenv("DOT_CLAUDE", str(_program(programs, "claude-old", "2.1.300 (Claude Code)")))
     assert _by_name(await client.get("/api/diagnostics/programs"))["Claude Code"]["support"] == "graceful"
+
+    patch.setenv("DOT_CLAUDE", str(_program(programs, "claude-older", "2.1.100 (Claude Code)")))
+    assert _by_name(await client.get("/api/diagnostics/programs"))["Claude Code"]["support"] == "broken"
 
     patch.setenv("DOT_OPENCODE", str(_program(programs, "opencode-old", "1.19.5")))
     old: dict[str, str | None] = _by_name(await client.get("/api/diagnostics/programs"))["OpenCode"]

@@ -40,9 +40,9 @@ class VersionRange(FrozenModel):
     why: str
 
 
-# Measured: 2.1.330 and 2.1.331 (items 1580 to 1582: the cut, the exit codes, ``--resume`` of a cut session). Older 2.x
-# runs as far as anything shows, unmeasured. No version is known broken yet: one found so is added here with what broke,
-# and a run on it is refused.
+# Measured: 2.1.330 and 2.1.331 (items 1580 to 1582: the cut, the exit codes, ``--resume`` of a cut session). 2.1.259 to
+# 2.1.329 run as far as anything shows, unmeasured. A version found broken is added here with what broke, and a run on
+# it is refused.
 CLAUDE_VERSIONS: tuple[VersionRange, ...] = (
     VersionRange(
         low=(2, 1, 330),
@@ -51,11 +51,18 @@ CLAUDE_VERSIONS: tuple[VersionRange, ...] = (
         why="measured with Dot (items 1580 to 1582)",
     ),
     VersionRange(
-        low=(2, 0, 0),
+        low=(2, 1, 259),
         high=(2, 1, 330),
         support="graceful",
         why="older than the versions Dot was measured on (2.1.330 and later): a cut program may not be continued as "
         "Dot expects; update Claude Code with 'claude update'",
+    ),
+    # Every run passes ``--permission-prompts``, which an older program refuses as an unknown option (item 4097).
+    VersionRange(
+        low=(2, 0, 0),
+        high=(2, 1, 259),
+        support="broken",
+        why="it does not know an option Dot starts it with (--permission-prompts, from 2.1.259)",
     ),
 )
 

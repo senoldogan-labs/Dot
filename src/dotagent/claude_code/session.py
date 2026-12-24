@@ -34,6 +34,11 @@ _BILLING_NAMES: frozenset[str] = frozenset(
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_USE_MANTLE",
+        # A named profile ranks above the plan's own sign-in.
+        "ANTHROPIC_PROFILE",
     }
 )
 # What keeps a session from GitHub by default (the review of item 921): ``gh`` reads its sign-in from an empty folder,

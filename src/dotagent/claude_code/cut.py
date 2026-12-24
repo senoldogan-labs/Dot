@@ -206,9 +206,11 @@ def note_cut(program: ProgramExit, process_ended_by_dot: bool, ends: EndedTogeth
 
 # What a resumed program says when its session cannot be taken up again: a session it does not find, or an API error
 # about the calls of the one that was cut (the API refuses a request whose tool call has no result), which Claude Code
-# 2.1.331 closes itself, but another version may not.
+# 2.1.331 closes itself, but another version may not. Or a session made under another account than the one signed in
+# now, which the program stops at (from 2.1.341): it is not carried over to that account.
 _RESUME_REFUSED: re.Pattern[str] = re.compile(
-    r"no conversation found|invalid_request_error|api error: 400|tool_use|tool_result", re.IGNORECASE
+    r"no conversation found|invalid_request_error|api error: 400|tool_use|tool_result|allow-account-switch",
+    re.IGNORECASE,
 )
 
 

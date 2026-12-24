@@ -123,8 +123,10 @@ class CallSeen(FrozenModel):
     images: tuple[str, ...]
 
 
-# The tools whose ``title`` says a call to the owner and changes nothing of what it does (item 4000).
+# The tools whose ``title`` says a call to the owner and changes nothing of what it does (item 4000), and the names it
+# is given under: ``shell`` reads ``description`` as one (item 4097).
 _TITLED_TOOLS: frozenset[str] = frozenset({"shell", "terminal_open"})
+_TITLES: frozenset[str] = frozenset({"title", "description"})
 
 
 def compared_arguments(call: ToolCall) -> JsonObject:
@@ -132,7 +134,7 @@ def compared_arguments(call: ToolCall) -> JsonObject:
     name it to the owner, so that a command tried again under another title is still the same command."""
     if call.name not in _TITLED_TOOLS:
         return call.arguments
-    return {name: value for name, value in call.arguments.items() if name != "title"}
+    return {name: value for name, value in call.arguments.items() if name not in _TITLES}
 
 
 class Observation(FrozenModel):

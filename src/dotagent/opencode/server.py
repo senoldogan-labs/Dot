@@ -109,8 +109,18 @@ _LOG_TAIL_CHARS: int = 2000
 _CONNECT_TIMEOUT_S: float = 10.0
 # The free models whose providers may use what is sent to them to improve or train their models, by the start of their
 # ids (opencode.ai/docs/zen, read 2026-10-15: Big Pickle, Exo and MiMo "collected data may be used to improve the
-# model", Muse Spark Contributor for training); docs/models.md names them.
-LEARNING_MODELS: tuple[str, ...] = ("big-pickle", "exo-", "mimo-", "muse-spark-")
+# model", Muse Spark Contributor for training; read again 2026-12-24: Tidepool, Iceman and Flint say the same, and
+# NVIDIA logs what Nemotron is sent to improve its products); docs/models.md names them.
+LEARNING_MODELS: tuple[str, ...] = (
+    "big-pickle",
+    "exo-",
+    "mimo-",
+    "muse-spark-",
+    "tidepool-",
+    "iceman-",
+    "flint-",
+    "nemotron-",
+)
 # The actions of OpenCode's tools the agent may use, each only after Dot agreed: a subagent among them, which Dot
 # refuses (its session would not be the run's). Questions to the owner stay off, as does OpenCode's ``execute``, whose
 # code would reach tools that act without asking. Zen's free tier answered with this set (measured 2026-12-22, OpenCode
