@@ -672,9 +672,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   cannot be read, which holds up no other chat (item 4155). Your Resume tap, a starting message, Stop, the emergency
   stop, or moving it to a picked model (item 4048) drops it; a tap that is refused, as while the plan's window is
   still used up, leaves it waiting, and you are told when a run you did not start (a schedule's in the same chat)
-  takes its place. A waiting message goes on after it. A run that goes on, by itself or by your tap, is never freer
-  than its chat shows: the stricter of its own approvals and those you set there since. One that meets the limit
-  again arms again only after a tool step, at most five times in a row; no
+  takes its place. A waiting message goes on after it. A run that goes on, by itself or by your tap, takes the
+  stricter of its own approvals and those you have set for its chat since it started; one that was started freer
+  than its chat stays so. One that meets the limit again arms again only after a tool step, at most five times in a
+  row; no
   reset named, or `[agent] resume = "off"`, arms none. The chat's next queued message is not held by
   that failure, though: it starts on its own after a failed run, as after a done one, unless the model declined the
   task, a limit (of minutes, tokens or the plan) or a stall ended it, which hold the queue until you resume it, or,

@@ -73,14 +73,16 @@ def picked_over(started: EventRecord | None) -> str | None:
     return chats if isinstance(chats, str) and chats != started.data.get("model") else None
 
 
-def approvals_since(started: EventRecord | None, kept: ChatChoices | None) -> ApprovalMode | None:
+def approvals_since(
+    started: EventRecord | None, kept: ChatChoices | None, default: ApprovalMode
+) -> ApprovalMode | None:
     """The approval mode the owner has set for the chat since a run started, from the run's ``run_queued`` event
-    ``started`` and what the chat keeps now (item 4155). ``None`` when the chat keeps the one from then, or the
-    daemon's, and for a run whose event is gone or is from before it said the chat's: a mode the run itself was started
-    in over the chat's is no change of the chat."""
+    ``started`` and what the chat keeps now (item 4155): the daemon's ``default`` where they went back to that.
+    ``None`` when the chat keeps the one from then, and for a run whose event is gone or is from before it said the
+    chat's: a mode the run itself was started in over the chat's is no change of the chat."""
     if started is None or CHAT_APPROVALS not in started.data or kept is None:
         return None
-    return None if kept.approvals == started.data[CHAT_APPROVALS] else kept.approvals
+    return None if kept.approvals == started.data[CHAT_APPROVALS] else kept.approvals or default
 
 
 def resume_choices(

@@ -6589,6 +6589,7 @@ class RunManager:
         picked: ApprovalMode | None = approvals_since(
             await self._runtime.store.last_event(old.id, "run_queued"),
             await self._runtime.store.chat_choices(old.thread_id),
+            self._runtime.config.policy.approvals,
         )
         cut_off: HandOff = reason
         run, _ = await self._launch(

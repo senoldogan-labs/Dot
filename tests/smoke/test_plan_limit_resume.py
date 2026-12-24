@@ -864,12 +864,17 @@ async def test_a_run_cut_while_it_may_have_sent_something_waits_for_the_owner(
 
 
 @pytest.mark.parametrize(
-    ("ran", "shows", "goes_on"), [("yolo", "ask", "ask"), ("ask", "yolo", "ask"), ("yolo", None, "yolo")]
+    ("ran", "shows", "goes_on"),
+    # The last goes back to the daemon's own mode, which asks here.
+    [("yolo", "ask", "ask"), ("ask", "yolo", "ask"), ("yolo", None, "ask")],
 )
-async def test_a_run_goes_on_no_freer_than_its_chat_shows(ran: str, shows: str | None, goes_on: str) -> None:
+async def test_a_run_goes_on_no_freer_than_the_owner_set_its_chat_since(
+    ran: str, shows: str | None, goes_on: str
+) -> None:
     """Item 4155: a chat the owner set from yolo to ask while its task waited went on in yolo."""
     resets_at: float = time.time() + 3600
     async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, client):
+        assert runtime.config.policy.approvals == "ask"
         run: RunRecord = await manager.start(
             GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, ran, False, ()
         )
