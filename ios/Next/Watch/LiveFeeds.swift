@@ -117,7 +117,7 @@ enum WatchProbe {
 }
 
 /// A picture that stays behind says so again after this many more late frames.
-private let behindAgainAfter: Int = 60
+let behindAgainAfter: Int = 60
 
 /// The patience with a stream opened to take the picture over (item 4146).
 struct Handover: Sendable {
@@ -462,7 +462,8 @@ final class ScreenFeed {
             // Back to HD first, and there while this viewer is open.
             sharpOut = true
             WatchProbe.note("screen fell_behind quality=sharp")
-            follow(base)
+            // It says so again and again; a try that just failed rests first, and the rest's end looks again.
+            if resting == nil { follow(base) }
         } else if coming?.quality == .sharp {
             // Opening `sharp` is what the link cannot take: HD stays.
             sharpOut = true
