@@ -1,137 +1,279 @@
 import DotEngine
 import SwiftUI
 
-/// Date-grouped Library rows. Pure.
-func libraryDateGroups(_ items: [OwnerLibraryItem], locale: Locale) -> [(String, [OwnerLibraryItem])] {
-    var order: [String] = []
-    var groups: [String: [OwnerLibraryItem]] = [:]
-    for item in items {
-        let day = Date(timeIntervalSince1970: item.at).formatted(date: .abbreviated, time: .omitted)
-        if groups[day] == nil { order.append(day) }
-        groups[day, default: []].append(item)
+/// A day of the Library and what was made in it.
+struct LibraryDay: Identifiable, Equatable {
+    /// The day's first moment.
+    let id: Date
+    let items: [OwnerLibraryItem]
+}
+
+/// `items` under the day each was made, in the order they come, newest first. Pure.
+func libraryDays(_ items: [OwnerLibraryItem], calendar: Calendar) -> [LibraryDay] {
+    var order: [Date] = []
+    var days: [Date: [OwnerLibraryItem]] = [:]
+    for row in items {
+        let day: Date = calendar.startOfDay(for: Date(timeIntervalSince1970: row.item.at))
+        if days[day] == nil { order.append(day) }
+        days[day, default: []].append(row)
     }
-    _ = locale
-    return order.map { ($0, groups[$0] ?? []) }
+    return order.map { LibraryDay(id: $0, items: days[$0] ?? []) }
+}
+
+/// A day's heading: Today, Yesterday, else its date in the app's language. Pure.
+func libraryDayTitle(_ day: Date, now: Date, locale: Locale, calendar: Calendar) -> String {
+    if calendar.isDate(day, inSameDayAs: now) {
+        return String(localized: "Today", comment: "Library: the heading of what was made today")
+    }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
+        return String(localized: "Yesterday", comment: "Library: the heading of what was made yesterday")
+    }
+    var style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, calendar: calendar)
+    style.timeZone = calendar.timeZone
+    return day.formatted(style)
+}
+
+/// What a row is, for its glyph and for VoiceOver.
+enum LibraryKind: Equatable {
+    case picture, video, sound, page, file
+
+    var symbol: String {
+        switch self {
+        case .picture: "photo"
+        case .video: "film"
+        case .sound: "waveform"
+        case .page: "globe"
+        case .file: "doc"
+        }
+    }
+
+    var words: String {
+        switch self {
+        case .picture: String(localized: "Picture", comment: "Library: VoiceOver names a row's kind")
+        case .video: String(localized: "Video", comment: "Library: VoiceOver names a row's kind")
+        case .sound: String(localized: "Sound", comment: "Library: VoiceOver names a row's kind")
+        case .page: String(localized: "Page", comment: "Library: VoiceOver names a row's kind")
+        case .file: String(localized: "File", comment: "Library: VoiceOver names a row's kind")
+        }
+    }
+}
+
+/// The Mac sends a sound as a file on the Media shelf. Pure.
+func libraryKind(_ row: OwnerLibraryItem) -> LibraryKind {
+    if row.item.source == .page { return .page }
+    if row.item.isPhoto { return .picture }
+    if row.item.kind == "video" { return .video }
+    return row.shelf == .media ? .sound : .file
+}
+
+/// What the Mac is asked for.
+private struct LibraryAsk: Equatable {
+    let shelf: LibraryShelf
+    let query: String
+}
+
+/// The answer on screen and what it answers.
+private struct LibraryShown {
+    let ask: LibraryAsk
+    let listing: LibraryListing
+}
+
+/// Why the last read gave nothing, and what it was reading after, so that Try again repeats it.
+private struct LibraryFailure {
+    let reason: SettingsFailure
+    let after: LibraryListing
 }
 
 /// The phone's Library: every chat's media, shown pages and files, filtered and searched on the Mac.
 struct LibraryScreen: View {
     let close: () -> Void
+    /// Show in chat: closes the Library and opens the row's chat at its message.
+    let show: (OwnerLibraryItem) -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
-    @State private var shelf = "all"
-    @State private var search = ""
-    @State private var listing = LibraryListing()
-    @State private var loading = false
-    @State private var failure: SettingsFailure?
-    @State private var offline = false
+    @State private var shelf: LibraryShelf = .all
+    @State private var search: String = ""
+    @State private var shown: LibraryShown?
+    @State private var failure: LibraryFailure?
+    @State private var loading: Bool = false
+    @State private var reads = PageReads()
+    @State private var photo: OwnerLibraryItem?
+    @State private var file: OwnerLibraryItem?
+
+    private var title: String { String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made") }
+
+    private var ask: LibraryAsk { LibraryAsk(shelf: shelf, query: search.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    /// The pictures listed, which the full-screen pages swipe through.
+    private var pictures: [OwnerLibraryItem] { shown?.listing.items.filter { $0.item.isPhoto } ?? [] }
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Picker(String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), selection: $shelf) {
-                Text(String(localized: "All", comment: "Chat list filter: shows the whole chat list")).tag("all")
-                Text(String(localized: "Media", comment: "Library filter: pictures, videos and sounds")).tag("media")
-                Text(String(localized: "Links", comment: "Library filter: pages shown in a chat")).tag("links")
-                Text(String(localized: "Files", comment: "Search chip and section: the files attached to the chats or made by their runs")).tag("files")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Space.groupedGutter) {
+                filters
+                if let failure {
+                    FailureBanner(failure: failure.reason, retry: { Task { await read(ask, after: failure.after) } })
+                }
+                list
+                more
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal, Space.gutter)
-            if offline {
-                Text(String(localized: "Can't reach your Mac", comment: "Connect apps: no answer from the Mac and nothing to show"))
-                    .foregroundStyle(Tone.secondary)
-            }
-            if let failure {
-                FailureBanner(failure: failure, retry: { Task { await load(refresh: true) } })
-            }
-            ScrollView {
-                ForEach(libraryDateGroups(listing.items, locale: locale), id: \.0) { day, items in
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        Text(verbatim: day).textRole(.footnote).foregroundStyle(Tone.secondary)
-                        ForEach(items) { item in
-                            LibraryRow(item: item)
-                        }
-                    }
-                    .padding(.horizontal, Space.gutter)
-                }
-                if loading { ProgressView().padding(Space.s) }
-                else if listing.nextBefore != nil {
-                    Button { Task { await load() } } label: {
-                        AppLabel(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis", textStyle: .body)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-            }
+            .padding(.vertical, Space.s)
+            .readableColumn()
         }
-        .searchable(text: $search)
-        .inspectorSheet(title: String(localized: "Library", comment: "Bot chat menu: the files and pages this bot made"), close: close)
-        .task { await load(refresh: true) }
-        .onChange(of: shelf) { _, _ in Task { await load(refresh: true) } }
-        .onChange(of: search) { _, _ in Task { await load(refresh: true) } }
+        .pullsToRefresh { await read(ask, after: LibraryListing()) }
+        .searchable(
+            text: $search, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: String(localized: "Search by name", comment: "Library: the search field's placeholder"))
         .accessibilityIdentifier("library.screen")
+        .inspectorSheet(title: title, close: close)
+        .task(id: ask) {
+            let wanted: LibraryAsk = ask
+            // Coming back to the screen keeps the pages already read.
+            guard shown?.ask != wanted else { return }
+            // A pause after the last key, as the web's search.
+            if !wanted.query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            if !Task.isCancelled { await read(wanted, after: LibraryListing()) }
+        }
+        .onChange(of: ask) { _, _ in failure = nil }
+        // Another filter's rows never stand under this one; a search keeps the last rows until the new ones are here.
+        .onChange(of: shelf) { _, _ in shown = nil }
+        .fullScreenCover(item: $photo) { start in
+            GalleryPhotoPages(
+                photos: pictures.map(\.item),
+                thread: { item in pictures.first { $0.id == item.id }?.threadId ?? start.threadId },
+                selected: start.id, close: { photo = nil })
+        }
+        .sheet(item: $file) { row in
+            GalleryFileSheet(thread: row.threadId, item: row.item, close: { file = nil })
+        }
     }
 
-    private func load(refresh: Bool = false) async {
+    private var filters: some View {
+        Picker(title, selection: $shelf) {
+            Text(String(localized: "All", comment: "Chat list filter: shows the whole chat list")).tag(LibraryShelf.all)
+            Text(String(localized: "Media", comment: "Library filter: pictures, videos and sounds")).tag(LibraryShelf.media)
+            Text(String(localized: "Links", comment: "Library filter: pages shown in a chat")).tag(LibraryShelf.links)
+            Text(String(localized: "Files", comment: "Search chip and section: the files attached to the chats or made by their runs")).tag(LibraryShelf.files)
+        }
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder private var list: some View {
+        if let shown {
+            if !shown.listing.items.isEmpty {
+                ForEach(libraryDays(shown.listing.items, calendar: .current)) { day in
+                    GroupedSection(header: libraryDayTitle(day.id, now: Date(), locale: locale, calendar: .current), footer: nil) {
+                        ForEach(day.items) { row in
+                            LibraryRow(
+                                row: row,
+                                open: { if row.item.isPhoto { photo = row } else { file = row } },
+                                show: { show(row) })
+                        }
+                    }
+                }
+            } else if shown.ask.query.isEmpty {
+                EmptyState(
+                    title: String(localized: "Nothing here yet", comment: "Library: a filter with nothing in it"), systemImage: "folder",
+                    detail: nil, actionTitle: nil, action: {})
+            } else {
+                SearchEmptyState(query: shown.ask.query)
+            }
+        }
+    }
+
+    @ViewBuilder private var more: some View {
+        if loading {
+            ProgressView().padding(Space.s).frame(maxWidth: .infinity)
+        } else if let shown, shown.ask == ask, failure == nil, shown.listing.nextBefore != nil {
+            Button { Task { await read(shown.ask, after: shown.listing) } } label: {
+                AppLabel(String(localized: "Load more", comment: "Gallery: reads another page"), systemImage: "ellipsis", textStyle: .body)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Reads the page of `wanted` that follows `kept`, the first when `kept` is empty. Only the newest read lands.
+    private func read(_ wanted: LibraryAsk, after kept: LibraryListing) async {
+        let mine: Int = reads.begin()
         guard let api = model.settingsAPI else {
-            offline = true
+            failure = LibraryFailure(reason: .unreachable, after: kept)
+            loading = false
             return
         }
         loading = true
-        defer { loading = false }
-        do {
-            let page = try await api.library(shelf: shelf, query: search, before: refresh ? nil : listing.nextBefore)
-            if refresh { listing = LibraryListing() }
+        defer { if reads.isNewest(mine) { loading = false } }
+        do throws(DaemonRequestError) {
+            let page: LibraryPage = try await api.library(shelf: wanted.shelf, query: wanted.query, before: kept.nextBefore)
+            guard reads.accepts(mine) else { return }
+            var listing: LibraryListing = kept
             listing.append(page)
+            shown = LibraryShown(ask: wanted, listing: listing)
             failure = nil
-            offline = false
         } catch {
-            guard let error = error as? DaemonRequestError else {
-                failure = .other(String(describing: error))
-                return
-            }
-            let reason = settingsFailure(error)
-            offline = reason == .unreachable
-            failure = reason
+            if reads.accepts(mine) { failure = LibraryFailure(reason: settingsFailure(error), after: kept) }
         }
     }
 }
 
+/// One file of the Library: a tap opens it, ⋯ is the gallery's own menu.
 private struct LibraryRow: View {
-    let item: OwnerLibraryItem
+    let row: OwnerLibraryItem
+    let open: () -> Void
+    let show: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            Image(systemName: icon).foregroundStyle(Tone.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: item.name).foregroundStyle(Tone.text)
-                Text(verbatim: meta).textRole(.footnote).foregroundStyle(Tone.secondary)
+        HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: Space.s) {
+                    mark
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(verbatim: row.item.name).textRole(.body).foregroundStyle(Tone.text)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+                        // Cut in the middle, so that a long title never hides the size.
+                        Text(verbatim: meta).textRole(.footnote).foregroundStyle(Tone.secondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).truncationMode(.middle)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if row.pinned {
+                        Image(systemName: "bookmark.fill").font(.footnote).foregroundStyle(Tone.secondary)
+                    }
+                }
+                .padding(.leading, Space.groupedGutter)
+                .padding(.vertical, Space.xs)
+                .frame(minHeight: Metric.hit)
+                .contentShape(Rectangle())
             }
-            Spacer()
-            if item.pinned {
-                Image(systemName: "bookmark.fill").foregroundStyle(Tone.secondary).accessibilityHidden(true)
-            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel(spoken)
+            .accessibilityIdentifier("library.row")
+            GalleryFileActions(thread: row.threadId, item: row.item, show: show)
+                .padding(.trailing, Space.xxs)
         }
-        .frame(minHeight: Metric.hit)
-        .accessibilityIdentifier("library.row")
-        .accessibilityLabel(item.name)
     }
 
-    private var icon: String {
-        if item.shelf == "links" { return "link" }
-        if item.kind == "image" { return "photo" }
-        if item.kind == "video" { return "film" }
-        return "doc"
+    private var mark: some View {
+        Group {
+            if row.item.isPhoto {
+                GalleryPicture(transfer: row.item.thumbnailURL.map(GalleryTransfer.address), name: row.item.name, thumb: true)
+            } else {
+                Symbol(name: libraryKind(row).symbol, context: .row).foregroundStyle(Tone.secondary)
+            }
+        }
+        .frame(width: Metric.hit, height: Metric.hit)
+        .accessibilityHidden(true)
     }
 
     private var meta: String {
-        if item.missing {
-            return String(localized: "This file is no longer available.", comment: "Library: a file the Mac proved is gone")
-        }
-        let bytes = Int64(item.size).formatted(.byteCount(style: .file))
-        let shelf: String = switch item.shelf {
-        case "media": String(localized: "Media", comment: "Library filter: pictures, videos and sounds")
-        case "links": String(localized: "Links", comment: "Library filter: pages shown in a chat")
-        default: String(localized: "Files", comment: "Search chip and section: the files attached to the chats or made by their runs")
-        }
-        return "\(shelf) · \(bytes)"
+        [row.threadTitle, Int64(row.item.size).formatted(.byteCount(style: .file))].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var spoken: String {
+        let saved: String? = row.pinned ? String(localized: "Pinned", comment: "Library: VoiceOver on a saved file that is pinned") : nil
+        return [row.item.name, libraryKind(row).words, row.threadTitle, saved].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 }

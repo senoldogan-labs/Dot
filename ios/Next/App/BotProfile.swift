@@ -83,6 +83,7 @@ struct BotProfile: View {
                 ProfileLayout(
                     name: bot.record.name, line: profileLine(bot), edit: bot.isDot ? nil : { editing = true },
                     chats: bot.chats.map(\.summary),
+                    open: open,
                     configureTitle: String(localized: "Advanced", comment: "Bot profile: technical settings"),
                     muteKey: bot.id,
                     notificationsFooter: String(

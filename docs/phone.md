@@ -592,6 +592,14 @@ the bot's header.
    [the engine](https://github.com/senoldogann/Dot/blob/main/ios/Next/README.md#the-engine-iosdotengine) for the cache and outbox, and
    [push and Live Activities](#dotnext-push-and-live-activities) for notifications.
 
+   **Library** (items 4118 and 4149): a profile's **Library** holds the files of every
+   chat and task, newest first under the day each was made: **All**, **Media**, **Links** (pages shown in a chat) and
+   **Files**, with a search by name and **Load more**. A tap on a picture opens the pictures full screen, to swipe
+   through; a page opens as a page; any other file opens as in Gallery. A row names its chat and size, and its menu is
+   Gallery's: **Show in chat** closes the Library and opens that chat at the message. A file that is gone is not
+   listed. A helper's or a sent bot's own chat is not listed: its pictures show under the chat that asked, its other
+   files do not.
+
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
    an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143).

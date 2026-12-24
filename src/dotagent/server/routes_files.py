@@ -104,7 +104,7 @@ class GalleryFiles:
         """Show an image at a file path (``thread`` the chat that named it, item 3307) or with its chat-scoped
         Gallery reference (``thread_id`` and ``item_id``)."""
         if thread_id is not None and item_id is not None and path is None:
-            asset, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
+            asset, _, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
             return await asyncio.to_thread(
                 serve_asset, asset, self.gallery.workspace, self.gallery.store.image_dir, inline=True
             )
@@ -114,7 +114,7 @@ class GalleryFiles:
 
     async def thumbnail(self, thread_id: str, item_id: str) -> Response:
         """Show a thumbnail after proving the photo belongs to this chat."""
-        asset, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
+        asset, _, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
         return await serve_thumbnail(asset, self.gallery.workspace, self.gallery.store.image_dir)
 
     async def download(self, thread_id: str, item_id: str) -> Response:
@@ -125,7 +125,7 @@ class GalleryFiles:
             return Response(
                 page.html, media_type="application/octet-stream", headers=download_name(f"{page.title}.html")
             )
-        asset, _ = await self.gallery.describe(record)
+        asset, _, _ = await self.gallery.describe(record)
         return await asyncio.to_thread(serve_asset, asset, self.gallery.workspace, self.gallery.store.image_dir)
 
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The + menu: a glass panel of rows, each a circular glyph and its name, standing over the composer (item 4127).
-/// The actions themselves are `composerAttachActions` from the + sheet of item 4116, so the names stay the same.
+/// Its actions are `composerAttachActions` (item 4116).
 struct ComposerAttachMenu: View {
     let actions: [ComposerAttachAction]
     let pick: (ComposerAttachAction) -> Void

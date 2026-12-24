@@ -58,12 +58,13 @@ def _open_file(path: Path, workspace: Path, image_dir: Path, *, generated: bool)
 
 def describe_asset(
     path: Path, workspace: Path, image_dir: Path, name: str, generated: bool
-) -> tuple[GalleryAsset, int]:
+) -> tuple[GalleryAsset, int, str]:
+    """The asset at ``path``, its size, and the media type of a video or a sound (else ``""``), from its first bytes."""
     with _open_file(path, workspace, image_dir, generated=generated) as file:
         head, size = file.read(HEAD_BYTES), os.fstat(file.fileno()).st_size
     media = playable_type(head) or ""
     kind: GalleryKind = "image" if image_type(head) else "video" if media.startswith("video/") else "file"
-    return GalleryAsset(path=str(path), name=name or path.name, kind=kind, generated=generated), size
+    return GalleryAsset(path=str(path), name=name or path.name, kind=kind, generated=generated), size, media
 
 
 def download_name(name: str) -> dict[str, str]:

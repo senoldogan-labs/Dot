@@ -203,7 +203,7 @@ class Gallery:
                     return record
         raise NotFoundError("That file isn't in this chat.", {})
 
-    async def describe(self, record: _Record) -> tuple[GalleryAsset, int]:
+    async def describe(self, record: _Record) -> tuple[GalleryAsset, int, str]:
         try:
             if record.generated:
                 path = self.store.image_dir.resolve() / record.path
@@ -213,19 +213,19 @@ class Gallery:
                 path = Path(record.path)
                 if path.is_relative_to(attachments_root(self.workspace).resolve()):
                     raise NotFoundError("That attachment is not a file handed over in this chat.", {})
-            asset, size = await asyncio.to_thread(
+            asset, size, media = await asyncio.to_thread(
                 describe_asset, path, self.workspace, self.store.image_dir, record.name, record.generated
             )
             if record.source == "attachment" and size != record.size:
                 raise NotFoundError("The attachment no longer matches what was sent.", {})
-            return asset, size
+            return asset, size, media
         except OSError as error:
             raise NotFoundError("This file is no longer available.", {}) from error
 
     async def save_record(self, thread_id: str, record: _Record) -> SavedOutput:
         if record.source == "page":
             return await self.store.save_page(record.ref)
-        asset, _ = await self.describe(record)
+        asset, _, _ = await self.describe(record)
         return await self.store.save_gallery_asset(thread_id, record.run, record.id, asset)
 
     async def list_gallery(
@@ -247,7 +247,7 @@ class Gallery:
                 view = f"/pages/{record.ref}"
             else:
                 try:
-                    asset, size = await self.describe(record)
+                    asset, size, _ = await self.describe(record)
                 except (NotFoundError, InvalidValueError):
                     continue
                 name, kind = asset.name, asset.kind

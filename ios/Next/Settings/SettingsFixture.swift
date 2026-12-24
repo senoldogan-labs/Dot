@@ -534,7 +534,7 @@
             // The home search's finds for the `n2-search-finds` scene (item 3577): one message and one file of the fixture chat.
             case ("GET", "/api/threads/search"):
                 return (200, #"[{"thread_id":"thr_fixture","seq":7,"kind":"m","ref":"user","snippet":"Book me the dentist for next week, [afternoons] if you can."}]"#)
-            // The Library (item 4118): media, a shown page and a file, one of them proved missing.
+            // The Library (items 4118 and 4149): media, a shown page and files over three days.
             case ("GET", "/api/library"):
                 return (200, libraryJSON(now: now))
             // A chat's gallery (item 3781): one file the fixture chat's first run made.
@@ -1013,14 +1013,18 @@
             let items: URLComponents? = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
             let shelf: String = items?.queryItems?.first { $0.name == "shelf" }?.value ?? "all"
             let query: String = items?.queryItems?.first { $0.name == "q" }?.value?.lowercased() ?? ""
-            func row(_ id: String, _ kind: String, _ name: String, _ shelf: String, missing: Bool, at: Double) -> String {
-                #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","size":1200,"at":\#(at),"run_id":"run_a","message_id":"r:run_a","source":"path","source_ref":"\#(name)","thumbnail_url":null,"download_url":"/api/files/download?item_id=\#(id)","thread_id":"thr_fixture","shelf":"\#(shelf)","missing":\#(missing),"pinned":false}"#
+            func row(_ id: String, _ kind: String, _ name: String, _ source: String, _ shelf: String, at: Double) -> String {
+                let thumbnail: String = kind == "image" ? #""/api/files/thumbnail?item_id=\#(id)""# : "null"
+                return #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","size":1200,"at":\#(at),"run_id":"run_a","message_id":"r:run_a","source":"\#(source)","source_ref":"\#(name)","thumbnail_url":\#(thumbnail),"view_url":null,"download_url":"/api/files/download?item_id=\#(id)","thread_id":"thr_fixture","thread_title":"Leads in Oulu","shelf":"\#(shelf)","pinned":\#(id == "lib_page")}"#
             }
+            let day: Double = 86_400
             let all: [String] = [
-                row("lib_photo", "image", "harbour.png", "media", missing: false, at: now - 100),
-                row("lib_page", "file", "The plan", "links", missing: false, at: now - 200),
-                row("lib_notes", "file", "notes.txt", "files", missing: false, at: now - 300),
-                row("lib_gone", "file", "gone.txt", "files", missing: true, at: now - 400),
+                row("lib_photo", "image", "harbour.png", "attachment", "media", at: now - 100),
+                row("lib_page", "file", "The plan", "page", "links", at: now - 200),
+                row("lib_notes", "file", "notes.md", "path", "files", at: now - 300),
+                row("lib_video", "video", "walk-along-the-quay-in-the-evening-light.mp4", "attachment", "media", at: now - day),
+                row("lib_sound", "file", "voice-note.m4a", "attachment", "media", at: now - day - 60),
+                row("lib_sheet", "file", "budget.xlsx", "path", "files", at: now - 9 * day),
             ]
             let kept: [String] = all.filter { json in
                 (shelf == "all" || json.contains("\"shelf\":\"\(shelf)\"")) && (query.isEmpty || json.lowercased().contains(query))

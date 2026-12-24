@@ -802,6 +802,14 @@ class GalleryAsset(FrozenModel):
     generated: bool = False
 
 
+class LibraryChat(FrozenModel):
+    """A chat the Library reads, and a time that nothing in its gallery is later than."""
+
+    id: str
+    title: str
+    newest: float
+
+
 class GalleryEvent(FrozenModel):
     """An event the chat Gallery reads: one of a run of the chat, or a picture a run it delegated to made, which the
     chat shows under its own run's answer (``chat_run``)."""

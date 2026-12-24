@@ -10480,7 +10480,7 @@
       }
     },
     "File": {
-      "comment": "Home search: a result is a file in a chat",
+      "comment": "Home search: a result is a file in a chat\nLibrary: VoiceOver names a row's kind",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16817,7 +16817,7 @@
       }
     },
     "Nothing here yet": {
-      "comment": "Chat list empty state title",
+      "comment": "Chat list empty state title\nLibrary: a filter with nothing in it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -18375,6 +18375,17 @@
         }
       }
     },
+    "Page": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfa"
+          }
+        }
+      }
+    },
     "Page couldn't load.": {
       "comment": "A page in the chat failed to load",
       "localizations": {
@@ -18910,6 +18921,17 @@
         }
       }
     },
+    "Picture": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resim"
+          }
+        }
+      }
+    },
     "Pictures": {
       "comment": "Problem report: header above the screen pictures (item 3138)",
       "localizations": {
@@ -18999,7 +19021,7 @@
       }
     },
     "Pinned": {
-      "comment": "Chat list section: the chats the owner pinned, on top\nMemory: a pinned note",
+      "comment": "Chat list section: the chats the owner pinned, on top\nLibrary: VoiceOver on a saved file that is pinned\nMemory: a pinned note",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -21944,6 +21966,17 @@
         }
       }
     },
+    "Search by name": {
+      "comment": "Library: the search field's placeholder",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ada göre ara"
+          }
+        }
+      }
+    },
     "Search chats": {
       "comment": "Placeholder of the chat list's search field",
       "localizations": {
@@ -23673,6 +23706,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yaptığın bir şey Mac'e ulaşmadı. Göndermek ya da neden gitmediğini görmek için Dot'u aç."
+          }
+        }
+      }
+    },
+    "Sound": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses"
           }
         }
       }
@@ -27291,17 +27335,6 @@
         }
       }
     },
-    "This file is no longer available.": {
-      "comment": "Library: a file the Mac proved is gone",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu dosya artık yok."
-          }
-        }
-      }
-    },
     "This iPhone": {
       "comment": "Devices: the phone that is using Dot Next",
       "localizations": {
@@ -27826,7 +27859,7 @@
       }
     },
     "Today": {
-      "comment": "Activity: name of the section whose read failed\nActivity: the section of today's runs\nChat settings section: the day in a new chat and on Home",
+      "comment": "Activity: name of the section whose read failed\nActivity: the section of today's runs\nChat settings section: the day in a new chat and on Home\nLibrary: the heading of what was made today",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28877,6 +28910,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çok hızlı"
+          }
+        }
+      }
+    },
+    "Video": {
+      "comment": "Library: VoiceOver names a row's kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
           }
         }
       }
@@ -30529,7 +30573,7 @@
       }
     },
     "Yesterday": {
-      "comment": "Sample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
+      "comment": "Library: the heading of what was made yesterday\nSample content of the placeholder screens and gallery (wave N0); stands for what the daemon will send",
       "localizations": {
         "tr": {
           "stringUnit": {

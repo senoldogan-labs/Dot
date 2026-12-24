@@ -43,7 +43,7 @@ struct GroupProfile: View {
     var body: some View {
         SettingsScroll(title: "") {
             ProfileLayout(
-                name: team.record.name, line: groupLine(team), edit: { editing = true }, chats: team.chats,
+                name: team.record.name, line: groupLine(team), edit: { editing = true }, chats: team.chats, open: open,
                 configureTitle: String(localized: "Set up the group", comment: "Group profile: the section of what the group is and runs on"),
                 muteKey: team.record.id,
                 notificationsFooter: String(

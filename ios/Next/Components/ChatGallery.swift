@@ -99,21 +99,10 @@ struct ChatGallery: View {
         }
         .inspectorSheet(title: galleryTitle, close: close)
         .fullScreenCover(item: $photo) { start in
-            GalleryPhotoPages(thread: thread, photos: listing?.photos ?? [], selected: start.id, close: { photo = nil })
+            GalleryPhotoPages(photos: listing?.photos ?? [], thread: { _ in thread }, selected: start.id, close: { photo = nil })
         }
         .sheet(item: $file) { item in
-            if item.source == .page, let page = ShownPage(id: item.sourceRef, title: item.name), let host = model.pageHost {
-                PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }
-                    .inspectorSheet(title: item.name, close: { file = nil })
-            } else if opensInQuickLook(item.name) {
-                GalleryFilePreview(item: item, close: { file = nil })
-            } else {
-                // The view a file named in the chat opens in: Quick Look shows a Markdown file with its marks (item 4143).
-                FilePreviewSheet(
-                    path: item.source == .path ? item.sourceRef : item.name, close: { file = nil },
-                    attachment: item.source == .attachment ? item.sourceRef : nil)
-                    .environment(\.fileThread, thread)
-            }
+            GalleryFileSheet(thread: thread, item: item, close: { file = nil })
         }
     }
 
@@ -136,9 +125,34 @@ struct ChatGallery: View {
     }
 }
 
-private struct GalleryPhotoPages: View {
+/// A gallery file, opened: a shown page as a page, what Quick Look reads in Quick Look, anything else in the view a
+/// file named in the chat opens in. The Library opens its files with it too.
+struct GalleryFileSheet: View {
     let thread: String
+    let item: GalleryItem
+    let close: () -> Void
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        if item.source == .page, let page = ShownPage(id: item.sourceRef, title: item.name), let host = model.pageHost {
+            PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }
+                .inspectorSheet(title: item.name, close: close)
+        } else if opensInQuickLook(item.name) {
+            GalleryFilePreview(item: item, close: close)
+        } else {
+            // The view a file named in the chat opens in: Quick Look shows a Markdown file with its marks (item 4143).
+            FilePreviewSheet(
+                path: item.source == .path ? item.sourceRef : item.name, close: close,
+                attachment: item.source == .attachment ? item.sourceRef : nil)
+                .environment(\.fileThread, thread)
+        }
+    }
+}
+
+struct GalleryPhotoPages: View {
     let photos: [GalleryItem]
+    /// The chat of each picture: one chat's in its gallery, any chat's in the Library.
+    let thread: (GalleryItem) -> String
     @State var selected: String
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
@@ -161,7 +175,7 @@ private struct GalleryPhotoPages: View {
             close: close
         ) { current in
             if let item = photos.first(where: { $0.id == current }) {
-                GalleryFileActions(thread: thread, item: item).id(item.id)
+                GalleryFileActions(thread: thread(item), item: item).id(item.id)
                     .padding(Space.s)
                     .background(.black.opacity(0.55), in: Circle())
             }
