@@ -551,21 +551,26 @@ yolo and free mode are what keep runs off those files.
    that a pattern that backtracks for long cannot hold the daemon (item 387); the step is judged off the daemon's
    event loop, so several slow rules that do not fit hold neither its pages nor its streams while they are read
    (item 3498). A rule
-   reads as a sentence in the phone's **Settings › Access › How Dot asks**, under **Rules**, "When Dot wants to run a
-   command that mentions “git push”, it asks you first", and is managed there or through `/api/rules`. The rules are
+   reads in the phone's **Settings › Access › How Dot asks**, under **Rules**, as its scope over its answer,
+   "Commands that mention “git push”" over *Ask me first*, worded by the phone in your language from what the daemon
+   reads of its pattern, and is managed there or through `/api/rules`. The rules are
    listed in the order they are checked, and **Add rule** there takes a sentence, "When Dot wants to …", and what it
    should do: *Ask me first* (`ask`), where it starts, or *Leave it to me* (`handoff`), neither of which makes Dot do
    more than it does now. A rule that lets Dot act on its own (`allow`, or `preapproved`) is added through the API, not
    from a phone. No answer of a rule refuses outright, so there is no "never" (the nearest is the one that leaves the
-   step to you). A rule is a sentence that ends in its answer as a badge, read from its tool and its pattern and from
-   nothing else, not from its why, which may say anything, and saying neither less nor more than its pattern fits. A
-   pattern of whole words (a word boundary, `\b`, at each end of a word that is a word character to the engine: a
-   letter, a mark, a decimal digit, a connector such as `_` or `‿`, a joiner) reads as "mentions “git push”", one
-   of the letters of a word anywhere (no boundary at all) as "contains “ls”", and the drafter's pattern for a command a
-   rule lets Dot run as "run “git push” (with plain arguments, after changing folder at most)", the arguments plain
+   step to you). A rule is its scope over its answer, read from its tool and its pattern and from nothing else, not
+   from its why: the daemon sends what the pattern fits as data (`reads` on the rule and on a draft, so that **Add
+   rule**'s preview reads as the list does) and the phone words it, saying neither less nor more than the pattern
+   fits (item 4047). The stored description is shown under **Details** as **Your note** only when somebody wrote
+   it, not when it is the sentence the drafter itself writes for that tool, pattern and answer. No pattern reads
+   as "Every command", "Every use of" its tool or, for all of them, "Everything Dot does". A pattern of whole words (a word boundary, `\b`, at each end of
+   a word that is a word character to the engine: a letter, a mark, a decimal digit, a connector such as `_` or
+   `‿`, a joiner) reads as "Commands that mention “git push”", or as its tool "that mentions" them, one of the
+   letters of a word anywhere (no boundary at all) as "Commands that contain “ls”", or its tool "that contains"
+   them, and the drafter's pattern for a command a rule lets Dot run as "“git push”, run alone", the arguments plain
    when they hold none of `;` `&` `|` `$` `<` `>` `(` `)` or a backtick, which chain a command to it, substitute one
-   into it or send it on. Any other pattern is shown as it is, whole where the rule lets Dot act, for it is more or
-   less than words: a boundary at one end of a word only (it fits "git pushes" and not "digit push"), whole words in
+   into it or send it on. Any other pattern is shown whole, "Cannot be put in words:" and the pattern, for it is
+   more or less than words: a boundary at one end of a word only (it fits "git pushes" and not "digit push"), whole words in
    one alternative and the letters anywhere in another, a boundary beside a sign, a character that is not printed, a
    space that is not the plain one. A rule has its switch, its delete and its **Details**: the tool, the pattern and,
    while it is on, how many steps it decided. A rule that an earlier enabled rule fits wherever it fits (no expression,
@@ -614,13 +619,13 @@ yolo and free mode are what keep runs off those files.
    asked once more, since a word fits `git push; anything` as well as `git push` (item 561). The same goes for the
    AppleScript tool (`apple_script`, or a pattern that covers it), which runs shell lines with `do shell script`: a word
    fits a script that runs a command outside the workspace as well, and the tool has no form for commands, so a rule
-   that lets Dot act in it is for every use of the tool. The draft is read back as its description, which Dot writes
-   from the parts ("For any shell command that mentions “git push”: Dot asks you first."), with its tool and pattern
-   under Details; it applies once you say **Add it**, and **Change the words** goes back to the box. A draft whose
+   that lets Dot act in it is for every use of the tool. The draft is read back as its scope over its answer, worded by the phone from what its
+   pattern fits ("Commands that mention “git push”" over *Ask me first*), with its tool and pattern under Details;
+   it applies once you say **Add it**, and **Change the words** goes back to the box. A draft whose
    answer is not the one you chose (you chose *Ask me first* and the model drafted a rule that lets Dot act) is not
    offered, and nothing is added: the answer says what it understood and what you chose. Words that cover every action
-   ("Dot can run everything without asking me") draft a rule for every tool ("For every use of any tool: Dot does it
-   without asking."), which the protections that are always on still bound; words that make no rule are answered with
+   ("Dot can run everything without asking me") draft a rule for every tool ("Everything Dot does" over *Goes ahead
+   without asking*), which the protections that are always on still bound; words that make no rule are answered with
    the reason, in English, and the words stay in the box, The words and the choice stay as they were while a draft is
    read or waits to be added.
    

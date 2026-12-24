@@ -6,14 +6,17 @@ rule is about; for any tool, words or addresses the action mentions (:class:`Rul
 fits what :func:`dotagent.policy.engine.match_rule` searches (the action's one-line summary, a line break and its
 target) and errs on the side of the answer: a rule that lets Dot act fits a command only when it runs alone with plain
 arguments, after a ``cd`` at most, and a rule that stops Dot fits a command or a word wherever the action mentions it.
-The rule's description is the sentence it reads back as, written here too, so that the list of rules says in words
-what each drafted pattern fits.
+The rule's description is the sentence it reads back as, written here too. A rule however it was added reads back
+the same way (:func:`rule_reading`): what its pattern fits is read from its tool and its pattern alone, never from
+its stored description, which may say less than the pattern fits, and sent as data for the phone to word in the
+owner's language (item 4047). The stored description is the owner's note only when somebody wrote it
+(:func:`rule_note`).
 """
 
 import fnmatch
 import re
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, Literal
 
 import regex
 from pydantic import Field, StringConstraints
@@ -98,14 +101,24 @@ class RuleDraft(FrozenModel):
     )
 
 
+class RuleReading(FrozenModel):
+    """What a rule's pattern fits, as data for the phone to word (item 4047): every use of its tool, its commands
+    run alone, the words it mentions whole, the letters it contains anywhere, or a pattern that cannot be put in
+    words. ``words`` are the commands or words in the pattern's order, empty for ``every`` and ``pattern``."""
+
+    fits: Literal["every", "runs", "mentions", "contains", "pattern"]
+    words: tuple[str, ...]
+
+
 class DraftedRule(FrozenModel):
     """A rule drafted from the owner's words, as the rule form takes it; its description is the sentence it reads
-    back as."""
+    back as, and ``reads`` is what its pattern fits, so that the phone's preview reads as the list does."""
 
     behavior: Behavior
     tool_glob: str
     match_regex: str
     description: str
+    reads: RuleReading
 
 
 def command_pattern(commands: Sequence[str]) -> str:
@@ -214,14 +227,161 @@ def _match_regex(draft: RuleDraft, *, letting: bool) -> str:
     return ""
 
 
+def _single_spaced(parts: Sequence[str]) -> list[str]:
+    """``parts`` with each run of spaces and tabs one space, as the pattern reads them back (:func:`_spaced`)."""
+    return [" ".join(part.split()) for part in parts]
+
+
 def _scope(draft: RuleDraft, fitting: Sequence[str], *, letting: bool) -> str:
     if draft.commands and letting:
-        return f"{_either(draft.commands)} run alone in the shell, with plain arguments (after a cd at most)"
+        commands: str = _either(_single_spaced(draft.commands))
+        return f"{commands} run alone in the shell, with plain arguments (after a cd at most)"
     if draft.commands:
-        return f"any shell command that mentions {_either(draft.commands)}"
+        return f"any shell command that mentions {_either(_single_spaced(draft.commands))}"
     if draft.mentions:
-        return f"any use of {_tools_text(draft.tool, fitting)} that mentions {_either(draft.mentions)}"
+        return f"any use of {_tools_text(draft.tool, fitting)} that mentions {_either(_single_spaced(draft.mentions))}"
     return f"every use of {_tools_text(draft.tool, fitting)}"
+
+
+# The characters that mean something else in a pattern than themselves, so that a word holding one unescaped is no
+# plain word to read back.
+_PATTERN_SIGNS: frozenset[str] = frozenset(".^$*+?{}[]|()")
+# How the drafter writes the space between a mention's words (:func:`_spaced`): any run of spaces and tabs.
+_SPACED: str = r"[ \t]+"
+
+
+def _alternatives(pattern: str) -> list[str]:
+    """``pattern`` split at each ``|`` but those behind a backslash, which are plain signs (``curl \\| sh``)."""
+    parts: list[str] = [""]
+    at: int = 0
+    while at < len(pattern):
+        if pattern[at] == "|":
+            parts.append("")
+            at += 1
+            continue
+        taken: str = pattern[at : at + 2] if pattern[at] == "\\" else pattern[at]
+        parts[-1] += taken
+        at += len(taken)
+    return parts
+
+
+def _is_plain(sign: str) -> bool:
+    """Whether ``sign`` is seen as itself when it is read: printed, and no space but the plain one."""
+    return sign.isprintable() and (not sign.isspace() or sign == " ")
+
+
+def _literal(body: str) -> str | None:
+    """The plain words ``body`` fits, when it is nothing but literal characters and the drafter's spacing; None for
+    anything else a pattern can say (a class, a repeat, a letter escape such as ``\\d``), for a character that is
+    not printed and for a space that is not the plain one."""
+    words: list[str] = []
+    at: int = 0
+    while at < len(body):
+        if body.startswith(_SPACED, at):
+            words.append(" ")
+            at += len(_SPACED)
+        elif body[at] == "\\" and at + 1 < len(body) and not body[at + 1].isalnum() and _is_plain(body[at + 1]):
+            words.append(body[at + 1])
+            at += 2
+        elif body[at] in _PATTERN_SIGNS or body[at] == "\\" or not _is_plain(body[at]):
+            return None
+        else:
+            words.append(body[at])
+            at += 1
+    text: str = "".join(words)
+    return text if text and text == text.strip() and "  " not in text else None
+
+
+def _word_alternative(alternative: str) -> tuple[str, str] | None:
+    """One alternative of a pattern as the words it fits and how: ``mentions`` when it is bounded as the drafter
+    bounds a mention (:func:`_bounded`: a word boundary at each end that is a word character, none at a sign), so
+    that it fits the words whole; ``contains`` when it has no boundary at all, so that it fits the letters anywhere.
+    None for anything else, a boundary beside a sign among them: ``\\b`` beside a sign wants a letter or a digit on
+    its other side, so ``\\b\\.env\\b`` does not fit a plain mention of ``.env`` and must not read as one."""
+    leading: bool = alternative.startswith(r"\b")
+    trailing: bool = alternative.endswith(r"\b") and len(alternative) > 2
+    body: str = alternative[2 if leading else 0 : len(alternative) - 2 if trailing else len(alternative)]
+    text: str | None = _literal(body)
+    if text is None:
+        return None
+    first_word: bool = _WORD.match(text[0]) is not None
+    last_word: bool = _WORD.match(text[-1]) is not None
+    if leading == first_word and trailing == last_word:
+        return ("mentions", text)
+    if not leading and not trailing:
+        return ("contains", text)
+    return None
+
+
+def _command_words(match_regex: str) -> list[str] | None:
+    """The commands a pattern :func:`command_pattern` wrote names, in words; None for any other pattern."""
+    if not match_regex.startswith(_BEFORE_COMMANDS) or not match_regex.endswith(_AFTER_COMMANDS):
+        return None
+    commands: list[str | None] = [
+        _literal(name) for name in _alternatives(match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)])
+    ]
+    return None if any(command is None for command in commands) else [command for command in commands if command]
+
+
+def _tool_words(tool_glob: str) -> str:
+    return "any tool" if tool_glob == "*" else tool_glob
+
+
+def rule_reading(tool_glob: str, match_regex: str) -> RuleReading:
+    """What a rule's pattern fits, from its tool and its pattern alone (item 4047): no pattern fits every use of
+    the tool, the drafter's command pattern runs its commands alone, a pattern of whole words mentions them and
+    letters anywhere contain them. Any other pattern cannot be put in words without saying less or more than it
+    fits, two alternatives of different kinds and a boundary beside a sign among them, and reads as ``pattern``,
+    for the phone to show whole."""
+    if not match_regex:
+        return RuleReading(fits="every", words=())
+    commands: list[str] | None = _command_words(match_regex) if tool_glob == SHELL_TOOL else None
+    if commands is not None:
+        return RuleReading(fits="runs", words=tuple(commands))
+    inner: str = match_regex[3:-1] if match_regex.startswith("(?:") and match_regex.endswith(")") else match_regex
+    worded: list[tuple[str, str]] = []
+    for alternative in _alternatives(inner):
+        one: tuple[str, str] | None = _word_alternative(alternative)
+        if one is None:
+            return RuleReading(fits="pattern", words=())
+        worded.append(one)
+    kinds: set[str] = {kind for kind, _ in worded}
+    if len(kinds) != 1:
+        return RuleReading(fits="pattern", words=())
+    kind: str = kinds.pop()
+    return RuleReading(fits="mentions" if kind == "mentions" else "contains", words=tuple(text for _, text in worded))
+
+
+def _drafter_scopes(tool_glob: str, reading: RuleReading) -> list[str]:
+    """The scopes of the sentences the drafter writes for a rule that reads as ``reading`` (:func:`_scope`), without
+    the count of tools a pattern fits, which the tool and the pattern alone do not say; empty for a pattern, which
+    the drafter never writes a sentence for. A shell rule that mentions words is written both ways, from commands
+    and from mentions, and the pattern does not say which."""
+    if reading.fits == "every":
+        return [f"every use of {_tool_words(tool_glob)}"]
+    if reading.fits == "runs":
+        return [f"{_either(reading.words)} run alone in the shell, with plain arguments (after a cd at most)"]
+    if reading.fits in ("mentions", "contains"):
+        scopes: list[str] = [f"any use of {_tool_words(tool_glob)} that {reading.fits} {_either(reading.words)}"]
+        if tool_glob == SHELL_TOOL:
+            scopes.append(f"any shell command that {reading.fits} {_either(reading.words)}")
+        return scopes
+    return []
+
+
+def rule_note(tool_glob: str, match_regex: str, answer: Behavior, description: str) -> str:
+    """The owner's note on a rule (item 4047): its stored ``description`` when somebody wrote it, empty when it is
+    the sentence the drafter itself writes for this tool, pattern and answer, which the phone now words from the
+    reading instead. That sentence is written again and compared, the count of tools a pattern fits
+    (``browser_* (2 tools)``) and its shortening to what a description may hold allowed for."""
+    written: str = re.sub(rf"{re.escape(tool_glob)} \(\d+ tools?\)", tool_glob, description, count=1)
+    for scope in _drafter_scopes(tool_glob, rule_reading(tool_glob, match_regex)):
+        whole: str = f"For {scope}: {_ANSWER_TEXT[answer]}."
+        if written in (whole, _description(scope, answer)):
+            return ""
+        if written.endswith("…") and len(written) > _DESCRIPTION_CHARS - 30 and whole.startswith(written[:-1]):
+            return ""
+    return description
 
 
 def _description(scope: str, answer: Behavior) -> str:
@@ -246,4 +406,5 @@ def rule_from_draft(draft: RuleDraft, tools: frozenset[str]) -> DraftedRule:
         tool_glob=draft.tool,
         match_regex=_match_regex(draft, letting=letting),
         description=_description(scope, draft.answer),
+        reads=rule_reading(draft.tool, _match_regex(draft, letting=letting)),
     )

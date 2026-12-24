@@ -567,7 +567,7 @@ final class SettingsUITests: XCTestCase {
     /// Item 3856: an allow rule is switched off from the phone, and stands off without a way back on.
     func testAnAllowRuleIsSwitchedOffAndStaysOff() {
         let app: XCUIApplication = launch("settings-rules-saved")
-        openRule("Run git status without asking.", in: app)
+        openRule("Cannot be put in words: ^git status", in: app)
         let on: XCUIElement = app.switches["rule.enabled"]
         XCTAssertTrue(on.waitForExistence(timeout: 5))
         XCTAssertEqual(on.value as? String, "1")
@@ -579,7 +579,7 @@ final class SettingsUITests: XCTestCase {
     /// Item 3856: deleting an allow rule asks once, then the rule is gone from the list.
     func testAnAllowRuleIsDeletedAfterItAsks() {
         let app: XCUIApplication = launch("settings-rules-saved")
-        openRule("Run git status without asking.", in: app)
+        openRule("Cannot be put in words: ^git status", in: app)
         let delete: XCUIElement = app.buttons["rule.delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
@@ -589,12 +589,12 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the dialog's Delete")
         confirm.tap()
         XCTAssertTrue(app.navigationBars["Rules"].waitForExistence(timeout: 5))
-        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Run git status without asking.")).firstMatch
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Cannot be put in words: ^git status")).firstMatch
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
-    private func openRule(_ description: String, in app: XCUIApplication) {
-        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", description)).firstMatch
+    private func openRule(_ title: String, in app: XCUIApplication) {
+        let row: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         for _ in 0..<8 where !row.isHittable { app.swipeUp() }
         row.tap()

@@ -15,6 +15,27 @@ public enum PhoneRuleAnswer: String, CaseIterable, Encodable, Sendable {
     }
 }
 
+/// What a rule's pattern fits, as data for the phone to word in the owner's language (item 4047): every use of its
+/// tool, its commands run alone, the words it mentions whole, the letters it contains anywhere, or a pattern that
+/// cannot be put in words, which the phone shows whole. `words` are the commands or words in the pattern's order,
+/// empty for `every` and `pattern`.
+public struct RuleReading: Decodable, Equatable, Sendable {
+    public enum Fits: String, Sendable {
+        case every, runs, mentions, contains, pattern
+    }
+
+    public let fits: Fits
+    public let words: [String]
+}
+
+extension RuleReading.Fits: Decodable {
+    /// A `fits` this phone does not know yet reads as `pattern`, so that it is shown whole, never worded as less.
+    public init(from decoder: any Decoder) throws {
+        let raw: String = try decoder.singleValueContainer().decode(String.self)
+        self = RuleReading.Fits(rawValue: raw) ?? .pattern
+    }
+}
+
 public struct SavedRule: Decodable, Identifiable, Sendable {
     public let id: String
     public let enabled: Bool
@@ -22,6 +43,12 @@ public struct SavedRule: Decodable, Identifiable, Sendable {
     public let toolGlob: String
     public let matchRegex: String
     public let description: String
+    /// What the pattern fits, read by the daemon from the tool and the pattern alone (item 4047); nil from an
+    /// older Mac, where the stored description stands in, as before.
+    public let reads: RuleReading?
+    /// The owner's note: the stored description when somebody wrote it, empty when the drafter wrote it itself;
+    /// nil from an older Mac, where the description stands in.
+    public let note: String?
     public let neverDecidedBy: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -31,6 +58,8 @@ public struct SavedRule: Decodable, Identifiable, Sendable {
         case toolGlob = "tool_glob"
         case matchRegex = "match_regex"
         case description
+        case reads
+        case note
         case neverDecidedBy = "never_decided_by"
     }
 }
@@ -60,12 +89,16 @@ public struct DraftRule: Decodable, Sendable {
     public let toolGlob: String
     public let matchRegex: String
     public let description: String
+    /// What the pattern fits (item 4047), so that Add rule's preview reads as the list does; nil from an older Mac,
+    /// where the drafted description stands in.
+    public let reads: RuleReading?
 
     private enum CodingKeys: String, CodingKey {
         case behavior
         case toolGlob = "tool_glob"
         case matchRegex = "match_regex"
         case description
+        case reads
     }
 }
 

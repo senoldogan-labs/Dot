@@ -621,6 +621,28 @@
         }
       }
     },
+    "%@ that contains %@": {
+      "comment": "Rules: uses of the tool named that contain the letters named, anywhere",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ aracında %2$@ harfleri olan işler"
+          }
+        }
+      }
+    },
+    "%@ that mentions %@": {
+      "comment": "Rules: uses of the tool named that mention the words named, whole",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ aracında %2$@ geçen işler"
+          }
+        }
+      }
+    },
     "%@ to %@": {
       "comment": "VoiceOver: a handoff between bots, the arguments are who asked and who was asked",
       "localizations": {
@@ -828,6 +850,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@, yönlendirildi"
+          }
+        }
+      }
+    },
+    "%@, run alone": {
+      "comment": "Rules: the commands named, run alone with plain arguments",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek başına çalışan %@"
           }
         }
       }
@@ -3734,6 +3767,28 @@
         }
       }
     },
+    "Anything that contains %@": {
+      "comment": "Rules: whatever Dot does that contains the letters named, anywhere",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde %@ harfleri olan her iş"
+          }
+        }
+      }
+    },
+    "Anything that mentions %@": {
+      "comment": "Rules: whatever Dot does that mentions the words named, whole",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde %@ geçen her iş"
+          }
+        }
+      }
+    },
     "App icon": {
       "comment": "Appearance section: which icon Dot Next wears on the Home Screen",
       "localizations": {
@@ -4961,6 +5016,17 @@
         }
       }
     },
+    "Cannot be put in words: %@": {
+      "comment": "Rules: a pattern that cannot be put in words, shown whole",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sözle anlatılamıyor: %@"
+          }
+        }
+      }
+    },
     "Capsule": {
       "comment": "Bot shape",
       "localizations": {
@@ -5911,6 +5977,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komutlar"
+          }
+        }
+      }
+    },
+    "Commands that contain %@": {
+      "comment": "Rules: shell commands that contain the letters named, anywhere",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde %@ harfleri olan komutlar"
+          }
+        }
+      }
+    },
+    "Commands that mention %@": {
+      "comment": "Rules: shell commands that mention the words named, whole",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde %@ geçen komutlar"
           }
         }
       }
@@ -10133,6 +10221,17 @@
         }
       }
     },
+    "Every command": {
+      "comment": "Rules: a rule that fits every shell command",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her komut"
+          }
+        }
+      }
+    },
     "Every day": {
       "comment": "New schedule: repeats every day\nNew schedule: runs every day",
       "localizations": {
@@ -10188,6 +10287,17 @@
         }
       }
     },
+    "Every use of %@": {
+      "comment": "Rules: a rule that fits every use of the tool named",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ aracının her kullanımı"
+          }
+        }
+      }
+    },
     "Every week": {
       "comment": "New schedule: runs on one weekday",
       "localizations": {
@@ -10195,6 +10305,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her hafta"
+          }
+        }
+      }
+    },
+    "Everything Dot does": {
+      "comment": "Rules: a rule that fits every use of every tool",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot'un yaptığı her şey"
           }
         }
       }
@@ -31321,6 +31442,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senin adın"
+          }
+        }
+      }
+    },
+    "Your note": {
+      "comment": "Rules detail: the owner's own note on a rule, under its scope",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notun"
           }
         }
       }

@@ -23,6 +23,14 @@
             let tool_glob: String
             let match_regex: String
             let description: String
+            let reads: Reading
+            let note: String
+        }
+
+        /// What the daemon reads of a rule's pattern (item 4047).
+        private struct Reading: Encodable {
+            let fits: String
+            let words: [String]
         }
 
         private struct Held {
@@ -87,13 +95,14 @@
         /// In the policy's order: an allow rule above a preapproved one is held back by it, one below it is not.
         private static let savedRules: [Rule] = [
             Rule(id: "rule_shield", enabled: true, behavior: "allow", tool_glob: "web_fetch", match_regex: "",
-                 description: "Read web pages without asking."),
+                 description: "Read web pages without asking.", reads: Reading(fits: "every", words: []), note: "Read web pages without asking."),
             Rule(id: "rule_preapproved", enabled: true, behavior: "preapproved", tool_glob: "web_fetch", match_regex: "example",
-                 description: "Always read example.com pages."),
+                 description: "Always read example.com pages.", reads: Reading(fits: "contains", words: ["example"]), note: "Always read example.com pages."),
             Rule(id: "rule_allow", enabled: true, behavior: "allow", tool_glob: "shell", match_regex: "^git status",
-                 description: "Run git status without asking."),
-            Rule(id: "rule_ask", enabled: true, behavior: "ask", tool_glob: "shell", match_regex: "rm",
-                 description: "Ask before deleting a file."),
+                 description: "Run git status without asking.", reads: Reading(fits: "pattern", words: []), note: "Run git status without asking."),
+            Rule(id: "rule_ask", enabled: true, behavior: "ask", tool_glob: "shell", match_regex: #"(?:\brm\b|\bsudo\b)"#,
+                 description: "For any shell command that mentions “rm” or “sudo”: Dot asks you first.", reads: Reading(fits: "mentions", words: ["rm", "sudo"]),
+                 note: ""),
         ]
     }
 #endif

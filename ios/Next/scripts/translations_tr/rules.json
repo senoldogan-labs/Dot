@@ -1,0 +1,14 @@
+{
+  "%@ that contains %@": "%1$@ aracında %2$@ harfleri olan işler",
+  "%@ that mentions %@": "%1$@ aracında %2$@ geçen işler",
+  "%@, run alone": "Tek başına çalışan %@",
+  "Anything that contains %@": "İçinde %@ harfleri olan her iş",
+  "Anything that mentions %@": "İçinde %@ geçen her iş",
+  "Cannot be put in words: %@": "Sözle anlatılamıyor: %@",
+  "Commands that contain %@": "İçinde %@ harfleri olan komutlar",
+  "Commands that mention %@": "İçinde %@ geçen komutlar",
+  "Every command": "Her komut",
+  "Every use of %@": "%@ aracının her kullanımı",
+  "Everything Dot does": "Dot'un yaptığı her şey",
+  "Your note": "Notun"
+}
