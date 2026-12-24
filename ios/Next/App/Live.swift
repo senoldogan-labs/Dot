@@ -1133,7 +1133,8 @@ struct BotNewChat: View {
     /// mascot shows (item 3067).
     private var mascotHead: MascotHead? {
         guard showsMascot, team == nil, botId == dotAgentId, let botChat else { return nil }
-        return MascotHead(name: botChat.record.name, atWork: nil, session: mascot, feed: mascotFeed, showsPlayer: false)
+        return MascotHead(
+            name: botChat.record.name, atWork: nil, session: mascot, feed: mascotFeed, showsPlayer: false, wordsSized: { _ in })
     }
 
     /// Dot's welcome stands while Dot has no chat at all (item 2185): the list is read and empty.

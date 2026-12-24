@@ -149,30 +149,65 @@ func chatHasStream(_ thread: String, starting: [String: String]) -> Bool {
     starting[thread] == nil
 }
 
-/// Words and pictures scrolled under Dot's head ran through it and its name (issues #2977 and #3446). The head stands on
-/// the chat with no band (item 3605), so the transcript fades out under it instead (items 3904 and 4039): the chat's own
-/// ground lies over it, which costs a scroll nothing, where a mask draws the whole transcript twice. `line` is where the
-/// head's room ends, from the top of the screen; 0 where there is no head.
+/// Words and pictures scrolled under Dot's head ran through it and its name (issues #2977 and #3446), and the chat's
+/// ground drawn over them read as a bar of its own (issue #3477). Nothing is painted there: what scrolls is faded out
+/// itself, under the status bar's clock, under the mascot and under its name and status word, and stays in sight beside
+/// them. The mask is always on, so that the head's coming and going never makes the scroll view anew.
 private struct EndsUnderHead: ViewModifier {
-    let line: CGFloat
+    /// Where the navigation bar ends, from the top of the screen; 0 where there is no head.
+    let barEnds: CGFloat
+    /// The size of the capsule with the name and status word, which stands under the mascot.
+    let words: CGSize
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            if line > 0 {
-                GeometryReader { ground in
-                    // In a sheet the ground starts below the top of the screen, which `line` is measured from (item 4042).
-                    let height: CGFloat = max(0, line - ground.frame(in: .global).minY)
-                    VStack(spacing: 0) {
-                        Tone.chatGround.frame(height: max(0, height - Space.l))
-                        LinearGradient(colors: [Tone.chatGround, Tone.chatGround.opacity(0)], startPoint: .top, endPoint: .bottom)
-                            .frame(height: min(height, Space.l))
+        content.mask {
+            GeometryReader { ground in
+                // In a sheet the ground starts below the top of the screen, which `barEnds` is measured from (item 4042).
+                let barBottom: CGFloat = barEnds - ground.frame(in: .global).minY
+                ZStack(alignment: .top) {
+                    Color.black
+                    if barEnds > 0 {
+                        HeadShade(barBottom: barBottom, words: words).blendMode(.destinationOut)
                     }
                 }
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .compositingGroup()
             }
+            .ignoresSafeArea()
         }
+    }
+}
+
+/// What `EndsUnderHead` takes away from the transcript: opaque where nothing of it shows, fading out at its edges.
+private struct HeadShade: View {
+    /// Where the navigation bar ends, from the top of the mask.
+    let barBottom: CGFloat
+    let words: CGSize
+
+    var body: some View {
+        // The head is centred on the bar and stands `headerMascotDrop` lower (`MascotHead`).
+        let top: CGFloat = barBottom - Metric.navigationBar / 2 + Metric.headerMascotDrop - (Metric.headerMascot + words.height) / 2
+        ZStack(alignment: .top) {
+            // The clock's strip on a screen, the grabber's in a sheet: whatever is above the bar.
+            VStack(spacing: 0) {
+                Color.black.frame(height: max(0, barBottom - Metric.navigationBar))
+                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: Space.l)
+            }
+            // Close around the two, so that no more of the chat goes than they need: the character fills the middle of
+            // its frame, and its own picture covers what stands right behind it.
+            patch(width: Metric.headerMascot, height: Metric.headerMascot).offset(y: top)
+            patch(width: words.width + Space.s * 2, height: words.height + Space.xxs * 2)
+                .offset(y: top + Metric.headerMascot - Space.xxs)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// A soft oval, whole in its middle and gone at its rim.
+    private func patch(width: CGFloat, height: CGFloat) -> some View {
+        EllipticalGradient(
+            stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7), .init(color: .black.opacity(0), location: 1)],
+            center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5
+        )
+        .frame(width: width, height: height)
     }
 }
 
@@ -267,8 +302,10 @@ struct ChatScreen: View {
     @State private var window: TranscriptWindow = .newest
     /// The block the rows that are never lazy start at (item 4038, `TranscriptWindow.tailStart`).
     @State private var tailFrom: String?
-    /// Where the room kept for the header's head ends, from the top of the screen (item 3904).
-    @State private var headEnds: CGFloat = 0
+    /// Where the navigation bar ends, from the top of the screen, and the size of the head's name and status word:
+    /// what `EndsUnderHead` fades the transcript under (items 3904 and 4074).
+    @State private var barEnds: CGFloat = 0
+    @State private var headWords: CGSize = .zero
     /// How many times the screen was drawn, for the debug render meter (item 1932).
     @State private var renders: RenderMeter = RenderMeter()
     @State private var toast: ToastMessage?
@@ -469,7 +506,7 @@ struct ChatScreen: View {
         guard wearsMascotHead, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: mascotAtWork(work), session: mascot, feed: mascotFeed,
-            showsPlayer: !hero && talk.phase == .idle)
+            showsPlayer: !hero && talk.phase == .idle, wordsSized: { headWords = $0 })
     }
 
     /// How far the header's mascot head stands below the navigation bar (item 3570): the principal item — the
@@ -485,7 +522,7 @@ struct ChatScreen: View {
         guard mascotHead(work, hero: hero)?.showsPlayer == true else { return 0 }
         let head: CGFloat = Metric.headerMascot + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
             + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight + MascotHead.titleVerticalPadding * 2
-        return max(0, (head - 52) / 2) + Metric.headerMascotDrop + Space.xs
+        return max(0, (head - Metric.navigationBar) / 2) + Metric.headerMascotDrop + Space.xs
     }
 
     /// The transcript and its blocks, built once per change of what they are made of (item 2633: `ChatShown`); `body`
@@ -955,7 +992,7 @@ struct ChatScreen: View {
         .modifier(EndInSight(
             pinned: $pinned, isCovered: isCovered, left: { model.leftSight(thread) }, cameBack: { model.cameInSight(thread) }))
         // Before the bars, so that the fade reaches the transcript alone.
-        .modifier(EndsUnderHead(line: clearance > 0 ? headEnds : 0))
+        .modifier(EndsUnderHead(barEnds: clearance > 0 ? barEnds : 0, words: headWords))
         // Inside the inset of the composer, so that a toast stands over it and never on the words being written (item 3967).
         // The debug scene of a recovery keeps its toast standing: a slow run's first look at it comes more than 4 s after
         // the launch (item 3893).
@@ -969,7 +1006,7 @@ struct ChatScreen: View {
             VStack(spacing: 0) {
                 if clearance > 0 {
                     Color.clear.frame(height: clearance).accessibilityHidden(true)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headEnds = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barEnds = $0 }
                 }
                 if let finding {
                     let found: [String] = findMatches(items, words: finding)

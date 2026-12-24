@@ -310,6 +310,8 @@ struct MascotHead: View {
     let session: MascotSession
     let feed: MascotFeed
     var showsPlayer: Bool = true
+    /// The size of the capsule with the name and status word, which the chat fades its transcript under (item 4074).
+    let wordsSized: (CGSize) -> Void
 
     static let side: CGFloat = Metric.headerMascot
     /// The glass capsule's room above and below the name and status word (item 3629); the chat's
@@ -334,6 +336,7 @@ struct MascotHead: View {
             .padding(.horizontal, Space.m)
             .padding(.vertical, Self.titleVerticalPadding)
             .composerGlass(in: Capsule())
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { wordsSized($0) }
             .frame(maxWidth: Metric.headerHeadWidth)
         }
         // The header button around this head keeps its 44 pt target even while the hero holds the player, and
