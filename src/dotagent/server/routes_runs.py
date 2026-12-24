@@ -162,7 +162,7 @@ from dotagent.store.stats import RunCosts, Usage, local_day_start
 from dotagent.tools.schedule import chat_options, schedule_mode
 from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
-from dotagent.vault.saved_keys import guessable, keychain_holds
+from dotagent.vault.saved_keys import SavedKey, guessable, keychain_holds
 from dotagent.vault.secretstore import VaultStoreError
 
 # As many events as the Actions panel reads of a run: the acting steps are among them.
@@ -831,14 +831,11 @@ async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str
     return chat, kind
 
 
-def _why_not_kept(answer: SecretAnswer, saved: Set[str], replaced: Set[str]) -> NotKeptReason | None:
-    """Why the value of ``answer`` may not be kept, ``None`` when the Keychain is asked to: ``saved`` are the names
-    saved now, ``replaced`` those whose field on the card said that keeping replaces the saved one. Pure."""
+def _why_not_kept(answer: SecretAnswer) -> NotKeptReason | None:
+    """Why the value of ``answer`` may not be kept, whatever is saved; ``None`` when it may. Pure."""
     if guessable(answer):
         return "too_short"
-    if not keychain_holds(answer.value):
-        return "too_long"
-    return "taken" if answer.name in saved and answer.name not in replaced else None
+    return None if keychain_holds(answer.value) else "too_long"
 
 
 def _replaced_names(args: JsonObject) -> frozenset[str]:
@@ -854,17 +851,19 @@ async def _keep_keys(
     """Keep each value of an answered card as the saved key of its name (item 4079); returns the ones not kept, which
     the chat holds all the same: the card is answered, so a refusal here is told and not raised."""
     not_kept: list[NotKept] = []
-    saved: frozenset[str] = frozenset(key.name for key in await ctx.runtime.saved_keys.keys())
     for answer in answers:
-        why: NotKeptReason | None = _why_not_kept(answer, saved, replaced)
+        why: NotKeptReason | None = _why_not_kept(answer)
         if why is not None:
             not_kept.append(NotKept(name=answer.name, reason=why))
             continue
         try:
-            await ctx.runtime.saved_keys.keep(answer, thread_id)
+            kept: SavedKey | None = await ctx.runtime.saved_keys.keep(answer, thread_id, answer.name in replaced)
         except VaultStoreError as error:
             log.warning("saved_key_not_kept", name=answer.name, error=error.message)
             not_kept.append(NotKept(name=answer.name, reason="keychain"))
+            continue
+        if kept is None:
+            not_kept.append(NotKept(name=answer.name, reason="taken"))
     return not_kept
 
 

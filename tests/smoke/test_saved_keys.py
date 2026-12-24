@@ -478,7 +478,7 @@ async def test_a_record_that_cannot_be_written_leaves_nothing_in_the_keychain(
         monkeypatch.setattr(daemon.runtime.store, "kv_update", full_disk)
         with pytest.raises(OSError, match="No space"):
             await daemon.runtime.saved_keys.keep(
-                SecretAnswer(name="DEMO_TOKEN", label=LABEL, kind="secret", value=VALUE), "thr_made_up"
+                SecretAnswer(name="DEMO_TOKEN", label=LABEL, kind="secret", value=VALUE), "thr_made_up", False
             )
         assert keychain.kept == {}
 

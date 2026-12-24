@@ -42,6 +42,8 @@ KEEP_MAX_CHARS: int = MOST_CHARS // 4 * 3 - len('{"value":""}')
 # The fewest a kept secret has: it is masked in every chat, and a run that prints each candidate of a shorter one (a
 # PIN) would see which of them is masked.
 KEEP_MIN_CHARS: int = KNOWN_SECRET_MIN_CHARS
+# How long a run waits for a read that follows a refused one: a Keychain that stays locked holds up no run for long.
+_READ_AGAIN_S: float = 2.0
 
 
 class SavedKey(FrozenModel):
@@ -101,6 +103,7 @@ class SavedKeys:
         self._keychain: SecretStore = keychain
         self._writing: asyncio.Lock = asyncio.Lock()
         self._masking: asyncio.Task[bool] | None = None
+        self._reads: int = 0
         # The names each run was already answered about with the saved keys it may ask by instead.
         self._hinted: set[tuple[str, str]] = set()
 
@@ -114,13 +117,16 @@ class SavedKeys:
         self._hinted |= fresh
         return bool(fresh)
 
-    async def keep(self, answer: SecretAnswer, thread_id: str) -> SavedKey:
-        """Keep the value the chat ``thread_id`` was just given for ``answer.name``, replacing the saved key of that
-        name, and mark the chat's hold as the key's, so that deleting the key ends it too."""
+    async def keep(self, answer: SecretAnswer, thread_id: str, replaces: bool) -> SavedKey | None:
+        """Keep the value the chat ``thread_id`` was just given for ``answer.name``, and mark the chat's hold as the
+        key's, so that deleting the key ends it too. A saved key of that name is replaced when ``replaces``, as its card
+        said; else it stays, and ``None`` says so."""
         value: str = answer.value.strip()
         now: float = time.time()
         async with self._writing:
             old: SavedKey | None = next((key for key in await self.keys() if key.name == answer.name), None)
+            if old is not None and not replaces:
+                return None
             saved: SavedKey = SavedKey(
                 id=secrets.token_hex(8) if old is None else old.id,
                 name=answer.name,
@@ -184,15 +190,18 @@ class SavedKeys:
         """Read every kept value and mask it; the task that does it, which says whether none was left unread. After one
         that left some (a Keychain still locked as the Mac started) the next call reads again."""
         done: asyncio.Task[bool] | None = self._masking
-        if done is None or (done.done() and (done.cancelled() or done.exception() is not None or not done.result())):
-            self._masking = asyncio.create_task(self._mask_all(), name="saved-key-masks")
-        assert self._masking is not None
+        if done is not None and not (done.done() and (done.cancelled() or done.exception() or not done.result())):
+            return done
+        self._reads += 1
+        self._masking = asyncio.create_task(self._mask_all(), name="saved-key-masks")
         return self._masking
 
     async def masked(self) -> None:
-        """Return once the kept values are masked, or the Keychain did not give them."""
-        # Shielded: a run stopped while it waits must not end the read the other runs wait on.
-        await asyncio.shield(self.mask_in_background())
+        """Return once the kept values are masked, or the Keychain did not give them. A read again after a refused one
+        is waited for no longer than :data:`_READ_AGAIN_S`, and goes on behind the run."""
+        reading: asyncio.Task[bool] = self.mask_in_background()
+        # ``wait`` never cancels it: a run stopped while it waits must not end the read the other runs wait on.
+        await asyncio.wait({reading}, timeout=None if self._reads == 1 else _READ_AGAIN_S)
 
     async def aclose(self) -> None:
         if self._masking is not None:
@@ -207,7 +216,7 @@ class SavedKeys:
             # is asked for, and not the work of a Mac that may never use one.
             log.error("saved_keys_unreadable", error=error.message)
             return False
-        # At once, so that a Keychain nobody answers holds the first run for one wait, not one for each key.
+        # At once, so that a Keychain nobody answers is waited for once, not once for each key.
         return all(await asyncio.gather(*(self._mask_one(key) for key in keys)))
 
     async def _mask_one(self, key: SavedKey) -> bool:

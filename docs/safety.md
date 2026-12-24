@@ -998,7 +998,8 @@ checks hold for such a run, and neither asks you:
   - A mask lasts at least 24 hours from when the value was last given or filled (item 3776), and a daemon started
     again while a chat still holds a card's value masks it again. Then the daemon forgets it: a copy a command made of
     it (in a project's `.env`, a tool's login) prints bare. A kept value is masked for as long as it is kept,
-    but for a text field's (a user name, an id), which is no secret and is masked while a chat holds it.
+    but for a text field's (a user name, an id), which is no secret and is masked while a chat holds it. The run says
+    which kind a field is: a box that shows what you type is a text field, so type no password or token there.
   - The card's plain decision refuses a yes with no value. A value shorter than 4 characters is refused, with that reason
     on the card and in the run's tool result, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
