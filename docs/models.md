@@ -397,9 +397,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   and is rounded to `low` where it does not. A model without adaptive thinking (the 4.5 generation and older) runs
   without thinking at its default level. The prompt is cached from one step of a run to the next (for five minutes, or an hour:
   below), and from one run of a chat to the next: the system prompt is the same bytes from one message of a chat to the next (the
-  time of day, the notes recalled for the message and the skills that fit it go in
-  a note under the message, item 404, and so does how the run was started, by the owner, a schedule, a watcher, a
-  phone's message or another run, with what that asks of it, item 1219), so the cache holds the instructions and the history up to the message.
+  day and time of day, the notes recalled for the message and the skills that fit it go in
+  a note under the message, items 404 and 4054, and so does how the run was started, by the owner, a
+  schedule, a watcher, a phone's message or another run, with what that asks of it, item 1219, when it differs from
+  the newest such note the chat holds), so the cache holds the instructions and the history up to the message.
   What the instructions list moves between two messages of a chat (a skill learned meanwhile, an MCP server that
   connected, a bot made, Dot Next opened or closed on the phone, the day), so a chat keeps the instructions its first
   message was sent with (item 2268, `agent/prompt_pin.py`, `[agent] pinned_instructions`): the parts that list what the

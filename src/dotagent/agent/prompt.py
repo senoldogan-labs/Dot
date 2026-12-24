@@ -1135,8 +1135,27 @@ def started_note(inputs: PromptInputs) -> str:
     """How this run was started and what that asks of it, stored under its goal with the turn note (item 1219), not
     in the system prompt: a chat whose runs come from the app, a schedule or a phone changed its system prompt from one
     run to the next, and the provider read the whole prompt again at full price (5 of 26 cold first steps within an
-    hour on 2026-11-17). Each run's note says it replaces the earlier runs' notes, which stay in the history."""
+    hour on 2026-11-17). Each run's note says it replaces the earlier runs' notes, which stay in the history; a run
+    started as the newest note in the chat already says is told nothing (:func:`started_to_tell`, item 4054)."""
     return "\n".join([_STARTED_LEAD, *(f"- {line}" for line in _started_lines(inputs))])
+
+
+def started_to_tell(started: str, said: Sequence[str]) -> str:
+    """What a run tells under its goal of how it was started: ``started`` (:func:`started_note`), unless the newest
+    such note among ``said`` (the user messages its chat's history holds, oldest first) is that note word for word
+    (item 4054). A run started otherwise than the one before it is told whole, so a chat that goes from the app to
+    a schedule and back is told at each turn; a note a summary folded away stands in no message and is told again.
+    "" when nothing is to be told."""
+    for text in reversed(said):
+        at: int = text.rfind(_STARTED_LEAD)
+        if at == -1:
+            continue
+        # In a text that holds several such notes (a session's messages in one), the last of them is the newest; it
+        # ends where the next note of its message begins, or at the message's end.
+        rest: str = text[at:]
+        end: int = rest.find("\n\n[system note]")
+        return "" if (rest if end == -1 else rest[:end]) == started else started
+    return started
 
 
 def _left_out_line(left_out: int) -> str:
@@ -1368,8 +1387,9 @@ def _ending(mode: RunMode, tool_names: Sequence[str]) -> str:
 
 
 def clock_note(now: datetime) -> str:
-    """The note after a run's goal that gives the time of day, which the system prompt leaves out."""
-    return f"[system note] It is now {now:%H:%M} {now:%Z}."
+    """The note after a run's goal that gives the day and the time of day, which the system prompt leaves out: a
+    chat that goes on for days is told which day each message came on (item 4054)."""
+    return f"[system note] It is now {now:%A %Y-%m-%d %H:%M} {now:%Z}."
 
 
 # What changes from one message of a chat to the next goes under the message, not into the instructions (item 404): the
@@ -1449,7 +1469,7 @@ def recalled_again(
 def turn_note(
     now: datetime, notes: Sequence[str], left_out: int, skills: Sequence[Skill], forgotten: Sequence[str]
 ) -> str:
-    """The note stored after a message of a chat (item 404): the time of day (:func:`clock_note`) and
+    """The note stored after a message of a chat (item 404): the day and time (:func:`clock_note`) and
     :func:`recalled_note`. Stored with the conversation, it is the same bytes at the next message, so the provider's
     cache holds up to the message after it."""
     recalled: str = recalled_note(notes, left_out, skills, forgotten)
