@@ -189,6 +189,8 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# A test that hangs says where after five minutes, and goes on: the job's own limit would end it with no word of it.
+faulthandler_timeout = 300
 testpaths = ["tests"]
 # tests/unit and tests/smoke have modules of the same name, so each is imported by its path; a smoke test that borrows
 # from another finds it on tests/smoke. A mark that is not registered below fails, as a mistyped one would select a
