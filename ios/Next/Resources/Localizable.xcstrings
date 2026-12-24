@@ -2537,6 +2537,18 @@
         }
       }
     },
+    "A task could not go on": {
+      "comment": "Remote notification: fixed words shown by iOS",
+      "extractionState": "manual",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir görev devam edemedi"
+          }
+        }
+      }
+    },
     "A task failed": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",

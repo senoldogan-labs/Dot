@@ -10,6 +10,7 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from typing import cast
 
 import httpx
 import pytest
@@ -26,7 +27,9 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
+from dotagent.server import daemon as daemon_module
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.store.db import Store
@@ -813,3 +816,148 @@ async def test_a_record_that_cannot_be_read_is_put_aside_before_anything_is_writ
         assert await runtime.store.kv_get("plan_limit_resumes.unreadable") == '{"entries": 3}'
         await manager.stop_chat(run.thread_id)
         assert await runtime.store.kv_get("plan_limit_resumes.unreadable") == '{"entries": 3}'
+
+
+async def _told(tells: asyncio.Queue[EventRecord]) -> list[tuple[str, str]]:
+    return [
+        (str(told.data["title"]), str(told.data["text"])) for told in [tells.get_nowait() for _ in range(tells.qsize())]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("call", "goes_on"),
+    [
+        (
+            InterruptedCall(tool="shell", arguments="{}", kind="shell", end="cut_off", result="", flags=("release",)),
+            False,
+        ),
+        (InterruptedCall(tool="browser_act", arguments="{}", kind=None, end="cut_off", result=""), False),
+        (InterruptedCall(tool="shell", arguments="{}", kind="shell", end="cut_off", result=""), True),
+        (
+            InterruptedCall(tool="shell", arguments="{}", kind="shell", end="succeeded", result="", flags=("release",)),
+            True,
+        ),
+    ],
+)
+async def test_a_run_cut_while_it_may_have_sent_something_waits_for_the_owner(
+    monkeypatch: pytest.MonkeyPatch, call: InterruptedCall, goes_on: bool
+) -> None:
+    """Item 4155: a push with no result may have gone out, and a second one would go too. The daemon's start holds such
+    a run back (item 1854); the reset does now as well, and the owner is told and may still go on by hand."""
+    resets_at: float = time.time() + 3600
+
+    async def cut(runtime: Runtime, run: RunRecord) -> tuple[InterruptedCall, ...]:
+        return (call,)
+
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, _client):
+        run: RunRecord = await _limited(manager, resets_at)
+        monkeypatch.setattr(manager_module, "interrupted_calls", cut)
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as tells:
+            assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(goes_on)
+            told: list[tuple[str, str]] = await _told(tells.queue)
+        assert await manager.auto_resume_at(run.id) is None
+        if goes_on:
+            assert told == []
+            return
+        [(title, text)] = told
+        assert title == "Görev devam edemedi" and "iki kez olmasın" in text and "Şimdi sürdür" in text
+        by_hand: RunRecord = await manager.resume(run.id)
+        assert (await _ended(manager, by_hand.id)).status == "done"
+
+
+@pytest.mark.parametrize(
+    ("ran", "shows", "goes_on"), [("yolo", "ask", "ask"), ("ask", "yolo", "ask"), ("yolo", None, "yolo")]
+)
+async def test_a_run_goes_on_no_freer_than_its_chat_shows(ran: str, shows: str | None, goes_on: str) -> None:
+    """Item 4155: a chat the owner set from yolo to ask while its task waited went on in yolo."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, client):
+        run: RunRecord = await manager.start(
+            GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, ran, False, ()
+        )
+        assert (await _ended(manager, run.id)).status == "failed"
+        kept = await runtime.store.chat_choices(run.thread_id)
+        assert kept is not None
+        picked = {**kept.model_dump(), "approvals": shows}
+        changed: httpx.Response = await client.patch(f"/api/threads/{run.thread_id}", json={"choices": picked})
+        assert changed.status_code == 204, changed.text
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
+        resumed: RunRecord = (await _runs(runtime, run.thread_id))[1]
+        assert resumed.approvals == goes_on, resumed
+
+
+async def test_a_chat_that_cannot_be_read_does_not_hold_up_the_others() -> None:
+    """Item 4155: one row that does not decode ended the daemon's loop, and no waiting run went on until a restart."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_STEP, _limit(resets_at), _limit(resets_at + 1), _FINISH])) as (
+        runtime,
+        manager,
+        _client,
+    ):
+        broken: RunRecord = await _limited(manager, resets_at)
+        whole: RunRecord = await _limited(manager, resets_at + 1)
+        await runtime.store._db.execute(
+            'UPDATE messages SET body = \'{"role": "nobody"}\' WHERE thread_id = ? AND seq = 1', (broken.thread_id,)
+        )
+        await runtime.store._db.commit()
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as tells:
+            assert await manager.resume_due(resets_at + 1 + _AFTER_RESET_S) == 1
+            [(title, text)] = await _told(tells.queue)
+        assert title == "Görev devam edemedi" and "okunamıyor" in text
+        assert await manager.auto_resume_at(broken.id) is None
+        assert len(await _runs(runtime, whole.thread_id)) == 2
+
+
+async def test_the_daemon_looks_again_after_a_look_that_broke(monkeypatch: pytest.MonkeyPatch) -> None:
+    looks: list[float] = []
+    stopping: asyncio.Event = asyncio.Event()
+
+    class _Breaks:
+        async def resume_due(self, now: float) -> int:
+            looks.append(now)
+            if len(looks) == 3:
+                stopping.set()
+            raise ValueError("a fault nobody thought of")
+
+    monkeypatch.setattr(daemon_module, "_PLAN_TICK_S", 0.01)
+    async with asyncio.timeout(_WAIT_S):
+        await daemon_module._plan_resume_loop(cast(RunManager, _Breaks()), stopping)
+    assert len(looks) == 3
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_a_resume_by_hand_that_is_refused_leaves_the_run_waiting(stopped: bool) -> None:
+    """Item 4155: a tap on Resume now before the reset is refused while the plan's window is still used up, and took the
+    run out of the wait all the same. A Stop meanwhile still takes it out."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (_runtime, manager, _client):
+        run: RunRecord = await _limited(manager, resets_at)
+        real_go_on = manager._go_on
+
+        async def refused(*_: object) -> RunRecord:
+            if stopped:
+                await manager.stop_chat(run.thread_id)
+            raise RunConflict("the model cannot answer", {})
+
+        manager._go_on = refused  # type: ignore[method-assign]
+        for tap in (lambda: manager.resume(run.id), lambda: manager.resume_on(run.id, SCRIPTED_MODEL)):
+            with pytest.raises(RunConflict):
+                await tap()
+            assert await manager.auto_resume_at(run.id) == (None if stopped else resets_at + _AFTER_RESET_S)
+        manager._go_on = real_go_on  # type: ignore[method-assign]
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(not stopped)
+
+
+@pytest.mark.parametrize(("source", "told"), [(SCHEDULE_SOURCE, True), (UI_SOURCE, False)])
+async def test_the_owner_hears_when_a_run_they_did_not_start_takes_the_place_of_a_waiting_one(
+    source: str, told: bool
+) -> None:
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH])) as (runtime, manager, _client):
+        run: RunRecord = await _limited(manager, resets_at)
+        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as tells:
+            other: RunRecord = await _start(manager, run.thread_id, source)
+            words: list[tuple[str, str]] = [one for one in await _told(tells.queue) if one[0] == "Görev devam edemedi"]
+        assert await manager.auto_resume_at(run.id) is None
+        assert [("başka bir iş" in text) for _, text in words] == ([True] if told else [])
+        await _ended(manager, other.id)

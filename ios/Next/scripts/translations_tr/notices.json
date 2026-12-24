@@ -8,6 +8,7 @@
   "A schedule did not run": "Zamanlanmış bir görev çalışmadı",
   "A schedule was switched off": "Zamanlanmış bir görev kapatıldı",
   "A schedule's task was not tried again": "Zamanlanmış bir görev yeniden denenmedi",
+  "A task could not go on": "Bir görev devam edemedi",
   "A task has ended": "Bir görev sona erdi",
   "A task makes no progress": "Bir görev ilerlemiyor",
   "A task was stopped": "Bir görev durduruldu",

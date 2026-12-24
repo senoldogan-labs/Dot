@@ -2360,6 +2360,20 @@ def _untouched_at_limit(error: BaseException, follow: _Follow | None, resumed: C
     return follow.heard == 0 or (resumed is not None and follow.heard == resumed.seen)
 
 
+async def _stays_at_limit(
+    error: BaseException, follow: _Follow | None, resumed: ChatSession | None, agent: AgentRun, chat: ChatSession | None
+) -> bool:
+    """Whether the chat's file, which holds ``chat``, stays as it was (:func:`_untouched_at_limit`). The session it
+    names may hold what ``agent``'s run read before a new one began: it is marked then, so that the run that goes on by
+    itself after the reset does not take it for a clean one (item 4155)."""
+    if not _untouched_at_limit(error, follow, resumed):
+        return False
+    if chat is not None and agent.gate.tainted and not chat.tainted:
+        marked_chat: ChatSession = chat.model_copy(update={"tainted": True})
+        await asyncio.to_thread(write_chat, chat_path(agent.run.thread_id), marked_chat)
+    return True
+
+
 async def _write_marked(store: Store, thread_id: str, session: ChatSession) -> None:
     """Keep ``session`` for the chat ``thread_id``, its places marked in the chat as it is stored (item 4060)."""
     messages: list[Message] = await store.load_messages(thread_id, 0)
@@ -2622,7 +2636,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
         # reached, so that the next message starts it anew from a note, which is tried again then. Neither it nor a
         # new session with less of the run stands in for the note now. The plan's limit (item 4059) keeps it too, not
         # as stopped.
-        kept = kept or _untouched_at_limit(error, following, resumed)
+        kept = kept or await _stays_at_limit(error, following, resumed, agent, chat)
         ended: ChatSession | None = kept_session(
             None if kept else following,
             shares_session=shares_session,

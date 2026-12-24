@@ -81,6 +81,8 @@ _GRACE_S: int = 3
 # more, so 256 leaves room for them; one past the cap is answered 503 and its connection closed, so a crowd of slow
 # clients cannot take every worker.
 MAX_CONCURRENCY: int = 256
+# How often the runs that wait for the plan's reset are looked at (item 4066).
+_PLAN_TICK_S: float = 15.0
 # How often the daemon looks whether Dot works, to hold the Mac awake for it (item 1671).
 _AWAKE_LOOK_S: float = 2.0
 _AWAKE_LOOKAHEAD_S: float = 3 * 60
@@ -475,14 +477,17 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
 
 
 async def _plan_resume_loop(manager: RunManager, stopping: asyncio.Event) -> None:
-    """Every 15 s, go on with the runs whose plan reset has passed (item 4066); a failed tick is logged."""
+    """Every :data:`_PLAN_TICK_S`, go on with the runs whose plan reset has passed (item 4066). A failed tick is logged,
+    whatever failed: the runs of the other chats wait for the next one (item 4155)."""
     while not stopping.is_set():
         try:
             await manager.resume_due(time.time())
         except (DotError, sqlite3.Error) as exc:
             log.warning("plan_limit_resume_tick_failed", error=str(exc))
+        except Exception:
+            log.exception("plan_limit_resume_tick_broke")
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stopping.wait(), 15.0)
+            await asyncio.wait_for(stopping.wait(), _PLAN_TICK_S)
 
 
 def _log_plan_resume_end(task: asyncio.Task[None]) -> None:

@@ -551,7 +551,8 @@ stops the start with an error that says so (item 3682). A run you
 stopped is never resumed by the daemon on its own, by Stop, Ctrl-C or the emergency stop (a run of yours that the
 emergency stop ended after a step can be gone on with as any you stopped; a helper's cannot):
 Continue resumes it, and your next message starts a run of its own that is told the
-run was stopped (above). The resumed run keeps the approval mode, the taint,
+run was stopped (above). The resumed run keeps the approval mode (or takes the chat's, where you have set a stricter
+one there since, item 4155), the taint,
 the plan, the ledger and the proof checks (below) of the run it goes on from, and asks what that mode asks. Old posts
 and mentions are still treated as outside content, not your instructions, when their work continues or is restarted
 on a different model. If pruning erased a previously resumed task's source history, Continue judges the run by the
