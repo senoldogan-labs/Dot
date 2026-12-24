@@ -16,8 +16,9 @@ import re
 import shlex
 import tempfile
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import takewhile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -1444,7 +1445,10 @@ class ShellScope:
     ``builtins_off``: the name is looked up outside the shell (``command``, ``env``, ``=echo``, a ``disable``), so a
     builtin's name there is an outside program's. ``descriptors`` are the inputs ``exec`` opened on a descriptor
     (``exec 3<<<'...'``), by descriptor, that a later command may read (``sh <&3``, item 4073). ``left`` is one list for
-    every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first."""
+    every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first.
+    ``filled``: this is the second reading of the line (:func:`_read_twice`), where an ``eval`` also leaves what its
+    line does with its variables put in; ``respelled``, one list for every scope too, is not empty once one was met
+    whose variables make another line of it."""
 
     cwds: tuple[Path, ...]
     workspace: Path
@@ -1460,6 +1464,8 @@ class ShellScope:
     builtins_off: bool
     descriptors: tuple[tuple[str, tuple[_Source, ...]], ...] = ()
     left: list[int] = field(default_factory=list, compare=False)
+    filled: bool = False
+    respelled: list[bool] = field(default_factory=list, compare=False)
 
 
 @dataclass(frozen=True)
@@ -3018,22 +3024,13 @@ def _scope_run_in_place(words: list[str], scope: ShellScope) -> ShellScope:
         given: bool = any(_descriptor_file(word) or word == "/dev/stdin" for word in words[1:])
         return _with_places(scope, [*scope.cwds, Path.home()]) if given else scope
     line: str = _eval_line(words[1:])
-    # As written, with what the line itself sets, and with each value its variables held before it (``eval $x``).
     left: ShellScope = _line_scope(line, scope)
-    for spelled in _expansions(line, scope) or ():
-        if spelled != line:
-            left = _with_unknown_values(_line_scope(spelled, left), left.variables)
+    spellings: list[str] = [spelled for spelled in _expansions(line, scope) or () if spelled != line]
+    if spellings and not scope.filled:
+        scope.respelled.append(True)
+    for spelled in spellings if scope.filled else ():
+        left = _line_scope(spelled, left)
     return left
-
-
-def _with_unknown_values(scope: ShellScope, before: Mapping[str, tuple[str, ...]]) -> ShellScope:
-    """``scope`` with each variable it gave a value beyond those of ``before`` also holding one that only the running
-    line knows: the names in a line that a variable holds were filled in when it was set, which may be too early."""
-    values: dict[str, tuple[str, ...]] = {
-        name: held if held == before.get(name) else _kept_values((*held, _SUBSTITUTED))
-        for name, held in scope.variables.items()
-    }
-    return replace(scope, variables=values)
 
 
 def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
@@ -7192,6 +7189,16 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     return findings
 
 
+def _read_twice(judge: Callable[[ShellScope], list[Finding]], scope: ShellScope) -> list[Finding]:
+    """What ``judge`` finds in a whole line: with what each ``eval`` in it leaves as its line is written, and, where the
+    variables of one make another line of it (``x='cd ~'; eval $x``), once more with what that line leaves too. The
+    second reading only adds findings, so nothing the line as written shows is lost to a value put in (item 4073)."""
+    findings: list[Finding] = judge(scope)
+    if scope.respelled:
+        findings = [*findings, *judge(replace(scope, filled=True, left=[]))]
+    return findings
+
+
 def _merge(findings: list[Finding]) -> ShellAssessment:
     changes: tuple[str, ...] = tuple(dict.fromkeys(path for finding in findings for path in finding.changes))
     judged: list[Finding] = [finding for finding in findings if finding.reason != _CHANGES]
@@ -7249,7 +7256,7 @@ def assess_shell(
     what it gave (item 727): no shell runs it, and no word of it is judged."""
     if "\0" in command:
         raise NulCharacterError("a command line cannot hold a NUL character", {})
-    return _merge(_assess_all(command, _scope(cwd, workspace, protected, dot_paths)))
+    return _merge(_read_twice(partial(_assess_all, command), _scope(cwd, workspace, protected, dot_paths)))
 
 
 def typed_lines(pending: str | None, text: str) -> tuple[tuple[str | None, ...], str | None]:
@@ -7286,9 +7293,8 @@ def assess_typed(
 ) -> ShellAssessment:
     """``lines`` submitted at a terminal (as :func:`typed_lines` gives them), judged as one script run in ``cwd``; a
     line that cannot be told runs code that cannot be judged."""
-    findings: list[Finding] = _assess_all(
-        "\n".join(line for line in lines if line is not None), _scope(cwd, workspace, protected, dot_paths)
-    )
+    script: str = "\n".join(line for line in lines if line is not None)
+    findings: list[Finding] = _read_twice(partial(_assess_all, script), _scope(cwd, workspace, protected, dot_paths))
     if None in lines:
         findings.append(
             _unknown("the terminal line holds text Dot did not type or keys that edit it, so what it runs is unknown")
@@ -7305,7 +7311,8 @@ def assess_applescript(
     dot_paths: tuple[Path, ...],
 ) -> ShellAssessment:
     """Classify an AppleScript or JXA ``script``; the shell commands it spells out are judged like shell lines."""
-    return _merge(_applescript_findings(script, _scope(cwd, workspace, protected, dot_paths), language))
+    judge: Callable[[ShellScope], list[Finding]] = partial(_applescript_findings, script, language=language)
+    return _merge(_read_twice(judge, _scope(cwd, workspace, protected, dot_paths)))
 
 
 def script_reaches_shell(script: str) -> bool:
