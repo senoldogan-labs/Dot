@@ -8,7 +8,8 @@ import SwiftUI
 private let detailCharacters: Int = 48
 
 /// The line's words for what the run does now; `nil` while words are being written in sight (the line steps aside).
-func workLineWords(_ now: WorkNow) -> String? {
+/// With those words hidden (`wordsInSight` false, item 4117) the line says Writing, so the chat is not left silent.
+func workLineWords(_ now: WorkNow, wordsInSight: Bool) -> String? {
     switch now {
     case .queued: String(localized: "Waiting to start", comment: "Work line: a queued run has not started")
     case .typing: String(localized: "Typing", comment: "Work line: the run waits for its model to answer")
@@ -24,7 +25,8 @@ func workLineWords(_ now: WorkNow) -> String? {
             ? String(localized: "Handed to a helper", comment: "Work line: work handed to a helper (plain words: never 'subagent' or 'delegate')")
             : String(localized: "Waiting for \(agent)", comment: "Work line: work handed to an agent; the argument is its name")
     case .told(let words): middleCut(words, 90)
-    case .writing: nil
+    case .writing:
+        wordsInSight ? nil : String(localized: "Writing", comment: "Work line: the run is writing its words, which stay hidden until they are whole")
     case .waitingForYou: String(localized: "Waiting for you", comment: "Work line: an approval or a question waits for the owner")
     case .waitingAway: String(localized: "Waiting for you to step away from the Mac", comment: "Work line: a step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac")
     case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
@@ -172,13 +174,13 @@ enum ChatWorkLine: Equatable, Sendable {
 /// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
 /// always need the live line, even with steps visible (item 1919), as a summary under way (item 3762) and a call being
 /// written (item 4008) do, which have no row. The answer in sight speaks for itself.
-func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
+func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool, wordsInSight: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
         return .waiting(words: words, canEnd: step.tool == "wait_until")
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
-    if now == .writing { return .none }
+    if now == .writing { return wordsInSight ? .none : .live }
     if case .callWait = now { return .live }
     return linesTheWork || [.queued, .typing, .preparing, .compacting].contains(now) ? .live : .none
 }
@@ -212,10 +214,12 @@ struct WorkLineView: View {
     let face: WorkLineFace
     let since: Date
     let toggle: () -> Void
+    /// Whether the words being written stand in the chat (item 4117). Hidden, the line says Writing.
+    let wordsInSight: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        if let words = summary.flatMap({ summarySays(now) ? middleCut($0, 90) : nil }) ?? workLineWords(now) {
+        if let words = summary.flatMap({ summarySays(now) ? middleCut($0, 90) : nil }) ?? workLineWords(now, wordsInSight: wordsInSight) {
             Button(action: toggle) {
                 HStack(spacing: Space.xs) {
                     // The face, never a tool's mark: the words say what the work is (item 2472).
