@@ -1133,6 +1133,8 @@ struct HomeList: View {
         }
         let sections: (pinned: [ChatListItem], rest: [ChatListItem]) = homeSections
         LazyVStack(spacing: 0) {
+            // A row is known by its place in one of the two lists, never by an id of its own: with one, a chat that was
+            // pinned or unpinned moved to the other list with its old mark and its old menu.
             FoldedRows(
                 section: "home.pinned", items: sections.pinned, id: \.id, kept: { homeRowKept($0) },
                 current: { selection?.bot == $0.id }
@@ -1206,7 +1208,6 @@ struct HomeList: View {
         .buttonStyle(RowPressStyle())
         .background(selection?.bot == group.id ? Tone.nested : Color.clear)
         .contextMenu { groupMenu(group) }
-        .id(group.id)
         .accessibilityIdentifier("home.team.\(group.team.record.name)")
     }
 
@@ -1229,12 +1230,12 @@ struct HomeList: View {
         .buttonStyle(RowPressStyle())
         .background(selection?.bot == bot.id ? Tone.nested : Color.clear)
         .contextMenu { menu(bot) }
-        .id(bot.id)
     }
 
     /// Dot's row (item 3625): an ordinary plain chat row, like the other bots' (`BotRowView`, whose
     /// `home.bot.dot` identifier and `botLabel` it keeps), pinned at the top of All for good — no swipe to hide
-    /// it, and its menu (`menu(dot)`) offers no pin, hide or delete. A tap opens the chat the row describes,
+    /// it, and its menu (`menu(dot)`) offers no pin, hide or delete, so it wears no pin mark either: one kept from when
+    /// it could be pinned could never be taken off. A tap opens the chat the row describes,
     /// as the large centred face it replaces did.
     private func dotRow(_ dot: Bot) -> some View {
         let muted: Bool = model.mutedBots.contains(dot.id)
@@ -1242,7 +1243,7 @@ struct HomeList: View {
         return Button {
             open(BotRoute(bot: dot.id, thread: stand.chat.thread, find: nil, arrivesFromHome: true))
         } label: {
-            BotRowView(bot: dot, stand: stand, muted: muted, pinned: model.pinnedBots.contains(dot.id), now: .now)
+            BotRowView(bot: dot, stand: stand, muted: muted, pinned: false, now: .now)
         }
         .buttonStyle(RowPressStyle())
         .background(selection?.bot == dot.id ? Tone.nested : Color.clear)
