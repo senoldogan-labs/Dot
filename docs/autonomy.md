@@ -229,7 +229,8 @@ for more; `--proof-timeout S` for their limit) or `proof: [{"command": ..., "tim
 A check is only ever added: nothing changes or removes one, so a run
 cannot soften what it is held to. A chat or a research run (no `shell`, no `finish` to hold), a run on the Claude plan
 or OpenCode (whose turns end in their own program) is refused checks, and the start of a run of an agent, a team or
-a loop takes none from you; a run that goes on from another (resumed, or handed a failed or blocked run's note) keeps that run's checks.
+a loop takes none from you; a run that goes on from another (resumed, or handed a failed or blocked run's note from the
+queue) keeps that run's checks.
 
 When the run calls `finish` with success, after the reminders of an open plan and before the goal check (with goal
 mode on or off), Dot runs every check as a `shell` call of the run itself: one step in the conversation, made by Dot
@@ -494,7 +495,12 @@ and keep an eye on the token count of a long one (`--verbose`, or **This chat** 
 failed, or that you stopped after it had taken a step (item 2278), can go on where it stopped: **Continue** at its end
 on the phone, `dotx resume RUN_ID` (in this terminal, like `dotx run`), or `POST /api/runs/{id}/resume` (optionally
 with `{"model": "provider:model"}` to continue on another model, item 4048). A
-message that waited in that chat's queue or came by a channel, after a blocked, failed or cut-off run, is handed the same note.
+message that waited in that chat's queue, or that a channel put there, after a blocked, failed or cut-off run, is handed
+the same note. A message you type after such a run (in the app, by voice or with `dotx`) is told in front of your words
+how that run ended and after how many steps, in Dot's own words and counts, and your message decides whether to go on
+(item 4063). When that run's plan has open steps, the new run takes the plan, and starts untrusted when that
+run ended so. It resumes nothing: it takes neither the ledger, the proof checks nor the outcomes that run owed. A photo you show Dot by voice and a message a channel
+starts a run with at once are told nothing.
 After a run you stopped, your next message in its chat is told so in front of your words, whichever way it is sent:
 that the run was stopped and after how many steps, how many calls of the step it was in were cut, and what
 your message means. The note is Dot's own words and counts; nothing the stopped run read or wrote is repeated in it
@@ -613,9 +619,9 @@ on each run whose change went back, the run that first changed the file: the aut
 `dotx autonomy report [--days N]` (7 by default; item 2425) says how autonomous Dot was, from what its tasks really did,
 reading the store only:
 
-- **A task** is a run no other run started (no parent run) that ended (done, blocked, failed or cancelled), from one of
-  the sources: **chat** (`ui`, `cli`, `imessage`), **routine** (`schedule`, `watcher`) and **initiative** (`initiative`,
-  `reply`, `mention`). Evals, code reviews, resumed and delegated runs,
+- **A task** is a run no other run started (no parent run) whose end is stored (a run at work or queued, or held for
+  your answer, is not counted yet; one that ended waiting for you is), from one of the sources: **chat** (`ui`, `cli`, `imessage`), **routine**
+  (`schedule`, `watcher`) and **initiative** (`initiative`, `reply`). Evals, code reviews, resumed and delegated runs,
   helpers' reports and notes are no task.
 - **Verified completion**: the share of tasks that ended done with a check that passed: the last look at the run's proof
   commands passed every one of them, or its goal check found the goal achieved.

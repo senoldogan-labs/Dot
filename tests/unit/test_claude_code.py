@@ -7,6 +7,7 @@ error say when it resets; a turn's result)."""
 import asyncio
 import json
 import stat
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,11 +29,12 @@ from dotagent.claude_code.models import (
     model_labels,
     models_of_line,
 )
-from dotagent.claude_code.renew import Renewal, seeded
+from dotagent.claude_code.renew import Renewal, seeded, told
 from dotagent.claude_code.run import (
     LOADED_TOOLS,
     LOOKED_UP_CORE,
     REVIEW_LOADED,
+    _untouched_at_limit,
     answered_all,
     claude_argv,
     claude_env,
@@ -86,6 +88,7 @@ from dotagent.claude_code.versions import thinking_display
 from dotagent.core.errors import (
     ClaudeCodeBroke,
     ClaudeCodeError,
+    ClaudePlanLimitError,
     ProviderAuthError,
     ProviderRefusedError,
     ProviderTransportError,
@@ -95,7 +98,6 @@ from dotagent.llm.claude_code import model_info_of
 from dotagent.llm.router import ModelRef, offers_fast_mode
 from dotagent.llm.types import Effort, ImageData, Message, ToolSpec, user_message
 from dotagent.opencode.bridge import Door, new_door
-from dotagent.opencode.run import meanwhile
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
 from dotagent.tools.groups import CORE_GROUP, group_of
@@ -852,19 +854,119 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     assert not starts_tainted(resumed, clean, own_words=False)
     assert starts_tainted(resumed, None, own_words=False) and not starts_tainted(resumed, None, own_words=True)
     history: list[Message] = [user_message("first-turn", ()), user_message("second-turn", ())]
-    assert first_text("Go on.", history, resumed, renewal) == seeded("SEED", "Go on.")
-    assert first_text("Go on.", history, None, None) == meanwhile("Go on.", history)
-    unseen: str = first_text("Go on.", history, resumed, None)
-    assert unseen == meanwhile("Go on.", history[1:]) and "first-turn" not in unseen
-    follow = SimpleNamespace(session_id="s2", heard=4, opened=3, added=1, finish="end_turn", last_input=900, steps=2)
-    saved = kept_session(follow, shares_session=True, resumed=resumed, summary=summary, tainted=True, stopped=False)
-    assert saved == ChatSession(session_id="s2", seen=5, stopped=False, tainted=True, tokens=900, summary=summary)
-    cut = SimpleNamespace(session_id="s2", heard=4, opened=3, added=2, finish="max_tokens", last_input=0, steps=0)
-    assert kept_session(cut, shares_session=True, resumed=resumed, summary=None, tainted=False, stopped=False) is None
-    halted = kept_session(cut, shares_session=True, resumed=resumed, summary=summary, tainted=False, stopped=True)
-    assert halted == ChatSession(session_id="s2", seen=4, stopped=True, tainted=False, tokens=500, summary=summary)
-    assert kept_session(follow, shares_session=False, resumed=None, summary=None, tainted=False, stopped=False) is None
-    assert kept_session(None, shares_session=True, resumed=None, summary=None, tainted=False, stopped=True) is None
+    tell = partial(told, said=[], owner_tokens=6000, tail_tokens=25_000)
+    assert first_text("Go on.", history, resumed, renewal, tell) == seeded("SEED", "Go on.")
+    assert first_text("Go on.", history, None, None, tell) == tell("Go on.", history)
+    unseen: str = first_text("Go on.", history, resumed, None, tell)
+    assert unseen == tell("Go on.", history[1:]) and "first-turn" not in unseen
+    follow = SimpleNamespace(
+        session_id="s2", heard=4, heard_now=4, length=4, finish="end_turn", last_input=900, steps=2
+    )
+    saved = kept_session(
+        follow,
+        shares_session=True,
+        resumed=resumed,
+        summary=summary,
+        tainted=True,
+        stopped=False,
+        answered=True,
+        run_id="run_2",
+    )
+    assert saved == ChatSession(
+        session_id="s2",
+        seen=5,
+        stopped=False,
+        tainted=True,
+        tokens=900,
+        summary=summary,
+        run_id="run_2",
+    )
+    cut = SimpleNamespace(session_id="s2", heard=4, heard_now=4, length=5, finish="max_tokens", last_input=0, steps=0)
+    unkept = kept_session(
+        cut,
+        shares_session=True,
+        resumed=resumed,
+        summary=None,
+        tainted=False,
+        stopped=False,
+        answered=True,
+        run_id="run_2",
+    )
+    assert unkept is None
+    halted = kept_session(
+        cut,
+        shares_session=True,
+        resumed=resumed,
+        summary=summary,
+        tainted=False,
+        stopped=True,
+        answered=False,
+        run_id="run_2",
+    )
+    assert halted == ChatSession(
+        session_id="s2",
+        seen=4,
+        stopped=True,
+        tainted=False,
+        tokens=500,
+        summary=summary,
+        run_id="run_2",
+    )
+    # The plan's limit (item 4059): not stopped, and no answer of the run's to count.
+    limited = kept_session(
+        follow,
+        shares_session=True,
+        resumed=resumed,
+        summary=summary,
+        tainted=False,
+        stopped=False,
+        answered=False,
+        run_id="run_2",
+    )
+    assert limited == ChatSession(
+        session_id="s2",
+        seen=4,
+        stopped=False,
+        tainted=False,
+        tokens=900,
+        summary=summary,
+        run_id="run_2",
+    )
+    helper = kept_session(
+        follow,
+        shares_session=False,
+        resumed=None,
+        summary=None,
+        tainted=False,
+        stopped=False,
+        answered=True,
+        run_id="run_2",
+    )
+    assert helper is None
+    early = kept_session(
+        None,
+        shares_session=True,
+        resumed=None,
+        summary=None,
+        tainted=False,
+        stopped=True,
+        answered=False,
+        run_id="run_2",
+    )
+    assert early is None
+    # A stop that met a resumed session before it took anything of the run in: still the session of the run before.
+    follow.heard = follow.heard_now = 1
+    early_stop = kept_session(
+        follow, shares_session=True, resumed=resumed, summary=None, tainted=False, stopped=True, answered=False,
+        run_id="run_3",
+    )  # fmt: skip
+    assert early_stop is not None and early_stop.run_id == resumed.run_id
+    limit: ClaudePlanLimitError = ClaudePlanLimitError("limit", None, {})
+    # Nothing taken in, by the resumed session (1) or by one started within the run (0): the kept file stays.
+    for heard, untouched in ((1, True), (0, True), (4, False)):
+        assert _untouched_at_limit(limit, SimpleNamespace(heard=heard), resumed) is untouched, heard
+    assert not _untouched_at_limit(RuntimeError(), SimpleNamespace(heard=1), resumed)
+    assert not _untouched_at_limit(limit, None, resumed)
     one: UserInput = UserInput(text="one", files=(), question_id=None, vouches=True, said="one")
     two: UserInput = UserInput(text="two", files=(), question_id=None, vouches=True, said="two")
     queue: asyncio.Queue = asyncio.Queue()

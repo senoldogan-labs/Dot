@@ -113,6 +113,10 @@ async def test_a_refused_run_restarts_in_its_chat_on_the_model_the_owner_picked(
         async with asyncio.timeout(_TIME_LIMIT_S):
             new: RunRecord = await manager.wait(new_id)
         events: list[EventRecord] = await runtime.store.list_events(old.id, 0, 1000)
+        # No message was typed: the task starts again, told nothing of the run before it (item 4063).
+        assert await runtime.store.last_event(new.id, RESUMED_EVENT) is None
+        opening: list[str] = [message.content for message in await runtime.store.load_messages(thread.id, 0)]
+        assert not any("The run that was working in this chat" in content for content in opening)
     assert (new.goal, new.thread_id, new.model, new.source) == (GOAL, thread.id, SCRIPTED_MODEL, UI_SOURCE)
     assert (new.status, new.result) == ("done", "Found one; the report is ready."), new
     assert (new.approvals, new.goal_mode, new.speed) == ("yolo", False, "standard")

@@ -4064,6 +4064,28 @@ class Store:
 
         await self._unit(statements)
 
+    async def fill_result(self, thread_id: str, unfinished: Message, result: Message) -> None:
+        """Put ``result`` in the place of ``unfinished``, the row of a call of the chat with no result yet (item
+        4061): the newest row of that call that still says so, in one transaction; nothing when the chat holds none any
+        more (a rewind, a history written anew without it)."""
+        body: str = (await asyncio.to_thread(self._encoded, [result]))[0]
+
+        async def statements() -> None:
+            row: aiosqlite.Row | None = await self._one(
+                "SELECT seq FROM messages WHERE thread_id = ? AND json_extract(body, '$.tool_call_id') = ?"
+                " AND json_extract(body, '$.content') = ? ORDER BY seq DESC LIMIT 1",
+                (thread_id, unfinished.tool_call_id, unfinished.content),
+            )
+            if row is None:
+                return
+            # Deleted and inserted, not updated, as :meth:`rewrite_messages` does.
+            await self._db.execute("DELETE FROM messages WHERE thread_id = ? AND seq = ?", (thread_id, row["seq"]))
+            await self._db.execute(
+                "INSERT INTO messages(thread_id, seq, body) VALUES(?, ?, ?)", (thread_id, row["seq"], body)
+            )
+
+        await self._unit(statements)
+
     async def replace_messages(self, thread_id: str, messages: Sequence[Message]) -> None:
         """Swap the thread's whole history for ``messages`` in one step: a failure or a stop leaves the old history. The
         history starts a new version (item 282): of the old one, what came before the latest run that started on it is

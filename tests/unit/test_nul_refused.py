@@ -62,6 +62,7 @@ def test_an_opencode_step_with_a_nul_is_refused_and_the_run_goes_on(
         queue=asyncio.Queue(),
         door="dot_1a2b3c4d_",
         silence_s=600.0,
+        chat=SimpleNamespace(),  # type: ignore[arg-type]  # a refused step keeps no call in the chat
     )
     follow.calls[("msg_1", "call_1")] = _Call(tool=action, arguments=arguments)
     event: PermissionAsked = PermissionAsked(

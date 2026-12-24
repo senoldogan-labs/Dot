@@ -18,10 +18,11 @@ from pydantic import JsonValue
 
 from dotagent.agent.authorization import StepDecision
 from dotagent.agent.prompt import PromptSection
+from dotagent.claude_code.renew import told
 from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.core.types import JsonObject
-from dotagent.llm.types import ImageData, assistant_message, user_message
+from dotagent.llm.types import ImageData, Message, assistant_message, user_message
 from dotagent.opencode.bridge import door_name, mcp_result, session_rules
 from dotagent.opencode.events import (
     Compacted,
@@ -47,7 +48,6 @@ from dotagent.opencode.run import (
     harness_text,
     instruction_entries,
     local_target,
-    meanwhile,
     permission_action,
     step_result,
     turned_down,
@@ -407,11 +407,12 @@ def test_a_run_outside_yolo_gets_a_server_of_its_own_in_its_sandbox(tmp_path: Pa
 
 
 def test_a_new_session_hears_what_the_chat_said_meanwhile() -> None:
-    assert meanwhile("Go on.", []) == "Go on."
-    said: str = meanwhile("Go on.", [user_message("Plan a trip.", ()), assistant_message("To where?", None, ())])
+    assert told("Go on.", [], [], 6000, 25_000) == "Go on."
+    heard: list[Message] = [user_message("Plan a trip.", ()), assistant_message("To where?", None, ())]
+    said: str = told("Go on.", heard, [], 6000, 25_000)
     assert said == (
-        "Earlier in this conversation, with another assistant:\n\nuser: Plan a trip.\n\nassistant: To where?\n\n"
-        "Now:\n\nGo on."
+        "Earlier in this conversation, which this session has not seen:\n\n## The newest messages of this "
+        "conversation\n\nDot's note: Plan a trip.\n\nDot: To where?\n\nNow:\n\nGo on."
     )
 
 
