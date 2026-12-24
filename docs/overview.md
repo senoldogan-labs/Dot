@@ -157,6 +157,8 @@ a rebuild, a bug hunt and a launch (MIT, by Jake Schincariol).
 - [Apps, MCP servers, skills and plugins](extending.md)
 - [Configuration](configuration.md)
 - [Development](development.md): how a change is checked and lands
+- [Product principles](product.md), [Design principles](design.md) and the [threat model](threat-model.md): what a
+  change is judged by
 - [Releasing and measuring the agent](operations.md)
 - [Status and known limits](limits.md)
 - [Maturity: what was last proven on the real Mac](maturity.md)

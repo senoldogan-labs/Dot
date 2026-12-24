@@ -31,6 +31,10 @@
 /REVIEW.md @senoldogann
 /tests/review_checks.md @senoldogann
 /src/dotagent/pr_review/ @senoldogann
+# What a change is judged by (item 4032).
+/docs/product.md @senoldogann
+/docs/design.md @senoldogann
+/docs/threat-model.md @senoldogann
 # What the agents that work here take as their instructions, settings and hooks, the pre-push review among them.
 /CLAUDE.md @senoldogann
 # One not there yet counts when a change adds it, and an instruction file counts at any depth (item 2597).

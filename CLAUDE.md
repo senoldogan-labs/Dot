@@ -4,4 +4,6 @@
   how a change lands.
 - Point `DOT_HOME`, `DOT_LOG_DIR` and `DOT_CHROME_DIR` at throwaway folders for every test run and every `dotx` you run.
 - `PLAN.md`, `reports/` and `config.toml` are the owner's local files: never commit them.
+- Judge a change by [product](docs/product.md), [design](docs/design.md) and the [threat model](docs/threat-model.md);
+  prove it works with the `verify` skill.
 - An item's records: [roadmap/README.md](roadmap/README.md) and [changes/README.md](changes/README.md).

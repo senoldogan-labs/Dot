@@ -54,6 +54,9 @@ nav:
       - Captcha and human checks: captcha.md
   - Development:
       - Development: development.md
+      - Product principles: product.md
+      - Design principles: design.md
+      - Threat model: threat-model.md
       - Nightly QA: nightly-qa.md
       - Releasing and measuring the agent: operations.md
       - The daemon: daemon.md
