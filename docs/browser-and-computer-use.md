@@ -330,7 +330,8 @@ Both modes share what follows.
     at most and 20 s over the steps of one batch, and less once the page has stood still for 3 s or a dialog opened.
     Seen is verified. Not seen is uncertain and never contradicted: what was sent may still land. The batch stops
     there, and the click is not tried again with a script: a second click of a form that answers slowly would send it
-    twice. Look again (`browser_wait_text`, `browser_snapshot`) before sending the step again.
+    twice. Look again (`browser_wait_text`, `browser_snapshot`) before sending the step again. The batch stops too
+    after a step whose form was held back.
 
   A batch stops before a step that acts on what the steps before it left (a click, a key, a drag, a box, a dropdown, a
   text with a line break) when one of their own checks is not verified, while the steps that only write into a field go
@@ -672,8 +673,9 @@ Both modes share what follows.
   a page makes itself (`blob:` and `data:` addresses) reaches no server and passes. A form somebody sends goes once:
   Back, Forward and Reload, whoever goes there, ask for the page that answered it by its address, with nothing the
   form sent (item 4111). Where Dot could not hear whether a form like one that went is sent anew (a frame of another site
-  that submits itself as it opens), it is not sent either, and the step says so (item 4156). In your Chrome (`mode = "attach"`)
-  Dot holds none of its requests, so as not to slow or stall your own tabs.
+  that submits itself as it opens), it is not sent either, and the step says so; the steps after it in the batch are
+  not sent, since the page is not that form's answer (item 4156). In your Chrome (`mode = "attach"`) Dot holds none of
+  its requests, so as not to slow or stall your own tabs.
   What is not held is judged where it lands (item 554): a tab of Dot's on a refused address, and a frame of its page on
   one, is reset before anything is read from it or done in it. Every view, text, picture and search of a tab, every
   step, script, scroll, wait and upload asks first; a tab a page opens (a popup) is asked as the chat takes it in, also
