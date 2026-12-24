@@ -34,10 +34,10 @@ ANTHROPIC_VERSION: str = "2023-06-01"
 _THINKING_BINDING_BETA: str = "thinking-binding-controls-2026-08-01"
 # Fast mode (item 223): up to 2.5 times the output speed, at twice the price; a request asks for it with ``speed``.
 # Open on Opus 5.5 to the Start, Build and Scale tiers without this beta, which is still accepted; a research preview
-# on Opus 5 and Opus 4.8, which an organization has to be let into and which need the beta, so every request sends
-# it. The models its page names.
+# on Opus 5, which an organization has to be let into and which needs the beta, so every request sends it. The models
+# its page names.
 _FAST_MODE_BETA: str = "fast-mode-2026-02-01"
-FAST_MODE_MODELS: frozenset[str] = frozenset({"claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"})
+FAST_MODE_MODELS: frozenset[str] = frozenset({"claude-opus-5-5", "claude-opus-5"})
 # The largest page of the model listing.
 _PAGE_SIZE: int = 1000
 # The pages after which a listing that still goes on is taken as one that never ends.

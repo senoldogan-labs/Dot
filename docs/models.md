@@ -318,11 +318,17 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   closing the app on the phone does not stop it; a broken connection is tried again (Ollama goes on from what it
   has), and the registry's own refusal (such as an HTTP 503) is shown in the sheet in its words.
 - **OpenAI**: on the Responses wire Dot sends the whole conversation on every call (`store: false`) and carries the
-  encrypted reasoning items from step to step, so no state lives on the server.
+  encrypted reasoning items from step to step, so no state lives on the server. An error inside a stream about the
+  request itself (a picture it cannot read, a refused content) is not retried as a server's failure, and a spent key
+  limit or an inactive billing is lasting, as a spent quota is (item 4099).
 - **Google**: a key from [Google AI Studio](https://aistudio.google.com/api-keys) serves the Gemini and Gemma models over
   `https://generativelanguage.googleapis.com/v1beta/openai`; `dotx auth set GOOGLE_API_KEY` stores it. The key's
   project is on the free tier until billing is set up, and each model keeps its own daily request limit there (Gemini 3.x
   Flash 20 a day, Flash Lite 500, Gemma 14.4K); a prompt on the free tier may be used to improve Google's products.
+  A call a Gemini 3 or later did not sign (one Dot made itself, or another model's) goes with the stand-in thought
+  signature Google documents (`skip_thought_signature_validator`), which it asks for on the first call of each step,
+  and each model is offered the thinking levels its page lists, an id Dot does not know low, medium and high (item
+  4099).
   `dotx models google` lists the ids the key can reach. The same key makes photos for `generate_image` (`[providers.google] image_model`; pictures are not on the free
   tier and need a billed project, [Making pictures](image-generation.md)). Google wraps an error in an array (`[{"error": …}]`), which
   Dot reads as the error itself, so a model id the key cannot reach fails with Google's own words ("models/… is not
@@ -335,7 +341,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   version answers with a text asking for an update, so keep it equal to the installed Antigravity's
   (`antigravity/hub/<version> ...`). `dotx models antigravity` lists what the account is served: the Gemini 3.x Flash
   models (`gemini-3.8-flash-high|medium|low`, `gemini-3-flash`, `gemini-3.5-flash-lite`), Claude Sonnet and Opus 4.6 and
-  GPT-OSS 120B. They read images and call tools. The login lives as long as the one Antigravity signed in with; when it
+  GPT-OSS 120B. They read images and call tools. A tool's schema goes with the keywords of Gemini's `Schema` object
+  alone, a call Gemini did not sign goes with the same stand-in as on `google:`, the Claude and GPT-OSS models are sent
+  the id of each call with its result, and thought tokens count as output (item 4099). The login lives as long as the one Antigravity signed in with; when it
   is revoked, sign in to Antigravity again on this Mac. Dot reads the file again when a login is refused, so it needs
   no restart.
 - **OpenRouter** (item 349): one key and one balance for the models of many labs,
@@ -382,7 +390,8 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   ones the gateway honours: DeepSeek's models offer none, since the chat route thought the same at every label (measured
   2026-10-15, item 258), so Ultrathink and Ultracode do not show for them, but for DeepSeek V4.1 Flash, which keeps Low,
   High and Max at the owner's choice (item 290); GLM 5.2, Grok, GPT Luna, Muse Spark, Longcat, MiMo and Hy keep theirs.
-- **Anthropic**: what a model can do (pictures, its output limit, whether it thinks and at which levels) is
+- **Anthropic**: nothing of a reply that ends in `stop_reason: "refusal"` is read as an answer, run or sent back, a call
+  that was already whole included: the task goes on as one the model declined with no words (item 4099). What a model can do (pictures, its output limit, whether it thinks and at which levels) is
   read from the Models API, so a new Claude model needs no update of Dot. A model that thinks gets adaptive thinking at
   the run's reasoning level, with the summary of its thinking shown; `off` turns thinking off where the model allows it,
   and is rounded to `low` where it does not. A model without adaptive thinking (the 4.5 generation and older) runs
@@ -730,9 +739,9 @@ the model does not offer is refused (a 422 over HTTP); the configured default, w
 rounded to the nearest
 level the model has (`off` to its lowest, `max` to its highest).
 
-**Fast mode.** Claude Opus 5.5, Opus 5 and Opus 4.8 have fast mode: up to 2.5 times the output speed, at twice the price
-(Opus 5.5: $8 and $40 a million tokens; Opus 5 and 4.8: $10 and $50). On Opus 5.5 it is open to every organization in
-the Start, Build and Scale usage tiers, with a rate limit of its own and no access request; on Opus 5 and Opus 4.8 it is
+**Fast mode.** Claude Opus 5.5 and Opus 5 have fast mode: up to 2.5 times the output speed, at twice the price
+(Opus 5.5: $8 and $40 a million tokens; Opus 5: $10 and $50). On Opus 5.5 it is open to every organization in
+the Start, Build and Scale usage tiers, with a rate limit of its own and no access request; on Opus 5 it is
 a research preview that Anthropic lets an organization into from a waitlist. It is not for the Batch API or a Priority
 Tier commitment. The Models API does not say which models have it, so Dot names them from Anthropic's page
 (`FAST_MODE_MODELS` in `llm/anthropic.py`); the model lists mark them `fast mode` (`fast_mode` in `GET /api/models`).
