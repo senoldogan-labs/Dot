@@ -6453,6 +6453,17 @@
         }
       }
     },
+    "Copy full path": {
+      "comment": "File menu: copies the file's whole path on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tam yolu kopyala"
+          }
+        }
+      }
+    },
     "Copy instructions": {
       "comment": "Settings: copies where to do a refused thing on the Mac",
       "localizations": {
@@ -6475,13 +6486,13 @@
         }
       }
     },
-    "Copy path": {
-      "comment": "File preview menu: copies the file's path on the Mac",
+    "Copy relative path": {
+      "comment": "File menu: copies the file's path inside the chat's folder on the Mac",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yolu kopyala"
+            "value": "Göreli yolu kopyala"
           }
         }
       }
