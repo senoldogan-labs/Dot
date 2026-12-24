@@ -6725,7 +6725,12 @@ class RunManager:
         asked and the chat's last run (item 508). The run a watcher starts (``opening.tainted``, item 571) starts
         tainted whatever it goes on from: a third party's words set it off. Any other run starts untainted. Asked
         before the run's record is made: the chat's last run is the one before it."""
-        if opening.tainted or source in UNTRUSTED_REPLAY_SOURCES or await self._takes_tainted_plan(opening):
+        # A plan taken from a run that ended tainted (item 4063) is that run's words.
+        if (
+            opening.tainted
+            or source in UNTRUSTED_REPLAY_SOURCES
+            or (opening.taken_plan is not None and await self._ended_tainted(opening.taken_plan.from_run_id))
+        ):
             return True
         # A chat may hold the words of a run deleted since with the chat that sent it its work (item 952): the chat kept
         # that run's mark, which binds every run there until a message of the owner's own clears it, the work that goes
@@ -6754,10 +6759,6 @@ class RunManager:
             if await self._ended_tainted(run_id):
                 return True
         return await self._picked_third_party_skill(opening.picks.skills)
-
-    async def _takes_tainted_plan(self, opening: RunOpening) -> bool:
-        """Whether the run takes the plan (item 4063) of a run that ended tainted."""
-        return opening.taken_plan is not None and await self._ended_tainted(opening.taken_plan.from_run_id)
 
     async def _keep_taken_plan(self, run_id: str, opening: RunOpening) -> None:
         """Make the plan the run takes (item 4063) its own, whichever program works it."""
