@@ -8,6 +8,7 @@ import shlex
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,6 +22,8 @@ from dotagent.help.turkish import stemmed, turkish_index
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
 from dotagent.skills.types import Skill
+from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool, ok
+from dotagent.tools.help import build_find_help_tool
 
 _SDEF: str = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
@@ -415,3 +418,60 @@ def test_a_scriptable_application_is_told_by_its_own_dictionary(tmp_path: Path) 
     assert "no file of its own" in found["Older"].summary
     assert f"sdef {shlex.quote(str(tmp_path / 'Older.app'))} in the shell" in found["Older"].use
     assert "could not be read" in found["Broken"].summary
+
+
+async def test_find_help_suggests_only_the_installed_tools_the_run_may_use() -> None:
+    """Item 4094: two installed MCP tools of the same mode, of which the run may use one, give only that one; an
+    empty set of the run's tools suggests no installed tool, and None (outside a loop) keeps today's behaviour."""
+
+    def mcp_tool(name: str) -> RegisteredTool:
+        async def run(args: ToolArgs, ctx: object) -> ToolResult:
+            return ok("done")
+
+        return make_tool(
+            name=name,
+            description="Add an event to a calendar.",
+            args_model=ToolArgs,
+            modes=ALL_MODES,
+            parallel_safe=True,
+            timeout_s=5.0,
+            classify=lambda args, ctx: None,  # type: ignore[arg-type,return-value]
+            run=run,  # type: ignore[arg-type]
+        )
+
+    registry = SimpleNamespace(
+        tools={
+            "mcp__cal__add_event": mcp_tool("mcp__cal__add_event"),
+            "mcp__other__add_event": mcp_tool("mcp__other__add_event"),
+        }
+    )
+    base = load_default_config()
+    config = base.model_copy(update={"skills": base.skills.model_copy(update={"elsewhere": False, "builtin": False})})
+
+    async def find(run_tools: frozenset[str] | None, with_skills: bool = False) -> str:
+        chosen = (
+            base.model_copy(update={"skills": base.skills.model_copy(update={"elsewhere": False, "builtin": True})})
+            if with_skills
+            else config
+        )
+        ctx = SimpleNamespace(
+            runtime=SimpleNamespace(
+                config=chosen, plugins=SimpleNamespace(plugins=()), registry=registry, help_vectors=None
+            ),
+            agent_id=None,
+            mode="task",
+            run_id="item-4094",
+            run_tools=run_tools,
+        )
+        need: str = "work with an excel spreadsheet" if with_skills else "add an event to a calendar"
+        prepared = await build_find_help_tool().prepare({"need": need}, ctx)  # type: ignore[arg-type]
+        return (await prepared.run(ctx)).text  # type: ignore[arg-type]
+
+    one: str = await find(frozenset({"mcp__cal__add_event"}))
+    assert "mcp__cal__add_event" in one and "mcp__other__add_event" not in one
+    assert "mcp__" not in await find(frozenset())
+    both: str = await find(None)
+    assert "mcp__cal__add_event" in both and "mcp__other__add_event" in both
+    # A skill is used by calling the skill tool: a run without it is not sent to one either.
+    assert "call skill" in await find(frozenset({"skill"}), with_skills=True)
+    assert "call skill" not in await find(frozenset(), with_skills=True)
