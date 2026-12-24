@@ -119,9 +119,11 @@ such grounds (one Dot began itself, a part another run handed on), ends the run:
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
 again). Dot does not word the model's answer for it. A reply that ends as a refusal with no words at all moves to an
 available standby or main model of another family when the task has grounds (item 4048); with no such model, or none
-that can take the run over, it ends the run at once the same way, failed under "The model declined this task" and saying the model declined the request
-(item 3043), never asked again as a reply cut short. A run that
-moved to the main model has its finish checked by that same model, as a run on a standby model may (below). The end of
+that can take the run over, it ends the run at once the same way, failed under "The model declined this task" and saying
+the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no
+words was one a step was routed to, the step goes back to the run's own model instead, and no later step is routed there
+(item 4106). A run that moved to the main model has its finish checked by that same model, as a run on a standby model
+may (below). The end of
 the run in the chat offers **Try another model**: the model list without the model that declined, and the model you pick
 starts the same task in the same chat (`POST /api/runs/{id}/restart`), as a message of yours, with the old run's
 approvals, goal mode, and its reasoning level and speed as near as the new model offers them; the old run records that

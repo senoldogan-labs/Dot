@@ -23,7 +23,7 @@ from dotagent.llm.antigravity import (
     traits_of,
 )
 from dotagent.llm.traits import ModelTraits
-from dotagent.llm.types import ChatRequest, Message, ToolCall
+from dotagent.llm.types import ChatRequest, Message, ToolCall, ToolSpec
 
 GEMINI_FLASH: JsonObject = {
     "displayName": "Gemini 2.5 Flash",
@@ -226,3 +226,83 @@ def test_request_contents_skips_empty_turns_and_separates_non_consecutive_tool_r
         {"role": "user", "parts": [{"functionResponse": {"name": "read_file", "response": {"result": "B"}}}]},
     ]
     assert _tool_declarations(()) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        # A list of types: what speaks of one type alone goes with that type's branch, not orphaned beside the anyOf.
+        (
+            {"type": ["array", "string"], "items": {"type": "integer"}},
+            {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "string"}]},
+        ),
+        (
+            {"type": ["object", "string"], "properties": {"a": {"type": ["string", "null"]}}, "required": ["a"]},
+            {
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {"a": {"type": "string", "nullable": True}},
+                        "required": ["a"],
+                    },
+                    {"type": "string"},
+                ]
+            },
+        ),
+        (
+            {"type": ["integer", "string"], "minimum": 1, "description": "how many"},
+            {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "string"}], "description": "how many"},
+        ),
+        (
+            {"type": ["string", "integer"], "format": "date-time"},
+            {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "integer"}]},
+        ),
+        (
+            {"type": ["string", "integer"], "format": "int64"},
+            {"anyOf": [{"type": "string"}, {"type": "integer", "format": "int64"}]},
+        ),
+        (
+            {"type": ["array", "null"], "items": {"type": "integer"}},
+            {"type": "array", "items": {"type": "integer"}, "nullable": True},
+        ),
+        # A nullable text enum keeps its text values, however the null is written.
+        (
+            {"type": ["string", "null"], "enum": ["a", "b", None]},
+            {"type": "string", "enum": ["a", "b"], "nullable": True},
+        ),
+        ({"anyOf": [{"type": "string", "enum": ["a", None]}, {"type": "null"}]}, {"type": "string", "enum": ["a"]}),
+        (
+            {"anyOf": [{"type": "string"}, {"type": "null"}], "enum": ["a", None]},
+            {"type": "string", "enum": ["a"], "nullable": True},
+        ),
+        ({"enum": ["a", "b", None]}, {"enum": ["a", "b"], "nullable": True}),
+        (
+            {"type": ["string", "array"], "enum": ["all", None], "items": {"type": "string"}},
+            {"anyOf": [{"type": "string", "enum": ["all"]}, {"type": "array", "items": {"type": "string"}}]},
+        ),
+        # An enum with no text value left is still dropped whole: the dialect's enum holds text only.
+        ({"type": ["string", "null"], "enum": [1, None]}, {"type": "string", "nullable": True}),
+        ({"type": ["string", "null"], "enum": [None]}, {"type": "string", "nullable": True}),
+    ],
+)
+def test_a_tool_schema_keeps_its_items_and_its_nullable_enum(given: JsonObject, sent: JsonObject) -> None:
+    spec = ToolSpec(
+        name="probe",
+        description="probe",
+        parameters={"type": "object", "properties": {"p": given}, "required": ["p"]},
+    )
+    request = ChatRequest(
+        model="gemini-3-flash",
+        messages=(_message(role="user", content="hi"),),
+        tools=(spec,),
+        temperature=None,
+        max_output_tokens=None,
+        effort="minimal",
+        speed="standard",
+        session_key="test",
+        cache_mark=None,
+        prompt_reuse="single",
+    )
+    body = build_request_body(request, traits_of("gemini-3-flash", GEMINI_FLASH), "p")
+    parameters = body["request"]["tools"][0]["functionDeclarations"][0]["parameters"]  # type: ignore[index]
+    assert parameters == {"type": "object", "properties": {"p": sent}, "required": ["p"]}

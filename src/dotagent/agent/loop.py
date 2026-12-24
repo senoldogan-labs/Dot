@@ -3782,6 +3782,11 @@ def filtered_stop(reply: ModelReply, model: str) -> ProviderFilterError | None:
     )
 
 
+def _declined_in_silence(reply: ModelReply) -> bool:
+    """Whether the model declined the step and said nothing: a ``refusal`` stop with no words and no call."""
+    return reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
+
+
 def owners_words(run: RunRecord) -> bool:
     """Whether the goal of ``run`` is the owner's own words: a run they started with a message in the app, with ``dotx
     run`` or from their phone, not a part another run handed on nor Dot's words for a reaction."""
@@ -3842,9 +3847,9 @@ async def refusal_to_move(
     declines the task (in words, or with a ``refusal`` stop and no words), the task has grounds to give (the owner's
     own words or a scoped host) and such a model is available; otherwise ``None``, and the reply is read as the loop
     reads any other."""
-    wordless: bool = reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
     text: str | None = declined_text(reply)
-    if (not wordless and (text is None or not looks_like_refusal(text))) or _grounds_of(agent) is None:
+    said: bool = text is not None and looks_like_refusal(text)
+    if not (said or _declined_in_silence(reply)) or _grounds_of(agent) is None:
         return None
     if not await _refusal_models(agent.runtime, ref, left):
         return None
@@ -4252,13 +4257,23 @@ async def _notes_after_compaction(
     return notes_again(started, this_run, listed_since, said, recalled_text)
 
 
+def _stopped_reply(reply: ModelReply, model: str, routed: _Candidate | None) -> ProviderError | None:
+    """The error of a reply of ``model`` that holds no answer to the step: one the content filter stopped
+    (:func:`filtered_stop`), or, from a model the step was ``routed`` to, one that declined it with no words (item
+    4106), as a routed step is a detour. What the run's own model declines is :func:`refusal_to_move`'s (item 4048)."""
+    if routed is not None and _declined_in_silence(reply):
+        return ProviderRefusalError(REFUSAL_REASON, {"model": model, "words": ""})
+    return filtered_stop(reply, model)
+
+
 def _left_after_route_failure(
     error: ProviderError | MissingSecretError, left: frozenset[str], routed: _Candidate
 ) -> frozenset[str]:
     """The models the run has worked on (``left``) once the step routed to ``routed`` failed with ``error``: a model
-    whose filter stopped the step joins them, since its filter stops the same conversation again: no later step is
-    routed to it, and the run does not move to it as a standby model either."""
-    return left | {routed.ref.label} if isinstance(error, ProviderFilterError) else left
+    whose filter stopped the step, or that declined it with no words, joins them, since it stops the same
+    conversation again: no later step is routed to it, and the run does not move to it as a standby model either."""
+    stopped: bool = isinstance(error, ProviderFilterError | ProviderRefusalError)
+    return left | {routed.ref.label} if stopped else left
 
 
 async def _step_route(
@@ -5266,12 +5281,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             reply: ModelReply = heard
             await sink.flush()
-            # A reply the service's content filter stopped: a routed step goes back to the run's own model; on the
-            # run's own model the run ends saying so.
-            filtered: ProviderFilterError | None = filtered_stop(reply, step_ref.label)
-            if filtered is not None:
-                log.warning("reply_filtered", run_id=run.id, step=steps, model=step_ref.label, finish=reply.raw_finish)
-                raise filtered
+            # A reply that holds no answer: a routed step goes back to the run's own model; on the run's own model the
+            # run ends saying so.
+            unanswered: ProviderError | None = _stopped_reply(reply, step_ref.label, routed)
+            if unanswered is not None:
+                log.warning("reply_stopped", run_id=run.id, step=steps, model=step_ref.label, finish=reply.raw_finish)
+                raise unanswered
             # A reply that declines the owner's task moves the run to a model of another family, once (item 2201).
             moving: ProviderRefusalError | None = (
                 await refusal_to_move(agent, step_ref, reply, left)
