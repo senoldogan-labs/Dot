@@ -22,7 +22,7 @@ from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.llm.wire import get_objects, get_str
 
 _SOL_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
-_LUNA_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
+_NONE_TO_MAX_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
 _GPT5_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
 _CLASSIC_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
 
@@ -84,8 +84,12 @@ def _plain(max_output: int, vision: bool) -> ModelTraits:
 # Facts come from OpenAI's model pages and are kept conservative for older families: an output limit that is too
 # small only makes a reply shorter, while an effort label a model rejects fails the call.
 RULES: tuple[TraitRule, ...] = (
-    TraitRule(prefix="gpt-6-luna", traits=_reasoning(128_000, _LUNA_EFFORTS, True)),
-    TraitRule(prefix="gpt-5.6-luna", traits=_reasoning(128_000, _LUNA_EFFORTS, True)),
+    TraitRule(prefix="gpt-6-luna", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
+    TraitRule(prefix="gpt-6-sol", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
+    TraitRule(prefix="gpt-6.1-terra", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
+    TraitRule(prefix="gpt-5.6-luna", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
+    TraitRule(prefix="gpt-5.6-sol", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
+    TraitRule(prefix="gpt-5.6-terra", traits=_reasoning(128_000, _NONE_TO_MAX_EFFORTS, True)),
     TraitRule(prefix="gpt-6", traits=_reasoning(128_000, _SOL_EFFORTS, True)),
     TraitRule(prefix="gpt-5.6", traits=_reasoning(128_000, _SOL_EFFORTS, True)),
     TraitRule(prefix="gpt-5.4-mini", traits=_reasoning(128_000, _GPT5_EFFORTS, True)),

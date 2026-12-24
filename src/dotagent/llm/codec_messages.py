@@ -497,8 +497,10 @@ def messages_reply(state: MessagesState) -> ModelReply:
     calls: list[ToolCall] = []
     raw: list[JsonObject] = []
     used: set[str] = set()
+    # No call of a refused reply is run or sent back: a refusal can come after a call that was already whole.
+    refused: bool = state.stop_reason == "refusal"
     for block in ordered:
-        call: ToolCall | None = _tool_call_of(block, used) if block.kind == "tool_use" else None
+        call: ToolCall | None = _tool_call_of(block, used) if block.kind == "tool_use" and not refused else None
         if call is not None:
             calls.append(call)
         entry: JsonObject | None = _raw_block(block, call)

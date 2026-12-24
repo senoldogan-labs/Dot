@@ -52,6 +52,8 @@ _OPENAI_QUOTA: frozenset[str] = frozenset(
         "organization_spend_limit_exceeded",
         "project_spend_limit_exceeded",
         "organization_usage_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "billing_not_active",
     }
 )
 _OPENCODE_QUOTA: frozenset[str] = frozenset({"MonthlyLimitError", "UserLimitError"})
@@ -146,6 +148,19 @@ _STREAM_STATUS: dict[str, int] = {
     "invalid_prompt": 400,
     "context_length_exceeded": 400,
     "request_too_large": 413,
+    # The codes OpenAI's Responses API gives for a request it will not take; asked again as it is, it is refused again.
+    # The ones that begin "image_" are read by that word.
+    "invalid_image": 400,
+    "invalid_image_format": 400,
+    "invalid_base64_image": 400,
+    "invalid_image_url": 400,
+    "invalid_image_mode": 400,
+    "empty_image_file": 400,
+    "failed_to_download_image": 400,
+    "unsupported_image_media_type": 400,
+    "bio_policy": 400,
+    "data_residency_mismatch": 400,
+    "misalignment_policy_violation": 400,
 }
 
 
@@ -388,11 +403,13 @@ def status_for_stream_error(wire: WireError) -> int:
     itself, as OpenRouter's are (``402`` for credits that ran out), is that status."""
     if wire.code.isdecimal() and _LEAST_STATUS <= int(wire.code) <= _MOST_STATUS:
         return int(wire.code)
-    for key in (wire.code, wire.kind):
-        if key in _STREAM_STATUS:
-            return _STREAM_STATUS[key]
+    # The code before the kind: a flat "error" event has the kind "error", which says nothing of what failed.
+    if wire.code in _STREAM_STATUS:
+        return _STREAM_STATUS[wire.code]
     if wire.code.startswith("image_"):
         return 400
+    if wire.kind in _STREAM_STATUS:
+        return _STREAM_STATUS[wire.kind]
     if wire.code in _OPENAI_QUOTA or wire.kind in _OPENCODE_QUOTA:
         return 429
     return 500

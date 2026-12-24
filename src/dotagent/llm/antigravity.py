@@ -24,6 +24,7 @@ from pydantic import JsonValue
 
 from dotagent.config import AntigravityConfig
 from dotagent.core.errors import ProviderAuthError, ProviderProtocolError, ProviderTransportError
+from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.retry import RetryPolicy
@@ -49,11 +50,14 @@ from dotagent.llm.types import (
 )
 from dotagent.llm.wire import (
     GEMINI_SAFETY_FINISHES,
+    STAND_IN_SIGNATURE,
+    checks_thought_signatures,
     gemini_block_reason,
     get_int,
     get_obj,
     get_objects,
     get_str,
+    tool_call_id_of,
 )
 
 log = get_logger(__name__)
@@ -316,42 +320,89 @@ def is_chat_model(model: str, entry: JsonObject) -> bool:
     return not any(marker in model.lower() for marker in _NOT_CHAT)
 
 
-_DROPPED_SCHEMA_KEYS: frozenset[str] = frozenset(
-    {"$schema", "$id", "$comment", "title", "default", "examples", "additionalProperties", "deprecated"}
+# The keywords of Gemini's ``Schema`` object that are sent ("title" and "default" are in it too and are left out, as
+# before): the service refuses a request with a name the object does not have.
+_SCHEMA_KEYS: frozenset[str] = frozenset(
+    {
+        "type",
+        "format",
+        "description",
+        "nullable",
+        "enum",
+        "items",
+        "properties",
+        "required",
+        "anyOf",
+        "propertyOrdering",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+        "minLength",
+        "maxLength",
+        "minimum",
+        "maximum",
+        "pattern",
+        "example",
+    }
 )
 
-# The maps in a schema whose keys are names, not keywords: their entries are schemas whatever they are called.
-_NAME_MAPS: frozenset[str] = frozenset({"properties", "$defs", "definitions"})
+
+def _in_dialect(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """One schema's keywords as ``Schema`` words them: ``oneOf`` is ``anyOf``, a text ``const`` is an ``enum`` of one, a
+    list of types is one type (``nullable`` with ``null`` among them) or an ``anyOf``, and an ``enum`` holds text only.
+    """
+    out: dict[str, JsonValue] = dict(value)
+    if "oneOf" in out:
+        out.setdefault("anyOf", out["oneOf"])
+    constant: JsonValue = out.get("const")
+    if isinstance(constant, str):
+        out["enum"] = [constant]
+    kinds: JsonValue = out.get("type")
+    if isinstance(kinds, list):
+        named: list[JsonValue] = [kind for kind in kinds if kind != "null"]
+        if len(named) < len(kinds):
+            out["nullable"] = True
+        if len(named) == 1:
+            out["type"] = named[0]
+        else:
+            del out["type"]
+            out.setdefault("anyOf", [{"type": kind} for kind in named])
+    choices: JsonValue = out.get("enum")
+    if isinstance(choices, list) and not all(isinstance(choice, str) for choice in choices):
+        del out["enum"]
+    return out
 
 
 def _schema(value: JsonValue) -> JsonValue:
-    """A tool's JSON schema as Cloud Code takes it: the keywords Gemini's dialect has no place for are dropped, and a
-    value allowed to be null is sent as its other type (Gemini marks optionality by leaving a name out of ``required``).
+    """A tool's JSON schema as Cloud Code takes it: in Gemini's dialect, with only its keywords, and a value allowed to
+    be null by an ``anyOf`` sent as its other type (Gemini marks optionality by leaving a name out of ``required``).
     """
     if isinstance(value, list):
         return [_schema(item) for item in value]
     if not isinstance(value, dict):
         return value
-    branches_value: JsonValue = value.get("anyOf")
+    worded: dict[str, JsonValue] = _in_dialect(value)
+    branches_value: JsonValue = worded.get("anyOf")
     if isinstance(branches_value, list):
         branches: list[JsonValue] = [branch for branch in branches_value if branch != {"type": "null"}]
         if len(branches) == 1 and isinstance(branches[0], dict):
-            rest: dict[str, JsonValue] = {key: item for key, item in value.items() if key != "anyOf"}
+            rest: dict[str, JsonValue] = {key: item for key, item in worded.items() if key not in ("anyOf", "oneOf")}
             return _schema({**rest, **branches[0]})
     out: dict[str, JsonValue] = {}
-    for key, item in value.items():
-        if key in _DROPPED_SCHEMA_KEYS:
+    for key, item in worded.items():
+        if key not in _SCHEMA_KEYS:
             continue
         # Under "properties" the keys are the names a call passes, not keywords of the dialect: a parameter called
         # "title" or "default" keeps its place, and the "required" list still finds it.
-        if key in _NAME_MAPS and isinstance(item, dict):
+        if key == "properties" and isinstance(item, dict):
             out[key] = {name: _schema(sub) for name, sub in item.items()}
         else:
             out[key] = _schema(item)
     return out
 
 
-def _tool_call(part: JsonObject, index: int, origin: str) -> ToolCall | None:
+def _tool_call(part: JsonObject, origin: str) -> ToolCall | None:
     """The call a part of a Gemini reply carries, with the thought signature the next request has to give back, and
     the model that wrote it, since only that model takes the signature back."""
     call: JsonObject = get_obj(part, "functionCall")
@@ -367,7 +418,7 @@ def _tool_call(part: JsonObject, index: int, origin: str) -> ToolCall | None:
             decoded: JsonValue = json.loads(arguments)
         except json.JSONDecodeError:
             return ToolCall(
-                id=get_str(call, "id") or f"call_{index}",
+                id=get_str(call, "id") or new_id("call"),
                 name=name,
                 arguments=invalid_arguments(arguments),
                 extra=None,
@@ -376,7 +427,7 @@ def _tool_call(part: JsonObject, index: int, origin: str) -> ToolCall | None:
         parsed = decoded if isinstance(decoded, dict) else {}
     signature: str = get_str(part, "thoughtSignature")
     return ToolCall(
-        id=get_str(call, "id") or f"call_{index}",
+        id=get_str(call, "id") or new_id("call"),
         name=name,
         arguments=parsed,
         extra={"thoughtSignature": signature} if signature else None,
@@ -384,20 +435,31 @@ def _tool_call(part: JsonObject, index: int, origin: str) -> ToolCall | None:
     )
 
 
+def _identified(fields: JsonObject, call_id: str, model: str) -> JsonObject:
+    """``fields`` of a call or of its answer, with the call's id for a model that pairs the two by it: the route's
+    Claude and GPT-OSS models. Gemini's are sent as they were, paired by their order."""
+    return fields if model.startswith("gemini") else {**fields, "id": call_id}
+
+
 def _parts_of(message: Message, origin: str) -> list[JsonValue]:
     """One turn as Gemini parts: its text, the calls it made (each with its thought signature, when this model wrote
     it), the results it answers with, and its pictures."""
+    model: str = origin.partition(":")[2]
     parts: list[JsonValue] = []
     if message.role == "tool":
-        parts.append({"functionResponse": {"name": message.tool_name or "", "response": {"result": message.content}}})
+        answer: JsonObject = {"name": message.tool_name or "", "response": {"result": message.content}}
+        parts.append({"functionResponse": _identified(answer, tool_call_id_of(message), model)})
     else:
         if message.content:
             parts.append({"text": message.content})
-        for call in message.tool_calls:
-            part: JsonObject = {"functionCall": {"name": call.name, "args": call.arguments}}
+        for position, call in enumerate(message.tool_calls):
+            made: JsonObject = {"name": call.name, "args": call.arguments}
+            part: JsonObject = {"functionCall": _identified(made, call.id, model)}
             signature: str = ""
             if call.extra_origin == origin:
                 signature = get_str(call.extra or {}, "thoughtSignature")
+            if not signature and position == 0 and checks_thought_signatures(model):
+                signature = STAND_IN_SIGNATURE
             if signature:
                 part["thoughtSignature"] = signature
             parts.append(part)
@@ -536,7 +598,7 @@ def _fold(
             elif piece:
                 state.text.append(piece)
                 deltas.append(StreamDelta(kind="text", text=piece))
-            call: ToolCall | None = _tool_call(part, len(state.calls), origin)
+            call: ToolCall | None = _tool_call(part, origin)
             if call is not None:
                 state.calls.append(call)
                 # A call's start is the reply's first word when it has no words before it (item 2303).
@@ -547,7 +609,9 @@ def _fold(
     state.blocked = gemini_block_reason(response) or state.blocked
     usage: JsonObject = get_obj(response, "usageMetadata")
     state.input_tokens = max(state.input_tokens, get_int(usage, "promptTokenCount"))
-    state.output_tokens = max(state.output_tokens, get_int(usage, "candidatesTokenCount"))
+    # The candidates' count leaves the thinking out, and both are written by the model and counted against its limits.
+    written: int = get_int(usage, "candidatesTokenCount") + get_int(usage, "thoughtsTokenCount")
+    state.output_tokens = max(state.output_tokens, written)
     state.cached_tokens = max(state.cached_tokens, get_int(usage, "cachedContentTokenCount"))
     state.raw.append(response)
     return state, tuple(deltas)
