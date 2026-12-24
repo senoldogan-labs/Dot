@@ -1,6 +1,8 @@
 """Item 4060: where another program's session of a chat stands in it, found again after the stored chat was
 rewritten."""
 
+import pytest
+
 from dotagent.agent.compact import drop_old_images, shrink_old_tool_results
 from dotagent.agent.handover import ChatSession, SessionSummary, marked, placed
 from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, tool_message, user_message
@@ -84,4 +86,24 @@ def test_a_later_message_with_the_same_words_is_not_taken_for_the_one_the_sessio
         assistant_message("Done.", None, ()),
     ]
     found: ChatSession | None = placed(session, [user_message("Summary.", ()), *heard[3:], *since])
+    assert found is not None and found.seen == 4
+
+
+@pytest.mark.parametrize("folded", [1, 6])
+def test_the_same_three_messages_said_twice_count_as_seen_once(folded: int) -> None:
+    """Item 4113: a compaction moved the place down, the same words came again, and the later ones, nearer to where the
+    place had been, were taken for those the session heard."""
+    said: list[Message] = [
+        user_message("Status?", ()),
+        assistant_message("Ready.", None, ()),
+        user_message("Go on.", ()),
+    ]
+    older: list[Message] = [
+        message
+        for number in range(folded)
+        for message in (user_message(f"q{number}", ()), assistant_message("a", None, ()))
+    ]
+    seen: int = len(older) + len(said)
+    session: ChatSession = marked(ChatSession(session_id="s", seen=seen), [*older, *said])
+    found: ChatSession | None = placed(session, [user_message("Summary.", ()), *said, *said])
     assert found is not None and found.seen == 4

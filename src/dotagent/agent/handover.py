@@ -162,12 +162,12 @@ def _mark_at(messages: Sequence[Message], count: int) -> str:
 
 def _place_of(messages: Sequence[Message], count: int, mark: str) -> int | None:
     """How many of ``messages`` now come up to the place marked ``mark``, which was ``count``: ``count`` where it still
-    is, as in a chat that was only written on, and for no mark (a file kept before); else the place with that mark
-    nearest to it, looked for in the whole chat; ``None`` when there is none."""
+    is, as in a chat that was only written on, and for no mark (a file kept before); else the first place with that
+    mark, looked for in the whole chat; ``None`` when there is none. The same words may have been said twice, and the
+    session is then told again what it may have seen, never left without what it has not (item 4113)."""
     if mark == "" or _mark_at(messages, count) == mark:
         return count
-    places: list[int] = [at for at in range(1, len(messages) + 1) if _mark_at(messages, at) == mark]
-    return min(places, key=lambda at: (abs(at - count), at), default=None)
+    return next((at for at in range(1, len(messages) + 1) if _mark_at(messages, at) == mark), None)
 
 
 def marked(chat: ChatSession, messages: Sequence[Message]) -> ChatSession:
