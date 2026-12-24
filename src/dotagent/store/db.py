@@ -1017,6 +1017,7 @@ def _run_record(row: aiosqlite.Row) -> RunRecord:
         agent_id=row["agent_id"],
         rewindable=row["history_version"] is not None and row["history_seq"] is not None,
         follows_reaction=row["follows_reaction"],
+        goes_on=bool(row["goes_on"]),
         end_reason=None if row["end_reason"] is None else str(row["end_reason"]),
         hops=int(row["hops"]),
         owner_words=() if row["source"] in UNTRUSTED_REPLAY_SOURCES else _OWNER_WORDS.validate_json(row["owner_words"]),
@@ -1530,6 +1531,8 @@ _ADDED_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
     ("harness_version", "TEXT"),
     # The reaction a follow-up run follows up (item 844), NULL for every other run and for runs from before.
     ("follows_reaction", "TEXT"),
+    # Whether the run goes on from an earlier one with that run's goal (item 4044); 0 for every run stored before.
+    ("goes_on", "INTEGER NOT NULL DEFAULT 0"),
     # Why the run ended, beside the result text. NULL until it ends, and for every run stored before.
     ("end_reason", "TEXT"),
     # How many hand-offs from agent to agent the run is away from the last message of a person, schedule or watcher that
@@ -4406,14 +4409,15 @@ class Store:
         follows_reaction: ReactionName | None = None,
         hops: int = 0,
         owner_words: tuple[OwnerWord, ...] = (),
+        goes_on: bool = False,
         *,
         sent_claim: SentClaim | None = None,
     ) -> RunRecord:
         """A new queued run; ``owner`` is the process that drives it (:mod:`dotagent.agent.owners`),
         ``follows_reaction`` the reaction it follows up (item 844), ``hops`` how many hand-offs between agents it is
-        from the message of a person that began the chain (item 1741) and ``owner_words`` the owner's words its start
+        from the message of a person that began the chain (item 1741), ``owner_words`` the owner's words its start
         carries (item 2611, never a secret note), which only the manager that launches it sets, in the statement that
-        stores it."""
+        stores it, and ``goes_on`` whether its goal is the earlier run's alone (item 4044)."""
         record: RunRecord = RunRecord(
             id=new_id("run"),
             thread_id=thread_id,
@@ -4437,6 +4441,7 @@ class Store:
             agent_id=agent_id,
             rewindable=parent_run_id is None,
             follows_reaction=follows_reaction,
+            goes_on=goes_on,
             hops=hops,
             owner_words=owner_words,
         )
@@ -4457,8 +4462,9 @@ class Store:
         async with self._db.execute(
             "INSERT INTO runs(id, thread_id, goal, mode, model, status, created_at, finished_at, result, steps,"
             " input_tokens, output_tokens, parent_run_id, source, effort, speed, once, approvals, goal_mode,"
-            " agent_id, owner, follows_reaction, hops, owner_words, history_version, history_seq) SELECT ?, ?, ?, ?,"
-            f" ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {place}{refusal} RETURNING id",
+            " agent_id, owner, follows_reaction, goes_on, hops, owner_words, history_version, history_seq)"
+            f" SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {place}{refusal}"
+            " RETURNING id",
             (
                 record.id,
                 record.thread_id,
@@ -4482,6 +4488,7 @@ class Store:
                 record.agent_id,
                 owner,
                 record.follows_reaction,
+                int(record.goes_on),
                 record.hops,
                 _OWNER_WORDS.dump_json(owner_words).decode(),
                 *(() if parent_run_id is not None else (thread_id, thread_id)),
@@ -4499,28 +4506,7 @@ class Store:
         ) as cursor:
             inserted: aiosqlite.Row | None = await cursor.fetchone()
         if inserted is not None and parent_run_id is None and source in MAIN_CHAT_RUNS:
-            # A new chat of the owner's with a bot (its first run, no lane, no team) becomes the bot's main chat when
-            # the bot has none (item 2608): none stored yet, Start fresh, or the one it named is gone; in one write.
-            await self._db.execute(
-                "INSERT INTO kv(key, value) SELECT ? || COALESCE(t.agent_id, ?, ?), t.id FROM threads AS t"
-                " WHERE t.id = ? AND t.lane_of IS NULL AND t.team_id IS NULL"
-                " AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = t.id AND parent_run_id IS NULL AND id != ?)"
-                " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-                " WHERE kv.value = '' OR NOT EXISTS (SELECT 1 FROM threads AS p WHERE p.id = kv.value AND"
-                f" {_OWNS_POINTED_SQL})",
-                (MAIN_CHAT_KEY, agent_id, DOT_AGENT_ID, thread_id, record.id),
-            )
-            # A new chat of the owner's with a team (its first run, no lane) becomes the team's main chat when the team
-            # has none (item 2650): none stored yet, Start fresh, or the one it named is no longer the team's.
-            await self._db.execute(
-                "INSERT INTO kv(key, value) SELECT ? || t.team_id, t.id FROM threads AS t"
-                " WHERE t.id = ? AND t.lane_of IS NULL AND t.team_id IS NOT NULL"
-                " AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = t.id AND parent_run_id IS NULL AND id != ?)"
-                " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-                " WHERE kv.value = '' OR NOT EXISTS (SELECT 1 FROM threads AS p WHERE p.id = kv.value AND"
-                f" p.team_id = substr(excluded.key, {len(TEAM_MAIN_CHAT_KEY) + 1}))",
-                (TEAM_MAIN_CHAT_KEY, thread_id, record.id),
-            )
+            await self._name_new_main_chat(thread_id, record.id, agent_id)
         await self._commit_admission(sent_claim, record.id if inserted is not None else None)
         if inserted is None:
             await self._refuse_if_fenced(thread_id, record.created_at)
@@ -4537,6 +4523,32 @@ class Store:
                 {"thread_id": thread_id, "run_ids": runs},
             )
         return record
+
+    async def _name_new_main_chat(self, thread_id: str, run_id: str, agent_id: str | None) -> None:
+        """Name the chat ``thread_id`` the main chat of its bot or team when ``run_id`` is the first run of a new
+        chat of the owner's. Part of :meth:`create_run`'s write, which commits it."""
+        # A new chat of the owner's with a bot (its first run, no lane, no team) becomes the bot's main chat when
+        # the bot has none (item 2608): none stored yet, Start fresh, or the one it named is gone; in one write.
+        await self._db.execute(
+            "INSERT INTO kv(key, value) SELECT ? || COALESCE(t.agent_id, ?, ?), t.id FROM threads AS t"
+            " WHERE t.id = ? AND t.lane_of IS NULL AND t.team_id IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = t.id AND parent_run_id IS NULL AND id != ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            " WHERE kv.value = '' OR NOT EXISTS (SELECT 1 FROM threads AS p WHERE p.id = kv.value AND"
+            f" {_OWNS_POINTED_SQL})",
+            (MAIN_CHAT_KEY, agent_id, DOT_AGENT_ID, thread_id, run_id),
+        )
+        # A new chat of the owner's with a team (its first run, no lane) becomes the team's main chat when the team
+        # has none (item 2650): none stored yet, Start fresh, or the one it named is no longer the team's.
+        await self._db.execute(
+            "INSERT INTO kv(key, value) SELECT ? || t.team_id, t.id FROM threads AS t"
+            " WHERE t.id = ? AND t.lane_of IS NULL AND t.team_id IS NOT NULL"
+            " AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = t.id AND parent_run_id IS NULL AND id != ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            " WHERE kv.value = '' OR NOT EXISTS (SELECT 1 FROM threads AS p WHERE p.id = kv.value AND"
+            f" p.team_id = substr(excluded.key, {len(TEAM_MAIN_CHAT_KEY) + 1}))",
+            (TEAM_MAIN_CHAT_KEY, thread_id, run_id),
+        )
 
     async def _refuse_if_fenced(self, thread_id: str, at: float) -> None:
         """The typed refusal of an admission the fence turned away (item 3439), only while the fence is still up
@@ -6690,6 +6702,20 @@ class Store:
             (*(statuses or ()), limit),
         )
         return [_work_order(row) for row in rows]
+
+    async def thread_work_orders(self, thread_id: str, limit: int) -> list[tuple[WorkOrderRecord, str | None]]:
+        """The work orders the runs of the chat ``thread_id`` handed out, the newest ``limit`` of them, oldest first,
+        each with the chat of its newest attempt's run (``None`` before its first, or once that run is gone): what the
+        chat's view lists (item 4095)."""
+        rows = await self._all(
+            "SELECT orders.*, tried.thread_id AS tried_in FROM"
+            " (SELECT *, rowid AS place FROM work_orders WHERE thread_id = ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?) AS orders"
+            " LEFT JOIN runs AS tried ON tried.id = json_extract(orders.run_ids, '$[#-1]')"
+            " ORDER BY orders.created_at, orders.place",
+            (thread_id, limit),
+        )
+        return [(_work_order(row), None if row["tried_in"] is None else str(row["tried_in"])) for row in rows]
 
     async def agent_work_orders(self, agent_id: str) -> list[WorkOrderRecord]:
         """The work orders the agent ``agent_id`` has (an order reassigned is its newest agent's), the newest change

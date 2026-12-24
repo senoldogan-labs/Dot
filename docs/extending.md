@@ -193,8 +193,9 @@ installed without you.
 sections as chips (item 545): Featured, Password managers (item 493), Code, Design, Data, Research, Communication,
 Productivity, Business, Support and This Mac (item 492), beside the iPhone's own permissions. With no chip chosen it
 shows the featured services, Dot's built-in web research switch and then every section. Each row has the service's mark,
-its name, a line of what Dot does with it and a button of where it stands (**Connect**, **Connecting**, **Authorize**,
-**Connected**); a row opens the service's detail: what it does, the accounts it is connected as, each way it connects,
+its name, a line of what Dot does with it and a button of where it stands (**Connect** where the phone can finish it,
+**Start setup** where the Mac finishes it, **How to set up on the Mac** where only the Mac can, **Connecting**,
+**Authorize**, **Connected**); a row opens the service's detail: what it does, the accounts it is connected as, each way it connects,
 and Connect or Disconnect. `GET /api/plugins` returns the listings (`connections/directory.py`).
 
 Each mark is the service's logo, drawn in one colour on a quiet tile (item 946), so that no brand's colours show. The
@@ -438,7 +439,14 @@ Pair shows (`http://127.0.0.1:<port>/oauth/callback`); connecting from the phone
 `https://<the address it reaches Dot at>/oauth/callback` (one client takes both). Leave **Use this client for an
 AI-powered agent** ticked and choose Continue: Google turns its Workspace APIs and MCP servers on and shows the client's
 ID and secret. A client made before serves as well: add the redirect address to it on Google's
-[clients page](https://console.cloud.google.com/auth/clients); no new project is needed. A project in Personal mode
+[clients page](https://console.cloud.google.com/auth/clients); no new project is needed. A client that lacks the
+address is refused by Google (`Error 400: redirect_uri_mismatch`), and Google can take a few minutes to take a new one
+in. So before it hands a sign-in on Google's page to the client that asked, the daemon asks Google's authorization
+address once, follows nothing and reads where it is sent (item 4135; a state and a challenge of its own, 5 s at most).
+`google_return` of the server then holds the `address`, the `clients_page` and `refused`, true only when Google's error
+page named `redirect_uri_mismatch`. Google does not document that answer's form: any other says nothing. The phone shows
+what to add in place of Google's page when `refused`, with **Try again**, and otherwise opens Google and keeps the same
+under **Google shows an error?**. A project in Personal mode
 serves the Google account that made it alone, needs no verification, and its
 sign-ins do not end after 7 days, as they do for an External app in Testing; a project that is External already cannot
 be changed to it.

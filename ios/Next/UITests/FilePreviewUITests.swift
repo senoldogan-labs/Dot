@@ -22,8 +22,9 @@ extension ChatUITests {
     }
 
     /// A Markdown report is drawn as the chat draws an answer: its heading, its bold words without their stars, its
-    /// table as a grid; its source a tap away; and its last line scrolls clear of the controls that float at the bottom.
-    func testAMarkdownFileReadsFormattedAndScrollsClearOfTheControls() {
+    /// table as a grid; its name and its actions stand at the top, so its last line has nothing over it; and its source is
+    /// in the ⋯ menu (item 4143).
+    func testAMarkdownFileReadsFormattedWithNothingOverIt() {
         for dark in [false, true] {
             let app: XCUIApplication = openFile("C8.out.md", dark: dark)
             let document: XCUIElement = app.descendants(matching: .any).matching(identifier: "file.markdown").firstMatch
@@ -35,19 +36,20 @@ extension ChatUITests {
                 XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", raw)).firstMatch.exists, "no raw \(raw)")
             }
             keep(app, "file-markdown-\(dark ? "dark" : "light")")
-            // The end of the file, above Open on Mac and the Share pill.
+            // The end of the file, under every control.
             let last: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Son satır")).firstMatch
             for _ in 0..<12 where !(last.exists && last.isHittable) { document.swipeUp() }
             document.swipeUp()
             usleep(800_000)
             XCTAssertTrue(last.exists, "the last line")
-            let controls: [XCUIElement] = [app.buttons["file.openOnMac"], app.buttons["Share"], app.buttons["Save to Files"]].filter { $0.exists }
-            XCTAssertFalse(controls.isEmpty, "the floating controls")
-            for control in controls {
-                XCTAssertLessThanOrEqual(last.frame.maxY, control.frame.minY, "the last line ends above \(control.label): \(last.frame) \(control.frame)")
+            XCTAssertFalse(app.toolbars.firstMatch.exists, "no bar at the bottom")
+            for control in [app.buttons["file.share"], app.buttons["file.more"]] {
+                XCTAssertTrue(control.exists, "Share and the menu")
+                XCTAssertGreaterThanOrEqual(last.frame.minY, control.frame.maxY, "\(control.label) stands over the text: \(last.frame) \(control.frame)")
             }
             keep(app, "file-markdown-end-\(dark ? "dark" : "light")")
-            app.segmentedControls["file.view"].buttons["Source"].tap()
+            app.buttons["file.more"].tap()
+            app.buttons["Show source"].tap()
             XCTAssertTrue(
                 app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'change.line' AND label CONTAINS %@", "## Rapor 1")).firstMatch.waitForExistence(timeout: 5),
                 "the source as written")

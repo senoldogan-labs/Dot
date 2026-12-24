@@ -18,7 +18,6 @@ struct ConnectKeySheet: View {
     @State private var typed: [String: String] = [:]
     @State private var busy: Bool = false
     @State private var problem: SettingsFailure?
-    @State private var copied: Bool = false
     @State private var showsSetup: Bool = false
 
     /// A console page or the page that makes a key: an https address alone.
@@ -149,13 +148,7 @@ struct ConnectKeySheet: View {
 
     @ViewBuilder private var redirectAddress: some View {
         if let redirect = service.redirect {
-            Text(verbatim: redirect).textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
-            Button(copied ? String(localized: "Copied", comment: "Connect apps key sheet: the address was copied") : String(localized: "Copy the address", comment: "Connect apps key sheet: copies the address a sign-in comes back to")) {
-                UIPasteboard.general.string = redirect
-                copied = true
-                AccessibilityNotification.Announcement(String(localized: "Copied", comment: "Connect apps key sheet: the address was copied")).post()
-            }
-            .buttonStyle(SecondaryButtonStyle())
+            CopyableAddress(address: redirect)
         } else {
             Text(String(localized: "Your Mac did not say the address. Update Dot on your Mac.", comment: "Connect apps key sheet: no sign-in address came from the Mac"))
                 .textRole(.footnote).foregroundStyle(Tone.warn)
@@ -202,5 +195,43 @@ struct ConnectKeySheet: View {
             problem = box.failure
         }
         busy = false
+    }
+}
+
+/// The address a sign-in comes back to, to select or copy.
+private struct CopyableAddress: View {
+    let address: String
+    @State private var copied: Bool = false
+
+    var body: some View {
+        Text(verbatim: address).textRole(.footnote).foregroundStyle(Tone.secondary).textSelection(.enabled)
+        Button(copied ? String(localized: "Copied", comment: "Connect apps key sheet: the address was copied") : String(localized: "Copy the address", comment: "Connect apps key sheet: copies the address a sign-in comes back to")) {
+            UIPasteboard.general.string = address
+            copied = true
+            AccessibilityNotification.Announcement(String(localized: "Copied", comment: "Connect apps key sheet: the address was copied")).post()
+        }
+        .buttonStyle(SecondaryButtonStyle())
+    }
+}
+
+/// What to do at Google before its sign-in goes through (item 4135): the address to add to the owner's client, and the
+/// page of the clients they made.
+struct GoogleReturnStep: View {
+    let google: McpGoogleReturn
+    @Environment(\.openURL) private var openURL: OpenURLAction
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(String(localized: "Open the clients you made, choose yours, add this address under Authorized redirect URIs and choose Save. Google can take a few minutes to take it in.", comment: "Connect apps: how to add the sign-in's return address to the owner's Google client"))
+                .textRole(.body).foregroundStyle(Tone.text)
+            CopyableAddress(address: google.address)
+            if let url = URL(string: google.clientsPage), url.scheme == "https" {
+                Button(String(localized: "Open the clients you made", comment: "Connect apps key sheet: opens Google's page of the OAuth clients made before")) { openURL(url) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .padding(Space.groupedGutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tone.card, in: rounded(Radius.section))
     }
 }

@@ -1258,7 +1258,7 @@
       }
     },
     "%lld of %lld done": {
-      "comment": "Home first steps: how many steps are done, of how many\nPlan sheet head; the arguments are the steps done and all steps",
+      "comment": "Chat: the heading of the work orders' card; how many orders are done, of how many\nHome first steps: how many steps are done, of how many\nPlan sheet head; the arguments are the steps done and all steps",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -1966,6 +1966,17 @@
         }
       }
     },
+    "A better free Turkish voice can be downloaded in the iPhone's Settings › Accessibility › Read & Speak › Voices.": {
+      "comment": "Voice settings: only the basic Turkish voice is installed; the path is the iPhone's own menu names",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha iyi, ücretsiz bir Türkçe ses iPhone'da Ayarlar › Erişilebilirlik › Oku ve Konuş › Sesler bölümünden indirilebilir."
+          }
+        }
+      }
+    },
     "A bot for just this": {
       "comment": "Templates: the sheet of the one-job bot's questions (item 2688)",
       "localizations": {
@@ -2095,17 +2106,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir."
-          }
-        }
-      }
-    },
-    "A forgotten note waits here for a while, and can be brought back.": {
-      "comment": "Memory: what the trash is",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unutulan bir not burada bir süre bekler ve geri getirilebilir."
           }
         }
       }
@@ -2696,6 +2696,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir izleyiciden haber var"
+          }
+        }
+      }
+    },
+    "A work order": {
+      "comment": "Chat: a work order's row whose title is not shown and whose bot is gone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir iş emri"
           }
         }
       }
@@ -4184,6 +4195,17 @@
         }
       }
     },
+    "At work": {
+      "comment": "Chat: a work order's row: the bot is working on it",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışıyor"
+          }
+        }
+      }
+    },
     "Attach": {
       "comment": "VoiceOver: the composer's button that adds a photo or file",
       "localizations": {
@@ -4400,6 +4422,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS Ayarları'nda Dot Next için başlıklar kapalı, bu yüzden bir bildirimi kaçırabilirsin."
+          }
+        }
+      }
+    },
+    "Being checked": {
+      "comment": "Chat: a work order's row: Dot is checking the answer",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrol ediliyor"
           }
         }
       }
@@ -5176,17 +5209,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbetler"
-          }
-        }
-      }
-    },
-    "Chats Dot is working on and recently finished chats stand here.": {
-      "comment": "Tasks: the empty state sentence (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot'un üzerinde çalıştığı ve yakın zamanda biten sohbetler burada durur."
           }
         }
       }
@@ -6515,6 +6537,17 @@
         }
       }
     },
+    "Copy steps": {
+      "comment": "Connect apps detail: copies the steps of setting a service up on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adımları kopyala"
+          }
+        }
+      }
+    },
     "Copy the address": {
       "comment": "Connect apps key sheet: copies the address a sign-in comes back to",
       "localizations": {
@@ -6940,6 +6973,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Varsayılan model"
+          }
+        }
+      }
+    },
+    "Default quality": {
+      "comment": "Voice settings: under a voice's name, the kind the iPhone comes with",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standart kalite"
           }
         }
       }
@@ -7755,7 +7799,7 @@
       }
     },
     "Done": {
-      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
+      "comment": "Call settings: closes the sheet\nChat settings toolbar: keeps the picks\nChat: a work order's row: accepted\nFind in chat: closes the bar\nHidden bots sheet: closes it\nHome first steps: a step that is done\nShare sheet: closes it once the message is kept\nSign-in: close the window, keeping the sign-in\nStatus word: the run finished\nVoiceOver, the mascot's state: a run just finished",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -7772,17 +7816,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sen yaptın"
-          }
-        }
-      }
-    },
-    "Done using it": {
-      "comment": "Button while the phone controls the Mac: gives the mouse and keyboard back",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kullanmayı bitir"
           }
         }
       }
@@ -8504,17 +8537,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot çalışıyor"
-          }
-        }
-      }
-    },
-    "Dot is working now": {
-      "comment": "Tasks: the heading over the chats at work now",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot şu an çalışıyor"
           }
         }
       }
@@ -9295,6 +9317,17 @@
         }
       }
     },
+    "Down for one key": {
+      "comment": "VoiceOver value of a modifier key: down for the next key or click",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek tuş için basılı"
+          }
+        }
+      }
+    },
     "Draft": {
       "comment": "Draft card state: waits for the owner\nName line of the owner's own post card in the chat while it is a draft",
       "localizations": {
@@ -9875,6 +9908,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İngilizce"
+          }
+        }
+      }
+    },
+    "Enhanced quality": {
+      "comment": "Voice settings: under a voice's name, a better downloaded kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geliştirilmiş kalite"
           }
         }
       }
@@ -10644,13 +10688,13 @@
         }
       }
     },
-    "Finish on your Mac: connect %@ in Dot Pair, under Set up on this Mac.": {
-      "comment": "Connect apps detail: where a service of the Mac alone is connected; the argument is the service",
+    "Finish using the Mac": {
+      "comment": "VoiceOver and Voice Control name of the Finish button: it begins with the words the button shows",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inde bitir: %@ bağlantısını Dot Pair'deki “Bu Mac'te ayarla” bölümünden kur."
+            "value": "Bitir, Mac'i geri ver"
           }
         }
       }
@@ -11289,6 +11333,28 @@
         }
       }
     },
+    "Google does not have the address this sign-in comes back to yet.": {
+      "comment": "Connect apps detail: Google said the owner's client lacks the sign-in's return address",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google'da bu oturum açmanın döneceği adres henüz yok."
+          }
+        }
+      }
+    },
+    "Google shows an error?": {
+      "comment": "Connect apps detail: opens what to add to the owner's Google client when its sign-in page shows an error",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google hata mı gösteriyor?"
+          }
+        }
+      }
+    },
     "Granted": {
       "comment": "Mac permission: the program has access",
       "localizations": {
@@ -11567,6 +11633,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sağlık denetimleri"
+          }
+        }
+      }
+    },
+    "Hear this voice": {
+      "comment": "Voice settings: VoiceOver's name of the button that plays one sentence in a voice",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sesi dinle"
           }
         }
       }
@@ -11946,6 +12023,17 @@
         }
       }
     },
+    "How to set up on the Mac": {
+      "comment": "Connect apps: the pill and heading of a service only the Mac can set up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'te nasıl kurulur"
+          }
+        }
+      }
+    },
     "Human check": {
       "comment": "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass",
       "localizations": {
@@ -12080,6 +12168,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot'ta var"
+          }
+        }
+      }
+    },
+    "In Dot Pair on your Mac, open Set up on this Mac and connect %@.": {
+      "comment": "Connect apps detail: the steps of setting up a service of the Mac alone; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'inde Dot Pair'i aç ve “Bu Mac'te ayarla” bölümünden %@ uygulamasını bağla."
           }
         }
       }
@@ -13580,6 +13679,17 @@
         }
       }
     },
+    "Locked": {
+      "comment": "VoiceOver value of a modifier key: down until it is tapped again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilitli"
+          }
+        }
+      }
+    },
     "Login": {
       "comment": "Vault: a new login",
       "localizations": {
@@ -14069,17 +14179,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eklentileri yönet"
-          }
-        }
-      }
-    },
-    "Manage scheduled tasks": {
-      "comment": "Tasks: opens the page of all scheduled tasks",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamanlanmış görevleri yönet"
           }
         }
       }
@@ -14603,7 +14702,7 @@
       }
     },
     "More": {
-      "comment": "VoiceOver: the ⋯ menu of a bot's chat",
+      "comment": "VoiceOver: the ⋯ menu of a bot's chat\nVoiceOver: the ⋯ menu of the Mac's screen",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -16013,17 +16112,6 @@
         }
       }
     },
-    "No tasks yet": {
-      "comment": "Tasks: the empty state title (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Henüz görev yok"
-          }
-        }
-      }
-    },
     "No unread chats": {
       "comment": "Home: the empty state title of the Unread filter",
       "localizations": {
@@ -16108,17 +16196,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hazır botların hiçbiri buna uymuyor. Yalnızca bu iş için bir bot yap."
-          }
-        }
-      }
-    },
-    "None waits. When a task wants to change a note you wrote, it waits here.": {
-      "comment": "Memory: no proposals",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bekleyen yok. Bir görev senin yazdığın bir notu değiştirmek istediğinde burada bekler."
           }
         }
       }
@@ -16673,6 +16750,17 @@
         }
       }
     },
+    "Notes that need your yes show here.": {
+      "comment": "Memory: what the waiting page holds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayın gereken notlar burada görünür."
+          }
+        }
+      }
+    },
     "Nothing answers. The Mac may sleep, be off, or have Tailscale off.": {
       "comment": "Diagnosis: the Mac does not answer",
       "localizations": {
@@ -16867,6 +16955,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlanmamış bir şey yok"
+          }
+        }
+      }
+    },
+    "Nothing waits for you": {
+      "comment": "Memory: no note waits for the owner's yes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seni bekleyen bir şey yok"
           }
         }
       }
@@ -17831,6 +17930,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Daha önce oluşturduğun istemcileri aç"
+          }
+        }
+      }
+    },
+    "Open the clients you made, choose yours, add this address under Authorized redirect URIs and choose Save. Google can take a few minutes to take it in.": {
+      "comment": "Connect apps: how to add the sign-in's return address to the owner's Google client",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturduğun istemcileri aç, seninkini seç, bu adresi Authorized redirect URIs altına ekle ve Save'i seç. Google'ın bunu alması birkaç dakika sürebilir."
           }
         }
       }
@@ -19158,6 +19268,17 @@
         }
       }
     },
+    "Premium quality": {
+      "comment": "Voice settings: under a voice's name, the best kind the iPhone has",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yüksek kalite"
+          }
+        }
+      }
+    },
     "Preparing attachments…": {
       "comment": "Composer status while opening or exporting selected files",
       "localizations": {
@@ -19920,6 +20041,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sayfa okuyor"
+          }
+        }
+      }
+    },
+    "Reading aloud": {
+      "comment": "Voice settings: the group that picks the language and voice answers are read in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli okuma"
           }
         }
       }
@@ -22000,7 +22132,7 @@
       }
     },
     "See and use the Mac": {
-      "comment": "Activity screen row: opens the Mac's live screen, which the phone can also control",
+      "comment": "Activity screen row and the floating bar's middle place: opens the Mac's live screen, which the phone can also control",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -22336,6 +22468,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeniden gönderildi"
+          }
+        }
+      }
+    },
+    "Sent back": {
+      "comment": "Chat: a work order's row: sent back to the bot to fix",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri gönderildi"
           }
         }
       }
@@ -22771,7 +22914,7 @@
       }
     },
     "Show %lld more": {
-      "comment": "Away card: shows the rest of its lists\nTasks: shows the rest of a section",
+      "comment": "Away card: shows the rest of its lists",
       "localizations": {
         "en": {
           "variations": {
@@ -23027,6 +23170,17 @@
         }
       }
     },
+    "Show source": {
+      "comment": "File preview menu: shows a Markdown file as it is written, with its marks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaynağı göster"
+          }
+        }
+      }
+    },
     "Show steps": {
       "comment": "Settings switch: a chat shows its runs' tool calls and thoughts (item 1915)",
       "localizations": {
@@ -23216,7 +23370,7 @@
       }
     },
     "Side answer": {
-      "comment": "Title of the alert with a /btw answer",
+      "comment": "Title of the sheet with a /btw answer and of the line over the composer that opens it again",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -23391,13 +23545,13 @@
         }
       }
     },
-    "Slide to move the pointer, tap to click, two fingers to scroll.": {
-      "comment": "VoiceOver hint of the trackpad for the Mac",
+    "Slide to move the pointer, tap to click, hold and slide to drag. Slide two fingers to scroll, tap with two to right click.": {
+      "comment": "VoiceOver hint of the trackpad for the Mac: all its gestures, as the words on it say them",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İmleci götürmek için kaydır, tıklamak için dokun, sayfayı kaydırmak için iki parmak kullan."
+            "value": "İmleci götürmek için kaydır, tıklamak için dokun, sürüklemek için basılı tutup kaydır. Sayfayı kaydırmak için iki parmağını kaydır, sağ tık için iki parmakla dokun."
           }
         }
       }
@@ -23689,6 +23843,17 @@
         }
       }
     },
+    "Start setup": {
+      "comment": "Connect apps: the pill and button of a step the phone starts and the Mac finishes",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulumu başlat"
+          }
+        }
+      }
+    },
     "Started": {
       "comment": "Inspector row: when the run started",
       "localizations": {
@@ -23955,7 +24120,7 @@
       }
     },
     "Stop everything": {
-      "comment": "Tasks: the button that stops every task at work",
+      "comment": "The button that stops every task at work",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24054,7 +24219,7 @@
       }
     },
     "Stopped": {
-      "comment": "Activity: a run of Dot's own that was stopped\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nPlan sheet: the run was stopped",
+      "comment": "Activity: a run of Dot's own that was stopped\nChat: a work order's row: cancelled\nHelper state: the helper ended because the owner stopped it\nHelper state: the helper was stopped\nPlan sheet: the run was stopped",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -24864,17 +25029,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev geçmişi"
-          }
-        }
-      }
-    },
-    "Tasks": {
-      "comment": "General › Start screen: the Tasks root (item 3626)\nHome: the Tasks root of the floating bar (item 3626)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Görevler"
           }
         }
       }
@@ -27247,17 +27401,6 @@
         }
       }
     },
-    "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": {
-      "comment": "Memory: explanation at the top of the document",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot'tan unutmasını isteyebilirsin."
-          }
-        }
-      }
-    },
     "This message is already being taken back.": {
       "comment": "Edit from here or Retry while the same rewind is already in flight",
       "localizations": {
@@ -28134,7 +28277,7 @@
       }
     },
     "Unknown": {
-      "comment": "Devices: the phone count is not available\nSystem: launchd could not report a job state",
+      "comment": "Chat: a work order's row whose state this app does not know\nDevices: the phone count is not available\nSystem: launchd could not report a job state",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28988,7 +29131,7 @@
       }
     },
     "Waiting for you": {
-      "comment": "Agents: work orders that wait for the owner\nBot profile: a chat needs your answer\nLive Activity: task needs the owner\nNotice at the end of a run that waits on the owner\nWork line: an approval or a question waits for the owner",
+      "comment": "Agents: work orders that wait for the owner\nBot profile: a chat needs your answer\nChat: a work order's row: waits for the owner's answer\nLive Activity: task needs the owner\nNotice at the end of a run that waits on the owner\nWork line: an approval or a question waits for the owner",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -29027,6 +29170,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onayını bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your yes": {
+      "comment": "Memory: the row and page of notes the owner has to decide on",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayını bekleyenler"
           }
         }
       }
@@ -29933,6 +30087,17 @@
         }
       }
     },
+    "Work order for %@": {
+      "comment": "Chat: a work order's row whose title is not shown; the argument is the bot's name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için iş emri"
+          }
+        }
+      }
+    },
     "Work orders": {
       "comment": "Tool row of Dot's own tool: the agents' work orders",
       "localizations": {
@@ -29940,6 +30105,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İş emirleri"
+          }
+        }
+      }
+    },
+    "Work orders: %lld of %lld done": {
+      "comment": "Chat: the folded line of work orders that all ended; how many are done, of how many",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İş emirleri: %lld / %lld tamamlandı"
           }
         }
       }

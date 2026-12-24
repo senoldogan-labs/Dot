@@ -88,7 +88,7 @@ from dotagent.mcp.signin import (
     signed_in,
 )
 from dotagent.mcp.starters import prompt_draft
-from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure
+from dotagent.mcp.types import LEFT_OUT_PATH, LeftOutTool, McpCatalogue, McpFailure, McpGoogleReturn
 from dotagent.notify.owner import tell_owner
 from dotagent.oauth.accounts import CameBack, denial_reason
 from dotagent.payments.keys import PaymentKeys, key_waits, mcp_add_message, phone_signed, untrusted_face_id
@@ -193,7 +193,8 @@ class _Try:
     """Dot trying a server now, or the last try that failed: what it keeps once the server answers, where it is set up,
     the page the owner signs in on, why the try failed, a signal for each of those news, where the browser that signed
     in is sent once the code is back (``back``, item 2459), what its add wrote (``written``, item 4010), and the typed
-    values its error must not say (``hidden``, item 4041)."""
+    values its error must not say (``hidden``, item 4041), and what a sign-in on Google's page needs of the owner's
+    client (``google``, item 4135)."""
 
     config: McpServerConfig
     origin: McpOrigin
@@ -204,6 +205,7 @@ class _Try:
     back: McpBack
     written: _Written
     hidden: tuple[str, ...]
+    google: McpGoogleReturn | None
 
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
@@ -793,6 +795,7 @@ def _start_approved(name: str, *, ctx: ServerContext, hub: McpHub, tries: dict[s
         back="page",
         written=_NOTHING_WRITTEN,
         hidden=(),
+        google=None,
     )
     tries[name] = attempt
     attempt.task = asyncio.create_task(
@@ -1092,6 +1095,7 @@ async def _keep(
 
     def show(link: str) -> None:
         attempt.link = link
+        attempt.google = sign_ins.return_of(link)
         attempt.news.set()
 
     try:
@@ -1179,6 +1183,7 @@ async def _start(
         back=back,
         written=written,
         hidden=tuple(dict.fromkeys((*earlier, *written.typed.values()))),
+        google=None,
     )
     tries[config.name] = attempt
     attempt.task = asyncio.create_task(_keep(ctx, hub, sign_ins, tries, attempt, page), name=f"mcp-try-{config.name}")
@@ -1272,6 +1277,7 @@ def _view(
         resources=catalogue.resources,
         prompts=catalogue.prompts,
         link=attempt.link if attempt is not None and attempt.running() else None,
+        google_return=attempt.google if attempt is not None and attempt.running() else None,
         signs_in=config.oauth,
         # A server added on the page that runs may have its tools cut down, and one left out with an allow list may
         # have the list chosen again (it names a tool the server no longer offers, or one whose schema Dot cannot

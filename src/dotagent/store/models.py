@@ -375,7 +375,8 @@ class RunRecord(FrozenModel):
     delegated run, nor did for runs from before. ``follows_reaction`` is the
     reaction of the owner's that the run follows up (item 844), ``None`` for any other run: the conversation draws no
     message of the owner's for it, its goal being Dot's words for the reaction, which stands as a chip on the message
-    reacted to."""
+    reacted to. ``goes_on`` says the run goes on from an earlier one with that run's goal and nothing of the owner's
+    added (item 4044): the conversation draws no message of the owner's for it either."""
 
     id: str
     thread_id: str
@@ -399,6 +400,7 @@ class RunRecord(FrozenModel):
     agent_id: str | None
     rewindable: bool
     follows_reaction: ReactionName | None = None
+    goes_on: bool = False
     # Why the run ended, stored beside the result text (which stays the words a person reads). ``None`` for a run that
     # has not ended, and for one stored before the reason was a column of its own.
     end_reason: str | None = None

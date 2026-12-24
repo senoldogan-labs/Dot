@@ -56,7 +56,7 @@ final class ChatShown {
     /// The chat's transcript and blocks for `key`, built only when `key` changed.
     func drawn(of chat: ChatProjection, key next: ShownKey) -> ChatDrawn {
         if key == next { return drawn }
-        let items: [TranscriptItem] = transcript(of: chat, key: next)
+        let items: [TranscriptItem] = placingOrders(transcript(of: chat, key: next), in: chat)
         let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items))
         drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks), quotes: quoteSides(items))
         key = next

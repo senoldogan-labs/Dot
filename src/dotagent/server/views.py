@@ -41,7 +41,7 @@ from dotagent.desktop.perms import Pane
 from dotagent.help.elsewhere import FoundElsewhere
 from dotagent.llm.types import Effort, OneMessage, Speed
 from dotagent.mcp.catalogue import MacOnly, ServiceKind
-from dotagent.mcp.types import McpFailure, McpPrompt, McpResource
+from dotagent.mcp.types import McpFailure, McpGoogleReturn, McpPrompt, McpResource
 from dotagent.memory.document import MemorySection
 from dotagent.payments.proof import PaymentProof
 from dotagent.policy.types import ApprovalMode
@@ -2188,7 +2188,8 @@ class McpServerView(FrozenModel):
     Authorize renews that. ``mark``: its service's, the one the service's tile wears (item 477), ``None`` for a
     server of no service (Dot's own icon, item 581). ``picks_tools``: the owner may choose on the page which of its
     tools to offer (``allow``): of one that runs, to cut its tools down, and of one left out with an allow list, to
-    choose the list again."""
+    choose the list again. ``google_return``: while a sign-in waits on ``link``, what it needs of the owner's Google
+    client (item 4135); ``None`` otherwise."""
 
     name: str
     origin: McpOrigin
@@ -2198,6 +2199,7 @@ class McpServerView(FrozenModel):
     tools: tuple[str, ...]
     error: str | None
     link: str | None
+    google_return: McpGoogleReturn | None
     signs_in: bool
     mark: ServiceMark | None
     picks_tools: bool

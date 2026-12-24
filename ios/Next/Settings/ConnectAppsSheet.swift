@@ -7,14 +7,18 @@ import UIKit
 /// Connect apps (item 1862, PLAN §27, the owner's grok-connect-apps.png in Dot's words): every service of the Mac's
 /// Connectors catalogue in one sheet. ✕, the title and an "N connected" pill that lists the connected ones alone; the
 /// catalogue's sections as chips (All first); Featured (the web's Popular, at most eight), then each section; a row per
-/// service with its logo, name, one line and its pill (Connect, Connecting, Connected or Authorize, item 2460); a
+/// service with its logo, name, one line and its pill (Connect, Start setup, How to set up on the Mac, Connecting,
+/// Connected or Authorize, items 2460 and 4136); a
 /// floating search over apps, skills and plugins. A row opens the service's detail. Connect takes the daemon's own
 /// step: a service the daemon lets a phone add is added here, with its key or the owner's OAuth client typed in the
 /// key sheet when it takes one (item 4010), and signed in to in the system's sign-in sheet when it signs in, whose
 /// code comes back to the daemon, which keeps the sign-in (item 2459); one whose sign-in ran out is authorized again
-/// the same way; a Mac application's step is started from here and answered on the Mac; a service that runs on the Mac,
-/// moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac (item 678), so
-/// the row says "Finish on your Mac". "For you" is not shown: the daemon gives no suggestion for services.
+/// the same way; a Mac application's step is started from here (Start setup) and answered on the Mac; a service that
+/// runs on the Mac, moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac
+/// (item 678), so the pill says How to set up on the Mac and the detail gives the steps to copy. When Google says the
+/// owner's client lacks the address the sign-in comes back to, the service's detail shows what to add in place of
+/// Google's page, and keeps it one tap away otherwise (item 4135). "For you" is not shown: the daemon gives no
+/// suggestion for services.
 struct ConnectAppsSheet: View {
     /// The service whose detail opens at once (screenshot fixtures); `nil` opens the list.
     let opensDetail: String?
@@ -97,7 +101,8 @@ struct ConnectAppsSheet: View {
         .sheet(item: $shown) { app in
             ConnectAppDetail(
                 app: current(app), finishing: finishing.contains(app.id), signingIn: signingIn.contains(app.id),
-                signInLink: signInLinks[app.id], problem: stepProblem,
+                signInLink: signInLinks[app.id] ?? waitingOnGoogle(app)?.link.flatMap { URL(string: $0) },
+                google: waitingOnGoogle(app)?.googleReturn, problem: stepProblem,
                 service: listed(app), failure: failure(app), customAddress: customAddress(app),
                 continueSignIn: { link in await openSignIn(current(app), link: link) },
                 connect: { action in await connect(current(app), action) },
@@ -403,7 +408,8 @@ struct ConnectAppsSheet: View {
 
     private func row(_ app: ConnectApp) -> some View {
         ConnectAppRow(
-            app: app, finishing: finishing.contains(app.id) || app.action == .waiting, signingIn: signingIn.contains(app.id),
+            app: app, finishing: finishing.contains(app.id) || (app.action == .waiting && waitingOnGoogle(app) == nil),
+            signingIn: signingIn.contains(app.id),
             open: { shown = app }, connect: { Task { await connect(app, app.action) } })
     }
 
@@ -428,7 +434,7 @@ struct ConnectAppsSheet: View {
         HStack(spacing: ConnectMetric.gap) {
             LogoTile(logo: nil, glyph: nil, name: skill.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
-                Text(skill.name).textRole(.body).foregroundStyle(Tone.text)
+                Text(sentence(skill.name)).textRole(.body).foregroundStyle(Tone.text)
                 Text(skill.description).textRole(.footnote).foregroundStyle(Tone.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -437,7 +443,7 @@ struct ConnectAppsSheet: View {
             if let example = skillExample(skill) {
                 Button(String(localized: "Try", comment: "Skills: puts the skill's example in the new chat's box as a draft, to read, change and send")) { tryExample(example) }
                     .textRole(.footnote).buttonStyle(.bordered)
-                    .accessibilityLabel(String(localized: "Try \(skill.name)", comment: "VoiceOver: Try on a skill; the argument is its name"))
+                    .accessibilityLabel(String(localized: "Try \(sentence(skill.name))", comment: "VoiceOver: Try on a skill; the argument is its name"))
             }
         }
         .padding(.horizontal, ConnectMetric.inset)
@@ -502,6 +508,12 @@ struct ConnectAppsSheet: View {
     private func failure(_ app: ConnectApp) -> String? {
         let ref: String? = app.ways.first { $0.kind == "mcp" }?.ref
         return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "left_out" }?.error
+    }
+
+    /// The server of `app` whose sign-in waits on Google's page, with what it needs of the owner's client (item 4135).
+    private func waitingOnGoogle(_ app: ConnectApp) -> McpServerView? {
+        let ref: String? = app.ways.first { $0.kind == "mcp" }?.ref
+        return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "signing_in" && $0.googleReturn != nil }
     }
 
     /// The server of `app` whose actions the owner may choose (item 3858).
@@ -588,9 +600,9 @@ struct ConnectAppsSheet: View {
     private func addedByAddress(_ started: McpServerView) async {
         showsAddByAddress = false
         await load()
-        if let link = await signInLink(started),
+        if let waiting = await signInPage(started),
            let app = sources.value.flatMap({ directory($0).first { $0.id == "server:\(started.name)" } }) {
-            await openSignIn(app, link: link)
+            await openSignIn(app, link: waiting.link)
         }
         await load()
     }
@@ -604,9 +616,7 @@ struct ConnectAppsSheet: View {
         signingIn.insert(app.id)
         defer { signingIn.remove(app.id) }
         await load()
-        if let link = await signInLink(started) {
-            await openSignIn(app, link: link)
-        }
+        await openWaitingSignIn(app, started)
         await load()
         showWhyItFailed(app)
     }
@@ -626,9 +636,7 @@ struct ConnectAppsSheet: View {
         defer { signingIn.remove(app.id) }
         switch await model.write(start) {
         case .success(let started):
-            if let link = await signInLink(started) {
-                await openSignIn(app, link: link)
-            }
+            await openWaitingSignIn(app, started)
             await load()
             showWhyItFailed(app)
         case .failure(let box):
@@ -637,12 +645,26 @@ struct ConnectAppsSheet: View {
         }
     }
 
-    /// The page `started` waits on: in the add's answer, or read again while Dot is still finding it (the daemon
-    /// answers after a few seconds whatever it found); `nil` once the server is connected or left out without one.
-    private func signInLink(_ started: McpServerView) async -> URL? {
+    /// Opens the sign-in page `started` waits on, unless Google said its client lacks the address it comes back to
+    /// (item 4135): then the service's detail shows what to add, and its Try again opens the page.
+    private func openWaitingSignIn(_ app: ConnectApp, _ started: McpServerView) async {
+        guard let waiting = await signInPage(started) else { return }
+        guard waiting.server.googleReturn?.refused == true else {
+            await openSignIn(app, link: waiting.link)
+            return
+        }
+        signInLinks[app.id] = waiting.link
+        await load()
+        shown = current(app)
+    }
+
+    /// The page `started` waits on, and the server as read with it: in the add's answer, or read again while Dot is still
+    /// finding it (the daemon answers after a few seconds whatever it found); `nil` once the server is connected or left
+    /// out without one.
+    private func signInPage(_ started: McpServerView) async -> (server: McpServerView, link: URL)? {
         var now: McpServerView = started
         for _ in 0..<signInReads {
-            if now.state == "signing_in", let word = now.link, let link = URL(string: word) { return link }
+            if now.state == "signing_in", let word = now.link, let link = URL(string: word) { return (now, link) }
             guard now.state == "trying" else { return nil }
             do {
                 try await Task.sleep(for: .seconds(1))
@@ -673,6 +695,8 @@ struct ConnectAppsSheet: View {
             shown = app
         }
         await load()
+        // The sheet closed on a page of Google's that may have shown an error: what to add is one tap away (item 4135).
+        if signInLinks[app.id] != nil && waitingOnGoogle(app) != nil { shown = current(app) }
     }
 
     /// Takes away every connection of `app` Dot can take back; the first refusal stops and is shown. A sign-in the
@@ -912,15 +936,24 @@ private struct ConnectAppRow: View {
     let open: () -> Void
     let connect: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// The logo tile's width, as `LogoTile` grows it: a pill under the words starts where they do.
+    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 44
 
     var body: some View {
-        // At the accessibility sizes the pill stands under the words, so neither the name nor the line is cut.
+        // At the accessibility sizes, and under the long words of a service of the Mac alone, the pill stands under the
+        // words, so neither the name nor the line is cut.
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: ConnectMetric.gap) {
                     opener
                     pill
                 }
+            } else if app.action == .onMacOnly && !signingIn {
+                VStack(alignment: .leading, spacing: ConnectMetric.lineGap) {
+                    opener
+                    pill.padding(.leading, min(tile, 64) + ConnectMetric.gap)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: ConnectMetric.gap) {
                     opener
@@ -940,7 +973,7 @@ private struct ConnectAppRow: View {
                 VStack(alignment: .leading, spacing: ConnectMetric.lineGap) {
                     Text(app.name).textRole(.body).foregroundStyle(Tone.text).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
-                    Text(line).textRole(.footnote).foregroundStyle(finishing && !app.isConnected ? Tone.warn : Tone.secondary)
+                    Text(line).textRole(.footnote).foregroundStyle(waitsForTheMac ? Tone.warn : Tone.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         // A nil line limit still truncated on a small phone at AX3 ("etkinliklerini g…").
                         .fixedSize(horizontal: false, vertical: true)
@@ -955,8 +988,11 @@ private struct ConnectAppRow: View {
         .accessibilityHint(String(localized: "Shows what it can do", comment: "VoiceOver: a Connect apps row opens the service's detail"))
     }
 
+    /// Something was started that the owner answers on the Mac; reading how to set a service up there starts nothing.
+    private var waitsForTheMac: Bool { finishing && !app.isConnected && app.action != .onMacOnly }
+
     private var line: String {
-        finishing && !app.isConnected && !signingIn ? String(localized: "Finish on your Mac", comment: "Connect apps: the step of this service is answered on the Mac") : app.does
+        waitsForTheMac && !signingIn ? String(localized: "Finish on your Mac", comment: "Connect apps: the step of this service is answered on the Mac") : app.does
     }
 
     @ViewBuilder private var pill: some View {
@@ -970,8 +1006,12 @@ private struct ConnectAppRow: View {
                 ConnectPill(title: connectingWord, style: .working, action: open)
             case .authorizeHere:
                 ConnectPill(title: authorizeWord, style: .accent, action: connect)
-            case .stepOnMac, .onMacOnly, .signInHere, .keyHere:
+            case .signInHere, .keyHere:
                 ConnectPill(title: String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service"), style: .ink, action: connect)
+            case .stepOnMac:
+                ConnectPill(title: startSetupWord, style: .ink, action: connect)
+            case .onMacOnly:
+                MacStepsPill(action: connect)
             case .nothing:
                 EmptyView()
             }
@@ -993,6 +1033,32 @@ private enum ConnectMetric {
 private var connectingWord: String { String(localized: "Connecting", comment: "Connect apps: the pill of a service Dot is connecting or macOS asks about") }
 /// The word of a service whose sign-in ran out and is signed in to again (item 2460).
 private var authorizeWord: String { String(localized: "Authorize", comment: "Connect apps: the pill of a service whose sign-in ran out; signs in to it again") }
+
+/// The word of a step this phone starts and the Mac finishes (item 4136).
+private var startSetupWord: String { String(localized: "Start setup", comment: "Connect apps: the pill and button of a step the phone starts and the Mac finishes") }
+/// The words of a service only the Mac can set up (item 4136): its pill, and the heading of its steps.
+private var macStepsWord: String { String(localized: "How to set up on the Mac", comment: "Connect apps: the pill and heading of a service only the Mac can set up") }
+
+/// The pill of a service only the Mac sets up: a `ConnectPill`'s look, whose longer words wrap instead of being cut.
+private struct MacStepsPill: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(macStepsWord).textRole(.footnote).fontWeight(.medium)
+                .foregroundStyle(Tone.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, ConnectMetric.inset)
+                .padding(.vertical, ConnectMetric.lineGap)
+                .frame(minHeight: ConnectMetric.pill)
+                .background(Tone.nested, in: Capsule())
+                .frame(minHeight: Metric.hit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 /// How a row's pill looks (the chat's action cards wear it too, item 2942): Connect in ink, Authorize in the accent, Connected quiet, Connecting quiet with a spinner.
 enum PillStyle {
@@ -1055,7 +1121,7 @@ struct LogoTile: View {
 
     @ViewBuilder private var mark: some View {
         if let asset = logoAsset(logo) {
-            Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.52, height: size * 0.52)
+            Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.58, height: size * 0.58)
         } else if let symbol = glyphSymbol(glyph) {
             AppGlyph(name: symbol, size: size * 0.42, font: .system(size: size * 0.42, weight: .regular))
         } else {
@@ -1097,6 +1163,8 @@ private struct ConnectAppDetail: View {
     let signingIn: Bool
     /// The sign-in page this phone opened and closed before it came back (item 2459).
     let signInLink: URL?
+    /// What the sign-in that waits needs of the owner's Google client (item 4135).
+    let google: McpGoogleReturn?
     let problem: SettingsFailure?
     /// The list's entry of its connected app (item 4010), and why that did not connect.
     let service: McpServiceView?
@@ -1125,7 +1193,7 @@ private struct ConnectAppDetail: View {
                 HStack(spacing: ConnectMetric.gap) {
                     LogoTile(logo: app.logo, glyph: app.glyph, name: app.name, ground: Tone.card)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text)
+                        Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text).accessibilityAddTraits(.isHeader)
                         if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
                         Text(sectionTitle(app.section)).textRole(.footnote).foregroundStyle(Tone.secondary)
                     }
@@ -1169,7 +1237,8 @@ private struct ConnectAppDetail: View {
             .padding(Space.gutter)
             .readableColumn()
         }
-        .modifier(SheetChrome(title: app.name, close: { dismiss() }))
+        // The name stands once, over the description: the bar carries Close alone (item 4136).
+        .modifier(SheetChrome(title: "", close: { dismiss() }))
         .sheet(isPresented: $choosesActions) {
             if let pickedServer { AppActionsSheet(server: pickedServer, saved: reload) }
         }
@@ -1239,12 +1308,20 @@ private struct ConnectAppDetail: View {
         case .connected:
             Notice(tone: .info, message: String(localized: "Connected: Dot can use it in its tasks.", comment: "Connect apps detail: the service is connected"), dismiss: nil)
         case .waiting:
-            if signInLink != nil {
+            if let google, google.refused {
+                Notice(tone: .warn, message: String(localized: "Google does not have the address this sign-in comes back to yet.", comment: "Connect apps detail: Google said the owner's client lacks the sign-in's return address"), dismiss: nil)
+                GoogleReturnStep(google: google)
+            } else if signInLink != nil {
                 Notice(tone: .info, message: String(localized: "Dot waits for your sign-in. Continue it here.", comment: "Connect apps detail: a sign-in this phone started waits"), dismiss: nil)
             } else if signingIn {
                 Notice(tone: .info, message: String(localized: "Dot is connecting it.", comment: "Connect apps detail: the server is being tried"), dismiss: nil)
             } else {
                 Notice(tone: .warn, message: String(localized: "Finish on your Mac: Dot waits for your answer there.", comment: "Connect apps detail: Dot is connecting or macOS asks on the Mac"), dismiss: nil)
+            }
+            if let google, !google.refused {
+                DisclosureGroup(String(localized: "Google shows an error?", comment: "Connect apps detail: opens what to add to the owner's Google client when its sign-in page shows an error")) {
+                    GoogleReturnStep(google: google)
+                }
             }
         case .signInHere:
             Notice(
@@ -1266,7 +1343,15 @@ private struct ConnectAppDetail: View {
         case .authorizeHere:
             Notice(tone: .warn, message: String(localized: "Its sign-in ran out. Authorize Dot again to use it.", comment: "Connect apps detail: the service's sign-in ran out"), dismiss: nil)
         case .onMacOnly:
-            Notice(tone: finishing ? .warn : .info, message: finishOnTheMac, dismiss: nil)
+            GroupedSection(header: macStepsWord, footer: nil) {
+                Text(macSteps).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
+                Button { UIPasteboard.general.string = macSteps } label: {
+                    ListRow(systemImage: "doc.on.doc", title: String(localized: "Copy steps", comment: "Connect apps detail: copies the steps of setting a service up on the Mac"), description: nil, accessory: .none)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("connect.detail.copySteps")
+            }
         case .stepOnMac:
             if finishing {
                 Notice(
@@ -1285,8 +1370,8 @@ private struct ConnectAppDetail: View {
         }
     }
 
-    /// Where to finish a service the Mac alone adds, and why.
-    private var finishOnTheMac: String {
+    /// How to set up a service the Mac alone adds, and why it is added there.
+    private var macSteps: String {
         let reason: String
         switch service?.macOnly {
         case "runs_on_mac":
@@ -1298,14 +1383,15 @@ private struct ConnectAppDetail: View {
         default:
             reason = String(localized: "Your Mac takes a sign-in, a key or an access code there, not from a phone.", comment: "Connect apps detail: why the Mac alone adds it")
         }
-        let place: String = String(localized: "Finish on your Mac: connect \(app.name) in Dot Pair, under Set up on this Mac.", comment: "Connect apps detail: where a service of the Mac alone is connected; the argument is the service")
+        let place: String = String(localized: "In Dot Pair on your Mac, open Set up on this Mac and connect \(app.name).", comment: "Connect apps detail: the steps of setting up a service of the Mac alone; the argument is the service")
         return "\(place) \(reason)"
     }
 
-    /// What a way does, for "What it can do": a connected app's long connecting words stand on its own steps.
-    private func whatItDoes(_ way: PluginWayView) -> String {
-        if way.kind == "mcp" { return way.does }
-        return way.does == app.does ? way.how : "\(way.does) \(way.how)"
+    /// What a way does, for "What it can do", without the description over it said again (item 4136): a connected app's
+    /// long connecting words stand on its own steps.
+    private func whatItDoes(_ way: PluginWayView) -> String? {
+        if way.does == app.does { return way.kind == "mcp" ? nil : way.how }
+        return way.kind == "mcp" ? way.does : "\(way.does) \(way.how)"
     }
 
     /// The words of the other step the service offers.
@@ -1326,7 +1412,9 @@ private struct ConnectAppDetail: View {
             }
             .frame(maxWidth: .infinity, minHeight: Metric.hit)
         } else if app.action == .waiting, let signInLink {
-            Button(String(localized: "Continue signing in", comment: "Connect apps detail: opens the sign-in page this phone closed again")) {
+            Button(google?.refused == true
+                ? String(localized: "Try again", comment: "Settings: repeats a read or write that failed")
+                : String(localized: "Continue signing in", comment: "Connect apps detail: opens the sign-in page this phone closed again")) {
                 Task { await continueSignIn(signInLink) }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -1357,7 +1445,7 @@ private struct ConnectAppDetail: View {
             .accessibilityIdentifier("connect.detail.offer")
         }
         if case .stepOnMac = app.action {
-            Button(finishing ? String(localized: "Start again on the Mac", comment: "Connect apps detail: takes the Mac's step once more") : String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) {
+            Button(finishing ? String(localized: "Start again on the Mac", comment: "Connect apps detail: takes the Mac's step once more") : startSetupWord) {
                 Task {
                     working = true
                     await connect(app.action)
@@ -1367,13 +1455,6 @@ private struct ConnectAppDetail: View {
             .buttonStyle(PrimaryButtonStyle())
             .frame(maxWidth: .infinity)
             .disabled(working)
-        }
-        if case .onMacOnly = app.action {
-            Button(String(localized: "Copy instructions", comment: "Settings: copies where to do a refused thing on the Mac")) {
-                UIPasteboard.general.string = finishOnTheMac
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .frame(maxWidth: .infinity)
         }
         if !app.removals.isEmpty {
             Button(String(localized: "Disconnect", comment: "Connect apps detail: takes a service's connection away"), role: .destructive) { asksDisconnect = true }

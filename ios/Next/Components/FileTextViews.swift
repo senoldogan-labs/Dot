@@ -24,8 +24,19 @@ func fileTextBody(_ text: String, format: FileTextFormat) -> FileTextBody {
     }
 }
 
-/// A Markdown file as the chat draws an answer: its blocks one under another, drawn as they scroll into sight. A table
-/// of more than `inlineRows` rows shows its first rows, with all of them a tap away on a grid of their own.
+/// The room over a block of a document, by the one before it (item 4143): a heading begins a part, its words stand close
+/// under it, and the rows of a list stand together. Pure.
+func documentGap(after previous: MarkdownBlock?, before block: MarkdownBlock) -> CGFloat {
+    guard let previous else { return 0 }
+    if case .heading(let level, _) = block { return level <= 2 ? Space.xxl : Space.xl }
+    if case .heading = previous { return Space.xs }
+    if case .listItem = previous, case .listItem = block { return Space.xs }
+    return Space.m
+}
+
+/// A Markdown file as a document (item 4143): its blocks one under another, drawn as they scroll into sight, headings in a
+/// page's sizes and each part apart from the next. A table of more than `inlineRows` rows shows its first rows, with all
+/// of them a tap away on a grid of their own.
 struct MarkdownDocument: View {
     let blocks: [MarkdownBlock]
     /// The rows a table shows in the flow of the text; a longer one opens whole on its own grid.
@@ -33,13 +44,16 @@ struct MarkdownDocument: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.s) {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    if case .table(let header, let rows) = block, rows.count > Self.inlineRows {
-                        LongTable(header: header, rows: rows)
-                    } else {
-                        MarkdownBlockView(block: drawnBlock(block), fading: 0)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                    Group {
+                        if case .table(let header, let rows) = block, rows.count > Self.inlineRows {
+                            LongTable(header: header, rows: rows)
+                        } else {
+                            DocumentBlock(block: block)
+                        }
                     }
+                    .padding(.top, documentGap(after: index > 0 ? blocks[index - 1] : nil, before: block))
                 }
             }
             .padding(Space.gutter)
@@ -47,6 +61,39 @@ struct MarkdownDocument: View {
         }
         .accessibilityIdentifier("file.markdown")
     }
+}
+
+/// One block of a document: a heading in a page's sizes, a paragraph whose lines stand as `documentLines` says, and
+/// everything else as the chat draws it.
+private struct DocumentBlock: View {
+    let block: MarkdownBlock
+
+    var body: some View {
+        switch block {
+        case .heading(let level, _):
+            if case .heading(_, let words) = drawnBlock(block) {
+                ReferenceText(text: words, role: level <= 1 ? .largeTitle : level == 2 ? .title : level == 3 ? .headline : .body)
+                    .fontWeight(level <= 1 ? .bold : .semibold)
+                    .foregroundStyle(Tone.text).tint(Tone.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        case .paragraph(let text):
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(Array(documentLines(text).enumerated()), id: \.offset) { _, line in
+                    MarkdownBlockView(block: drawnBlock(.paragraph(line)), fading: 0)
+                }
+            }
+        case .listItem(let depth, let number, let text):
+            MarkdownBlockView(block: drawnBlock(.listItem(depth: depth, number: number, text: flowed(text))), fading: 0)
+        case .quote(let text):
+            MarkdownBlockView(block: drawnBlock(.quote(flowed(text))), fading: 0)
+        case .code, .table, .rule:
+            MarkdownBlockView(block: drawnBlock(block), fading: 0)
+        }
+    }
+
+    private func flowed(_ text: String) -> String { documentLines(text).joined(separator: "\n") }
 }
 
 /// A Markdown table too long for the flow of the text: its first rows as the chat draws a table, then a row that opens

@@ -1084,6 +1084,91 @@
       "type": "object"
     },
     "JsonValue": {},
+    "OrderRow": {
+      "additionalProperties": false,
+      "description": "A work order a run of the chat handed out, as the chat's card lists it (item 4095): where it stands, who has it\nand ``try_thread_id``, the chat of its newest attempt (``None`` before the first, or once that run is gone).\n``title`` is ``None`` for an order that read outside content: its words are not shown as Dot's own, as the manager\nreview's card does not show them. ``run_id`` is the run that handed it out; ``handed_at`` and ``changed_at`` when\nit was handed out and last moved.",
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "agent_name": {
+          "title": "Agent Name",
+          "type": "string"
+        },
+        "changed_at": {
+          "title": "Changed At",
+          "type": "number"
+        },
+        "handed_at": {
+          "title": "Handed At",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "status": {
+          "enum": [
+            "assigned",
+            "working",
+            "in_review",
+            "returned",
+            "accepted",
+            "escalated",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "try_thread_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Try Thread Id"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "agent_id",
+        "agent_name",
+        "run_id",
+        "try_thread_id",
+        "handed_at",
+        "changed_at"
+      ],
+      "title": "OrderRow",
+      "type": "object"
+    },
     "OwnerWord": {
       "additionalProperties": false,
       "description": "A piece of what the owner told a run, which a reviewer takes as authority (items 2610, 2611): ``typed``, text\nthe owner wrote (a message, a steer, a note, the words of an answer); ``pick``, the label of an option of a question\nDot wrote, which the owner tapped (Dot's wording: the reviewers are told so, and no code check reads it); and\n``secret``, a short code the owner wrote on a secret card (item 1073), which the reviewers and a secret field read\nas typed text but which is never recorded nor copied into a schedule.",
@@ -1823,7 +1908,7 @@
     },
     "RunRecord": {
       "additionalProperties": false,
-      "description": "One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);\n``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;\n``once`` is the choice for one message it was started with (item 251; ``effort`` is then the level that choice\nasks for); ``approvals`` and ``goal_mode`` are the approval mode and the goal mode it ran with (runs stored before\nthey were kept hold ``standard``, ``None``, ``ask`` and ``False``, which is how those runs behaved). ``agent_id`` is\nthe agent the run belongs to (item 86), ``None`` for Dot. ``rewindable`` says whether its chat can be rewound to\nbefore its first message (item 282): Dot kept where that message went in the chat's history, which it does not for a\ndelegated run, nor did for runs from before. ``follows_reaction`` is the\nreaction of the owner's that the run follows up (item 844), ``None`` for any other run: the conversation draws no\nmessage of the owner's for it, its goal being Dot's words for the reaction, which stands as a chip on the message\nreacted to.",
+      "description": "One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);\n``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;\n``once`` is the choice for one message it was started with (item 251; ``effort`` is then the level that choice\nasks for); ``approvals`` and ``goal_mode`` are the approval mode and the goal mode it ran with (runs stored before\nthey were kept hold ``standard``, ``None``, ``ask`` and ``False``, which is how those runs behaved). ``agent_id`` is\nthe agent the run belongs to (item 86), ``None`` for Dot. ``rewindable`` says whether its chat can be rewound to\nbefore its first message (item 282): Dot kept where that message went in the chat's history, which it does not for a\ndelegated run, nor did for runs from before. ``follows_reaction`` is the\nreaction of the owner's that the run follows up (item 844), ``None`` for any other run: the conversation draws no\nmessage of the owner's for it, its goal being Dot's words for the reaction, which stands as a chip on the message\nreacted to. ``goes_on`` says the run goes on from an earlier one with that run's goal and nothing of the owner's\nadded (item 4044): the conversation draws no message of the owner's for it either.",
       "properties": {
         "agent_id": {
           "anyOf": [
@@ -1938,6 +2023,11 @@
         },
         "goal_mode": {
           "title": "Goal Mode",
+          "type": "boolean"
+        },
+        "goes_on": {
+          "default": false,
+          "title": "Goes On",
           "type": "boolean"
         },
         "hops": {
@@ -3206,6 +3296,13 @@
         "older": {
           "title": "Older",
           "type": "boolean"
+        },
+        "orders": {
+          "items": {
+            "$ref": "#/$defs/OrderRow"
+          },
+          "title": "Orders",
+          "type": "array"
         },
         "queue": {
           "$ref": "#/$defs/QueueView"

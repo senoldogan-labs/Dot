@@ -6,6 +6,8 @@
 # Usage: ios/Next/scripts/shots.sh <DotNext.app> <out dir> <languages, e.g. "tr en"> <simulator udid>...
 #   The simulators must be booted; the app is installed on each. Scenes: the gallery pages, the home, the settings sheet, the chat.
 #   Files: <out>/<device>-<lang>-<light|dark>-<L|AX3>-<scene>.png
+#   DOTNEXT_SCENES names the scenes; one may carry launch arguments after an `@`, set apart by commas
+#   (`n2-file@-DotNextFile,C8.out.md`). .github/workflows/screens.yml takes them on GitHub's Mac (item 4144).
 set -eu
 app=${1:?usage: shots.sh <DotNext.app> <out dir> <languages> <udid>...}
 out=${2:?out dir}
@@ -13,7 +15,7 @@ languages=${3:?languages}
 shift 3
 bundle=dev.dotagent.phone.next
 # DOTNEXT_SCENES picks some of them (e.g. the live screens against a paired throwaway daemon: "chats live-chat settings").
-scenes=${DOTNEXT_SCENES:-"tokens rows controls feedback transcript helpers chrome symbols home today chat chat-agents settings live-chat"}
+scenes=${DOTNEXT_SCENES:-"tokens rows controls feedback transcript helpers chrome symbols home chat chat-agents settings live-chat"}
 mkdir -p "$out"
 for udid in "$@"; do
     name=$(xcrun simctl list devices | grep "$udid" | sed -E 's/^ *(.*) \(.*\) \(.*$/\1/' | tr ' ' '_')
@@ -26,10 +28,14 @@ for udid in "$@"; do
             for size in L AX3; do
                 if [ "$size" = L ]; then category=large; else category=accessibility-extra-large; fi
                 xcrun simctl ui "$udid" content_size "$category"
-                for scene in $scenes; do
+                for asked in $scenes; do
+                    scene=${asked%%@*}
+                    more=""
+                    [ "$scene" = "$asked" ] || more=$(printf '%s' "${asked#*@}" | tr ',' ' ')
                     rm -f "$container/Library/Caches/dotnext-ready.txt"
                     xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
-                    xcrun simctl launch "$udid" "$bundle" -DotNextScene "$scene" -AppleLanguages "($lang)" -AppleLocale "$lang" >/dev/null
+                    # shellcheck disable=SC2086 # the scene's own launch arguments, one word each
+                    xcrun simctl launch "$udid" "$bundle" -DotNextScene "$scene" -AppleLanguages "($lang)" -AppleLocale "$lang" $more >/dev/null
                     tries=0
                     until [ -f "$container/Library/Caches/dotnext-ready.txt" ]; do
                         tries=$((tries + 1))
@@ -38,7 +44,7 @@ for udid in "$@"; do
                     done
                     # The mark comes from the app's first task; a loaded Mac can still be compositing the first frame.
                     perl -e 'select(undef, undef, undef, 0.6)'
-                    shot="$out/$name-$lang-$look-$size-$scene.png"
+                    shot="$out/$name-$lang-$look-$size-$(printf '%s' "$asked" | tr '@,' '__').png"
                     if ! xcrun simctl io "$udid" screenshot --type=png "$shot" >"$out/.shot.log" 2>&1; then
                         echo "could not capture $shot:" >&2
                         cat "$out/.shot.log" >&2

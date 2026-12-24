@@ -154,13 +154,6 @@ func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String
     return [rhythm, scheduleStanding(schedule, now: now, locale: locale), stopped, last].compactMap(\.self).joined(separator: " · ")
 }
 
-/// The one thing Tasks says of a schedule (item 3626): what went wrong with its last tasks, else where it stands, else
-/// its rhythm. Its switch shows a pause beside a failure; the page of all says the whole.
-func scheduleTasksLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
-    let wrong: String? = scheduleFailureWords(schedule.record) ?? scheduleStoppedWords(schedule.record.lastStatus)
-    return wrong ?? scheduleStanding(schedule, now: now, locale: locale) ?? schedule.when
-}
-
 /// What a verified result cost (item 2139), as the web's `perResult` says it: the dollars of `cost` (every run's,
 /// failed ones too) over the `verified` runs; "on a plan" when all of it ran on a subscription, "cost unknown" when a
 /// model had no price (pure).
@@ -976,5 +969,31 @@ struct ScheduleEditSheet: View {
         problem = await save(edit)
         saving = false
         if problem == nil { dismiss() }
+    }
+}
+
+/// A schedule's name over the line its page says of it.
+struct ScheduleWords: View {
+    let schedule: ScheduleView
+    let line: (ScheduleView, Date, Locale) -> String
+    @Environment(\.locale) private var locale: Locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            Text(schedule.record.name).textRole(.body).foregroundStyle(schedule.record.enabled ? Tone.text : Tone.secondary)
+            Text(coloured(line(schedule, .now, locale))).textRole(.footnote).foregroundStyle(Tone.secondary)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    /// The line, with only its failure in the failure's colour: when it runs next is no failure (item 3967).
+    private func coloured(_ words: String) -> AttributedString {
+        var line: AttributedString = AttributedString(words)
+        if let wrong: String = scheduleFailureWords(schedule.record), let range = line.range(of: wrong) {
+            line[range].foregroundColor = Tone.failure
+        }
+        return line
     }
 }

@@ -93,7 +93,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testACardOfSeveralSecretsTakesEachFieldAndWaitsForTheKeyFile",
         "testAChatLeftScrolledUpOpensAgainAtItsNewestMessage",
         "testAPhotoInTheComposerOpensFullScreenAtItsOwnSizeAndCloses",
-        "testAMarkdownFileReadsFormattedAndScrollsClearOfTheControls",
+        "testAMarkdownFileReadsFormattedWithNothingOverIt",
         "testAQueuedMessageThatMayRunOnItsOwnOffersRunSeparately",
         "testTheQueueOffersSteerOnlyWhileTheChatWorksOnline",
         "testASwipeOnAMessageQuotesWhileTheEdgeSwipeStillGoesBack",

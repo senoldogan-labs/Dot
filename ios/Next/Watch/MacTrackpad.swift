@@ -39,7 +39,8 @@ final class MacTrackpadView: UIView {
         accessibilityIdentifier = "mac.trackpad"
         accessibilityLabel = String(localized: "Trackpad", comment: "VoiceOver: the area that moves the Mac's pointer")
         accessibilityHint = String(
-            localized: "Slide to move the pointer, tap to click, two fingers to scroll.", comment: "VoiceOver hint of the trackpad for the Mac")
+            localized: "Slide to move the pointer, tap to click, hold and slide to drag. Slide two fingers to scroll, tap with two to right click.",
+            comment: "VoiceOver hint of the trackpad for the Mac: all its gestures, as the words on it say them")
     }
 
     @available(*, unavailable)

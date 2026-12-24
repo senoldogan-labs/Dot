@@ -421,8 +421,9 @@ public struct KeyLatches: Equatable, Sendable {
     /// After one key or click, which lets go of those tapped once.
     public var used: KeyLatches { KeyLatches(latched: latched.mapValues(\.used), tappedAtMs: tappedAtMs) }
 
-    /// `text` typed at once (a paste, a dictated word) in the parts it goes out in, and what stays down after it: a
-    /// modifier tapped once goes with the first character alone, a locked one with each.
+    /// `text` typed key by key on the phone's keyboard, in the parts it goes out in, and what stays down after it: a
+    /// modifier tapped once goes with the first character alone, a locked one with each. A whole text (dictated,
+    /// composed, pasted) does not come this way: it is written as it is (`FieldChange`).
     public func typing(_ text: String) -> (parts: [TypedPart], after: KeyLatches) {
         var latches: KeyLatches = self
         var parts: [TypedPart] = []

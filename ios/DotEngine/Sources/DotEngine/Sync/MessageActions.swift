@@ -202,7 +202,8 @@ public enum RewindRefusal: Equatable, Sendable {
 }
 
 public func ownerMessageOffer(run: RunRecord, chatWorking: Bool) -> OwnerMessageOffer {
-    let own: Bool = run.parentRunId == nil && run.followsReaction == nil && !runsWithoutOwnersWords.contains(run.source)
+    let message: Bool = run.followsReaction == nil && !run.carriesEarlierGoal
+    let own: Bool = run.parentRunId == nil && message && !runsWithoutOwnersWords.contains(run.source)
     guard own, run.rewindable == true else { return OwnerMessageOffer(canRewind: false, refusal: .notRewindable) }
     guard !chatWorking else { return OwnerMessageOffer(canRewind: false, refusal: .working) }
     return OwnerMessageOffer(canRewind: true, refusal: nil)

@@ -207,6 +207,8 @@ public struct RunRecord: Codable, Sendable, Hashable {
     public let approvals: String?
     /// The owner's reaction the run follows up (item 844): the transcript draws no owner's message for it.
     public let followsReaction: String?
+    /// Whether the run goes on from an earlier one with that run's goal (item 4044); `nil` from a daemon that does not say.
+    public var goesOn: Bool? = nil
     /// Whether the chat can be rewound to before this run's message (Edit from here and Retry, item 282); `nil` from a
     /// daemon or a fixture that does not say.
     public var rewindable: Bool? = nil
@@ -252,6 +254,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
         case inputTokens = "input_tokens"
         case outputTokens = "output_tokens"
         case followsReaction = "follows_reaction"
+        case goesOn = "goes_on"
         case rewindable
         case agentId = "agent_id"
         case endReason = "end_reason"
@@ -262,6 +265,10 @@ public struct RunRecord: Codable, Sendable, Hashable {
     /// Whether the run still goes (it can be stopped, a steer reaches it).
     public var isActive: Bool { status == "queued" || status == "running" || status == "blocked" || status == "ending" }
 
+    /// Whether the run's goal is an earlier run's, so that no message of the owner's stands for it (item 4044). An older
+    /// daemon does not say; a resumed run (source `resume`) is one all the same.
+    public var carriesEarlierGoal: Bool { goesOn == true || source == "resume" }
+
     /// The same run after a ``run_finished`` event of the stream says how it ended (item 3580), before the view is
     /// read again: the chat's capsule leaves Waiting for you as soon as a stopped run's end arrives.
     public func ended(_ status: String, result: String, at: Double?, endReason: String? = nil) -> RunRecord {
@@ -269,6 +276,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
             id: id, threadId: threadId, goal: goal, mode: mode, model: model, status: status, createdAt: createdAt,
             finishedAt: at ?? finishedAt, result: result, parentRunId: parentRunId, source: source, effort: effort,
             inputTokens: inputTokens, outputTokens: outputTokens, approvals: approvals, followsReaction: followsReaction)
+        copy.goesOn = goesOn
         copy.rewindable = rewindable
         copy.agentId = agentId
         copy.endReason = endReason ?? self.endReason
@@ -697,6 +705,47 @@ public struct DraftRecord: Codable, Sendable, Hashable {
     }
 }
 
+/// A work order a run of the chat handed out, as the chat's card lists it (item 4095, the daemon's `OrderRow`).
+public struct ChatOrder: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// `nil` for an order that read outside content: its words are not shown as Dot's own.
+    public let title: String?
+    public let status: String
+    public let agentId: String
+    public let agentName: String
+    /// The run that handed it out.
+    public let runId: String?
+    /// The chat of its newest attempt; `nil` before the first, or once that run is gone.
+    public let tryThreadId: String?
+    public let handedAt: Double
+    public let changedAt: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, status
+        case agentId = "agent_id"
+        case agentName = "agent_name"
+        case runId = "run_id"
+        case tryThreadId = "try_thread_id"
+        case handedAt = "handed_at"
+        case changedAt = "changed_at"
+    }
+
+    public init(
+        id: String, title: String?, status: String, agentId: String, agentName: String, runId: String?, tryThreadId: String?,
+        handedAt: Double, changedAt: Double
+    ) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.agentId = agentId
+        self.agentName = agentName
+        self.runId = runId
+        self.tryThreadId = tryThreadId
+        self.handedAt = handedAt
+        self.changedAt = changedAt
+    }
+}
+
 /// `GET /api/threads/{id}/view`: the chat's small state at `revision`, and the newest run's tail.
 public struct ThreadView: Codable, Sendable, Hashable {
     public let revision: Int
@@ -724,10 +773,12 @@ public struct ThreadView: Codable, Sendable, Hashable {
     /// Where the chat came from when it was started from a finished answer (item 2864); `nil` for any other chat, and
     /// from a daemon before it.
     public var branchedFrom: BranchOrigin? = nil
+    /// The work orders the chat's runs handed out, oldest first (item 4095); `nil` from a daemon before them.
+    public var orders: [ChatOrder]? = nil
 
     enum CodingKeys: String, CodingKey {
         case revision, thread, summary, runs, older, newest, queue, asks, helpers, background, reactions, drafts
-        case schedules, tasks
+        case schedules, tasks, orders
         case branchedFrom = "branched_from"
         case newestEvents = "newest_events"
         case newestEventsCut = "newest_events_cut"
@@ -743,6 +794,7 @@ public struct ThreadView: Codable, Sendable, Hashable {
         view.schedules = schedules
         view.tasks = tasks
         view.branchedFrom = branchedFrom
+        view.orders = orders
         return view
     }
 
@@ -758,6 +810,7 @@ public struct ThreadView: Codable, Sendable, Hashable {
         view.schedules = schedules
         view.tasks = tasks
         view.branchedFrom = branchedFrom
+        view.orders = orders
         return view
     }
 

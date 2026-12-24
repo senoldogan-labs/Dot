@@ -11,7 +11,7 @@ enum RowAccessory: Equatable, Sendable {
 }
 
 /// A list row (review S4, R-a §2): 49 pt, 63 with a description, never under the 44 pt hit floor; a leading SF Symbol
-/// in a 22 pt slot, the title in body ink, a description in secondary ink, a trailing detail and/or chevron. At the
+/// in a 24 pt slot, the title in body ink, a description in secondary ink, a trailing detail and/or chevron. At the
 /// accessibility text sizes the detail stands under the title instead of squeezing it. VoiceOver reads one label.
 struct ListRow: View {
     let systemImage: String?

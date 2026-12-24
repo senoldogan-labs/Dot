@@ -1,0 +1,142 @@
+# The app's screens as pictures, taken on GitHub's Mac (item 4144): nobody needs a simulator on their own Mac to look at a
+# change. Give a pull request the label `screens`, with a line in its description that names the scenes:
+#
+#   Screens: n2-chat n2-file@-DotNextFile,C8.out.md settings-memory
+#
+# or run it by hand with the same names. A scene is what `-DotNextScene` takes; launch arguments follow an `@`, set
+# apart by commas. Each is taken in Turkish, in light and in dark, at the normal and at an accessibility text size
+# (ios/Next/scripts/shots.sh). A line `Opens: n2-long 20` also opens a chat that many times and says how often it came to
+# rest at its end (ios/Next/scripts/opens.sh, item 4129). `gh run download <run> -n screens` brings the pictures and the
+# measure. No check waits for this run.
+name: screens
+run-name: screens ${{ github.event.pull_request.number || github.ref_name }}
+
+on:
+  pull_request:
+    types: [labeled]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "The scenes, set apart by spaces"
+        type: string
+        required: true
+      opens:
+        description: "A chat's scene and how often to open it, such as n2-long 20; empty measures nothing"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  XCODE: "26.6"
+  SIMULATOR: "iPhone 17 Pro"
+
+# Each action is pinned by the commit its tag named when it was pinned, given in the comment (as in gate.yml).
+jobs:
+  screens:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'screens' }}
+    # The job's own, not the workflow's: another label given meanwhile starts a run whose job is skipped, and must not
+    # end the pictures being taken.
+    concurrency:
+      group: screens-${{ github.ref }}
+      cancel-in-progress: true
+    # Apple silicon: an Intel Mac's simulator cannot run the app, which is built for arm64.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What is asked for
+        id: asked
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          SCENES: ${{ inputs.scenes }}
+          OPENS: ${{ inputs.opens }}
+        run: |
+          said() { printf '%s\n' "$BODY" | tr -d '\r' | sed -n "s/^$1: *//p" | head -1; }
+          scenes=${SCENES:-$(said Screens)}
+          opens=${OPENS:-$(said Opens)}
+          # The names go to a launch of the app: letters, digits and the few signs its arguments use.
+          if ! printf '%s' "$scenes" | grep -Eq '^[A-Za-z0-9@,._ -]+$'; then
+            echo "::error::name the scenes on a line of the description, as in 'Screens: n2-chat settings-memory'"
+            exit 1
+          fi
+          if [ -n "$opens" ] && ! printf '%s' "$opens" | grep -Eq '^[a-z0-9-]+ [0-9]{1,2}$'; then
+            echo "::error::name a scene and a number, as in 'Opens: n2-long 20'"
+            exit 1
+          fi
+          { echo "scenes=$scenes"; echo "opens=$opens"; } >> "$GITHUB_OUTPUT"
+      - name: Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      # The simulator starts while the app is built.
+      - name: Simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          name = sys.argv[1]
+          devices = json.load(sys.stdin)["devices"]
+          def version(key):
+              return tuple(int(n) for n in re.search(r"iOS-(\d+)-(\d+)", key).groups())
+          found = [(version(k), d["udid"]) for k, ds in devices.items() if ".iOS-2" in k for d in ds if d["name"] == name]
+          print(max(found)[1])' "$SIMULATOR")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+      - name: XcodeGen
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build DotNext
+        run: |
+          xcodebuild build -project ios/Dot.xcodeproj -scheme DotNextCI \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY=- -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || {
+            grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60
+            tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: The app on the simulator
+        id: app
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID"
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/DotNext.app"
+          # A just-booted simulator can refuse the first install, and is slow to launch an app the first time.
+          for attempt in 1 2 3; do
+            xcrun simctl install "$UDID" "$app" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          xcrun simctl launch "$UDID" dev.dotagent.phone.next
+          sleep 10
+          echo "path=$app" >> "$GITHUB_OUTPUT"
+      - name: The pictures
+        env:
+          APP: ${{ steps.app.outputs.path }}
+          UDID: ${{ steps.sim.outputs.udid }}
+          DOTNEXT_SCENES: ${{ steps.asked.outputs.scenes }}
+        run: ios/Next/scripts/shots.sh "$APP" "$RUNNER_TEMP/screens" tr "$UDID"
+      - name: How often a chat opens at its end
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && steps.asked.outputs.opens != '' }}
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          OPENS: ${{ steps.asked.outputs.opens }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          ios/Next/scripts/opens.sh "$UDID" "${OPENS% *}" "${OPENS#* }" | tee "$RUNNER_TEMP/screens/opens.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
+          if-no-files-found: ignore

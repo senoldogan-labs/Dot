@@ -158,8 +158,9 @@ enum PreviewState {
 /// A file's preview in a sheet (backlog LF1): an image zoomable, a PDF's pages, a video or a sound playing with the
 /// system's controls (item 2671), a text by its format (Markdown drawn as
 /// the chat draws an answer with its source a tap away, JSON laid out, code coloured and never wrapped, plain text
-/// selectable), a CSV or TSV file as a grid; a file too large or of a kind the phone does not show, its facts. Open on
-/// Mac, Share and Save to Files float at the bottom, and every page's end scrolls clear of them; a swipe down closes it.
+/// selectable), a CSV or TSV file as a grid; a file too large or of a kind the phone does not show, its facts. Its name
+/// stands at the top with Share and the ⋯ of everything else, so nothing floats over what is read (item 4143); a video or
+/// a sound keeps its own bar of actions at the bottom. A swipe down closes it.
 struct FilePreviewSheet: View {
     let path: String
     let close: () -> Void
@@ -190,9 +191,6 @@ struct FilePreviewSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close, action: close) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark", textStyle: .body) }
-                    }
-                    if case .ready(_, .text(_, _, .markdown, _, _)) = state {
-                        ToolbarItem(placement: .principal) { markdownPicker }
                     }
                     if case .ready(let file, let shown) = state { actions(file, shown) }
                 }
@@ -270,10 +268,10 @@ struct FilePreviewSheet: View {
                         .padding(.horizontal, Space.gutter).padding(.vertical, Space.xs)
                 }
             }
-            .contentMargins(.bottom, floatingClearance, for: .scrollContent)
+            .contentMargins(.bottom, Space.xl, for: .scrollContent)
         case .ready(_, .table(let table)):
             FileTableView(table: table)
-                .contentMargins(.bottom, floatingClearance, for: .scrollContent)
+                .contentMargins(.bottom, Space.xl, for: .scrollContent)
         case .ready(let file, .facts(let why, _)):
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.l) {
@@ -307,7 +305,7 @@ struct FilePreviewSheet: View {
                 .padding(Space.gutter)
                 .readableColumn()
             }
-            .contentMargins(.bottom, floatingClearance, for: .scrollContent)
+            .contentMargins(.bottom, Space.xl, for: .scrollContent)
             .accessibilityIdentifier("file.facts")
         }
     }
@@ -330,33 +328,22 @@ struct FilePreviewSheet: View {
         }
     }
 
-    private var markdownPicker: some View {
-        Picker(String(localized: "View", comment: "Change sheet: how a Markdown file is shown"), selection: $showsSource) {
-            Text(String(localized: "Formatted", comment: "Change sheet: a Markdown file shown formatted")).tag(false)
-            Text(String(localized: "Source", comment: "Change sheet: a Markdown file shown as it is written")).tag(true)
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .accessibilityIdentifier("file.view")
-    }
-
-    /// How far a page's end scrolls above the bottom edge: clear of Open on Mac and the Share and Save pill that float
-    /// over it (the owner's shot of 2026-11-28 had the last lines under them).
-    private var floatingClearance: CGFloat { Metric.hit + Space.l }
-
-    /// What the viewer gives of a file besides its look (the owner's shots of 2026-12-07): its path and its text copied, long
-    /// lines wrapped, a sound or a video kept in Files, the file shown in the Finder and opened on the Mac.
+    /// What the viewer gives of a file besides its look (the owner's shots of 2026-12-07): its path and its text copied, a
+    /// Markdown file's source, long lines wrapped, the file kept in Files, shown in the Finder and opened on the Mac.
     @ViewBuilder private func moreMenu(_ file: ShownFile, _ shown: FileContent) -> some View {
         Menu {
             FileMenuItems(
                 file: file,
-                saveToFiles: isMedia(shown) ? { mediaExport.start(.files) { await model.keptMedia(file, thread: thread) } } : nil,
+                saveToFiles: saveToFiles(file, shown),
                 saveDisabled: mediaExport.isBusy, reveal: { revealOnMac(file) }, openOnMac: file.opens ? { openOnMac(file) } : nil
             ) {
                 if let text: String = copiedText(shown) {
                     Button {
                         UIPasteboard.general.string = text
                     } label: { AppMenuLabel(String(localized: "Copy contents", comment: "File preview menu: copies the text of the file"), systemImage: "doc.on.doc") }
+                }
+                if case .text(_, _, .markdown, _, _) = shown {
+                    Toggle(isOn: $showsSource) { AppMenuLabel(String(localized: "Show source", comment: "File preview menu: shows a Markdown file as it is written, with its marks"), systemImage: "chevron.left.forwardslash.chevron.right") }
                 }
                 if canWrap(shown) {
                     Toggle(isOn: $wraps) { AppMenuLabel(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft") }
@@ -367,6 +354,13 @@ struct FilePreviewSheet: View {
         }
         .accessibilityLabel(String(localized: "File actions", comment: "VoiceOver: the menu of a file preview's actions"))
         .accessibilityIdentifier("file.more")
+    }
+
+    /// Keeps a copy of the file in Files: a video or a sound is fetched for it, any other file is on the phone already;
+    /// nil for what no copy stands for.
+    private func saveToFiles(_ file: ShownFile, _ shown: FileContent) -> (() -> Void)? {
+        if isMedia(shown) { return { mediaExport.start(.files) { await model.keptMedia(file, thread: thread) } } }
+        return shown.exportURL.map { local in { saving = local } }
     }
 
     /// The text a copy of the file takes: a text's own, a table's rows set apart by tabs; nil for any other kind.
@@ -397,23 +391,15 @@ struct FilePreviewSheet: View {
     }
 
     @ToolbarContentBuilder private func actions(_ file: ShownFile, _ shown: FileContent) -> some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) { moreMenu(file, shown) }
-        if !isMedia(shown) {
-            ToolbarItemGroup(placement: .bottomBar) {
-                if file.opens {
-                    Button { openOnMac(file) } label: { AppLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer", textStyle: .body) }
-                        .disabled(opening)
-                        .accessibilityIdentifier("file.openOnMac")
+        if let local: URL = shown.exportURL {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: local) {
+                    AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
                 }
-                Spacer()
-                if let local: URL = shown.exportURL {
-                    ShareLink(item: local) {
-                        AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
-                    }
-                    Button { saving = local } label: { AppLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder", textStyle: .body) }
-                }
+                .accessibilityIdentifier("file.share")
             }
         }
+        ToolbarItem(placement: .topBarTrailing) { moreMenu(file, shown) }
     }
 
     private func isMedia(_ shown: FileContent) -> Bool {

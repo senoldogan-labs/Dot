@@ -88,12 +88,17 @@ is authorized again there once its sign-in ran out. One that takes a key (GitHub
 Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
 page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
 as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
+When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the
+service's page shows the address to copy, opens the clients you made and has **Try again**. When Dot cannot tell,
+Google's page opens, and the same stands under **Google shows an error?** while the sign-in waits (item 4135).
 The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
 adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
-only there says so, with the words to copy for Dot Pair. Its row's pill says Connect, Connecting, Connected or
-Authorize, and the search lists apps, skills and
-installed plugins (items 2460 and 2473). A service connected there is offered to the
+only there gives the steps for Dot Pair under **How to set up on the Mac**, with **Copy steps**. A row's pill says what
+its tap comes to (item 4136): **Connect** where the phone finishes it, **Start setup** where the phone starts a step
+that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Connected or Authorize. A
+service's details name it once. The search lists apps, skills and installed plugins (items 2460 and 2473), a skill by a
+readable name ("Weekly summary" for `weekly-summary`, which the search also finds). A service connected there is offered to the
 next task without a restart of Dot. A plugin's server that is not approved yet stands above the services under
 **Waiting for your approval** (item 3735): its sheet shows what it runs or calls, what it is given and the secrets it
 asks for, with **Approve with Face ID** and **Not now**; approving starts it at once
@@ -128,14 +133,19 @@ the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a 
 stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
 are off; an engine's menu moves it, turns it on or off and tries one search, and a search API's key is saved or
 removed, write-only as AI services' keys are.
-**Memory** shows first, only when there are any, the **Proposed notes** that scheduled tasks, watchers' tasks and helpers
-held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind of task
-proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**. Then come
-the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
-the night rewrites, read only, and your own lines, added (**Tell Dot something about you**), changed or deleted here and
-kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
-"Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
-**Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
+**Memory** (item 4132) has its title with **New note**, and the search right below. **Waiting for your yes** is one row,
+there only when something waits, with how many. Then **About you**, and then what Dot learned, by heading (facts,
+preferences, commitments, resting, item 2996), 30 notes at a time: each note a row of at most two lines with a pin on a
+pinned one, and a tap opens it whole with when it last changed, **Edit**, **Pin** and **Forget**. **Trash** and
+**Memory embeddings** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
+and helpers held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind
+of task proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**; the
+notes about you that a task saved from a page; and the changes a task proposes to a note you wrote, with **Use** or
+**Drop**. The About you page holds **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): your
+own lines, added (**Tell Dot something about you**), changed or deleted here and kept as you write them; then **Notes
+about you** (item 2297, as on the Mac) as short rows. A note a task saved from a page stands whole there too and asks
+"Saved from a page Dot read — is it right?": **Right** vouches for it in one tap, **Edit** opens its editor and
+**Forget** sends it to the trash. Settings › Access's row and its Memory row say how many of these wait ("1 to check").
 **Skills** first lists what Dot and its bots learned from their own work, when there is any (item 3858,
 `GET /api/skills/learned`): a bot's skill is shared with every bot or kept to its own, a resting one is used again, and
 one is deleted after a yes. Below it (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in
@@ -247,24 +257,26 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    The phone also hears that the daemon started again after it did not stop cleanly (it was killed, crashed or ended with
    an error; it leaves `<home>/daemon.running` while it runs), with how many runs that cut off.
 
-4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Three roots
-   stand under a floating glass bar at the foot (item 3615): **Chats**, **Tasks** and **Settings**, as icons
+4. [Dot Next](https://github.com/senoldogann/Dot/blob/main/ios/README.md) is the native SwiftUI app for iPhone and iPad on iOS 26 or later. Two roots
+   and the way to the Mac's screen stand under a floating glass bar at the foot (items 3615 and 4131): **Chats**, **See
+   and use the Mac** and **Settings**, as icons
    without words (item 3804; VoiceOver says each name, and a long press shows it large at the accessibility text
-   sizes), the chosen one filled on a darker pill, with the round write button beside the bar; there is no Bots root. Chats opens
+   sizes), the chosen root filled on a darker pill, with the round write button beside the bar; there is no Bots root. The
+   middle place is no root and is never chosen: it opens the Mac's screen full screen (below), and closing it returns
+   to the page and the place in it you came from. Opening it only watches; taking the mouse stays a step of its own. Chats opens
    under Dot's mark and the word **Dot** at the left with one round glass search button at the right (items 3616 and
    4065), which opens the search field at the foot and focuses it; no field stands there until then, and its ✕ closes
-   it (item 3804). Tasks and Settings have their large title at the same place, at the left of the navigation bar's
-   own row, with no empty row above it (item 3810). Tasks lists the chats at work now, each with **Stop**, which ends what the chat's own
-   Stop ends without opening it, then the scheduled tasks, the next to start first, each with its next start, or that its
-   last tasks failed, and its switch (item 3626; a tap opens its edit, **Manage scheduled tasks** the page of all), then the newest chats
-   (item 3905). At its foot, while something works, **Stop everything**
-   asks once and engages the Mac's emergency stop; Tasks and Settings then offer **Release the stop**. It is never kept
-   for later: with the Mac out of reach it says so. The bar hides
+   it (item 3804). Settings has its large title at the same place, at the left of the navigation bar's
+   own row, with no empty row above it (item 3810). **Stop everything** stands under the chats of the **Working** filter,
+   and at the foot of Settings at all times; it asks once and engages the Mac's emergency stop (items 3905 and 4131).
+   While the stop holds, the top of Chats and the foot of Settings say so and offer **Release the stop**. It is never kept
+   for later: with the Mac out of reach it says so. One chat's own Stop is in that chat, and the scheduled tasks are in
+   **Settings › Scheduled tasks**. The bar hides
    over a pushed chat and while the keyboard is up. Settings is a root of its own, no sheet and no close button
    (a card in a chat that names a setting still opens its page as a sheet). A notification, a push or a link
-   opens its chat over Tasks if you're on Tasks, so Back returns there. From Chats or Settings it opens over Chats.
+   opens its chat over Chats; from Settings on an iPhone, Back returns to Settings.
    On a cold launch, the app opens on the start screen the owner picked
-   (item 3619; Chats by default, Tasks standing on the Tasks root, Dot's chat pushed over Chats), the
+   (item 3619; Chats by default, or Dot's chat pushed over Chats; the Mac's screen never opens by itself), the
    owner's bots (items 1881-1885): Dot as an ordinary plain chat row pinned at the top of **All** for good
    (item 3625; no swipe to hide it, and its menu offers no pin, hide or delete) and one row
    per agent with its face and its latest line (a swipe to the left on a bot's row, or Hide in its menu, hides it, item
@@ -305,7 +317,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    press offers **New chat**, the empty chat above it that makes nothing until a message is sent there. From six bots on,
    a search field finds one by its name or its purpose. A long press on the button
    opens Dot at once, as its row does (item 3573). There is no "+" on
-   Chats or Tasks, and no Tasks | Chats switch or Settings switch for Tasks — Tasks is the bar's middle root.
+   Chats.
    A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
    that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
    mark are that same chat's. A muted row points at no unread chat. A chat that waits on you has a row of its own in **All**
@@ -424,7 +436,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    `helpers` and `background` and are read again when a chat's revision moves, item 1920; chats selected together are deleted
    in one request and leave every screen at once, coming back if the Mac refuses, and the list refills with older chats
    after a deletion, item 1964-1965; Settings › General › Language chooses English or Türkçe whatever the iPhone's,
-   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default), **Dot's chat** (Dot's main chat, or the chats list while Dot has none) or **Tasks** (the Tasks root of the floating bar, items 3615 and 3626; a stored Today choice opens it too); the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
+   item 1966. Settings › General's **Start screen** picks where Dot Next opens on a cold start: **Chats** (default) or **Dot's chat** (Dot's main chat, or the chats list while Dot has none); a stored Tasks or Today choice, from before item 4131, opens Chats; the choice stays on the phone (`PrefKey.startScreen`), never sent to the Mac, and a pending link or notification, or a last chat left open, still opens first (item 3619).
    The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
    switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
@@ -471,12 +483,13 @@ the bot's header.
 
    A chat opens from what the phone holds and catches up from its last event. Answers stream in. A file named in
    an answer opens in a preview sheet, an image zoomable, a PDF's pages, a video or a sound playing with the system's
-   controls as it streams from the Mac in ranges (item 2671), a text by its format (Markdown drawn as an
-   answer is, its tables as grids and its source a tap away; JSON laid out; code coloured, numbered and never wrapped;
-   plain text that wraps), a CSV or TSV file as a grid whose header stays in sight, or a file's facts (for a kind
+   controls as it streams from the Mac in ranges (item 2671), a text by its format (Markdown as a document with
+   headings in a page's sizes and its tables as grids, a text its editor wrapped at a width wrapped anew, lines that
+   each name a field, such as `Post: …`, apart with the name bold, and its source in the ⋯ menu, item 4143; JSON laid
+   out; code coloured, numbered and never wrapped; plain text that wraps), a CSV or TSV file as a grid whose header stays in sight, or a file's facts (for a kind
    neither shows, "Files of this kind are not shown here." in the phone's language), each drawn as it
-   scrolls into sight so a file of 200 KB or 5,000 rows opens at once, its end scrolling clear of the floating Open on
-   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it and then looked for in the folders its commands ran in or named, so a file made outside the workspace opens too, under the same place rules (items 3307 and 4037); a name is drawn as a file to tap only once the Mac said it can show it, asked for the answers and messages drawn and again once a run ends, and stands as the words or the code it was written as until then and when it cannot (item 4037; a Mac from before it draws every name as before): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu stands under the file's whole path and copies the full path, the path inside the chat's own folder (only for a file in it; a Mac from before item 4056 tells none) or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is; item 2849). A video's bottom bar offers Save video to Photos and Share, a sound offers Share; each copies the file with a progress sign and Cancel while the copy runs. The copy is removed when cancelled, after Photos finishes or when the share or Files sheet closes, never the original on the Mac. When Photos cannot take the format the same copy can go to Files instead; when Dot may not add to Photos the notice opens iOS Settings. A failed video or sound in the preview or the chat's full-screen player says it could not load and offers Try again; ordinary buffering is not a failure (item 4055). The facts the Mac answers for a file carry its path, its path inside the chat's own folder when it is there (else none, never one that climbs out), and its size, read only once the file is found where the panel shows files, so a refusal tells none of them; a copy Dot keeps of an attachment keeps its path and tells no path inside a folder (item 4056). The ⋯ menu also shows a file in the Finder on the Mac and opens it there; a link is its site's own icon before the words it was written with, a bare address
+   scrolls into sight so a file of 200 KB or 5,000 rows opens at once. The file's name stands at the top with Share and
+   the ⋯ menu of every other action, so nothing floats over what is read (items 2098 and 4143); every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it and then looked for in the folders its commands ran in or named, so a file made outside the workspace opens too, under the same place rules (items 3307 and 4037); a name is drawn as a file to tap only once the Mac said it can show it, asked for the answers and messages drawn and again once a run ends, and stands as the words or the code it was written as until then and when it cannot (item 4037; a Mac from before it draws every name as before): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu stands under the file's whole path and copies the full path, the path inside the chat's own folder (only for a file in it; a Mac from before item 4056 tells none) or the contents, wraps a source's lines, saves the file to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is; item 2849). A video's bottom bar offers Save video to Photos and Share, a sound offers Share; each copies the file with a progress sign and Cancel while the copy runs. The copy is removed when cancelled, after Photos finishes or when the share or Files sheet closes, never the original on the Mac. When Photos cannot take the format the same copy can go to Files instead; when Dot may not add to Photos the notice opens iOS Settings. A failed video or sound in the preview or the chat's full-screen player says it could not load and offers Try again; ordinary buffering is not a failure (item 4055). The facts the Mac answers for a file carry its path, its path inside the chat's own folder when it is there (else none, never one that climbs out), and its size, read only once the file is found where the panel shows files, so a refusal tells none of them; a copy Dot keeps of an attachment keeps its path and tells no path inside a folder (item 4056). The ⋯ menu also shows a file in the Finder on the Mac and opens it there; a link is its site's own icon before the words it was written with, a bare address
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961, but the videos and pictures it names (item 4057,
@@ -578,7 +591,8 @@ the bot's header.
    [push and Live Activities](#dotnext-push-and-live-activities) for notifications.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
-   the agent's profile beside **Library**, to see its **Photos** and **Files**.
+   the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
+   an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143).
    Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
    selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
@@ -671,11 +685,18 @@ laid out whatever height the rows above them are estimated at, so a scroll to it
 a notification or a link opens the chat anew, also the one already open and read further up, with the words half typed
 kept (item 4038). A row measured after the opening (a picture, a card, a work log group) brings a chat that follows back
 to its end, once the height has stopped moving for 120 ms, at most 24 times for a chat (`EndHold`, item 2770), never
-while a finger is on it. A long chat draws its newest messages and steps first; scrolling up to Load earlier activity
-draws the older ones the phone holds, then reads older turns from the Mac, and Find in chat looks through all of them.
+while a finger is on it. While the chat follows its end, the end also stays put as the height of the rows above changes
+(item 4129): that height is an estimate, which moved by some 20,000 pt seconds after a long chat opened. A long chat
+draws its newest messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds,
+then reads older turns from the Mac, and Find in chat looks through all of them.
 Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
 2637).
+
+A side question (`/btw` or `/side`) is answered in a sheet (item 4068): the question, the answer as the chat draws an
+answer, Copy and Close, half height first and the whole screen on a drag. Until your next message, or until you leave
+the chat, a line over the composer (**Side answer** and its first words) opens the latest one again. The Mac keeps each
+question and answer in the run's events.
 
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
@@ -685,6 +706,11 @@ you or are unread), each there only while it has something to say; with none the
 segment opens its detail as a sheet. A run that simply works has no status segment, and the capsule no Stop (item 2105:
 the run's Stop is the composer's send while its box is empty, item 2982). What Dot asks, and the Continue of a task that
 was cut off, are cards of their own directly over the capsule, never folded into it.
+
+Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
+**Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;
+its steps and answer follow what stands before. The run's record says so (`goes_on`). From a Mac that does not say, only a
+continued run (source `resume`) draws none. Such a run has no message to edit or retry.
 
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
 newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
@@ -855,6 +881,14 @@ The rows of the work log — a step, its group, a thought — stand 30 pt apart,
 line (item 4036). The live line and Hide steps take the same room and answer over 44 pt, and a file or reaction chip
 keeps its small pill inside 44 pt (item 3646).
 
+**The work orders' card** (item 4095). A chat whose runs gave work orders shows one quiet card for them while any is
+open, at the chat's end above the live line: **2 of 5 done**, then a row for each order with the bot's face, the order's
+title on one line and how it stands (**At work**, **Being checked**, **Sent back**, **Done**, **Waiting for you**,
+**Stopped**). An order that waits for you stands first and opens Settings › Agents, where you answer it; another row
+opens the chat of its newest try. Once all of them ended, the card is one folded line, **Work orders: 4 of 5 done**,
+where the last of them ended, and a tap unfolds its rows. Orders handed out while others are open, or by the same run,
+are one card. An order that read outside content is named by its bot (**Work order for Scout**), not by its title.
+
 The composer's model chip stands for the run's choices (item 1121): after the model's name the mode when one is named
 and the reasoning level. In DotNext, the composer's model chip opens a sheet whose models stand on one panel: a star and
 one brand-coloured mark per provider down a rail on the left, a hairline, then the lane's models under its name, on the
@@ -917,6 +951,19 @@ the pointer and clicks, scrolls and drags there. ⌘, ⌥, ⌃ and ⇧ go with t
 Forward, Reload, turning the screen and, when a chat has more than one run at work, which one to watch. The card of a
 browser step handed to you offers it too, and **Hand back** gives the run back (item 491). A tab a tap opens is not the
 one the picture shows.
+
+What the phone's keyboard types goes out key by key. What it dictates, composes with an input method or pastes goes as
+one text once it is final or has stood still for 0.7 seconds, and is written as it is: a modifier of the row makes no
+shortcut of it, and a line break in it is a space, so that only Return presses Return. What the phone corrects
+afterwards is corrected on the Mac too, with Delete. A key of the row, a click, tap, drag or scroll, and hiding the
+keyboard send what waits and start anew; what has not gone when the Mac is given back, the screen is closed or the link
+is lost is dropped. A run's page and the sign-in window take the keyboard the same way (item 4123).
+
+Under the Mac's name the screen says that you are using it only over a live picture; otherwise it says what is wrong,
+and VoiceOver hears that once, and once that the picture is back. VoiceOver reads the trackpad's gestures and whether a
+modifier is off, down for one key or locked, and Voice Control finds **Finish** by its name. At the accessibility text
+sizes the name and status stand on a row of their own, and with Reduce Motion the pointer flashes instead of shrinking
+and the picture zooms at once (item 4124).
 
 A pairing code, which Dot Pair shows with its QR code, is eight characters in two groups (Crockford's base32, typed in
 any case, with or without the dash), good for ten minutes and for one use; a
@@ -1158,7 +1205,8 @@ and its name, at least 44 pt; a tap outside closes it.
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills
 (item 1992). In the chat the owner's message shows what it carried above its words: a photo as its picture, a video as a
-tile with its length that plays full screen on a tap, a sound or any other file as a chip with its name and size. The
+tile with its length that plays full screen on a tap, a sound or any other file as a chip with its name and size. A tap
+on the empty room beside a tile, or beside a video's or a picture's card, does nothing (item 4130). The
 files come from the run's `attachments` event (the first message) and the `steer` event (a message sent into a run),
 and a video is played from `GET /api/attachments/{id}/media`, which serves it in ranges so that it starts at once and
 can be moved through. The chat of a run older than the newest the phone holds shows no tiles until it is opened. The
@@ -1781,7 +1829,11 @@ a command", and `at`), `blocking` (whether the run that started it still waits f
 background) and `stop`, the path to `POST` to stop it), `background` (what works for the chat with no run of it waiting:
 `kind` `helper` (let go to the background), `command` (a terminal session's background command) or `loop` (its
 switched-on loop), with `id`, `title` and `started_at`), `schedules` (as the chat's Automations), `reactions`, `drafts`
-(those that wait and those whose send failed, which still take Send or Discard; its helpers' among them) and `terminals`. The stream keeps the helpers live: their events come on it, and
+(those that wait and those whose send failed, which still take Send or Discard; its helpers' among them), `terminals`
+and `orders` (item 4095: the work orders the chat's runs handed out, the newest 50, oldest first, each with `id`,
+`title` (`null` for one that read outside content), `status`, `agent_id`, `agent_name`, `run_id` (the run that handed
+it out), `try_thread_id` (the newest try's chat, `null` before the first), `handed_at` and `changed_at`; each move of an
+order moves the chat's revision). The stream keeps the helpers live: their events come on it, and
 each change of their status moves the chat's revision. 404 for no chat. A cold
 open is this one call, made beside the stream's.
 
@@ -1850,7 +1902,9 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   picture drawn at more than 1.15 times its 1920 pixels (zoomed in, or on a large screen) for 0.3 s is read in `sharp`
   (item 4125), the Mac's own pixels, and back in `hd` below 1920. The running picture stays until the new stream's first
   key frame, then the old stream ends; zoom, place and the hold of the Mac stay, and the status still says HD. A link
-  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. Nothing is read while the
+  that falls behind in `sharp`, or a Mac that answers 422 to it, keeps `hd` while the viewer is open. So does a Mac that
+  sends no picture of it: a stream that has not drawn after 10 s is ended, the next is opened after a rest of 1, 2, then
+  4 s, and after four in a row none is (item 4146). Nothing is read while the
   viewer is closed or the app is away; a stream that breaks is read again after 1, 2, 4, then every 8 s; a refusal is
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header

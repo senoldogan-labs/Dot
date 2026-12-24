@@ -100,7 +100,7 @@ final class VectorBotFaceTests: XCTestCase {
     }
 
     /// Item 3970: a mark beside the work log's symbols keeps the small treatment at every text size. Its size is
-    /// the tool symbols' 16 pt scaled with the footnote text, so it crosses `markSize` a quarter of the way up
+    /// the tool symbols' 17 pt scaled with the footnote text, so it crosses `markSize` a quarter of the way up
     /// the text sizes; the shape's weight and the small body colour must not fall away there. A face that is no
     /// mark keeps the size's own rule, so a picture of a face is drawn as before. Both halves are asserted on
     /// the helpers the drawing itself fills from (`radii`, `bodyColour`), the colour resolved in light and dark.

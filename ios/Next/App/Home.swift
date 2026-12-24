@@ -2,9 +2,10 @@ import DotEngine
 import SwiftUI
 import UIKit
 
-// The home (PLAN §27, item 1881; item 3615): three roots under a floating glass bar — Chats (Dot's plain row
-// pinned at the top, then one row per agent, item 3625), Tasks (item 3626), and Settings as a root of its own, no sheet
-// and no close button. At the bottom of Chats and Tasks the apps button and the search of bots, chats and words; beside the bar the
+// The home (PLAN §27, item 1881; item 3615): two roots under a floating glass bar — Chats (Dot's plain row
+// pinned at the top, then one row per agent, item 3625) and Settings as a root of its own, no sheet and no close
+// button; between them the way to the Mac's screen (item 4131). At the bottom of Chats the search of bots, chats and
+// words; beside the bar the
 // round write button, a long press opening the picker of bots (item 3573), whose foot makes a bot or a group
 // chat (a team) — the top-right "+" of before slice 2 stands there now.
 
@@ -26,8 +27,10 @@ struct HomeShell: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass: UserInterfaceSizeClass?
     @State private var selection: BotRoute?
-    /// The root standing (item 3615): Chats, Tasks or Settings.
+    /// The root standing (item 3615): Chats or Settings.
     @State private var tab: HomeTab
+    /// The Mac's screen stands over the home (item 4131): only the bar's tap opens it, never a launch.
+    @State private var watchesMac: Bool = false
     /// Where the Settings root stands (item 3615): a first step or ⌥⌘A names its page, counted so naming the
     /// same page again retargets the root as ⌥⌘A retargeted the sheet (item 3556).
     @State private var settingsStart: SettingsStart
@@ -105,6 +108,7 @@ struct HomeShell: View {
         }
         .focusedSceneValue(\.phoneKeys, PhoneKeyActions(
             search: { keySearch() }, newChat: { keyNewChat() }, appearance: { keyAppearance() }, cycleScheme: { keyCycleScheme() }))
+        .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
         .sheet(isPresented: $showsNewBot) {
             NewBotSheet(
                 made: { record in
@@ -155,7 +159,7 @@ struct HomeShell: View {
                     // A tap is a new arrival even at the chat already open (item 4038): its screen is made again.
                     let route: BotRoute = model.route(forRunOf: target.agent, in: target.thread).arriving(request.id)
                     openedOverSettings = tab == .settings && sizeClass != .regular ? route : nil
-                    tab = homeTabAfterChatOpens(tab)
+                    tab = .chats
                     closeSheets()
                     selection = route
                 }
@@ -238,15 +242,15 @@ struct HomeShell: View {
     }
 
     /// The root standing (item 3615), each owning its stack: Settings is the settings pages themselves, their own
-    /// stack with its title and search, no sheet and no close button. Chats and Tasks are the one home list on its
-    /// two sides, in the split whose detail is a bot's chat. The system's tab view keeps the two stacks as they were
+    /// stack with its title and search, no sheet and no close button. Chats is the home list, in the split whose detail
+    /// is a bot's chat. The system's tab view keeps the two stacks as they were
     /// left (item 3648: the open page, the search, the scroll) and tells each when it leaves the screen; its own bar
     /// is hidden for the floating bar, each root's bottom inset over the home indicator: a chat pushed over the root
     /// covers it, and the keyboard hides it (`homeTabBarShows`).
     private var shell: some View {
         TabView(selection: .constant(tab == .settings)) {
             Tab(value: false) {
-                chatsAndTasks.toolbar(.hidden, for: .tabBar)
+                chatsRoot.toolbar(.hidden, for: .tabBar)
             } label: { EmptyView() }
             Tab(value: true) {
                 settingsRoot.toolbar(.hidden, for: .tabBar)
@@ -262,20 +266,20 @@ struct HomeShell: View {
                 // A tap on Settings while it stands opens its own page, as a tap on a standing tab does everywhere.
                 HomeTabBar(tab: Binding(get: { tab }, set: { asked in
                     if asked == .settings { openSettings(SettingsStart(path: [], query: "", editsFirstSchedule: false, connectApps: .closed)) } else { tab = asked }
-                })) { writeButton }
+                }), watchMac: { watchesMac = true }) { writeButton }
             }
     }
 
-    private var chatsAndTasks: some View {
+    private var chatsRoot: some View {
         AdaptiveSplit(selection: $selection) {
             HomeList(
-                selection: $selection, tab: $tab, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
-                slashFocusesSearch: tab != .settings && selection == nil && !showsNewBot && !showsNewTeam && !showsWritePicker,
+                selection: $selection, searchFocusRequest: searchFocusRequest, ownerNavigated: { lastChatGate.ownerNavigated() },
+                slashFocusesSearch: tab != .settings && selection == nil && !sheetOpen,
                 openSettings: openSettings, settingsReturns: settingsReturns, sheetsClosed: sheetsClosed,
                 startsSearch: startsSearch)
                 .textArea(.list)
                 .floatingHomeBar(visible: homeTabBarShows(chatPushed: sizeClass != .regular && selection != nil, keyboardUp: keyboardUp)) {
-                    HomeTabBar(tab: $tab) { writeButton }
+                    HomeTabBar(tab: $tab, watchMac: { watchesMac = true }) { writeButton }
                 }
         } detail: { route in
             // One screen per route, as the phone's push makes it: a bot's held and chosen chats never carry to another
@@ -348,8 +352,7 @@ struct HomeShell: View {
     }
 
     /// Opens the chat last open on a cold launch (item 3444), or settles the start screen (item 3619): a push or
-    /// link wins, and with nothing to restore the owner's choice decides — with the tab owning the Tasks/Chats
-    /// side (item 3615), a Tasks start stands on the Tasks root and a Chats start on Chats.
+    /// link wins, and with nothing to restore the owner's choice decides.
     private func restoreLastChat() {
         let choice: StartScreenChoice = StartScreenChoice.chosen(startScreenRaw)
         let saved: LastChat? = LastChatStore.load()
@@ -364,7 +367,6 @@ struct HomeShell: View {
             switch startScreen(choice: choice, pendingLink: false, restoringLastChat: false, dotChatExists: dotChat != nil) {
             case .chats: tab = .chats
             case .dotChat: if let dotChat { tab = .chats; selection = BotRoute(bot: dotAgentId, thread: dotChat, find: nil) }
-            case .tasks: tab = .tasks
             }
             return
         }
@@ -374,8 +376,8 @@ struct HomeShell: View {
 
     // MARK: The hardware keyboard (item 3556)
 
-    /// Whether a sheet of the shell stands open, which a key first closes.
-    private var sheetOpen: Bool { showsNewBot || showsNewTeam || showsWritePicker }
+    /// Whether a sheet of the shell or the Mac's screen stands over the home, which a key or a link first closes.
+    private var sheetOpen: Bool { showsNewBot || showsNewTeam || showsWritePicker || watchesMac }
 
     private var place: HomePlace { HomePlace(tab: tab, chat: selection, sheet: sheetOpen) }
 
@@ -389,6 +391,7 @@ struct HomeShell: View {
         showsNewBot = false
         showsNewTeam = false
         showsWritePicker = false
+        watchesMac = false
     }
 
     /// After a sheet or a pushed chat has had its moment to go, so the ask lands on the screen it names.
@@ -510,7 +513,7 @@ enum HomeFilter: String, Sendable {
 }
 
 /// The chats at work (pure): a run, helpers or background work, and nothing waiting on the owner; each once, pinned
-/// first. The one rule of the Working filter, the write picker's count and Tasks (item 3891).
+/// first. The one rule of the Working filter, with Stop everything under it, and the write picker's count (item 3891).
 func homeChatsAtWork(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
     func working(_ chat: ThreadRow) -> Bool {
         chat.summary.hiddenAt == nil && !needsOwner(chat) &&
@@ -753,16 +756,14 @@ struct WriteButton: View {
 /// Dot, the owner's group chats, then the bots.
 struct HomeList: View {
     @Binding var selection: BotRoute?
-    /// The root standing (item 3615): Chats or Tasks here, chosen on the floating bar.
-    @Binding var tab: HomeTab
     /// ⌘K asked for the search field, counted (item 3556).
     let searchFocusRequest: Int
     let ownerNavigated: () -> Void
     @State private var searching = false
     @State private var profileOf: String?
     @State private var showsHidden = false
-    /// What Tasks last read, kept while another root stands (item 3946).
-    @State private var tasksReads: TasksReads = TasksReads()
+    /// The Mac's emergency stop as last read, for Stop everything and its release at the top (items 3905 and 4131).
+    @State private var failsafe: FailsafeRead = FailsafeRead()
     /// "/" searches here (item 3556): Home alone on screen, no chat or sheet over it.
     let slashFocusesSearch: Bool
     /// Opens the Settings root at a start (items 3595 and 3615: a first step names its page).
@@ -811,15 +812,16 @@ struct HomeList: View {
                         query: words, unasked: words != asked, hits: hits, files: files,
                         bots: bots, groups: model.groups, muted: model.mutedBots, open: open, pick: { scope = $0 })
                 } else {
-                    list
+                    chats
                 }
             }
             .readableColumn()
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
-        // The Tasks root shows its tasks, never the finds a search left open on Chats (item 3804).
-        .onChange(of: tab) { _, root in if root == .tasks { closeSearch() } }
+        // Read again when what works changes or the Mac tells of a change, and on each return from Settings, where
+        // the stop may have been pressed.
+        .task(id: failsafeWake) { readFailsafe($failsafe, on: model) }
         // "/" on Home while its search field is unfocused (item 3556); elsewhere it types, or is the composer's.
         .background {
             if slashFocusesSearch, !searchFocused, profileOf == nil, !showsHidden {
@@ -855,9 +857,7 @@ struct HomeList: View {
         .onChange(of: model.homeFilter == .unread && !staysNarrowed(unreadChats: unreadCount(bots: bots, groups: model.groups, muted: model.mutedBots), cameToFront: false), initial: true) { _, leaves in
             if leaves { model.homeFilter = .all }
         }
-        .navigationTitle(tab == .tasks
-            ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
-            : String(localized: "Chats", comment: "Title of the chat list"))
+        .navigationTitle(String(localized: "Chats", comment: "Title of the chat list"))
         .toolbar(.visible, for: .navigationBar)
         .toolbarTitleDisplayMode(.inline)
         .toolbar { rootHead }
@@ -946,20 +946,12 @@ struct HomeList: View {
 
     // MARK: The list
 
-    @ViewBuilder private var list: some View {
-        if tab == .tasks {
-            offlineLine
-            TasksRoot(bots: bots, groups: model.groups, reads: $tasksReads, open: open)
-        } else {
-            chats
-        }
-    }
-
     /// The Chats root's full list (items 3604, 3615, 3616, 3624 and 3625), under its head (`rootHead`): the filter
     /// chips, then in All Dot's row pinned at the top with the waiting rows
     /// directly under it, the first steps and every other row, as they stand (`everyRow`).
     @ViewBuilder private var chats: some View {
         offlineLine
+        emergencyStop
         filterChips
         if emptyFilter == .all {
             // Dot's row is the way into a chat with Dot on a fresh home: it stays, and All's words stand under it.
@@ -973,8 +965,31 @@ struct HomeList: View {
                 }
         } else if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
             filteredChats(chats, filter: model.homeFilter)
+            if model.homeFilter == .working { stopEverything }
         } else {
             everyRow
+        }
+    }
+
+    private var failsafeWake: FailsafeWake {
+        FailsafeWake(
+            working: homeChatsAtWork(bots: bots, groups: model.groups).map(\.id),
+            wake: ActivityWake(heard: model.heard, live: model.transport == .up), returns: settingsReturns)
+    }
+
+    /// While the Mac's emergency stop holds, what holds and its release, whatever the filter (items 3905 and 4131).
+    @ViewBuilder private var emergencyStop: some View {
+        if failsafe.state.value?.engaged == true {
+            EverythingStopped(failsafe: $failsafe.state)
+                .padding(.horizontal, Space.gutter).padding(.vertical, Space.s)
+        }
+    }
+
+    /// Stop everything under the chats of the Working filter: over All it would stand red on the list all day.
+    @ViewBuilder private var stopEverything: some View {
+        if failsafe.state.value?.engaged != true {
+            StopEverythingButton(failsafe: $failsafe.state)
+                .padding(.horizontal, Space.gutter).padding(.vertical, Space.m)
         }
     }
 
@@ -1034,23 +1049,16 @@ struct HomeList: View {
         return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
-    /// The head of the Chats and Tasks roots (items 3616, 3810 and 4065): on Chats, Dot's mark and the word Dot at the
-    /// left; on Tasks, the root's large title. On Chats the round search button stands at the right, which opens the
-    /// search field at the foot and focuses it (`focusSearch`, as ⌘K does). Both stand in the navigation bar itself:
-    /// drawn in the list, they left the bar empty above them.
+    /// The head of the Chats root (items 3616, 3810 and 4065): Dot's mark and the word Dot at the left. The round
+    /// search button stands at the right, which opens the search field at the foot and focuses it (`focusSearch`, as ⌘K
+    /// does). Both stand in the navigation bar itself: drawn in the list, they left the bar empty above them.
     @ToolbarContentBuilder private var rootHead: some ToolbarContent {
-        RootTitle(
-            title: tab == .tasks
-                ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
-                : String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
-            marked: tab != .tasks)
-        if tab != .tasks {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { focusSearch() } label: {
-                    AppLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), systemImage: "magnifyingglass", textStyle: .body)
-                }
-                .accessibilityIdentifier("home.searchButton")
+        RootTitle(title: String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"), marked: true)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { focusSearch() } label: {
+                AppLabel(String(localized: "Search", comment: "Home: the search of bots, chats and messages"), systemImage: "magnifyingglass", textStyle: .body)
             }
+            .accessibilityIdentifier("home.searchButton")
         }
     }
 

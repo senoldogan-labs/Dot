@@ -59,6 +59,7 @@ struct VideoFeedError: Error, CustomStringConvertible {
 final class PictureTurn: Sendable {
     private struct Turn {
         var holder: Int = 0
+        /// No stream up to this number may take the picture any more. Streams are numbered as they are opened.
         var barred: Int = 0
     }
 
@@ -68,7 +69,7 @@ final class PictureTurn: Sendable {
     /// One whose `body` fails has not taken it: the stream before it goes on.
     func draw(stream: Int, key: Bool, _ body: () throws(VideoFeedError) -> Void) throws(VideoFeedError) -> Bool {
         try turn.withLock { (turn: inout Turn) throws(VideoFeedError) -> Bool in
-            let takes: Bool = key && stream > turn.holder && stream != turn.barred
+            let takes: Bool = key && stream > turn.holder && stream > turn.barred
             guard takes || stream == turn.holder else { return false }
             try body()
             turn.holder = stream
@@ -80,8 +81,17 @@ final class PictureTurn: Sendable {
     func bar(_ stream: Int) -> Bool {
         turn.withLock { turn in
             guard turn.holder != stream else { return false }
-            turn.barred = stream
+            turn.barred = max(turn.barred, stream)
             return true
+        }
+    }
+
+    /// Ends every stream up to `stream`, the one that has the picture too: a frame of theirs that is still on its way
+    /// draws nothing.
+    func retire(upTo stream: Int) {
+        turn.withLock { turn in
+            turn.holder = 0
+            turn.barred = max(turn.barred, stream)
         }
     }
 }
@@ -220,8 +230,9 @@ private final class PointerMark: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { preconditionFailure("not made from a storyboard") }
 
+    /// The ring answers a press: it grows back from small, or under Reduce Motion only its fill flashes.
     func pulse() {
-        transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        if !UIAccessibility.isReduceMotionEnabled { transform = CGAffineTransform(scaleX: 0.6, y: 0.6) }
         backgroundColor = UIColor.white.withAlphaComponent(0.6)
         UIView.animate(withDuration: 0.22, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.transform = .identity
@@ -441,7 +452,7 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Back to the whole picture.
-    func fit(animated: Bool) { setZoomScale(1, animated: animated) }
+    func fit() { setZoomScale(1, animated: !UIAccessibility.isReduceMotionEnabled) }
 
     private func fraction(_ point: CGPoint) -> PictureFraction? {
         let size: CGSize = picture.bounds.size
@@ -458,12 +469,13 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
 
     @objc private func zoomTapped(_ recognizer: UITapGestureRecognizer) {
         if zoomScale > 1.01 {
-            setZoomScale(1, animated: true)
+            fit()
         } else {
             let point: CGPoint = recognizer.location(in: picture)
             let scale: CGFloat = 2.5
             let size: CGSize = CGSize(width: bounds.width / scale, height: bounds.height / scale)
-            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+            let around: CGRect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            zoom(to: around, animated: !UIAccessibility.isReduceMotionEnabled)
         }
     }
 
@@ -536,7 +548,7 @@ struct LiveCanvasView: UIViewRepresentable {
         canvas.onWatchTap = onWatchTap
         if context.coordinator.fitToken != fitToken {
             context.coordinator.fitToken = fitToken
-            canvas.fit(animated: true)
+            canvas.fit()
         }
     }
 }

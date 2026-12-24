@@ -111,6 +111,7 @@ async def test_continue_resumes_a_run_the_owner_stopped_with_its_steps_above() -
         resumed: RunRecord = await manager.resume(stopped.id)
         assert (await manager.wait(resumed.id)).status == "done"
         assert (resumed.thread_id, resumed.source, resumed.goal) == (stopped.thread_id, RESUME_SOURCE, _GOAL)
+        assert (stopped.goes_on, resumed.goes_on) == (False, True)
         note: str = _told(
             model.requests[-1],
             "[system note] The owner stopped the run that worked on this goal, and now says to go on with it.",

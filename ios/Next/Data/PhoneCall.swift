@@ -172,7 +172,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             say(String(localized: "The answer is in the chat.", comment: "Call without a voice service: spoken when the answer is only code, a table or a file"), language: nil)
             return
         }
-        say(words, language: ReadAloud.language(of: words))
+        say(words, language: ReadAloud.language(toRead: words))
         if cut { say(String(localized: "The rest is in the chat.", comment: "Call without a voice service: spoken after the start of a long answer"), language: nil) }
     }
 
@@ -263,7 +263,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         }
         stopListening()
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
-        utterance.voice = Self.voice(language ?? Locale.current.language.languageCode?.identifier ?? "en")
+        utterance.voice = SpeechVoices.voice(language ?? Locale.current.language.languageCode?.identifier ?? "en")
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * phonePaceShare(pace()))
         speaking.insert(ObjectIdentifier(utterance))
         movedAt = now
@@ -271,13 +271,17 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         show()
     }
 
-    private static func voice(_ language: String) -> AVSpeechSynthesisVoice? {
-        let voices: [PhoneVoice] = AVSpeechSynthesisVoice.speechVoices().map {
-            PhoneVoice(
-                id: $0.identifier, language: $0.language, quality: $0.quality.rawValue,
-                novelty: $0.voiceTraits.contains(.isNoveltyVoice) || $0.voiceTraits.contains(.isPersonalVoice))
-        }
-        return phoneVoice(voices, language: language).flatMap { AVSpeechSynthesisVoice(identifier: $0.id) } ?? AVSpeechSynthesisVoice(language: language)
+    /// Says one sentence in the voice the owner is choosing during the call, through the call, so that its microphone
+    /// does not take it for their words; nothing while they speak or a line waits.
+    func sample(_ words: String, voice: String) {
+        guard !closed, held.isEmpty, transcript.text.isEmpty else { return }
+        stopListening()
+        let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
+        utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
+        speaking.insert(ObjectIdentifier(utterance))
+        movedAt = now
+        synthesizer.speak(utterance)
+        show()
     }
 
     private func spoke(_ utterance: ObjectIdentifier) {

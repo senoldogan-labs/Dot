@@ -119,6 +119,17 @@ enum WatchProbe {
 /// A picture that stays behind says so again after this many more late frames.
 private let behindAgainAfter: Int = 60
 
+/// The patience with a stream opened to take the picture over (item 4146).
+struct Handover: Sendable {
+    /// How long it may stay without a picture.
+    let within: Duration
+    /// The rest after the given number of streams in a row that never drew, before another is opened.
+    let rest: @Sendable (Int) -> Duration
+    /// After this many in a row `sharp` is not asked again while the viewer is open.
+    static let mostMisses: Int = 4
+    static let usual: Handover = Handover(within: .seconds(10), rest: { feedRetryDelay(attempt: $0) })
+}
+
 // MARK: The Mac's screen
 
 /// The Mac's screen, live (`GET /api/screen/live`), drawn on `picture` by the phone's own H.264 decoder. A picture drawn
@@ -160,8 +171,13 @@ final class ScreenFeed {
     @ObservationIgnored private let turn: PictureTurn = PictureTurn()
     @ObservationIgnored private var shownLongestSide: Double = 0
     @ObservationIgnored private var fellBehind: Bool = false
-    /// The link fell behind in `sharp`, or the Mac does not know it: HD stays while this viewer is open.
+    /// The link fell behind in `sharp`, the Mac does not know it or never sent a picture of it: HD stays while this viewer
+    /// is open.
     @ObservationIgnored private var sharpOut: Bool = false
+    @ObservationIgnored private let handover: Handover
+    /// The streams in a row that were opened to take the picture over and never drew, and the rest after the last.
+    @ObservationIgnored private var misses: Int = 0
+    @ObservationIgnored private var resting: Task<Void, Never>?
     @ObservationIgnored private var costly: Bool = false
     @ObservationIgnored private let path: NWPathMonitor = NWPathMonitor()
     @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "watch")
@@ -173,7 +189,10 @@ final class ScreenFeed {
         let task: Task<Void, Never>
     }
 
-    init() {
+    convenience init() { self.init(handover: .usual) }
+
+    init(handover: Handover) {
+        self.handover = handover
         picture.onShown = { [weak self] longestSide in
             self?.shownLongestSide = longestSide
             self?.reconsider()
@@ -227,9 +246,13 @@ final class ScreenFeed {
         drawing?.task.cancel()
         coming?.task.cancel()
         settling?.task.cancel()
+        resting?.cancel()
         drawing = nil
         coming = nil
         settling = nil
+        resting = nil
+        // Their tasks end when they next look: a frame on its way draws nothing any more.
+        turn.retire(upTo: opened)
     }
 
     private func linkChanged(costly: Bool) {
@@ -241,6 +264,7 @@ final class ScreenFeed {
     private func restart() {
         guard let api else { return }
         endStreams()
+        misses = 0
         quality = base
         firstFrameMs = nil
         fps = 0
@@ -295,24 +319,34 @@ final class ScreenFeed {
     }
 
     /// A stream that ended or failed before it took the picture over is let go without a word: the one that draws goes on,
-    /// and what the picture's size asks for is looked at again a moment later.
+    /// and what the picture's size asks for is looked at again after a rest.
     private func letGo(_ number: Int, error: (any Error)?) -> Bool {
         guard let coming, coming.number == number else { return false }
         self.coming = nil
-        let code: Int? = (error as? DaemonRequestError)?.statusCode
         // A Mac from before `sharp` refuses the word: it is not asked again.
-        if coming.quality == .sharp, code == 422 { sharpOut = true }
-        let why: String = error.map { String(describing: $0) } ?? "ended"
-        logger.warning("screen feed not taken over quality=\(coming.quality.rawValue, privacy: .public) why=\(why, privacy: .public)")
-        Task { [weak self] in
+        if coming.quality == .sharp, (error as? DaemonRequestError)?.statusCode == 422 { sharpOut = true }
+        missed(coming, why: error.map { String(describing: $0) } ?? "ended")
+        return true
+    }
+
+    /// A stream never took the picture over: the next one waits, longer each time, and `sharp` is given up for this viewer
+    /// after a few, as each try is a capture of its own on the Mac (item 4146).
+    private func missed(_ reading: Reading, why: String) {
+        misses += 1
+        if reading.quality == .sharp, misses >= Handover.mostMisses { sharpOut = true }
+        logger.warning(
+            "screen feed not taken over quality=\(reading.quality.rawValue, privacy: .public) misses=\(self.misses, privacy: .public) why=\(why, privacy: .public)")
+        let rest: Duration = handover.rest(misses)
+        resting?.cancel()
+        resting = Task { [weak self] in
             do {
-                try await Task.sleep(for: feedRetryDelay(attempt: 1))
+                try await Task.sleep(for: rest)
             } catch {
                 return
             }
+            self?.resting = nil
             self?.reconsider()
         }
-        return true
     }
 
     /// The stream on its way has the picture: the one before it is ended.
@@ -321,6 +355,7 @@ final class ScreenFeed {
         drawing?.task.cancel()
         drawing = next
         coming = nil
+        misses = 0
         quality = next.quality
         WatchProbe.note("screen took_over quality=\(next.quality.rawValue)")
         reconsider()
@@ -338,7 +373,7 @@ final class ScreenFeed {
     private func reconsider() {
         let reading: WatchQuality = coming?.quality ?? quality
         let wanted: WatchQuality = zoomedQuality(base: base, reading: reading, shown: shownLongestSide, sharpOut: sharpOut)
-        guard state == .live, black.reason == nil, wanted != reading else {
+        guard state == .live, black.reason == nil, resting == nil, wanted != reading else {
             settling?.task.cancel()
             settling = nil
             return
@@ -362,7 +397,26 @@ final class ScreenFeed {
         guard coming?.quality != wanted else { return }
         dropComing()
         guard wanted != quality, let api else { return }
-        coming = open(api: api, quality: wanted)
+        let reading: Reading = open(api: api, quality: wanted)
+        coming = reading
+        let within: Duration = handover.within
+        Task { [weak self] in
+            do {
+                try await Task.sleep(for: within)
+            } catch {
+                return
+            }
+            self?.giveUp(reading)
+        }
+    }
+
+    /// The Mac took the request and sent no picture in time: the stream that draws stays, and only its capture runs on.
+    private func giveUp(_ reading: Reading) {
+        guard coming?.number == reading.number else { return }
+        dropComing()
+        // It drew at the last moment: `dropComing` let it take the picture over.
+        guard drawing?.number != reading.number else { return }
+        missed(reading, why: "no picture in time")
     }
 
     private func heard(_ report: FeedReport, from number: Int) {

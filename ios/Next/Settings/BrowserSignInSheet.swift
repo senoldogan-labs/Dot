@@ -5,9 +5,12 @@ import UIKit
 // scrolls and typing sent to it, Done closing it gracefully. Only the host is shown; what is typed is kept nowhere.
 @MainActor
 @Observable
-final class SignInControl: CanvasControl {
+final class SignInControl: CanvasControl, KeyTaker {
     private(set) var host: String = ""
-    private(set) var closed: Bool = false
+    private(set) var closed: Bool = false {
+        didSet { if closed { keys?.forget() } }
+    }
+    @ObservationIgnored weak var keys: KeyCatcherView?
     private(set) var problem: String?
     private(set) var pictureSize: CGSize = CGSize(width: 16, height: 10)
     @ObservationIgnored let picture: UIImageView = {
@@ -65,6 +68,8 @@ final class SignInControl: CanvasControl {
     }
     func move(_ move: SignInMove) {
         guard let api, !closed else { return }
+        // What waits was said for the page that is left now.
+        keys?.forget()
         let session: String = session
         Task { [weak self] in
             do throws(DaemonRequestError) {
@@ -78,6 +83,7 @@ final class SignInControl: CanvasControl {
     }
     func finish() async -> Bool {
         guard let api else { return false }
+        keys?.sendAndForget()
         do throws(DaemonRequestError) {
             _ = try await api.finishSignIn(session: session)
             stop()
@@ -95,6 +101,7 @@ final class SignInControl: CanvasControl {
     }
     private func refused(_ error: DaemonRequestError) {
         queue.removeAll()
+        keys?.forget()
         if error.statusCode == 409 {
             closed = true
             stop()
@@ -103,14 +110,20 @@ final class SignInControl: CanvasControl {
         }
     }
     // MARK: The canvas's touches and the keyboard
-    func tap(at place: PictureFraction, clicks: Int) { send(tapEvents(at: place, button: .left, clicks: clicks, modifiers: []), now: true) }
+    func tap(at place: PictureFraction, clicks: Int) {
+        keys?.sendAndForget()
+        send(tapEvents(at: place, button: .left, clicks: clicks, modifiers: []), now: true)
+    }
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {
         let wheel = scrollFor(dx: Double(points.dx), dy: Double(points.dy), drawnWidth: Double(drawnWidth), pageWidth: pageWidth)
-        if wheel.dx != 0 || wheel.dy != 0 { send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false) }
+        guard wheel.dx != 0 || wheel.dy != 0 else { return }
+        keys?.sendAndForget()
+        send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false)
     }
     func press(_ state: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {
         switch state {
         case .began:
+            keys?.sendAndForget()
             pressed = place
             send([.move(place), .down(place, button: .left, clicks: 1, modifiers: [])], now: true)
         case .changed:
@@ -124,8 +137,10 @@ final class SignInControl: CanvasControl {
             break
         }
     }
-    func type(_ text: String) { send(textEvents(text), now: false) }
-    func key(_ name: String) { send([.key(name)], now: true) }
+    func type(_ key: String) { send(textEvents(key), now: false) }
+    func write(_ change: FieldChange) { send(pageChangeEvents(change), now: false) }
+    func enter() { send([.key(RowKey.enter.pageName)], now: true) }
+    func backspace() { send([.key(RowKey.delete.pageName)], now: true) }
     private func send(_ events: [RemoteInputEvent], now: Bool) {
         guard !closed, !events.isEmpty else { return }
         queue += events
@@ -244,7 +259,7 @@ struct BrowserSignInSheet: View {
                         .accessibilityLabel(String(localized: "Type on the page", comment: "Sign-in: show the keyboard for the page"))
                         .accessibilityIdentifier("signIn.keyboard")
                     }
-                    .background { SignInKeyCatcher(active: $typing, control: control) }
+                    .background { KeyCatcher(active: typing, taker: control).frame(width: 1, height: 1).opacity(0.01) }
             }
             if let problem: String = control.problem {
                 Text(problem).textRole(.footnote).foregroundStyle(Tone.failure)
@@ -264,31 +279,4 @@ struct BrowserSignInSheet: View {
         .task { if let api: DaemonAPI = model.settingsAPI { control.start(api: api) } }
         .onDisappear { control.stop() }
     }
-}
-private struct SignInKeyCatcher: UIViewRepresentable {
-    @Binding var active: Bool
-    let control: SignInControl
-    func makeUIView(context: Context) -> SignInKeyView {
-        let view: SignInKeyView = SignInKeyView()
-        view.control = control
-        return view
-    }
-    func updateUIView(_ view: SignInKeyView, context: Context) {
-        view.control = control
-        if active, !view.isFirstResponder { view.becomeFirstResponder() }
-        if !active, view.isFirstResponder { view.resignFirstResponder() }
-    }
-}
-private final class SignInKeyView: UIView, UIKeyInput {
-    weak var control: SignInControl?
-    var autocorrectionType: UITextAutocorrectionType = .no
-    var autocapitalizationType: UITextAutocapitalizationType = .none
-    var spellCheckingType: UITextSpellCheckingType = .no
-    var keyboardType: UIKeyboardType = .default
-    override var canBecomeFirstResponder: Bool { true }
-    var hasText: Bool { true }
-    func insertText(_ text: String) {
-        MainActor.assumeIsolated { text == "\n" ? control?.key("Enter") : control?.type(text) }
-    }
-    func deleteBackward() { MainActor.assumeIsolated { control?.key("Backspace") } }
 }
