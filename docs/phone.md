@@ -757,7 +757,9 @@ chat scrolls its end above the floating capsule and the composer, so the whole b
 size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
-64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island, on a
+64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**
+row under **Show Dot in chats** in Settings › Chat makes it Small, 48 pt, or Large, 88 pt, and the empty chat's mascot
+with it, 56, 72 or 104 pt; a larger one stands lower, so its top stays where it was; item 4064), on a
 transparent ground, with no glass circle under it, and the bot's name and status word under it on their own
 capsule, filled as the composer is, so they read over the transcript scrolling under the header (items 3504, 3605,
 3629 and 3699). The

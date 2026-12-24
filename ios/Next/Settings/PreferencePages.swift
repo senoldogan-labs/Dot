@@ -659,6 +659,7 @@ struct ChatSettingsPage: View {
     @AppStorage(PrefKey.haptics) private var haptics: Bool = true
     @AppStorage(PrefKey.showSteps) private var showSteps: Bool = true
     @AppStorage(PrefKey.showMascot) private var showMascot: Bool = true
+    @AppStorage(PrefKey.mascotSize) private var mascotSize: MascotSize = .medium
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
     @AppStorage(PrefKey.showWorkTime) private var showWorkTime: Bool = false
     @AppStorage(PrefKey.showHomeDay) private var showHomeDay: Bool = false
@@ -706,6 +707,7 @@ struct ChatSettingsPage: View {
                     description: nil, isOn: $showMascot,
                     footnote: String(localized: "Shows Dot and its status at the top of chats with Dot.", comment: "Description of the Show Dot in chats switch (item 3009)"))
                 .accessibilityIdentifier("settings.showMascot")
+                if showMascot { MascotSizeRow(size: $mascotSize) }
                 ToggleRow(
                     systemImage: "checkmark.shield", title: String(localized: "Show what ran without asking", comment: "Settings switch: a line for each action the reviewer approved (item 3541)"),
                     description: nil, isOn: $showAutoLines,
@@ -751,6 +753,29 @@ struct ChatSettingsPage: View {
         }
         .task { reactions.load(model) }
         .onDisappear { reactions.closed() }
+    }
+}
+
+/// Settings › Chat › Size (item 4064), under Show Dot in chats while it is on: its three choices side by side, under
+/// the words of the row above.
+private struct MascotSizeRow: View {
+    @Binding var size: MascotSize
+    @Environment(\.listDensity) private var density: ListDensity
+
+    var body: some View {
+        let title: String = String(localized: "Size", comment: "Settings › Chat: how large Dot's mascot stands (item 4064)")
+        VStack(alignment: .leading, spacing: Space.xs) {
+            // VoiceOver reads the word before the choices: a segmented picker speaks its segments alone.
+            Text(title).textRole(.body).foregroundStyle(Tone.text)
+            Picker(title, selection: $size) {
+                ForEach(MascotSize.allCases, id: \.self) { choice in Text(choice.title).tag(choice) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("settings.mascotSize")
+        }
+        .iconSlotIndent()
+        .padding(.horizontal, Space.groupedGutter)
+        .padding(.vertical, density.metrics.padding)
     }
 }
 

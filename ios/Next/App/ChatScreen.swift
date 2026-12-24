@@ -158,6 +158,7 @@ private struct EndsUnderHead: ViewModifier {
     let barEnds: CGFloat
     /// The size of the capsule with the name and status word, which stands under the mascot.
     let words: CGSize
+    let size: MascotSize
 
     func body(content: Content) -> some View {
         content.mask {
@@ -167,7 +168,7 @@ private struct EndsUnderHead: ViewModifier {
                 ZStack(alignment: .top) {
                     Color.black
                     if barEnds > 0 {
-                        HeadShade(barBottom: barBottom, words: words).blendMode(.destinationOut)
+                        HeadShade(barBottom: barBottom, words: words, size: size).blendMode(.destinationOut)
                     }
                 }
                 .compositingGroup()
@@ -182,10 +183,11 @@ private struct HeadShade: View {
     /// Where the navigation bar ends, from the top of the mask.
     let barBottom: CGFloat
     let words: CGSize
+    let size: MascotSize
 
     var body: some View {
-        // The head is centred on the bar and stands `headerMascotDrop` lower (`MascotHead`).
-        let top: CGFloat = barBottom - Metric.navigationBar / 2 + Metric.headerMascotDrop - (Metric.headerMascot + words.height) / 2
+        // The head is centred on the bar and stands `MascotSize.drop` lower (`MascotHead`).
+        let top: CGFloat = barBottom - Metric.navigationBar / 2 + size.drop - (size.head + words.height) / 2
         ZStack(alignment: .top) {
             // The clock's strip on a screen, the grabber's in a sheet: whatever is above the bar.
             VStack(spacing: 0) {
@@ -194,9 +196,9 @@ private struct HeadShade: View {
             }
             // Close around the two, so that no more of the chat goes than they need: the character fills the middle of
             // its frame, and its own picture covers what stands right behind it.
-            patch(width: Metric.headerMascot, height: Metric.headerMascot).offset(y: top)
+            patch(width: size.head, height: size.head).offset(y: top)
             patch(width: words.width + Space.s * 2, height: words.height + Space.xxs * 2)
-                .offset(y: top + Metric.headerMascot - Space.xxs)
+                .offset(y: top + size.head - Space.xxs)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -255,6 +257,8 @@ struct ChatScreen: View {
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
     /// Settings › Chat › Show Dot in chats (item 3009): Dot's mascot in the header, on until turned off.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
+    /// Settings › Chat › Size (item 4064): the head, the empty chat's mascot and the room kept for them.
+    @AppStorage(PrefKey.mascotSize) private var mascotSize: MascotSize = .medium
     /// Settings › Chat › Messages (item 3541): the approved-action lines and the Hide all working-time line, off
     /// until turned on, kept on this phone.
     @AppStorage(PrefKey.showAutoLines) private var showAutoLines: Bool = false
@@ -511,7 +515,7 @@ struct ChatScreen: View {
         guard wearsMascotHead, let botChat else { return nil }
         return MascotHead(
             name: botChat.record.name, atWork: mascotAtWork(work), session: mascot, feed: mascotFeed,
-            showsPlayer: !hero && talk.phase == .idle, wordsSized: { headWords = $0 })
+            size: mascotSize, showsPlayer: !hero && talk.phase == .idle, wordsSized: { headWords = $0 })
     }
 
     /// How far the header's mascot head stands below the navigation bar (item 3570): the principal item — the
@@ -519,15 +523,15 @@ struct ChatScreen: View {
     /// so its lower half, the status word included, hangs below the bar's bottom. The transcript's top bar reserves
     /// this much clear room under the bar, sized for the head at its tallest (status word shown) so the chip row
     /// under it never moves as work starts and stops, and the hard scroll-edge band covers the whole head instead
-    /// of its dividing line running through the status word. The head also stands `headerMascotDrop` lower
+    /// of its dividing line running through the status word. The head also stands `MascotSize.drop` lower
     /// (items 3605 and 3629), and the room grows by the drop and by the glass capsule's padding around the
     /// name and status word (item 3629). No room where the head is the name alone (the hero
     /// holds the player) or the pill stands instead: both fit inside the bar.
     private func headerClearance(_ work: ActiveWork?, hero: Bool) -> CGFloat {
         guard mascotHead(work, hero: hero)?.showsPlayer == true else { return 0 }
-        let head: CGFloat = Metric.headerMascot + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
+        let head: CGFloat = mascotSize.head + TypeRole.label.scaled(at: dynamicTypeSize).lineHeight
             + TypeRole.micro.scaled(at: dynamicTypeSize).lineHeight + MascotHead.titleVerticalPadding * 2
-        return max(0, (head - Metric.navigationBar) / 2) + Metric.headerMascotDrop + Space.xs
+        return max(0, (head - Metric.navigationBar) / 2) + mascotSize.drop + Space.xs
     }
 
     /// The transcript and its blocks, built once per change of what they are made of (item 2633: `ChatShown`); `body`
@@ -855,7 +859,8 @@ struct ChatScreen: View {
                             id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId),
                             name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
                             // While Talk covers the chat the call screen's mascot is the one player.
-                            mascot: mascotHero(items: items, placeholder: false) && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
+                            mascot: mascotHero(items: items, placeholder: false) && !talk.isOn
+                                ? (session: mascot, feed: mascotFeed, size: mascotSize.hero) : nil)
                     }
                     // A chat started from an answer says where from, at its very top (item 2864).
                     if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {
@@ -1003,7 +1008,7 @@ struct ChatScreen: View {
         .modifier(EndInSight(
             pinned: $pinned, isCovered: isCovered, left: { model.leftSight(thread) }, cameBack: { model.cameInSight(thread) }))
         // Before the bars, so that the fade reaches the transcript alone.
-        .modifier(EndsUnderHead(barEnds: clearance > 0 ? barEnds : 0, words: headWords))
+        .modifier(EndsUnderHead(barEnds: clearance > 0 ? barEnds : 0, words: headWords, size: mascotSize))
         // Inside the inset of the composer, so that a toast stands over it and never on the words being written (item 3967).
         // The debug scene of a recovery keeps its toast standing: a slow run's first look at it comes more than 4 s after
         // the launch (item 3893).
