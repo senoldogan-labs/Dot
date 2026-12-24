@@ -143,10 +143,11 @@ async def test_a_message_taken_before_is_answered_before_its_files_are_looked_fo
         ctx, StartRunRequest(goal="Read my draft", key=KEY, mode="chat", attachments=gone), asyncio.Lock()
     )
     assert again.id == run.id and manager.calls == 1
-    # A loop asked for with it may not have been made the first time: it is made, or found, on the run there is.
+    # A loop asked for with it may not have been made the first time: it is made, or found, on the run there is, with
+    # that run's words (item 4026).
     with patch.object(routes_runs, "_make_loop", new_callable=AsyncMock) as looped:
         looping: StartRunRequest = StartRunRequest(
-            goal="Read my draft", key=KEY, mode="chat", loop="2h", attachments=gone
+            goal="Read other words", key=KEY, mode="chat", loop="2h", attachments=gone
         )
         assert (await _start_run(ctx, looping, asyncio.Lock())).id == run.id
     assert [call.args[2:] for call in looped.await_args_list] == [(run.id, "2h", "Read my draft")]
