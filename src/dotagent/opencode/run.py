@@ -55,6 +55,8 @@ from dotagent.agent.handover import (
     bridged_call,
     door_tool,
     let_go,
+    marked,
+    placed,
     prompt_facts,
     read_chat,
     resumes_tainted,
@@ -136,6 +138,7 @@ from dotagent.policy.paths import expand_path
 from dotagent.policy.types import ActionInfo, Flag, Risk
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
+from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_CUT_SHORT
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import ToolResult
@@ -1137,11 +1140,15 @@ async def _stop_agent(server: OpenCodeServer, session_id: str) -> None:
         log.warning("opencode_abort_failed", session=session_id, error=error.message, context=error.context)
 
 
-async def _session(server: OpenCodeServer, thread_id: str, directory: Path, title: str) -> ChatSession:
-    """The OpenCode session of the chat: the one kept for it while OpenCode still has it, else a new one."""
+async def _session(
+    server: OpenCodeServer, thread_id: str, directory: Path, title: str, earlier: list[Message]
+) -> ChatSession:
+    """The OpenCode session of the chat: the one kept for it while OpenCode still has it and what it saw last is still
+    in the chat ``earlier`` (item 4060), else a new one."""
     kept: ChatSession | None = await asyncio.to_thread(read_chat, _chat_path(thread_id))
-    if kept is not None and await server.has_session(kept.session_id, directory):
-        return kept
+    found: ChatSession | None = None if kept is None else placed(kept, earlier)
+    if found is not None and await server.has_session(found.session_id, directory):
+        return found
     # A new session is sent the whole chat: it keeps what the kept one said of the run before it (stopped, tainted).
     return ChatSession(
         session_id=await server.create_session(directory, title),
@@ -1151,13 +1158,15 @@ async def _session(server: OpenCodeServer, thread_id: str, directory: Path, titl
     )
 
 
-async def _session_for(server: OpenCodeServer, run: RunRecord, directory: Path, title: str) -> ChatSession:
+async def _session_for(
+    server: OpenCodeServer, run: RunRecord, directory: Path, title: str, earlier: list[Message]
+) -> ChatSession:
     """The OpenCode session ``run`` works in: the chat's (:func:`_session`) for a run of the chat itself, a new one for
     a run another run handed its work to, a helper or an agent's job (item 2718, as Claude Code's, item 2475). That one
     neither resumes the chat's kept session nor leaves one behind (:func:`_keep_session`), and is sent the whole chat:
     its own job's, which a fresh chat has none of, or the earlier attempts of its work order's, which a return reads."""
     if run.parent_run_id is None:
-        return await _session(server, run.thread_id, directory, title)
+        return await _session(server, run.thread_id, directory, title, earlier)
     return ChatSession(session_id=await server.create_session(directory, title), seen=0, stopped=False, tainted=False)
 
 
@@ -1166,6 +1175,11 @@ async def _keep_session(run: RunRecord, session: ChatSession) -> None:
     the chat's stays as it was (item 2718)."""
     if run.parent_run_id is None:
         await asyncio.to_thread(write_chat, _chat_path(run.thread_id), session)
+
+
+async def _keep_marked(store: Store, run: RunRecord, session: ChatSession) -> None:
+    """:func:`_keep_session` with the places it names marked in the chat as it is stored (item 4060)."""
+    await _keep_session(run, marked(session, await store.load_messages(run.thread_id, 0)))
 
 
 async def _let_session_go(run: RunRecord) -> None:
@@ -1279,7 +1293,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     async with server.hold():
         await server.await_model(directory, ref.model)
         chat: ChatSession = await _session_for(
-            server, run, directory, truncate_middle(" ".join(agent.opening.text.split()), _TITLE_CHARS)
+            server, run, directory, truncate_middle(" ".join(agent.opening.text.split()), _TITLE_CHARS), earlier
         )
         if resumes_tainted(chat, owners_words(run)):
             # The session holds what a tainted run read, and no word of the owner's starts this one (item 2434).
@@ -1343,15 +1357,14 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                 # next run goes on in it, told that this goal is no longer in force, and sends none of them again. A
                 # stop before OpenCode accepted the goal leaves the chat's session as it was.
                 if opened:
-                    await _keep_session(
-                        run,
-                        ChatSession(
-                            session_id=chat.session_id,
-                            seen=len(earlier) + 2 + follow.added,
-                            stopped=True,
-                            tainted=agent.gate.tainted,
-                        ),
+                    stopped: ChatSession = ChatSession(
+                        session_id=chat.session_id,
+                        seen=len(earlier) + 2 + follow.added,
+                        stopped=True,
+                        tainted=agent.gate.tainted,
                     )
+                    # To its end though a second cancel comes meanwhile.
+                    await asyncio.shield(_keep_marked(runtime.store, run, stopped))
                 raise
             except Exception:
                 if opened:
@@ -1368,15 +1381,13 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
         closing: str = finished[-1].answer if finished else answer
         try:
             await runtime.store.append_messages(run.thread_id, [assistant_message(closing, None, ())])
-            await _keep_session(
-                run,
-                ChatSession(
-                    session_id=chat.session_id,
-                    seen=len(earlier) + 3 + follow.added,
-                    stopped=False,
-                    tainted=agent.gate.tainted,
-                ),
+            ended_in: ChatSession = ChatSession(
+                session_id=chat.session_id,
+                seen=len(earlier) + 3 + follow.added,
+                stopped=False,
+                tainted=agent.gate.tainted,
             )
+            await _keep_marked(runtime.store, run, ended_in)
         except Exception:
             # The run fails though its session holds the goal and the answer (item 3848).
             await _let_session_go(run)
