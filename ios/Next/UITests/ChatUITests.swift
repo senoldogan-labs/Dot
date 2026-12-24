@@ -2037,8 +2037,11 @@ final class ChatUITests: XCTestCase {
         let save: XCUIElement = app.buttons["ask.primary"]
         XCTAssertFalse(save.isEnabled)
         issuer.tap()
-        issuer.typeText("69a6de70-made-up-issuer")
-        keyId.tap()
+        // Return goes on to the next box, which the keyboard and Stop leave half shown until it is written in.
+        issuer.typeText("69a6de70-made-up-issuer\n")
+        let focused: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: keyId)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "Return goes to the next box")
         keyId.typeText("MADEUPKEY2040")
         XCTAssertFalse(save.isEnabled, "the key file is still to pick")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
