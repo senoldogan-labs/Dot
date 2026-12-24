@@ -4,11 +4,13 @@ import asyncio
 import base64
 import binascii
 import time
+from collections.abc import Set
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import JsonValue
 
 from dotagent.agent.account import RunAccount, result_fact, run_account
 from dotagent.agent.aside import AsideAnswer, answer_aside
@@ -104,6 +106,7 @@ from dotagent.server.views import (
     EventsQuery,
     LoopRequest,
     NotKept,
+    NotKeptReason,
     RecapRequest,
     RestartRequest,
     ResumeRunRequest,
@@ -159,7 +162,7 @@ from dotagent.store.stats import RunCosts, Usage, local_day_start
 from dotagent.tools.schedule import chat_options, schedule_mode
 from dotagent.undo.restore import UndoStep
 from dotagent.undo.runs import UndoPlan, active_run_ids, plan_for, runs_with_children, undo_path
-from dotagent.vault.saved_keys import keychain_holds
+from dotagent.vault.saved_keys import guessable, keychain_holds
 from dotagent.vault.secretstore import VaultStoreError
 
 # As many events as the Actions panel reads of a run: the acting steps are among them.
@@ -828,13 +831,34 @@ async def _rememberable(ctx: ServerContext, record: ApprovalRecord) -> tuple[str
     return chat, kind
 
 
-async def _keep_keys(ctx: ServerContext, thread_id: str, answers: list[SecretAnswer]) -> list[NotKept]:
+def _why_not_kept(answer: SecretAnswer, saved: Set[str], replaced: Set[str]) -> NotKeptReason | None:
+    """Why the value of ``answer`` may not be kept, ``None`` when the Keychain is asked to: ``saved`` are the names
+    saved now, ``replaced`` those whose field on the card said that keeping replaces the saved one. Pure."""
+    if guessable(answer):
+        return "too_short"
+    if not keychain_holds(answer.value):
+        return "too_long"
+    return "taken" if answer.name in saved and answer.name not in replaced else None
+
+
+def _replaced_names(args: JsonObject) -> frozenset[str]:
+    """The names whose field on the secret card ``args`` said that a saved key has them. Pure."""
+    fields: JsonValue = args.get("fields")
+    listed: list[JsonValue] = fields if isinstance(fields, list) else []
+    return frozenset(str(field["name"]) for field in listed if isinstance(field, dict) and field.get("saved") is True)
+
+
+async def _keep_keys(
+    ctx: ServerContext, thread_id: str, answers: list[SecretAnswer], replaced: Set[str]
+) -> list[NotKept]:
     """Keep each value of an answered card as the saved key of its name (item 4079); returns the ones not kept, which
     the chat holds all the same: the card is answered, so a refusal here is told and not raised."""
     not_kept: list[NotKept] = []
+    saved: frozenset[str] = frozenset(key.name for key in await ctx.runtime.saved_keys.keys())
     for answer in answers:
-        if not keychain_holds(answer.value):
-            not_kept.append(NotKept(name=answer.name, reason="too_long"))
+        why: NotKeptReason | None = _why_not_kept(answer, saved, replaced)
+        if why is not None:
+            not_kept.append(NotKept(name=answer.name, reason=why))
             continue
         try:
             await ctx.runtime.saved_keys.keep(answer, thread_id)
@@ -871,7 +895,9 @@ async def _give_secret(ctx: ServerContext, approval_id: str, request: SecretRequ
         await asyncio.to_thread(forget_secrets, saved, run.thread_id, values)
         raise
     log.info("secret_held", approval_id=approval_id, run_id=record.run_id, names=[answer.name for answer in answers])
-    not_kept: list[NotKept] = await _keep_keys(ctx, run.thread_id, answers) if request.keep else []
+    not_kept: list[NotKept] = (
+        await _keep_keys(ctx, run.thread_id, answers, _replaced_names(record.args)) if request.keep else []
+    )
     return SecretGiven.model_validate({**dict(answered), "not_kept": not_kept})
 
 

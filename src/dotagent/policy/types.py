@@ -214,7 +214,8 @@ class ActionInfo(FrozenModel):
     again as it runs (item 3711); it is neither shown nor recorded. ``said_harmless`` is whether an added MCP server
     says its tool only reads, or destroys nothing and reaches nothing outside (item 3736): Dot does not believe it, so
     every mode that asks asks, but a yolo run is not held up by the ``external_send`` Dot put on the step
-    for want of proof."""
+    for want of proof. ``instead`` is what a yolo run that read outside content is told to do when the main model's
+    check refuses the step, where another way to the same end is open to it (item 4079)."""
 
     tool: str
     kind: ActionKind
@@ -235,6 +236,7 @@ class ActionInfo(FrozenModel):
     # kind of payment the owner may let Dot make itself; set by the tool that judged it, false for every other step.
     lone_click: bool = False
     said_harmless: bool = False
+    instead: str = ""
 
 
 class Decision(FrozenModel):

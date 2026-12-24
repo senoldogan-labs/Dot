@@ -159,7 +159,7 @@ struct VaultPage: View {
         } message: { _ in
             Text(
                 String(
-                    localized: "Dot forgets it, in every chat too. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.",
+                    localized: "Dot forgets it, also in the chats it gave it to. A program or an open terminal may still have it: if you no longer trust it, revoke it at the service.",
                     comment: "Vault: what deleting a kept key does"))
         }
         .task { await load() }

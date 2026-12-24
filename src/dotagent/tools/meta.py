@@ -933,10 +933,11 @@ def _use_saved_action(keys: list[SavedKey]) -> ActionInfo:
         tool=ASK_SECRET_TOOL,
         kind="meta",
         risk="high",
-        summary=f"Use your saved key{'s' if len(keys) > 1 else ''} {named}",
+        summary=f"Use your saved key{'s' if len(keys) > 1 else ''} {named} in this chat for 24 hours",
         target="",
         flags=("vault_fill",),
         bound=" ".join(f"{key.name}:{key.id}" for key in keys),
+        instead="Call ask_secret again with replace=true, and a card asks the user for the value.",
     )
 
 
@@ -955,12 +956,12 @@ def _saved_hint(
     ctx: ToolContext, used: list[SecretField], asked: list[SecretField], keys: list[SavedKey], known: set[str]
 ) -> str | None:
     """What a run reads in place of a card the first time it asks by a name no saved key has (item 4079): the saved keys
-    it does not name or hold yet (``known``), by name and label. None where the card opens instead. A run that read
-    outside content is told no names, as what it read could steer which key it then asks for."""
+    it does not name or hold yet (``known``), by name and label. None where the card opens instead. A run that ever
+    read outside content is told no names, as what it read could steer which key it then asks for."""
     saved: set[str] = {key.name for key in keys}
     unknown: list[str] = [field.name for field in asked if field.name not in saved]
     others: list[SavedKey] = [key for key in keys if key.name not in known]
-    if not unknown or not others or ctx.tainted() or not ctx.runtime.saved_keys.first_hint(ctx.run_id, unknown):
+    if not unknown or not others or ctx.ever_tainted() or not ctx.runtime.saved_keys.first_hint(ctx.run_id, unknown):
         return None
     named: str = ", ".join(f"${name}" for name in unknown)
     listed: str = "; ".join(f"${key.name} ({' '.join(key.label.split())})" for key in others)

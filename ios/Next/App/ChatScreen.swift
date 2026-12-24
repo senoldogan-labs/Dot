@@ -705,7 +705,7 @@ struct ChatScreen: View {
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
             }
-            .onChange(of: model.keyNotKept) { toast = keyNotKeptToast() }
+            .onChange(of: model.keyNotKept) { _, told in if let told { toast = keyNotKeptToast(told.reason) } }
             .modifier(RouteToastHost(thread: thread, routeToast: $routeToast, moving: $moving, open: { openTask($0) }, tell: { toast = $0 }))
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
@@ -2168,11 +2168,23 @@ struct ChatScreen: View {
     }
 }
 
+/// A secret card's value that was to be kept and was not (item 4079), and the Mac's word for why.
+struct KeyNotKept: Equatable {
+    let id: UUID
+    let reason: String
+}
+
 /// The chat's line for a secret card whose value was to be kept and was not (item 4079).
-func keyNotKeptToast() -> ToastMessage {
-    ToastMessage(
-        id: UUID(), text: String(localized: "Could not keep it. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and was not"),
-        systemImage: "exclamationmark.triangle", actionTitle: nil)
+func keyNotKeptToast(_ reason: String) -> ToastMessage {
+    let words: String = switch reason {
+    case "too_short":
+        String(localized: "Too short to keep safely. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and is short enough to be guessed")
+    case "taken":
+        String(localized: "A key with this name is saved already, and stays. Dot has the new one for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept, but a key of its name was saved meanwhile")
+    default:
+        String(localized: "Could not keep it. Dot has it for this chat for 24 hours.", comment: "Toast: a secret card's value was to be kept for later and was not")
+    }
+    return ToastMessage(id: UUID(), text: words, systemImage: "exclamationmark.triangle", actionTitle: nil)
 }
 
 /// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,

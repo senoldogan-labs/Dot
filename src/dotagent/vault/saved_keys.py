@@ -4,10 +4,10 @@ are (:mod:`dotagent.oauth.accounts`); its value is in the Mac's Keychain (:mod:`
 account ``key-<id>``. One key for one name. A run is given one only through ``ask_secret``, where the gate decides as it
 does for a saved login (``vault_fill``); it is then held for the chat as a card's value is, marked with the key's id.
 
-A value is masked (:func:`dotagent.secrets.hold_saved`) for as long as it is saved: a runtime reads them all as it
-opens, in the background, and a run does not start before that read ended (:meth:`SavedKeys.masked`). A Keychain that
-does not give one is logged without a value and asked again when the key is used. Nothing here logs or raises with a
-value."""
+A value is masked (:func:`dotagent.secrets.hold_saved`) for as long as it is saved, but for a text field's, which is
+an id and no secret: a runtime reads them all as it opens, in the background, and a run does not start before that read
+ended (:meth:`SavedKeys.masked`). A Keychain that does not give one is logged without a value and asked again as the
+next run starts. Nothing here logs or raises with a value."""
 
 import asyncio
 import secrets
@@ -26,6 +26,7 @@ from dotagent.agent.held_secrets import (
 )
 from dotagent.core.errors import NotFoundError, StoreError
 from dotagent.core.logs import get_logger
+from dotagent.core.text import KNOWN_SECRET_MIN_CHARS
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.secrets import hold_saved, release_saved
 from dotagent.store.db import Store
@@ -38,6 +39,9 @@ _VALUE_PART: str = "value"
 # The most characters of plain text one item of the Keychain holds: what a card tells its client. A text with line ends,
 # quotes or letters outside ASCII takes more room, so :func:`keychain_holds` decides for the value itself.
 KEEP_MAX_CHARS: int = MOST_CHARS // 4 * 3 - len('{"value":""}')
+# The fewest a kept secret has: it is masked in every chat, and a run that prints each candidate of a shorter one (a
+# PIN) would see which of them is masked.
+KEEP_MIN_CHARS: int = KNOWN_SECRET_MIN_CHARS
 
 
 class SavedKey(FrozenModel):
@@ -60,6 +64,17 @@ _RECORDS: TypeAdapter[list[SavedKey]] = TypeAdapter(list[SavedKey])
 def account_of(key_id: str) -> str:
     """The Keychain account of the key ``key_id``."""
     return f"key-{key_id}"
+
+
+def guessable(answer: SecretAnswer) -> bool:
+    """Whether the value of ``answer`` is a secret too short to be kept (:data:`KEEP_MIN_CHARS`)."""
+    return answer.kind != "text" and len(answer.value.strip()) < KEEP_MIN_CHARS
+
+
+def _masked_while_saved(value: str, kind: SecretKind) -> tuple[str, ...]:
+    """What of a saved value is masked everywhere: nothing of a text field's, a user name or another id that would then
+    be masked wherever it stands."""
+    return () if kind == "text" else masked_parts(value, kind)
 
 
 def keychain_holds(value: str) -> bool:
@@ -85,7 +100,7 @@ class SavedKeys:
         self._store: Store = store
         self._keychain: SecretStore = keychain
         self._writing: asyncio.Lock = asyncio.Lock()
-        self._masking: asyncio.Task[None] | None = None
+        self._masking: asyncio.Task[bool] | None = None
         # The names each run was already answered about with the saved keys it may ask by instead.
         self._hinted: set[tuple[str, str]] = set()
 
@@ -116,8 +131,15 @@ class SavedKeys:
                 last_used_thread_id=thread_id,
             )
             await self._keychain.put(account_of(saved.id), {_VALUE_PART: SecretStr(value)})
-            hold_saved(saved.id, *masked_parts(value, saved.kind))
-            await self._change(lambda kept: [*(key for key in kept if key.name != saved.name), saved])
+            hold_saved(saved.id, *_masked_while_saved(value, saved.kind))
+            try:
+                await self._change(lambda kept: [*(key for key in kept if key.name != saved.name), saved])
+            except Exception:
+                # An item with no record is listed nowhere and could never be deleted.
+                if old is None:
+                    await self._keychain.remove(account_of(saved.id))
+                    release_saved(saved.id)
+                raise
             await asyncio.to_thread(mark_held, thread_id, saved.name, value, saved.id)
         log.info("saved_key_kept", key_id=saved.id, name=saved.name, replaced=old is not None)
         return saved
@@ -144,27 +166,31 @@ class SavedKeys:
         return list(used.values())
 
     async def remove(self, key_id: str) -> SavedKey:
-        """Delete the key: its value in the Keychain, its record, and every chat's hold that came from it. A Keychain
-        that refuses leaves it all as it was."""
+        """Delete the key: its value in the Keychain, every chat's hold that came from it, and its record. The record
+        goes last, so that a delete that stopped half way is still listed and can be asked for again. A Keychain that
+        refuses leaves it all as it was."""
         async with self._writing:
             found: SavedKey | None = next((key for key in await self.keys() if key.id == key_id), None)
             if found is None:
                 raise NotFoundError("there is no saved key with this id", {"id": key_id[:80]})
             await self._keychain.remove(account_of(found.id))
-            await self._change(lambda kept: [key for key in kept if key.id != found.id])
             await asyncio.to_thread(forget_key_holds, found.id)
+            await self._change(lambda kept: [key for key in kept if key.id != found.id])
             release_saved(found.id)
         log.info("saved_key_removed", key_id=found.id, name=found.name)
         return found
 
-    def mask_in_background(self) -> "asyncio.Task[None]":
-        """Read every kept value and mask it, once for this runtime; the task that does it."""
-        if self._masking is None:
+    def mask_in_background(self) -> "asyncio.Task[bool]":
+        """Read every kept value and mask it; the task that does it, which says whether none was left unread. After one
+        that left some (a Keychain still locked as the Mac started) the next call reads again."""
+        done: asyncio.Task[bool] | None = self._masking
+        if done is None or (done.done() and (done.cancelled() or done.exception() is not None or not done.result())):
             self._masking = asyncio.create_task(self._mask_all(), name="saved-key-masks")
+        assert self._masking is not None
         return self._masking
 
     async def masked(self) -> None:
-        """Return once the values kept when the runtime opened are masked, or the Keychain did not give them."""
+        """Return once the kept values are masked, or the Keychain did not give them."""
         # Shielded: a run stopped while it waits must not end the read the other runs wait on.
         await asyncio.shield(self.mask_in_background())
 
@@ -173,34 +199,43 @@ class SavedKeys:
             self._masking.cancel()
             await asyncio.gather(self._masking, return_exceptions=True)
 
-    async def _mask_all(self) -> None:
+    async def _mask_all(self) -> bool:
         try:
             keys: list[SavedKey] = await self.keys()
         except StoreError as error:
             # Every run waits for this read: records that cannot be read end the use of the keys, which says so when it
             # is asked for, and not the work of a Mac that may never use one.
             log.error("saved_keys_unreadable", error=error.message)
-            return
+            return False
         # At once, so that a Keychain nobody answers holds the first run for one wait, not one for each key.
-        await asyncio.gather(*(self._mask_one(key) for key in keys))
+        return all(await asyncio.gather(*(self._mask_one(key) for key in keys)))
 
-    async def _mask_one(self, key: SavedKey) -> None:
+    async def _mask_one(self, key: SavedKey) -> bool:
+        """Whether nothing of ``key`` is left to mask: its value is masked, or the Keychain has none."""
         try:
-            await self._value(key)
+            await self._read(key)
         except VaultStoreError as error:
             log.warning("saved_key_not_masked", key_id=key.id, name=key.name, error=error.message)
+            return False
+        return True
 
-    async def _value(self, key: SavedKey) -> str:
-        """The value of ``key`` from the Keychain, masked from now on."""
+    async def _read(self, key: SavedKey) -> str | None:
+        """The value of ``key`` from the Keychain, masked from now on; ``None`` when it has none."""
         parts: dict[str, SecretStr] | None = await self._keychain.get(account_of(key.id))
         if parts is None or _VALUE_PART not in parts:
+            return None
+        value: str = parts[_VALUE_PART].get_secret_value()
+        hold_saved(key.id, *_masked_while_saved(value, key.kind))
+        return value
+
+    async def _value(self, key: SavedKey) -> str:
+        value: str | None = await self._read(key)
+        if value is None:
             raise VaultStoreError(
                 f"the saved key ${key.name} has no value in the Keychain: call ask_secret again with replace=true to "
                 "ask the user for it",
                 {"name": key.name},
             )
-        value: str = parts[_VALUE_PART].get_secret_value()
-        hold_saved(key.id, *masked_parts(value, key.kind))
         return value
 
     async def _change(self, change: Callable[[list[SavedKey]], list[SavedKey]]) -> None:

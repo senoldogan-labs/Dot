@@ -67,7 +67,8 @@ public struct VaultRemoved: Codable, Sendable, Hashable {
     public let id: String
 }
 
-/// A field of a secret card that was to be kept (item 4079) and was not: `reason` is `too_long` or `keychain`.
+/// A field of a secret card that was to be kept (item 4079) and was not: `reason` is `too_short` (it could be guessed under
+/// its mask), `too_long`, `taken` (a key of its name was saved since the card was opened) or `keychain`.
 public struct NotKept: Codable, Sendable, Hashable {
     public let name: String
     public let reason: String

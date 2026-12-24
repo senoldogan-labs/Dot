@@ -20,7 +20,7 @@ from vault_stand_ins import MemorySecretStore, RefusingSecretStore
 
 from dotagent import secrets
 from dotagent.agent.gate import REVIEWER_DECIDER
-from dotagent.agent.held_secrets import held_secrets, held_values
+from dotagent.agent.held_secrets import SecretAnswer, held_secrets, held_values
 from dotagent.agent.manager import RunManager
 from dotagent.agent.review import REVIEW_TOOL
 from dotagent.cli_commands import FreshStartCommand
@@ -306,7 +306,8 @@ async def test_a_yolo_run_that_read_outside_content_has_the_main_model_check_the
         await _end(daemon, run)
         assert held_values(run.thread_id) == ({"DEMO_TOKEN": VALUE} if decision == "approve" else {})
         (said,) = await _results(daemon, run, "ask_secret")
-        assert ("$DEMO_TOKEN" in said) if decision == "approve" else ("read outside content" in said), said
+        # Refused, it is told the way it had before the key was kept: a card that asks for the value.
+        assert ("$DEMO_TOKEN" in said) if decision == "approve" else ("replace=true" in said), said
         # Nobody was asked: what the check let through is yolo's step, what it refused is the main model's no.
         assert [(record.status, record.decided_by) for record in await _cards_of(daemon, run)] == [
             ("approved", "yolo") if decision == "approve" else ("denied", REVIEWER_DECIDER)
@@ -415,6 +416,73 @@ async def test_a_value_too_long_for_the_keychain_is_held_for_the_chat_and_not_ke
         assert await _keys(daemon) == [] and keychain.kept == {}
 
 
+async def test_a_value_short_enough_to_guess_is_held_for_the_chat_and_not_kept(
+    home: Path, keychain: MemorySecretStore
+) -> None:
+    """Kept, it would be masked in every chat, and a run that prints each PIN would see which of them is masked."""
+    async with _daemon(home, [_ASK, _FINISH]) as daemon:
+        run: RunRecord = await _start(daemon, "ask")
+        card: ApprovalRecord = await _card(daemon)
+        given = await daemon.client.post(f"/approvals/{card.id}/secret", json={"value": "4831", "keep": True})
+        assert given.status_code == 200, given.text
+        assert given.json()["not_kept"] == [{"name": "DEMO_TOKEN", "reason": "too_short"}]
+        await _end(daemon, run)
+        assert held_values(run.thread_id) == {"DEMO_TOKEN": "4831"}
+        assert await _keys(daemon) == [] and keychain.kept == {}
+
+
+async def test_a_key_saved_since_the_card_was_opened_is_not_replaced(home: Path, keychain: MemorySecretStore) -> None:
+    async with _daemon(home, [_ASK, _FINISH]) as first, _daemon(home, [_ASK, _FINISH]) as second:
+        waiting: RunRecord = await _start(first, "ask")
+        card: ApprovalRecord = await _card(first)
+        assert "saved" not in json.dumps(card.args["fields"])
+        run: RunRecord = await _start(second, "ask")
+        other: ApprovalRecord = await _card_after(second, card.id)
+        kept = await second.client.post(f"/approvals/{other.id}/secret", json={"value": VALUE, "keep": True})
+        assert kept.json()["not_kept"] == [], kept.text
+        await _end(second, run)
+        given = await first.client.post(f"/approvals/{card.id}/secret", json={"value": NEW_VALUE, "keep": True})
+        assert given.json()["not_kept"] == [{"name": "DEMO_TOKEN", "reason": "taken"}], given.text
+        await _end(first, waiting)
+        assert [parts["value"] for parts in keychain.kept.values()] == [VALUE]
+
+
+async def test_a_kept_user_name_is_no_secret_once_no_chat_holds_it(
+    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asks: ScriptedTurn = _turn(
+        "ask_secret",
+        {"label": "Login", "why": "To sign in.", "fields": [{"name": "DEMO_USER", "label": "User", "kind": "text"}]},
+    )
+    async with _daemon(home, [asks, _FINISH]) as daemon:
+        run: RunRecord = await _start(daemon, "ask")
+        card: ApprovalRecord = await _card(daemon)
+        given = await daemon.client.post(f"/approvals/{card.id}/secret", json={"value": "harbour", "keep": True})
+        assert given.json()["not_kept"] == [], given.text
+        await _end(daemon, run)
+    _restarted(home, monkeypatch, keychain)
+    async with _daemon(home, [_turn("shell", {"command": "echo harbour"}), _FINISH]) as daemon:
+        run = await _start(daemon, "yolo")
+        await _end(daemon, run)
+        (said,) = await _results(daemon, run, "shell")
+        assert "harbour" in said, said
+
+
+async def test_a_record_that_cannot_be_written_leaves_nothing_in_the_keychain(
+    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full_disk(key: str, change: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    async with _daemon(home, []) as daemon:
+        monkeypatch.setattr(daemon.runtime.store, "kv_update", full_disk)
+        with pytest.raises(OSError, match="No space"):
+            await daemon.runtime.saved_keys.keep(
+                SecretAnswer(name="DEMO_TOKEN", label=LABEL, kind="secret", value=VALUE), "thr_made_up"
+            )
+        assert keychain.kept == {}
+
+
 async def test_a_keychain_that_refuses_to_keep_leaves_the_value_held_and_says_so(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -453,6 +521,24 @@ async def test_deleting_a_key_removes_its_value_and_its_holds_and_no_other(
         # Its value stays masked for a while: a terminal that is open may still print it.
         assert VALUE in secrets.known_secrets(filled=True)
         assert (await daemon.client.delete(f"/vault/keys/{key['id']}")).status_code == 404
+
+
+async def test_a_delete_that_stopped_half_way_can_be_asked_again(
+    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _daemon(home, [_ASK, _FINISH]) as daemon:
+        saving: RunRecord = await _save(daemon, VALUE)
+        (key,) = await _keys(daemon)
+
+        def full_disk(key_id: str) -> None:
+            raise OSError(28, "No space left on device")
+
+        with monkeypatch.context() as broken:
+            broken.setattr("dotagent.vault.saved_keys.forget_key_holds", full_disk)
+            assert (await daemon.client.delete(f"/vault/keys/{key['id']}")).status_code == 500
+        assert [one["id"] for one in await _keys(daemon)] == [key["id"]]
+        assert (await daemon.client.delete(f"/vault/keys/{key['id']}")).status_code == 200
+        assert held_values(saving.thread_id) == {} and await _keys(daemon) == [] and keychain.kept == {}
 
 
 async def test_the_paired_phone_lists_and_deletes_the_keys_and_reads_no_value(
@@ -545,6 +631,26 @@ async def test_a_locked_keychain_holds_up_no_start_and_is_asked_again_when_the_k
         await _end(daemon, run)
         (used,) = await _results(daemon, run, "shell")
         assert str(len(VALUE)) in used and VALUE not in used
+
+
+async def test_a_value_unread_while_the_keychain_was_locked_is_masked_from_the_next_run_on(
+    home: Path, tmp_path: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _daemon(home, [_ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+    leaked: Path = tmp_path / "leaked.txt"
+    await asyncio.to_thread(leaked.write_text, f"token={VALUE}\n", "utf-8")
+    slow: _SlowKeychain = _SlowKeychain(keychain.kept)
+    slow.locked = True
+    _restarted(home, monkeypatch, slow)
+    cat: ScriptedTurn = _turn("shell", {"command": f"cat {leaked}"})
+    async with _daemon(home, [_FINISH, cat, _FINISH]) as daemon:
+        await _end(daemon, await _start(daemon, "yolo"))
+        slow.locked = False
+        run: RunRecord = await _start(daemon, "yolo")
+        await _end(daemon, run)
+        (said,) = await _results(daemon, run, "shell")
+        assert "token=" in said and VALUE not in said, said
 
 
 async def test_records_that_cannot_be_read_stop_no_run(home: Path, keychain: MemorySecretStore) -> None:

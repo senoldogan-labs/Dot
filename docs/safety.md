@@ -997,7 +997,8 @@ checks hold for such a run, and neither asks you:
     shell or the loader reads is not given to a command.
   - A mask lasts at least 24 hours from when the value was last given or filled (item 3776), and a daemon started
     again while a chat still holds a card's value masks it again. Then the daemon forgets it: a copy a command made of
-    it (in a project's `.env`, a tool's login) prints bare. A kept value is masked for as long as it is kept.
+    it (in a project's `.env`, a tool's login) prints bare. A kept value is masked for as long as it is kept,
+    but for a text field's (a user name, an id), which is no secret and is masked while a chat holds it.
   - The card's plain decision refuses a yes with no value. A value shorter than 4 characters is refused, with that reason
     on the card and in the run's tool result, and the spaces and line ends around a value are dropped. A name the shell, the loader or a
     connection reads (`PATH`, `HOME`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSLKEYLOGFILE` and the like) is
@@ -1014,17 +1015,21 @@ checks hold for such a run, and neither asks you:
     or sign in yourself in the live view.
   - **Keeping one for later (item 4079).** A secret card's answer may say `keep`. Each field's value then goes to the
     Mac's Keychain (service `dot-vault`), its name and label to Dot's database, one key for one name: keeping again
-    replaces it. A value too long for a Keychain item is held for the chat and not kept, and the answer says so.
+    replaces it, when the card said that it would. Held for the chat and not kept, as the answer says: a value too long
+    for a Keychain item, and a secret of fewer than 8 characters. A kept secret is masked in every chat, so a run that
+    prints each candidate of a short one (a PIN) would see which is masked. A longer password that can be guessed can
+    be confirmed the same way: keep only what is long and random.
   - **A kept key is given where you allow it.** When a run asks for a name its chat does not hold and a kept key has
     it, the gate judges the call as a fill of a saved login (`vault_fill`): `ask` and `auto` ask you on an ordinary
-    card ("Use your saved key …"), `yolo` and free mode give it and record it, and a `yolo` run that read outside
-    content has the main model check it first. Allowed, the value is held for the chat as a card's is. Every chat of
+    card ("Use your saved key … in this chat for 24 hours"), `yolo` and free mode give it and record it, and a `yolo`
+    run that read outside content has the main model check it first; refused, the run is told how to ask for the value
+    on a card, as it did before the key was kept. Allowed, the value is held for the chat as a card's is. Every chat of
     yours may ask: a key is bound to no chat and to no host, so what a run does with it is what any command with that
     variable can do. Under a name that no kept key has, the run is told the kept keys' names and labels once, unless
-    it read outside content. A run that asks to replace a value gets a card.
-  - **Deleting one** (`DELETE /api/vault/keys/{id}`) removes the Keychain item, the record and every chat's hold that
-    came from it, and no route reads a value back. A terminal that is open, or a file a program wrote, may still have
-    it: revoke the key at its service.
+    it ever read outside content. A run that asks to replace a value gets a card.
+  - **Deleting one** (`DELETE /api/vault/keys/{id}`) removes the Keychain item, every chat's hold that came from it and
+    the record, and no route reads a value back. Its value stays masked for 24 hours more, or until Dot starts again. A
+    terminal that is open, or a file a program wrote, may still have it: revoke the key at its service.
   - A delegated run asks for none, a kept one neither, and its commands, in a chat of their own, do not get the
     chat's.
   - What a command does with the variable is the command's, judged as any command is (the guard reads `$NAME`, not

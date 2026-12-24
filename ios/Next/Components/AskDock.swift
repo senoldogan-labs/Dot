@@ -613,7 +613,7 @@ struct AskCard: View {
     private func secretNote(keeping: Bool) -> some View {
         Text(
             keeping
-                ? String(localized: "Kept in your Mac's Keychain. Never shown on this phone.", comment: "Ask dock: where a secret kept for later goes")
+                ? String(localized: "Kept in your Mac's Keychain. Later chats can use it, never read it.", comment: "Ask dock: where a secret kept for later goes")
                 : String(localized: "Sent once to your Mac, held for this chat's commands; never kept on this phone.", comment: "Ask dock: where a secret goes")
         )
         .textRole(.label).foregroundStyle(Tone.tertiary).fixedSize(horizontal: false, vertical: true)
