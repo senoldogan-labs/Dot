@@ -24,6 +24,9 @@ enum SettingsPage: Hashable, Sendable {
     case rules
     case memory
     case memoryTrash
+    /// The notes that wait for the owner's yes, and what Dot knows about them (item 4132), pushed from Memory.
+    case memoryWaiting
+    case memoryAbout
     case vault
     case agents
     case system

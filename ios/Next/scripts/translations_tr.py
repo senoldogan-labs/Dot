@@ -1090,7 +1090,6 @@ TR: dict[str, str] = {
     "No rules of your own": "Kendi kuralın yok",
     "No scheduled tasks": "Zamanlanmış görev yok",
     "None": "Yok",
-    "None waits. When a task wants to change a note you wrote, it waits here.": "Bekleyen yok. Bir görev senin yazdığın bir notu değiştirmek istediğinde burada bekler.",
     "Not checked yet.": "Henüz denetlenmedi.",
     "Not reached": "Ulaşılmadı",
     "Not set": "Ayarlanmadı",
@@ -1737,7 +1736,6 @@ TR.update(
         "Use Mac setting (value unavailable)": "Mac ayarını kullan (değer alınamadı)",
         "Favourite": "Favori",
         "A forgotten note waits %lld days here, then it is deleted for good.": "Unutulan bir not burada %lld gün bekler, sonra kalıcı olarak silinir.",
-        "A forgotten note waits here for a while, and can be brought back.": "Unutulan bir not burada bir süre bekler ve geri getirilebilir.",
         "A note you forget waits here, and can be brought back.": "Unuttuğun bir not burada bekler ve geri getirilebilir.",
         "Deleted for good %@.": "Kalıcı olarak silinecek: %@.",
         "Dot already had a note with these words.": "Dot'ta bu sözlerle bir not zaten vardı.",
@@ -2772,7 +2770,6 @@ TR.update(
         "Preferences": "Tercihler",
         "Commitments": "Taahhütler",
         "Resting": "Dinleniyor",
-        "This is what Dot remembers. At the start of a conversation, Dot looks here for what fits. A nightly tidy sets aside exact copies and old expired notes. You can edit anything below or ask Dot to forget it.": "Dot bunları hatırlıyor. Her konuşmanın başında konuyla ilgili notlara bakıyor. Gece, birebir kopyaları ve süresi çoktan dolmuş notları ayırıyor. Aşağıdaki notları düzenleyebilir veya Dot'tan unutmasını isteyebilirsin.",
     }
 )
 

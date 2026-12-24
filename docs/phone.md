@@ -128,14 +128,19 @@ the Mac awake while it charges** (item 2209, `POST /api/phone/awake`); making a 
 stay on the Mac. **Web search** (item 2210) lists the engines web_search asks in their order and the ones that
 are off; an engine's menu moves it, turns it on or off and tries one search, and a search API's key is saved or
 removed, write-only as AI services' keys are.
-**Memory** shows first, only when there are any, the **Proposed notes** that scheduled tasks, watchers' tasks and helpers
-held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind of task
-proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**. Then come
-the notes by heading (facts, preferences, commitments, item 2996), then **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): Dot's lines, which
-the night rewrites, read only, and your own lines, added (**Tell Dot something about you**), changed or deleted here and
-kept as you write them; then **Notes about you** (item 2297, as on the Mac): a note a task saved from a page asks
-"Saved from a page Dot read — is it right?", and **Right** vouches for it in one tap, **Edit** opens its editor and
-**Forget** sends it to the trash. Settings › Access's row and its Memory row say how many wait ("1 to check").
+**Memory** (item 4132) has its title with **New note**, and the search right below. **Waiting for your yes** is one row,
+there only when something waits, with how many. Then **About you**, and then what Dot learned, by heading (facts,
+preferences, commitments, resting, item 2996), 30 notes at a time: each note a row of at most two lines with a pin on a
+pinned one, and a tap opens it whole with when it last changed, **Edit**, **Pin** and **Forget**. **Trash** and
+**Memory embeddings** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
+and helpers held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind
+of task proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**; the
+notes about you that a task saved from a page; and the changes a task proposes to a note you wrote, with **Use** or
+**Drop**. The About you page holds **What Dot knows about you** (item 2211, `GET` and `PUT /api/memories/owner`): your
+own lines, added (**Tell Dot something about you**), changed or deleted here and kept as you write them; then **Notes
+about you** (item 2297, as on the Mac) as short rows. A note a task saved from a page stands whole there too and asks
+"Saved from a page Dot read — is it right?": **Right** vouches for it in one tap, **Edit** opens its editor and
+**Forget** sends it to the trash. Settings › Access's row and its Memory row say how many of these wait ("1 to check").
 **Skills** first lists what Dot and its bots learned from their own work, when there is any (item 3858,
 `GET /api/skills/learned`): a bot's skill is shared with every bot or kept to its own, a resting one is used again, and
 one is deleted after a yes. Below it (item 2212, `PUT /api/skills/elsewhere`; renamed from From other AI apps in

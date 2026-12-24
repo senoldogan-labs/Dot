@@ -10,8 +10,16 @@ final class ToolsSettingsUITests: XCTestCase {
         return app
     }
 
+    /// Taps a row of Memory that opens a page of its own (item 4132).
+    private func openPage(_ app: XCUIApplication, _ row: String) {
+        let page: XCUIElement = app.buttons[row]
+        XCTAssertTrue(page.waitForExistence(timeout: 15))
+        page.tap()
+    }
+
     func testTheOwnersLinesStandInMemoryAndOneIsAdded() {
         let app: XCUIApplication = launch("settings-memory")
+        openPage(app, "memory.about")
         XCTAssertTrue(app.staticTexts["Şenol studies software engineering at the University of Oulu."].waitForExistence(timeout: 15), "Dot's line, read only")
         XCTAssertTrue(app.buttons.matching(identifier: "memory.ownerLine").firstMatch.exists, "the owner's own line")
         app.buttons["memory.addOwnerLine"].tap()
@@ -26,10 +34,11 @@ final class ToolsSettingsUITests: XCTestCase {
     /// Item 2297: a note about the owner a task saved from a page asks whether it is right, and Right says so in one tap.
     func testANoteAboutYouSavedFromAPageIsSaidToBeRight() {
         let app: XCUIApplication = launch("settings-memory")
+        openPage(app, "memory.about")
         let right: XCUIElement = app.buttons["memory.rightNote"]
         XCTAssertTrue(right.waitForExistence(timeout: 15), "the note saved from a page asks whether it is right")
         XCTAssertTrue(app.staticTexts["Saved from a page Dot read — is it right?"].exists)
-        XCTAssertTrue(app.staticTexts["Şenol's company site runs on Vercel."].exists, "the fact, which asks nothing")
+        XCTAssertTrue(app.buttons["Şenol's company site runs on Vercel."].exists, "the fact, which asks nothing")
         right.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: right)], timeout: 5), .completed)
         XCTAssertTrue(app.staticTexts["Tasks are handed this note again."].waitForExistence(timeout: 5))
@@ -47,6 +56,7 @@ final class ToolsSettingsUITests: XCTestCase {
 
     private func decideTheFirstHeldNote(_ button: String) {
         let app: XCUIApplication = launch("settings-memory-waiting")
+        openPage(app, "memory.waitingRow")
         let first: XCUIElement = app.staticTexts["The client invoices are due on the fifth of each month."]
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         app.buttons.matching(identifier: button).firstMatch.tap()

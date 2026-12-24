@@ -100,13 +100,17 @@ final class SettingsLiveUITests: XCTestCase {
 
         // Access › Memory: use the run's proposed words, then edit the note.
         open(app, "Memory")
+        let waiting: XCUIElement = app.buttons["memory.waitingRow"]
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10), "what waits for a yes has its row")
+        waiting.tap()
         XCTAssertTrue(app.staticTexts["From outside content"].waitForExistence(timeout: 10))
         app.buttons["Use"].tap()
-        XCTAssertTrue(app.staticTexts["None waits. When a task wants to change a note you wrote, it waits here."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Use"].waitForNonExistence(timeout: 10))
+        back(app)
         let note: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "commands written out")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         note.tap()
-        // The open note's own Edit: the notes about you under its sheet have an Edit each (item 2297).
+        // The open note's own Edit.
         let edit: XCUIElement = app.buttons["memory.note.edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5), "the open note's Edit")
         edit.tap()
@@ -139,7 +143,7 @@ final class SettingsLiveUITests: XCTestCase {
         let forgetNow: XCUIElement = app.sheets["Forget this note?"].buttons["Forget"]
         XCTAssertTrue(forgetNow.waitForExistence(timeout: 5), "the confirmation of forgetting")
         forgetNow.tap()
-        XCTAssertTrue(app.staticTexts["Phone note about the invoices."].waitForNonExistence(timeout: 10), "the forgotten note leaves the list")
+        XCTAssertTrue(added.waitForNonExistence(timeout: 10), "the forgotten note leaves the list")
         let trash: XCUIElement = app.buttons.matching(NSPredicate(format: "label == %@", "Trash")).firstMatch
         for _ in 0..<6 where !trash.isHittable { app.swipeUp() }
         trash.tap()

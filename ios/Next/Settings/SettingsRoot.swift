@@ -236,6 +236,8 @@ struct SettingsDestination: View {
         case .rules: RulesPage()
         case .memory: MemoryPage()
         case .memoryTrash: MemoryTrashPage()
+        case .memoryWaiting: MemoryWaitingPage()
+        case .memoryAbout: MemoryAboutPage()
         case .vault: VaultPage()
         case .agents: AgentsHome()
         case .system: SystemPage()

@@ -422,6 +422,9 @@ final class SettingsDesignUITests: XCTestCase {
 
     func testBothOwnerLineDeletePathsAskBeforeRemovingTheLine() {
         let app = launchAgents("settings-memory")
+        let about = app.buttons["memory.about"]
+        reveal(about, in: app)
+        about.tap()
         let line = app.buttons.matching(identifier: "memory.ownerLine").firstMatch
         let probe = app.buttons["fixture.ownerLineWrites"]
         func checkWrites(_ count: Int) {
