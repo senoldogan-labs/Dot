@@ -47,6 +47,7 @@ _UNPAUSED: frozenset[str] = frozenset(
     {
         "_acting",
         "_scripting",
+        "_view_once_gone_on",  # waits and reads, as snapshot does (item 4071)
         "background_calls",
         "call_answer",
         "clean_for_owner",
