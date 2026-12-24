@@ -9,16 +9,20 @@ questions a run that ends still waits for (:func:`let_go`)."""
 
 import asyncio
 import hashlib
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from pydantic import JsonValue
 
 from dotagent.agent.bounds import agent_tools as bounded_agent_tools
+from dotagent.agent.compact import unfinished_result
 from dotagent.agent.executor import ToolOutcome, execute_calls
 from dotagent.agent.gate import RunGate
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.agent.loop import (
     NOT_FOR_DELEGATED_RUNS,
     AgentRun,
@@ -38,23 +42,26 @@ from dotagent.agent.prompt import PromptInputs, started_note, turn_note
 from dotagent.agent.prompt_pin import note_to_tell
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
 from dotagent.agent.verify import RunFacts, new_facts
-from dotagent.core.cancel import check_stop, until_stopped
+from dotagent.core.cancel import check_stop, uncancelled, until_stopped
+from dotagent.core.errors import DotError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
+from dotagent.core.text import mask_held, redact_json, truncate_middle
 from dotagent.core.types import FrozenModel
 from dotagent.llm.images import without_omitted_note
 from dotagent.llm.router import ModelRef
-from dotagent.llm.types import Message, ToolCall, user_message
+from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, tool_message, user_message
 from dotagent.memory.service import Remembered
 from dotagent.runtime import Runtime
 from dotagent.secrets import known_secrets
 from dotagent.skills.types import Skill, SkillCatalog
+from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.context import OwnerWords, ToolContext
 from dotagent.tools.delegate import DELEGATE_TOOL
-from dotagent.tools.meta import REACT_TOOL, USE_TOOLS_TOOL
+from dotagent.tools.meta import FINISH_TOOL, REACT_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.registry import ToolRegistry
 
 log = get_logger(__name__)
@@ -220,6 +227,55 @@ def write_chat(path: Path, chat: ChatSession) -> None:
     staged: Path = path.with_suffix(".tmp")
     staged.write_text(chat.model_dump_json() + "\n", encoding="utf-8")
     staged.replace(path)
+
+
+@dataclass
+class ChatCalls:
+    """The calls of a run on another program's agent, kept in its chat as Dot's own loop keeps its steps (item 4061):
+    each call is a reply of no words that makes it, with its result, both stored as the call begins and the result
+    filled in as it ends, so that a run that does not end leaves them too and calls at once stay paired. The finish is
+    not among them: its answer is the chat's. ``rows`` counts the messages added."""
+
+    store: Store
+    thread_id: str
+    # The run's cap of a tool's output, and whether its model sees pictures: a result is kept as the loop keeps one.
+    output_chars: int
+    vision: bool
+    rows: int = 0
+
+    async def begins(self, call: ToolCall) -> None:
+        """Keep ``call``, its arguments masked, with no result yet."""
+        if call.name == FINISH_TOOL:
+            return
+        known, held = await _secrets()
+        shown: ToolCall = call.model_copy(update={"arguments": redact_json(call.arguments, (*known, *held))})
+
+        async def stored() -> None:
+            await self.store.append_messages(
+                self.thread_id, [assistant_message("", None, (shown,)), unfinished_result(shown)]
+            )
+            self.rows += 2
+
+        # To its end though the run is stopped meanwhile: a write under way commits though its waiter is cancelled.
+        await uncancelled(stored())
+
+    async def ended(self, call: ToolCall, text: str, images: tuple[ImageData, ...]) -> None:
+        """Fill in what ``call`` ended with: ``text`` masked and cut as the loop's results are."""
+        if call.name == FINISH_TOOL:
+            return
+        known, held = await _secrets()
+        kept: str = truncate_middle(mask_held(text, known, held), self.output_chars)
+        result: Message = tool_message(call, kept, images if self.vision else ())
+        try:
+            await uncancelled(self.store.fill_result(self.thread_id, unfinished_result(call), result))
+        except (DotError, sqlite3.Error, OSError) as error:
+            # The call ran: the model reads its result all the same, rather than an error that would have it run again.
+            log.warning("chat_call_result_not_kept", thread_id=self.thread_id, tool=call.name, error=str(error))
+
+
+async def _secrets() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The secrets Dot knows and the values it holds, which nothing it stores may show."""
+    return await asyncio.to_thread(known_secrets, filled=True), await asyncio.to_thread(all_held_values)
 
 
 async def let_go(runtime: Runtime, run_id: str, asks: tuple[asyncio.Task[None], ...]) -> None:
