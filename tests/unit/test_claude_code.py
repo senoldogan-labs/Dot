@@ -7,6 +7,7 @@ error say when it resets; a turn's result)."""
 import asyncio
 import json
 import stat
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,7 +29,7 @@ from dotagent.claude_code.models import (
     model_labels,
     models_of_line,
 )
-from dotagent.claude_code.renew import Renewal, seeded
+from dotagent.claude_code.renew import Renewal, seeded, told
 from dotagent.claude_code.run import (
     LOADED_TOOLS,
     LOOKED_UP_CORE,
@@ -97,7 +98,6 @@ from dotagent.llm.claude_code import model_info_of
 from dotagent.llm.router import ModelRef, offers_fast_mode
 from dotagent.llm.types import Effort, ImageData, Message, ToolSpec, user_message
 from dotagent.opencode.bridge import Door, new_door
-from dotagent.opencode.run import meanwhile
 from dotagent.store.models import RunPicks, RunRecord
 from dotagent.tools.base import ToolResult, ok
 from dotagent.tools.groups import CORE_GROUP, group_of
@@ -854,10 +854,11 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     assert not starts_tainted(resumed, clean, own_words=False)
     assert starts_tainted(resumed, None, own_words=False) and not starts_tainted(resumed, None, own_words=True)
     history: list[Message] = [user_message("first-turn", ()), user_message("second-turn", ())]
-    assert first_text("Go on.", history, resumed, renewal) == seeded("SEED", "Go on.")
-    assert first_text("Go on.", history, None, None) == meanwhile("Go on.", history)
-    unseen: str = first_text("Go on.", history, resumed, None)
-    assert unseen == meanwhile("Go on.", history[1:]) and "first-turn" not in unseen
+    tell = partial(told, said=[], owner_tokens=6000, tail_tokens=25_000)
+    assert first_text("Go on.", history, resumed, renewal, tell) == seeded("SEED", "Go on.")
+    assert first_text("Go on.", history, None, None, tell) == tell("Go on.", history)
+    unseen: str = first_text("Go on.", history, resumed, None, tell)
+    assert unseen == tell("Go on.", history[1:]) and "first-turn" not in unseen
     follow = SimpleNamespace(
         session_id="s2", heard=4, heard_now=4, length=4, finish="end_turn", last_input=900, steps=2
     )
