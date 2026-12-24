@@ -36,7 +36,7 @@ _ENDING_ORDER: dict[Ending, int] = {ending: index for index, ending in enumerate
 _SLOW_SHARE: float = 0.9
 
 # The tools whose calls carry a list of steps: a call with one step is a single-action turn.
-ACT_TOOLS: frozenset[str] = frozenset({"browser_act", "desktop_act"})
+ACT_TOOLS: frozenset[str] = frozenset({"browser_act", "desktop_act", "safari_act"})
 # The step bands of the slowdown curve: the first step of each; the last band is open.
 _BAND_STARTS: tuple[int, ...] = (1, 6, 11, 21, 41)
 # The web tools whose failures are told apart by cause.
@@ -76,14 +76,15 @@ SELECT r.model, r.id, json_extract(e.data, '$.purpose'), json_extract(e.data, '$
 FROM runs r JOIN events e ON e.run_id = r.id
 WHERE {scope} AND e.kind = ?
 """
-# One row per act call (browser_act, desktop_act) that came back: the model of its run, the site it acted on (the
-# page's host or the application), the steps it carried (NULL for a call recorded before they were counted), whether
-# it worked and its seconds.
-_ACTS_SQL: str = """
+_ACTS: str = ", ".join(f"'{name}'" for name in sorted(ACT_TOOLS))
+# One row per act call (:data:`ACT_TOOLS`) that came back: the model of its run, the site it acted on (the page's host
+# or the application), the steps it carried (NULL for a call recorded before they were counted), whether it worked and
+# its seconds.
+_ACTS_SQL: str = f"""
 SELECT r.model, json_extract(e.data, '$.site'), json_extract(e.data, '$.steps'), json_extract(e.data, '$.ok'),
        json_extract(e.data, '$.seconds')
 FROM runs r JOIN events e ON e.run_id = r.id
-WHERE {scope} AND e.kind = 'tool_result' AND json_extract(e.data, '$.tool') IN ('browser_act', 'desktop_act')
+WHERE {{scope}} AND e.kind = 'tool_result' AND json_extract(e.data, '$.tool') IN ({_ACTS})
 """
 # One row per step of the runs: the model of its run, the step's number in its run, the seconds its model call took
 # and the input tokens it sent (NULL for a step recorded before that was measured).
@@ -116,10 +117,10 @@ _RUNS_HANDED_SQL: str = """
 SELECT COUNT(DISTINCT u.run_id) FROM runs r JOIN memory_uses u ON u.run_id = r.id WHERE {scope}
 """
 # One row per run and site: the act calls of the run on the site, counted.
-_RUN_ACTS_SQL: str = """
+_RUN_ACTS_SQL: str = f"""
 SELECT r.id, json_extract(e.data, '$.site'), COUNT(*)
 FROM runs r JOIN events e ON e.run_id = r.id
-WHERE {scope} AND e.kind = 'tool_result' AND json_extract(e.data, '$.tool') IN ('browser_act', 'desktop_act')
+WHERE {{scope}} AND e.kind = 'tool_result' AND json_extract(e.data, '$.tool') IN ({_ACTS})
 GROUP BY r.id, json_extract(e.data, '$.site')
 """
 # One row per run that read a learned skill (or a playbook of before item 92) with the skill tool.
@@ -307,7 +308,7 @@ CACHED_TOKEN_WEIGHT: float = 0.1
 
 
 class ActStats(FrozenModel):
-    """What the act calls (``browser_act``, ``desktop_act``) of some runs did: how many there were, how many carried
+    """What the act calls (:data:`ACT_TOOLS`) of some runs did: how many there were, how many carried
     one step (a single-action turn: the model paid a round trip for one click or one keystroke), how many failed and
     the median call. Calls recorded before their steps were counted are left out."""
 

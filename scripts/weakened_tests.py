@@ -13,7 +13,7 @@ is a check the change no longer has to pass, so the weakening has to be said and
   old assertion caught. Nothing is printed when the change edits no test that checks code it also changes, and weakens
   none.
 
-A weakening is, in a test file (``tests/``, and the Swift files under an ``ios/`` folder of tests):
+A weakening is, in a test file (``tests/``, and the Swift files under an ``ios/`` or ``pair/`` folder of tests):
 
 - an assertion line removed with no identical line added back in its file, or in another file's hunk that re-adds
   its test (the hunk is what is read, not the test's body; whitespace aside, so a moved one is not, nor one its hunk
@@ -54,14 +54,15 @@ import tokenize
 from collections import Counter
 from dataclasses import dataclass, replace
 
-# What makes a path a test file: the Python and JavaScript tests, and the Swift files of the iPhone app's test targets.
-_TEST_PATH = re.compile(r"^tests/|^ios/.*Tests/.*\.swift$")
+# What makes a path a test file: the Python and JavaScript tests, and the Swift files of the iPhone app's and
+# Dot Pair's test targets (item 4110: pair/Tests was none, so a removed assertion there was seen by nothing).
+_TEST_PATH = re.compile(r"^tests/|^ios/.*Tests/.*\.swift$|^pair/Tests/.*\.swift$")
 # Prose a change may edit next to its tests without changing what is checked.
 _PROSE_PATH = re.compile(r"\.md$|^docs/|^roadmap/|^changes/")
 # A line that asserts, in Python (pytest, unittest), JavaScript (node:test, Playwright) or Swift (XCTest, Testing).
 _ASSERTION = re.compile(
     r"^(?:assert\b|(?:with\s+)?self\.assert\w*\(|(?:with\s+)?pytest\.raises\(|(?:await\s+)?expect\(|assert\.\w+\(|assert\(|"
-    r"XCTAssert\w*\(|XCTFail\(|#expect\(|#require\(|try\s+#require\()"
+    r"XCTAssert\w*\(|XCTFail\(|#expect\(|#require\(|try\s+#require\(|Issue\.record\()"
 )
 # A test function: a removed one takes its assertions with it.
 _TEST_FUNCTION = re.compile(
@@ -70,7 +71,7 @@ _TEST_FUNCTION = re.compile(
 )
 _SKIP = re.compile(
     r"pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail|importorskip)\(|unittest\.skip|"
-    r"\b(?:it|test|describe)\.(?:skip|todo|fixme)\(|\{\s*skip\s*:|\btodo\s*:\s*true|XCTSkip|\.disabled\(|"
+    r"\b(?:it|test|describe)\.(?:skip|todo|fixme)\(|\{\s*skip\s*:|\btodo\s*:\s*true|XCTSkip|\.disabled\(|\.enabled\(if:|"
     r"\.fixme\(|@unittest\.expectedFailure"
 )
 # The quarantine of flaky tests, and the line that names a test in it.

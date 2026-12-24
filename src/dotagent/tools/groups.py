@@ -2,8 +2,8 @@
 
 The core group holds what most runs need: the files, the shell, the web, searching and saving notes, delegation,
 skills and the meta tools (the plan, questions, finish). The other groups are named after what they
-reach: ``browser`` (Chrome), ``desktop`` (the Mac's applications and AppleScript), ``schedule`` (goals that run
-later), ``pages`` (pages of
+reach: ``browser`` (Chrome), ``desktop`` (the Mac's applications and AppleScript), ``safari`` (the owner's own
+Safari), ``schedule`` (goals that run later), ``pages`` (pages of
 HTML shown in the conversation), ``drafts`` (an email or a message for the owner to send), ``accounts`` (the mail and
 calendars of the accounts the owner signed in, and drafts in their mailboxes), ``phone_app`` (the calendars, location
 and contacts of the owner's iPhone through Dot Next) and one group per MCP server, ``mcp__<server>``. Which groups are
@@ -20,6 +20,8 @@ from dotagent.mcp.types import McpPurpose
 CORE_GROUP: str = "core"
 # The browser tools, which Settings › Access › Browser can keep from every run (item 354).
 BROWSER_GROUP: str = "browser"
+# The owner's Safari (item 2841), apart from the Mac's applications.
+SAFARI_GROUP: str = "safari"
 # The mail and calendar tools (item 424), a run's only when the owner signed an account in.
 ACCOUNTS_GROUP: str = "accounts"
 # Dot's own list (item 715), on from the start of a run of its own initiative (item 912).
@@ -35,6 +37,9 @@ REPLIES_GROUP: str = "replies"
 _PREFIX_GROUPS: tuple[tuple[str, str], ...] = (
     ("browser_", BROWSER_GROUP),
     ("desktop_", "desktop"),
+    # The owner's own Safari, driven in its pages through AppleScript (item 1959); a group of its own (item 2841), so a
+    # task in Safari does not carry the Mac's schemas and a task on the Mac does not carry Safari's.
+    ("safari_", SAFARI_GROUP),
     ("schedule_", "schedule"),
     ("terminal_", "terminal"),
     # The mail and the calendars of the accounts the owner signed in (item 424).
@@ -98,6 +103,7 @@ _PURPOSES: dict[str, str] = {
     ),
     "desktop": "the Mac's applications, windows, clipboard and AppleScript; the deep-os skill maps its settings "
     "and the owner's Reminders, Notes, Contacts, Messages, Shortcuts and Spotlight to their commands",
+    SAFARI_GROUP: "the owner's own Safari, where they are signed in: open a page, read it and act on it",
     "schedule": "goals that run later, once or on a cron expression",
     "terminal": "programs that ask questions, REPLs and servers that stay up, on a terminal of their own",
     "drafts": "an email or a message you write for the owner, who sends it from the conversation",

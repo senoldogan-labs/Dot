@@ -407,3 +407,25 @@ def test_a_git_failure_reading_a_file_at_head_raises_and_a_file_that_is_not_utf8
     assert weakened._at_head(diff, "main") is diff
     with pytest.raises(RuntimeError, match="git cat-file"):
         weakened._at_head(diff, "no-such-head")
+
+
+def test_a_removed_assertion_in_the_pair_tests_is_a_weakening() -> None:
+    """Item 4110: pair/Tests (DotPairTests, PairCoreTests) was no test path, so removing an assertion
+    there was seen by nothing; a Swift file of pair/Sources still is not a test."""
+    for path in ("pair/Tests/DotPairTests/SetupTests.swift", "pair/Tests/PairCoreTests/PairCoreTests.swift"):
+        assert weakened.is_test(path), path
+        assert _kinds(_diff(path, ["        #expect(count == 2)"], [])) == ["assertion removed or changed"], path
+        assert _kinds(_diff(path, [], ["        try XCTSkipIf(true)"])) == ["skip or xfail added"], path
+    # Issue.record is how the pair tests fail a branch (10 of them): removing one removes an assertion.
+    assert _kinds(
+        _diff("pair/Tests/DotPairTests/FaceKeyTests.swift", ['            Issue.record("expected keys")'], [])
+    ) == ["assertion removed or changed"]
+    # .enabled(if:) is Swift Testing's conditional skip, as .disabled( and skipif are read: any condition
+    # added to a test that was there is answered for, a constant true included (as XCTSkipIf(false) is).
+    for condition in ("false", "true", 'ProcessInfo.processInfo.environment["CI"] != nil'):
+        mark = f"@Test(.enabled(if: {condition}))"
+        assert _kinds(_diff("pair/Tests/PairCoreTests/PairCoreTests.swift", [], [mark])) == ["skip or xfail added"], (
+            mark
+        )
+    assert not weakened.is_test("pair/Sources/PairCore/Setup.swift")
+    assert _kinds(_diff("pair/Sources/PairCore/Setup.swift", ["        #expect(count == 2)"], [])) == []

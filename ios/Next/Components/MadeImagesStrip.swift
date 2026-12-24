@@ -9,19 +9,23 @@ struct MadeImagesStrip: View {
     let run: String
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Space.xs) {
-                ForEach(names, id: \.self) { name in
-                    DaemonImageThumb(
-                        name: name, label: String(localized: "A picture Dot made", comment: "VoiceOver: a picture the run made, in the strip under its answer"), size: .strip)
-                        .modifier(GalleryBubbleMenu(source: .path, ref: name, run: run))
+        if madeImagesStandAsStack(names) {
+            MadePictureStack(names: names, run: run)
+        } else {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: Space.xs) {
+                    ForEach(names, id: \.self) { name in
+                        DaemonImageThumb(
+                            name: name, label: String(localized: "A picture Dot made", comment: "VoiceOver: a picture the run made, in the strip under its answer"), size: .strip)
+                            .modifier(GalleryBubbleMenu(source: .path, ref: name, run: run))
+                    }
                 }
             }
+            .frame(height: ThumbSize.stripHeight)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(String(localized: "Pictures Dot made", comment: "VoiceOver: the strip of the pictures a run made, under its answer"))
         }
-        .frame(height: ThumbSize.stripHeight)
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Pictures Dot made", comment: "VoiceOver: the strip of the pictures a run made, under its answer"))
     }
 }

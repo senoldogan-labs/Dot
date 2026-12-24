@@ -397,16 +397,18 @@ def test_a_cut_call_that_sent_something_out_holds_the_run_as_the_schedulers_set_
         assert not resumes_on_start(RESTARTED, "run_1", [sent]), flag
 
 
-async def test_a_browser_click_is_not_classified_again_by_a_daemon_that_holds_no_snapshot_of_its_tab() -> None:
+@pytest.mark.parametrize("tool", ["browser_act", "safari_act"])
+async def test_a_browser_click_is_not_classified_again_by_a_daemon_that_holds_no_snapshot_of_its_tab(tool: str) -> None:
     """Item 1854: ``browser_act`` reads the element of a click from the tab's last snapshot, which a daemon that has
-    just started does not hold; classified again, a click on "Pay now" would raise nothing. Its kind is unknown."""
-    tools: dict[str, object] = {"browser_act": object()}
+    just started does not hold; classified again, a click on "Pay now" would raise nothing. Its kind is unknown. So is
+    a click in Safari (item 4093), whose last read may be another page's by then."""
+    tools: dict[str, object] = {tool: object()}
     context: ToolContext = cast(
         ToolContext, SimpleNamespace(runtime=SimpleNamespace(registry=SimpleNamespace(tools=tools)))
     )
-    click: ToolCall = ToolCall(id="call_9", name="browser_act", arguments={"action": "click", "ref": "e12"})
+    click: ToolCall = ToolCall(id="call_9", name=tool, arguments={"action": "click", "ref": "e12"})
     assert await _action_of(click, context) is None
-    assert held_back(_call("browser_act", None, "cut_off", ""))
+    assert held_back(_call(tool, None, "cut_off", ""))
 
 
 def test_the_owners_message_after_a_run_they_stopped_is_told_so_in_dots_own_words_and_decides() -> None:

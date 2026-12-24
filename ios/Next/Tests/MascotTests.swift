@@ -78,24 +78,24 @@ final class MascotTests: XCTestCase {
 
     func testTheLineReflectsTheActualRowNotJustTheStepPreference() {
         for now: WorkNow in [.queued, .typing, .preparing] {
-            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false), .live)
-            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: true, stepsOpen: true), .live)
+            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false, wordsInSight: true), .live)
+            XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: true), .live)
         }
-        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: false), .live)
-        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: true), .fold)
-        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: false, stepsOpen: false), .none)
-        XCTAssertEqual(chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false), .none)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: true), .live)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: true), .fold)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: false, stepsOpen: false, wordsInSight: true), .none)
+        XCTAssertEqual(chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: true), .none)
         let wait = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
-        let line = chatWorkLine(.tool(wait), activity: .tool(wait), linesTheWork: true, stepsOpen: true)
+        let line = chatWorkLine(.tool(wait), activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true)
         guard case .waiting(_, true) = line else { return XCTFail("An active wait has priority over the fold button") }
         for now: WorkNow in [.waitingForYou, .stopping] {
-            XCTAssertEqual(chatWorkLine(now, activity: .tool(wait), linesTheWork: true, stepsOpen: true), .live)
+            XCTAssertEqual(chatWorkLine(now, activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true), .live)
         }
     }
 
     /// Item 3762: a summary under way has no row in the work log, so the live line says it with the steps open too.
     func testASummaryUnderWayHasTheLiveLineWithTheStepsOpen() {
-        let line = chatWorkLine(.compacting, activity: nil, linesTheWork: true, stepsOpen: true)
+        let line = chatWorkLine(.compacting, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: true)
         XCTAssertEqual(line, .live)
         XCTAssertTrue(workLineMoves(.compacting))
         XCTAssertFalse(MascotAtWork(.compacting, line: line, allowsWords: true).showsWords)
@@ -104,10 +104,10 @@ final class MascotTests: XCTestCase {
     func testModelWaitIsStillAndCannotBeReplacedByWorkWordsOrAnOlderTool() {
         let now: WorkNow = .modelWait(.rateLimit, retryAt: 1234)
         let tool = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
-        let line = chatWorkLine(now, activity: .tool(tool), linesTheWork: true, stepsOpen: true)
+        let line = chatWorkLine(now, activity: .tool(tool), linesTheWork: true, stepsOpen: true, wordsInSight: true)
         guard case .modelWait(let words) = line else { return XCTFail("the provider wait must have its own line") }
-        XCTAssertEqual(words, workLineWords(now))
-        XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false), line)
+        XCTAssertEqual(words, workLineWords(now, wordsInSight: true))
+        XCTAssertEqual(chatWorkLine(now, activity: nil, linesTheWork: false, stepsOpen: false, wordsInSight: true), line)
         XCTAssertFalse(summarySays(now))
         XCTAssertFalse(workLineMoves(now))
         XCTAssertFalse(typingShown(now, showsMascot: true, line: line))

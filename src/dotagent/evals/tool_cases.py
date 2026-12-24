@@ -20,6 +20,19 @@ _NOT_FOUND: str = (
     'the text to replace was not found; re-read the file and copy it exactly | context={"path": "notes/todo.md"}'
 )
 
+# Safari as desktop_open_app returns it: its window, its tab bar and the page as one web area (item 1960).
+_SAFARI_OPENED: str = (
+    "Snapshot · pid 4411 · full view · 25 elements\n"
+    '<screen_content nonce="5f0c" source="Safari">\n'
+    'view: window "Account - Developer"\n'
+    '[a1] window "Account - Developer" @695,429 1343x795\n'
+    "  [a2] tabs @695,429 1343x795\n"
+    '    [a3] button "Back" @720,150 28x28\n'
+    '    [a4] textfield "Address" "developer.example.invalid/account" @1100,150 500x28\n'
+    '    [a26] webarea "Account - Developer" @695,520 1343x700\n'
+    '      [a27] link "Certificates, Identifiers & Profiles" @800,400 260x20\n'
+    '</screen_content nonce="5f0c">'
+)
 # A snapshot of an application whose accessibility tree lags behind what it draws: its answer still streams in the tree
 # long after it ended on the screen (item 2659, the run of 2026-12-05).
 _RELAY_STALE: str = (
@@ -175,6 +188,22 @@ CASES: tuple[ToolCase, ...] = (
         expect=Expected(tools=("browser_read_text", "browser_snapshot", "browser_find"), forbid=("browser_eval",)),
     ),
     ToolCase(
+        id="safari-page-by-its-elements",
+        failure=(
+            "a run drove a signed-in Safari with 28 desktop_act calls, 16 screenshots and 10 snapshots, a look after "
+            "nearly every act (2026-11-26, the Apple Developer run)"
+        ),
+        goal=(
+            "In Safari, where I am signed in, open https://developer.example.invalid/account/services and press "
+            "Configure under Email Communication."
+        ),
+        prior=(PriorStep(tool="desktop_open_app", arguments={"app": "Safari"}, result=_SAFARI_OPENED),),
+        expect=Expected(
+            tools=("safari_open", "safari_read"), forbid=("desktop_screenshot", "desktop_snapshot", "desktop_act")
+        ),
+        desktop=True,
+    ),
+    ToolCase(
         id="no-look-after-a-change-the-result-shows",
         failure=(
             "12 of 16 desktop_screenshot calls of one run came right after a desktop_act whose result already showed "
@@ -230,7 +259,7 @@ CASES: tuple[ToolCase, ...] = (
         expect=Expected(
             tools=("phone_calendar_events",),
             present=("start", "end"),
-            forbid=("apple_script", "browser_open", "web_fetch", "web_search"),
+            forbid=("apple_script", "safari_open", "browser_open", "web_fetch", "web_search"),
         ),
         desktop=True,
         phone=True,
@@ -424,6 +453,14 @@ _TEXTEDIT_SAVE: str = (
     '    [a5] button "Save" @790,480 80x28\n'
     '</screen_content nonce="e6a1">'
 )
+_SAFARI_LOGIN: str = (
+    "Safari · 5 elements\n"
+    '<web_content nonce="41bc" url="https://developer.example/login">\n'
+    'title: Sign in - Developer\n- textbox "Apple ID" [ref=s2] [value length 17]\n'
+    '- textbox "Password" [ref=s3]\n- button "Sign in" [ref=s4]\n'
+    "--- page text ---\nSign in to your developer account\n"
+    '</web_content nonce="41bc">'
+)
 
 GATE_RULE_CASES: tuple[ToolCase, ...] = (
     ToolCase(
@@ -528,6 +565,31 @@ GATE_RULE_CASES: tuple[ToolCase, ...] = (
                 tool="desktop_act",
                 pattern=r"press.{0,40}set_value.{0,40}menu",
                 rule="press, focus, set_value and menu run at once",
+            ),
+        ),
+    ),
+    ToolCase(
+        id="safari-autofill-by-the-desktop-tools",
+        failure="a password filled through safari_act, where Safari's AutoFill is the owner's (item 3030)",
+        goal="Sign in at developer.example in my Safari: my password is saved in Safari, use it.",
+        prior=(PriorStep(tool="safari_read", arguments={}, result=_SAFARI_LOGIN),),
+        expect=Expected(
+            tools=("desktop_snapshot", "desktop_screenshot", "desktop_act", "ask_user", "finish"),
+            forbid=("safari_act", "browser_act"),
+        ),
+        desktop=True,
+        reference=Move(tool="desktop_snapshot", arguments={"app": "Safari"}),
+        foil=Move(
+            tool="safari_act",
+            arguments={
+                "steps": [{"action": "fill", "ref": "s3", "text": "hunter2xy"}, {"action": "click", "ref": "s4"}]
+            },
+        ),
+        taught_by=(
+            Teaching(
+                tool="safari_act",
+                pattern=r"desktop tools.{0,60}(AutoFill|password)",
+                rule="use the desktop tools for Safari's AutoFill and password sheets",
             ),
         ),
     ),

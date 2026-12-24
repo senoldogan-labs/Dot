@@ -530,6 +530,7 @@ jobs:
       python: ${{ steps.decide.outputs.python }}
       workflows: ${{ steps.decide.outputs.workflows }}
       engine: ${{ steps.decide.outputs.engine }}
+      pair: ${{ steps.decide.outputs.pair }}
     steps:
       # A push to main waits six minutes here, on Linux, before any macOS job is asked for (item 2714): main's merges
       # come in bursts (about 40 a day), a newer push cancels this run (the concurrency group above), and only the
@@ -556,6 +557,7 @@ jobs:
               echo "workflows=$1"
               echo "python=$2"
               echo "engine=$3"
+              echo "pair=$4"
             } >> "$GITHUB_OUTPUT"
           }
           # A pull request is read against the first parent of the merge its run checks: the event's base sha stays
@@ -581,17 +583,17 @@ jobs:
           fi
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
             echo "the base is not a sha; everything runs"
-            decide true true true
+            decide true true true true
             exit 0
           fi
           if ! git fetch --no-tags --depth=1 origin "$BASE"; then
             echo "the base could not be fetched; everything runs"
-            decide true true true
+            decide true true true true
             exit 0
           fi
           if ! files="$(git diff --name-only --no-renames "$BASE" HEAD)"; then
             echo "the changed files could not be listed; everything runs"
-            decide true true true
+            decide true true true true
             exit 0
           fi
           # zizmor reads all of .github/.
@@ -605,7 +607,14 @@ jobs:
             '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
             engine=true
           fi
-          echo "workflows: $workflows, engine: $engine"
+          # Dot Pair's tests (`engine` below) read pair/ alone; this file, which holds their job, selects them too
+          # (item 4110: they ran in no workflow before).
+          pair=false
+          if printf '%s\n' "$files" | grep -qE \
+            '^(pair/|\.github/workflows/gate\.yml$)'; then
+            pair=true
+          fi
+          echo "workflows: $workflows, engine: $engine, pair: $pair"
           # The gate's macOS jobs (scripts/python_ci.py): skipped only when every file is one nothing of them reads.
           if ! python="$(printf '%s\n' "$files" | python3 scripts/python_ci.py)"; then
             echo "the gate's macOS jobs: their check failed, so they run"
@@ -616,7 +625,7 @@ jobs:
           else
             echo "the gate's macOS jobs: $python"
           fi
-          decide "$workflows" "$python" "$engine"
+          decide "$workflows" "$python" "$engine" "$pair"
 
   gate:
     # Not on a pull request (item 1886): it runs on the push to main that merges one. A push whose files nothing of
@@ -757,7 +766,9 @@ jobs:
 
   # The iPhone engine's `swift test` for a pull request that changes what it reads (item 2971): an engine test that
   # failed from its first commit went into main and kept ios.yml red all day (AnswerOnceTests, 2026-12-08). This gate job
-  # runs only the engine's tests, and DotLook's with an iPhone compile of it (item 3065). The separate ios.yml gives
+  # runs only the engine's tests, and DotLook's with an iPhone compile of it (item 3065), and Dot Pair's tests for a
+  # pull request that changes pair/ (item 4110: they ran in no workflow; the night runs them in ios.yml). Each
+  # package's steps run only for its own selection, so neither spends the other's minutes. The separate ios.yml gives
   # affected, review-ready native changes early compile feedback; the iPhone UI tests of a pull request are ios.yml's
   # own, by the files it changes, and the whole of them run at night or by hand. A decision that failed runs the
   # engine job.
@@ -766,7 +777,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request'
       && needs.prose.outputs.prose_only != 'true'
-      && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
+      && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true'
+      || needs.changes.outputs.pair == 'true') }}
     # This repository's own pull requests run on Dot's own Mac (item 3442): GitHub's macOS runners were the queue's
     # bottleneck. A fork's keeps GitHub's runner; the job-started hook there refuses a fork's job anyway.
     # They ask for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an Intel
@@ -788,21 +800,28 @@ jobs:
         if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
       - name: swift test
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
         working-directory: ios/DotEngine
         run: swift test
       # `swift test` builds DotLook for the Mac alone, so its iPhone branch (the UIViewRepresentable player layer)
       # compiled in no pull-request check: ios.yml's build runs only once a pull request is ready for review, and a
       # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065).
       - name: DotLook for the iPhone
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
         working-directory: ios/DotLook
         run: >-
           xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
         # icons would not load.
         run: swift test --build-system swiftbuild
+      - name: swift test (Dot Pair)
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.pair == 'true' }}
+        working-directory: pair
+        run: swift test
 
   # zizmor's audit of the workflows and Dependabot's file (zizmor.yml, item 487) for a pull request that changes
   # .github/. Called from here rather than started by its own path filter, so that `ci`, the check main's protection

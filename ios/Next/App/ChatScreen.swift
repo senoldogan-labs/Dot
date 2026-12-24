@@ -266,7 +266,7 @@ struct ChatScreen: View {
     /// Settings › Chat › Messages (item 3575): a finished run's steps start folded, on until turned off, kept on
     /// this phone. The chat's own Show steps still says whether steps show at all.
     @AppStorage(PrefKey.foldSteps) private var foldSteps: Bool = true
-    @AppStorage("responseStreaming") private var streaming: Bool = true
+    @AppStorage(PrefKey.responseStreaming) private var streaming: Bool = ChatStreaming.shipped
     @AppStorage(PrefKey.readingWidth) private var readingWidthRaw: String = ReadingWidth.standard.rawValue
     /// The Chat text choices (`textArea(.chat)` reads the same keys): the column's cap is measured in them.
     @AppStorage(TextArea.chat.faceKey) private var chatTextFaceRaw: String = TextFace.system.rawValue
@@ -412,6 +412,11 @@ struct ChatScreen: View {
     /// "Show steps" for this chat: its own where its This chat sheet set it, else the chat that started it (a helper's),
     /// else Settings › Chat's (item 1915).
     private var showsSteps: Bool { model.showsSteps(of: thread, everywhere: showStepsEverywhere) }
+    /// Whose face stands on the live line.
+    private var workFace: WorkLineFace {
+        let bot: String = botChat?.record.id ?? dotAgentId
+        return WorkLineFace(id: bot, look: model.look(of: bot))
+    }
     /// Whether the steps are hidden, so that the live line says the work (items 1769 and 1915).
     private var linesTheWork: Bool { !showsSteps || chosenMode == .hideAll || chosenMode == .zen }
     private var mode: DotEngine.ToolCallMode { stepsShown && linesTheWork ? .showAll : chosenMode }
@@ -495,8 +500,8 @@ struct ChatScreen: View {
         // Developer mode's flow always has one live line, the steps shown or not (item 4096).
         let line: ChatWorkLine =
             flows
-            ? flowWorkLine(now, line: chatWorkLine(now, activity: activity, linesTheWork: true, stepsOpen: false), blocks: blocks)
-            : chatWorkLine(now, activity: activity, linesTheWork: linesTheWork, stepsOpen: stepsShown)
+            ? flowWorkLine(now, line: chatWorkLine(now, activity: activity, linesTheWork: true, stepsOpen: false, wordsInSight: streaming), blocks: blocks)
+            : chatWorkLine(now, activity: activity, linesTheWork: linesTheWork, stepsOpen: stepsShown, wordsInSight: streaming)
         return ActiveWork(run: run, now: now, line: line)
     }
 
@@ -922,7 +927,7 @@ struct ChatScreen: View {
                                     waitingReveal += 1
                                 })
                         case .fold:
-                            HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
+                            HideStepsLine(face: workFace) { stepsShown = false }
                         case .live where flows:
                             FlowLiveLine(
                                 now: work.now, thought: streaming ? chat.thinking[run.id]?.text : nil,
@@ -930,15 +935,14 @@ struct ChatScreen: View {
                         case .live:
                             WorkLineView(
                                 now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
-                                face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
-                                since: Date(timeIntervalSince1970: run.createdAt)
-                            ) { stepsShown.toggle() }
+                                face: workFace, toggle: { stepsShown.toggle() }, wordsInSight: streaming)
                         }
                     }
                     ChatDrafts(thread: thread)
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: ids)
             }
             .frame(maxWidth: proseWidth)
             .frame(maxWidth: .infinity)
@@ -1124,6 +1128,11 @@ struct ChatScreen: View {
             block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
         } action: { _ in }
         .id(block.id)
+        // A whole message arrives as a bubble (item 4117): it rises a little and fades in, and stands still under Reduce Motion.
+        .transition(
+            reduceMotion
+                ? .opacity
+                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         // A message's answer is timed by its first row drawn in front of the owner (item 3890).
         .onAppear {
             guard case .item(let item) = block else { return }

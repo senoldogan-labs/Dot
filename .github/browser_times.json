@@ -29,6 +29,7 @@
  "tests/smoke/test_judge.py": 4.7,
  "tests/smoke/test_pace.py": 5.2,
  "tests/smoke/test_page_room.py": 2.1,
+ "tests/smoke/test_safari_page_script.py": 1.7,
  "tests/smoke/test_secret_fields.py": 8.9,
  "tests/smoke/test_secret_masking.py": 14.9,
  "tests/smoke/test_shown_page_files.py": 1.3,

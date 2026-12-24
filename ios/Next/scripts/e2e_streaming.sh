@@ -47,17 +47,27 @@ key=$(curl -fsS -X POST -H "Content-Type: application/json" -d "{\"code\":\"$cod
 curl -fsS -X POST -H "$main" -H "Content-Type: application/json" -d '{"goal":"A first chat for the streaming check"}' "$base/api/runs" >/dev/null
 # A fresh install: a cache, outbox or key of an earlier run's daemon (the same port) must not stand in this one's way.
 xcrun simctl uninstall "$udid" dev.dotagent.phone.next 2>/dev/null || true
-xcodebuild build-for-testing -project "$ios/Dot.xcodeproj" -scheme DotNext -destination "id=$udid" -configuration Debug \
-    CODE_SIGN_IDENTITY=- -derivedDataPath "$derived" 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | sort -u
+fail=0
+# xcodebuild's status is kept, not a filter's: behind a pipe its failure was lost (item 4110).
+if ! xcodebuild build-for-testing -project "$ios/Dot.xcodeproj" -scheme DotNext -destination "id=$udid" -configuration Debug \
+    CODE_SIGN_IDENTITY=- -derivedDataPath "$derived" >"$t/build.log" 2>&1; then
+    echo "FAIL  build-for-testing (its log: $t/build.log)" >&2
+    fail=1
+fi
+grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$t/build.log" | sort -u
 if [ -n "$video" ]; then
     xcrun simctl io "$udid" recordVideo --codec h264 --force "$video" >/dev/null 2>&1 &
     rec=$!
 fi
 filter=""
 for one in $only; do filter="$filter -only-testing:DotNextUITests/StreamingLiveUITests/$one"; done
-TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" xcodebuild test-without-building -project "$ios/Dot.xcodeproj" \
+if ! TEST_RUNNER_DOTNEXT_E2E_HOST="$base" TEST_RUNNER_DOTNEXT_E2E_KEY="$key" xcodebuild test-without-building -project "$ios/Dot.xcodeproj" \
     -scheme DotNext -destination "id=$udid" -configuration Debug CODE_SIGN_IDENTITY=- -derivedDataPath "$derived" \
-    ${filter:--only-testing:DotNextUITests/StreamingLiveUITests} 2>&1 | grep -E "^Test Case .*(passed|failed)|error:|Executed|TEST (EXECUTE )?(SUCCEEDED|FAILED)"
+    ${filter:--only-testing:DotNextUITests/StreamingLiveUITests} >"$t/test.log" 2>&1; then
+    echo "FAIL  StreamingLiveUITests (its log: $t/test.log)" >&2
+    fail=1
+fi
+grep -E "^Test Case .*(passed|failed)|error:|Executed|TEST (EXECUTE )?(SUCCEEDED|FAILED)" "$t/test.log"
 if [ -n "$rec" ]; then kill -INT $rec; wait $rec 2>/dev/null || true; rec=""; fi
 container=$(xcrun simctl get_app_container "$udid" dev.dotagent.phone.next data)
 echo "frame meter:"
@@ -87,3 +97,4 @@ for phase in phases:
     print(f"  place={phase['place']} seconds={phase['seconds']} daemon_conns_max={max(conns)} "
           f"daemon_conns_avg={sum(conns) / len(conns):.1f} daemon_bytes_out_per_min={sent * 60 / seconds:.0f}")
 PY
+exit $fail

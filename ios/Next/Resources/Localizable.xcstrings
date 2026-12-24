@@ -1188,17 +1188,6 @@
         }
       }
     },
-    "%lld min": {
-      "comment": "Work line: how long the run has worked, in whole minutes",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld dk"
-          }
-        }
-      }
-    },
     "%lld minutes before an event": {
       "comment": "Watcher: how long before an event a calendar watcher tells",
       "localizations": {
@@ -1359,6 +1348,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld adım daha"
+          }
+        }
+      }
+    },
+    "%lld photos": {
+      "comment": "Chat: how many pictures stand in one stack; the argument is the count",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photos"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fotoğraf"
           }
         }
       }

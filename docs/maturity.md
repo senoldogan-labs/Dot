@@ -74,6 +74,7 @@ content of a run is copied here, only counts and dates.
 | Dollar estimates (item 1856) | 2026-12-03 | The owner's Dot priced 7 days of its runs from the price list it fetched on 2026-12-02 (`GET /api/usage`: about $40 on 2026-11-30), the plan's models named as on a plan | Not compared with a provider's bill |
 | Proof checks (`--proof`, item 1853) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Custom providers (`[providers.*]`, item 1949) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
+| Safari read and act (item 1959) | unproven | Removed unused (items 3241, 3255), back at the owner's word (item 4093); no real run has used it since | **Experimental** |
 | Cua background driver (items 2007 and 2489) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Command schedules (item 2323) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |
 | Charts and product cards (`show_cards`, items 1967 and 2123) | unproven | No real run has used it (inventory of 2026-12-04) | **Experimental** |

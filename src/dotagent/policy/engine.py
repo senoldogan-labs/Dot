@@ -246,11 +246,27 @@ def haystack_of(info: ActionInfo) -> str:
     return f"{info.summary}\n{info.target}" + (f"\n{info.body}" if info.body else "")
 
 
+# The tools of Dot's Chrome that do what those of the owner's Safari do. A rule that stops or asks at one of them holds
+# for its twin too (item 4093); one that lets it through says nothing of the owner's own sessions.
+_SAFARI_TWINS: dict[str, str] = {
+    "safari_open": "browser_open",
+    "safari_read": "browser_snapshot",
+    "safari_act": "browser_act",
+}
+
+
+def _names_the_tool(rule: RuleRecord, tool: str) -> bool:
+    if fnmatch.fnmatchcase(tool, rule.tool_glob):
+        return True
+    twin: str | None = None if rule.behavior in ("allow", "preapproved") else _SAFARI_TWINS.get(tool)
+    return twin is not None and fnmatch.fnmatchcase(twin, rule.tool_glob)
+
+
 def rule_fits(rule: RuleRecord, tool: str, haystack: str) -> bool:
     """Whether ``rule`` fits a call of ``tool`` whose summary and target are ``haystack`` (:func:`haystack_of`): it is
     enabled, its tool pattern matches the tool, and its expression, when it has one, is found in the haystack. An
     expression that cannot be read, or takes longer than :data:`RULE_MATCH_TIMEOUT_S`, is a :class:`ConfigError`."""
-    if not rule.enabled or not fnmatch.fnmatchcase(tool, rule.tool_glob):
+    if not rule.enabled or not _names_the_tool(rule, tool):
         return False
     return rule.match_regex == "" or _searched(rule, rule.match_regex, haystack) is not None
 

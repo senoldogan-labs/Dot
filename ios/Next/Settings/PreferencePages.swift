@@ -227,7 +227,7 @@ struct AppearancePage: View {
     @Environment(\.colorSchemeContrast) private var shownContrast: ColorSchemeContrast
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
     @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String?
-    @AppStorage(PrefKey.responseStreaming) private var streaming: Bool = true
+    @AppStorage(PrefKey.responseStreaming) private var streaming: Bool = ChatStreaming.shipped
     @AppStorage(PrefKey.readingWidth) private var widthRaw: String = ReadingWidth.standard.rawValue
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
     @AppStorage(PrefKey.codeFontSize) private var codeSize: Double = 0

@@ -58,7 +58,7 @@ final class MascotTests: XCTestCase {
         ]
         let special: [String: MascotState] = [
             "find_files": .searching, "list_dir": .searching, "mail_draft": .writing, "memory_search": .searching,
-            "read_file": .searching,
+            "read_file": .searching, "safari_act": .browserUse, "safari_open": .browserUse, "safari_read": .searching,
             "search_files": .searching, "send_to_chat": .writing, "edit_file": .writing, "web_fetch": .searching,
             "web_search": .searching, "write_file": .creating, "write_notes": .writing,
         ]

@@ -8,7 +8,8 @@ import SwiftUI
 private let detailCharacters: Int = 48
 
 /// The line's words for what the run does now; `nil` while words are being written in sight (the line steps aside).
-func workLineWords(_ now: WorkNow) -> String? {
+/// With those words hidden (`wordsInSight` false, item 4117) the line says Writing, so the chat is not left silent.
+func workLineWords(_ now: WorkNow, wordsInSight: Bool) -> String? {
     switch now {
     case .queued: String(localized: "Waiting to start", comment: "Work line: a queued run has not started")
     case .typing: String(localized: "Typing", comment: "Work line: the run waits for its model to answer")
@@ -24,7 +25,8 @@ func workLineWords(_ now: WorkNow) -> String? {
             ? String(localized: "Handed to a helper", comment: "Work line: work handed to a helper (plain words: never 'subagent' or 'delegate')")
             : String(localized: "Waiting for \(agent)", comment: "Work line: work handed to an agent; the argument is its name")
     case .told(let words): middleCut(words, 90)
-    case .writing: nil
+    case .writing:
+        wordsInSight ? nil : String(localized: "Writing", comment: "Work line: the run is writing its words, which stay hidden until they are whole")
     case .waitingForYou: String(localized: "Waiting for you", comment: "Work line: an approval or a question waits for the owner")
     case .waitingAway: String(localized: "Waiting for you to step away from the Mac", comment: "Work line: a step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac")
     case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
@@ -77,7 +79,7 @@ func callPhrase(_ step: HelperStep) -> String {
             ? String(localized: "Handed to a helper", comment: "Work line: work handed to a helper (plain words: never 'subagent' or 'delegate')")
             : String(localized: "Handed to a helper: \(short(shortTitle(about)))", comment: "Tool row: work handed to a helper, at work; the argument is its title")
     }
-    if tool.hasPrefix("browser_") { return String(localized: "Working in the browser", comment: "Work line: a browser step") }
+    if tool.hasPrefix("browser_") || tool.hasPrefix("safari_") { return String(localized: "Working in the browser", comment: "Work line: a browser step") }
     if tool.hasPrefix("desktop_") { return String(localized: "Working on the Mac", comment: "Work line: a step on the Mac's screen") }
     if tool.hasPrefix("schedule_") { return String(localized: "Setting up a schedule", comment: "Work line: a schedule step") }
     if tool == "memory" || tool.hasPrefix("memory_") || tool == "recall" { return String(localized: "Checking its notes", comment: "Work line: a step on Dot's notes") }
@@ -109,38 +111,11 @@ func firstWordsText(_ text: String) -> String {
     text.isEmpty ? String(localized: "Looking into it…", comment: "Chat message of Dot's, said the moment a task starts, before it has done anything") : text
 }
 
-/// How long a run has worked, as the live line says it beside its words ("3 min"): whole minutes only, and
-/// nothing in the first minute — the owner does not want the seconds counted while a run is live (item 3629).
-/// The finished run's "Worked for …" fold keeps its seconds (`foldWords`).
-func workedFor(_ seconds: TimeInterval, locale: Locale = .current) -> String? {
-    let whole: Int = max(0, Int(seconds))
-    guard whole >= 60 else { return nil }
-    return String(
-        localized: "\(whole / 60) min", bundle: wordsBundle(locale), locale: locale,
-        comment: "Work line: how long the run has worked, in whole minutes")
-}
-
 /// Who works: the bot's face in the mark's place, in every mode (item 2472, Grok Bot's line beside its face; the web's
 /// line wears the face too, item 843).
 struct WorkLineFace: Equatable {
     let id: String
     let look: AgentLook?
-}
-
-/// How long the run works beside a line about it ("· 3 min", whole minutes only and nothing in the first, item 3629). The
-/// tick stays a second so a chat reopened mid-run shows the right minute at once.
-private struct WorkedFor: View {
-    let since: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: since, by: 1)) { context in
-            if let worked: String = workedFor(context.date.timeIntervalSince(since)) {
-                Text(verbatim: "· " + worked)
-                    .textRole(.footnote).monospacedDigit().foregroundStyle(Tone.tertiary).fixedSize()
-            }
-        }
-        .accessibilityHidden(true)
-    }
 }
 
 /// The name a path ends with ("README.md" of "~/work/README.md").
@@ -172,13 +147,13 @@ enum ChatWorkLine: Equatable, Sendable {
 /// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
 /// always need the live line, even with steps visible (item 1919), as a summary under way (item 3762) and a call being
 /// written (item 4008) do, which have no row. The answer in sight speaks for itself.
-func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool) -> ChatWorkLine {
+func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool, wordsInSight: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
     if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
         return .waiting(words: words, canEnd: step.tool == "wait_until")
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
-    if now == .writing { return .none }
+    if now == .writing { return wordsInSight ? .none : .live }
     if case .callWait = now { return .live }
     return linesTheWork || [.queued, .typing, .preparing, .compacting].contains(now) ? .live : .none
 }
@@ -210,12 +185,13 @@ struct WorkLineView: View {
     let stepsShown: Bool
     /// Who works, whose face stands in the mark's place.
     let face: WorkLineFace
-    let since: Date
     let toggle: () -> Void
+    /// Whether the words being written stand in the chat (item 4117). Hidden, the line says Writing.
+    let wordsInSight: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        if let words = summary.flatMap({ summarySays(now) ? middleCut($0, 90) : nil }) ?? workLineWords(now) {
+        if let words = summary.flatMap({ summarySays(now) ? middleCut($0, 90) : nil }) ?? workLineWords(now, wordsInSight: wordsInSight) {
             Button(action: toggle) {
                 HStack(spacing: Space.xs) {
                     // The face, never a tool's mark: the words say what the work is (item 2472).
@@ -232,10 +208,6 @@ struct WorkLineView: View {
                     }
                         .id(words)
                         .transition(.opacity)
-                    if workLineMoves(now) { WorkedFor(since: since) }
-                    // Says that the line opens (item 3999), and that it folds while the steps are open (item 4008).
-                    Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
-                        .rotationEffect(.degrees(stepsShown ? 180 : 0))
                     Spacer(minLength: 0)
                 }
                 // A button alone on its line: the 44 pt tap target of the design bar.
@@ -271,16 +243,15 @@ func streamDrawsTheWork(_ now: WorkNow) -> Bool {
 /// The live line's place while the steps are open and the stream draws what the run does (item 2240): a still "Hide
 /// steps" that folds them back, never the run's work said a second time.
 struct HideStepsLine: View {
-    let since: Date
+    let face: WorkLineFace
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: Space.xs) {
-                Symbol(name: "chevron.up", context: .status).foregroundStyle(Tone.tertiary).iconSlot()
+                LivingBotFace(id: face.id, look: face.look, size: Metric.iconSlot, alive: false).iconSlot()
                 Text(String(localized: "Hide steps", comment: "Work line with the steps open: folds the chat's steps back (item 2240)"))
                     .textRole(.footnote).lineLimit(1).foregroundStyle(Tone.secondary)
-                WorkedFor(since: since)
                 Spacer(minLength: 0)
             }
             .frame(minHeight: Metric.hit)
@@ -404,10 +375,6 @@ struct WaitingLine: View {
                         Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        if !detail.isEmpty {
-                            Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph)
-                                .rotationEffect(.degrees(open ? 180 : 0))
-                        }
                     }
                     .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
                     .contentShape(Rectangle())

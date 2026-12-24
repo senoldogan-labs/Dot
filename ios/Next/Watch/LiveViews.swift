@@ -18,9 +18,9 @@ func feedLine(_ state: FeedState, connecting: String, fps: Double, quality: Watc
         var parts: [String] = [String(localized: "Live", comment: "Live picture status: frames are coming")]
         if let quality {
             parts.append(
-                quality == .hd
-                    ? String(localized: "HD", comment: "Live picture status: the full HD quality")
-                    : String(localized: "Low data", comment: "Live picture status: the phone-sized quality for a weak link"))
+                quality == .light
+                    ? String(localized: "Low data", comment: "Live picture status: the phone-sized quality for a weak link")
+                    : String(localized: "HD", comment: "Live picture status: the full HD quality"))
         }
         if fps >= 1 { parts.append(String(localized: "\(Int(fps.rounded())) fps", comment: "Live picture status: frames a second")) }
         return parts.joined(separator: " · ")

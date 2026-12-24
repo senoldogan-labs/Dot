@@ -795,8 +795,6 @@ def _use_tools_tool() -> RegisteredTool:
             return ok("The core tools are always on.")
         if args.group == "proof":
             return fail("The proof tool was removed (item 3242); the owner sets a check with --proof instead.")
-        if args.group == "safari":
-            return fail("Safari control was removed (item 3241); use the browser or desktop tools instead.")
         if group is None:
             return fail(
                 f"There is no tool group '{args.group}' in this run. Its tool groups: {', '.join(groups_of(tools))}."

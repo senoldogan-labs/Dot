@@ -2101,6 +2101,39 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(plain.scrollViews.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(plain.buttons["chat.loadEarlier"].exists)
     }
+
+    /// Item 4117: a task's words stay out of the chat until they are whole. The working fixture writes
+    /// "Checking the second calendar now"; with Response streaming as shipped, those partial words are not drawn,
+    /// and the live line says the run is writing.
+    @MainActor
+    func testPartialWordsStayOutOfTheChatUntilTheyAreWhole() {
+        let app: XCUIApplication = launch("n2-chat")
+        XCTAssertTrue(app.buttons["composer.send"].waitForExistence(timeout: 10))
+        let partial: XCUIElement = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Checking the second")
+        ).firstMatch
+        XCTAssertFalse(partial.exists, "partial words of a task are not drawn while they are still being written")
+        let line: XCUIElement = app.buttons["work.line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "the live line says the run is writing")
+        XCTAssertTrue(line.label.contains("Writing") || line.label.contains("Yazıyor"), line.label)
+        let whole: XCUIElement = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Your Tuesday and Thursday afternoons are free")
+        ).firstMatch
+        XCTAssertTrue(whole.waitForExistence(timeout: 10), "a whole message of the run still stands")
+    }
+
+    /// Item 4116: + opens a sheet of attach actions, not a compact menu. The same actions stay, with the same names.
+    @MainActor
+    func testThePlusOpensAnAttachSheet() {
+        let app: XCUIApplication = launch("n2-failed")
+        let attach: XCUIElement = app.buttons["composer.attach"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 10))
+        attach.tap()
+        let sheet: XCUIElement = app.descendants(matching: .any)["composer.attachSheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5) || app.staticTexts["Photos and videos"].exists)
+        XCTAssertTrue(app.buttons["Files"].exists || app.staticTexts["Files"].exists)
+    }
 }
 
 /// Item 2424: on the runner's iOS 26.5 simulator the chat stops answering XCUITest's queries mid-scroll (item 2355, open).
