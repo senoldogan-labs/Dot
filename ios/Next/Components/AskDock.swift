@@ -194,31 +194,16 @@ struct AskDock: View {
     }
 
     // Each control takes the touch on its whole 44 pt frame: a plain button is hit only where its glyph draws, so Next
-    // and Previous were an 8.7 × 15 pt chevron whose middle (where a tap at its centre lands) draws nothing. The frame
-    // on the glyph grew the accessibility bounds and left the tap on the chevron; the button itself is 44 pt (item 4151).
+    // and Previous were an 8.7 × 15 pt chevron whose middle (where a tap at its centre lands) draws nothing.
     private var pager: some View {
         HStack(spacing: 0) {
-            Button { move(-1) } label: {
-                Symbol(name: "chevron.left", context: .toolbar)
-                    .frame(width: Metric.hit, height: Metric.hit)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .frame(width: Metric.hit, height: Metric.hit)
-            .contentShape(Rectangle())
-            .disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
-            .accessibilityLabel(String(localized: "Previous ask", comment: "Ask dock: shows the ask before"))
+            Button { move(-1) } label: { Symbol(name: "chevron.left", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
+                .accessibilityLabel(String(localized: "Previous ask", comment: "Ask dock: shows the ask before"))
             count
-            Button { move(1) } label: {
-                Symbol(name: "chevron.right", context: .toolbar)
-                    .frame(width: Metric.hit, height: Metric.hit)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .frame(width: Metric.hit, height: Metric.hit)
-            .contentShape(Rectangle())
-            .disabled(index >= entries.count - 1).opacity(index >= entries.count - 1 ? 0.35 : 1)
-            .accessibilityLabel(String(localized: "Next ask", comment: "Ask dock: shows the ask after"))
+            Button { move(1) } label: { Symbol(name: "chevron.right", context: .toolbar).frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(index >= entries.count - 1).opacity(index >= entries.count - 1 ? 0.35 : 1)
+                .accessibilityLabel(String(localized: "Next ask", comment: "Ask dock: shows the ask after"))
         }
         .foregroundStyle(Tone.secondary)
         .padding(.leading, -Space.s)
