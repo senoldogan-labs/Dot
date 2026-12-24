@@ -538,7 +538,10 @@ struct ChatScreen: View {
         let placeholder = emptyChat(items)
         let work = activeWork(transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
+        // The chat of every name and file sheet under this screen, its sheets and covers too (item 4037).
         return moments(of: face(drawn, placeholder: placeholder, work: work, drawings: drawings), items: items)
+            .environment(\.fileThread, thread)
+            .environment(\.filesAsOf, ownRuns.last { !$0.isActive }?.id)
     }
 
     /// How the chat stands on the screen: what it draws, its bar, and what lies over it.
@@ -1183,7 +1186,7 @@ struct ChatScreen: View {
                     let key: String = String(id.dropFirst(2))
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
-                OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
+                OwnerMessage(text: text).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
                 // The ticks in the bubble say how far it came (item 3801); a line says what they cannot: why it waits, or
                 // why it was refused, with what the owner can do.
                 if let delivery, saysMore(delivery) || uploads(id) { deliveryLine(id: id, delivery: delivery) }
@@ -1216,7 +1219,7 @@ struct ChatScreen: View {
         case .answer(let id, let text, let writing, let endedAt):
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                    AnswerBody(markdown: text, writing: writing, thread: thread)
+                    AnswerBody(markdown: text, writing: writing)
                 }
                 .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
                 // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
@@ -1260,7 +1263,7 @@ struct ChatScreen: View {
         case .firstWords(_, let text):
             // Dot's first words as the run begins (item 2018), drawn as its short messages are.
             DotBubble(blank: firstWordsText(text).isEmpty) {
-                AnswerBody(markdown: firstWordsText(text), writing: false, thread: thread)
+                AnswerBody(markdown: firstWordsText(text), writing: false)
             }
         case .plan:
             // The plan is a line of the ⋯ menu (item 3999), never a card in the stream.

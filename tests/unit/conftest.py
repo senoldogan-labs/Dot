@@ -27,6 +27,7 @@ MACOS_ONLY: tuple[str, ...] = (
     "test_model_refusal.py",
     "test_notes_file.py",
     "test_open_plan_finish.py",
+    "test_openable_files.py",
     "test_page_by_path.py",
     "test_plan_proof.py",
     "test_read_pdf.py",
