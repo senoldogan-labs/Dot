@@ -15,8 +15,8 @@ extension EnvironmentValues {
 }
 
 /// What the transcript stacks: one item, or consecutive steps (tool calls and the model's thinking) drawn as one tight
-/// block (no gap between the rows of a stretch of work, each row a 44 pt target since item 3646; item 1769: a thought is a row
-/// of the stretch, not a block of its own).
+/// block (no gap between the rows of a stretch of work; item 1769: a thought is a row of the stretch, not a block of its
+/// own).
 enum TranscriptBlock: Identifiable {
     case item(TranscriptItem)
     case steps([TranscriptItem])

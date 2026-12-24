@@ -265,6 +265,8 @@ struct ChatScreen: View {
     @State private var earlierLoad: EarlierLoad = .idle
     /// The blocks the transcript draws (item 2633): the newest, until the owner scrolls up past them.
     @State private var window: TranscriptWindow = .newest
+    /// The block the rows that are never lazy start at (item 4038, `TranscriptWindow.tailStart`).
+    @State private var tailFrom: String?
     /// Where the room kept for the header's head ends, from the top of the screen (item 3904).
     @State private var headEnds: CGFloat = 0
     /// How many times the screen was drawn, for the debug render meter (item 1932).
@@ -285,6 +287,8 @@ struct ChatScreen: View {
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
     /// the floating capsule and the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
+    /// Counts the taps of the way down, whose scroll the follow finishes (item 4038).
+    @State private var jumps: Int = 0
     /// The routed message whose "Move to" picker is open.
     @State private var moving: RoutedSend?
     /// The chat whose screen pushed this one: opening it again goes back to it.
@@ -540,7 +544,10 @@ struct ChatScreen: View {
         let placeholder = emptyChat(items)
         let work = activeWork(transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
+        // The chat of every name and file sheet under this screen, its sheets and covers too (item 4037).
         return moments(of: face(drawn, placeholder: placeholder, work: work, drawings: drawings), items: items)
+            .environment(\.fileThread, thread)
+            .environment(\.filesAsOf, ownRuns.last { !$0.isActive }?.id)
     }
 
     /// How the chat stands on the screen: what it draws, its bar, and what lies over it.
@@ -773,119 +780,92 @@ struct ChatScreen: View {
             readingPlace.thread = thread
             readingPlace.drawn = (finding == nil ? window : .all).drawn(drawn.blocks).map(\.id)
         }
+        // A long chat draws its newest blocks (item 2633); Find in chat looks through every one.
+        let blocks: [TranscriptBlock] = Array((finding == nil ? window : .all).drawn(drawn.blocks))
+        let hidden: Bool = blocks.count < drawn.blocks.count
+        let ids: [String] = blocks.map(\.id)
+        // The follow's part of the rule is `TailHold`'s: read here, every change of `pinned` would draw the screen again.
+        let split: Int = TranscriptWindow.tailStart(ids, held: tailFrom, following: false)
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.m) {
-                if chat?.freshness == .deleted {
-                    Notice(tone: .info, message: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted"), dismiss: nil)
+            // Two stacks, the lazy one above (item 4038): the last rows are laid out whatever height the lazy stack
+            // estimates, so a scroll to the chat's end never lands where no row is drawn.
+            VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: Space.m) {
+                    if chat?.freshness == .deleted {
+                        Notice(tone: .info, message: String(localized: "This chat was deleted", comment: "Chat subtitle: the chat was deleted"), dismiss: nil)
+                    }
+                    if let unreadable = chat?.unreadable, unreadable > 0 {
+                        Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)
+                    }
+                    if hidden || chat?.hasEarlier == true, let first = blocks.first?.id {
+                        // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
+                        // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
+                        // that was first stays where it stood.
+                        LoadEarlierPill(state: hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
+                            .onAppear { if ownerScrolls, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
+                    }
+                    // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
+                    // block is the first one drawn; a group chat's faces stand beside its messages.
+                    if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero(items: items, placeholder: false) {
+                        ChatHero(
+                            id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId),
+                            name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+                            // While Talk covers the chat the call screen's mascot is the one player.
+                            mascot: mascotHero(items: items, placeholder: false) && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
+                    }
+                    // A chat started from an answer says where from, at its very top (item 2864).
+                    if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {
+                        BranchOriginLink(origin: origin) { openChat($0.threadId, elsewhere: nil) }
+                    }
+                    ForEach(blocks[..<split]) { block in blockRow(block, in: drawn, first: ids.first) }
+                    // Under the last lazy row this keeps the gap to the rows below; alone it takes no room.
+                    Color.clear.frame(height: 0)
                 }
-                if let unreadable = chat?.unreadable, unreadable > 0 {
-                    Notice(tone: .info, message: String(localized: "\(unreadable) steps could not be shown", comment: "Notice in a chat: frames the app could not read; the argument is how many"), dismiss: nil)
-                }
-                // A long chat draws its newest blocks (item 2633); Find in chat looks through every one.
-                let blocks: [TranscriptBlock] = Array((finding == nil ? window : .all).drawn(drawn.blocks))
-                let hidden: Bool = blocks.count < drawn.blocks.count
-                if hidden || chat?.hasEarlier == true, let first = blocks.first?.id {
-                    // A long chat opens with its newest blocks and its newest page of runs; the pill draws the blocks
-                    // before, then reads the page before, on a tap or as the owner's own scroll reaches it, and the row
-                    // that was first stays where it stood.
-                    LoadEarlierPill(state: hidden ? .idle : earlierLoad) { showEarlier(keeping: first) }
-                        .onAppear { if ownerScrolls, hidden || earlierLoad == .idle { showEarlier(keeping: first) } }
-                }
-                // The face of whom the chat is with, centred, its name under it (item 2997): at the very top, once the earliest
-                // block is the first one drawn; a group chat's faces stand beside its messages.
-                if !hidden, chat?.hasEarlier != true, botChat?.team == nil, !(showsMascot && withDot) || mascotHero(items: items, placeholder: false) {
-                    ChatHero(
-                        id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId),
-                        name: botChat?.record.name ?? String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
-                        // While Talk covers the chat the call screen's mascot is the one player.
-                        mascot: mascotHero(items: items, placeholder: false) && !talk.isOn ? (session: mascot, feed: mascotFeed) : nil)
-                }
-                // A chat started from an answer says where from, at its very top (item 2864).
-                if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {
-                    BranchOriginLink(origin: origin) { openChat($0.threadId, elsewhere: nil) }
-                }
-                ForEach(blocks) { block in
-                    // The open check counts the row views a lazy stack makes (debug builds, item 2633).
-                    let _ = OpenMeter.shared.rowMade()
-                    Group {
-                        switch block {
-                        case .item(let item): row(item)
-                        case .steps(let rows): StepRun(rows: rows)
+                // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
+                .scrollTargetLayout()
+                VStack(alignment: .leading, spacing: Space.m) {
+                    ForEach(blocks[split...]) { block in blockRow(block, in: drawn, first: ids.first) }
+                    if startingSince != nil {
+                        // The message went out and no run has started yet: motion at once, replaced in place by the run's
+                        // own line (item 1919). Nothing more is claimed than that it starts.
+                        StartingLine()
+                    }
+                    if let work, let chat {
+                        let run = work.run
+                        if withDot, typingShown(work.now, showsMascot: showsMascot, line: work.line) {
+                            TypingBubble()
+                        }
+                        switch work.line {
+                        case .none: EmptyView()
+                        case .modelWait(let words):
+                            ModelWaitLine(words: words) {
+                                guard activeRun?.id == run.id, !stopping else { return }
+                                stopping = true
+                                model.perform(.stop(run: run.id, thread: thread))
+                            }
+                        case .waiting(let waiting, let canEnd):
+                            WaitingLine(
+                                words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
+                                details: { panel = .inspector }, startsOpen: waitingStartsOpen,
+                                reveal: {
+                                    pinned = true
+                                    waitingReveal += 1
+                                })
+                        case .fold:
+                            HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
+                        case .live:
+                            WorkLineView(
+                                now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
+                                face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
+                                since: Date(timeIntervalSince1970: run.createdAt)
+                            ) { stepsShown.toggle() }
                         }
                     }
-                    // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
-                    .environment(\.messageStamp, stamp(of: block))
-                    .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
-                    .environment(\.quoteAuthor, drawn.quotes[block.id].map(quoteAuthor))
-                    // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
-                    .overlay {
-                        if findGlow == block.id {
-                            rounded(Radius.inner)
-                                .strokeBorder(Tone.action, lineWidth: 2)
-                                .padding(-Space.xxs)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    // A drag of the chat to the left shows when each message was written (item 2450).
-                    .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
-                    // The bubbles of one side's run stand close together.
-                    .padding(.top, block.id != blocks.first?.id && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
-                    // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
-                    // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
-                    // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
-                    // 250; with it, 204 and 193, as on main, where item 2577's reading place read these frames. Why it
-                    // changes how often the stack makes its rows is not known yet.
-                    .onGeometryChange(for: CGRect?.self) { proxy in
-                        block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
-                    } action: { _ in }
-                    .id(block.id)
-                    // A message's answer is timed by its first row drawn in front of the owner (item 3890).
-                    .onAppear {
-                        guard case .item(let item) = block else { return }
-                        if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
-                    }
+                    ChatDrafts(thread: thread)
                 }
-                if startingSince != nil {
-                    // The message went out and no run has started yet: motion at once, replaced in place by the run's
-                    // own line (item 1919). Nothing more is claimed than that it starts.
-                    StartingLine()
-                }
-                if let work, let chat {
-                    let run = work.run
-                    if withDot, typingShown(work.now, showsMascot: showsMascot, line: work.line) {
-                        TypingBubble()
-                    }
-                    switch work.line {
-                    case .none: EmptyView()
-                    case .modelWait(let words):
-                        ModelWaitLine(words: words) {
-                            guard activeRun?.id == run.id, !stopping else { return }
-                            stopping = true
-                            model.perform(.stop(run: run.id, thread: thread))
-                        }
-                    case .waiting(let waiting, let canEnd):
-                        WaitingLine(
-                            words: waiting, endsWaitOf: canEnd ? run.id : nil, detail: waitingDetail(of: chat, run: run.id),
-                            details: { panel = .inspector }, startsOpen: waitingStartsOpen,
-                            reveal: {
-                                pinned = true
-                                waitingReveal += 1
-                            })
-                    case .fold:
-                        HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
-                    case .live:
-                        WorkLineView(
-                            now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
-                            face: WorkLineFace(id: botChat?.record.id ?? dotAgentId, look: model.look(of: botChat?.record.id ?? dotAgentId)),
-                            since: Date(timeIntervalSince1970: run.createdAt)
-                        ) { stepsShown.toggle() }
-                    }
-                }
-                ChatDrafts(thread: thread)
+                .scrollTargetLayout()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
-            .scrollTargetLayout()
             .frame(maxWidth: proseWidth)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Space.gutter)
@@ -907,6 +887,7 @@ struct ChatScreen: View {
         // an empty screen until the owner scrolled (ios.yml run 47338524782). Made with its rows, it opens at the end it
         // measured.
         .id(items.isEmpty)
+        .modifier(TailHold(ids: ids, held: $tailFrom, pinned: $pinned))
         // The transcript by its own name: it is not the only scroll view of the screen, and which one comes first is iOS's choice.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.transcript")
@@ -953,7 +934,7 @@ struct ChatScreen: View {
             // follow.
             let geometry: ScrollGeometry = context.geometry
             atEnd = isAtEnd(distanceFromEnd: Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height))
-            pinned = followsAfterScroll(following: pinned, atEnd: atEnd, ownerScrolls: ownerScrolls, ownerMovedUp: false)
+            pinned = followsAfterScroll(following: pinned, atEnd: atEnd, ownerScrolls: ownerScrolls, moved: 0)
         }
         // Follow new words only while the owner is at the end (plan §13 S5, item 1848): their own move up stops it at once,
         // their scroll back to the end starts it again; words that grow the transcript never stop it (item 2110). The
@@ -964,11 +945,11 @@ struct ChatScreen: View {
                 offset: Int(geometry.contentOffset.y.rounded()))
         } action: { before, now in
             atEnd = now.atEnd
-            pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, ownerMovedUp: now.offset < before.offset)
+            pinned = followsAfterScroll(following: pinned, atEnd: now.atEnd, ownerScrolls: ownerScrolls, moved: now.offset - before.offset)
         }
         .modifier(EndHoldFollow(
             end: ChatEnd(thread: thread, last: items.last, starting: startingSince != nil, run: activeRun?.id),
-            reveal: waitingReveal, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
+            reveal: waitingReveal, jumps: jumps, pinned: $pinned, ownerScrolls: $ownerScrolls, atEnd: $atEnd))
         // A row far below what the owner reads is not made until they come back, so the wait ends as they leave, and a
         // message sent from up there has none (item 3890).
         .modifier(EndInSight(
@@ -1029,6 +1010,50 @@ struct ChatScreen: View {
         // Places the home search's find once its chat's blocks and the find are both there; a later load retries it.
         .onChange(of: findAt) { _, _ in placeFind(items, drawn.blocks) }
         .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
+    }
+
+    /// One block of the transcript, in either of its stacks; `first` is the first block drawn.
+    @ViewBuilder private func blockRow(_ block: TranscriptBlock, in drawn: ChatDrawn, first: String?) -> some View {
+        // The open check counts the row views the transcript makes (debug builds, item 2633).
+        let _ = OpenMeter.shared.rowMade()
+        Group {
+            switch block {
+            case .item(let item): row(item)
+            case .steps(let rows): StepRun(rows: rows)
+            }
+        }
+        // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
+        .environment(\.messageStamp, stamp(of: block))
+        .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
+        .environment(\.quoteAuthor, drawn.quotes[block.id].map(quoteAuthor))
+        // A find of the home search rings its message for a moment (item 3577), as the web's `.find-hit`.
+        .overlay {
+            if findGlow == block.id {
+                rounded(Radius.inner)
+                    .strokeBorder(Tone.action, lineWidth: 2)
+                    .padding(-Space.xxs)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        // A drag of the chat to the left shows when each message was written (item 2450).
+        .modifier(TimeColumn(id: block.id, thread: thread, reveal: timeReveal))
+        // The bubbles of one side's run stand close together.
+        .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
+        // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
+        // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
+        // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
+        // 250; with it, 204 and 193, as on main, where item 2577's reading place read these frames. Why it
+        // changes how often the stack makes its rows is not known yet.
+        .onGeometryChange(for: CGRect?.self) { proxy in
+            block.id.hasPrefix("u:") || block.id.hasPrefix("r:") ? proxy.frame(in: .global) : nil
+        } action: { _ in }
+        .id(block.id)
+        // A message's answer is timed by its first row drawn in front of the owner (item 3890).
+        .onAppear {
+            guard case .item(let item) = block else { return }
+            if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
+        }
     }
 
     /// Places the home search's find in `all`, the chat's drawn blocks: scrolls to its message and rings it for a
@@ -1167,7 +1192,7 @@ struct ChatScreen: View {
                     let key: String = String(id.dropFirst(2))
                     SentFilesView(files: sent.files, shares: uploadShares(of: model.outbox.first { $0.id == key }, count: sent.files.count, online: model.online))
                 }
-                OwnerMessage(text: text, thread: thread).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
+                OwnerMessage(text: text).modifier(OwnerMessageActions(item: id, text: text, thread: thread, toComposer: toComposer, quote: { quoteMessage(ownWords($0)) }, tell: { toast = $0 }))
                 // The ticks in the bubble say how far it came (item 3801); a line says what they cannot: why it waits, or
                 // why it was refused, with what the owner can do.
                 if let delivery, saysMore(delivery) || uploads(id) { deliveryLine(id: id, delivery: delivery) }
@@ -1203,7 +1228,7 @@ struct ChatScreen: View {
         case .answer(let id, let text, let writing, let endedAt):
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                    AnswerBody(markdown: text, writing: writing, thread: thread)
+                    AnswerBody(markdown: text, writing: writing)
                 }
                 .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
                 // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
@@ -1247,7 +1272,7 @@ struct ChatScreen: View {
         case .firstWords(_, let text):
             // Dot's first words as the run begins (item 2018), drawn as its short messages are.
             DotBubble(blank: firstWordsText(text).isEmpty) {
-                AnswerBody(markdown: firstWordsText(text), writing: false, thread: thread)
+                AnswerBody(markdown: firstWordsText(text), writing: false)
             }
         case .plan:
             // The plan is a line of the ⋯ menu (item 3999), never a card in the stream.
@@ -1366,6 +1391,7 @@ struct ChatScreen: View {
                     scrollToBottom: {
                         pinned = true
                         withAnimation { position.scrollTo(edge: .bottom) }
+                        jumps += 1
                     }
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -2100,6 +2126,8 @@ private struct EndHoldFollow: ViewModifier {
     let end: ChatEnd
     /// Counts the waiting line's detail openings (item 3569): each one scrolls the grown row into view.
     let reveal: Int
+    /// Counts the taps of the way down (item 4038): from far up its scroll can end short of the end.
+    let jumps: Int
     @Binding var pinned: Bool
     @Binding var ownerScrolls: Bool
     @Binding var atEnd: Bool
@@ -2111,7 +2139,8 @@ private struct EndHoldFollow: ViewModifier {
     static let endID: String = "chat.transcript.end"
 
     func body(content: Content) -> some View {
-        // Target the last layout point, not the lazy stack's estimated bottom offset. Use the reader without changing
+        // Target the end mark, the last layout point of both stacks. The rows just above it are never lazy (item 4038),
+        // so they are drawn there even while the lazy stack's height is an estimate. Use the reader without changing
         // the screen's position binding: the follow should not draw the rows again, just as when the composer grows.
         ScrollViewReader { reader in
             follow(content, reader: reader)
@@ -2125,6 +2154,17 @@ private struct EndHoldFollow: ViewModifier {
             do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
             guard !Task.isCancelled, pinned, !ownerScrolls else { return }
             reader.scrollTo(Self.endID, anchor: .bottom)
+        }
+    }
+
+    /// The way down was tapped (item 4038). Its animated scroll aims at an end the lazy rows above only estimated, and
+    /// from far up it stopped in the middle of the chat with the button gone. Once it had its time, a pass goes the rest
+    /// of the way if the end is still away.
+    private func finishJump(_ reader: ScrollViewProxy) async {
+        for pause in [500, 200, 300] {
+            do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
+            guard pinned, !ownerScrolls else { return }
+            if !atEnd { reader.scrollTo(Self.endID, anchor: .bottom) }
         }
     }
 
@@ -2178,7 +2218,27 @@ private struct EndHoldFollow: ViewModifier {
                 guard reveal > 0 else { return }
                 await showDetailEnd(reader)
             }
+            .task(id: jumps) {
+                if jumps > 0 { await finishJump(reader) }
+            }
             .onChange(of: end.thread) { _, _ in hold = EndHold() }
+    }
+}
+
+/// Holds the block the transcript's rows that are never lazy start at (item 4038, `TranscriptWindow.tailStart`), looked
+/// at as a block comes at the end. A modifier of its own: it reads `pinned` as that happens, so that a change of the
+/// follow alone does not draw the chat again.
+private struct TailHold: ViewModifier {
+    let ids: [String]
+    @Binding var held: String?
+    @Binding var pinned: Bool
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ids.last, initial: true) { _, _ in
+            guard !ids.isEmpty else { return }
+            let next: String = ids[TranscriptWindow.tailStart(ids, held: held, following: pinned)]
+            if next != held { held = next }
+        }
     }
 }
 

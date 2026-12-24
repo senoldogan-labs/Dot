@@ -938,7 +938,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `report.pdf`, `page.html`, `.txt`, `.csv`, `.docx`, `.xlsx`, `.pptx`), found in the workspace (the workspace's own
   path, else the newest file in it whose path ends so, searched folder by folder from the top past hidden folders and
   the packages and builds of a project such as `node_modules`, item 1088; a full path in words may go through a folder
-  of capitalised words such as `Application Support`). The sheet shows a PDF's pages as pictures the daemon draws with
+  of capitalised words such as `Application Support`). Dot Next draws a name in a message as a file to tap only once
+  the Mac said it can show it, and as the words it was written as until then and when it cannot, so a name of a file
+  not written yet is plain text (item 4037). The sheet shows a PDF's pages as pictures the daemon draws with
   Core Graphics (a page more than 20,000 px tall at the width asked is refused rather than drawn, item 386), an image,
   a video or a sound streamed from the Mac, a text file by its format, a CSV or TSV table as a grid (split at its
   commas, or at its semicolons where a comma marks decimals), and an Office file by its facts; **Open on Mac** opens a
@@ -951,9 +953,11 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/page` (a PDF's page as a PNG), `GET
   /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the
   Finder; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named
-  in: a bare or relative name then first matches the paths that chat's runs wrote or read, still under the same place
-  rules, so a file made outside the workspace opens by its bare name; without it, the workspace search as before (item
-  3307).
+  in: a bare or relative name then first matches the paths that chat's runs wrote or read, then the same name in the
+  folders its commands ran in or named, still under the same place rules, so a file made outside the workspace opens by
+  its bare name; without it, the workspace search as before (items 3307 and 4037). `POST /api/files/openable` takes up
+  to 50 `paths` and the `thread` and says for each, in order, whether the preview would find it, and nothing else
+  (item 4037).
 
 The character a run works by is the owner's (items 1210 and 1211): bold in method, conservative in consequence; the
 result before the account of it, the short line with its calls the only narration; the next step left ready, in the

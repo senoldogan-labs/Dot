@@ -167,7 +167,7 @@ struct FilePreviewSheet: View {
     /// until the Mac says): the owner's document, a sound or a video opens in this sheet as a path an answer names does.
     var attachment: String? = nil
     /// The chat the file was named in, when known: a bare name first matches where its runs wrote or read it (item 3307).
-    var thread: String? = nil
+    @Environment(\.fileThread) private var thread: String?
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: PreviewState = .loading
     @State private var saving: URL?

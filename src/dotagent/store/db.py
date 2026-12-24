@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING, Concatenate, Literal, cast, get_args
+from typing import TYPE_CHECKING, Concatenate, Literal, NamedTuple, cast, get_args
 from zoneinfo import ZoneInfo
 
 import aiosqlite
@@ -1419,6 +1419,15 @@ def _proposed_change(row: aiosqlite.Row) -> ProposedChange | None:
         tainted=bool(row["proposed_tainted"]),
         at=row["proposed_at"],
     )
+
+
+class FileCall(NamedTuple):
+    """A file or shell call of a chat that worked: its tool, its target (a path, or a command) and the folder a command
+    was given to run in (``None``: none given, so the workspace)."""
+
+    tool: str
+    target: str
+    cwd: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -6919,28 +6928,42 @@ class Store:
             [(row["id"], row["run_id"], row["created_at"], row["title"], row["size"]) for row in pages],
         )
 
-    async def thread_file_targets(self, thread_id: str) -> list[tuple[str, str]]:
-        """The ``(tool, target)`` of this chat's runs' file and shell calls that worked, newest first, a helper's
-        too (as ``gallery_records`` scopes them): the paths the chat wrote or read, so a file an answer names by
-        its bare name opens where the run made it (item 3307). An unknown chat has none. The runs are read before
-        their events, as in ``gallery_records``."""
+    async def thread_file_targets(self, thread_id: str) -> list[FileCall]:
+        """This chat's runs' file and shell calls that worked, newest first, a helper's too (as ``gallery_records``
+        scopes them): the paths the chat wrote or read, and the folder each command ran in, so a file an answer names
+        by its bare name opens where the run made it (items 3307 and 4037). Every one of them, however long the chat.
+        An unknown chat has none. The runs are read before their events, as in ``gallery_records``."""
         rows = await self._all(
             "WITH RECURSIVE family(id) AS ("
             "SELECT r.id FROM runs AS r WHERE r.thread_id = ? AND r.rewound_at IS NULL"
             " UNION SELECT helper.id FROM runs AS helper JOIN family"
             " ON helper.parent_run_id = family.id WHERE helper.thread_id != ? AND helper.rewound_at IS NULL)"
-            " SELECT json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target"
+            " SELECT e.run_id AS run_id, e.kind AS kind, json_extract(e.data, '$.call_id') AS call_id,"
+            " json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target,"
+            " json_extract(e.data, '$.args.cwd') AS cwd"
             " FROM family CROSS JOIN events AS e ON e.run_id = family.id"
-            " WHERE e.kind = 'tool_result' AND json_extract(e.data, '$.ok') = 1"
-            " AND json_extract(e.data, '$.tool') IN ('read_file', 'write_file', 'edit_file', 'generate_image', 'shell')"
+            " WHERE json_extract(e.data, '$.tool') IN ('read_file', 'write_file', 'edit_file', 'generate_image',"
+            " 'shell', 'terminal_open', 'opencode_read', 'opencode_write', 'opencode_edit', 'opencode_patch',"
+            " 'opencode_multiedit')"
+            # A CASE, not an OR: SQLite would search the events once for each half of an OR.
+            " AND CASE e.kind WHEN 'tool_call' THEN json_extract(e.data, '$.args.cwd') != ''"
+            " WHEN 'tool_result' THEN json_extract(e.data, '$.ok') = 1"
             " AND COALESCE(json_extract(e.data, '$.ran'), 1) = 1"
             " AND COALESCE(json_extract(e.data, '$.refused'), 0) = 0"
             " AND COALESCE(json_extract(e.data, '$.steered'), 0) = 0"
-            " AND json_extract(e.data, '$.target') != ''"
-            " ORDER BY e.id DESC LIMIT 500",
+            " AND json_extract(e.data, '$.target') != '' END"
+            " ORDER BY e.id DESC",
             (thread_id, thread_id),
         )
-        return [(str(row["tool"]), str(row["target"])) for row in rows]
+        # A call's folder is on its ``tool_call``, whether it worked on its ``tool_result``.
+        folders: dict[tuple[str, str], str] = {
+            (str(row["run_id"]), str(row["call_id"])): str(row["cwd"]) for row in rows if row["kind"] == "tool_call"
+        }
+        return [
+            FileCall(str(row["tool"]), str(row["target"]), folders.get((str(row["run_id"]), str(row["call_id"]))))
+            for row in rows
+            if row["kind"] == "tool_result"
+        ]
 
     @property
     def image_dir(self) -> Path:

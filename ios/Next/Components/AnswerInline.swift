@@ -69,10 +69,16 @@ extension EnvironmentValues {
 /// kind's symbol, as a link to its sheet. Links are underlined, in the ink (review S3). Throws when the markdown does
 /// not parse.
 func answerInline(markdown: String) throws -> AttributedString {
+    try answerInline(markdown: markdown, files: .every)
+}
+
+/// `answerInline` with only the files `files` draws as files (item 4037): another name stands as the code or the words
+/// it was written as.
+func answerInline(markdown: String, files: FileChips) throws -> AttributedString {
     var text: AttributedString = try answerText(markdown: markdown)
     markBareAddresses(&text)
-    markFiles(&text)
-    markFileLinks(&text)
+    markFiles(&text, files)
+    markFileLinks(&text, files)
     markLinks(&text)
     return text
 }
@@ -81,13 +87,18 @@ func answerInline(markdown: String) throws -> AttributedString {
 /// as links to their sheet, underlined and nothing more: the words are shown as they were written, no other markdown
 /// read (item 2781). The files are found by the web's rules (`fileParts`, item 2847). Pure.
 func ownerWords(_ words: String) -> AttributedString {
+    ownerWords(words, files: .every)
+}
+
+/// `ownerWords` with only the files `files` draws as files (item 4037).
+func ownerWords(_ words: String, files: FileChips) -> AttributedString {
     var text: AttributedString = AttributedString()
     for part in fileParts(words) {
         switch part {
         case .text(let value):
             text.append(AttributedString(value))
         case .file(let path, let label, let written):
-            guard let url: URL = fileReferenceURL(path) else {
+            guard files.draws(path), let url: URL = fileReferenceURL(path) else {
                 text.append(AttributedString(written ?? label))
                 continue
             }
@@ -114,7 +125,7 @@ private func markBareAddresses(_ text: inout AttributedString) {
 
 /// A file named in a code span or in the words becomes its name as a link to its sheet; a link to a file the markdown parser
 /// left as words keeps the words it was written with.
-private func markFiles(_ text: inout AttributedString) {
+private func markFiles(_ text: inout AttributedString, _ files: FileChips) {
     for run in text.runs.reversed() where run.link == nil {
         let words: String = String(text[run.range].characters)
         let isCode: Bool = run.inlinePresentationIntent?.contains(.code) == true
@@ -122,7 +133,7 @@ private func markFiles(_ text: inout AttributedString) {
         // The files of the words are found by the web's rules, a link whose address has spaces (which the markdown parser
         // leaves as words) and a `#` tag included (item 2847).
         let found: [FileMention] = isCode ? (codeNamesFile(words) ? [whole] : []) : fileMentions(words)
-        for mention in found.reversed() {
+        for mention in found.reversed() where files.draws(mention.path) {
             guard let url: URL = fileReferenceURL(mention.path), let span = attributedRange(mention.range, in: words, run: run.range, of: text) else { continue }
             var name: AttributedString = AttributedString(mention.written == nil ? (mention.path as NSString).lastPathComponent : mention.label)
             name.link = url
@@ -134,10 +145,14 @@ private func markFiles(_ text: inout AttributedString) {
 }
 
 /// A link whose address is a file (`[the report](~/Desktop/report.pdf)`, the address with spaces in angle brackets) opens
-/// the file's sheet, keeping the words it was written with.
-private func markFileLinks(_ text: inout AttributedString) {
+/// the file's sheet, keeping the words it was written with; for a file `files` does not draw they are words alone.
+private func markFileLinks(_ text: inout AttributedString, _ files: FileChips) {
     for run in text.runs.reversed() {
         guard let url: URL = run.link, let path: String = fileLinkTarget(url.absoluteString), let file: URL = fileReferenceURL(path) else { continue }
+        guard files.draws(path) else {
+            text[run.range].link = nil
+            continue
+        }
         text[run.range].link = file
         text[run.range].underlineStyle = .single
         text[run.range].referenceMark = .file(fileSymbol(answerFileKind(path)))

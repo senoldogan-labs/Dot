@@ -49,6 +49,30 @@ struct BotsMemo {
     let agentList: [ChatListItem]
 }
 
+/// How many screens hold each open chat (item 4038): a screen made again for the same chat opens it before or after the
+/// one it takes the place of closes it, so a chat leaves the screen only when its last screen closed it.
+struct ChatScreens: Equatable {
+    private var counts: [String: Int] = [:]
+
+    /// With one screen more on `thread`. Pure.
+    func opening(_ thread: String) -> ChatScreens {
+        var next: ChatScreens = self
+        next.counts[thread, default: 0] += 1
+        return next
+    }
+
+    /// With one screen fewer on `thread`; a chat no screen holds stays so. Pure.
+    func closing(_ thread: String) -> ChatScreens {
+        var next: ChatScreens = self
+        let left: Int = (counts[thread] ?? 0) - 1
+        next.counts[thread] = left > 0 ? left : nil
+        return next
+    }
+
+    /// Whether a screen holds `thread`. Pure.
+    func holds(_ thread: String) -> Bool { counts[thread] != nil }
+}
+
 /// The app's one adapter to the engine (plan §5): it holds the engine of the paired daemon, mirrors the store's snapshot
 /// on the main actor for the screens, and turns the scene's phases and the owner's doings into the engine's calls.
 @MainActor
@@ -177,6 +201,7 @@ final class AppModel {
     /// Which chats the home lists (items 2731 and 3127): all, or one narrower list; no filter sticks across a return to the front.
     var homeFilter: HomeFilter = .all
     @ObservationIgnored private(set) var visiblePushThread: String?
+    @ObservationIgnored private var chatScreens: ChatScreens = ChatScreens()
 
     func refreshPrivateTaskPreviews() { push?.previewSettingChanged() }
     /// Takes the preview key out of the keychain; the tests put their own in.
@@ -981,6 +1006,7 @@ final class AppModel {
         clearGallery()
         runNavigation = nil
         visiblePushThread = nil
+        chatScreens = ChatScreens()
         watching?.cancel()
         watching = nil
         noticeWatching?.cancel()
@@ -1158,6 +1184,7 @@ final class AppModel {
 
     func open(_ thread: String) {
         guard let engine else { return }
+        chatScreens = chatScreens.opening(thread)
         visiblePushThread = thread
         let runs: Set<String> = runs(of: thread)
         Task { await DeliveredNotices.removeRead(runs: runs) }
@@ -1184,7 +1211,8 @@ final class AppModel {
 
     func close(_ thread: String) {
         guard let engine else { return }
-        if visiblePushThread == thread { visiblePushThread = nil }
+        chatScreens = chatScreens.closing(thread)
+        if visiblePushThread == thread, !chatScreens.holds(thread) { visiblePushThread = nil }
         // What was told while the chat was open, and what its picture did not hold when it opened.
         let runs: Set<String> = runs(of: thread)
         Task { await DeliveredNotices.removeRead(runs: runs) }

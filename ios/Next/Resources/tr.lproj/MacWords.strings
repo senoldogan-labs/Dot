@@ -357,7 +357,7 @@
 "a SearXNG address ([web] searxng_url in config.toml)" = "bir SearXNG adresi (config.toml'da [web] searxng_url)";
 "the web-research server, which is off or did not start (Settings › Connect apps)" = "kapalı olan ya da başlamayan web-research sunucusu (Ayarlar › Uygulamaları bağla)";
 "Dot's own browser (Settings › Access › Browser)" = "Dot'un kendi tarayıcısı (Ayarlar › Erişim › Tarayıcı)";
-"Google asks for an OAuth client of your own. You make it once, on one page; it works for your Google account alone, and the same client connects Gmail, Drive and Calendar." = "Google, senin kendi OAuth istemcini ister. Onu bir kez, tek sayfada oluşturursun; yalnızca senin Google hesabında çalışır. Aynı istemci Gmail, Drive ve Takvim'i bağlar.";
+"Google asks for an OAuth client of your own. You make it once, on one page; it works for your Google account alone, and the same client connects Gmail, Drive and Calendar. Already made one? Add the address of step 2 to it and paste its ID and secret here; no new project is needed." = "Google, senin kendi OAuth istemcini ister. Onu bir kez, tek sayfada oluşturursun; yalnızca senin Google hesabında çalışır. Aynı istemci Gmail, Drive ve Takvim'i bağlar. Daha önce oluşturdun mu? 2. adımdaki adresi ona ekle, kimliğini ve gizli anahtarını buraya yapıştır; yeni proje gerekmez.";
 "Open Google's setup page, choose Create a new project and give the client a name." = "Google'ın kurulum sayfasını aç, Create a new project'i seç ve istemciye bir ad ver.";
 "Under Authorized redirect URIs, choose Add URI and paste this address." = "Authorized redirect URIs altında Add URI'yi seç ve bu adresi yapıştır.";
 "Agree to Google's policy, then choose Continue." = "Google'ın politikasını kabul et, sonra Continue'yu seç.";

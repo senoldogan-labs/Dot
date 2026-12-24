@@ -4335,7 +4335,7 @@
       }
     },
     "Blocked": {
-      "comment": "VoiceOver, the mascot's state: a run ended blocked",
+      "comment": "Plan: the run is blocked\nVoiceOver, the mascot's state: a run ended blocked",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -5895,6 +5895,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ bağlantısını buradan kur. Oturum açmak gerekmez."
+          }
+        }
+      }
+    },
+    "Connect %@ here. Your Mac already has what it needs.": {
+      "comment": "Connect apps detail: the Mac holds every key of the service; the argument is the service",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bağlantısını buradan kur. Gerekenler Mac'inde zaten var."
           }
         }
       }
@@ -10299,7 +10310,7 @@
       }
     },
     "Finishing": {
-      "comment": "Plan sheet: every step is done and the run is ending",
+      "comment": "Plan: the run is ending",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -11947,6 +11958,17 @@
         }
       }
     },
+    "It did not work, or use another one": {
+      "comment": "Connect apps key sheet: opens the steps, the address and the fields when the Mac already holds the keys",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olmadıysa ya da başka bir istemci kullanacaksan"
+          }
+        }
+      }
+    },
     "It ended without an answer. The chat says why.": {
       "comment": "Call without a voice service: spoken when the work failed",
       "localizations": {
@@ -12196,6 +12218,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eylemleri bundan sonra başlayan görevlerden çıkar ve Dot oturum açmasını unutur."
+          }
+        }
+      }
+    },
+    "Its actions leave the tasks that start after, and your Mac forgets its sign-in and keeps your Google client for next time.": {
+      "comment": "Connect apps detail: what Disconnect does for a Google app, whose client stays",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eylemleri bundan sonra başlayan görevlerden çıkar; Mac'in oturumunu unutur, Google istemcini ise bir dahaki sefere saklar."
           }
         }
       }
@@ -17342,6 +17375,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "İşin neden durduğunu görmek için Ana Ekran'daki ilgili sohbeti aç."
+          }
+        }
+      }
+    },
+    "Open the clients you made": {
+      "comment": "Connect apps key sheet: opens Google's page of the OAuth clients made before",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha önce oluşturduğun istemcileri aç"
           }
         }
       }
@@ -24341,7 +24385,7 @@
       }
     },
     "Tell Dot your name": {
-      "comment": "Home first steps: the owner gives their name in Settings › General",
+      "comment": "Home first steps: the owner gives their name in Settings › Profile",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28240,7 +28284,7 @@
       }
     },
     "Watch live": {
-      "comment": "Chat header: opens the live picture of what the run does",
+      "comment": "The capsule over the composer: opens the live picture of what the run does",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28943,6 +28987,17 @@
         }
       }
     },
+    "With another Google client, your other Google apps ask you to sign in again.": {
+      "comment": "Connect apps key sheet: what typing another Google client does to the other Google apps",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir Google istemcisi yazarsan diğer Google uygulamaların senden yeniden oturum açmanı ister."
+          }
+        }
+      }
+    },
     "Word break": {
       "comment": "Appearance: long lines of code wrap",
       "localizations": {
@@ -29560,13 +29615,13 @@
         }
       }
     },
-    "Your Mac already has it. Tap Connect to use it, or type a new one.": {
+    "Your Mac already has it. Tap Connect to use it.": {
       "comment": "Connect apps key sheet: the Mac holds every key of the service",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac'inde zaten var. Kullanmak için Bağlan'a dokun ya da yenisini yaz."
+            "value": "Gereken anahtarlar Mac'inde zaten var. Bağlan'a dokunman yeterli."
           }
         }
       }
