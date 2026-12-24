@@ -362,6 +362,30 @@ async def test_a_challenge_dots_browser_passes_by_itself_after_the_window_is_wai
     assert not outcome.view.challenge
 
 
+async def test_a_call_stopped_while_the_window_comes_up_quits_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    up: list[bool] = []
+    close_window = AsyncMock()
+    monkeypatch.setattr(handoff, "_OPEN", "/usr/bin/true")
+    monkeypatch.setattr(handoff, "_POLL_S", 0.05)
+    monkeypatch.setattr(handoff, "chrome_app", lambda channel: tmp_path)
+    monkeypatch.setattr(handoff, "keep_session_cookies", lambda profile: None)
+    monkeypatch.setattr(handoff, "read_keychain_mode", lambda profile: None)
+    monkeypatch.setattr(handoff, "chrome_arguments", lambda *_: ["chrome", _URL])
+    monkeypatch.setattr(handoff, "profile_holder_pid", lambda profile: 77 if up else None)
+    monkeypatch.setattr(handoff, "close_window", close_window)
+
+    call: asyncio.Task[int] = asyncio.create_task(handoff.open_window(tmp_path, _URL, "chrome"))
+    await asyncio.sleep(0.1)
+    call.cancel()
+    up.append(True)  # Chrome takes the profile after the call was stopped
+
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    close_window.assert_awaited_once_with(tmp_path, 77)
+
+
 async def test_the_window_is_quit_also_when_the_wait_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = _session(tmp_path)
     close_window = AsyncMock()

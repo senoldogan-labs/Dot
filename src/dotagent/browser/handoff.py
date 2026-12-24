@@ -50,7 +50,7 @@ _HOW: dict[Shown, str] = {
 
 async def open_window(profile: Path, url: str, channel: str) -> int:
     """Open ``profile`` on ``url`` in a window of the Chrome of ``channel`` that nothing drives; returns the pid of
-    its Chrome. The profile must be free."""
+    its Chrome. The profile must be free. A call stopped while the window comes up quits it again."""
     app: Path = chrome_app(channel)
     if not await asyncio.to_thread(app.exists):
         raise BrowserError(f"{app.stem} is not installed", {"expected": str(app)})
@@ -60,6 +60,18 @@ async def open_window(profile: Path, url: str, channel: str) -> int:
     # as it is in Dot's own Chrome: without the switch Chrome deleted the history of pages last visited over 30 days
     # ago within a minute of opening this profile (measured 2026-12-24 with Chrome 161 on a copy of one).
     switches: list[str] = ["--disable-sync", *chrome_arguments(profile, url, keychain, channel)[1:]]
+    opening: asyncio.Task[int] = asyncio.create_task(_start(profile, app, switches))
+    try:
+        return await asyncio.shield(opening)
+    except asyncio.CancelledError:
+        # The Chrome asked for comes up whether or not anyone still waits for it, and nobody else would quit it.
+        with contextlib.suppress(BrowserError):
+            await close_window(profile, await opening)
+        raise
+
+
+async def _start(profile: Path, app: Path, switches: list[str]) -> int:
+    """Ask macOS for a Chrome with ``switches`` and wait until it holds ``profile``; returns its pid."""
     process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
         _OPEN, "-na", str(app), "--args", *switches
     )
