@@ -256,6 +256,8 @@ enum ChatPanel: String, Identifiable, Sendable {
     case tasks
     /// The bot's chats (item 2722).
     case chats
+    /// The chat of a task whose result reached this one (item 4042).
+    case taskResult
 
     var id: String { rawValue }
 }

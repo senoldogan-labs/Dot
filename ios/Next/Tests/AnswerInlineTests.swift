@@ -46,6 +46,15 @@ final class AnswerInlineTests: XCTestCase {
         XCTAssertEqual(words.runs.compactMap { $0.link.flatMap(fileReferencePath) }, ["~/My Notes/plan.md", "docs/design.sketch"])
     }
 
+    func testANameTheMacCannotShowStandsAsItWasWritten() throws {
+        let words: String = "See `~/Desktop/later.md`, [the plan](notes/plan.md) and made.md."
+        let text: AttributedString = try answerInline(markdown: words, files: .only(["made.md"]))
+        XCTAssertEqual(String(text.characters), "See ~/Desktop/later.md, the plan and made.md.")
+        XCTAssertEqual(text.runs.compactMap { $0.link.flatMap(fileReferencePath) }, ["made.md"])
+        XCTAssertEqual(markStarts(text).compactMap { $0 }.count, 1)
+        XCTAssertEqual(namedFiles(drawnBlocks(words)), ["~/Desktop/later.md", "notes/plan.md", "made.md"])
+    }
+
     func testAReferenceOfSeveralRunsDrawsItsMarkOnce() throws {
         let whole: AttributedString = try answerInline(markdown: "Read [the release notes of Node](https://nodejs.org/en/blog)")
         XCTAssertEqual(markStarts(whole).compactMap { $0 }.count, 1)

@@ -108,6 +108,8 @@ struct RunInspector: View {
         }
         .sheet(item: $shownChange) { shown in ChangeSheet(file: shown.file, close: { shownChange = nil }) }
         .sheet(item: $shownFile) { shown in FilePreviewSheet(path: shown.path, close: { shownFile = nil }) }
+        // The chat of its file sheet (item 4037): the bot's library opens this view with no chat screen around it.
+        .environment(\.fileThread, thread)
         .confirmationDialog(
             String(localized: "Undo the change to this file?", comment: "Inspector: confirmation of a file's undo"),
             isPresented: Binding(get: { undoing != nil }, set: { if !$0 { undoing = nil } }), titleVisibility: .visible, presenting: undoing

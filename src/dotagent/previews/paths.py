@@ -13,8 +13,9 @@ presentation, a CSV or TSV table, or text. A file of any other kind is ``other``
 A path that is neither absolute nor under ``~/`` is a file of the workspace, as an agent names one it made in a message
 (``README.md``, ``site/index.html``): the workspace's own, else the newest file in it whose path ends so (item 1077).
 When the chat it was named in is known, a bare or relative name is first matched against the paths that chat's own runs
-wrote or read (``named``, newest first), so a file made outside the workspace opens by its bare name too; every match
-still passes the same place rules, and with no chat the workspace search is all there is (item 3307).
+wrote or read (``named``, newest first), so a file made outside the workspace opens by its bare name too, and then
+against the folders its commands ran in or named (``in_folders``, item 4037); every match still passes the same place
+rules, and with no chat the workspace search is all there is (item 3307).
 
 Only documents open in their application (``OPENED_SUFFIXES``): a script, a page or an application would run.
 """
@@ -115,6 +116,8 @@ OPENED_SUFFIXES: frozenset[str] = frozenset(
 # The folders of ~/Library that hold a person's own files: those cloud drives sync. Names of ~/Library are compared
 # without their case, as the Mac's disk finds a file whatever case its path is written in (item 215).
 _LIBRARY: str = "library"
+# The ways a command writes the home folder before a path, read as ``~/``.
+_HOME_VARIABLE: tuple[str, ...] = ("$HOME/", "${HOME}/")
 _CLOUD_FOLDERS: frozenset[str] = frozenset({"cloudstorage", "mobile documents"})
 
 
@@ -235,23 +238,36 @@ def _within(path: Path, root: Path) -> tuple[str, ...] | None:
     return path.parts[count:]
 
 
+def _from_home(word: str) -> str:
+    """``word`` with a leading ``$HOME/`` read as ``~/``."""
+    return next((f"~/{word.removeprefix(name)}" for name in _HOME_VARIABLE if word.startswith(name)), word)
+
+
 def command_paths(command: str) -> tuple[str, ...]:
     """The absolute and ``~/`` paths a shell command names, as its words give them (a redirect's ``>`` or an
-    assignment's ``name=`` before one aside): where a run's shell wrote or read, for item 3307's matching. A
-    redacted word (``***``) names nothing. Pure."""
+    assignment's ``name=`` before one aside, ``$HOME/`` read as ``~/``): where a run's shell wrote or read, for item
+    3307's matching. A redacted word (``***``) names nothing. Pure."""
     try:
         words: list[str] = shlex.split(command)
     except ValueError:
         words = command.split()
     found: list[str] = []
     for word in words:
-        cleaned: str = word.lstrip("><|&;()")
+        cleaned: str = _from_home(word.lstrip("><|&;()"))
         name, sign, value = cleaned.partition("=")
+        value = _from_home(value)
         if sign and name.replace("_", "").isalnum() and (value.startswith("/") or value.startswith("~/")):
             cleaned = value
         if (cleaned.startswith("/") or cleaned.startswith("~/")) and "***" not in cleaned and "\0" not in cleaned:
             found.append(cleaned.rstrip(";,)"))
     return tuple(found)
+
+
+def in_folders(raw: str, folders: Sequence[str]) -> tuple[str, ...]:
+    """The paths the relative ``raw`` would have in each of ``folders`` (absolute or under ``~/``), in their order, for
+    ``located_file``'s ``named``: a command that ran in a folder, or named one, may have made the file there (item
+    4037). One that names no file is passed over there. Pure."""
+    return tuple(f"{folder.rstrip('/')}/{raw}" for folder in folders)
 
 
 def _from_named(raw: str, home: Path, workspace: Path, named: Iterable[str]) -> Path | InvalidValueError | None:
@@ -264,6 +280,9 @@ def _from_named(raw: str, home: Path, workspace: Path, named: Iterable[str]) -> 
     refusal: InvalidValueError | None = None
     for candidate in named:
         if not candidate or "***" in candidate or "\0" in candidate:
+            continue
+        # The last part alone first: a long chat names thousands of paths, and the phone asks for many names at once.
+        if candidate.rstrip("/").rpartition("/")[2].casefold() != wanted[-1]:
             continue
         parts: tuple[str, ...] = Path(candidate.removeprefix("~/")).parts
         if tuple(part.casefold() for part in parts[-len(wanted) :]) != wanted:

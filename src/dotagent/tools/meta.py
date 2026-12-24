@@ -5,7 +5,7 @@ import asyncio
 import re
 from typing import Annotated, Literal, Self, get_args
 
-from pydantic import AfterValidator, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, StringConstraints, model_validator
 
 from dotagent.agent.account import ResultFact, StepProof, opened_after, proof_words, result_fact, step_proof, with_proof
 from dotagent.agent.approvals import ApprovalOutcome
@@ -49,6 +49,7 @@ from dotagent.core.errors import InvalidValueError
 from dotagent.core.logs import get_logger
 from dotagent.core.text import HELD_SECRET_MIN_CHARS
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.llm.call_markup import without_call_markup
 from dotagent.notify.owner import tell_owner
 from dotagent.policy.types import ActionInfo
 from dotagent.server import UI_SOURCE
@@ -132,10 +133,19 @@ class FinishQuestion(FrozenModel):
         return self
 
 
+def _answer_words(value: JsonValue) -> JsonValue:
+    """A finish's answer without a call's markup: a model may write the rest of its call into it (item 4042). One that
+    was markup alone is empty then, and refused as an empty one is."""
+    return without_call_markup(value) if isinstance(value, str) else value
+
+
+_Answer = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), BeforeValidator(_answer_words)]
+
+
 class FinishArgs(ToolArgs):
     # Before answer (item 2412): a model that wrote a long answer first left success out.
     success: bool = Field(description="True only if the goal was fully achieved and verified.")
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
+    answer: _Answer = Field(
         description=(
             "Your complete final message as the user will read it, in their language, in markdown: the result itself "
             "(findings, figures, text, paths, links) and what failed or could not be "

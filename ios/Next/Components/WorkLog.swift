@@ -15,8 +15,8 @@ extension EnvironmentValues {
 }
 
 /// What the transcript stacks: one item, or consecutive steps (tool calls and the model's thinking) drawn as one tight
-/// block (no gap between the rows of a stretch of work, each row a 44 pt target since item 3646; item 1769: a thought is a row
-/// of the stretch, not a block of its own).
+/// block (no gap between the rows of a stretch of work; item 1769: a thought is a row of the stretch, not a block of its
+/// own).
 enum TranscriptBlock: Identifiable {
     case item(TranscriptItem)
     case steps([TranscriptItem])
@@ -575,6 +575,32 @@ struct DotNoteRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Dot's note: \(text)", comment: "VoiceOver: a note of Dot's in the chat; the argument is its words"))
+    }
+}
+
+/// The result of a task handled beside this chat reached it (item 2759): one short line under Dot's face, "Task
+/// finished: <title>", cut at its end; a tap opens the task's chat, where the result is (item 4042).
+struct TaskResultRow: View {
+    let title: String
+    let open: () -> Void
+
+    var body: some View {
+        let head: String = String(localized: "Task finished: \(title)", comment: "Chat: a task handled beside this chat ended and its result reached it; the argument is the task's title; a tap opens the task's chat")
+        Button(action: open) {
+            HStack(alignment: .center, spacing: Space.xs) {
+                DotFace(size: 18)
+                Text(head).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+            }
+            .frame(minHeight: Metric.hit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(head)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("taskResult.head")
     }
 }
 

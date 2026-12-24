@@ -473,7 +473,7 @@ the bot's header.
    plain text that wraps), a CSV or TSV file as a grid whose header stays in sight, or a file's facts (for a kind
    neither shows, "Files of this kind are not shown here." in the phone's language), each drawn as it
    scrolls into sight so a file of 200 KB or 5,000 rows opens at once, its end scrolling clear of the floating Open on
-   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it, so a file made outside the workspace opens too, under the same place rules (item 3307): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
+   Mac, Share and Save to Files, item 2098; every file a chat names opens in that sheet (item 2781), a bare name first matched against where that chat's own runs wrote or read it and then looked for in the folders its commands ran in or named, so a file made outside the workspace opens too, under the same place rules (items 3307 and 4037); a name is drawn as a file to tap only once the Mac said it can show it, asked for the answers and messages drawn and again once a run ends, and stands as the words or the code it was written as until then and when it cannot (item 4037; a Mac from before it draws every name as before): a path in any form in an answer or in the owner's own message (backticks, lists, a link's label, a bare or bold name, a name with spaces, a `#` tag; found by the web's rules, `fileParts` in DotEngine's `AnswerReferences.swift`, both held to `tests/fixtures/file_recognition.json`, item 2847), the document, voice note or clip the owner attached, and a file a work-log step wrote, each from a tap, and a changed sound or video plays in the sheet where a diff stays in the change sheet; the ⋯ menu copies the path or the contents, wraps a source's lines, saves a picture, sound or video to Files (a sound or a video is written to disk as it arrives, one copy at a time, at most 200 MB whatever the Mac says its size is, and stopped and removed when it fails or the sheet closes; item 2849) and shows a file in the Finder on the Mac; a link is its site's own icon before the words it was written with, a bare address
    shortened to its site or, for a GitHub pull request, `#1012` after the GitHub mark, or, for an account's page on X,
    GitHub, LinkedIn or Instagram, the handle after the service's mark, and opens in Safari's in-app
    view, the icons asked of a site only once the answer is whole; nothing is listed under the answer, items 1935 and 1961; a
@@ -653,13 +653,16 @@ the bot's header.
 While a run writes, the conversation follows its new words only while the reader is at its end (item 2110, DotNext's
 `followsAfterScroll`): their own move up stops it at once, and only the end itself or the way down starts it again. A
 chat opens at its newest message, whatever message it was left on (item 2748), also when its messages reach the screen
-after it was first drawn, a slow phone or a chat not yet on the phone (item 2618); and a row measured after the opening
-(a picture, a card, a work log group) brings a chat that follows back to its end, once the height has stopped moving for
-120 ms, at most 24 times for a chat (`EndHold`, item 2770), never while a finger is on it. A long chat draws its newest
-messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds, then reads older
-turns from the Mac, and Find in chat looks through all of them. Typing in a chat redraws the composer alone, never the
-conversation (item 2633). The first chat opened after the app starts opens as fast as the ones after it: half a second
-after launch the app makes the chat screen once, unseen (item 2637).
+after it was first drawn, a slow phone or a chat not yet on the phone (item 2618). Its last 20 messages and steps are
+laid out whatever height the rows above them are estimated at, so a scroll to its end lands on drawn rows, and a tap on
+a notification or a link opens the chat anew, also the one already open and read further up, with the words half typed
+kept (item 4038). A row measured after the opening (a picture, a card, a work log group) brings a chat that follows back
+to its end, once the height has stopped moving for 120 ms, at most 24 times for a chat (`EndHold`, item 2770), never
+while a finger is on it. A long chat draws its newest messages and steps first; scrolling up to Load earlier activity
+draws the older ones the phone holds, then reads older turns from the Mac, and Find in chat looks through all of them.
+Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
+starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
+2637).
 
 Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
 hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
