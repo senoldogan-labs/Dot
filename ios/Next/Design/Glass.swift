@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Liquid Glass for floating controls only: navigation, search, ask, composer and call islands. Under
-/// Reduce Transparency the glass becomes the opaque `glassFallback` fill; pages and cards never use this.
+/// Liquid Glass for floating controls (navigation, search, ask, composer and call islands) and for the chat list's
+/// filters (item 4065). Under Reduce Transparency the glass becomes the opaque `glassFallback` fill; pages and cards
+/// never use this.
 struct FloatingGlass<S: Shape>: ViewModifier {
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency: Bool

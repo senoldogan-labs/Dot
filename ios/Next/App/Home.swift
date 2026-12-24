@@ -1034,13 +1034,16 @@ struct HomeList: View {
         return linked && noChats && onlyDot && !hidden && model.pendingChats.isEmpty ? .all : nil
     }
 
-    /// The head of the Chats and Tasks roots (items 3616 and 3810): the root's large title at the left and, on Chats,
-    /// the round search button at the right, which opens the search field at the foot and focuses it (`focusSearch`, as
-    /// ⌘K does). Both stand in the navigation bar itself: drawn in the list, they left the bar empty above them.
+    /// The head of the Chats and Tasks roots (items 3616, 3810 and 4065): on Chats, Dot's mark and the word Dot at the
+    /// left; on Tasks, the root's large title. On Chats the round search button stands at the right, which opens the
+    /// search field at the foot and focuses it (`focusSearch`, as ⌘K does). Both stand in the navigation bar itself:
+    /// drawn in the list, they left the bar empty above them.
     @ToolbarContentBuilder private var rootHead: some ToolbarContent {
-        RootTitle(title: tab == .tasks
-            ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
-            : String(localized: "Chats", comment: "Title of the chat list"))
+        RootTitle(
+            title: tab == .tasks
+                ? String(localized: "Tasks", comment: "Home: the Tasks root of the floating bar (item 3626)")
+                : String(localized: "Dot", comment: "The assistant's name in a chat's subtitle"),
+            marked: tab != .tasks)
         if tab != .tasks {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { focusSearch() } label: {
@@ -1051,22 +1054,23 @@ struct HomeList: View {
         }
     }
 
-    /// The home's filters as capsule chips under the title (item 3616, replacing item 3519's underlined words):
-    /// the chosen chip filled, each narrower chip's count inside it, on one line that scrolls sideways (the common
-    /// chat-app pattern), so no chip stands alone on a second row. Each chip is a 44 pt target (`Chip`).
+    /// The home's filters as Liquid Glass capsules under the title (item 4065): the chosen chip filled, each
+    /// narrower chip's count inside it, on one line that scrolls sideways, so no chip stands alone on a second row.
+    /// Each chip is a 44 pt target (`Chip`).
     private var filterChips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.xs) {
                 ForEach(HomeFilter.choices, id: \.self) { filter in
                     // Each count is said here alone (item 3907): no pill floats over the list with the unread one again.
                     let count: Int? = homeFilterCount(filter, bots: bots, groups: model.groups, muted: model.mutedBots)
-                    Chip(title: filter.title, systemImage: nil, isSelected: model.homeFilter == filter, count: count) {
+                    Chip(title: filter.title, systemImage: nil, isSelected: model.homeFilter == filter, count: count, ground: .glass) {
                         model.homeFilter = filter
                     }
                     .accessibilityLabel(homeFilterLabel(title: filter.title, count: count))
                     .accessibilityIdentifier("home.filter.\(filter.rawValue)")
                 }
             }
+            .floatingControlGroup(spacing: Space.xs)
         }
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, Space.gutter, for: .scrollContent)

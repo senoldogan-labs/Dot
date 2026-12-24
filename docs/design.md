@@ -12,8 +12,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
   show. A page brings no look of its own.
 - One typing sign: the three dots (`TypingDots`).
 - An answer's words show as they are written. With **Response streaming** off, the answer shows once it is whole.
-- Liquid Glass is for floating controls only, never for pages or cards, with a solid fill under Reduce Transparency
-  (`Glass.swift`).
+- Liquid Glass is for floating controls and the chat list's filters only (the owner's ask of 2026-12-24, item 4065),
+  never for pages or cards, with a solid fill under Reduce Transparency (`Glass.swift`).
 
 ## Colour
 
