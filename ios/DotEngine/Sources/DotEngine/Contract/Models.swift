@@ -775,10 +775,17 @@ public struct ThreadView: Codable, Sendable, Hashable {
     public var branchedFrom: BranchOrigin? = nil
     /// The work orders the chat's runs handed out, oldest first (item 4095); `nil` from a daemon before them.
     public var orders: [ChatOrder]? = nil
+    /// The runs of the chat's tasks (its lanes) that were at work within this page's time, oldest first (item 4043);
+    /// `nil` from a daemon before them, none in a task's own view.
+    public var laneRuns: [RunRecord]? = nil
+    /// The owner's messages waiting in the queues of the chat's tasks (item 4043).
+    public var laneQueue: [QueuedMessageView]? = nil
 
     enum CodingKeys: String, CodingKey {
         case revision, thread, summary, runs, older, newest, queue, asks, helpers, background, reactions, drafts
         case schedules, tasks, orders
+        case laneRuns = "lane_runs"
+        case laneQueue = "lane_queue"
         case branchedFrom = "branched_from"
         case newestEvents = "newest_events"
         case newestEventsCut = "newest_events_cut"
@@ -787,14 +794,22 @@ public struct ThreadView: Codable, Sendable, Hashable {
 
     /// The same view with its helpers replaced (a helper's step came on the stream).
     public func with(helpers next: [HelperView]) -> ThreadView {
-        var view: ThreadView = ThreadView(
+        ThreadView(
             revision: revision, thread: thread, summary: summary, runs: runs, older: older, newest: newest,
             newestEvents: newestEvents, newestEventsCut: newestEventsCut, queue: queue, asks: asks, helpers: next,
-            background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents)
-        view.schedules = schedules
-        view.tasks = tasks
-        view.branchedFrom = branchedFrom
-        view.orders = orders
+            background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents
+        ).withAdded(of: self)
+    }
+
+    /// This view with what newer daemons added to `other`.
+    private func withAdded(of other: ThreadView) -> ThreadView {
+        var view: ThreadView = self
+        view.schedules = other.schedules
+        view.tasks = other.tasks
+        view.branchedFrom = other.branchedFrom
+        view.orders = other.orders
+        view.laneRuns = other.laneRuns
+        view.laneQueue = other.laneQueue
         return view
     }
 
@@ -803,15 +818,11 @@ public struct ThreadView: Codable, Sendable, Hashable {
 
     /// The same view with its runs and asks replaced (a stopped run's end closes its cards, item 3580).
     public func with(runs nextRuns: [RunRecord], asks nextAsks: [ApprovalRecord]? = nil) -> ThreadView {
-        var view: ThreadView = ThreadView(
+        ThreadView(
             revision: revision, thread: thread, summary: summary, runs: nextRuns, older: older, newest: newest,
             newestEvents: newestEvents, newestEventsCut: newestEventsCut, queue: queue, asks: nextAsks ?? asks,
-            helpers: helpers, background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents)
-        view.schedules = schedules
-        view.tasks = tasks
-        view.branchedFrom = branchedFrom
-        view.orders = orders
-        return view
+            helpers: helpers, background: background, reactions: reactions, drafts: drafts, shownEvents: shownEvents
+        ).withAdded(of: self)
     }
 
     public init(

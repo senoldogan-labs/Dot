@@ -62,6 +62,45 @@ func routeNoticeWords(_ notice: RouteNotice) -> String {
     }
 }
 
+// MARK: A task in its chat
+
+/// The line under the owner's message that a task works on (item 4045): how the task stands, after its title where the
+/// message does not say the same; a tap opens the task's own screen.
+struct TaskLineRow: View {
+    let line: ChatTaskLine
+    let open: () -> Void
+
+    private var ink: Color {
+        switch line.phase {
+        case .waits: ChatStatus.waitingOnYou.tone.color
+        case .failed: Tone.failure
+        case .working, .done, .stopped: Tone.secondary
+        }
+    }
+
+    var body: some View {
+        let state: String = taskPhaseWords(line.phase)
+        Button(action: open) {
+            HStack(spacing: Space.xxs) {
+                if let title = line.title {
+                    Text(verbatim: "\(title) ·").foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
+                }
+                Text(state).foregroundStyle(ink).lineLimit(1).layoutPriority(1)
+                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+            }
+            .textRole(.footnote)
+            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.title ?? String(localized: "Task", comment: "Chat mode: Dot does the job on the Mac"))
+        .accessibilityValue(state)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("task.line")
+    }
+}
+
 // MARK: The tasks sheet
 
 /// Every task of the chat (the capsule's "N tasks"): the face and name of the bot at work on it (item 2760), its name,

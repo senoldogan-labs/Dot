@@ -57,11 +57,13 @@ public func unreadTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { $0.unread == true && !$0.own }.count
 }
 
-/// The task on screen when it is a lane whose end the owner has not seen (item 2756): opening it marks it seen on the
-/// Mac, as an open chat's row does (`chatsToMarkSeen`); `nil` for a chat's own screen and a task already seen. Pure.
-public func laneToMarkSeen(_ view: ThreadView) -> String? {
-    guard view.thread.laneOf != nil else { return nil }
-    return view.tasks?.tasks.first { $0.threadId == view.thread.id && $0.unread == true }?.threadId
+/// The tasks on screen whose end the owner has not seen (item 2756): the lane whose own screen it is, or every task of a
+/// chat that draws them itself (item 4045). Being on screen marks them seen on the Mac, as an open chat's row does
+/// (`chatsToMarkSeen`). Pure.
+public func lanesToMarkSeen(_ view: ThreadView) -> [String] {
+    let unseen: [String] = (view.tasks?.tasks ?? []).filter { !$0.own && $0.unread == true }.map(\.threadId)
+    if view.thread.laneOf != nil { return unseen.filter { $0 == view.thread.id } }
+    return view.laneRuns == nil ? [] : unseen
 }
 
 /// Whether the chat has tasks of its own besides itself (a lane): the composer's Stop then stops every task.

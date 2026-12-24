@@ -98,9 +98,9 @@ final class UnreadLanesTests: XCTestCase {
                 ])
             return view
         }
-        XCTAssertEqual(laneToMarkSeen(view(unread: true)), "thr_lane")
-        XCTAssertNil(laneToMarkSeen(view(unread: false)), "a lane already seen is not marked again")
-        XCTAssertNil(laneToMarkSeen(view(unread: nil)), "an older daemon says nothing of it")
+        XCTAssertEqual(lanesToMarkSeen(view(unread: true)), ["thr_lane"])
+        XCTAssertEqual(lanesToMarkSeen(view(unread: false)), [], "a lane already seen is not marked again")
+        XCTAssertEqual(lanesToMarkSeen(view(unread: nil)), [], "an older daemon says nothing of it")
         XCTAssertEqual(unreadTaskCount(view(unread: true).tasks), 1)
         XCTAssertEqual(capsuleTaskCount(view(unread: true).tasks), 1, "an ended task unseen keeps the capsule's way to it")
         XCTAssertEqual(capsuleTaskCount(view(unread: false).tasks), 0)

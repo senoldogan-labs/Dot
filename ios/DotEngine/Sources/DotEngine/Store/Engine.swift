@@ -54,6 +54,11 @@ public struct Engine: Sendable {
         guard let chat: ChatProjection = await store.chat(thread), chat.hasEarlier, let oldest: RunRecord = chat.oldestHeldRun else { return }
         // The page is read from what this connection holds; a reconnect meanwhile drops it (item 3968).
         let connection: Int = chat.marks.connection
+        if chat.drawsTasks {
+            let page: ThreadView = try await api.earlierView(thread, before: oldest.id, tail: Self.earlierPage)
+            await store.chatEarlierLoaded(thread, page: page, connection: connection)
+            return
+        }
         let runs: [RunRecord] = try await api.earlierRuns(thread, before: oldest.createdAt, cursor: oldest.cursor, limit: Self.earlierPage)
         await store.chatEarlierLoaded(thread, runs: runs, left: runs.count == Self.earlierPage, connection: connection)
     }

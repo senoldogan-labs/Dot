@@ -87,7 +87,19 @@ public struct EngineSnapshot: Sendable, Equatable {
             guard let where_: Delivery = delivery(of: message, in: chat) else { return nil }
             return PendingMessage(key: message.key, text: message.text, kind: message.kind, at: message.at, delivery: where_)
         }
-        return (waiting + taken).sorted { $0.at < $1.at }
+        return (waiting + taken + waitingForTasks(of: chat)).sorted { $0.at < $1.at }
+    }
+
+    /// The owner's words that wait in the queue of a task of `chat` and were sent from another screen (item 4045): the
+    /// chat draws them, as no other place of it says that they wait.
+    private func waitingForTasks(of chat: ChatProjection) -> [PendingMessage] {
+        guard chat.drawsTasks else { return [] }
+        let sentHere: Set<String> = Set(accepted.values.compactMap(\.queuedId))
+        return (chat.view?.laneQueue ?? []).filter { !sentHere.contains($0.id) }.map { message in
+            PendingMessage(
+                key: message.id, text: message.text, kind: .queue, at: message.createdAt,
+                delivery: queuedPlace(of: message.id, in: chat) ?? .delivered)
+        }
     }
 
     /// New chats not yet in the list (the overlay of the list).
@@ -404,6 +416,11 @@ public actor SyncStore {
         update(thread) { ChatReducer.earlierLoaded($0, runs: runs, left: left, connection: connection) }
     }
 
+    /// The same page with the tasks of its time (item 4045).
+    public func chatEarlierLoaded(_ thread: String, page: ThreadView, connection: Int) {
+        update(thread) { ChatReducer.earlierLoaded($0, page: page, connection: connection) }
+    }
+
     /// The view read asked on `connection` failed; `nil` when the chat is no longer open or that connection is no
     /// longer its, so a stale failure — its 404 included — closes and retries nothing (item 3968).
     public func chatViewFailed(_ thread: String, missing: Bool, connection: Int) -> [SyncEffect]? {
@@ -443,7 +460,8 @@ public actor SyncStore {
         // The chat's runs when a message is first seen in the outbox: a run with its words not among them is the one it
         // started (no clock of the phone is compared with the Mac's).
         for item in items where item.isMessage && runsAtSend[item.id] == nil {
-            runsAtSend[item.id] = item.thread.flatMap { state.chats[$0]?.knownRunIds } ?? []
+            let chat: ChatProjection? = item.thread.flatMap { state.chats[$0] }
+            runsAtSend[item.id] = (chat?.knownRunIds ?? []).union((chat?.taskRuns ?? []).map(\.id))
             eventsAtSend[item.id] = item.thread.flatMap { state.chats[$0]?.newestEventId } ?? 0
         }
         state.outbox = items
@@ -519,7 +537,10 @@ public actor SyncStore {
             state.startedChats[item.id] = run.threadId
             changed = true
         }
-        if let message: AcceptedMessage = accepted(from: outcome, at: clock.now(), runsBefore: before, newestEventBefore: newestEventBefore) {
+        let drawsTasks: Bool = if case .delivered(let item, _) = outcome { item.thread.flatMap { state.chats[$0]?.drawsTasks } ?? false } else { false }
+        if let message: AcceptedMessage = accepted(
+            from: outcome, at: clock.now(), runsBefore: before, newestEventBefore: newestEventBefore, drawsTasks: drawsTasks)
+        {
             state.accepted[message.key] = message
             pruneAccepted()
             changed = true

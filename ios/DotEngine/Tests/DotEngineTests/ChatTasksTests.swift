@@ -106,7 +106,7 @@ final class ChatTasksTests: XCTestCase {
         let routed: (String, String, String?, String?) -> AcceptedMessage? = { kind, thread, run, message in
             var queue: QueueView = QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil)
             queue.routed = RoutedMessage(kind: kind, threadId: thread, runId: run, messageId: message)
-            return accepted(from: .delivered(item, queue: queue), at: 5, runsBefore: ["run_old"], newestEventBefore: 40)
+            return accepted(from: .delivered(item, queue: queue), at: 5, runsBefore: ["run_old"], newestEventBefore: 40, drawsTasks: false)
         }
         XCTAssertNil(routed("stopped", "thr_chat", nil, nil))
         let started: AcceptedMessage? = routed("new", "thr_lane", "run_lane", nil)
@@ -124,7 +124,7 @@ final class ChatTasksTests: XCTestCase {
         XCTAssertEqual(here?.newestEventBefore, 40)
         // A request of its own started in a chat of its own while the chat's run worked (item 915).
         let beside: QueueView = QueueView(held: false, messages: [], besideRunId: "run_b", besideThreadId: "thr_b")
-        let own: AcceptedMessage? = accepted(from: .delivered(item, queue: beside), at: 5, runsBefore: ["run_old"], newestEventBefore: 40)
+        let own: AcceptedMessage? = accepted(from: .delivered(item, queue: beside), at: 5, runsBefore: ["run_old"], newestEventBefore: 40, drawsTasks: false)
         XCTAssertEqual(own?.thread, "thr_b")
         XCTAssertEqual(own?.runId, "run_b")
     }

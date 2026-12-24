@@ -1333,6 +1333,11 @@ struct ChatScreen: View {
                 resultTask = task
                 panel = .taskResult
             }
+        case .task(_, let line):
+            TaskLineRow(line: line) {
+                resultTask = line.thread
+                panel = .taskResult
+            }
         case .modelSwitched(_, let from, let to, let reason):
             ChatEvent(text: modelSwitchWords(from: from, to: to, reason: reason, label: model.modelLabel))
         case .condensed(_, let flaw):

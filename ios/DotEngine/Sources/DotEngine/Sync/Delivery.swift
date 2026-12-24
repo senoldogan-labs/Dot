@@ -59,16 +59,22 @@ public struct AcceptedMessage: Codable, Sendable, Equatable {
     }
 }
 
-/// The accepted message an outcome makes; `nil` for an outcome that is no message. Pure.
-public func accepted(from outcome: OutboxOutcome, at: Double, runsBefore: Set<String>, newestEventBefore: Int) -> AcceptedMessage? {
+/// The accepted message an outcome makes; `nil` for an outcome that is no message. `drawsTasks` is whether the chat it was
+/// sent to draws its tasks itself (`ChatProjection.drawsTasks`). Pure.
+public func accepted(
+    from outcome: OutboxOutcome, at: Double, runsBefore: Set<String>, newestEventBefore: Int, drawsTasks: Bool
+) -> AcceptedMessage? {
     switch outcome {
     case .delivered(let item, let queue):
         guard let text: String = item.text else { return nil }
         // A message the chat's router sent elsewhere (item 2012) is drawn where it went, the chat its answer names: the
         // chat it was sent to never shows it, so an overlay kept there waited for a run that never came, "Starting…" under
         // it for good (the owner's report of 2026-12-04, a message `/new` or the router started as a task of its own).
+        // A chat that draws its tasks shows it, so it stays there (item 4045).
         if let routed: RoutedMessage = queue.routed {
-            return accepted(item.id, text: text, routed: routed, sentTo: item.thread, at: at, runsBefore: runsBefore, newestEventBefore: newestEventBefore)
+            return accepted(
+                item.id, text: text, routed: routed, sentTo: item.thread, at: at, runsBefore: runsBefore, newestEventBefore: newestEventBefore,
+                stays: drawsTasks || routed.threadId == item.thread)
         }
         // A request of its own started at once in a chat of its own while the chat's run worked (item 915): drawn there.
         if let beside: String = queue.besideThreadId, beside != item.thread {
@@ -93,24 +99,25 @@ public func accepted(from outcome: OutboxOutcome, at: Double, runsBefore: Set<St
     }
 }
 
-/// The overlay of a message the chat's router sent where `routed` says, in the chat it went to; `nil` for a stop, which
-/// starts and queues nothing. What the phone knew of the chat it was sent to (`runsBefore`, `newestEventBefore`) says
-/// nothing of another chat. Pure.
+/// The overlay of a message the chat's router sent where `routed` says: in the chat it was sent to when it `stays` there,
+/// else in the one it went to; `nil` for a stop, which starts and queues nothing. What the phone knew of the chat it was
+/// sent to (`runsBefore`, `newestEventBefore`) says nothing of another chat. Pure.
 private func accepted(
-    _ key: String, text: String, routed: RoutedMessage, sentTo: String?, at: Double, runsBefore: Set<String>, newestEventBefore: Int
+    _ key: String, text: String, routed: RoutedMessage, sentTo: String?, at: Double, runsBefore: Set<String>, newestEventBefore: Int, stays: Bool
 ) -> AcceptedMessage? {
     if routed.kind == "stopped" { return nil }
-    let here: Bool = routed.threadId == sentTo
     return AcceptedMessage(
-        key: key, thread: routed.threadId, text: text, kind: routed.kind == "steered" ? .steer : .queue, queuedId: routed.messageId,
-        runId: routed.runId, at: at, runsBefore: here ? runsBefore : [], newestEventBefore: here ? newestEventBefore : 0)
+        key: key, thread: stays ? sentTo : routed.threadId, text: text, kind: routed.kind == "steered" ? .steer : .queue,
+        queuedId: routed.messageId, runId: routed.runId, at: at, runsBefore: stays ? runsBefore : [],
+        newestEventBefore: stays ? newestEventBefore : 0)
 }
 
 /// An accepted queued message with the words its queued message holds now: an edit (on this phone or the Mac) changes
 /// the words the run it starts will have, so the overlay follows them and is dropped once that run shows. Pure.
 public func following(_ message: AcceptedMessage, in chat: ChatProjection) -> AcceptedMessage {
-    guard message.kind == .queue, let id: String = message.queuedId,
-        let queued: QueuedMessageView = chat.view?.queue.messages.first(where: { $0.id == id }), queued.text != message.text
+    let waiting: [QueuedMessageView] = (chat.view?.queue.messages ?? []) + (chat.view?.laneQueue ?? [])
+    guard message.kind == .queue, let id: String = message.queuedId, let queued: QueuedMessageView = waiting.first(where: { $0.id == id }),
+        queued.text != message.text
     else { return message }
     return AcceptedMessage(
         key: message.key, thread: message.thread, text: queued.text, kind: message.kind, queuedId: message.queuedId, runId: message.runId,
@@ -122,11 +129,7 @@ public func following(_ message: AcceptedMessage, in chat: ChatProjection) -> Ac
 public func delivery(of message: AcceptedMessage, in chat: ChatProjection) -> Delivery? {
     switch message.kind {
     case .queue:
-        if let view: ThreadView = chat.view, let id: String = message.queuedId,
-            let at: Int = view.queue.messages.firstIndex(where: { $0.id == id })
-        {
-            return view.queue.held ? .held(position: at + 1) : .queued(position: at + 1)
-        }
+        if let id: String = message.queuedId, let place: Delivery = queuedPlace(of: id, in: chat) { return place }
         // Not queued (or no longer): it became a run of the chat, or was sent on into the run at work (the queue's
         // steer, from this phone or another screen); once either is seen, the transcript shows it in its place. A
         // steered message starts no run, so waiting for one kept it under the newest answer, "Sent" with a
@@ -135,31 +138,45 @@ public func delivery(of message: AcceptedMessage, in chat: ChatProjection) -> De
     case .run:
         return startedRunSeen(message, chat) ? nil : .delivered
     case .steer:
-        guard let run: String = message.runId, let timeline: RunTimeline = chat.runs[run] else { return .sentToRun }
-        return steered(message, in: timeline) ? nil : .sentToRun
+        guard let run: String = message.runId else { return .sentToRun }
+        let told: [EventRecord] = chat.runs[run]?.events ?? chat.shownEvents.filter { $0.runId == run }
+        return told.contains { steers(message, $0) } ? nil : .sentToRun
     }
 }
 
-/// Whether the run holds the steer of `message`: the one its name is on (`sent_as`, item 3710), so that of two messages of
+/// Where the queued message `id` waits: its place in the chat's queue, or in the queue of a task of the chat (item 4045);
+/// `nil` once it waits in neither. Pure.
+func queuedPlace(of id: String, in chat: ChatProjection) -> Delivery? {
+    guard let view: ThreadView = chat.view else { return nil }
+    if let at: Int = view.queue.messages.firstIndex(where: { $0.id == id }) {
+        return view.queue.held ? .held(position: at + 1) : .queued(position: at + 1)
+    }
+    let waiting: [QueuedMessageView] = view.laneQueue ?? []
+    guard let message: QueuedMessageView = waiting.first(where: { $0.id == id }) else { return nil }
+    let ahead: Int = waiting.filter { $0.threadId == message.threadId && $0.position < message.position }.count
+    return .queued(position: ahead + 1)
+}
+
+/// Whether `event` is the steer of `message`: the one its name is on (`sent_as`, item 3710), so that of two messages of
 /// the same words each keeps its own place. A steer with no name (an older daemon's) is told by its words, and by having
 /// come after the message was sent. Pure.
-private func steered(_ message: AcceptedMessage, in timeline: RunTimeline) -> Bool {
-    timeline.events.contains { event in
-        guard event.kind == "steer" else { return false }
-        if let name: String = event.data["sent_as"]?.string { return name == message.key || name == message.queuedId }
-        return event.data["text"]?.string == message.text && event.id > message.newestEventBefore
-    }
+private func steers(_ message: AcceptedMessage, _ event: EventRecord) -> Bool {
+    guard event.kind == "steer" else { return false }
+    if let name: String = event.data["sent_as"]?.string { return name == message.key || name == message.queuedId }
+    return event.data["text"]?.string == message.text && event.id > message.newestEventBefore
 }
 
-/// Whether a run of the chat holds the steer of `message`: the queued message sent on into the run at work.
+/// Whether a run of the chat, or of a task of it, holds the steer of `message`: the queued message sent on into the run
+/// at work.
 private func steerSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
-    chat.runs.values.contains { steered(message, in: $0) }
+    chat.runs.values.contains { $0.events.contains { steers(message, $0) } } || chat.shownEvents.contains { steers(message, $0) }
 }
 
 private func startedRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
-    if let run: String = message.runId, chat.runs[run] != nil || chat.view?.runs.contains(where: { $0.id == run }) == true { return true }
+    let held: [RunRecord] = (chat.view?.runs ?? []) + chat.taskRuns
+    if let run: String = message.runId, chat.runs[run] != nil || held.contains(where: { $0.id == run }) { return true }
     // A run that goes on with an earlier goal draws no bubble, so it never takes the place of the owner's pending one.
-    let drawn: [RunRecord] = (chat.view?.runs ?? []).filter { !$0.carriesEarlierGoal }
+    let drawn: [RunRecord] = held.filter { !$0.carriesEarlierGoal }
     if drawn.contains(where: { $0.goal == message.text && !message.runsBefore.contains($0.id) }) { return true }
     // Its `run_queued` came on the stream before the view was read again.
     return chat.runs.contains { id, timeline in

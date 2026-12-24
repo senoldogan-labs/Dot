@@ -54,9 +54,9 @@ public func messageTime(of itemId: String, in chat: ChatProjection) -> Double? {
         guard let eventId: Int = Int(rest) else { return nil }
         return eventTime(eventId, in: chat)
     case "u":
-        return chat.heldRuns.first { $0.id == rest }?.createdAt ?? chat.runs[rest]?.events.first?.ts
+        return chat.heldRun(rest)?.createdAt ?? chat.runs[rest]?.events.first?.ts
     case "r":
-        return chat.heldRuns.first { $0.id == rest }?.finishedAt ?? chat.runs[rest]?.events.last { $0.kind == "run_finished" }?.ts
+        return chat.heldRun(rest)?.finishedAt ?? chat.runs[rest]?.events.last { $0.kind == "run_finished" }?.ts
     case "as":
         return chat.runs[rest]?.events.last { $0.kind == "run_finished" }?.ts
     case "fw":
@@ -71,5 +71,5 @@ private func eventTime(_ eventId: Int, in chat: ChatProjection) -> Double? {
     for timeline in chat.runs.values {
         if let event: EventRecord = timeline.event(id: eventId) { return event.ts }
     }
-    return chat.view?.shownEvents?.first { $0.id == eventId }?.ts
+    return chat.shownEvents.first { $0.id == eventId }?.ts
 }

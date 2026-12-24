@@ -416,6 +416,13 @@ extension DaemonAPI {
         try await get("/api/threads/\(thread)/view", query: [URLQueryItem(name: "tail", value: String(tail))])
     }
 
+    /// `GET /api/threads/{id}/view?before=` (item 4045): the page of the chat's `tail` runs before the run `before`, with the
+    /// tasks at work in its time and what they showed; of a daemon whose view tells the chat's tasks.
+    public func earlierView(_ thread: String, before: String, tail: Int) async throws(DaemonRequestError) -> ThreadView {
+        try await get(
+            "/api/threads/\(thread)/view", query: [URLQueryItem(name: "tail", value: String(tail)), URLQueryItem(name: "before", value: before)])
+    }
+
     /// `GET /api/runs?thread_id=&before=&before_cursor=&limit=` (items 1360 and 3636): the chat's newest `limit`
     /// runs before the run whose opaque token `cursor` is, in the list's order, newest first; the page "Load
     /// earlier activity" reads. The token is the daemon's, sent back as it was given, never built here; `before`
