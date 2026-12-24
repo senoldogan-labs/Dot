@@ -224,6 +224,7 @@ struct WorkLineView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .loneStepLine()
             .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: words)
             .haptic(.selection, trigger: stepsShown)
             .accessibilityLabel(words)
@@ -267,6 +268,7 @@ struct HideStepsLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .loneStepLine()
         .accessibilityHint(String(localized: "Hides the steps", comment: "VoiceOver hint of an open work-log group"))
         .accessibilityIdentifier("work.line")
     }
@@ -472,7 +474,7 @@ struct StartingLine: View {
             Text(ChatStatus.starting.word + "…").textRole(.footnote).lineLimit(1).modifier(Shimmer())
             Spacer(minLength: 0)
         }
-        .frame(minHeight: Metric.hit)
+        .frame(minHeight: Metric.stepRow)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ChatStatus.starting.word)
         .accessibilityIdentifier("work.starting")
