@@ -5,8 +5,8 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// Reads a text aloud with the iPhone's own voice, in the language the text is written in (web `readaloud.js`, item
-/// 574): one text at a time; nothing leaves the phone.
+/// Reads a text aloud with the iPhone's own voice (web `readaloud.js`, item 574), in the language the owner chose or the
+/// one the text is written in (item 4134): one text at a time; nothing leaves the phone.
 @MainActor
 @Observable
 final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
@@ -27,7 +27,7 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
         }
         synthesizer.stopSpeaking(at: .immediate)
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Self.language(of: text))
+        utterance.voice = SpeechVoices.voice(Self.language(toRead: text))
         reading = id
         synthesizer.speak(utterance)
     }
@@ -35,6 +35,19 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
         reading = nil
+    }
+
+    /// Says one sentence in the voice the owner is choosing; a message being read stops.
+    func sample(_ words: String, voice: String) {
+        stop()
+        let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
+        utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
+        synthesizer.speak(utterance)
+    }
+
+    /// The language `text` is read in, by the owner's choice (item 4134).
+    static func language(toRead text: String) -> String {
+        readingLanguage(SpeechVoices.choice(.standard), guessed: language(of: text))
     }
 
     /// The BCP 47 tag of the text's dominant language ("tr", "en"), the app's own when it cannot be told.

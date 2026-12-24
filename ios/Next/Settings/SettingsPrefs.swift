@@ -14,6 +14,10 @@ enum PrefKey {
     static let confirmDelete: String = "confirmDelete"
     static let haptics: String = "haptics"
     static let dictationLanguage: String = "dictationLanguage"
+    /// The language answers are read aloud in (`SpokenLanguage`), absent until the owner chose (item 4134).
+    static let spokenLanguage: String = "spokenLanguage"
+    /// The identifier of the voice the owner chose to read with, absent for the best installed one.
+    static let spokenVoice: String = "spokenVoice"
     /// The monospaced size of what a command or a tool said, in points; 0 follows the text size (item 1769).
     static let terminalFontSize: String = "terminalFontSize"
     /// This chat's sections: their order and which show, as JSON (`SectionChoice`, item 2174).

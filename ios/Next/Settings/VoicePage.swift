@@ -3,7 +3,7 @@ import DotEngine
 import SwiftUI
 
 /// Settings › Voice (PLAN §25, owner-refs/ref-voice-settings.png): where a recording is written down (this phone, the
-/// audio staying on it, or the paired Mac), the dictation language, and the preferred order of the microphones, which
+/// audio staying on it, or the paired Mac), the language and voice answers are read in, the dictation language, and the preferred order of the microphones, which
 /// the owner drags; a wired or Bluetooth microphone is named the first time it is dictated with, and a named one is
 /// forgotten with a swipe. Voice input takes the first connected microphone of the list.
 struct VoicePage: View {
@@ -30,6 +30,14 @@ struct VoicePage: View {
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Tone.card).listRowSeparator(.hidden)
+            Section {
+                SpokenVoiceRows { words, voice in ReadAloud.shared.sample(words, voice: voice) }
+            } header: {
+                header(SpokenVoiceRows.title)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Tone.card).listRowSeparator(.hidden)
+
             Section {
                 RadioRow(
                     title: String(localized: "This device", comment: "Settings › Voice: transcribe on this phone"),
