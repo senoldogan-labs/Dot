@@ -134,7 +134,6 @@ final class MediaExportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
-    /// Item 3694: the copies an app left behind go at its next start, and one made since stays.
     /// Two cards of a chat may copy at once (item 4057): the sheet that is up stands until it is put away.
     func testASecondCopyOfAChatWaitsForTheSheetThatIsUp() async throws {
         let folder: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -159,6 +158,7 @@ final class MediaExportTests: XCTestCase {
         XCTAssertNil(shelf.presenting("another chat"))
     }
 
+    /// Item 3694: the copies an app left behind go at its next start, and one made since stays.
     func testCopiesLeftFromBeforeTheStartAreRemoved() throws {
         let files = FileManager.default
         let folder = files.temporaryDirectory.appending(path: UUID().uuidString)

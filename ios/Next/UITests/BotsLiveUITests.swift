@@ -53,7 +53,7 @@ final class BotsLiveUITests: XCTestCase {
         let settings: XCUIElement = app.buttons["home.tab.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Settings root of the floating bar")
         XCTAssertEqual(settings.label, "Settings")
-        XCTAssertGreaterThanOrEqual(settings.frame.height, 44, "a 44 pt target")
+        XCTAssertGreaterThanOrEqual(settings.frame.height, leastTarget, "a 44 pt target")
         XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "Chats stands first")
         shot(app, "home-tab-bar")
         settings.tap()
@@ -196,7 +196,7 @@ final class BotsLiveUITests: XCTestCase {
         let chip: XCUIElement = app.descendants(matching: .any)["composer.quote"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "the swipe put the message in the composer as a quote")
         XCTAssertTrue(chip.label.contains("Hello from a new chat"), chip.label)
-        XCTAssertGreaterThanOrEqual(app.buttons["composer.quote.remove"].frame.height, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["composer.quote.remove"].frame.height, leastTarget)
         shot(app, "bot-quote")
         chatField.tap()
         chatField.typeText("Say it again")
@@ -231,7 +231,7 @@ final class BotsLiveUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["profile.notifications"].exists)
         XCTAssertLessThanOrEqual(abs(library.frame.height - computer.frame.height), 1, "rows of one kind are identical")
         XCTAssertLessThanOrEqual(abs(edit.frame.midX - app.windows.firstMatch.frame.midX), 1, "Edit sits under the avatar, centred")
-        XCTAssertGreaterThanOrEqual(edit.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(edit.frame.height, leastTarget)
 
         // Its Activity is the real page, scoped to its work (item 2022), not a "next version" placeholder.
         app.buttons["profile.activity"].tap()
@@ -252,7 +252,7 @@ final class BotsLiveUITests: XCTestCase {
         app.buttons["botEdit.avatar"].tap()
         let cloud: XCUIElement = app.buttons["avatar.shape.cloud"]
         XCTAssertTrue(cloud.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(cloud.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(cloud.frame.height, leastTarget)
         cloud.tap()
         app.buttons["avatar.colour.teal"].tap()
         shot(app, "bot-avatar")
