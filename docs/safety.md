@@ -665,10 +665,25 @@ which are Dot's files, item 2642, and the file a link in that folder leads to, b
 `launch_job` and is high risk: launchd starts every job there at your next login with your rights, outside Dot's
 sandbox. Every preset asks about it, the aggressive one among them, and so does `supervised`; in `ask` you answer it, in
 `auto` the main model does, as it does any question but the ones that are yours alone; a rule of yours that allows it
-lets it through. A `yolo` run and every run while free mode is on write it unasked, with the record of the question it
-would have been, as before (the [freedom contract](freedom.md)); the review a yolo run's outside content brings does not
-check it. A command's write there is the sandbox's to refuse, below. A write anywhere else in your home folder is
-weighed as before.
+lets it through, unless the run has read outside content: then the modes that ask ask about it all the same (item
+3972), as they do for what is remembered or scheduled, and only a rule you pre-approved lets it through. A `yolo`
+run and every run while free mode is on write it unasked, with the record of the question it would have been, as
+before (the [freedom contract](freedom.md)); the review a yolo run's outside content brings does not check it. A
+command's write there is weighed the same, and the sandbox's to refuse, below.
+
+A write of a shell start file (item 3972: the login and interactive files of zsh and bash and the files they commonly
+source, in your home folder or in `~/.config/zsh`, a `*.zsh` file under `~/.oh-my-zsh/custom`, and the file a link of
+one leads to) carries `shell_start`, by a file tool and by a command alike. The presets answer a write of it as a
+write in your home folder, and a rule of yours that allows it lets it through, unless the run has read outside
+content: then the modes that ask ask about it all the same, and only a rule you pre-approved lets it through. A `yolo`
+run and free mode write it unasked, as before; the review a yolo run's outside content brings does not check it. What
+a start file sources beyond the common names is not read. A write anywhere else in your home folder is weighed as
+before.
+
+The same two flags are on the other ways such a change is made: a second name given to one of these files (`ln`,
+`cp -l`) and a write through such a name; an archive unpacked (`tar`, `unzip`, `ditto -x`) into your home folder, a
+zsh folder or `~/Library/LaunchAgents`, whose names are not known before; a launchd job `plutil` or `PlistBuddy`
+changes; and, as `launch_job`, a script that makes a login item through System Events.
 
 A `browser_act` batch you said yes to (item 2647; in `auto` the main model's yes counts the same), whose card named
 the elements its steps act on (`click e12 'Cancel'`), reads the page again right before each step that acts on one of
@@ -1026,9 +1041,8 @@ checks hold for such a run, and neither asks you:
   read, or a password you gave it, is its own. In the same way `terminal_send` types nothing, outside `yolo`, while
   the program's last line asks for a password, a passphrase or a PIN: there that step is yours, in a terminal of your
   own. The desktop tools never control a
-  password manager or Keychain Access, in any mode, nor a window of Dot's outside `yolo`: Dot Pair's, or a window of any
-  other application that carries a title of Dot's ("Dot", "<page> · Dot"), known at each step by that title (approvals,
-  rules and settings decide what a run may do; a page that only takes such a title is refused as well). An
+  password manager or Keychain Access, in any mode, nor a window of Dot's own apps outside `yolo` (Dot Pair's;
+  approvals, rules and settings decide what a run may do). No browser window is Dot's own. An
   `apple_script` that names a password manager (its name, its bundle id, a process of
   System Events, in one string, its escapes read as JavaScript reads them, or in strings it joins: `"1Pass" & "word"`,
   `"1Pass" + "word"`, `.concat(`, `.join(`) or computes its target (a variable, the frontmost application, or in
@@ -1243,8 +1257,7 @@ checks hold for such a run, and neither asks you:
     and have the filled tab fetch an address built from it would let a script of the run in another tab of that site
     steer the filled tab's requests and read back what came of them; it needs the site to do both, and was not seen.
   - **The eye and the screen.** While Dot Pair shows a saved secret, and for thirty seconds after, Dot leaves its own
-    windows (Dot Pair's, and a window of any application that carries a title of Dot's) out of a screenshot of
-    the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
+    windows (Dot Pair's) out of a screenshot of the Mac that a run takes (`desktop_screenshot`), as a password manager's windows always are, and refuses to read
     them: `desktop_snapshot`, `desktop_read` and the view that follows a step or an opening are refused for an
     application that has such a window, wherever the window is (a minimized one, or one on another Space, counts), since
     the accessibility tree of an application lists its windows and gives the text of what they show.

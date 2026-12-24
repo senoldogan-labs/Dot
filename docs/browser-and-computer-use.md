@@ -1006,10 +1006,10 @@ every mode but `yolo` (item 433).
   application into its Login Items) changes a setting as a click there does, and something dragged out of Finder into
   another application is an upload (a page's drop zone takes it as `browser_upload`'s file input does), which a run
   that read outside content asks about.
-- A click at coordinates is judged by the control accessibility finds under the point and by the title of that
-  control's own window, so that Dot's own window is known behind another one whether or not macOS lets Dot see the
-  screen (item 555). An application that does not say what is there (busy, or not answering) gets no click: the step
-  fails and tells the run to take a snapshot, which wakes the accessibility of an application that builds it on demand,
+- A click at coordinates is judged by the control accessibility finds under the point, the application it is in and the
+  title of that control's own window, so that Chrome's page that hands over its control is known behind another window
+  whether or not macOS lets Dot see the screen (item 555). A browser window is never Dot's own. An application
+  that does not say what is there (busy, or not answering) gets no click: the step fails and tells the run to take a snapshot, which wakes the accessibility of an application that builds it on demand,
   and press or click by ref, or to try again. An application that has nothing to say there (it does not implement
   accessibility, or gives no value) is a click on nothing, as before, since coordinates are for what accessibility
   does not show. A coordinate is a point of the main display, the one every screenshot shows: one that falls on

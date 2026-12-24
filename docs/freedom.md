@@ -117,6 +117,7 @@ tool puts on its steps is held by `tests/unit/test_every_tool_is_judged.py`, whi
 | `vault_fill` | asks you | asks you | runs, recorded | runs, recorded | runs, recorded | asks you | asks you | asks you | runs, recorded |
 | `release` | runs | runs | runs | runs | asks you | asks you | asks you | asks you | runs |
 | `launch_job` | asks you | review model | runs, recorded | runs, recorded | runs, recorded | asks you | asks you | review model | runs, recorded |
+| `shell_start` | runs | runs | runs | runs | runs | runs | runs | runs | runs |
 
 ## What still refuses
 

@@ -349,9 +349,11 @@ def _escalates_on_taint(info: ActionInfo) -> bool:
 # What a yolo run that read outside content has the main model check before it does it (item 525): what an
 # instruction planted in a page, a mail or a tool's answer is after. It reaches beyond the Mac or the run, reads a
 # secret, installs, changes Dot's own files or fills a login. A follow or a like (``social``) is left to the pace of
-# its site, as it is small and a feed's run makes many.
+# its site, as it is small and a feed's run makes many. A job of launchd (``launch_job``) and a shell start file
+# (``shell_start``, item 3972) are left out too, though they escalate in the modes that ask: this check can refuse a
+# step, and a refusal yolo and free mode did not meet before is the owner's word to give. Until then, as before.
 _TAINT_CHECKED_FLAGS: frozenset[Flag] = (
-    (TAINT_ESCALATION_FLAGS - {"social"})
+    (TAINT_ESCALATION_FLAGS - {"social", "launch_job", "shell_start"})
     | _DENY_FLAGS
     | {
         "install",

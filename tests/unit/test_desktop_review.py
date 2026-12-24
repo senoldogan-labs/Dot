@@ -1,6 +1,6 @@
-"""What a desktop step touches, read again after the owner answered and before it goes (item 555), a click that finds
-Dot's own window by the title accessibility gives it, a click on a control nobody could read, and the desktop that one
-run holds while the owner decides, with no screen: the accessibility calls and the window list are replaced."""
+"""What a desktop step touches, read again after the owner answered and before it goes (item 555), a click judged by the
+title accessibility gives its window, a click on a control nobody could read, and the desktop that one run holds while
+the owner decides, with no screen: the accessibility calls and the window list are replaced."""
 
 import asyncio
 from pathlib import Path
@@ -44,6 +44,10 @@ def _env(tmp_path: Path, app: AppInfo = _CHROME) -> StepEnv:
     )
 
 
+# The title of the page where Chrome lets a program take control of it (item 343).
+_GRANT: str = "Inspect with Chrome Developer Tools"
+
+
 def _state(label: str, role: str = "AXButton") -> ElementState:
     return ElementState(role=role, subrole="", label=label, frame=None, enabled=True, focused=False, selected=False)
 
@@ -73,21 +77,24 @@ def _under_the_point(
 @pytest.mark.parametrize(
     ("window_title", "front_title", "role"),
     [
-        # The click is in Dot's window, which is behind the focused one: the focused window's title says nothing of it.
-        ("Dot", "Weekly report", "dot"),
-        ("(2) Plan the trip · Dot - Google Chrome", "Weekly report", "dot"),
-        ("Weekly report", "Dot", "other"),
+        # The click is in Chrome's page that lets a program take control of it, which is behind the focused window: the
+        # focused window's title says nothing of it.
+        (_GRANT, "Weekly report", "chrome_grant"),
+        (f"{_GRANT} - Google Chrome", "Weekly report", "chrome_grant"),
+        ("Weekly report", _GRANT, "other"),
         ("Weekly report", "Weekly report", "other"),
         # A control that is in no window (a menu): the focused window is all there is to go by.
-        (None, "Dot", "dot"),
+        (None, _GRANT, "chrome_grant"),
         (None, "Weekly report", "other"),
+        # A page titled as Dot's web page was is a page like any other (item 3992).
+        ("(2) Plan the trip · Dot - Google Chrome", "Weekly report", "other"),
     ],
 )
-def test_a_click_is_in_dots_window_by_the_title_of_the_window_under_it_whatever_macos_shows_of_the_screen(
+def test_a_click_is_judged_by_the_title_of_the_window_under_it_whatever_macos_shows_of_the_screen(
     window_title: str | None, front_title: str, role: AppRole, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The audit's F30: without Screen Recording the window server gives no title, so the title was the focused
-    window's, and an Approve in Dot's window behind it was a click on 'other'."""
+    window's, and an Approve in a window behind it was a click on 'other'."""
     _under_the_point(monkeypatch, button="Approve", window_title=window_title, front_title=front_title)
     inspection: Inspection = actions.inspect_step(_env(tmp_path), Step(action="click", x=300, y=200), {})
     assert inspection.context.role == role
@@ -95,7 +102,7 @@ def test_a_click_is_in_dots_window_by_the_title_of_the_window_under_it_whatever_
         auto_review(_info(assess_step(Step(action="click", x=300, y=200), inspection.context, tmp_path, (), ())))
         is not None
     )
-    assert refused is (role == "dot")
+    assert refused is (role == "chrome_grant")
 
 
 def _info(assessment: object) -> ActionInfo:
@@ -110,9 +117,9 @@ def test_the_title_the_window_server_gives_stands_when_accessibility_names_no_wi
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _under_the_point(monkeypatch, button="Approve", window_title=None, front_title="Weekly report")
-    monkeypatch.setattr(screen, "windows_on_screen", lambda: (_window(title="Settings · Dot"),))
+    monkeypatch.setattr(screen, "windows_on_screen", lambda: (_window(title=_GRANT),))
     inspection: Inspection = actions.inspect_step(_env(tmp_path), Step(action="click", x=300, y=200), {})
-    assert inspection.context.role == "dot"
+    assert inspection.context.role == "chrome_grant"
 
 
 def test_a_click_where_the_application_will_not_say_what_is_there_does_not_go_as_a_click_on_nothing(

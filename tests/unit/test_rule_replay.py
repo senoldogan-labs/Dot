@@ -163,6 +163,18 @@ def test_an_allow_rule_still_asks_where_the_taint_of_the_moment_would() -> None:
     assert _tried("preapproved", [], [sent, clean]).looser == 2
 
 
+@pytest.mark.parametrize("flag", ["launch_job", "shell_start"])
+def test_a_step_that_changes_what_stays_on_the_mac_is_still_asked_where_the_run_was_tainted(flag: Flag) -> None:
+    """Item 3972: a try-out reads the engine's set, so it says of a launchd job's or a start file's step what the
+    engine would do."""
+    kept: StepRow = _step(2, _PUSH, _decision("ask", "preset", "user"), True, False).model_copy(
+        update={"flags": (flag,), "tainted_before": True}
+    )
+    clean: StepRow = kept.model_copy(update={"event_id": 1, "tainted_before": False})
+    allowed: RulePreview = _tried("allow", [], [kept, clean])
+    assert (allowed.same, allowed.looser) == (1, 1)
+
+
 def test_the_taint_the_gate_kept_comes_before_the_runs_taint_before_the_result() -> None:
     """Since item 474 a step's decision, and the policy event of a step the gate stopped, keep the taint the gate
     weighed: it is read before the run's taint before the result, which a read that ran beside the step may have brought

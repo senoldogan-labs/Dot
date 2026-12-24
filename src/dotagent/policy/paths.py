@@ -6,8 +6,10 @@ import fcntl
 import fnmatch
 import functools
 import os
+import stat
 import tempfile
 import unicodedata
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -23,6 +25,40 @@ CHANGES_DOT: str = "changes what Dot loads and runs (its code, plugins, skills a
 CHANGES_GIT_CODE: str = "changes a file git runs as code (a repository's config or hooks): the next git command runs it"
 # The reason the policy gives when a run would write a job of launchd in the owner's home (:func:`in_launch_agents`).
 CHANGES_LAUNCH_JOB: str = "writes a job launchd starts at every login, outside the sandbox"
+# The reason the policy gives when a run would change a shell start file (:func:`is_shell_start_file`).
+CHANGES_SHELL_START: str = "changes a file the shell runs at every start, outside the sandbox"
+# The files zsh and bash run from the home folder at login and at an interactive start, the ones they run at a
+# login shell's end (the same code, with the owner's rights), and the files a start file commonly sources from the
+# home folder (item 3972). What a start file sources beyond these names is not read: making a new file sourced
+# takes editing a start file, which is weighed here.
+_SHELL_START_FILES: frozenset[str] = frozenset(
+    {
+        ".zshenv",
+        ".zprofile",
+        ".zshrc",
+        ".zlogin",
+        ".zlogout",
+        ".bash_profile",
+        ".bash_login",
+        ".profile",
+        ".bashrc",
+        ".bash_logout",
+        ".bash_aliases",
+        ".zsh_aliases",
+        ".zsh_functions",
+        ".zsh_exports",
+        ".zshrc.local",
+        ".bashrc.local",
+        ".aliases",
+        ".exports",
+        ".functions",
+        ".extra",
+        ".path",
+        ".p10k.zsh",
+        ".zpreztorc",
+        ".zimrc",
+    }
+)
 _GIT_CONFIGS: tuple[str, ...] = ("config", "config.worktree")
 _GIT_HOOKS: str = "hooks"
 _GIT_FOLDER: str = ".git"
@@ -172,24 +208,114 @@ def in_launch_agents(path: Path) -> bool:
     job), and runs it with the owner's rights, outside any sandbox. The folder is resolved as :func:`expand_path`
     resolves what a tool names, each time, so a folder a run swapped for a link is matched where it leads, and letter
     case aside (:func:`within`); a write through a link of the folder is resolved to the file it leads to, which is
-    matched by the links the folder holds as it is read then."""
+    matched by the links the folder holds as it is read then. Another name of a job's file (a hard link) is one too
+    (item 3972)."""
     jobs: Path = expand_path("~/Library/LaunchAgents", Path.home())
-    return within(path, jobs) or any(within(path, target) for target in _linked_from(jobs))
+    if within(path, jobs):
+        return True
+    entries: tuple[os.DirEntry[str], ...] = _entries(jobs)
+    return any(within(path, _led_to(entry)) for entry in entries if entry.is_symlink()) or _is_another_name_of(
+        path, (Path(entry.path) for entry in entries)
+    )
 
 
-def _linked_from(folder: Path) -> tuple[Path, ...]:
-    """Where the links directly in ``folder`` lead, resolved as :func:`expand_path` resolves a path; none when the
-    folder cannot be read (it is not there, or not a folder)."""
+def _entries(folder: Path) -> tuple["os.DirEntry[str]", ...]:
+    """What is directly in ``folder``; nothing when it is not there or not a folder."""
     try:
-        entries: list[os.DirEntry[str]] = list(os.scandir(folder))
+        return tuple(os.scandir(folder))
     except (FileNotFoundError, NotADirectoryError):
         return ()
-    return tuple(kernel_path(Path(os.path.realpath(entry.path))) for entry in entries if entry.is_symlink())
+
+
+def _led_to(entry: "os.DirEntry[str]") -> Path:
+    """Where the link ``entry`` leads, resolved as :func:`expand_path` resolves a path."""
+    return kernel_path(Path(os.path.realpath(entry.path)))
+
+
+def _status(path: Path) -> os.stat_result | None:
+    """What the disk says of the file ``path`` leads to; None when none can be reached there (:data:`_NOT_A_FOLDER`:
+    not there, closed to this process, a name too long)."""
+    try:
+        return os.stat(path)
+    except OSError as error:
+        if error.errno in _NOT_A_FOLDER:
+            return None
+        raise
+
+
+def _is_another_name_of(path: Path, files: Iterable[Path]) -> bool:
+    """Whether ``path`` is one of ``files`` under another name: a write in place through it changes that file (item
+    3972). Only a file with more than one name is compared, so ``files`` are not looked at for any other."""
+    named: os.stat_result | None = _status(path)
+    if named is None or not stat.S_ISREG(named.st_mode) or named.st_nlink < 2:
+        return False
+    return any((other := _status(file)) is not None and os.path.samestat(named, other) for file in files)
 
 
 def _named(part: str, name: str) -> bool:
     """Whether the path component ``part`` is ``name`` (letter case aside) or a glob that can match it."""
     return fnmatch.fnmatchcase(name, part.casefold())
+
+
+def _start_folders() -> tuple[Path, ...]:
+    """The folders whose files of :data:`_SHELL_START_FILES` the shell runs, resolved each time."""
+    return (expand_path("~", Path.home()), expand_path("~/.config/zsh", Path.home()))
+
+
+def _zsh_custom() -> Path:
+    """oh-my-zsh's folder of the owner's own additions, whose ``*.zsh`` files every interactive start sources."""
+    return expand_path("~/.oh-my-zsh/custom", Path.home())
+
+
+def _is_zsh_file(name: str) -> bool:
+    """Whether ``name`` is a ``*.zsh`` file's, or a glob open at its end that can match one."""
+    return name.casefold().endswith((".zsh", "*"))
+
+
+def _named_as_start_file(path: Path) -> bool:
+    """Whether ``path`` is a start file by its place and name, or by a link that leads to it."""
+    for folder in _start_folders():
+        if folded(str(path.parent)) == folded(str(folder)) and any(
+            _part_matches(path.name, name) for name in _SHELL_START_FILES
+        ):
+            return True
+        for name in _SHELL_START_FILES:
+            link: Path = folder / name
+            if link.is_symlink() and folded(str(path)) == folded(str(kernel_path(Path(os.path.realpath(link))))):
+                return True
+    custom: Path = _zsh_custom()
+    if within(path, custom) and folded(str(path)) != folded(str(custom)) and _is_zsh_file(path.name):
+        return True
+    return any(
+        folded(str(path)) == folded(str(_led_to(entry)))
+        for entry in _entries(custom)
+        if entry.is_symlink() and _is_zsh_file(entry.name)
+    )
+
+
+def _start_files() -> Iterator[Path]:
+    """The start files as they may be on disk, looked for only as they are asked."""
+    for folder in _start_folders():
+        yield from (folder / name for name in _SHELL_START_FILES)
+    for root, _, names in os.walk(_zsh_custom()):
+        yield from (Path(root) / name for name in names if _is_zsh_file(name))
+
+
+def is_shell_start_file(path: Path) -> bool:
+    """Whether the resolved ``path`` is a shell start file (item 3972): one of :data:`_SHELL_START_FILES` in the
+    owner's home folder or in ``~/.config/zsh``, a ``*.zsh`` file under ``~/.oh-my-zsh/custom``, what a link of one
+    leads to, or another name of one's file (a hard link). The shell runs it at login or at every interactive start
+    with the owner's rights, outside any sandbox, so a write of it stays on the Mac beyond the run, as a job of launchd
+    does (:func:`in_launch_agents`). The folders are resolved as :func:`expand_path` resolves what a tool names, each
+    time, and names are matched letter case aside; a component may be a glob that can match the name. A file of such a
+    name in a folder of a project is no start file."""
+    return _named_as_start_file(path) or _is_another_name_of(path, _start_files())
+
+
+def holds_shell_start_files(folder: Path) -> bool:
+    """Whether the resolved ``folder`` is one the shell runs files of (:func:`is_shell_start_file`): what is put there
+    under names nobody has read yet, as an archive is unpacked, may be one."""
+    return any(folded(str(folder)) == folded(str(start)) for start in _start_folders()) or within(folder, _zsh_custom())
 
 
 def _is_git_directory(folder: Path) -> bool:

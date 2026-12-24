@@ -26,10 +26,15 @@ from dotagent.core.errors import NulCharacterError
 from dotagent.core.types import FrozenModel
 from dotagent.policy.paths import (
     CHANGES_DOT,
+    CHANGES_LAUNCH_JOB,
+    CHANGES_SHELL_START,
     PathClass,
     classify_path,
     expand_path,
     glob_reaches_protected,
+    holds_shell_start_files,
+    in_launch_agents,
+    is_shell_start_file,
     kernel_path,
     mentions_protected,
     within,
@@ -1117,6 +1122,12 @@ _PASTEBOARD: re.Pattern[str] = re.compile(r"pasteboard", re.IGNORECASE)
 # read is said in the safety page.
 _VAULT_SERVICE: re.Pattern[str] = re.compile(r"dot-vault", re.IGNORECASE)
 _AS_KEYSTROKES: re.Pattern[str] = re.compile(r"\bkeystroke\b|\bkey\s+code\b|\bkeyCode\b", re.IGNORECASE)
+# A login item made through System Events (item 3972): AppleScript's ``make [new] login item``, and JavaScript's
+# ``LoginItem(...)``, ``loginItems.push(...)`` and ``make({new: "loginItem"})``.
+_MAKES_LOGIN_ITEM: re.Pattern[str] = re.compile(
+    r"(?i:\bmake\b(?:\s|¬)+(?:new(?:\s|¬)+)?login(?:\s|¬)+item\b)|\bLoginItem\s*\("
+    r"|\bloginItems(?:\(\)|\.end)?\s*\.\s*(?:push|unshift)\b|\bnew\s*:\s*[\"']login ?[Ii]tem[\"']"
+)
 # The Objective-C bridge: JavaScript's (the ``ObjC`` object: ``ObjC.import``, ``ObjC.classes``; ``$.NSString``) and
 # AppleScriptObjC's (``use framework``, ``current application's``), through which a script may call any method of the
 # system by a name it builds.
@@ -2683,6 +2694,71 @@ def _target_folders(args: list[str]) -> tuple[list[str], list[str]]:
     return words, folders
 
 
+# Why each of the two flags of item 3972 is on a step.
+_KEPT_REASONS: dict[Flag, str] = {"shell_start": CHANGES_SHELL_START, "launch_job": CHANGES_LAUNCH_JOB}
+# The classes of a place whose own verdicts are stronger than what stays on the Mac (item 3972).
+_STRONGER_PLACES: frozenset[PathClass] = frozenset({"protected", "dot", "system"})
+
+
+def _kept_places(paths: list[Path], scope: ShellScope) -> list[tuple[Path, Flag]]:
+    """The places among ``paths`` whose change stays on the Mac beyond the run (item 3972), each with its flag: a shell
+    start file or a job of launchd. A protected, Dot's own or system place is left to the stronger verdicts."""
+    kept: list[tuple[Path, Flag]] = []
+    for place in paths:
+        if _class_of(place, scope) in _STRONGER_PLACES:
+            continue
+        if is_shell_start_file(place):
+            kept.append((place, "shell_start"))
+        elif in_launch_agents(place):
+            kept.append((place, "launch_job"))
+    return kept
+
+
+def _kept_finding(flags: list[Flag], beside: tuple[Flag, ...]) -> Finding:
+    """The finding of the flags of item 3972 in ``flags``, with the flags ``beside`` them."""
+    kinds: tuple[Flag, ...] = tuple(dict.fromkeys(flags))
+    risk: Risk = "high" if "launch_job" in kinds or "destructive" in beside else "medium"
+    return _finding(risk, (*kinds, *beside), "; ".join(_KEPT_REASONS[kind] for kind in kinds))
+
+
+def _lasting(paths: list[Path], scope: ShellScope, extra: tuple[Flag, ...] = ()) -> Finding | None:
+    """A write of what stays on the Mac beyond the run (item 3972), weighed as the file tools weigh it: outside the
+    workspace it says so, and carries ``extra``."""
+    kept: list[tuple[Path, Flag]] = _kept_places(paths, scope)
+    if not kept:
+        return None
+    outside: bool = any(_class_of(place, scope) not in ("workspace", "temp") for place, _ in kept)
+    return _kept_finding([flag for _, flag in kept], ("outside_workspace", *extra) if outside else ())
+
+
+def _lasting_write(
+    command: str, args: list[str], targets: list[str], classes: list[PathClass], scope: ShellScope
+) -> Finding | None:
+    """What ``command`` writes that stays on the Mac (item 3972), as the guard resolves it: a copy's landing, not
+    its sources; a move's sources too. A mode writer changes no file's content, as ``_written_paths`` weighs it."""
+    if command in _MODE_WRITERS:
+        return None
+    if command in _WRITERS:
+        destinations: list[Path] = [Path(place) for place in _written_paths(command, args, scope)]
+    elif command in _COPIES:
+        destinations = [Path(place) for place in _known_paths(targets[-1:], scope)]
+    else:
+        destinations = [Path(place) for place in _known_paths(targets, scope)]
+    takes_away: bool = command == "truncate" or (
+        command == "mv" and len(classes) > 1 and _worst_class(classes[:-1]) in ("home", "system")
+    )
+    return _lasting(destinations, scope, ("destructive",) if takes_away else ())
+
+
+def _beside(lasting: Finding, weighed: Finding) -> Finding:
+    """What stays on the Mac weighed with the rest of a write, never instead of it: a stronger verdict (a system place,
+    a removal) of another target, or of another value or folder of the same word, stands beside it (item 3972)."""
+    risk: Risk = max((lasting.risk, weighed.risk), key=lambda value: _RISK_ORDER[value])
+    flags: tuple[Flag, ...] = tuple(dict.fromkeys((*lasting.flags, *weighed.flags)))
+    reason: str = lasting.reason if weighed.risk == "low" else f"{lasting.reason}; {weighed.reason}"
+    return _finding(risk, flags, reason)
+
+
 def _assess_writes(command: str, args: list[str], scope: ShellScope) -> Finding:
     words, folders = _target_folders(args) if command in _TARGET_FOLDER_COMMANDS else (args, [])
     # The folder an option names is where the command writes: it comes last, as the operand a copy writes. The mode or
@@ -2693,26 +2769,29 @@ def _assess_writes(command: str, args: list[str], scope: ShellScope) -> Finding:
     if command in _COPIES:
         classes = [*(_read_as(path_class) for path_class in classes[:-1]), *classes[-1:]]
     worst: PathClass = _worst_class(classes)
-    if worst in ("workspace", "temp"):
-        return _finding("low", (), f"{command} inside the workspace or temp")
     if worst == "protected":
         return _finding("high", ("secret_access",), f"{command} touches a protected location")
     if worst == "dot":
         return _finding("high", ("secret_access",), f"{command} {CHANGES_DOT}")
+    lasting: Finding | None = _lasting_write(command, args, targets, classes, scope)
     settings: tuple[Flag, ...] = ("system_settings",) if worst == "system" else ()
-    if command == "mv" and len(classes) > 1 and _worst_class(classes[:-1]) in ("home", "system"):
+    if worst in ("workspace", "temp"):
+        weighed = _finding("low", (), f"{command} inside the workspace or temp")
+    elif command == "mv" and len(classes) > 1 and _worst_class(classes[:-1]) in ("home", "system"):
         # A move takes its sources away from where they were, as a removal does (item 385); the folder it moves into
         # comes last, whether an option or the last operand names it.
-        return _finding(
+        weighed = _finding(
             "high", ("destructive", *settings, "outside_workspace"), "mv takes files from outside the workspace"
         )
-    if command == "truncate":
-        return _finding(
+    elif command == "truncate":
+        weighed = _finding(
             "high", ("destructive", *settings, "outside_workspace"), "truncate cuts files outside the workspace"
         )
-    if worst == "system":
-        return _finding("high", (*settings, "outside_workspace"), f"{command} modifies a system location")
-    return _finding("medium", ("outside_workspace",), f"{command} modifies files outside the workspace")
+    elif worst == "system":
+        weighed = _finding("high", (*settings, "outside_workspace"), f"{command} modifies a system location")
+    else:
+        weighed = _finding("medium", ("outside_workspace",), f"{command} modifies files outside the workspace")
+    return weighed if lasting is None else _beside(lasting, weighed)
 
 
 def _replaces_a_file(raw: str, names: list[str], scope: ShellScope) -> bool:
@@ -2766,24 +2845,26 @@ def _writes_to(command: str, targets: list[str], scope: ShellScope) -> list[Find
     return [_assess_writes(command, ["--", *targets], scope)] if targets else []
 
 
+def _assess_redirect(target: str, scope: ShellScope) -> Finding:
+    path_class: PathClass = _path_class(target, scope)
+    if path_class == "protected":
+        return _finding("high", ("secret_access",), "redirects output into a protected location")
+    if path_class == "dot":
+        return _finding("high", ("secret_access",), f"redirects output: {CHANGES_DOT}")
+    if path_class == "system":
+        weighed = _finding("high", ("system_settings", "outside_workspace"), "redirects output into system")
+    elif path_class == "home":
+        weighed = _finding("medium", ("outside_workspace",), "redirects output outside the workspace")
+    else:
+        # A write like ``touch`` or the file tools': Supervised and the cautious preset ask before it.
+        weighed = _finding("low", (), "redirects output inside the workspace or temp")
+    # A shell start file or a job of launchd (item 3972), weighed as the file tools weigh it.
+    lasting: Finding | None = _lasting([Path(place) for place in _known_paths([target], scope)], scope)
+    return weighed if lasting is None else _beside(lasting, weighed)
+
+
 def _assess_redirects(targets: list[str], scope: ShellScope) -> list[Finding]:
-    findings: list[Finding] = []
-    for target in targets:
-        if target in _QUIET_TARGETS:
-            continue
-        path_class: PathClass = _path_class(target, scope)
-        if path_class == "protected":
-            findings.append(_finding("high", ("secret_access",), "redirects output into a protected location"))
-        elif path_class == "dot":
-            findings.append(_finding("high", ("secret_access",), f"redirects output: {CHANGES_DOT}"))
-        elif path_class == "system":
-            findings.append(_finding("high", ("system_settings", "outside_workspace"), "redirects output into system"))
-        elif path_class == "home":
-            findings.append(_finding("medium", ("outside_workspace",), "redirects output outside the workspace"))
-        else:
-            # A write like ``touch`` or the file tools': Supervised and the cautious preset ask before it.
-            findings.append(_finding("low", (), "redirects output inside the workspace or temp"))
-    return findings
+    return [_assess_redirect(target, scope) for target in targets if target not in _QUIET_TARGETS]
 
 
 # The commands that move the line to another folder: a climb (``..``) beside a part only the running line knows is no
@@ -3709,6 +3790,89 @@ def _unpacked_into(command: str, args: list[str]) -> list[str]:
     if any(arg in _UNZIP_READS for arg in args):
         return []
     return _option_values(args, "-d", "") or ["."]
+
+
+def _hard_linked(command: str, args: list[str]) -> list[str]:
+    """The files ``command`` gives a second name (``ln`` without ``-s``, ``link``, ``cp -l``): a later write in place
+    through that name changes them."""
+    if command == "link":
+        return _positional(args)[:1]
+    links: bool = command == "ln" and not _has_switch(args, "s", "--symbolic")
+    if not links and not (command == "cp" and _has_switch(args, "l", "--link")):
+        return []
+    words, folders = _target_folders(args)
+    operands: list[str] = _positional(words)
+    return operands if folders or len(operands) == 1 else operands[:-1]
+
+
+def _unpacks_into(command: str, args: list[str]) -> list[str]:
+    """The folders an archive is unpacked into by ``tar``, ``unzip`` or ``ditto -x``."""
+    if command in _TARS or command == "unzip":
+        return _unpacked_into(command, args)
+    if command == "ditto" and _has_switch(args, "x", "--extract"):
+        return _positional(args)[-1:]
+    return []
+
+
+def _unpacked_flags(folders: list[Path], scope: ShellScope) -> list[Flag]:
+    """The flags of unpacking into ``folders`` (item 3972): the names inside an archive are unknown until it is
+    unpacked, so in a folder the shell or launchd runs files of they may be any of them."""
+    flags: list[Flag] = []
+    for folder in folders:
+        if _class_of(folder, scope) in _STRONGER_PLACES:
+            continue
+        if holds_shell_start_files(folder):
+            flags.append("shell_start")
+        if in_launch_agents(folder):
+            flags.append("launch_job")
+    return flags
+
+
+# What makes ``plutil`` write a file; ``-p``, ``-lint`` and ``-type`` only read one.
+_PLUTIL_WRITES: frozenset[str] = frozenset(
+    {"-create", "-convert", "-insert", "-replace", "-remove", "-append", "-extract"}
+)
+# The commands of ``PlistBuddy`` that change the property list; ``Print`` and ``Help`` only show.
+_PLISTBUDDY_WRITES: frozenset[str] = frozenset({"add", "set", "copy", "delete", "merge", "import", "clear", "save"})
+
+
+def _plutil_writes(args: list[str]) -> list[str]:
+    """The files ``plutil`` writes: the one ``-o`` names (``-`` is its output), else those it changes in place."""
+    if not _PLUTIL_WRITES.intersection(args):
+        return []
+    outputs: list[str] = _option_values(args, "", "-o")
+    if outputs:
+        return [output for output in outputs if output != "-"]
+    return _positional(args) if "-convert" in args else args[-1:]
+
+
+def _plistbuddy_writes(args: list[str], given: _Input) -> list[str]:
+    """The property list ``PlistBuddy`` writes: the one it names, when a command it is given (``-c``, or a line on
+    its input) changes it."""
+    commands: list[str] = [*_option_values(args, "-c", ""), *(given.text or "").splitlines()]
+    changes: bool = any(line.split()[0].casefold() in _PLISTBUDDY_WRITES for line in commands if line.split())
+    return args[-1:] if changes else []
+
+
+def _edited_lists(command: str, args: list[str], given: _Input) -> list[str]:
+    """The property lists a command that edits them writes."""
+    if command == "plutil":
+        return _plutil_writes(args)
+    if command == "plistbuddy":
+        return _plistbuddy_writes(args, given)
+    return []
+
+
+def _kept_beyond(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
+    """What ``command`` leaves on the Mac that no rule reads as a write of it (item 3972): a second name of a start
+    file or a job, what an archive may unpack, and what a property list editor writes. The flags alone are added,
+    beside what the command is judged by, so nothing else is asked of the line."""
+    named: list[str] = [*_hard_linked(command, args), *_edited_lists(command, args, given)]
+    flags: list[Flag] = [
+        *(flag for _, flag in _kept_places([Path(place) for place in _known_paths(named, scope)], scope)),
+        *_unpacked_flags([Path(place) for place in _known_paths(_unpacks_into(command, args), scope)], scope),
+    ]
+    return [_kept_finding(flags, ())] if flags else []
 
 
 def _read_switches(switches: _Switches, args: list[str]) -> _InterpreterLine:
@@ -4806,6 +4970,12 @@ def _payment_findings(script: str, language: PressLanguage) -> list[Finding]:
     return [_finding("high", ("financial",), "presses a control that pays")] if presses_to_pay(script, language) else []
 
 
+def _login_item_findings(script: str, unescaped: str) -> list[Finding]:
+    if _MAKES_LOGIN_ITEM.search(script) is None and _MAKES_LOGIN_ITEM.search(unescaped) is None:
+        return []
+    return [_finding("high", ("launch_job",), "makes a login item, which starts at every login")]
+
+
 def _applescript_findings(script: str, scope: ShellScope, language: PressLanguage) -> list[Finding]:
     flags: list[Flag] = []
     reasons: list[str] = []
@@ -4847,6 +5017,7 @@ def _applescript_findings(script: str, scope: ShellScope, language: PressLanguag
         findings.append(_finding("high", (), "types into whatever application has the keyboard focus"))
     if _AS_NATIVE.search(script):
         findings.append(_finding("high", (), "calls native system APIs through the Objective-C bridge"))
+    findings.extend(_login_item_findings(script, unescaped))
     return findings
 
 
@@ -4956,7 +5127,10 @@ def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list
 def _assess_command(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
     """Judge one command, its reserved words, assignments and wrappers already looked through; one that puts a project's
     change live also carries ``release`` (item 850, :func:`_releases`)."""
-    found: list[Finding] = _assess_command_body(command, args, scope, given)
+    found: list[Finding] = [
+        *_assess_command_body(command, args, scope, given),
+        *_kept_beyond(command, args, scope, given),
+    ]
     if _releases(command, args):
         return [*found, _fetching("medium", ("release",), f"{command} puts a project's change live")]
     return found
