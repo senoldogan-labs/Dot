@@ -167,11 +167,14 @@ struct UserBubble: View {
                     .accessibilityLabel(String(localized: "You: \(text)", comment: "VoiceOver: the owner's own message; the argument is its text"))
                     .accessibilityValue(stamp?.words ?? "")
             }
-            // Folded words end in "…", with no last line to share.
-            if let stamp, lineLimit != nil { ticks(stamp) }
+            // Folded words end in "…", with no last line to share. At the accessibility sizes the stamp is as
+            // tall as a line of the words, so it stands under them rather than on the last line (item 4151).
+            if let stamp, lineLimit != nil || dynamicTypeSize.isAccessibilitySize { ticks(stamp) }
         }
         .frame(maxWidth: width, alignment: .leading)
-        .overlay(alignment: .bottomTrailing) { if let stamp, lineLimit == nil { ticks(stamp) } }
+        .overlay(alignment: .bottomTrailing) {
+            if let stamp, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize { ticks(stamp) }
+        }
         // No selection on a hold: the hold opens the message's actions, Select text among them (web
         // `messagesheet.js`: a touch screen's hold is the sheet's alone).
         .padding(.horizontal, BubblePadding.horizontal)
@@ -183,7 +186,7 @@ struct UserBubble: View {
 
     private var words: AttributedString {
         let read: AttributedString = ownerWords(text, files: NamedFileBook.shared.chips(names, thread: thread))
-        guard let stamp, lineLimit == nil else { return read }
+        guard let stamp, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize else { return read }
         return read + BubbleStamp.room(for: stamp, font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
     }
 
