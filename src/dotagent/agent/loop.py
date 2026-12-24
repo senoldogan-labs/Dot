@@ -309,7 +309,7 @@ from dotagent.core.paths import agent_folder, playbooks_dir
 from dotagent.core.text import CHARS_PER_TOKEN, redact_held, redact_json, redact_known, truncate_middle
 from dotagent.core.together import await_together
 from dotagent.core.types import FrozenModel, JsonObject
-from dotagent.events import TOOL_PREPARATION_EVENT
+from dotagent.events import MODEL_CALL_WAIT_EVENT, TOOL_PREPARATION_EVENT
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
 from dotagent.llm.calls import CallOrigin
@@ -330,6 +330,7 @@ from dotagent.llm.types import (
     ModelInfo,
     ModelReply,
     OneMessage,
+    PreparationSink,
     StreamDelta,
     ToolCall,
     ToolSpec,
@@ -340,6 +341,7 @@ from dotagent.llm.types import (
     tool_message,
     user_message,
 )
+from dotagent.llm.waiting import CallWait, WaitSink
 from dotagent.mcp.types import McpPurpose
 from dotagent.memory.lifecycle import Gone, notes_gone
 from dotagent.memory.render import render_note
@@ -3400,6 +3402,22 @@ async def _fitted(agent: AgentRun, target: ModelRef, offers_tools: bool) -> tupl
     return info, scaffold_for(runtime.config.agent, await runtime.store.model_profile(target.label, PROFILE_RUNS))
 
 
+def _live_signs(runtime: Runtime, origin: CallOrigin, step: int) -> tuple[PreparationSink | None, WaitSink | None]:
+    """The live signs of a foreground step's call (items 4008 and 3892): its model writes a call, and its call waits
+    for a place or for its next try. A call that is no step, or has no run, is told neither."""
+    run_id: str | None = origin.run_id
+    if origin.purpose != "step" or run_id is None:
+        return None, None
+
+    async def preparing(active: bool) -> None:
+        await runtime.bus.emit(run_id, TOOL_PREPARATION_EVENT, {"step": step, "preparing": active}, False)
+
+    async def waiting(reason: CallWait | None) -> None:
+        await runtime.bus.emit(run_id, MODEL_CALL_WAIT_EVENT, {"step": step, "waiting": reason}, False)
+
+    return preparing, waiting
+
+
 async def _complete_in_time(
     runtime: Runtime,
     ref: ModelRef,
@@ -3426,17 +3444,10 @@ async def _complete_in_time(
         alive()
         await sink(delta)
 
-    run_id = origin.run_id
-
-    async def preparing(active: bool) -> None:
-        if run_id is not None:
-            await runtime.bus.emit(run_id, TOOL_PREPARATION_EVENT, {"step": step, "preparing": active}, False)
-
+    preparing, waiting = _live_signs(runtime, origin, step)
     with hearing_stream(alive):
         call: asyncio.Task[ModelReply] = asyncio.ensure_future(
-            runtime.router.complete(
-                ref, request, hearing, origin, preparing=preparing if origin.purpose == "step" else None
-            )
+            runtime.router.complete(ref, request, hearing, origin, preparing=preparing, waiting=waiting)
         )
     racing: set[asyncio.Task[ModelReply] | asyncio.Task[str]] = {call}
     address: str | None = runtime.router.address(ref)

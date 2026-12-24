@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from dotagent.llm.types import CALL_RANKS, CallRank
+from dotagent.llm.waiting import told
 
 
 class CallPlaces:
@@ -48,7 +49,8 @@ class CallPlaces:
         line: deque[asyncio.Future[None]] = self._lines[rank]
         line.append(turn)
         try:
-            await turn
+            # A step that stands in line long enough is told so (item 3892); the line itself is unchanged.
+            await told("turn", turn)
         except asyncio.CancelledError:
             if turn.cancelled():
                 line.remove(turn)

@@ -14,6 +14,7 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .typing: String(localized: "Typing", comment: "Work line: the run waits for its model to answer")
     case .thinking: String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
     case .preparing: String(localized: "Preparing the next step", comment: "Work line: the model writes the command, file or search it does next; nothing runs yet (item 4008)")
+    case .callWait(let reason): callWaitWords(reason)
     // The compact line leaves raw commands in the detailed steps, as the web's work line does.
     case .tool(let step) where ToolKind.of(step.tool) == .command:
         step.line.isEmpty ? String(localized: "Working", comment: "Status word: a run is at work") : middleCut(step.line, 90)
@@ -29,6 +30,15 @@ func workLineWords(_ now: WorkNow) -> String? {
     case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
     case .compacting: String(localized: "Summarising earlier messages", comment: "Work line: the chat grew long, and its older part is summarised before the next step (item 3762)")
     case .stopping: String(localized: "Stopping", comment: "Work line: Stop was pressed and the run has not ended")
+    }
+}
+
+/// The line's words for a step whose model call waits (item 3892): for its turn among the provider's calls, or
+/// before its next try after a passing fault. Nothing of the fault, the provider or the model is said.
+func callWaitWords(_ reason: CallWaitReason) -> String {
+    switch reason {
+    case .turn: String(localized: "Waiting for a turn", comment: "Work line: the step's model call waits for a free place; other calls go first (item 3892)")
+    case .retry: String(localized: "Waiting to try again", comment: "Work line: the step's model call waits before its next try after a passing fault (item 3892)")
     }
 }
 
@@ -167,6 +177,7 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
     if now == .writing { return .none }
+    if case .callWait = now { return .live }
     return linesTheWork || [.queued, .typing, .preparing, .compacting].contains(now) ? .live : .none
 }
 
@@ -233,7 +244,7 @@ struct WorkLineView: View {
 func streamDrawsTheWork(_ now: WorkNow) -> Bool {
     switch now {
     case .thinking, .tool, .handoff, .told, .waitingAway: true
-    case .queued, .typing, .preparing, .writing, .waitingForYou, .modelWait, .compacting, .stopping: false
+    case .queued, .typing, .preparing, .callWait, .writing, .waitingForYou, .modelWait, .compacting, .stopping: false
     }
 }
 

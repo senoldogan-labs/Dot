@@ -512,6 +512,61 @@ final class WorkLogTests: XCTestCase {
         XCTAssertEqual(after([told(1, true), .defect(id: 5, kind: nil)]), .typing, "it may have been its end")
     }
 
+    /// Item 3892: a step whose call waits for its turn or for its next try is said so, live only, until that same
+    /// step's end or whatever the run does next; a stale end ends nothing, and no other run's sign is this one's.
+    func testACallWaitingIsSaidUntilThatStepOrTheRunGoesOn() {
+        func told(_ step: Int, _ waiting: JSONValue, run: String = "run_a") -> StreamFrame {
+            .live(event(0, "model_call_wait", ["step": .int(step), "waiting": waiting], run: run))
+        }
+        func after(_ frames: [StreamFrame]) -> WorkNow? {
+            var held: ChatProjection = chat([run("run_a", status: "running")], [event(1, "run_started", [:])])
+            for frame in frames { held = ChatReducer.frame(held, frame, connection: held.marks.connection).0 }
+            return workNow(of: held, run: "run_a", stopping: false)
+        }
+        let shell: StreamFrame = .event(
+            event(5, "tool_call", ["call_id": .string("c1"), "tool": .string("shell"), "args": .object(["command": .string("ls")])]))
+        XCTAssertEqual(after([told(1, .string("turn"))]), .callWait(.turn))
+        XCTAssertEqual(after([told(1, .string("retry"))]), .callWait(.retry))
+        XCTAssertEqual(after([told(1, .string("turn")), told(1, .null)]), .typing, "its own end")
+        XCTAssertEqual(after([told(2, .string("turn")), told(1, .null)]), .callWait(.turn), "the end of an older step is stale")
+        XCTAssertEqual(after([told(1, .string("turn")), told(2, .null)]), .callWait(.turn), "an end whose beginning was lost is stale")
+        XCTAssertEqual(after([told(1, .string("turn"), run: "run_b")]), .typing, "another run's wait is not this one's")
+        XCTAssertEqual(after([told(1, .string("private words"))]), .typing, "only the fixed reasons are said")
+        XCTAssertEqual(after([told(1, .string("retry")), told(1, .string("turn"))]), .callWait(.turn), "the newer sign of the step stands")
+        guard case .tool? = after([told(1, .string("turn")), shell]) else { return XCTFail("the call itself ends it") }
+        XCTAssertEqual(after([told(1, .string("retry")), .event(event(5, "assistant", ["step": .int(1), "text": .string("")]))]), .typing)
+        XCTAssertEqual(after([told(1, .string("retry")), .event(event(5, "run_finished", ["status": .string("cancelled")]))]), nil, "a stop ends it")
+        XCTAssertEqual(after([.event(event(5, "assistant", ["step": .int(1), "text": .string("")])), told(1, .string("turn"))]), .typing, "its step is stored")
+        XCTAssertEqual(after([told(1, .string("turn")), .event(event(5, "work_words", ["text": .string("Testler")]))]), .callWait(.turn))
+        XCTAssertEqual(after([told(1, .string("turn")), .resync]), .typing, "its end may be in the gap")
+        XCTAssertEqual(after([told(1, .string("turn")), .defect(id: 5, kind: nil)]), .typing, "it may have been its end")
+        XCTAssertFalse(summarySays(.callWait(.turn)), "the fast model's words are of the step before")
+        XCTAssertFalse(summarySays(.callWait(.retry)))
+    }
+
+    /// Item 3892: the wait stands over the words the last try left, ends when that step's next try streams, and is
+    /// not kept over a lost connection or in the cache: a chat opened during a wait sees nothing until the next sign.
+    func testACallWaitingEndsWhenItsStepStreamsAgainAndIsNeverKept() throws {
+        var state = chat([run("run_a", status: "running")], [event(1, "run_started", [:])])
+        func feed(_ frame: StreamFrame) { state = ChatReducer.frame(state, frame, connection: state.marks.connection).0 }
+        func delta(_ kind: String, _ piece: String = "", step: Int = 1) -> StreamFrame {
+            .delta(EventRecord(id: 0, runId: "run_a", ts: 2, kind: "delta",
+                data: ["kind": .string(kind), "text": .string(piece), "step": .int(step)]))
+        }
+        feed(delta("text", "partial"))
+        feed(.live(event(0, "model_call_wait", ["step": .int(1), "waiting": .string("retry")])))
+        XCTAssertEqual(workNow(of: state, run: "run_a", stopping: false), .callWait(.retry), "not the last try's words")
+        feed(delta("text", "another step's", step: 2))
+        XCTAssertEqual(workNow(of: state, run: "run_a", stopping: false), .callWait(.retry), "another step ends nothing")
+        feed(delta("reset"))
+        XCTAssertEqual(workNow(of: state, run: "run_a", stopping: false), .typing, "the next try is under way")
+        feed(.live(event(0, "model_call_wait", ["step": .int(1), "waiting": .string("turn")])))
+        XCTAssertEqual(workNow(of: ChatReducer.broke(state, connection: state.marks.connection), run: "run_a", stopping: false), .typing)
+        let saved = try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.callWait, [:], "never cached")
+        XCTAssertEqual(workNow(of: state, run: "run_a", stopping: true), .stopping)
+    }
+
     /// What a command at work printed so far (item 4021) stands on its own row, the newest in place of the one before,
     /// until its result brings the whole; it is not kept over a lost connection, a gap or the run's end.
     func testWhatACommandPrintsStandsOnItsRowUntilItsResult() throws {

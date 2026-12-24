@@ -20,6 +20,9 @@ from dotagent.store.models import EventRecord
 DELTA_EVENT: str = "delta"
 # Live only: a step's model writes a tool call, or no longer does (item 4008): no word of it, and no call yet.
 TOOL_PREPARATION_EVENT: str = "tool_preparation"
+# Live only: a step's model call waits for a free place of its provider or for its next try, or no longer does
+# (item 3892): ``{"step", "waiting"}`` with a fixed reason or ``None``, and nothing of the call.
+MODEL_CALL_WAIT_EVENT: str = "model_call_wait"
 # The run id of the events of Dot itself rather than of a run; they are live only.
 SYSTEM_RUN_ID: str = "_system"
 # The event of Dot itself at a start after the daemon before it did not end cleanly (it was killed, crashed, or ended

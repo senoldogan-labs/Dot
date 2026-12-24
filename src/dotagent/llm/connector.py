@@ -39,6 +39,7 @@ from dotagent.llm.provider_errors import StatusClassifier
 from dotagent.llm.reach import cannot_connect, out_of_reach
 from dotagent.llm.sent_size import note_sent
 from dotagent.llm.types import DeltaSink, ModelReply, StreamDelta
+from dotagent.llm.waiting import told
 
 log = get_logger(__name__)
 
@@ -227,7 +228,9 @@ async def retry_with_reset(
     *,
     mask_error: Callable[[str], str] | None = None,
 ) -> ModelReply:
-    """Run a streaming call with retries; each retry first tells the sink to drop what the failed try streamed."""
+    """Run a streaming call with retries; each retry first tells the sink to drop what the failed try streamed. A
+    pause before the next try that lasts long enough is told to the step that asked (item 3892); its length is the
+    policy's, unchanged."""
     owner = _this_call()
     if owner is not None and owner.attempt == "last":
         return await owner.final_post(attempt_once, label)
@@ -239,8 +242,11 @@ async def retry_with_reset(
         started.append(True)
         return await _unless_out_of_reach(attempt_once)
 
+    async def pause(delay_s: float) -> None:
+        await told("retry", asyncio.sleep(delay_s))
+
     return await retry_async(
-        attempt, _retried_under(policy), retry_after_hint, budgeted(policy), label, mask_error=mask_error
+        attempt, _retried_under(policy), retry_after_hint, budgeted(policy), label, sleep=pause, mask_error=mask_error
     )
 
 

@@ -276,7 +276,9 @@ provider said; a server error that names such a wait (a 529, a 503) is waited fo
 service reports inside its answer keeps its words, Ollama's too.
 A provider answers `max_concurrent` calls at once (item 3892). A call holds its place only while a try is under way, not
 through the pause before the next one; only Google's picture call keeps it through its tries. When every place is taken, the calls a run waits for go before the ones that only
-dress a chat: the first words, a title, the words of the live line and a recap.
+dress a chat: the first words, a title, the words of the live line and a recap. A step that waits for a free place,
+or in the pause before its next try, for three seconds or more is said so on the chat's live line ("Waiting for a
+turn", "Waiting to try again"); a shorter wait says nothing, and the waits themselves are unchanged.
 A reader can let its caller handle an interrupted stream without another request. Current runs do not opt in.
 A stream of events whose last one is cut off mid-JSON was interrupted and the call is tried again, unless the reply had
 already said how it ended, which is then kept. A whole event with bad JSON is a protocol error and is not tried again.

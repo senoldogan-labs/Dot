@@ -12,6 +12,9 @@ public enum WorkNow: Sendable, Equatable {
     case thinking
     /// The model writes a tool call (item 4008): a long file or command takes it a while, and nothing runs yet.
     case preparing
+    /// The step's model call waits for a free place of its provider or for its next try after a passing fault
+    /// (item 3892), told live only once the wait has lasted a few seconds.
+    case callWait(CallWaitReason)
     /// A call at work, said with what it is about ("Running gh repo view").
     case tool(HelperStep)
     /// Work handed to an agent, by its name when the call names one.
@@ -37,6 +40,14 @@ public enum WorkNow: Sendable, Equatable {
 /// Only protocol-defined reasons, never provider errors, hosts or account information.
 public enum ModelWaitReason: Sendable, Equatable {
     case unavailable, rateLimit, usageWindow, offline
+}
+
+/// Why a step's model call waits (item 3892): a fixed reason of the live sign, never an error, provider or model.
+public enum CallWaitReason: Sendable, Equatable {
+    /// For a free place of its provider: other calls go first.
+    case turn
+    /// Before its next try, after a passing fault.
+    case retry
 }
 
 private func modelWait(_ events: [EventRecord]) -> (line: WorkNow, since: Double, step: Int?)? {
@@ -93,6 +104,9 @@ public func workNow(of chat: ChatProjection, run: String, stopping: Bool) -> Wor
     {
         return .waitingAway
     }
+    // A wait of the call itself stands over the words its last try left and over a sign of a call being written:
+    // while it waits, the model writes nothing.
+    if let wait: CallWait = chat.callWait[run] { return .callWait(wait.reason) }
     if chat.preparing[run] != nil { return .preparing }
     if let wait = modelWait(events) {
         // A reopened chat's tail need not contain the ask that its view still holds.
@@ -137,7 +151,7 @@ public func workSummary(of chat: ChatProjection, run: String) -> String? {
 public func summarySays(_ now: WorkNow) -> Bool {
     switch now {
     case .typing, .thinking, .preparing, .tool, .handoff, .told: true
-    case .queued, .writing, .waitingForYou, .waitingAway, .modelWait, .compacting, .stopping: false
+    case .queued, .writing, .waitingForYou, .waitingAway, .callWait, .modelWait, .compacting, .stopping: false
     }
 }
 

@@ -31,6 +31,9 @@ public enum StreamKind {
     /// The model of a run's open step writes a tool call, or no longer does (id 0, `{"step", "preparing"}`, item 4008):
     /// no call yet, only a sign that one comes.
     public static let preparation: String = "tool_preparation"
+    /// A run's open step waits for a free place of its provider or for its next try, or no longer does (id 0,
+    /// `{"step", "waiting"}` with a fixed reason or null, item 3892): nothing of the call itself.
+    public static let callWait: String = "model_call_wait"
     /// The end of what a command at work printed so far (id 0, `{"call_id", "text"}`, item 4021): each one whole, in
     /// place of the one before.
     public static let output: String = "tool_output"
