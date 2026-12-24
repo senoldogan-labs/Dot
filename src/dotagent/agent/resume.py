@@ -10,6 +10,9 @@ apart by how it ended, from the run's events (it finished, it was cut off while 
 its policy kind, from its tool's ``prepare``, which classifies a call and runs nothing: a call whose tool only reads
 may run again, any other may have changed something.
 
+The owner's next message in a chat whose newest run was blocked, failed or cut off is told so too
+(:func:`after_end_note`, item 4063), and the message decides whether to go on.
+
 A run the owner stopped goes on by hand too (item 2278): Continue resumes it as any other, and the owner's next
 message in its chat is told that it was stopped (:func:`after_stop_note`, in words of Dot's own), so that "go on" goes
 on from there and a question is answered without the work starting over. Before, such a run could only be tried again,
@@ -200,6 +203,17 @@ _HANDOFF_TEXT: dict[HandOff, str] = {
     ),
     "stopped": "The owner stopped the run that worked on this goal, and now says to go on with it.",
     "continued": "The owner said to continue the run that worked on this goal.",
+}
+
+
+# How a run ended, as :func:`after_end_note` says it.
+_ENDED_TEXT: dict[HandOff, str] = {
+    "blocked": "is blocked",
+    "failed": "failed",
+    "unverified": "ended not verified (its answer lists acts that no call of it was seen to hold)",
+    "partial": "ended partly done (an outcome the owner asked for was not delivered)",
+    "unaccepted": "ended not verified (the goal check did not accept its end, or could not check it)",
+    **{reason: f"was cut off ({text})" for reason, text in _CUT_OFF_TEXT.items()},
 }
 
 
@@ -519,27 +533,68 @@ def after_stop_note(steps: int, calls: Sequence[InterruptedCall]) -> str:
     parts: list[str] = [
         f"[system note] The owner stopped the run that was working in this chat, after {steps} "
         f"{'step' if steps == 1 else 'steps'}. The conversation above holds every step it took, with its goal and its "
-        "plan, and their results stand. The owner's message below says what they want now:\n"
-        "- It says to go on, repeats the goal or corrects it: go on from where that run stopped, with what the "
+        f"plan, and their results stand. {_what_the_message_asks('stopped')}"
+    ]
+    parts.extend(_interrupted_line(calls))
+    return "\n\n".join(parts)
+
+
+def after_end_note(
+    reason: HandOff, steps: int, calls: Sequence[InterruptedCall], takes_plan: bool, stopped: int
+) -> str:
+    """What stands in front of the owner's next message in a chat whose newest run was blocked, failed or cut off (item
+    4063): how it ended and after how many steps, what to do by what the message asks, and how the calls of the step it
+    was in ended. As :func:`after_stop_note`, it is Dot's own words and numbers, and the message decides: nothing in it
+    tells the run to go on. ``takes_plan`` says that the run is handed the open plan of the run that ended, whose open
+    steps would otherwise hold the finish of an answer to something else. ``stopped`` is how many process groups of
+    that run the daemon's start ended.
+    ``reason`` is any hand-off but the owner's stop and Continue, which have their own words."""
+    after: str = "before it took a step" if steps == 0 else f"after {steps} {'step' if steps == 1 else 'steps'}"
+    parts: list[str] = [
+        f"[system note] The run that was working in this chat {_ENDED_TEXT[reason]} {after}. The conversation above "
+        f"holds what it did, with its goal, and the results of its steps stand. {_what_the_message_asks('ended')}"
+    ]
+    if takes_plan:
+        parts.append(
+            "That run's plan is your plan now. If the message does not take its work up, mark its open steps skipped "
+            "and plan only what the message asks."
+        )
+    parts.extend(_interrupted_line(calls))
+    if stopped:
+        parts.append(
+            "Work it had going in the background was stopped when Dot started again and no longer runs: start it "
+            "again only if the message needs it."
+        )
+    return "\n\n".join(parts)
+
+
+def _what_the_message_asks(ended: str) -> str:
+    """The choices a note leaves to the owner's message; ``ended`` says what became of the run."""
+    return (
+        "The owner's message below says what they want now:\n"
+        f"- It says to go on, repeats the goal or corrects it: go on from where that run {ended}, with what the "
         "message changes. Do not start again, and do not repeat a step whose result is above; check first the state "
         "of what was in progress (a file half written, a page, a command, a helper).\n"
         "- It asks a question: answer it from what the conversation shows, and do not take the work up again unless "
         "the message asks for that.\n"
         "- It asks for something else: do that."
-    ]
+    )
+
+
+def _interrupted_line(calls: Sequence[InterruptedCall]) -> list[str]:
+    """How the calls of the step a run was in ended, as counts; nothing when none was cut off or left to start."""
     cut: int = sum(1 for call in calls if call.end == "cut_off")
     waiting: int = sum(1 for call in calls if call.end == "not_started")
-    if cut or waiting:
-        ended: list[str] = [
-            *([f"{cut} cut off while {'it' if cut == 1 else 'they'} ran"] if cut else []),
-            *([f"{waiting} not started"] if waiting else []),
-        ]
-        parts.append(
-            f"Of the calls of the step it was in, which the conversation shows as interrupted: {', '.join(ended)}. A "
-            "call that was cut off may have changed something unless it only reads: check the state before you run "
-            "it again."
-        )
-    return "\n\n".join(parts)
+    if not cut and not waiting:
+        return []
+    ended: list[str] = [
+        *([f"{cut} cut off while {'it' if cut == 1 else 'they'} ran"] if cut else []),
+        *([f"{waiting} not started"] if waiting else []),
+    ]
+    return [
+        f"Of the calls of the step it was in, which the conversation shows as interrupted: {', '.join(ended)}. A call "
+        "that was cut off may have changed something unless it only reads: check the state before you run it again."
+    ]
 
 
 def stopped_line(group: GroupRecord) -> str:

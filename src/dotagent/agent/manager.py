@@ -75,7 +75,7 @@ from dotagent.agent.lanes import (
     split_quote,
 )
 from dotagent.agent.limits import over_the_hop_limit
-from dotagent.agent.loop import AgentRun, RunOpening, RunOutcome, run_agent
+from dotagent.agent.loop import AgentRun, RunOpening, RunOutcome, TakenPlan, run_agent
 from dotagent.agent.loop_state import LoopState, load_loop_state
 from dotagent.agent.mode_words import resolve_mode_with_reason, resolved_mode
 from dotagent.agent.orders import WorkDesk
@@ -94,7 +94,7 @@ from dotagent.agent.parking import (
 )
 from dotagent.agent.phases import hold_reason_for_cutoff, shown_status
 from dotagent.agent.picks import picked_groups, picks_problems
-from dotagent.agent.plan import EMPTY_PLAN, PLAN_EVENT, plan_from_event
+from dotagent.agent.plan import EMPTY_PLAN, PLAN_EVENT, PlanPayload, open_steps, plan_event_data, plan_from_event
 from dotagent.agent.playbooks import (
     PlaybookEntry,
     list_playbooks,
@@ -144,6 +144,7 @@ from dotagent.agent.resume import (
     HandOff,
     InterruptedCall,
     Resumption,
+    after_end_note,
     after_stop_note,
     can_resume,
     cut_by_restart,
@@ -1528,10 +1529,12 @@ class RunManager:
         the main model. ``tainted`` starts the run untrusted (:attr:`RunOpening.tainted`): what it reads, a photo the
         owner showed Dot among it (item 2844), may carry words no one the owner trusts wrote."""
         ref: ModelRef = parse_model_ref(model if model is not None else self.main_model())
+        taken_plan: TakenPlan | None = None
         if model_text is None:
-            # The owner's message to a chat whose run they stopped is told so, in front of their words (item 2278).
-            stopped_note: str | None = await self._said_after_stop(thread_id, source, parent_run_id)
-            model_text = None if stopped_note is None else f"{stopped_note}\n\n{goal}"
+            # The owner's message is told how the chat's newest run ended, in front of their words (items 2278, 4063).
+            said: tuple[str, TakenPlan | None] | None = await self._said_after_end(thread_id, source, parent_run_id)
+            if said is not None:
+                model_text, taken_plan = f"{said[0]}\n\n{goal}", said[1]
         _check_proof(proof, mode, ref, self._runtime.config.shell.max_timeout_s)
         await self.check_model_answers(ref)
         _check_speed(ref, speed)
@@ -1558,6 +1561,7 @@ class RunManager:
                 picks=picks,
                 owner_words=owner_words,
                 proof=proof,
+                taken_plan=taken_plan,
                 mode_audit=mode_audit,
                 tainted=tainted,
             ),
@@ -2105,10 +2109,12 @@ class RunManager:
         ``picks`` are as for :meth:`start_picked`: a server the agent's bounds leave out is refused."""
         bounds: AgentBounds = agent_bounds(agent, model, effort, approvals)
         agent_ref: ModelRef = parse_model_ref(bounds.model if bounds.model is not None else self.main_model())
+        taken_plan: TakenPlan | None = None
         if model_text is None:
-            # As for a chat with Dot: the owner's message after a run they stopped is told so (item 2278).
-            stopped_note: str | None = await self._said_after_stop(thread_id, source, None)
-            model_text = None if stopped_note is None else f"{stopped_note}\n\n{goal}"
+            # As for a chat with Dot: the owner's message is told how the chat's newest run ended.
+            said: tuple[str, TakenPlan | None] | None = await self._said_after_end(thread_id, source, None)
+            if said is not None:
+                model_text, taken_plan = f"{said[0]}\n\n{goal}", said[1]
         await self.check_model_answers(agent_ref)
         _check_speed(agent_ref, speed)
         if bounds.effort is not None:
@@ -2133,6 +2139,7 @@ class RunManager:
                 carried=(),
                 picks=picks,
                 owner_words=message_words(goal, source),
+                taken_plan=taken_plan,
                 mode_audit=mode_audit,
             ),
             agent.id,
@@ -6117,17 +6124,34 @@ class RunManager:
         alone."""
         return after_stop_note(old.steps, await interrupted_calls(self._runtime, old))
 
-    async def _said_after_stop(self, thread_id: str | None, source: str, parent_run_id: str | None) -> str | None:
-        """The note in front of a message of the owner's that starts a run in a chat whose newest run they stopped
-        (item 2278); ``None`` for any other start: a new chat, a run another run starts, a schedule's, a watcher's, a
-        code review's or an eval's, and a chat whose newest run ended any other way (a message the queue or a channel
-        hands on has the note of :meth:`_continuation` already)."""
+    async def _said_after_end(
+        self, thread_id: str | None, source: str, parent_run_id: str | None
+    ) -> tuple[str, TakenPlan | None] | None:
+        """The note in front of a message of the owner's that starts a run in a chat whose newest run was blocked,
+        failed, cut off or stopped by them (items 2278 and 4063), and the plan the run takes from that run: its own,
+        when it has open steps and the run was not stopped. ``None`` for any other start: a new chat, a run another run
+        starts, a schedule's, a watcher's, a code review's or an eval's, a message a channel starts a run with, a chat
+        whose newest run ended done, and one whose newest run is a schedule's firing that was cut off, which the
+        schedule's own session carries. A message from the queue has the note of :meth:`_continuation` instead."""
         if thread_id is None or parent_run_id is not None or source not in _SAID_SOURCES:
             return None
         newest: list[RunRecord] = await self._runtime.store.list_runs(1, thread_id)
-        if not newest or handoff_of(newest[0]) != "stopped":
+        if not newest:
             return None
-        return await self._stopped_note(newest[0])
+        old: RunRecord = newest[0]
+        reason: HandOff | None = None if old.source == SCHEDULE_SOURCE else handoff_of(old)
+        if reason is None:
+            return None
+        if reason == "stopped":
+            return await self._stopped_note(old), None
+        calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+        event: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
+        plan: PlanPayload = EMPTY_PLAN if event is None else plan_from_event(event)
+        # Its steps alone: the targets of the old task would be what the goal check holds an answer to another one to.
+        steps: PlanPayload = plan.model_copy(update={"targets": ""})
+        taken: TakenPlan | None = TakenPlan(from_run_id=old.id, plan=steps) if open_steps(plan.steps) else None
+        stopped: int = len(self._stopped_groups.get(old.id, []))
+        return after_end_note(reason, old.steps, calls, taken is not None, stopped), taken
 
     async def _resume(self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool) -> RunRecord:
         """:meth:`_go_on` on the chat's model when the owner picked another one since the run started (item 2071),
@@ -6714,15 +6738,22 @@ class RunManager:
         if parent is not None and parent.gate.tainted:
             return True
         # The run it resumes is one thing it goes on from; the owner's message after a run that failed goes on from it
-        # with the skills picked for the message, which are in its first message all the same (item 2521).
-        if parent is None and opening.resumed is not None:
-            resumed_id: str = opening.resumed.from_run_id
-            if await self._ended_tainted(resumed_id):
+        # with the skills picked for the message, which are in its first message all the same (item 2521). The run whose
+        # plan it takes (item 4063) is another: the plan is that run's words.
+        earlier_id: str | None = (
+            opening.taken_plan.from_run_id
+            if opening.taken_plan is not None
+            else opening.resumed.from_run_id
+            if parent is None and opening.resumed is not None
+            else None
+        )
+        if earlier_id is not None:
+            if await self._ended_tainted(earlier_id):
                 return True
             # The handoff puts the earlier goal in front of the new message. A removed post start's words do not become
             # the owner's, even if an older Dot did not mark them. An origin pruned away is judged by the taint kept for
             # the run before pruning (_ended_tainted above), so the owner's own chain stays clean.
-            if await stored_origin_source(self._runtime, resumed_id) in UNTRUSTED_REPLAY_SOURCES:
+            if await stored_origin_source(self._runtime, earlier_id) in UNTRUSTED_REPLAY_SOURCES:
                 return True
         if parent is None and source == BACKGROUND_SOURCE:
             # A chat that a rewind emptied cannot say how its last run ended: its notice starts tainted.
@@ -6732,6 +6763,11 @@ class RunManager:
             if await self._ended_tainted(run_id):
                 return True
         return await self._picked_third_party_skill(opening.picks.skills)
+
+    async def _keep_taken_plan(self, run_id: str, opening: RunOpening) -> None:
+        """Make the plan the run takes (item 4063) its own, whichever program works it."""
+        if opening.taken_plan is not None:
+            await self._runtime.bus.emit(run_id, PLAN_EVENT, plan_event_data(opening.taken_plan.plan), True)
 
     async def _picked_third_party_skill(self, names: Sequence[str]) -> bool:
         """Whether one of the skills the owner picked for a message is a learned one whose record says it may carry
@@ -6991,6 +7027,7 @@ class RunManager:
             # the chat's runs again, among which newer ones may stand by then.
             hidden: bool = marked_by is not None and unattended and not unattended_origin(origin, opener)
             await self._keep_start_marks(run.id, spoken, hidden, opening.wait_noted)
+            await self._keep_taken_plan(run.id, opening)
             await self._keep_asks(gate, parent, parent_run_id, thread_id, source)
             # The owner wrote in the chat, and their run is about to start: what a deleted run left marked there is
             # theirs to have read now (item 952). Cleared before the run's task starts, as every write of its start is
