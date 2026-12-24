@@ -87,6 +87,59 @@ enum StepGroup: Identifiable, Equatable {
     }
 }
 
+/// Developer mode's stretch of steps (item 4096), one line in the chat.
+struct FlowStretch: Equatable {
+    let steps: [TranscriptItem]
+
+    var calls: [ToolEntry] { steps.compactMap { if case .tool(let entry) = $0 { entry } else { nil } } }
+
+    /// The steps that are over: a call at work was not done yet, and one that waits for the owner's yes may never be.
+    var ended: [TranscriptItem] { steps.filter { if case .tool(let entry) = $0 { entry.state != .running } else { true } } }
+
+    /// The call at work the live line says: the newest, a file read or a search giving way to another tool.
+    var atWork: ToolEntry? {
+        let running: [ToolEntry] = calls.filter { $0.state == .running }
+        return running.last { $0.kind != .read && $0.kind != .search && $0.tool != "web_search" } ?? running.last
+    }
+}
+
+/// What a block of steps draws in developer mode (item 4096), in the order it came. A call keeps its own row, and ends
+/// the stretch before it, when it hands work to a helper, or when it is at work and no live line says it.
+enum FlowPart: Identifiable, Equatable {
+    case stretch(FlowStretch)
+    case row(ToolEntry)
+
+    var id: String {
+        switch self {
+        case .stretch(let stretch): "stretch:\(stretch.steps.first?.id ?? "")"
+        case .row(let entry): entry.id
+        }
+    }
+
+    /// Whether the part is a line that can say a call at work.
+    var saysACallAtWork: Bool { if case .stretch(let stretch) = self { stretch.atWork != nil } else { false } }
+
+    /// `live`: a stretch of the block says its call at work. Pure.
+    static func of(_ rows: [TranscriptItem], live: Bool) -> [FlowPart] {
+        var parts: [FlowPart] = []
+        var steps: [TranscriptItem] = []
+        func endStretch() {
+            if !steps.isEmpty { parts.append(.stretch(FlowStretch(steps: steps))) }
+            steps = []
+        }
+        for row in rows {
+            if case .tool(let entry) = row, entry.kind == .helper || (entry.state == .running && !live) {
+                endStretch()
+                parts.append(.row(entry))
+            } else {
+                steps.append(row)
+            }
+        }
+        endStretch()
+        return parts
+    }
+}
+
 /// A stretch of steps, no gap between them. A group of steps that went through starts folded, while the run works and
 /// after (item 4075); the owner's own tap on it stays while steps go on coming in.
 struct StepRun: View {
@@ -166,8 +219,6 @@ struct WorkToolRow: View {
     let entry: ToolEntry
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
     @State private var open: Bool = false
-    /// The file of a chip that was tapped: it shows in its preview sheet (item 2781).
-    @State private var shownFile: OpenedFile?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.transcriptPinned) private var transcriptPinned
@@ -245,7 +296,7 @@ struct WorkToolRow: View {
             // The files the call wrote or says it made, read once per drawing of the row.
             let files: [String] = stepFiles(entry)
             if !files.isEmpty {
-                fileChips(files).iconSlotIndent().padding(.bottom, Space.xxs)
+                StepFileChips(files: files).iconSlotIndent().padding(.bottom, Space.xxs)
             }
             if open, !detail.isEmpty {
                 StepCard(entry: entry, points: terminalSize)
@@ -255,33 +306,6 @@ struct WorkToolRow: View {
             if !entry.images.isEmpty { PictureStrip(names: entry.images).padding(.vertical, Space.xxs) }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
-        .sheet(item: $shownFile) { file in FilePreviewSheet(path: file.path, close: { shownFile = nil }) }
-    }
-
-    /// A chip for each file the call named, which opens it in place: a note written, a recording, a download, a screenshot
-    /// or an export (the owner, 2026-12-07: every file a chat names opens).
-    private func fileChips(_ files: [String]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Space.xs) {
-                ForEach(files, id: \.self) { path in
-                    let name: String = (path as NSString).lastPathComponent
-                    Button { shownFile = OpenedFile(path: path) } label: {
-                        AppLabel(name, systemImage: fileSymbol(answerFileKind(path)), textStyle: .footnote)
-                            .textRole(.label).foregroundStyle(Tone.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                            .padding(.horizontal, Space.s)
-                            .frame(minHeight: Metric.toolRow)
-                            .background(Tone.nested, in: rounded(Radius.inner))
-                            .frame(minWidth: Metric.hit, minHeight: Metric.hit)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Show file \(name)", comment: "VoiceOver: opens a file a step wrote or made; the argument is its name"))
-                    .accessibilityIdentifier("step.file")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder private var line: some View {
@@ -307,6 +331,39 @@ struct WorkToolRow: View {
         case .failed: return String(localized: "\(words), failed", comment: "VoiceOver: a tool call that failed; the argument is its line")
         case .steered: return String(localized: "\(words), redirected", comment: "VoiceOver: a tool call Dot's rule sent another way; the argument is its line")
         }
+    }
+}
+
+/// A chip for each file a call named, which opens it in place: a note written, a recording, a download, a screenshot
+/// or an export (the owner, 2026-12-07: every file a chat names opens).
+struct StepFileChips: View {
+    let files: [String]
+    /// The file of a chip that was tapped: it shows in its preview sheet (item 2781).
+    @State private var shownFile: OpenedFile?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Space.xs) {
+                ForEach(files, id: \.self) { path in
+                    let name: String = (path as NSString).lastPathComponent
+                    Button { shownFile = OpenedFile(path: path) } label: {
+                        AppLabel(name, systemImage: fileSymbol(answerFileKind(path)), textStyle: .footnote)
+                            .textRole(.label).foregroundStyle(Tone.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                            .padding(.horizontal, Space.s)
+                            .frame(minHeight: Metric.toolRow)
+                            .background(Tone.nested, in: rounded(Radius.inner))
+                            .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Show file \(name)", comment: "VoiceOver: opens a file a step wrote or made; the argument is its name"))
+                    .accessibilityIdentifier("step.file")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .sheet(item: $shownFile) { file in FilePreviewSheet(path: file.path, close: { shownFile = nil }) }
     }
 }
 
@@ -945,17 +1002,7 @@ struct ThoughtRow: View {
             .accessibilityValue(open ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure") : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
             .accessibilityHint(String(localized: "Shows the whole thinking", comment: "VoiceOver hint of a thinking row"))
             if open {
-                Group {
-                    if OutputBox.isLong(text) {
-                        OutputBox(text: text, role: .footnote, points: 0, ink: Tone.secondary, anchorsAtEnd: live)
-                    } else {
-                        Text(thoughtWords(text)).textRole(.footnote).foregroundStyle(Tone.text).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .iconSlotIndent()
-                .padding(.bottom, Space.s)
-                .transition(.opacity)
+                ThoughtBox(text: text, live: live)
             }
         }
         .animation(motionAnimation(.disclosure, reduceMotion: reduceMotion), value: open)
@@ -965,6 +1012,26 @@ struct ThoughtRow: View {
         live
             ? String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
             : String(localized: "Thought", comment: "Work log: a step's thinking, folded")
+    }
+}
+
+/// The whole of a thought under its opened row, in a box that scrolls in itself past 210 pt.
+struct ThoughtBox: View {
+    let text: String
+    let live: Bool
+
+    var body: some View {
+        Group {
+            if OutputBox.isLong(text) {
+                OutputBox(text: text, role: .footnote, points: 0, ink: Tone.secondary, anchorsAtEnd: live)
+            } else {
+                Text(thoughtWords(text)).textRole(.footnote).foregroundStyle(Tone.text).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .iconSlotIndent()
+        .padding(.bottom, Space.s)
+        .transition(.opacity)
     }
 }
 

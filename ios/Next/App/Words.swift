@@ -37,6 +37,69 @@ func foldWords(_ fold: WorkFold, locale: Locale) -> String {
     return String(localized: "Worked for \(took)", bundle: wordsBundle(locale), locale: locale, comment: "Work fold: how long a stretch of work took; the argument is a duration")
 }
 
+/// Developer mode's line of a run's work (item 4096), at `now`.
+func runLineWords(_ span: RunSpan, now: Date, locale: Locale) -> String {
+    let bundle: Bundle = wordsBundle(locale)
+    switch span {
+    case .working(let since):
+        let took: String = durationWords(max(0, Int(now.timeIntervalSince1970 - since)), locale: locale)
+        return String(localized: "Working for \(took)", bundle: bundle, locale: locale, comment: "Developer mode, the line of a run at work: how long it has run; the argument is a duration")
+    case .worked(let seconds):
+        return String(localized: "Worked for \(durationWords(seconds, locale: locale))", bundle: bundle, locale: locale, comment: "Work fold: how long a stretch of work took; the argument is a duration")
+    case .stopped(let seconds):
+        return String(localized: "You stopped after \(durationWords(seconds, locale: locale))", bundle: bundle, locale: locale, comment: "Developer mode, the line of a run the owner stopped; the argument is a duration")
+    case .continued(let seconds):
+        return String(localized: "Continued for \(durationWords(seconds, locale: locale))", bundle: bundle, locale: locale, comment: "Developer mode, the line of the work after a message sent into the run; the argument is a duration")
+    }
+}
+
+/// Developer mode's line of a summary of the older part of the chat (item 4096), with the prompt's size before and after.
+func compactionWords(before: Int?, after: Int?, locale: Locale) -> String {
+    let bundle: Bundle = wordsBundle(locale)
+    guard let before, let after else {
+        return String(localized: "Context compacted", bundle: bundle, locale: locale, comment: "Developer mode: the older part of the chat was summarised")
+    }
+    return String(
+        localized: "Context compacted · \(tokenWords(before, locale: locale)) → \(tokenWords(after, locale: locale)) tokens", bundle: bundle,
+        locale: locale, comment: "Developer mode: the older part of the chat was summarised; the arguments are the prompt's size before and after")
+}
+
+/// The line of a stretch of steps once they are done (item 4096): one call as its row says it, one thought by its own
+/// words, else what was done.
+func stretchWords(_ steps: [TranscriptItem], locale: Locale) -> String {
+    let calls: [ToolEntry] = steps.compactMap { if case .tool(let entry) = $0 { entry } else { nil } }
+    let thoughts: [String] = steps.compactMap { if case .thought(_, let text, _) = $0 { text } else { nil } }
+    if calls.count == 1 { return toolLine(calls[0]) }
+    if !calls.isEmpty { return doneWords(calls, locale: locale) }
+    let thought: String = String(localized: "Thought", bundle: wordsBundle(locale), locale: locale, comment: "Work log: a step's thinking, folded")
+    if thoughts.count == 1 { return thoughtHeadline(thoughts[0]) ?? thought }
+    return String(
+        localized: "Thought (×\(thoughts.count))", bundle: wordsBundle(locale), locale: locale,
+        comment: "Developer mode: several thoughts in one folded line; the argument is how many")
+}
+
+/// A thought in the few words a line has: its newest bold heading, else its first sentence; no markdown marks. Pure.
+func thoughtHeadline(_ text: String) -> String? {
+    let lines: [String] = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    if let heading: String = lines.last(where: { $0.count > 4 && $0.hasPrefix("**") && $0.hasSuffix("**") }) { return plainWords(heading) }
+    guard let line: String = thoughtPreview(text, live: false) else { return nil }
+    let sentence: Substring = line.range(of: #"[.!?…](?=\s|$)"#, options: .regularExpression).map { line[..<$0.upperBound] } ?? line[...]
+    return sentence.hasSuffix(".") ? String(sentence.dropLast()) : String(sentence)
+}
+
+/// The headline of a thought still being written, from what is whole of it: it changes with a line, not with a word. Pure.
+func liveThoughtHeadline(_ text: String) -> String? {
+    if let newline: String.Index = text.lastIndex(where: \.isNewline) { return thoughtHeadline(String(text[..<newline])) }
+    return text.range(of: #"[.!?…](\s|$)"#, options: .regularExpression) == nil ? nil : thoughtHeadline(text)
+}
+
+/// What a call at work does, in the present tense (item 4096).
+func runningWords(_ entry: ToolEntry) -> String {
+    if entry.waitsAwayUpTo != nil || isDotTool(entry) { return toolLine(entry) }
+    if !entry.title.isEmpty { return entry.title }
+    return callPhrase(HelperStep(tool: entry.tool, target: entry.target, line: "", at: entry.startedAt))
+}
+
 /// The composer's placeholder in a bot's chat (item 3620): "Message Scout" in English, and in Turkish the name with
 /// its dative suffix, "Scout'a yaz" / "Dot'a yaz" — a format string cannot carry the suffix, so Turkish is built
 /// here and the catalog's Turkish for "Message %@" is only the fallback a mismatched bundle would read.
@@ -425,7 +488,11 @@ func toolGroupWords(_ entries: [ToolEntry], locale: Locale) -> String {
         counts[kind, default: 0] += 1
     }
     let bundle: Bundle = wordsBundle(locale)
-    let parts: [String] = order.map { kindPhrase($0, counts[$0] ?? 0, bundle: bundle, locale: locale) }
+    return sentence(order.map { kindPhrase($0, counts[$0] ?? 0, bundle: bundle, locale: locale) }, bundle: bundle, locale: locale)
+}
+
+/// "A, B and C" of `parts`, its first letter capital.
+private func sentence(_ parts: [String], bundle: Bundle, locale: Locale) -> String {
     let sentence: String
     if parts.count <= 1 {
         sentence = parts.first ?? ""
@@ -434,6 +501,36 @@ func toolGroupWords(_ entries: [ToolEntry], locale: Locale) -> String {
         sentence = String(localized: "\(head) and \(parts[parts.count - 1])", bundle: bundle, locale: locale, comment: "Work log: the last part of a group of tool calls joined to the others; the arguments are the parts")
     }
     return sentence.prefix(1).uppercased(with: locale) + sentence.dropFirst()
+}
+
+/// What the calls of a stretch did (item 4096): at most two kinds, the ones that changed something first, told in the
+/// order they first came, and the other calls counted. A file read or changed counts once.
+private func doneWords(_ calls: [ToolEntry], locale: Locale) -> String {
+    let kinds: [String] = calls.map { $0.tool == "message_agent" ? "handoff" : groupKind($0) }
+    var order: [String] = []
+    for kind in kinds where !order.contains(kind) { order.append(kind) }
+    let picked: [String] = order.enumerated().sorted { (kindRank($0.element), $0.offset) < (kindRank($1.element), $1.offset) }.prefix(2)
+        .sorted { $0.offset < $1.offset }.map(\.element)
+    let bundle: Bundle = wordsBundle(locale)
+    var parts: [String] = picked.map { kind in
+        let of: [ToolEntry] = zip(calls, kinds).filter { $0.1 == kind }.map(\.0)
+        let files: Bool = kind == "read" || kind == "edit"
+        let count: Int = files ? Set(of.map { $0.target.isEmpty ? $0.id : $0.target }).count : of.count
+        return kindPhrase(kind, count, bundle: bundle, locale: locale)
+    }
+    let others: Int = kinds.filter { !picked.contains($0) }.count
+    if others > 0 {
+        parts.append(String(localized: "\(others) other steps", bundle: bundle, locale: locale, comment: "Developer mode: the calls of a folded line that are not named; the argument is how many"))
+    }
+    return sentence(parts, bundle: bundle, locale: locale)
+}
+
+private func kindRank(_ kind: String) -> Int {
+    switch kind {
+    case "command", "edit", "handoff": 0
+    case "read", "search", "web_search", "web": 1
+    default: 2
+    }
 }
 
 /// The kind a tool call counts under in a group's line.
@@ -462,6 +559,7 @@ private func kindPhrase(_ kind: String, _ count: Int, bundle: Bundle, locale: Lo
     case "web": String(localized: "opened \(count) pages", bundle: bundle, locale: locale, comment: "Work log group: pages opened; the argument is how many")
     case "screen": String(localized: "took \(count) steps on the Mac", bundle: bundle, locale: locale, comment: "Work log group: steps on the Mac's screen; the argument is how many")
     case "wait": String(localized: "waited \(count) times", bundle: bundle, locale: locale, comment: "Work log group: waits; the argument is how many")
+    case "handoff": String(localized: "handed over \(count) jobs", bundle: bundle, locale: locale, comment: "Work log group: work handed to agents; the argument is how many")
     case "helper": String(localized: "started \(count) helpers", bundle: bundle, locale: locale, comment: "Work log group: helpers started; the argument is how many")
     default: String(localized: "used \(count) tools", bundle: bundle, locale: locale, comment: "Work log group: other tools; the argument is how many")
     }

@@ -9,6 +9,12 @@
     enum ChatFixture: String, CaseIterable {
         /// A finished turn folded, a working turn with tool rows and a screenshot, a plan, helpers, a table and code.
         case work = "n2-chat"
+        /// Developer mode's run at work (item 4096; `-developerMode YES`): a failed step and a thought, a helper's row, and a
+        /// command at work.
+        case devflow = "n2-devflow"
+        /// Developer mode's ended runs (item 4096): words on the way and two summaries, a message that continued a run,
+        /// and a stopped run, the newest.
+        case devflowDone = "n2-devflow-done"
         /// The working chat while its model's thinking is written (item 2240): with the steps opened from the live line, the
         /// stream's "Thinking" row stands alone and the line only folds them back.
         case thinking = "n2-thinking"
@@ -493,6 +499,87 @@
                 ].joined(separator: ",") + "]"
         }
 
+        /// The view of `runs` as a chat with nothing waiting.
+        private func devflowChatJSON(_ runs: [String], now: Double) -> String {
+            """
+            {"revision":1,"thread":{"id":"thr_fixture","title":"Site build","source":"phone","created_at":\(now - 4000),"updated_at":\(now),"agent_id":null},"summary":null,"runs":[\(runs.joined(separator: ","))],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,"queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[]}
+            """
+        }
+
+        private func devflowRunJSON(_ id: String, goal: String, status: String, start: Double, end: Double?) -> String {
+            """
+            {"id":"\(id)","thread_id":"thr_fixture","goal":"\(goal)","mode":"task","model":"claude_code:opus","status":"\(status)","created_at":\(start),"finished_at":\(end.map { String($0) } ?? "null"),"result":"","parent_run_id":null,"source":"phone","effort":"medium","input_tokens":1200,"output_tokens":240,"approvals":"auto"}
+            """
+        }
+
+        private func devflowViewJSON(now: Double) -> String {
+            devflowChatJSON(
+                [devflowRunJSON("run_b", goal: "Run the unit tests and fix what fails.", status: "running", start: now - 80, end: nil)], now: now)
+        }
+
+        private func devflowEventsJSON(now: Double) -> String {
+            let at: Double = now - 80
+            return "["
+                + [
+                    #"{"id":1,"run_id":"run_b","ts":\#(at + 2),"kind":"tool_call","data":{"call_id":"d1","tool":"read_file","args":{"path":"~/Projects/site/roadmap/4096.md"}}}"#,
+                    #"{"id":2,"run_id":"run_b","ts":\#(at + 4),"kind":"tool_result","data":{"call_id":"d1","ok":true,"text":"Developer mode"}}"#,
+                    #"{"id":3,"run_id":"run_b","ts":\#(at + 6),"kind":"tool_call","data":{"call_id":"d2","tool":"shell","args":{"command":"rg -n flaky Tests"}}}"#,
+                    #"{"id":4,"run_id":"run_b","ts":\#(at + 8),"kind":"tool_result","data":{"call_id":"d2","ok":true,"text":"Tests/CalendarTests.swift:14"}}"#,
+                    #"{"id":5,"run_id":"run_b","ts":\#(at + 12),"kind":"assistant","data":{"text":"One calendar test reads the clock; I will run the whole suite.","thinking":"**Finding the failing test**\nOne test reads the clock.","step":2}}"#,
+                    #"{"id":6,"run_id":"run_b","ts":\#(at + 20),"kind":"tool_call","data":{"call_id":"d3","tool":"shell","args":{"command":"swift test --filter Calendar","description":"Run the calendar tests"}}}"#,
+                    #"{"id":7,"run_id":"run_b","ts":\#(at + 40),"kind":"tool_result","data":{"call_id":"d3","ok":false,"text":"1 test failed"}}"#,
+                    #"{"id":8,"run_id":"run_b","ts":\#(at + 42),"kind":"assistant","data":{"text":"","thinking":"The test compares today with a fixed date. A frozen clock fixes it.","step":3}}"#,
+                    #"{"id":9,"run_id":"run_b","ts":\#(at + 44),"kind":"tool_call","data":{"call_id":"d4","tool":"delegate","args":{"goal":"Check the other date tests"}}}"#,
+                    #"{"id":10,"run_id":"run_b","ts":\#(at + 46),"kind":"tool_result","data":{"call_id":"d4","ok":true,"text":"started"}}"#,
+                    #"{"id":11,"run_id":"run_b","ts":\#(at + 50),"kind":"tool_call","data":{"call_id":"d5","tool":"write_file","args":{"path":"~/Projects/site/Tests/CalendarTests.swift"}}}"#,
+                    #"{"id":12,"run_id":"run_b","ts":\#(at + 52),"kind":"tool_result","data":{"call_id":"d5","ok":true,"text":"written"}}"#,
+                    #"{"id":13,"run_id":"run_b","ts":\#(at + 60),"kind":"tool_call","data":{"call_id":"d6","tool":"shell","args":{"command":"swift test","description":"Running the unit tests"}}}"#,
+                ].joined(separator: ",") + "]"
+        }
+
+        private func devflowDoneViewJSON(now: Double) -> String {
+            devflowChatJSON(
+                [
+                    devflowRunJSON("run_a", goal: "Find out why the site's build fails on CI and fix it.", status: "done", start: now - 3000, end: now - 2920),
+                    devflowRunJSON("run_c", goal: "Add the fix to the changelog.", status: "done", start: now - 2000, end: now - 1930),
+                    devflowRunJSON("run_s", goal: "Check every page's links.", status: "cancelled", start: now - 600, end: now - 520),
+                ], now: now)
+        }
+
+        private func devflowDoneEventsJSON(now: Double) -> String {
+            var events: [String] = []
+            func add(_ run: String, _ ts: Double, _ kind: String, _ data: String) {
+                events.append(#"{"id":\#(events.count + 1),"run_id":"\#(run)","ts":\#(ts),"kind":"\#(kind)","data":\#(data)}"#)
+            }
+            func step(_ run: String, _ ts: Double, _ call: String, _ tool: String, _ args: String, ok: Bool) {
+                add(run, ts, "tool_call", #"{"call_id":"\#(call)","tool":"\#(tool)","args":\#(args)}"#)
+                add(run, ts + 4, "tool_result", #"{"call_id":"\#(call)","ok":\#(ok),"text":"done"}"#)
+            }
+            let summary: (Int, Int) -> String = { #"{"method":"model","check":{"ok":true},"tokens_before":\#($0),"tokens_after":\#($1)}"# }
+            let a: Double = now - 3000
+            step("run_a", a + 2, "a1", "read_file", #"{"path":"~/Projects/site/.github/workflows/ci.yml"}"#, ok: true)
+            step("run_a", a + 8, "a2", "shell", #"{"command":"npm run build"}"#, ok: false)
+            add("run_a", a + 14, "assistant", #"{"text":"CI pins Node 18; the lock file needs Node 22.","step":1}"#)
+            add("run_a", a + 20, "compacted", summary(182_000, 24_000))
+            step("run_a", a + 24, "a3", "write_file", #"{"path":"~/Projects/site/.github/workflows/ci.yml"}"#, ok: true)
+            add("run_a", a + 30, "compacted", summary(150_000, 21_000))
+            step("run_a", a + 40, "a4", "shell", #"{"command":"npm test"}"#, ok: true)
+            add("run_a", a + 80, "run_finished", #"{"status":"done","result":"CI uses Node 22 now; the build and the tests pass."}"#)
+            let c: Double = now - 2000
+            step("run_c", c + 2, "c1", "read_file", #"{"path":"~/Projects/site/CHANGELOG.md"}"#, ok: true)
+            step("run_c", c + 12, "c2", "write_file", #"{"path":"~/Projects/site/CHANGELOG.md"}"#, ok: true)
+            add("run_c", c + 30, "steer", #"{"text":"Bump the version too."}"#)
+            add("run_c", c + 30, "steer_seen", #"{"reaction":"👋"}"#)
+            step("run_c", c + 40, "c3", "write_file", #"{"path":"~/Projects/site/package.json"}"#, ok: true)
+            step("run_c", c + 50, "c4", "shell", #"{"command":"npm version patch"}"#, ok: true)
+            add("run_c", c + 70, "run_finished", #"{"status":"done","result":"The changelog has the fix and the version is 1.4.1."}"#)
+            let s: Double = now - 600
+            step("run_s", s + 2, "s1", "shell", #"{"command":"ls pages"}"#, ok: true)
+            step("run_s", s + 20, "s2", "browser_open", #"{"url":"https://example.com/page1"}"#, ok: false)
+            add("run_s", s + 80, "run_finished", #"{"status":"cancelled","result":"The run was stopped."}"#)
+            return "[" + events.joined(separator: ",") + "]"
+        }
+
         /// `n2-steps-fold` (item 4019): one run at work, the same run done, then a second run at work.
         private func stepsFoldViewJSON(now: Double, phase: StepsFoldPhase) -> String {
             let first: String = phase == .working
@@ -545,6 +632,8 @@
 
         private func viewJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
             if self == .stepsFold { return stepsFoldViewJSON(now: now, phase: phase) }
+            if self == .devflow { return devflowViewJSON(now: now) }
+            if self == .devflowDone { return devflowDoneViewJSON(now: now) }
             if self == .emptyChat { return emptyChatViewJSON(now: now) }
             if self == .ticks { return ticksViewJSON(now: now) }
             if self == .failedEnds { return failedEndsViewJSON(now: now) }
@@ -601,6 +690,8 @@
 
         private func eventsJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
             if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
+            if self == .devflow { return devflowEventsJSON(now: now) }
+            if self == .devflowDone { return devflowDoneEventsJSON(now: now) }
             if self == .emptyChat { return "[]" }
             if self == .modelWait {
                 return #"[{"id":19,"run_id":"run_b","ts":\#(now - 3),"kind":"first_words","data":{"text":"Looking into it…"}},{"id":20,"run_id":"run_b","ts":\#(now),"kind":"model_waiting","data":{"spent":"rate limited","retry_in_s":600,"offline":null}}]"#

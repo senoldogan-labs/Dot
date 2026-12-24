@@ -753,6 +753,7 @@ private func holds(_ item: TranscriptItem, _ wanted: String) -> Bool {
     // Dot's first words (item 2018) are found as the row says them.
     case .firstWords(_, let text): firstWordsText(text).localizedStandardContains(wanted)
     case .work(let fold): fold.items.contains { holds($0, wanted) }
+    case .runLine(let line): line.items.contains { holds($0, wanted) }
     default: false
     }
 }

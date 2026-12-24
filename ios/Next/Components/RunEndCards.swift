@@ -15,6 +15,8 @@ import SwiftUI
 struct RunEndCard: View {
     enum Ending: Equatable {
         case ended(status: String, detail: String)
+        /// A stop that the run's own line says (developer mode, item 4096): no title.
+        case stopped(detail: String)
         case limit(resetsAt: Double?)
     }
 
@@ -226,9 +228,10 @@ struct RunEndCard: View {
         return String(localized: "Continue", comment: "Run end card: goes on from where the run stopped")
     }
 
-    private func title(_ offer: EndOffer) -> String {
+    private func title(_ offer: EndOffer) -> String? {
         if let cut = offer.cutOff { return cutOffWords(cut) }
         switch ending {
+        case .stopped: return nil
         case .limit:
             return String(localized: "The Claude plan's usage limit was reached", comment: "Usage limit card title")
         case .ended(let status, _):
@@ -253,7 +256,7 @@ struct RunEndCard: View {
             guard let resetsAt else { return String(localized: "It resets within a few hours.", comment: "Usage limit card when the plan did not say when") }
             let clock: String = clockWords(Date(timeIntervalSince1970: resetsAt), format: TimestampFormat.current(.standard), locale: .current)
             return String(localized: "It resets at \(clock).", comment: "Usage limit card; the argument is the clock time")
-        case .ended(_, let detail):
+        case .ended(_, let detail), .stopped(let detail):
             if offer.cutOff != nil { return String(localized: "Continue picks it up where it was cut off.", comment: "Run end card of a run a restart cut off") }
             return detail.isEmpty ? nil : detail
         }

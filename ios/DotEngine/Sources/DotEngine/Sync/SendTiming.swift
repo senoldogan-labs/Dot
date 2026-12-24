@@ -26,7 +26,7 @@ public func seenRow(of item: TranscriptItem, in chat: ChatProjection) -> (row: S
         return (.answer, run)
     case .firstWords(let id, _):
         return after("fw:", id).map { (.earlyLine, $0) }
-    case .ended(let id, _, _), .limit(let id, _):
+    case .ended(let id, _, _), .stopped(let id, _), .limit(let id, _):
         return after("e:", id).map { (.noAnswer, $0) }
     case .decision(let anchor):
         guard anchor.status == "pending",

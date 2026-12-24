@@ -161,6 +161,8 @@ func workLineMoves(_ now: WorkNow) -> Bool {
 /// What actually stands under this run (item 3139). The fold button has the live line's tap target, not its status.
 enum ChatWorkLine: Equatable, Sendable {
     case live
+    /// Developer mode: the stretch of this block says the call at work, and no line stands under it (item 4096).
+    case stretch(String)
     case fold
     case modelWait(words: String)
     case waiting(words: String, canEnd: Bool)
@@ -179,6 +181,23 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
     if now == .writing { return .none }
     if case .callWait = now { return .live }
     return linesTheWork || [.queued, .typing, .preparing, .compacting].contains(now) ? .live : .none
+}
+
+/// Developer mode (item 4096): the line under the transcript (`line`, as with the steps hidden) gives way to the stretch
+/// that holds the call at work, and to the row of a helper at work. Pure.
+func flowWorkLine(_ now: WorkNow, line: ChatWorkLine, blocks: [TranscriptBlock]) -> ChatWorkLine {
+    guard line == .live else { return line }
+    switch now {
+    case .tool, .handoff, .told, .waitingAway: break
+    case .queued, .typing, .thinking, .preparing, .callWait, .writing, .waitingForYou, .modelWait, .compacting, .stopping: return line
+    }
+    for block in blocks.reversed() {
+        guard case .steps(let rows) = block else { continue }
+        let parts: [FlowPart] = FlowPart.of(rows, live: true)
+        if parts.contains(where: \.saysACallAtWork) { return .stretch(block.id) }
+        return parts.contains { if case .row(let entry) = $0 { entry.state == .running } else { false } } ? .none : line
+    }
+    return line
 }
 
 /// The live line: the bot's face, the words shimmering with "…", a soft fade when the words change.

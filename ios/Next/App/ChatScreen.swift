@@ -251,7 +251,7 @@ struct ChatScreen: View {
     /// `opensTasksOnArrival` decides whether the This chat's tasks sheet opens with the chat. `false` for every other way in.
     let arrivesFromHome: Bool
     @Environment(AppModel.self) private var model: AppModel
-    @AppStorage("toolCallMode") private var toolModeRaw: String = DotEngine.ToolCallMode.hideAll.rawValue
+    @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String?
     @AppStorage(PrefKey.showSteps) private var showStepsEverywhere: Bool = true
     /// Settings › Chat › Show Dot in chats (item 3009): Dot's mascot in the header, on until turned off.
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
@@ -398,7 +398,7 @@ struct ChatScreen: View {
         return helpers.filter { $0.parentRunId == run.id }
     }
     /// The tool mode the owner chose (Settings › Appearance); Hide all, the web's "What it is doing", until they choose.
-    private var chosenMode: DotEngine.ToolCallMode { DotEngine.ToolCallMode(rawValue: toolModeRaw) ?? .hideAll }
+    private var chosenMode: DotEngine.ToolCallMode { .picked(toolModeRaw, developerMode: model.developerMode) }
     /// "Show steps" for this chat: its own where its This chat sheet set it, else the chat that started it (a helper's),
     /// else Settings › Chat's (item 1915).
     private var showsSteps: Bool { model.showsSteps(of: thread, everywhere: showStepsEverywhere) }
@@ -407,6 +407,9 @@ struct ChatScreen: View {
     private var mode: DotEngine.ToolCallMode { stepsShown && linesTheWork ? .showAll : chosenMode }
     /// Whether the chat draws steps now: its own choice, or the owner opened the work from its live line (item 3999).
     private var drawsSteps: Bool { showsSteps || stepsShown }
+    /// Whether the chat is told in developer mode's flow (item 4096). Zen, and Show steps off until the owner opens the
+    /// work, are told as without it.
+    private var flows: Bool { model.developerMode && drawsSteps && mode != .zen }
 
     /// What the live line says the run does now. Every mode but Zen draws what the run says on the way to its calls as
     /// its message, right above the line, which then says the call at hand rather than those words again (item 2472);
@@ -475,13 +478,15 @@ struct ChatScreen: View {
         let line: ChatWorkLine
     }
 
-    private func activeWork(transcriptShown: Bool) -> ActiveWork? {
+    private func activeWork(blocks: [TranscriptBlock], transcriptShown: Bool) -> ActiveWork? {
         guard let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id) else { return nil }
-        let line: ChatWorkLine = transcriptShown
-            ? (asksOpen && now == .waitingForYou
-                ? .none
-                : chatWorkLine(now, activity: activity(of: chat, run: run.id), linesTheWork: linesTheWork, stepsOpen: stepsShown))
-            : .none
+        guard transcriptShown, !(asksOpen && now == .waitingForYou) else { return ActiveWork(run: run, now: now, line: .none) }
+        let activity: RunActivity? = activity(of: chat, run: run.id)
+        // Developer mode's flow always has one live line, the steps shown or not (item 4096).
+        let line: ChatWorkLine =
+            flows
+            ? flowWorkLine(now, line: chatWorkLine(now, activity: activity, linesTheWork: true, stepsOpen: false), blocks: blocks)
+            : chatWorkLine(now, activity: activity, linesTheWork: linesTheWork, stepsOpen: stepsShown)
         return ActiveWork(run: run, now: now, line: line)
     }
 
@@ -529,7 +534,9 @@ struct ChatScreen: View {
     /// reads it once and hands it on.
     private var built: ChatDrawn {
         // Before the chat's picture is opened (a new chat the daemon just named, item 1849) its own messages still show.
-        model.shown(thread).drawn(of: chat ?? ChatProjection(threadId: thread), key: shownKey(drawsSteps ? .steps(mode) : .conversation))
+        model.shown(thread).drawn(
+            of: chat ?? ChatProjection(threadId: thread),
+            key: shownKey(flows ? .flow(mode) : drawsSteps ? .steps(mode) : .conversation))
     }
 
     /// Show steps off (items 1915, 1976 and 2128): the chat told as a conversation, with no step of any kind, while a run
@@ -579,7 +586,7 @@ struct ChatScreen: View {
         let drawn: ChatDrawn = built
         let items: [TranscriptItem] = drawn.items
         let placeholder = emptyChat(items)
-        let work = activeWork(transcriptShown: placeholder == nil)
+        let work = activeWork(blocks: drawn.blocks, transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
         // The chat of every name and file sheet under this screen, its sheets and covers too (item 4037).
         return moments(of: face(drawn, placeholder: placeholder, work: work, drawings: drawings), items: items)
@@ -854,14 +861,14 @@ struct ChatScreen: View {
                     if !hidden, chat?.hasEarlier != true, let origin = view?.branchedFrom {
                         BranchOriginLink(origin: origin) { openChat($0.threadId, elsewhere: nil) }
                     }
-                    ForEach(blocks[..<split]) { block in blockRow(block, in: drawn, first: ids.first) }
+                    ForEach(blocks[..<split]) { block in blockRow(block, in: drawn, first: ids.first, line: work?.line) }
                     // Under the last lazy row this keeps the gap to the rows below; alone it takes no room.
                     Color.clear.frame(height: 0)
                 }
                 // The blocks are the scroll's targets, so which of them are in sight can be read (item 4009).
                 .scrollTargetLayout()
                 VStack(alignment: .leading, spacing: Space.m) {
-                    ForEach(blocks[split...]) { block in blockRow(block, in: drawn, first: ids.first) }
+                    ForEach(blocks[split...]) { block in blockRow(block, in: drawn, first: ids.first, line: work?.line) }
                     if startingSince != nil {
                         // The message went out and no run has started yet: motion at once, replaced in place by the run's
                         // own line (item 1919). Nothing more is claimed than that it starts.
@@ -869,11 +876,11 @@ struct ChatScreen: View {
                     }
                     if let work, let chat {
                         let run = work.run
-                        if withDot, typingShown(work.now, showsMascot: showsMascot, line: work.line) {
+                        if withDot, !flows, typingShown(work.now, showsMascot: showsMascot, line: work.line) {
                             TypingBubble()
                         }
                         switch work.line {
-                        case .none: EmptyView()
+                        case .none, .stretch: EmptyView()
                         case .modelWait(let words):
                             ModelWaitLine(words: words) {
                                 guard activeRun?.id == run.id, !stopping else { return }
@@ -890,6 +897,10 @@ struct ChatScreen: View {
                                 })
                         case .fold:
                             HideStepsLine(since: Date(timeIntervalSince1970: run.createdAt)) { stepsShown = false }
+                        case .live where flows:
+                            FlowLiveLine(
+                                now: work.now, thought: streaming ? chat.thinking[run.id]?.text : nil,
+                                toggle: linesTheWork ? { stepsShown.toggle() } : nil, stepsShown: stepsShown)
                         case .live:
                             WorkLineView(
                                 now: work.now, summary: workSummary(of: chat, run: run.id), stepsShown: stepsShown,
@@ -1049,14 +1060,15 @@ struct ChatScreen: View {
         .onChange(of: items.count, initial: true) { _, _ in placeFind(items, drawn.blocks) }
     }
 
-    /// One block of the transcript, in either of its stacks; `first` is the first block drawn.
-    @ViewBuilder private func blockRow(_ block: TranscriptBlock, in drawn: ChatDrawn, first: String?) -> some View {
+    /// One block of the transcript, in either of its stacks; `first` is the first block drawn, `line` the run's work line.
+    @ViewBuilder private func blockRow(_ block: TranscriptBlock, in drawn: ChatDrawn, first: String?, line: ChatWorkLine?) -> some View {
         // The open check counts the row views the transcript makes (debug builds, item 2633).
         let _ = OpenMeter.shared.rowMade()
         Group {
             switch block {
             case .item(let item): row(item)
-            case .steps(let rows): StepRun(rows: rows)
+            case .steps(let rows):
+                if flows { FlowStepRun(rows: rows, live: line == .stretch(block.id)) } else { StepRun(rows: rows) }
             }
         }
         // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
@@ -1325,8 +1337,15 @@ struct ChatScreen: View {
             }
         case .work(let fold):
             WorkFoldView(fold: fold, row: { AnyView(self.row($0)) })
+        case .runLine(let line):
+            RunLineView(
+                line: line, stepsShown: stepsShown, toggle: linesTheWork ? { stepsShown.toggle() } : nil, row: { AnyView(self.row($0)) })
+        case .compacted(_, let before, let after):
+            CompactionLine(words: compactionWords(before: before, after: after, locale: locale))
         case .ended(let id, let status, let detail):
             RunEndCard(item: id, ending: .ended(status: status, detail: detail), thread: thread, toComposer: toComposer, tell: { toast = $0 })
+        case .stopped(let id, let detail):
+            RunEndCard(item: id, ending: .stopped(detail: detail), thread: thread, toComposer: toComposer, tell: { toast = $0 })
         case .limit(let id, let resetsAt):
             RunEndCard(item: id, ending: .limit(resetsAt: resetsAt), thread: thread, toComposer: toComposer, tell: { toast = $0 })
         }
