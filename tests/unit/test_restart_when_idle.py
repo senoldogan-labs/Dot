@@ -255,9 +255,18 @@ async def test_a_run_admitted_at_the_last_moment_is_waited_for_and_the_next_is_r
                 admitted.append(await _run_in(store, "running", 1))
             return ()
 
-        waiting: asyncio.Task[Busy] = asyncio.create_task(wait_until_idle(database, 0.01, 30.0, night, 30.0))
-        await asyncio.sleep(0.1)
-        assert admitted and not waiting.done(), "the last-moment run is waited for, not cut off"
+        lifted: asyncio.Event = asyncio.Event()
+
+        async def holder_changed(holder: str) -> None:
+            # Told once the look that found the run has lifted the fence.
+            if admitted and holder == admitted[0].id:
+                lifted.set()
+
+        waiting: asyncio.Task[Busy] = asyncio.create_task(
+            wait_until_idle(database, 0.01, 30.0, night, 30.0, holder_changed)
+        )
+        await asyncio.wait_for(lifted.wait(), 10.0)
+        assert not waiting.done(), "the last-moment run is waited for, not cut off"
         # The fence was lifted for the wait: another run may be admitted meanwhile.
         other: RunRecord = await _run_in(store, "running", 2)
         await store.set_run_status(admitted[0].id, "done")

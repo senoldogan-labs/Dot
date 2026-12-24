@@ -12376,13 +12376,13 @@
         }
       }
     },
-    "Its tasks ask you only before a message, a post or a release.": {
+    "Its tasks ask you only before a payment.": {
       "comment": "Own initiative: the mode its tasks start in is yolo",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İşleri sana yalnızca bir mesaj, bir gönderi ya da bir yayından önce sorar."
+            "value": "İşleri sana yalnızca bir ödemeden önce sorar."
           }
         }
       }

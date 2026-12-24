@@ -112,7 +112,7 @@ func initiativeLine(_ view: InitiativeView) -> String {
 /// The approval mode Dot's own runs start in, as the card says it.
 func initiativeModeWords(_ approvals: String) -> String {
     approvals == "yolo"
-        ? String(localized: "Its tasks ask you only before a message, a post or a release.", comment: "Own initiative: the mode its tasks start in is yolo")
+        ? String(localized: "Its tasks ask you only before a payment.", comment: "Own initiative: the mode its tasks start in is yolo")
         : String(localized: "Its tasks start in the \(approvalWords(approvals)) approval mode.", comment: "Own initiative: the approval mode its tasks start in")
 }
 
