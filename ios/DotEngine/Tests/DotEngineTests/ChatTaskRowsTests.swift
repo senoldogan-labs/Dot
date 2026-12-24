@@ -166,7 +166,7 @@ final class ChatTaskRowsTests: XCTestCase {
         var made: ChatProjection = chat(newest)
         XCTAssertEqual(rows(made), ["u:run_b", "r:run_b", "r:run_t"], "what came before the oldest run held waits for its page")
         let page: ThreadView = view([run("run_a", "First", at: 1, ended: 2, says: "1")], lanes: [long, old], shown: [ended(59, old), ended(60, long)])
-        made = ChatReducer.earlierLoaded(made, page: page, connection: made.marks.connection)
+        made = ChatReducer.earlierLoaded(made, page: page, before: "run_b", connection: made.marks.connection)
         XCTAssertEqual(
             rows(made), ["u:run_a", "r:run_a", "u:run_t", "task:run_t", "u:run_s", "task:run_s", "r:run_s", "u:run_b", "r:run_b", "r:run_t"])
         // The window moves on: the runs that slid out of it stay, a task's too.
@@ -175,17 +175,50 @@ final class ChatTaskRowsTests: XCTestCase {
         XCTAssertEqual(rows(made).filter { $0.hasSuffix("run_t") }, ["u:run_t", "task:run_t", "r:run_t"])
     }
 
+    func testATasksRunOfAnEarlierPageStaysUntilARewindTakesIt() {
+        let second: RunRecord = run("run_b", "Second", at: 10, ended: 11)
+        let old: RunRecord = run("run_s", in: "thr_s", "An old task", at: 4, ended: 6, says: "Old.")
+        var made: ChatProjection = chat(view([second], lanes: [], older: true))
+        // The page holds a run of a task and none of the chat's own.
+        made = ChatReducer.earlierLoaded(
+            made, page: view([], lanes: [old], shown: [ended(59, old)]), before: "run_b", connection: made.marks.connection)
+        XCTAssertEqual(rows(made), ["u:run_s", "task:run_s", "r:run_s", "u:run_b"])
+        XCTAssertFalse(made.hasEarlier)
+        let third: RunRecord = run("run_c", "Third", at: 40, ended: 41)
+        made = ChatReducer.viewLoaded(made, view: view([third], lanes: [], older: true), connection: made.marks.connection).0
+        XCTAssertEqual(rows(made), ["u:run_s", "task:run_s", "r:run_s", "u:run_b", "u:run_c"], "what slid out of the window stands between them")
+        XCTAssertFalse(made.hasEarlier, "what the page said is kept")
+        // The owner went back in the chat: the window is all that is left of it.
+        made = ChatReducer.viewLoaded(made, view: view([second], lanes: [], older: false), connection: made.marks.connection).0
+        XCTAssertEqual(rows(made), ["u:run_b"])
+    }
+
     func testAnArrivalStandsAtTheTasksLineWithItsSheetOnlyWhileItWaits() {
         let items: [TranscriptItem] = [
             .task(id: "task:run_t", line: ChatTaskLine(run: "run_t", thread: "thr_t", title: nil, phase: .done)),
             .task(id: "task:run_w", line: ChatTaskLine(run: "run_w2", thread: "thr_w", title: nil, phase: .waits)),
         ]
-        XCTAssertEqual(arrivalPlace(TaskArrival(thread: "thr_t", run: "run_t"), in: items), ArrivalPlace(row: "task:run_t", opensSheet: false))
+        let working: Set<String> = ["run_w2"]
         XCTAssertEqual(
-            arrivalPlace(TaskArrival(thread: "thr_w", run: "run_w"), in: items), ArrivalPlace(row: "task:run_w", opensSheet: true),
-            "a run the line no longer tells still stands at its task's line")
+            arrivalPlace(TaskArrival(thread: "thr_t", run: "run_t"), in: items, atWork: working), ArrivalPlace(row: "task:run_t", opensSheet: false))
         XCTAssertEqual(
-            arrivalPlace(TaskArrival(thread: "thr_old", run: "run_o"), in: items), ArrivalPlace(row: nil, opensSheet: true),
+            arrivalPlace(TaskArrival(thread: "thr_w", run: "run_w"), in: items, atWork: working), ArrivalPlace(row: "task:run_w", opensSheet: true),
+            "a run that went on as another one still stands at the line of its message")
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_w", run: "run_w2"), in: items, atWork: []), ArrivalPlace(row: "task:run_w", opensSheet: false),
+            "a task that ended with a question asks in the chat, where it is answered")
+        let twice: [TranscriptItem] = [
+            .task(id: "task:run_1", line: ChatTaskLine(run: "run_2", thread: "thr_t", title: nil, phase: .done)),
+            .task(id: "task:run_3", line: ChatTaskLine(run: "run_3", thread: "thr_t", title: nil, phase: .done)),
+        ]
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_t", run: "run_1"), in: twice, atWork: []), ArrivalPlace(row: "task:run_1", opensSheet: false),
+            "and not at the task's next message")
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_t", run: "run_0"), in: twice, atWork: []), ArrivalPlace(row: "task:run_3", opensSheet: true),
+            "a run that no line held tells is read in the task's own screen")
+        XCTAssertEqual(
+            arrivalPlace(TaskArrival(thread: "thr_old", run: "run_o"), in: items, atWork: working), ArrivalPlace(row: nil, opensSheet: true),
             "a chat that draws no line of the task shows its own screen")
     }
 

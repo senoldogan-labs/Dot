@@ -410,15 +410,19 @@ public actor SyncStore {
         return effects
     }
 
-    /// A page of runs before those held came for the open chat `thread` (`ChatReducer.earlierLoaded`); not saved, as
-    /// the pages are never cached.
-    public func chatEarlierLoaded(_ thread: String, runs: [RunRecord], left: Bool, connection: Int) {
-        update(thread) { ChatReducer.earlierLoaded($0, runs: runs, left: left, connection: connection) }
+    /// A page of runs before the oldest held, `before`, came for the open chat `thread` (`ChatReducer.earlierLoaded`);
+    /// not saved, as the pages are never cached. `false` when what is held changed meanwhile and the page is dropped.
+    public func chatEarlierLoaded(_ thread: String, runs: [RunRecord], left: Bool, before: String, connection: Int) -> Bool {
+        guard let chat: ChatProjection = state.chats[thread], ChatReducer.takesEarlier(chat, before: before, connection: connection) else { return false }
+        update(thread) { ChatReducer.earlierLoaded($0, runs: runs, left: left, before: before, connection: connection) }
+        return true
     }
 
     /// The same page with the tasks of its time (item 4045).
-    public func chatEarlierLoaded(_ thread: String, page: ThreadView, connection: Int) {
-        update(thread) { ChatReducer.earlierLoaded($0, page: page, connection: connection) }
+    public func chatEarlierLoaded(_ thread: String, page: ThreadView, before: String, connection: Int) -> Bool {
+        guard let chat: ChatProjection = state.chats[thread], ChatReducer.takesEarlier(chat, before: before, connection: connection) else { return false }
+        update(thread) { ChatReducer.earlierLoaded($0, page: page, before: before, connection: connection) }
+        return true
     }
 
     /// The view read asked on `connection` failed; `nil` when the chat is no longer open or that connection is no

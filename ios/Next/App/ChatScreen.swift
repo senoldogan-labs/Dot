@@ -772,8 +772,8 @@ struct ChatScreen: View {
                 }
             }
             // A notification or a link of a task's run stands the chat at its line, once the Mac's own picture of the chat
-            // is here: a kept one may not hold the run yet.
-            .onChange(of: chat?.freshness == .live && !items.isEmpty, initial: true) { _, read in
+            // is here: a kept one may not hold the run yet, and one with nothing in it opens the task's own screen.
+            .onChange(of: chat?.freshness == .live, initial: true) { _, read in
                 if read { settleArrival(items) }
             }
             .onDisappear {
@@ -839,11 +839,12 @@ struct ChatScreen: View {
             }
     }
 
-    /// Stands the chat at the line of the task's run that was asked for, with the task's sheet while it waits (item 4046).
+    /// Stands the chat at the line of the task's run that was asked for, with the task's sheet while a card of it waits
+    /// (item 4046).
     private func settleArrival(_ items: [TranscriptItem]) {
         guard let arrivesAt, !arrivalSettled else { return }
         arrivalSettled = true
-        let place: ArrivalPlace = arrivalPlace(arrivesAt, in: items)
+        let place: ArrivalPlace = arrivalPlace(arrivesAt, in: items, atWork: Set(tasksAtWork))
         if let row = place.row {
             pinned = false
             if !window.drawn(built.blocks).contains(where: { $0.id == row }) { window = .all }
@@ -1563,8 +1564,9 @@ struct ChatScreen: View {
             ScrollJumpFollow(pinned: $pinned) { showsJump in
                 FloatingWorkingControl(
                     summary: WorkingSummary(
-                        // A run that simply works or starts has no segment (item 2105): the live line says it.
-                        status: model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
+                        // A run that simply works or starts has no segment (item 2105): the live line says it. A
+                        // task's sheet says under its title that the task waits.
+                        status: sheetHost == nil && model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
                         since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
                         // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
                         // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.

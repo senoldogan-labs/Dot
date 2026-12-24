@@ -325,16 +325,16 @@ final class SyncTests: XCTestCase {
         chat = ChatReducer.viewLoaded(chat, view: epochView(revision: 7), connection: first).0
         (chat, _) = ChatReducer.opening(chat, connection: first + 1)
         let second: Int = chat.marks.connection
-        let dropped: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, connection: first)
+        let dropped: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, before: "r5", connection: first)
         XCTAssertEqual(dropped, chat, "the page was read from what the old connection held")
         XCTAssertTrue(dropped.earlier.isEmpty)
         XCTAssertNil(dropped.earlierLeft)
-        let applied: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, connection: second)
+        let applied: ChatProjection = ChatReducer.earlierLoaded(chat, runs: [epochRun("r4", at: 4)], left: false, before: "r5", connection: second)
         XCTAssertEqual(applied.earlier.map(\.id), ["r4"])
         XCTAssertEqual(applied.earlierLeft, false)
         let (gone, _): (ChatProjection, [SyncEffect]) = ChatReducer.frame(
             applied, .threadChanged(ThreadChanged(threadId: "thr_1", revision: 9, deleted: true)), connection: second)
-        XCTAssertEqual(ChatReducer.earlierLoaded(gone, runs: [epochRun("r3", at: 3)], left: false, connection: second), gone)
+        XCTAssertEqual(ChatReducer.earlierLoaded(gone, runs: [epochRun("r3", at: 3)], left: false, before: "r4", connection: second), gone)
     }
 
     /// Item 3968: a daemon change replaces the list's and the chats' pictures with fresh ones, but no connection
@@ -378,7 +378,8 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(staleView, "the view asked before the closing is dropped whole")
         let staleMissing: [SyncEffect]? = await store.chatViewFailed("thr_1", missing: true, connection: first)
         XCTAssertNil(staleMissing, "the 404 asked before the closing deletes nothing and closes no stream")
-        await store.chatEarlierLoaded("thr_1", runs: [epochRun("r4", at: 4)], left: false, connection: first)
+        let stalePage: Bool = await store.chatEarlierLoaded("thr_1", runs: [epochRun("r4", at: 4)], left: false, before: "r5", connection: first)
+        XCTAssertFalse(stalePage, "and is asked for again")
         let reopened: ChatProjection? = await store.chat("thr_1")
         XCTAssertEqual(reopened?.earlier.map(\.id), [], "the page asked before the closing is dropped")
         XCTAssertEqual(reopened?.freshness, .syncing, "the reopened chat is still catching up, not deleted")

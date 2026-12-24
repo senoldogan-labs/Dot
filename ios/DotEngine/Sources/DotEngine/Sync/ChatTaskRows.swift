@@ -31,15 +31,19 @@ public struct ArrivalPlace: Sendable, Equatable {
     }
 }
 
-/// The place of `arrival` among the chat's rows: the line of its run, else the task's newest line. The sheet stands open
-/// when the task waits for the owner, and when the chat draws no line of it (an older Mac, a task before the page held).
-public func arrivalPlace(_ arrival: TaskArrival, in items: [TranscriptItem]) -> ArrivalPlace {
+/// The place of `arrival` among the chat's rows: the line that tells its run, or the message it began; `atWork` are the
+/// tasks' runs at work. The sheet stands open while a run at work waits for the owner, whose card stands in the task's
+/// own screen alone (one that ended with a question asks in the chat, and is answered there), and when no line held is
+/// of that run (an older Mac, a run before the page held): the task's screen tells it then, over the task's newest line.
+public func arrivalPlace(_ arrival: TaskArrival, in items: [TranscriptItem], atWork: Set<String>) -> ArrivalPlace {
     let lines: [(id: String, line: ChatTaskLine)] = items.compactMap { item in
         guard case .task(let id, let line) = item, line.thread == arrival.thread else { return nil }
         return (id: id, line: line)
     }
-    guard let found = lines.last(where: { $0.line.run == arrival.run }) ?? lines.last else { return ArrivalPlace(row: nil, opensSheet: true) }
-    return ArrivalPlace(row: found.id, opensSheet: found.line.phase == .waits)
+    guard let found = lines.last(where: { $0.line.run == arrival.run || $0.id == "task:\(arrival.run)" }) else {
+        return ArrivalPlace(row: lines.last?.id, opensSheet: true)
+    }
+    return ArrivalPlace(row: found.id, opensSheet: found.line.phase == .waits && atWork.contains(found.line.run))
 }
 
 /// A row of a task, and when it came.

@@ -1,4 +1,4 @@
-import DotEngine
+@testable import DotEngine
 import XCTest
 
 @testable import DotNext
@@ -18,6 +18,27 @@ final class QueuedSteerTests: XCTestCase {
         XCTAssertFalse(canSteerFromQueue(working, online: false, transport: .up))
         XCTAssertFalse(canSteerFromQueue(working, online: true, transport: .reconnecting(attempt: 1)))
         XCTAssertFalse(canSteerFromQueue(try picture(freshness: .cached), online: true, transport: .up))
+    }
+
+    func testAMessageForATaskGoesIntoThatTaskAlone() throws {
+        func waiting(for thread: String) -> QueuedMessageView {
+            QueuedMessageView(id: "que_1", threadId: thread, position: 1, text: "Go on", createdAt: 5, source: "ui")
+        }
+        func lane(_ thread: String, _ status: String) -> RunRecord {
+            RunRecord(
+                id: "run_\(thread)", threadId: thread, goal: "Test", mode: "task", model: "m", status: status, createdAt: 2, finishedAt: nil, result: "",
+                parentRunId: nil, source: "ui", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+        }
+        var view: ThreadView = try XCTUnwrap(try picture(status: "done", active: false).view)
+        view.laneRuns = [lane("working", "running"), lane("ended", "done")]
+        let chat: ChatProjection = ChatProjection.drawn(view: view, events: [], freshness: .live)
+        XCTAssertTrue(canSteerFromQueue(waiting(for: "working"), listedIn: chat, online: true, transport: .up))
+        XCTAssertFalse(canSteerFromQueue(waiting(for: "ended"), listedIn: chat, online: true, transport: .up))
+        XCTAssertFalse(canSteerFromQueue(waiting(for: "thread"), listedIn: chat, online: true, transport: .up), "the chat itself does nothing")
+        XCTAssertFalse(canSteerFromQueue(waiting(for: "working"), listedIn: chat, online: false, transport: .up))
+        let kept: ChatProjection = ChatProjection.drawn(view: view, events: [], freshness: .cached)
+        XCTAssertFalse(canSteerFromQueue(waiting(for: "working"), listedIn: kept, online: true, transport: .up))
+        XCTAssertTrue(canSteerFromQueue(waiting(for: "thread"), listedIn: try picture(), online: true, transport: .up), "a chat's own message")
     }
 
     func testARefusalAndAMissingAnswerSayDifferentThings() {

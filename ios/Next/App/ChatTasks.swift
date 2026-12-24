@@ -104,10 +104,14 @@ struct TaskLineRow: View {
                 Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
             }
             .textRole(.footnote)
-            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .trailing)
+            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .topTrailing)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The words stand under their message as a message's own note does; the room to tap is below them, in part under
+        // the next row, which is drawn over it.
+        .padding(.top, Space.xxs - Space.m)
+        .padding(.bottom, large ? 0 : -Space.s)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.title ?? String(localized: "Task", comment: "Chat mode: Dot does the job on the Mac"))
         .accessibilityValue(state)

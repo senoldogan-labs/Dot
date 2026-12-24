@@ -987,7 +987,7 @@
             let at: Double = now - 500
             return "["
                 + #"{"id":20,"run_id":"run_ask","ts":\#(at + 30),"kind":"assistant","data":{"text":"The form is filled in up to the plan.","step":1}},"#
-                + #"{"id":21,"run_id":"run_ask","ts":\#(at + 40),"kind":"approval_requested","data":{"approval_id":"apr_form","severity":"question","summary":"Which plan shall the form name?"}}"#
+                + #"{"id":21,"run_id":"run_ask","ts":\#(at + 40),"kind":"approval_requested","data":{"approval_id":"apr_form","severity":"question","summary":"Which plan shall the form name?","args":{"question":"Which plan shall the form name?","multiple":false,"mid_run":true,"options":[{"label":"Basic","recommended":true},{"label":"Pro"}]}}}"#
                 + "]"
         }
 

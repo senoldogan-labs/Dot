@@ -725,18 +725,19 @@ was cut off, are cards of their own directly over the capsule, never folded into
 A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
 one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
 where the message does not say the same, and its answer comes as an ordinary bubble at the time it came. Words sent on
-to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them after
-the chat's own, where **Resume queue** lets both go on. A task's rows in the chat take no reaction, Edit from here, New chat
-from here or Retry. A tap on the line opens the task's own screen in a sheet: what it did and what it asks, its cards
-answered there, and no message box, since answers go into the chat, which sends them to the waiting task. **Stop the
-task** stands where the box would (the dock's **Stop** while a question is open) and stops that task alone; ✕ closes the
-sheet. A quote taken there, and the words a page's or a post's card hands back, close the sheet and stand in the chat's
-box. While only a task works, the chat's own Stop is there, the composer's over an empty box and the ⋯ menu's, and stops
-everything. No toast says where a message went; only a stop is said (**Stopped every task**, **Stopped** and the task's
-title). A notification, a link or a row of Activity of a task's run opens the chat at the task's line, with its sheet
-open while the task waits for you. A chat that follows its end also goes to its end as its run at work writes above a
-task's rows. A Mac from before item 4043 tells no rows of tasks: the chat shows them as before, in the
-capsule's tasks segment and its sheet.
+to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them
+after the chat's own, where **Resume queue** lets both go on and **Add to task** puts one into its task at work. A
+task's rows in the chat take no reaction, Edit from here, New chat from here or Retry. A tap on the line opens the
+task's own screen in a sheet: what it did and what it asks, its cards answered there, and no message box, since answers
+go into the chat, which sends them to the waiting task. **Stop the task** stands where the box would (the dock's
+**Stop** while a question is open) and stops that task alone; ✕ closes the sheet. A quote taken there, and the words a
+page's or a post's card hands back, close the sheet and stand in the chat's box. While only a task works, the chat's own
+Stop is there, the composer's over an empty box and the ⋯ menu's, and stops everything. No toast says where a message
+went; only a stop is said (**Stopped every task**, **Stopped** and the task's title). A notification, a link or a row of
+Activity of a task's run opens the chat at the task's line, with its sheet open while a card of the task waits for
+you, or when the chat holds no line of that run. A chat that follows its end also goes to its end as its run at work writes above a
+task's rows. A Mac from before item 4043 tells no rows of tasks: the chat shows them as before, in the capsule's tasks
+segment and its sheet.
 
 Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
 **Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;

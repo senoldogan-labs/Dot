@@ -10,6 +10,17 @@ func canSteerFromQueue(_ chat: ChatProjection?, online: Bool, transport: Transpo
     return chat.runs[newest.run.id]?.events.contains { $0.kind == "run_finished" } != true
 }
 
+/// Whether the queued `message` can go into the task at work that it waits for, as the picture `chat` of the screen it is
+/// listed on says: the chat's own run, or the run of the task whose message it is (item 4045). Pure.
+func canSteerFromQueue(_ message: QueuedMessageView, listedIn chat: ChatProjection?, online: Bool, transport: Transport) -> Bool {
+    guard let chat, message.threadId != chat.threadId else { return canSteerFromQueue(chat, online: online, transport: transport) }
+    guard online, transport == .up, chat.freshness == .live else { return false }
+    return chat.taskRuns.contains { run in
+        run.threadId == message.threadId && (run.status == "running" || run.status == "blocked")
+            && !chat.shownEvents.contains { $0.runId == run.id && $0.kind == "run_finished" }
+    }
+}
+
 /// A missing or unreadable answer is not proof the message stayed in the queue.
 func queuedSteerFailureWords(_ error: DaemonRequestError) -> String {
     if let problem: String = proofWords(error) { return problem }
@@ -127,7 +138,7 @@ struct QueueSheet: View {
                 Text(task.title).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).padding(.bottom, Space.xs)
             }
             WrappingRow(spacing: Space.xs) {
-                if model.offersQueuedSteer(in: message.threadId) { steerButton(message) }
+                if model.offersQueuedSteer(message, listedIn: thread) { steerButton(message) }
                 if message.separate { apartButton(message) }
                 nowButton(message)
             }
@@ -199,7 +210,7 @@ struct QueueSheet: View {
     private func steerButton(_ message: QueuedMessageView) -> some View {
         Button {
             steerProblem = nil
-            model.steerQueued(message.id, in: message.threadId) { problem in
+            model.steerQueued(message, listedIn: thread) { problem in
                 steerProblem = problem
                 if problem == nil { leaving.insert(message.id) }
             }

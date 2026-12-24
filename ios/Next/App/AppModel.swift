@@ -1318,26 +1318,27 @@ final class AppModel {
         }
     }
 
-    /// The chat and the link must both still be live when the owner presses the button.
-    func offersQueuedSteer(in thread: String) -> Bool {
-        canSteerFromQueue(chat(thread), online: online, transport: transport)
+    /// The chat `thread`, whose sheet lists the message, and the link must both still be live when the owner presses the
+    /// button.
+    func offersQueuedSteer(_ message: QueuedMessageView, listedIn thread: String) -> Bool {
+        canSteerFromQueue(message, listedIn: chat(thread), online: online, transport: transport)
     }
 
     /// Send once to the task at work when the Mac handles the request. Never keep this press in the outbox for a later task.
-    func steerQueued(_ message: String, in thread: String, finished: @escaping (String?) -> Void) {
-        guard !steeringQueued.contains(message) else { return }
+    func steerQueued(_ message: QueuedMessageView, listedIn thread: String, finished: @escaping (String?) -> Void) {
+        guard !steeringQueued.contains(message.id) else { return }
         let paired: DaemonAPI? = engine?.api ?? fixtureAPI
-        steeringQueued.insert(message)
+        steeringQueued.insert(message.id)
         Task {
-            defer { steeringQueued.remove(message) }
+            defer { steeringQueued.remove(message.id) }
             guard let paired, let api: DaemonAPI = engine?.api ?? fixtureAPI, api.host == paired.host, api.key == paired.key,
-                offersQueuedSteer(in: thread), chat(thread)?.view?.queue.messages.contains(where: { $0.id == message }) == true
+                offersQueuedSteer(message, listedIn: thread), chatQueue(chat(thread)?.view).contains(where: { $0.id == message.id })
             else {
                 finished(String(localized: "Not sent: the message or its task is no longer available", comment: "Queue sheet: the message or its live chat changed before a queued steer went out"))
                 return
             }
             do throws(DaemonRequestError) {
-                _ = try await api.steerQueued(message)
+                _ = try await api.steerQueued(message.id)
                 finished(nil)
             } catch {
                 logger.error("a queued steer was not confirmed thread=\(thread, privacy: .public) error=\(error.description, privacy: .public)")

@@ -92,7 +92,8 @@ final class PairedStateTests: XCTestCase {
         model.stepsOverrides = ["thr_old": false]
         model.noteAnswered("apr_old")
         UserDefaults.standard.set(true, forKey: PrefKey.firstStepsHidden)
-        model.steerQueued("msg_old", in: "thr_old") { _ in }
+        let waiting: QueuedMessageView = QueuedMessageView(id: "msg_old", threadId: "thr_old", position: 1, text: "Old", createdAt: 1, source: "ui")
+        model.steerQueued(waiting, listedIn: "thr_old") { _ in }
     }
 
     func testForgettingClearsEveryStateOfTheMac() async throws {
