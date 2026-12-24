@@ -209,10 +209,10 @@ def test_a_video_or_a_sound_is_told_by_its_first_bytes_and_played_as_its_type(tm
     assert shown_kind(tmp_path / "memo.m4a", b"\x00\x00\x00\x20ftypM4A ") == "audio"
     assert shown_kind(tmp_path / "photo.heic", b"\x00\x00\x00\x18ftypheic") == "other"
     assert isinstance(
-        shown_file(_file(tmp_path / "walk.mov", b"\x00\x00\x00\x14ftypqt  " + bytes(64))).preview, VideoPreview
+        shown_file(_file(tmp_path / "walk.mov", b"\x00\x00\x00\x14ftypqt  " + bytes(64)), None).preview, VideoPreview
     )
-    assert isinstance(shown_file(_file(tmp_path / "song.mp3", b"ID3\x04" + bytes(64))).preview, AudioPreview)
-    assert isinstance(shown_file(_file(tmp_path / "tool.bin", b"\x00\x01\x02")).preview, OtherPreview)
+    assert isinstance(shown_file(_file(tmp_path / "song.mp3", b"ID3\x04" + bytes(64)), None).preview, AudioPreview)
+    assert isinstance(shown_file(_file(tmp_path / "tool.bin", b"\x00\x01\x02"), None).preview, OtherPreview)
     # A video or a sound opens in its application on the Mac, as a picture does.
     assert [opens_on_mac(Path(name)) for name in ("a.mp4", "a.MOV", "a.m4a", "a.mp3", "a.wav", "a.bin")] == [
         True,
@@ -228,7 +228,7 @@ def test_a_table_is_split_at_its_delimiter_and_cut_at_the_cells_shown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rows: Path = _file(tmp_path / "rows.csv", "﻿Item;Amount\nRent;1200,50\n;300\nFood;40\n".encode())
-    table = shown_file(rows).preview
+    table = shown_file(rows, None).preview
     assert isinstance(table, TablePreview)
     assert table.sheet.cells == (
         SheetCell(row=1, column=1, value="Item", formula=None),
@@ -241,12 +241,12 @@ def test_a_table_is_split_at_its_delimiter_and_cut_at_the_cells_shown(
     )
     assert table.sheet.cut_at_row is None
     monkeypatch.setattr(shown, "SHOWN_CELLS", 4)
-    cut = shown_file(rows).preview
+    cut = shown_file(rows, None).preview
     assert isinstance(cut, TablePreview)
     assert (len(cut.sheet.cells), cut.sheet.cut_at_row) == (4, 3)
 
     monkeypatch.setattr(shown, "TEXT_BYTES", 8)
-    text = shown_file(_file(tmp_path / "notes.txt", "Päivää kaikille".encode())).preview
+    text = shown_file(_file(tmp_path / "notes.txt", "Päivää kaikille".encode()), None).preview
     # Cut after eight bytes, the eighth of them the first of a character's two, which is left out.
     assert text == TextPreview(kind="text", text="Päivä", cut=True)
 
@@ -258,7 +258,7 @@ def test_a_workbook_shows_its_cells_with_their_formulas(tmp_path: Path) -> None:
     sheet["A1"] = 2
     sheet["A2"] = "=A1*2"
     workbook.save(tmp_path / "sums.xlsx")
-    file = shown_file(tmp_path / "sums.xlsx")
+    file = shown_file(tmp_path / "sums.xlsx", None)
     assert file.opens
     assert isinstance(file.preview, WorkbookContent)
     assert file.preview.sheets[0].cells == (
@@ -376,7 +376,7 @@ def test_a_pdf_gives_its_text_for_the_copy_up_to_the_room_it_has(tmp_path: Path)
     # The bound holds at its edge: a text as long as the room is cut, one shorter is whole.
     assert pdf_text(said, 12) == ("Hello garden", True)
     assert pdf_text(said, 13) == ("Hello garden", False)
-    preview = shown.shown_file(said).preview
+    preview = shown.shown_file(said, None).preview
     assert preview.kind == "pdf" and preview.text == "Hello garden" and preview.cut is False
 
 
