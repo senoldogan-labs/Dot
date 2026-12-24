@@ -379,11 +379,12 @@ async def _taken_before(ctx: ServerContext, sent: StartRunRequest, making_loops:
     # Sent again: the cards its words answered close now, as of the first sending (item 4009), whose later
     # write may have failed after the run was admitted and before they closed, as the steer and queue routes
     # already do on a retry (item 3996). The chat, the words and the source are the settled run's own
-    # (item 4023): a replay naming another chat or other words answers no card of that chat.
+    # (item 4023): a replay naming another chat or other words answers no card of that chat, and its loop asks the
+    # first sending's words again (item 4026).
     run: RunRecord = await ctx.runtime.store.get_run(settled.target)
     await close_answered_cards(ctx.manager, run.thread_id, run.goal, settled.sent_at, run.source)
     if sent.loop is not None:
-        await _make_loop(ctx, making_loops, settled.target, sent.loop, sent.goal)
+        await _make_loop(ctx, making_loops, run.id, sent.loop, run.goal)
     return run
 
 

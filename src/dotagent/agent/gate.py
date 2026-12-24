@@ -279,17 +279,17 @@ class SiteLocks:
 
 def _spend_ask(yes: "_Yes", now: float) -> SpendAsk | None:
     """The spend a yes to a payment step counts against its site's day, or ``None``. A yes the caps raised counts
-    only while the day still has room for it; the owner's typed yes (item 2965) is theirs to give past the caps and
-    counts all the same."""
+    only while the day still has room for it; the owner's own yes past the caps, typed (item 2965) or given on the
+    hand-off's card (item 3965), is theirs to give and counts all the same."""
     state: SpendState | None = yes.state
-    if yes.allowance is None or state is None:
+    if state is None or yes.authorization.allowance is None:
         return None
     return SpendAsk(
         host=state.host,
         amount=state.amount.value,
         currency=state.amount.currency,
         since=now - DAY_S,
-        day_limit=state.cap.per_day if yes.allowance.source == "spend" else math.inf,
+        day_limit=state.cap.per_day if yes.allowance is not None and yes.allowance.source == "spend" else math.inf,
     )
 
 
