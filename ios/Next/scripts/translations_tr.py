@@ -2693,7 +2693,6 @@ TR.update(
 # Item 2781: every file a chat names opens in place: the file preview's menu, Show in Finder, a step's file chips.
 TR.update(
     {
-        "Copy path": "Yolu kopyala",
         "Copy contents": "İçeriği kopyala",
         "Wrap long lines": "Uzun satırları kaydır",
         "Show in Finder": "Finder'da göster",

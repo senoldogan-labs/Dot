@@ -70,18 +70,21 @@ public enum FilePreview: Sendable, Hashable, Decodable {
     }
 }
 
-/// `GET /api/files/preview`: a file named by its path, where it is (its links followed), its name, its size in bytes,
-/// when it changed (seconds since the epoch), whether it may open in its application on the Mac, and what is shown of it.
+/// `GET /api/files/preview`: a file named by its path, where it is (its links followed), its place inside the chat's
+/// own folder (nil when it is not in it, and from a Mac from before item 4056), its name, its size in bytes, when it
+/// changed (seconds since the epoch), whether it may open in its application on the Mac, and what is shown of it.
 public struct ShownFile: Decodable, Sendable, Hashable {
     public let path: String
+    public let relative: String?
     public let name: String
     public let size: Int
     public let modified: Double
     public let opens: Bool
     public let preview: FilePreview
 
-    public init(path: String, name: String, size: Int, modified: Double, opens: Bool, preview: FilePreview) {
+    public init(path: String, relative: String?, name: String, size: Int, modified: Double, opens: Bool, preview: FilePreview) {
         self.path = path
+        self.relative = relative
         self.name = name
         self.size = size
         self.modified = modified

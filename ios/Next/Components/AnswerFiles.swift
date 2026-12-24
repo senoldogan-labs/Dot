@@ -367,26 +367,23 @@ struct FilePreviewSheet: View {
     private var floatingClearance: CGFloat { Metric.hit + Space.l }
 
     /// What the viewer gives of a file besides its look (the owner's shots of 2026-12-07): its path and its text copied, long
-    /// lines wrapped, a sound or a video kept in Files, and the file shown in the Finder.
+    /// lines wrapped, a sound or a video kept in Files, the file shown in the Finder and opened on the Mac.
     @ViewBuilder private func moreMenu(_ file: ShownFile, _ shown: FileContent) -> some View {
         Menu {
-            Button {
-                UIPasteboard.general.string = file.path
-            } label: { AppMenuLabel(String(localized: "Copy path", comment: "File preview menu: copies the file's path on the Mac"), systemImage: "link") }
-            if let text: String = copiedText(shown) {
-                Button {
-                    UIPasteboard.general.string = text
-                } label: { AppMenuLabel(String(localized: "Copy contents", comment: "File preview menu: copies the text of the file"), systemImage: "doc.on.doc") }
+            FileMenuItems(
+                file: file,
+                saveToFiles: isMedia(shown) ? { mediaExport.start(.files) { await model.keptMedia(file, thread: thread) } } : nil,
+                saveDisabled: mediaExport.isBusy, reveal: { revealOnMac(file) }, openOnMac: file.opens ? { openOnMac(file) } : nil
+            ) {
+                if let text: String = copiedText(shown) {
+                    Button {
+                        UIPasteboard.general.string = text
+                    } label: { AppMenuLabel(String(localized: "Copy contents", comment: "File preview menu: copies the text of the file"), systemImage: "doc.on.doc") }
+                }
+                if canWrap(shown) {
+                    Toggle(isOn: $wraps) { AppMenuLabel(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft") }
+                }
             }
-            if canWrap(shown) {
-                Toggle(isOn: $wraps) { AppMenuLabel(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft") }
-            }
-            if case .media = shown {
-                Button { mediaExport.start(.files) { await model.keptMedia(file, thread: thread) } } label: { AppMenuLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") }
-                    .disabled(mediaExport.isBusy)
-                    .accessibilityIdentifier("file.media.saveFiles")
-            }
-            Button { revealOnMac(file) } label: { AppMenuLabel(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -457,6 +454,41 @@ struct FilePreviewSheet: View {
             notice =
                 failure.map { (.failure, $0) }
                 ?? (.info, String(localized: "Opened on your Mac.", comment: "File preview: the file opened in its application on the Mac"))
+        }
+    }
+}
+
+/// What the ⋯ of a file offers, in the preview sheet and under a chat's card (item 4056): the whole path as its title,
+/// the path copied whole or from the chat's folder, the file kept in Files, shown in the Finder and opened on the Mac;
+/// `more`, what the sheet alone has, stands after the paths.
+struct FileMenuItems<More: View>: View {
+    let file: ShownFile
+    let saveToFiles: (() -> Void)?
+    let saveDisabled: Bool
+    let reveal: () -> Void
+    let openOnMac: (() -> Void)?
+    @ViewBuilder let more: More
+
+    var body: some View {
+        Section(file.path) {
+            Button {
+                UIPasteboard.general.string = file.path
+            } label: { AppMenuLabel(String(localized: "Copy full path", comment: "File menu: copies the file's whole path on the Mac"), systemImage: "link") }
+            if let relative: String = file.relative {
+                Button {
+                    UIPasteboard.general.string = relative
+                } label: { AppMenuLabel(String(localized: "Copy relative path", comment: "File menu: copies the file's path inside the chat's folder on the Mac"), systemImage: "doc.on.clipboard") }
+            }
+            more
+            if let saveToFiles {
+                Button(action: saveToFiles) { AppMenuLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") }
+                    .disabled(saveDisabled)
+                    .accessibilityIdentifier("file.media.saveFiles")
+            }
+            Button(action: reveal) { AppMenuLabel(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass") }
+            if let openOnMac {
+                Button(action: openOnMac) { AppMenuLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer") }
+            }
         }
     }
 }

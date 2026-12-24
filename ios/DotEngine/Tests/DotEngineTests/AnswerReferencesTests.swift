@@ -37,6 +37,18 @@ final class AnswerReferencesTests: XCTestCase {
         XCTAssertEqual(phonePageWidth([1800]), 1800)
     }
 
+    /// A file's place in the chat's folder is read when the Mac sends it, and is none from a Mac before item 4056 and for
+    /// a file elsewhere.
+    func testAFilesPlaceInTheChatsFolderIsReadWhenThereIsOne() throws {
+        let json: String = """
+            [{"path":"/w/chat/out/v.mp4","relative":"out/v.mp4","name":"v.mp4","size":5,"modified":1,"opens":true,"preview":{"kind":"video"}},
+             {"path":"/Users/o/v.mp4","relative":null,"name":"v.mp4","size":5,"modified":1,"opens":true,"preview":{"kind":"video"}},
+             {"path":"/w/v.mp4","name":"v.mp4","size":5,"modified":1,"opens":true,"preview":{"kind":"video"}}]
+            """
+        let files: [ShownFile] = try JSONDecoder().decode([ShownFile].self, from: Data(json.utf8))
+        XCTAssertEqual(files.map(\.relative), ["out/v.mp4", nil, nil])
+    }
+
     /// A table's columns are measured from its first rows alone, each between the narrowest and the widest it may be.
     func testATablesColumnsAreMeasuredFromItsFirstRows() {
         let rows: [[String]] = [["id", "a long description of the row"], ["1", "x"], ["22", String(repeating: "y", count: 90)]]

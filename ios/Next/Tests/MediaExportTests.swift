@@ -124,7 +124,7 @@ final class MediaExportTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         try Data([1]).write(to: file)
-        let facts = ShownFile(path: "receipt.png", name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
+        let facts = ShownFile(path: "receipt.png", relative: nil, name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
         await Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
             PreviewState.ready(facts, .facts("no thumbnail", original: file)).publishIfCurrent { _ in
@@ -158,7 +158,7 @@ final class MediaExportTests: XCTestCase {
     func testAClosedPreviewLeavesNoCopy() throws {
         let content = try FileContent.picture(Data([1]), named: "receipt.png", display: nil)
         let copy = try XCTUnwrap(content.exportURL)
-        let facts = ShownFile(path: "receipt.png", name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
+        let facts = ShownFile(path: "receipt.png", relative: nil, name: "receipt.png", size: 1, modified: 0, opens: false, preview: .image)
         XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
         PreviewState.ready(facts, content).removeCopy()
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.deletingLastPathComponent().path))
