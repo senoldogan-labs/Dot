@@ -3193,6 +3193,8 @@ class BrowserSession:
             tabs=await self._summaries(thread),
             notes=(*tab.notes, capture.partial) if capture.partial else tuple(tab.notes),
         )
+        if not view.challenge:
+            self._read_unchallenged(thread, url)
         tab.notes.clear()
         tab.lines = capture.lines
         tab.rendered = capture.rendered
@@ -5054,6 +5056,13 @@ class BrowserSession:
         failures: int = self._check_failures.get(key, 0) + 1
         self._check_failures[key] = failures
         return outcome.model_copy(update={"failures": failures})
+
+    def _read_unchallenged(self, thread: ThreadTabs, url: str) -> None:
+        """A page of ``url``'s host was read with no challenge: the count of the tries that left one standing there
+        starts again, however the page got past it (item 4071)."""
+        host: str = urlsplit(url).hostname or ""
+        for key in [key for key in self._check_failures if key[1] == host and self._threads.get(key[0]) is thread]:
+            del self._check_failures[key]
 
     def _require_not_handed_over(self) -> None:
         """Refuse what would start or take Dot's Chrome while a plain window of the owner's has its profile."""

@@ -48,8 +48,8 @@ nothing of its own inside it, and presses where the box sits. Every press of Dot
 with a pointer that travels to the pixel over 8 to 12 moves.
 
 A challenge can still tell a Chrome that speaks DevTools from one that does not. So the third `browser_captcha` call in
-a row that leaves a challenge page standing hands it to the owner, and `browser_handoff(url, timeout_s=300)` does so
-at once:
+a row that leaves a challenge page standing hands it to the owner (a page of the site read without its challenge starts
+the count again), and `browser_handoff(url, timeout_s=300)` does so at once:
 
 1. Dot's Chrome closes, which refuses the call while another chat works in it. Every tab of Dot's is gone after it.
 2. The same profile opens in an ordinary window of the same Chrome, with no automation switch, the profile's own

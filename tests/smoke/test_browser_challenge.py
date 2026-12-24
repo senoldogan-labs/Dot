@@ -155,3 +155,15 @@ async def test_each_try_that_leaves_the_challenge_standing_is_counted(browser: B
     assert [one.failures for one in tries] == [1, 2, 3]
     # The checkbox sits 30 px in from the left of the widget's frame, half way down it.
     assert tries[0].did == ("pressed the check at 222,336",)
+
+
+async def test_a_page_read_without_its_challenge_starts_the_count_again(browser: BrowserSession, site: str) -> None:
+    await browser.open_url("again", f"{site}/stuck", True)
+    first: HumanCheckOutcome = await browser.human_check("again", 1.0, True)
+
+    # The site lets the browser in on its own, and the run reads that page without a browser_captcha.
+    await browser.open_url("again", f"{site}/signed", True)
+    await browser.open_url("again", f"{site}/stuck", True)
+    second: HumanCheckOutcome = await browser.human_check("again", 1.0, True)
+
+    assert [first.failures, second.failures] == [1, 1]
