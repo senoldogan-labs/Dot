@@ -877,7 +877,10 @@ extension AppModel {
     }
 
     /// What the owner did in the chat and the Mac did not take, not said yet (item 3639).
-    func refusedDoings(in thread: String) -> [RefusedDoing] { refusedDoings.filter { $0.thread == thread } }
+    func refusedDoings(in thread: String) -> [RefusedDoing] {
+        let told: Set<String> = toldOf(thread, chat(thread)?.view)
+        return refusedDoings.filter { told.contains($0.thread) }
+    }
 
     /// The toast that says the newest of `refused`, which are told with it; `nil` when there is none.
     func tellRefused(_ refused: [RefusedDoing]) -> ToastMessage? {

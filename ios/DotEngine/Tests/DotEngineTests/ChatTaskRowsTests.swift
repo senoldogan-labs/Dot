@@ -86,6 +86,13 @@ final class ChatTaskRowsTests: XCTestCase {
         XCTAssertEqual(chatQueue(held).map(\.id), ["que_1", "que_2"])
     }
 
+    func testTheChatTellsWhatWasRefusedOfItsTasksAndATaskItsOwnAlone() {
+        let family: ThreadView = view([], lanes: [], tasks: [task("thr_1", "Chat", run: "run_a", own: true), task("thr_t", "Book a table", run: "run_t")])
+        XCTAssertEqual(toldOf("thr_1", family), ["thr_1", "thr_t"], "also once no message waits for the task")
+        XCTAssertEqual(toldOf("thr_t", family), ["thr_t"], "a task's view names the whole family")
+        XCTAssertEqual(toldOf("thr_1", nil), ["thr_1"])
+    }
+
     func testARunOfTheChatStaysWholeAboveATaskAskedWhileItWorks() {
         let working: RunRecord = run("run_a", "A long job", at: 1, ended: nil)
         let lane: RunRecord = run("run_t", in: "thr_t", "Something else", at: 5, ended: nil)

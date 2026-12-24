@@ -42,8 +42,6 @@ struct QueueSheet: View {
     private var view: ThreadView? { model.chat(thread)?.view }
     /// The chat's own messages, then those waiting for one of its tasks (item 4045).
     private var messages: [QueuedMessageView] { shownQueue(chatQueue(view), leaving: leaving, outbox: model.outbox) }
-    /// Every chat whose queue is listed: what the Mac refuses of any is told here.
-    private var threads: [String] { [thread] + (view?.laneQueue ?? []).map(\.threadId) }
 
     var body: some View {
         Group {
@@ -86,7 +84,7 @@ struct QueueSheet: View {
         }
         .toastHost($toast, seconds: 4) { _ in }
         // A removal the Mac refused (item 3639): the message will still run, so it shows again, and why is said.
-        .onChange(of: threads.flatMap { model.refusedDoings(in: $0) }, initial: true) { _, refused in
+        .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
             leaving.subtract(refused.compactMap(\.keptInQueue))
             if let said = model.tellRefused(refused) { toast = said }
         }

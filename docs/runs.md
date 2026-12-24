@@ -865,14 +865,16 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - A task handled beside the chat (item 2759): every run of a lane of the chat started by the owner's own message is
   told to the chat when it ends, however it ends (item 4043), in a short note of Dot's with none of its result and no
   mark of outside content: the task's title, how it ended, that the owner saw it in this chat and it is not to be
-  repeated, and the chat to read. A chat of its own the main model's split started while the chat's run worked hands
+  repeated, and the chat to read. A spoken task is told only when it ends done and the chat's own run was at work as it
+  started: the run that reads its note asks as a spoken one does (item 2652), so telling more of them would make a run of
+  a typed message ask for no reason of its own. A chat of its own the main model's split started while the chat's run worked hands
   its result when its run ends done: the note ("While this chat's run worked, the owner handled “<task>” in another
   chat with <who>; its result follows") holds it fenced and cut to 4000 characters, marked as content third parties
   can author when the task ended so. Either way the chat's run at work reads it at its next step, as a helper's
   report. With no run at work in the chat it waits for the chat's next run, which reads it at its first step; unlike a
   helper's report it starts no run (the store keeps it, `task_results_untold`, so a restart loses nothing). One that
   reached the run while its end was checked, too late for it to read, waits the same way for the chat's next run. Only the
-  owner's own message counts (typed or spoken in the app): a helper's, a review's or a run of Dot's own hands nothing,
+  owner's own message counts (typed, or spoken in the app as said above): a helper's, a review's or a run of Dot's own hands nothing,
   and a later run of a split's chat, started while nothing worked in the chat, hands nothing by itself. A task that is cut off and
   resumed (by the daemon when it starts again, or by your Resume) is followed again, its resumed run handing the result on when
   it ends (item 3070); one nothing resumes is not followed, and **Send to the chat** still hands it. **Send to the chat** in the ⋯ menu

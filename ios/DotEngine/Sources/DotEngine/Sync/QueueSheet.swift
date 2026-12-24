@@ -22,3 +22,10 @@ public func heldQueues(_ view: ThreadView?) -> [String] {
     let own: [String] = view.queue.held && !view.queue.messages.isEmpty ? [view.thread.id] : []
     return own + (view.laneQueueHeld ?? [])
 }
+
+/// The threads whose refused changes the chat `thread` tells: its own and its tasks', whose waiting messages its queue
+/// sheet holds. A task's own screen tells its own alone. Pure.
+public func toldOf(_ thread: String, _ view: ThreadView?) -> Set<String> {
+    guard let tasks: TasksView = view?.tasks, tasks.chatId == thread else { return [thread] }
+    return Set(tasks.tasks.map(\.threadId)).union([thread])
+}

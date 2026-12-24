@@ -1877,9 +1877,10 @@ starts at a later run of the chat's own and says `older`, so the rest is a page 
 the chat holds them all). Their `shown_events` also hold the files their message carried (`attachments`), the owner's
 words steered into them (`steer`, never a note of Dot's), their pictures (`generate_image`'s `tool_result`) and
 their end (`run_finished`). `lane_queue` holds the owner's messages waiting in the tasks' queues, as `queue` holds
-its own. A task's asks and drafts are not in the chat's: its own view answers them. In a task's view both are empty.
-A client of an older contract reads none of the two fields. Do not put a task's run in the chat stream's cursors: it
-is refused (404).
+its own, and `lane_queue_held` the threads of those tasks whose queue waits for the owner's **Resume** (one held for a
+free place starts by itself and is not named). A task's asks and drafts are not in the chat's: its own view answers
+them. In a task's view the three are empty. A client of an older contract reads none of them. Do not put a task's run in
+the chat stream's cursors: it is refused (404).
 
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
