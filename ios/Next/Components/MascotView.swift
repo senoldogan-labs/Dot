@@ -197,6 +197,7 @@ func mascotStatusWords(_ now: WorkNow) -> String {
     case .told: String(localized: "⚙️ Working", comment: "Chat header under Dot's name: Dot is at work (item 3009)")
     case .writing: String(localized: "✍️ Writing", comment: "Chat header under Dot's name: Dot writes a message or a file (item 3009)")
     case .waitingForYou, .waitingAway: String(localized: "🙋 Waiting for you", comment: "Chat header under Dot's name: Dot waits on the owner (item 3009)")
+    case .callWait(let reason): callWaitWords(reason)
     case .modelWait(let reason, _): modelWaitWords(reason, retryAt: nil)
     case .stopping: String(localized: "✋ Stopping", comment: "Chat header under Dot's name: Stop was pressed and the task has not ended (item 3009)")
     }
@@ -253,7 +254,7 @@ func mascotStateWords(_ state: DotEngine.MascotState) -> String {
 func typingShown(_ now: WorkNow, showsMascot: Bool, line: ChatWorkLine) -> Bool {
     guard showsMascot, line != .live else { return false }
     return switch now {
-    case .writing, .waitingForYou, .waitingAway, .modelWait, .stopping: false
+    case .writing, .waitingForYou, .waitingAway, .callWait, .modelWait, .stopping: false
     case .tool, .handoff: line != .fold
     case .queued, .typing, .thinking, .preparing, .told, .compacting: true
     }
@@ -288,7 +289,7 @@ struct MascotAtWork: Equatable, Sendable {
         words = mascotStatusWords(now)
         // The live line is more precise than Thinking: the word stands down while it shows; VoiceOver keeps the state.
         let thinking: Bool = switch now {
-        case .queued, .typing, .thinking, .preparing, .compacting: true
+        case .queued, .typing, .thinking, .preparing, .callWait, .compacting: true
         default: false
         }
         if case .modelWait = line { showsWords = false }

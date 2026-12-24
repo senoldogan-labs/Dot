@@ -150,6 +150,11 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     /// command takes a minute to write, with nothing else to show. The sign's end may be lost on the way, so whatever
     /// the run does next ends it too. Live only: never cached.
     public internal(set) var preparing: [String: Int] = [:]
+    /// The step whose model call waits now, and why, by run id (id-0 `model_call_wait` events, item 3892): for a free
+    /// place of its provider or for its next try. Told only once the wait has lasted a few seconds; its end may be
+    /// lost on the way, so whatever the run does next ends it too. Live only: never cached, and a chat opened during
+    /// a wait sees nothing of it until the next sign.
+    public internal(set) var callWait: [String: CallWait] = [:]
     /// The end of what each command at work printed so far (id-0 `tool_output` events, item 4021), by run id and the
     /// call's id: its stored `tool_result` has the whole. Live only: never cached.
     public internal(set) var printing: [String: [String: String]] = [:]
@@ -233,6 +238,13 @@ public struct ChatProjection: Codable, Sendable, Equatable {
         return next
     }
 
+    /// The same chat with `run`'s `step` waiting for its model call (a fixture's live sign, item 3892).
+    public func callWait(step: Int, reason: CallWaitReason, run: String) -> ChatProjection {
+        var next: ChatProjection = self
+        next.callWait[run] = CallWait(step: step, reason: reason)
+        return next
+    }
+
     /// The same chat with a command of `run` having printed `text` so far (a fixture's live output, item 4021).
     public func printing(_ text: String, call: String, run: String) -> ChatProjection {
         var next: ChatProjection = self
@@ -275,6 +287,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.callWait = [:]
         next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
@@ -299,6 +312,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.callWait = [:]
         next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
@@ -324,6 +338,7 @@ public enum ChatReducer {
         next.writing = [:]
         next.thinking = [:]
         next.preparing = [:]
+        next.callWait = [:]
         next.printing = [:]
         next.streamActivity = [:]
         next.heard = [:]
@@ -362,6 +377,7 @@ public enum ChatReducer {
                     // A step the view brought before the stream did ends its live words and thinking as the stream's
                     // own event would (the stream's copy then adds nothing, and so ends nothing).
                     if endsPreparing(event) { next.preparing[event.runId] = nil }
+                    if endsCallWait(event) { next.callWait[event.runId] = nil }
                     endPrinting(event, in: &next)
                     if endsWriting(event) {
                         next.writing[event.runId] = nil
@@ -430,6 +446,7 @@ public enum ChatReducer {
             guard let added: RunTimeline = timeline.adding(event) else { return (state, []) }
             next.runs[event.runId] = added
             if endsPreparing(event) { next.preparing[event.runId] = nil }
+            if endsCallWait(event) { next.callWait[event.runId] = nil }
             endPrinting(event, in: &next)
             if endsWriting(event) {
                 next.writing[event.runId] = nil
@@ -457,6 +474,10 @@ public enum ChatReducer {
         case .live(let event):
             if event.kind == StreamKind.preparation {
                 next.preparing = preparing(next.preparing, told: event, lookup: { next.runs[$0]?.replyBounds })
+                return (next, [])
+            }
+            if event.kind == StreamKind.callWait {
+                next.callWait = callWait(next.callWait, told: event, lookup: { next.runs[$0]?.replyBounds })
                 return (next, [])
             }
             if event.kind == StreamKind.output {
@@ -487,12 +508,14 @@ public enum ChatReducer {
         case .resync:
             // What was lost may be the end of a call being written, or the call itself.
             next.preparing = [:]
+            next.callWait = [:]
             next.printing = [:]
             if next.freshness == .live { next.freshness = .syncing }
             return oweView(next)
         case .defect(let id, _):
             next.unreadable += 1
             next.preparing = [:]
+            next.callWait = [:]
             next.printing = [:]
             if let id, id > 0, let run: String = newestFollowedRun(next) {
                 next.runs[run] = (next.runs[run] ?? RunTimeline()).skipping(id)
@@ -614,6 +637,13 @@ public enum ChatReducer {
         endsWriting(event) || ["model_waiting", "steer", "compacting"].contains(event.kind)
     }
 
+    /// The stored events that end the sign of a call waiting, should its own end be lost (item 3892): the reply the
+    /// wait was for, a call it became, the longer wait for the model, a message that cuts the step short, a summary
+    /// under way, and the run's end, its stop among them.
+    static func endsCallWait(_ event: EventRecord) -> Bool {
+        endsPreparing(event)
+    }
+
     /// A command's result has all it printed, and a run that ended prints nothing.
     private static func endPrinting(_ event: EventRecord, in next: inout ChatProjection) {
         if event.kind == "run_finished" {
@@ -648,6 +678,28 @@ public enum ChatReducer {
         return next
     }
 
+    /// The steps whose model call waits, once `event` told (item 3892): a wait begins only on the run's open step,
+    /// with one of the fixed reasons, and only the end of that same step ends it — a late end of an older step, or
+    /// one of a newer step whose beginning was lost, ends nothing. Whatever the run does next ends it too
+    /// (`endsCallWait`, and its words in `applyDelta`), as do a disconnect and a gap.
+    static func callWait(
+        _ current: [String: CallWait], told event: EventRecord, lookup: (String) -> StoredReplyBounds?
+    ) -> [String: CallWait] {
+        guard let step: Int = event.data["step"]?.int, let waiting: JSONValue = event.data["waiting"] else { return current }
+        var next: [String: CallWait] = current
+        switch waiting.string {
+        case "turn", "retry":
+            if isOpen(event, lookup: lookup) {
+                next[event.runId] = CallWait(step: step, reason: waiting.string == "turn" ? .turn : .retry)
+            }
+        case nil where waiting == .null:
+            if current[event.runId]?.step == step { next[event.runId] = nil }
+        default:
+            break
+        }
+        return next
+    }
+
     /// Handle live words in stream order. The daemon clock can move backwards between two frames.
     private static func applyDelta(_ event: EventRecord, to next: inout ChatProjection) {
         guard let kind = event.data["kind"]?.string,
@@ -656,6 +708,8 @@ public enum ChatReducer {
         next.writing = writing(next.writing, delta: event)
         next.thinking = thinking(next.thinking, delta: event)
         next.preparing[event.runId] = nil
+        // The step's next try is under way: its wait is over (item 3892). Another step's words end nothing.
+        if next.callWait[event.runId]?.step == event.data["step"]?.int { next.callWait[event.runId] = nil }
         updateStreamActivity(event, kind: kind, in: &next)
     }
 
@@ -727,6 +781,18 @@ public struct HeardLine: Sendable, Equatable {
     public init(text: String, settled: Bool) {
         self.text = text
         self.settled = settled
+    }
+}
+
+/// A run's open step whose model call waits, and why (item 3892): the live sign of `model_call_wait`, held only
+/// while the stream that told it stands.
+public struct CallWait: Sendable, Equatable {
+    public let step: Int
+    public let reason: CallWaitReason
+
+    public init(step: Int, reason: CallWaitReason) {
+        self.step = step
+        self.reason = reason
     }
 }
 

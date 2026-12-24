@@ -28030,6 +28030,17 @@
         }
       }
     },
+    "Waiting for a turn": {
+      "comment": "Work line: the step's model call waits for a free place; other calls go first (item 3892)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıra bekleniyor"
+          }
+        }
+      }
+    },
     "Waiting for the link": {
       "comment": "Under an owner's message: it is kept and goes when the phone is online",
       "localizations": {
@@ -28125,6 +28136,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başlamayı bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting to try again": {
+      "comment": "Work line: the step's model call waits before its next try after a passing fault (item 3892)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denemek için bekleniyor"
           }
         }
       }

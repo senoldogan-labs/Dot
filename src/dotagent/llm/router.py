@@ -48,6 +48,7 @@ from dotagent.llm.types import (
     StreamDelta,
     split_model_ref,
 )
+from dotagent.llm.waiting import WaitSink, telling_waits
 from dotagent.opencode.bridge import ToolBridge
 from dotagent.opencode.server import OpenCodeServer
 from dotagent.secrets import optional_secret, require_secret
@@ -510,6 +511,7 @@ class ModelRouter:
         origin: CallOrigin,
         *,
         preparing: PreparationSink | None = None,
+        waiting: WaitSink | None = None,
     ) -> ModelReply:
         """Send ``request`` to the provider of ``ref`` and hand the recorder what the call cost: its seconds and tokens,
         or, for a call that failed, the type of its error (:data:`CANCELLED` for one that a stop or the caller's
@@ -539,7 +541,9 @@ class ModelRouter:
             async with self._leased(ref.provider) as provider:
                 served.append(provider)
                 ranked: ChatRequest = request.model_copy(update={"rank": rank_of(origin.purpose)})
-                with noted_in(sent):
+                # Only a foreground step is told that its call waits (item 3892), as only it is told of a call being
+                # written: the caller sets ``waiting`` for that step alone.
+                with noted_in(sent), telling_waits(waiting):
                     reply: ModelReply = await _observed_reply(provider, ranked, timed, preparing)
         except asyncio.CancelledError:
             await self._record_failure(
