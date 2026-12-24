@@ -177,6 +177,14 @@ final class MacControl: CanvasControl, KeyTaker {
     private func signedHold(api: DaemonAPI, mine: Int) async throws -> String {
         guard let phone: String = phoneId(ofKey: api.key) else { throw PaymentFaceError.unavailable("no key of a paired phone") }
         let first: MacEnableChallenge = try await api.askForTheMac()
+        guard go == mine else {
+            // The owner left while the ask was on its way, and it may have come after its own withdrawal.
+            if phase == .off {
+                asked = api
+                withdraw()
+            }
+            throw CancellationError()
+        }
         let face: MacFace = try await MacFace.asked(
             reason: String(localized: "Use your Mac from this phone.", comment: "Face ID prompt: why the phone asks before it takes the Mac's mouse and keyboard"))
         defer { face.end() }
