@@ -313,14 +313,15 @@ def _parse_tool_calls(raw: JsonValue, context: JsonObject, used: set[str]) -> tu
         if not isinstance(entry, dict):
             raise ProviderProtocolError("tool call entry is not an object", {**context, "entry": str(entry)[:500]})
         function: JsonValue = entry.get("function")
-        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
-            raise ProviderProtocolError("tool call has no function name", {**context, "entry": str(entry)[:500]})
+        # A call without a name stays a call (``NAMELESS_CALL``): the executor fails it saying so, and the reply
+        # stands (item 4139).
+        name: JsonValue = function.get("name") if isinstance(function, dict) else None
         identifier: JsonValue = entry.get("id")
         calls.append(
             ToolCall(
                 id=own_call_id(identifier if isinstance(identifier, str) else "", used),
-                name=str(function["name"]),
-                arguments=_parse_arguments(function.get("arguments"), context),
+                name=name if isinstance(name, str) else "",
+                arguments=_parse_arguments(function.get("arguments"), context) if isinstance(function, dict) else {},
             )
         )
     return tuple(calls)
@@ -389,15 +390,21 @@ def finish_reason(state: StreamState) -> FinishReason:
 
 
 def to_reply(state: StreamState) -> ModelReply:
+    # A filter that stopped the reply with no words declined it (item 4139); one that stopped a reply holding
+    # words and calls drops the calls and the run goes on with the words.
+    filtered: bool = state.done_reason == "content_filter"
+    declined: bool = filtered and not state.text.strip()
+    dropped: bool = filtered and bool(state.tool_calls) and bool(state.text.strip())
     return ModelReply(
         model=state.model,
-        text=state.text,
-        thinking=state.thinking,
-        tool_calls=state.tool_calls,
+        text="" if declined else state.text,
+        thinking="" if declined else state.thinking,
+        tool_calls=() if declined or dropped else state.tool_calls,
         usage=state.usage,
-        finish=finish_reason(state),
-        raw_finish=state.done_reason or "",
+        finish="other" if declined or dropped else finish_reason(state),
+        raw_finish="refusal" if declined else state.done_reason or "",
         raw=(),
+        filtered_calls_dropped=dropped,
     )
 
 

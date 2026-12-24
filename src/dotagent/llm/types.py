@@ -2,9 +2,9 @@
 
 import re
 from collections.abc import Awaitable, Callable
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 
-from pydantic import JsonValue
+from pydantic import AfterValidator, JsonValue
 
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact
@@ -99,12 +99,23 @@ class ImageData(FrozenModel):
     data_b64: str
 
 
+# The name of a call whose service sent none (item 4139). No tool has it, so the call fails and the model is told; and
+# the next request, which carries the call, holds a name every service takes, as they refuse an empty one.
+NAMELESS_CALL: str = "unnamed_tool"
+
+
+def own_call_name(given: str) -> str:
+    """The name a call keeps: ``given``, or :data:`NAMELESS_CALL` for none."""
+    return given if given.strip() else NAMELESS_CALL
+
+
 class ToolCall(FrozenModel):
     """``extra`` is state the server sent beside the call and asks back with it (Gemini's ``extra_content``, which
-    carries the call's thought signature); it goes back unchanged, and only to the model that sent it."""
+    carries the call's thought signature); it goes back unchanged, and only to the model that sent it. A call without a
+    name, from a service or from a chat stored before item 4139, is :data:`NAMELESS_CALL`."""
 
     id: str
-    name: str
+    name: Annotated[str, AfterValidator(own_call_name)]
     arguments: JsonObject
     extra: JsonObject | None = None
     extra_origin: str | None = None
@@ -206,6 +217,9 @@ class ModelReply(FrozenModel):
     raw: tuple[JsonObject, ...]
     # The reply held nothing but a call written as words, cut out of its text (item 4098): it was not a call.
     written_call: bool = False
+    # A content filter stopped a reply that held words and calls: the calls were dropped where the reply was read
+    # and the run goes on with the words, so the loop does not raise the filter's stop (item 4139).
+    filtered_calls_dropped: bool = False
 
 
 class StreamDelta(FrozenModel):

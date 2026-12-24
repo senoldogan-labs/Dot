@@ -517,10 +517,11 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - A `finish` that is not the last call of its reply does not end the run either: it gets an error result saying that
   `finish` must come last, the calls after it run as any call does, and the model calls `finish` again once it has read
   their results (item 685).
-- A reply the service's content filter stopped (it ends with `content_filter`) with words and no call is no nudge:
-  asked again with the same conversation the model is stopped again (item 437). With words and calls the calls are
-  dropped and the run goes on with the words; with no words it is a refusal, above (item 4139). Else the run moves to its first standby model that can take it over,
-  as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails
+- A reply the service's content filter stopped (it ends with `content_filter`) while it held words and calls loses the
+  calls, and the run goes on with the words; one with no words is a refusal, above (item 4139). One with words and no
+  call, and any on Antigravity, is no nudge: asked again with the same conversation the model is stopped again (item
+  437). The run then moves to
+  its first standby model that can take it over, as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails
   on its own model, saying that the filter stopped it and that another model would answer (see [Helpers and
   standby](models.md#models-and-providers)); the model is not paused for other runs. A final answer that declines a
   task in scope moves the run, with the task's grounds, to the first standby model, else the main model, whose family

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from pydantic import JsonValue
 
-from dotagent.core.errors import JsonParseError, ProviderProtocolError
+from dotagent.core.errors import JsonParseError
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_object
 from dotagent.core.types import FrozenModel, JsonObject
@@ -389,6 +389,7 @@ def fold_chat_event(
             if usage_object
             else state.usage,
             "finish": get_str(choice, "finish_reason") or state.finish,
+            # Some servers send the field empty with every piece: only words in it decline.
             "refused": state.refused or bool(refusal),
         }
     )
@@ -410,11 +411,8 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
     used: set[str] = set()
     for slot in slots:
         arguments: str = joined(slot.arguments)
-        if not slot.name:
-            raise ProviderProtocolError(
-                "stream carried a tool call without a function name",
-                {"call_id": slot.id, "arguments": arguments[:300]},
-            )
+        # A call without a name stays a call (``NAMELESS_CALL``): the executor fails it saying so, and the reply
+        # stands (item 4139).
         identifier: str = slot.id if slot.id and slot.id not in used else new_id("call")
         used.add(identifier)
         calls.append(
@@ -425,18 +423,24 @@ def _tool_calls_of(slots: tuple[PartialCall, ...]) -> tuple[ToolCall, ...]:
 
 def chat_reply(state: ChatState) -> ModelReply:
     calls: tuple[ToolCall, ...] = _tool_calls_of(state.calls)
-    # A model that declined and made no call has not answered: its reply ends as the Messages codec ends Anthropic's
-    # refusal (item 552).
-    declined: bool = state.refused and not calls
+    text: str = joined(state.text)
+    filtered: bool = state.finish == "content_filter"
+    # A refusal wins beside a call, and a filter that stopped the reply with no words declined it: no call of
+    # either runs, and the reply ends as the Messages codec ends a refusal (items 552 and 4139), so a wordless
+    # one goes the way item 4048 made. A filter that stopped a reply holding words and calls drops the calls and
+    # the run goes on with the words.
+    declined: bool = state.refused or (filtered and not text.strip())
+    dropped: bool = filtered and bool(calls) and bool(text.strip()) and not declined
     return ModelReply(
         model=state.model,
-        text=joined(state.text),
+        text=text,
         thinking=joined(state.thinking),
-        tool_calls=calls,
+        tool_calls=() if declined or dropped else calls,
         usage=bounded_usage(state.usage),
-        finish="other" if declined else _finish_of(state, bool(calls)),
+        finish="other" if declined or dropped else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.finish,
         raw=merge_details((), state.details.pieces()),
+        filtered_calls_dropped=dropped,
     )
 
 

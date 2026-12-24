@@ -3830,7 +3830,7 @@ def _cannot_answer(error: Exception) -> str | None:
 
 def filtered_stop(reply: ModelReply, model: str) -> ProviderFilterError | None:
     """The error of a reply that the model service's content filter stopped (:data:`_FILTERED`), else ``None``."""
-    if reply.raw_finish not in _FILTERED:
+    if reply.raw_finish not in _FILTERED or reply.filtered_calls_dropped:
         return None
     return ProviderFilterError(
         f"the model's service stopped its reply with its content filter ('{reply.raw_finish}'), and asked again with "

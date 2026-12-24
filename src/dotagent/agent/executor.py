@@ -46,7 +46,7 @@ from dotagent.core.text import (
     truncate_middle,
 )
 from dotagent.core.types import JsonObject
-from dotagent.llm.types import ImageData, ToolCall, ToolSpec, invalid_arguments_text
+from dotagent.llm.types import NAMELESS_CALL, ImageData, ToolCall, ToolSpec, invalid_arguments_text
 from dotagent.mcp.masking import masked_error
 from dotagent.policy.types import TAINTING_KINDS, ActionInfo, ApprovalMode
 from dotagent.secrets import known_secrets
@@ -993,6 +993,8 @@ def _not_run_result(
     """Why ``call`` does not run, as the model reads it (item 4098); ``None`` when it may run."""
     if refused is not None:
         return fail(refused)
+    if call.name == NAMELESS_CALL:
+        return fail("The tool call had no name, so nothing ran. Send it again with the tool's name.")
     if tool is None:
         # Only the tools this run was offered are named: a group that is off and a tool never offered are not the
         # model's to pick from.
