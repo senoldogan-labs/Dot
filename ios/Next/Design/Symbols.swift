@@ -314,6 +314,7 @@ enum AppSymbol: Equatable, Sendable {
         "cup.and.saucer": .keepSF,
         "cursorarrow.click": .keepSF,
         "desktopcomputer": .icon(.monitor, rotation: 0, badge: false),
+        "display": .keepSF,
         "doc": .icon(.fileText, rotation: 0, badge: false),
         "doc.badge.plus": .icon(.fileText, rotation: 0, badge: false),
         "doc.on.clipboard": .icon(.fileText, rotation: 0, badge: false),

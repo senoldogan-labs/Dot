@@ -220,6 +220,9 @@
         static let galleryNotesInstalled = Mutex(false)
         static let beforeNextGalleryReply = Mutex<(@Sendable () -> Void)?>(nil)
         private static let deferredRestart = OSAllocatedUnfairLock(initialState: false)
+        /// What the phone changed in the scheduled tasks: the page reads the list and the offers again after a change
+        /// (item 3995), so the fixture's Mac keeps what it was told, as the daemon does.
+        private static let scheduleChanges = Mutex((offerAnswered: false, plantsMade: false))
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
         /// Whether Start fresh left the team Desk's main chat (item 2650).
@@ -615,12 +618,17 @@
             case ("GET", "/api/schedules/results"): return (200, "[]")
             // The offer to run the client mail only when the inboxes changed (item 2362).
             case ("GET", "/api/schedule-offers"):
+                if Self.scheduleChanges.withLock({ $0.offerAnswered }) { return (200, "[]") }
                 return (200, #"[{"schedule_id":"sch_mail","name":"Client mail check","quiet":5,"looked":6,"sources":["mail"],"kind":"mail"}]"#)
             case ("POST", "/api/schedule-offers/sch_mail/watch"):
+                Self.scheduleChanges.withLock { $0.offerAnswered = true }
                 return (200, schedule("sch_mail", "Client mail check", "0 */2 * * *", true, now + 1800, now - 5400, "failed", 2, "Every 2 hours", now: now))
-            case ("POST", "/api/schedule-offers/sch_mail/dismiss"): return (204, "")
+            case ("POST", "/api/schedule-offers/sch_mail/dismiss"):
+                Self.scheduleChanges.withLock { $0.offerAnswered = true }
+                return (204, "")
             case ("POST", "/api/schedules"):
-                return (201, schedule("sch_plants", "Water the plants", "0 9 * * *", true, now + 7200, nil, "never", 0, "Every day at 09:00", now: now))
+                Self.scheduleChanges.withLock { $0.plantsMade = true }
+                return (201, plants(now: now))
             case ("GET", let route) where route.hasPrefix("/api/schedules/") && route.hasSuffix("/firings"):
                 let run: (String, String, Double, String) -> String = { id, status, at, result in
                     #"{"run":{"id":"\#(id)","thread_id":"thr_brief","goal":"Morning brief","mode":"task","model":"claude_code:sonnet","status":"\#(status)","created_at":\#(at),"finished_at":\#(at + 240),"result":"\#(result)","parent_run_id":null,"source":"schedule","effort":null},"chat_title":"Morning brief"}"#
@@ -957,12 +965,16 @@
             return #"{"record":\#(record),"when":"\#(when)","next_local":null,"last_local":null,"run_at_input":null,"zone":"Europe/Helsinki","agent":null,"brief":false,"ran_once":false}"#
         }
 
+        private func plants(now: Double) -> String {
+            schedule("sch_plants", "Water the plants", "0 9 * * *", true, now + 7200, nil, "never", 0, "Every day at 09:00", now: now)
+        }
+
         private func schedules(now: Double) -> String {
             let one: (String, String, String?, Bool, Double?, Double?, String, Int, String) -> String = { id, name, cron, enabled, next, last, status, failed, when in
                 self.schedule(id, name, cron, enabled, next, last, status, failed, when, now: now)
             }
-            return "["
-                + [
+            let all: [String] =
+                [
                     one("sch_brief", "Morning brief", "0 8 * * *", true, now + 3240, now - 83160, "done", 0, "Every day at 08:00"),
                     // Two of its times ran nothing (item 3732): its History says why.
                     one("sch_mail", "Client mail check", "0 */2 * * *", true, now + 1800, now - 5400, "failed", 2, "Every 2 hours")
@@ -982,7 +994,8 @@
                             with: #""from_outside":false,"command":{"command":"./run-daily.sh","cwd":"~/linkedin-games","timeout_s":300}}"#
                         )
                         .replacingOccurrences(of: #""ran_once":false}"#, with: #""ran_once":false,"last_result":"[exit 1 in 4.2s]\nError: the page did not load."}"#),
-                ].joined(separator: ",") + "]"
+                ] + (Self.scheduleChanges.withLock({ $0.plantsMade }) ? [plants(now: now)] : [])
+            return "[" + all.joined(separator: ",") + "]"
         }
 
         private var rules: String {

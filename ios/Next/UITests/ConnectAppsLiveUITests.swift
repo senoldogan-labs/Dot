@@ -6,12 +6,15 @@ import XCTest
 /// daemon (`DOTNEXT_E2E_HOST`, `DOTNEXT_E2E_KEY`).
 @MainActor
 final class ConnectAppsLiveUITests: XCTestCase {
-    /// Swipes the chips' row until `chip` stands wholly in the window: the row is wider than the phone.
+    /// Drags the chips' row until `chip` stands wholly in the window: the row is wider than the phone. A drag that is
+    /// held at its end moves the row by about its own length; a swipe flings it a screen and more, past a chip and back.
     private func reveal(_ chip: XCUIElement, in app: XCUIApplication) {
         let chips: XCUIElement = app.scrollViews["connect.chips"]
         let window: CGRect = app.windows.firstMatch.frame
         for _ in 0..<8 where chip.frame.minX < window.minX || chip.frame.maxX > window.maxX {
-            if chip.frame.midX > window.midX { chips.swipeLeft(velocity: .slow) } else { chips.swipeRight(velocity: .slow) }
+            let distance: CGFloat = max(-window.width * 0.45, min(window.width * 0.45, window.midX - chip.frame.midX))
+            let from: XCUICoordinate = chips.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
     }
 
