@@ -711,8 +711,10 @@ If the task itself fails, its end line still says so. The chat shows the plain l
 3806) — and keeps the raw record text behind one **Details** fold, closed by default (item 3594): a 44 pt button with a
 chevron that turns, VoiceOver reading Expanded or Collapsed and what it shows or hides, the record wrapped and
 selectable when open. An older Mac sends no reason: the chat shows "The task failed" alone and still folds its raw
-detail. A result nothing verified says "Not verified: …" and advises "Check what already exists before you try again.",
-with its raw record behind Details when there is one and never a success mark. The failed run's Activity row shows the
+detail. A result nothing verified is one quiet centred line, never a success mark (item 4040): **Not verified ·
+Continue · Details**, one under the other at the accessibility sizes. Behind **Details** stand which check it was
+("Not verified: …"), the check's reason without the Mac's English openings, "Check what already exists before you try
+again." and Retry. The failed run's Activity row shows the
 reason the Mac sends; an older Mac's Activity keeps its status.
 
 In Dot Next a step that waits on something (a `wait_until`, a watch) stands on a quiet line of its own in the live
@@ -1501,7 +1503,7 @@ The card’s approval ID is the `id` in the decision routes:
 | ------ | ------ |
 | `approval` | `POST /api/approvals/{id}/decision` with `{"approve": true}` or `{"approve": false}`; `"note"` (text, optional), `"remember": true` (with a yes: do not ask again in this chat), `"by": "ui"` or `"cli"` are the other keys. 200, the approval as it is stored; 409 when it was answered already. |
 | `question` | The same route; `"note"` carries the answer: the label of the option chosen (several joined with `"; "` when the question takes several), then what was written on a line of its own. `{"approve": false}` skips it. |
-| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). |
+| `secret` | `POST /api/approvals/{id}/secret` with `{"value": "<the secret>"}` (1 to 8192 characters) for a card of one field, or `{"answers": [{"name": "<NAME>", "value": "…"}]}` with every field of a card of several (item 2040; a file's field takes a key in PEM, up to 16384 characters; `{"value"}` on such a card is a 422 that says to update the app), which the daemon holds for the chat's commands for 24 hours and writes nowhere else; `{"approve": false}` on the decision route skips it (a yes there is a 422). Saving on a card a run left and went on without goes on with the work (item 4040). |
 | `handoff` | The decision route: `{"approve": true}` says you did it and the run goes on, `{"approve": false}` skips it. |
 
 **Hand-offs** (item 1423). A step only you can do is a hand-off: the policy hands a credential (a password or a code the

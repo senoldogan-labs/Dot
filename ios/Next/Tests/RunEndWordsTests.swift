@@ -47,6 +47,21 @@ final class RunEndWordsTests: XCTestCase {
         XCTAssertNil(made?.plain)
     }
 
+    /// Item 4040: the reason may be in any language; the Mac's English openings are not part of it.
+    func testTheRecordOfACheckIsItsReasonWithoutTheMacsEnglishOpenings() {
+        let reason: String = "Randevu sayfası giriş istiyor."
+        let openings: [String] = [
+            "the goal cannot be reached from here. ",
+            "the goal is still not reached after 3 rounds of further work. ",
+            "the goal is not reached, and the run's limit is reached. ",
+        ]
+        for opening: String in openings {
+            let made: FailedEndWords? = words(endReason: unmetEvidence, detail: "the evidence is not sufficient. \(opening)\(reason)")
+            XCTAssertEqual(made?.record, reason, opening)
+        }
+        XCTAssertNil(words(endReason: unmetEvidence, detail: "the evidence is not sufficient")?.record, "nothing but the opening")
+    }
+
     func testTheRecordIsLeftOutWhenItRepeatsThePlainWordsOrIsEmpty() {
         let title = String(localized: "The task failed", comment: "Notice at the end of a failed run")
         XCTAssertNil(words(failureReason: plain, detail: " \(plain) ")?.record)

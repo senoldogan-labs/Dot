@@ -12,7 +12,8 @@ struct NoticeLine: Equatable {
 }
 
 /// A notice of the chat (items 3783 and 3806): its title, the lines that say why or what to do, and its actions as small
-/// text buttons under them. Every end of a run that is not done, a wait on the owner and a refusal stand so.
+/// text buttons under them. A wait on the owner, a refusal and every end of a run that is not done stand so, but a result
+/// nothing verified, which `RunEndCard` draws as one quiet line (item 4040).
 struct ChatNotice<Actions: View>: View {
     let title: String
     let lines: [NoticeLine]

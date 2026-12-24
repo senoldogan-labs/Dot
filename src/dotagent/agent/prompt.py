@@ -506,6 +506,18 @@ _SECRETS_TYPED: str = (
 )
 _CODE_ONLY_THEY_READ: str = "A code only they can read (a sign-in code) "
 _STOP_AND_REPORT: str = "stop and report that a sign-in is needed"
+# A code saved on the card is held out of sight (item 4040): only one that comes back in words can be typed.
+_TYPED_FROM_A_MESSAGE: str = "and you type it in only when it comes back as a message."
+# Item 4040: the card is asked for when the need is seen, not after the run gave up. A card's value is held for
+# commands, out of the model's sight, so no browser field can be filled from it.
+_SECRET_NEEDED: str = (
+    "A password, key or token the work needs and you do not have: call ask_secret as soon as you see that, and go on "
+    "with what does not need it; never finish to ask for it, never ask in words. Shell and terminal commands read it "
+    "as $name."
+)
+_NOT_IN_A_BROWSER: str = (
+    " A browser field cannot: for a website sign-in use a saved login, or the user signs in in the live view."
+)
 
 
 def _secrets_rule(approvals: ApprovalMode, tool_names: Sequence[str]) -> str:
@@ -514,7 +526,7 @@ def _secrets_rule(approvals: ApprovalMode, tool_names: Sequence[str]) -> str:
     can_ask_secret: bool = ASK_SECRET_TOOL in tool_names
     if approvals == "yolo":
         code: str = (
-            f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret, and you type it in."
+            f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret, {_TYPED_FROM_A_MESSAGE}"
             if can_ask_secret
             else f"{_CODE_ONLY_THEY_READ}you cannot ask for: {_STOP_AND_REPORT}."
         )
@@ -526,7 +538,7 @@ def _secrets_rule(approvals: ApprovalMode, tool_names: Sequence[str]) -> str:
     )
     if can_ask_secret:
         never: str = ", never with ask_user," if can_ask else ""
-        code = f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret{never} and you type it in."
+        code = f"{_CODE_ONLY_THEY_READ}is asked for with ask_secret{never} {_TYPED_FROM_A_MESSAGE}"
     elif can_ask:
         code = (
             f"{_CODE_ONLY_THEY_READ}is never asked for in words: use ask_user with wait and let the user do that step."
@@ -763,10 +775,12 @@ def _closing_text(tool_names: Sequence[str]) -> str:
 
 def _secrets_text(inputs: PromptInputs) -> str:
     """How a secret is typed, only to a run with ``browser_act`` to type it in: a run that only reads pages types
-    nothing."""
-    if "browser_act" not in inputs.tool_names:
-        return ""
-    return f"\n- {_secrets_rule(inputs.approvals, inputs.tool_names)}"
+    nothing. A run offered ``ask_secret`` is told when to ask for one it does not have (item 4040)."""
+    browses: bool = "browser_act" in inputs.tool_names
+    typed: str = f"\n- {_secrets_rule(inputs.approvals, inputs.tool_names)}" if browses else ""
+    if ASK_SECRET_TOOL not in inputs.tool_names:
+        return typed
+    return f"{typed}\n- {_SECRET_NEEDED}{_NOT_IN_A_BROWSER if browses else ''}"
 
 
 _UNATTENDED: str = (

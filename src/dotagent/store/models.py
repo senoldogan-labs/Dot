@@ -34,6 +34,10 @@ TAINT_EVENTS: tuple[str, ...] = ("run_queued", "tool_result", "steer", "compacte
 # The event a run leaves when it asks as a run started by voice (item 2652): when it starts so, or when a spoken request
 # is steered into it. The runs that resume it or carry it on read it, as does a schedule it makes; a page draws none.
 SPOKEN_EVENT: str = "spoken"
+# The event a run leaves when it goes on with work nobody started though its own source and its chat do not say so (item
+# 4040): one a secret saved on such work's card starts, and one told in the owner's chat that a command of a schedule's
+# firing ended. The runs that resume it or carry it on read it; a page draws none.
+UNATTENDED_EVENT: str = "unattended"
 # ``share`` is the mode of the runs a Dot that had the post card's Share (item 2356, removed by item 2732) stored: no
 # run starts in it now, and the stored ones are read as they were.
 RunMode = Literal["task", "chat", "research", "share"]

@@ -4,7 +4,8 @@ import Foundation
 /// The words at the end of a failed run (item 3594), chosen from what the Mac sends. Pure: an ordinary failure shows
 /// the plain line first, a result nothing verified says so with what to check before trying again, and the raw record
 /// text stands behind one closed Details fold. `plain` is the Mac's `failure_reason` in the app's language or nil,
-/// `advice` the unverified check line or nil, and `record` the raw text unless empty or repeating the plain words.
+/// `advice` the unverified check line or nil, and `record` the raw text unless empty or repeating the plain words; of a
+/// result nothing verified, the check's reason alone (`checkReason`).
 struct FailedEndWords: Equatable {
     let title: String
     let plain: String?
@@ -26,7 +27,7 @@ func failedEndWords(
             : String(localized: "Not verified: Dot could not confirm all of it", comment: "Notice at the end of a run whose acts the record never showed to hold, or whose end Dot's check did not accept (items 2096 and 2249)")
         let advice: String = String(localized: "Check what already exists before you try again.", comment: "End of a run nothing verified: what to do before trying again (item 3594)")
         let repeatsReason: Bool = daemon.map { recorded == $0 } ?? false
-        let record: String? = recorded.isEmpty || recorded == title || repeatsReason ? nil : recorded
+        let record: String? = recorded == title || repeatsReason ? nil : checkReason(recorded)
         return FailedEndWords(title: title, plain: nil, advice: advice, record: record)
     }
     let title: String = String(localized: "The task failed", comment: "Notice at the end of a failed run")
@@ -34,6 +35,23 @@ func failedEndWords(
     let repeatsPlain: Bool = plain.map { recorded == $0 } ?? false
     let record: String? = recorded.isEmpty || recorded == title || repeatsPlain ? nil : recorded
     return FailedEndWords(title: title, plain: plain.map(failureReasonWords), advice: nil, record: record)
+}
+
+/// The goal check's reason from the note the Mac recorded (item 4040): without the daemon's fixed English openings
+/// (`agent/loop.py`), which stood in front of a reason written in the owner's language. `nil` when nothing else is said.
+/// Pure.
+func checkReason(_ note: String) -> String? {
+    let openings: [String] = [
+        "^the evidence is not sufficient(\\. |$)",
+        "^the goal cannot be reached from here\\. ",
+        "^the goal is still not reached after [0-9]+ rounds of further work\\. ",
+        "^the goal is not reached, and the run's limit is reached\\. ",
+    ]
+    var reason: String = note
+    for opening: String in openings {
+        reason = reason.replacingOccurrences(of: opening, with: "", options: .regularExpression)
+    }
+    return nonEmpty(reason)
 }
 
 /// What a failed command schedule says (item 3806): how the command ended in words, never its raw "[exit 1 in 5.3s]", with
