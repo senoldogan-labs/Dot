@@ -694,9 +694,8 @@ also with **Show steps** off (item 3999); a second tap, or the end of the task, 
 read as one line ("Ran 3 commands and read 1 file"). A thought is its first words until it is opened. A command goes by the few words its model
 gave it; opened, it is a card with the command in colour, its first four lines until **Show more**, and its output. A
 helper's line is its job, the first words of its answer, its time and a ✓. A picture a step made, took or read stands in
-the chat whether the steps show or not. The live line says what the task is doing —
-with **Show steps** off, how long it has worked in whole minutes only, nothing in the first minute, never counted
-seconds (item 3629) — and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
+the chat whether the steps show or not. The live line says what the task is doing,
+with no arrow and no time beside it (item 4138), and normally has no Stop: the composer's button is the **Stop** while a task works and the box is empty, and the Send as soon as there are words (items 2946 and 2982: the box says "Message Dot", and a message sent then steers the task). In a bot's chat the box names that bot the same way — "Message Scout", in Turkish "Scout'a yaz" with the dative suffix the name takes (`a`/`e` by its last vowel, `ya`/`ye` after a vowel; a number by its last spoken word, "T3'e"; a name with no vowel by its letters' names, "Brr'ye"), in the open chat and the new chat alike (item 3620).
 When the model cannot answer, the line instead shows why it is waiting, when the next attempt is scheduled if known,
 and **Stop** for that run. It stays visible with steps hidden. New words from the retry replace the waiting label.
 While Dot summarises the older part of a long chat before its next step, the line says "Summarising earlier messages"
