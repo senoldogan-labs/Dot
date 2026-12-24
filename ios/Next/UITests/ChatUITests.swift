@@ -857,8 +857,11 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(app.buttons["helpers.group"].exists, "no helpers' row in the stream (item 2677)")
         let people: XCUIElement = chatMenuLine(app, "chat.helpers")
         XCTAssertTrue(people.label.contains("1 of 2 done"), people.label)
+        XCTAssertTrue(people.isHittable, people.label)
         people.tap()
-        XCTAssertTrue(app.navigationBars["Helpers"].waitForExistence(timeout: 5))
+        // The sheet can take more than 5 s to stand after the menu line on a slow runner (run 51586252810): the
+        // menu was still up when that wait ended, and the sheet was there a few seconds later.
+        XCTAssertTrue(app.navigationBars["Helpers"].waitForExistence(timeout: 10))
         // The sheet's row, not the helper's row in the work log under the sheet (item 1909), which no tap reaches. It
         // names who works on it (item 2760): the bot by the name the daemon sent, its job after it, never its provider,
         // model or level.
@@ -1462,7 +1465,8 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(group.waitForExistence(timeout: 5), "the finished run's calls as one line")
         XCTAssertEqual(group.label, "Read 2 files and ran 2 commands")
         // Item 4036: the group row answers over its whole pitch, and so does each row it opens.
-        XCTAssertGreaterThanOrEqual(group.frame.height, 30 - 0.01, "the group row answers over its whole pitch")
+        // XCUITest reads this 30 pt row as 29.67 (89 pixels at 3x); 0.01 pt does not allow that one pixel.
+        XCTAssertGreaterThanOrEqual(group.frame.height, 30 - 0.5, "the group row answers over its whole pitch: \(group.frame)")
         XCTAssertLessThan(group.frame.height, 40, "a run of steps is not mostly empty")
         for _ in 0..<3 where !group.isHittable { shown.swipeUp() }
         group.tap()
@@ -1493,7 +1497,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(asked.exists, "what the wait was asked stays folded under the line until a tap")
         XCTAssertTrue(app.buttons["waiting.details"].exists)
         XCTAssertTrue(app.buttons["waiting.end"].exists, "a wait_until at work has the X that ends it")
-        XCTAssertGreaterThanOrEqual(waiting.frame.height, 44, "the line itself is the 44 pt tap target")
+        XCTAssertGreaterThanOrEqual(waiting.frame.height, 44 - 0.01, "the line itself is the 44 pt tap target (a frame comes out as 43.99999 on this simulator)")
         waiting.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: 5), "a tap opens what the wait was asked under the line")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "every_s: 15")).firstMatch.exists)
