@@ -253,9 +253,9 @@ def _listed_route(entry: JsonObject, model: str) -> GoRoute | None:
             return known[0]
         prefix: GoRoute = _prefix_route(model)
         return prefix if prefix in known else known[0]
-    # A list that names routes Dot cannot speak leaves the model out; one that names none (an older list)
-    # falls back to the id's family, so it cannot empty the picker.
-    return None if api else _prefix_route(model)
+    # An entry whose every named route is one Dot cannot speak leaves the model out; one that names none (an
+    # older list) falls back to the id's family, so it cannot empty the picker.
+    return None if api or recommended else _prefix_route(model)
 
 
 def _price(cost: JsonObject, key: str) -> float | None:

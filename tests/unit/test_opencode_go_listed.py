@@ -193,6 +193,7 @@ def test_a_listed_entry_reads_as_the_list_says() -> None:
     )
     assert one is not None and one.traits.efforts == ()
     assert listed_go_model(_entry(recommended_api="interactions", api={"interactions": {}})) is None
+    assert listed_go_model(_entry(recommended_api="interactions", api={})) is None, "its one route is not Dot's"
     assert listed_go_model(_entry(type="decision")) is None
 
 
