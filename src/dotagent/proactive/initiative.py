@@ -9,7 +9,9 @@ What holds:
   in the last ``[initiative] idle_minutes``; one of its runs at a time, ``gap_minutes`` apart, ``runs_per_day`` at most.
 - Its goals are Dot's words: no reviewer takes them as the owner's instruction (``RunManager.start_own``), and a thing a
   run put on the list after reading content third parties can author is done by a run that starts tainted.
-- A thing is tried ``attempts`` times at most; then it is let go and the owner is told. A run the owner stopped lets its
+- A thing is tried ``attempts`` times at most; then it is let go and the owner is told. A try is a run that ran. A thing
+  whose run cannot be started, for a fault of its own, is let go after :data:`_FAILED_STARTS` such starts in a row, so
+  that it does not hold back the rest (item 4083). A run the owner stopped lets its
   thing go at once; one the daemon's stop or the emergency stop ended leaves it to do.
 - A thing whose chat holds a question or a step left for the owner, or a run at work, is not started again in another
   chat; the run their answer starts in that chat goes on with it, and its end is the thing's (item 868).
@@ -19,6 +21,7 @@ import asyncio
 import contextlib
 import math
 import re
+import sqlite3
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -30,7 +33,16 @@ from dotagent.agent.manager import RunManager
 from dotagent.agent.question_cards import goes_on_from
 from dotagent.agent.resume import RESUME_SOURCE, cut_off_by
 from dotagent.config import InitiativeConfig
-from dotagent.core.errors import DotError, HopLimitReached, NotFoundError
+from dotagent.core.errors import (
+    ConfigError,
+    DotError,
+    HopLimitReached,
+    InvalidValueError,
+    NotFoundError,
+    RunConflict,
+    StoreError,
+    UnreadableRowError,
+)
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
 from dotagent.desktop.presence import idle_seconds
@@ -76,6 +88,8 @@ _QUOTE_CHARS: int = 160
 _LATER_READ: int = 10
 # How long no run of its own is tried after one could not be started (a model or a setting that refuses it).
 _AFTER_A_FAILED_START_S: float = 600.0
+# The starts of a thing that may fail in a row, for a fault of its own, before it is let go (item 4083).
+_FAILED_STARTS: int = 3
 _STATE_WORDS: dict[str, str] = {"open": "to do", "doing": "being done", "done": "done", "dropped": "let go"}
 type _TickMode = Literal["stop", "urgent", "idle"]
 
@@ -155,6 +169,15 @@ def in_peak(now: float, hours: tuple[int, ...]) -> bool:
         return False
     moment: datetime = datetime.fromtimestamp(now, UTC)
     return moment.weekday() < _SATURDAY and hours[0] <= moment.hour < hours[1]
+
+
+def _fault_of_the_thing(error: Exception) -> bool:
+    """Whether a start that failed with ``error`` counts against its thing (item 4083). A stop, a restart or a busy chat
+    (:class:`RunConflict`), a model or a setting that refuses every start, and a store or a disk that cannot be used do
+    not; a record that cannot be read or kept, and an error nothing foresaw, do."""
+    if isinstance(error, UnreadableRowError | InvalidValueError):
+        return True
+    return not isinstance(error, RunConflict | ConfigError | StoreError | OSError | sqlite3.Error)
 
 
 def _in_cooldown(monotonic_now: float, ended_at: float, failed_at: float, gap_minutes: float) -> bool:
@@ -273,6 +296,9 @@ class Initiative:
         self._ended_at: float = -math.inf
         # When a start of its runs last failed (``time.monotonic``): none is tried again for a while.
         self._failed_at: float = -math.inf
+        # The starts of each thing that failed in a row for a fault of its own, by its id. Kept in memory: a restart of
+        # the daemon counts them anew.
+        self._failed_starts: dict[str, int] = {}
         self._recovered: bool = False
 
     def working(self) -> bool:
@@ -485,15 +511,32 @@ class Initiative:
                     "",
                 )
             return
-        except BaseException:
+        except BaseException as error:
             # Its last run stays named (the review of item 790): an owner's resume of it is found by that id. Whatever
             # kept the run from starting (a store, a bug, the daemon stopping), the thing is open again, not left
             # "doing" with no run until the next start of the daemon (the review of 2026-11-01).
             await store.set_todo(todo.id, "doing", "open", todo.attempts, todo.run_id, todo.note)
+            if isinstance(error, Exception) and _fault_of_the_thing(error):
+                await self._count_failed_start(todo, error)
             raise
+        self._failed_starts.pop(todo.id, None)
         await store.set_todo(todo.id, "doing", "doing", todo.attempts, run.id, todo.note)
         log.info("initiative_started", todo_id=todo.id, run_id=run.id, tainted=todo.tainted)
         self._follow(run.id, todo.id)
+
+    async def _count_failed_start(self, todo: TodoRecord, error: Exception) -> None:
+        """Count a start of ``todo`` that failed for a fault of its own, which is no try; after :data:`_FAILED_STARTS`
+        in a row let the thing go with why, and tell the owner. The next start waits, however early this one failed."""
+        self._failed_at = time.monotonic()
+        failed: int = self._failed_starts.get(todo.id, 0) + 1
+        if failed < _FAILED_STARTS:
+            self._failed_starts[todo.id] = failed
+            return
+        self._failed_starts.pop(todo.id, None)
+        why: str = error.message if isinstance(error, DotError) else type(error).__name__
+        note: str = one_line(f"Its run could not be started {failed} times: {why}", _NOTE_CHARS)
+        log.warning("initiative_let_go_as_it_cannot_start", todo_id=todo.id, error=why)
+        await self._let_go(todo, todo.attempts, todo.run_id, note)
 
     async def _before_line(self, todo: TodoRecord) -> str:
         """What the opening of a try says of the try before it (item 916), "" for a first try: how that one ended, so

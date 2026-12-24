@@ -5,6 +5,7 @@ then lets it go, starts a thing a tainted run put on the list tainted, and, with
 with a research run that puts things on it. No model is called and nothing leaves the Mac."""
 
 import asyncio
+import sqlite3
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -19,7 +20,14 @@ from pydantic import ValidationError
 from dotagent.agent.manager import RunManager
 from dotagent.agent.resume import RESUME_SOURCE
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import ConfigError
+from dotagent.core.errors import (
+    ConfigError,
+    RestartingError,
+    RunConflict,
+    StartStopped,
+    StoreError,
+    UnreadableRowError,
+)
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -419,6 +427,119 @@ async def test_a_start_that_fails_leaves_no_chat_and_is_not_tried_again_at_once(
         assert len(tried) == 1
         assert await runtime.store.list_thread_summaries(10) == []
         assert [thread.title for thread in await runtime.store.list_threads(10)] == []
+
+
+async def test_a_thing_that_cannot_start_is_let_go_and_the_next_one_done(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4083: a failed start counted no try, so the oldest thing was taken again for ever."""
+    monkeypatch.setattr("dotagent.proactive.initiative._AFTER_A_FAILED_START_S", 0.0)
+    async with _dot(login_env, [_finish("Watered.")]) as (runtime, manager):
+        stuck: TodoRecord | str = await add_todo(runtime.store, "Sort the receipts", "Asked", "owner", None, False)
+        next_up: TodoRecord | str = await add_todo(runtime.store, "Water the plants", "Asked", "owner", None, False)
+        assert isinstance(stuck, TodoRecord) and isinstance(next_up, TodoRecord)
+        await set_initiative(runtime.store, True)
+        start_own = manager.start_own
+
+        async def unreadable(
+            goal: str,
+            opening: str,
+            mode: RunMode,
+            thread_id: str,
+            tainted: bool,
+            origin_run_id: str | None = None,
+        ) -> RunRecord:
+            if "receipts" in goal:
+                raise UnreadableRowError("the run could not be read", {})
+            return await start_own(goal, opening, mode, thread_id, tainted, origin_run_id)
+
+        monkeypatch.setattr(manager, "start_own", unreadable)
+        initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
+        async with runtime.bus.subscribe(None) as subscription:
+            for now in (10_000.0, 10_100.0, 10_200.0):
+                with pytest.raises(UnreadableRowError):
+                    await initiative.tick(now)
+            await initiative.tick(10_300.0)
+            await _settled(initiative)
+            told: list[EventRecord] = await _told(subscription)
+        dropped: TodoRecord = await runtime.store.get_todo(stuck.id)
+        # No run of it ran, so no try is counted.
+        assert (dropped.status, dropped.attempts) == ("dropped", 0)
+        assert dropped.note == "Its run could not be started 3 times: the run could not be read"
+        assert (await runtime.store.get_todo(next_up.id)).status == "done"
+        assert [event.data["title"] for event in told] == ["Dot let go of a thing", "Dot did on its own"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        StartStopped("a stop came", {}),
+        RestartingError("Dot is restarting", None),
+        RunConflict("a run is already active on this thread", {}),
+        ConfigError("no such model", {}),
+        StoreError("the database could not be written", {}),
+        OSError("no space left on device"),
+        sqlite3.OperationalError("database is locked"),
+        asyncio.CancelledError(),
+    ],
+    ids=lambda failure: type(failure).__name__,
+)
+async def test_a_start_that_failed_for_no_fault_of_the_thing_counts_for_nothing(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    monkeypatch.setattr("dotagent.proactive.initiative._AFTER_A_FAILED_START_S", 0.0)
+    async with _dot(login_env, []) as (runtime, manager):
+        todo: TodoRecord | str = await add_todo(runtime.store, "Sort the receipts", "Asked", "owner", None, False)
+        assert isinstance(todo, TodoRecord)
+        await set_initiative(runtime.store, True)
+
+        async def refused(*_args: object) -> RunRecord:
+            raise failure
+
+        monkeypatch.setattr(manager, "start_own", refused)
+        initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
+        for now in range(5):
+            with pytest.raises(type(failure)):
+                await initiative.tick(10_000.0 + now)
+        kept: TodoRecord = await runtime.store.get_todo(todo.id)
+        assert (kept.status, kept.attempts) == ("open", 0)
+
+
+async def test_a_start_that_works_forgets_the_failed_ones_before_it(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dotagent.proactive.initiative._AFTER_A_FAILED_START_S", 0.0)
+    async with _dot(login_env, [_finish("The folder is gone.", False)]) as (runtime, manager):
+        todo: TodoRecord | str = await add_todo(runtime.store, "Sort the receipts", "Asked", "owner", None, False)
+        assert isinstance(todo, TodoRecord)
+        await set_initiative(runtime.store, True)
+        start_own = manager.start_own
+        fails: list[bool] = [True, True, False, True, True]
+
+        async def sometimes(
+            goal: str,
+            opening: str,
+            mode: RunMode,
+            thread_id: str,
+            tainted: bool,
+            origin_run_id: str | None = None,
+        ) -> RunRecord:
+            if fails.pop(0):
+                raise UnreadableRowError("the run could not be read", {})
+            return await start_own(goal, opening, mode, thread_id, tainted, origin_run_id)
+
+        monkeypatch.setattr(manager, "start_own", sometimes)
+        initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
+        for now in (10_000.0, 10_100.0):
+            with pytest.raises(UnreadableRowError):
+                await initiative.tick(now)
+        await initiative.tick(10_200.0)
+        await _settled(initiative)
+        for now in (10_300.0, 10_400.0):
+            with pytest.raises(UnreadableRowError):
+                await initiative.tick(now)
+        kept: TodoRecord = await runtime.store.get_todo(todo.id)
+        assert (kept.status, kept.attempts, fails) == ("open", 1, [])
 
 
 async def test_the_owner_switching_it_off_while_a_look_starts_keeps_it_off(
