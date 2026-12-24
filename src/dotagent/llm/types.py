@@ -204,6 +204,8 @@ class ModelReply(FrozenModel):
     finish: FinishReason
     raw_finish: str
     raw: tuple[JsonObject, ...]
+    # The reply held nothing but a call written as words, cut out of its text (item 4098): it was not a call.
+    written_call: bool = False
 
 
 class StreamDelta(FrozenModel):

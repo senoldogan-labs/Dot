@@ -408,14 +408,18 @@ def test_a_run_of_more_tools_than_some_providers_take_at_once_starts_grouped() -
     assert surface_for_tools("grouped", grouped, 500) == ("grouped", grouped)
 
 
-def _outcome(call_id: str, name: str, arguments: JsonObject, result: ToolResult) -> ToolOutcome:
-    return ToolOutcome(call=_call(call_id, name, arguments), result=result, seconds=0.0, action=None)
+def _outcome(
+    call_id: str, name: str, arguments: JsonObject, result: ToolResult, let_through: bool = False
+) -> ToolOutcome:
+    return ToolOutcome(
+        call=_call(call_id, name, arguments), result=result, seconds=0.0, action=None, let_through=let_through
+    )
 
 
 def test_a_step_turns_on_the_groups_of_the_off_tools_it_called_and_of_use_tools_that_worked() -> None:
     hidden: dict[str, str] = {"browser_open": "browser", "schedule_list": "schedule"}
     outcomes: list[ToolOutcome] = [
-        _outcome("1", "browser_open", {"url": "https://example.org"}, fail("did not run")),
+        _outcome("1", "browser_open", {"url": "https://example.org"}, fail("ran and failed"), let_through=True),
         _outcome("2", "use_tools", {"group": " Desktop "}, ok("on")),
         _outcome("3", "use_tools", {"group": "calendar"}, fail("no such group")),
         _outcome("4", "use_tools", {"group": "core"}, ok("always on")),
@@ -508,6 +512,8 @@ async def test_a_stored_search_flights_call_meets_the_unknown_tool_refusal() -> 
         [_call("1", "search_flights", {"origin": "HEL", "destination": "Rovaniemi"})],
         REGISTRY,
         {},
+        tuple(TASK_TOOLS),
+        False,
         ctx,  # type: ignore[arg-type]
         SimpleNamespace(tainted=False),  # type: ignore[arg-type]
         1,

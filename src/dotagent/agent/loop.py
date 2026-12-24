@@ -315,6 +315,7 @@ from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.events import MODEL_CALL_WAIT_EVENT, TOOL_PREPARATION_EVENT
 from dotagent.help.listed import SkillListing, listed_skills, skill_text, tools_in_order
 from dotagent.help.meaning import HelpVectorsCold
+from dotagent.llm.call_markup import written_call_only
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.context_overflow import is_context_overflow, wire_and_message
 from dotagent.llm.decisions import ChoiceAnswer
@@ -609,6 +610,15 @@ NO_TOOL_NOTE: str = (
     "by calling the tools you need."
 )
 EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
+# A call written as words was not a call (item 4098): told once; a second in a row ends as empty replies do.
+WRITTEN_CALL_NOTE: str = (
+    "[system note] Your last reply wrote a tool call as text. That is not a call, and nothing ran. "
+    "Make the call with the tool-calling mechanism itself, or answer in words."
+)
+# The ends, in a service's own words, of a reply cut at its output limit (item 4098).
+_CUT_AT_LIMIT: frozenset[str] = frozenset(
+    {"length", "max_tokens", "max_output_tokens", "model_context_window_exceeded"}
+)
 # How a reply ends that the model service stopped before it was complete: at its output limit, or for an abnormal
 # reason it gave (a reason the codecs do not know).
 _CUT_SHORT: frozenset[FinishReason] = frozenset({"length", "other"})
@@ -1749,7 +1759,9 @@ async def _execute_keeping_ended(
     returns (:func:`_unless_stopped`), and the caller then never sees them."""
     ended: list[ToolOutcome] = []
     try:
-        outcomes: list[ToolOutcome] = await execute_calls(calls, registry, {}, context, agent.gate, 1, ended.append)
+        outcomes: list[ToolOutcome] = await execute_calls(
+            calls, registry, {}, tuple(registry.tools), False, context, agent.gate, 1, ended.append
+        )
         # If image description is cut, keep every completed call in its original order (item 879).
         ended = outcomes
         results: list[Message] = await _tool_messages(agent, outcomes, can_see)
@@ -1808,6 +1820,34 @@ def _run_tools(registry: ToolRegistry, mode: RunMode, specs: Sequence[ToolSpec])
     )
 
 
+def _written_in_a_row(
+    reply: ModelReply,
+    offered: Sequence[ToolSpec],
+    previous: int,
+    past_limit: bool,
+    model: str,
+    steps: int,
+    nudges: int,
+) -> int:
+    """Replies in a row that held only a call written as words (item 4098); the second ends as empty replies do."""
+    tools: frozenset[str] = frozenset(spec.name for spec in offered)
+    written_only: bool = not reply.tool_calls and (reply.written_call or written_call_only(reply.text, tools))
+    count: int = previous + 1 if written_only else 0
+    if not past_limit and count >= 2:
+        raise ProviderEmptyError(RESULT_EMPTY_REPLIES, {"model": model, "step": steps, "nudges": nudges})
+    return count
+
+
+def _empty_reply_ends(
+    reply: ModelReply, past_limit: bool, nudges: int, finish_nudges: int, model: str, steps: int
+) -> None:
+    """Empty again and again after the nudges: a technical block, which moves the run to a standby model, as a
+    filter's stop does (item 1889); with none left the run ends saying so."""
+    empty: bool = not reply.tool_calls and not reply.text.strip() and reply.finish not in _CUT_SHORT
+    if not past_limit and empty and nudges >= finish_nudges:
+        raise ProviderEmptyError(RESULT_EMPTY_REPLIES, {"model": model, "step": steps, "nudges": nudges})
+
+
 def _turned_on(
     outcomes: Sequence[ToolOutcome], tools: Sequence[str], hidden: Mapping[str, str], on: frozenset[str]
 ) -> tuple[str, ...]:
@@ -1820,7 +1860,8 @@ def _turned_on(
         if outcome.call.name in hidden
         else asked_group(UseToolsArgs.model_validate(outcome.call.arguments).group, tools)
         for outcome in outcomes
-        if outcome.call.name in hidden or (outcome.call.name == USE_TOOLS_TOOL and not outcome.result.is_error)
+        if (outcome.call.name in hidden and outcome.let_through)
+        or (outcome.call.name == USE_TOOLS_TOOL and not outcome.result.is_error)
     )
     return tuple(dict.fromkeys(group for group in named if group is not None and group not in on))
 
@@ -5032,6 +5073,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     reminded_at: int = 0
     # Acting steps in a row whose acts carried one step each on one page or application, and what the last one was.
     single_streak: int = 0
+    written_in_a_row: int = 0  # Replies that held only a call written as words (item 4098).
     single_last: SingleAction | None = None
 
     # What the run stored last of its loop state (item 2320): the same state is not stored again, nor a string masked
@@ -5320,18 +5362,10 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 log.warning("step_refused", run_id=run.id, step=steps, model=step_ref.label)
                 await sink(_RESET)
                 raise moving
-            # Empty again and again after the nudges: a technical block, which moves the run to a standby model, as a
-            # filter's stop does (item 1889); with none left the run ends saying so.
-            if (
-                past_limit is None
-                and not reply.tool_calls
-                and not reply.text.strip()
-                and reply.finish not in _CUT_SHORT
-                and nudges >= config.finish_nudges
-            ):
-                raise ProviderEmptyError(
-                    RESULT_EMPTY_REPLIES, {"model": step_ref.label, "step": steps, "nudges": nudges}
-                )
+            written_in_a_row = _written_in_a_row(
+                reply, offered, written_in_a_row, past_limit is not None, step_ref.label, steps, nudges
+            )
+            _empty_reply_ends(reply, past_limit is not None, nudges, config.finish_nudges, step_ref.label, steps)
         except (ProviderError, MissingSecretError) as error:
             _raise_if_stopped(agent)
             reduced: int | None = await _shrunk_for_overflow(
@@ -5367,7 +5401,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                     {"step": steps, "model": routed.ref.label, "error": mask_filled(str(error))[:300]},
                     True,
                 )
-                route_skip = True
+                route_skip, written_in_a_row = True, 0
                 left = _left_after_route_failure(error, left, routed)
                 candidates = still_routable(candidates, left)
                 await sink(_RESET)
@@ -5407,7 +5441,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             left = left | {ref.label}
             if isinstance(error, ProviderEmptyError):
                 # The new model is nudged as the old one was before it is called empty.
-                nudges = 0
+                nudges = written_in_a_row = 0
             # A step is routed to none of the models the run has worked on: one that stopped answering, or the one it
             # is on now (the outside audit of 2026-10-17, R3).
             candidates = still_routable(candidates, left)
@@ -5466,6 +5500,8 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                         reply.tool_calls,
                         registry,
                         hidden,
+                        tuple(spec.name for spec in offered),
+                        reply.finish == "length" or reply.raw_finish in _CUT_AT_LIMIT,
                         replace(context, superseded=step_guard),
                         agent.gate,
                         step_parallelism(reply.tool_calls, group_parallelism, config.parallel_tools),
@@ -5623,6 +5659,9 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         else:
             answered: bool = bool(reply.text.strip())
             if step_guard():
+                continue
+            if written_in_a_row == 1 and past_limit is None:
+                history.append(await _stored_note(agent, WRITTEN_CALL_NOTE))
                 continue
             # Words that decline go the text-based way; a decline with no words ends the run at once (item 3043).
             # Past its limit, _declined_end returns None and the run ends with its limit below.

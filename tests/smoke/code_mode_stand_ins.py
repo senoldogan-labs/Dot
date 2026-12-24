@@ -299,7 +299,7 @@ class Run:
     async def call(self, name: str, **arguments: object) -> ToolOutcome:
         """One call of the model's, as the executor makes it."""
         call: ToolCall = ToolCall(id="call_1", name=name, arguments=cast(JsonObject, arguments))
-        return await _execute_one(call, self.registry, {}, self.ctx, cast(Any, self.gate))
+        return await _execute_one(call, self.registry, {}, tuple(self.registry.tools), self.ctx, cast(Any, self.gate))
 
     async def code(self, code: str, timeout_s: int | None = None) -> ToolOutcome:
         """A ``code_run`` of the model's with ``code``."""

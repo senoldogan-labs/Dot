@@ -307,7 +307,7 @@ async def bridged_outcome(registry: ToolRegistry, context: ToolContext, gate: Ru
     async def dispatch() -> ToolOutcome:
         # The request is not the run's task. Stop may arrive before this child takes its first turn.
         check_stop(context.cancel, context.run_id)
-        outcomes = await execute_calls((call,), registry, {}, context, gate, 1, _ignore)
+        outcomes = await execute_calls((call,), registry, {}, tuple(registry.tools), False, context, gate, 1, _ignore)
         return outcomes[0]
 
     return await until_stopped(context.cancel, context.run_id, dispatch())

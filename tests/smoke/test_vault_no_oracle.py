@@ -247,7 +247,19 @@ async def test_a_filled_code_is_in_no_result_approval_event_or_note_and_a_longer
     command: str = f"echo code {code}, order {order}"
     rule = await lab.runtime.store.add_rule("ask", "shell", "order", "ask before a command about an order")
     call: ToolCall = ToolCall(id="call-1", name="shell", arguments={"command": command})
-    running = asyncio.create_task(execute_calls([call], lab.runtime.registry, {}, ctx, gate, 1, lambda outcome: None))
+    running = asyncio.create_task(
+        execute_calls(
+            [call],
+            lab.runtime.registry,
+            {},
+            tuple(lab.runtime.registry.tools),
+            False,
+            ctx,
+            gate,
+            1,
+            lambda outcome: None,
+        )
+    )
     asked: list[str] = []
     async with asyncio.timeout(30):
         while not running.done():
@@ -347,7 +359,17 @@ async def _asked_about_opening(lab: _Lab, address: str, filled: bool) -> bool:
         lab.runtime.browser._vault_values[ctx.thread_id] = {RIGHT: float("inf")}
     call: ToolCall = ToolCall(id="call-1", name="browser_open", arguments={"url": address})
     running = asyncio.create_task(
-        execute_calls([call], _opens_nothing(lab.runtime.registry), {}, ctx, gate, 1, lambda outcome: None)
+        execute_calls(
+            [call],
+            _opens_nothing(lab.runtime.registry),
+            {},
+            tuple(lab.runtime.registry.tools),
+            False,
+            ctx,
+            gate,
+            1,
+            lambda outcome: None,
+        )
     )
     async with asyncio.timeout(15):
         while not running.done():
