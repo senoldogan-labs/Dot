@@ -690,6 +690,27 @@ async def test_a_session_outlives_the_plans_limit(room: Room) -> None:
     assert "Hit the limit." not in said and "was stopped before it finished" not in said, said
 
 
+async def test_a_kept_session_that_may_hold_what_the_run_read_is_marked_at_the_plans_limit(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4155: a run read outside content, a new session began in it and met the limit before it took anything in.
+    The chat's file stays with the session before, which holds what was read: the run that goes on by itself after the
+    reset resumed it as a clean one."""
+    first: RunRecord = await _say_in(room, None, "Write a note in the workspace.")
+    before: dict[str, object] = await asyncio.to_thread(_json, chat_path(first.thread_id))
+    assert before["tainted"] is False
+
+    def untouched(error: BaseException, follow: run_module._Follow | None, resumed: ChatSession | None) -> bool:
+        assert follow is not None
+        follow.agent.gate.taint()
+        return True
+
+    monkeypatch.setattr(run_module, "_untouched_at_limit", untouched)
+    assert (await _say_in(room, first.thread_id, "Hit the limit.")).status == "failed"
+    kept: dict[str, object] = await asyncio.to_thread(_json, chat_path(first.thread_id))
+    assert kept == {**before, "tainted": True}
+
+
 async def test_the_first_run_of_a_chat_keeps_its_session_at_the_plans_limit(room: Room) -> None:
     """Item 4059: a chat that had no session yet keeps the one its limited run worked in."""
     limited: RunRecord = await _say_in(room, None, "Hit the limit.")

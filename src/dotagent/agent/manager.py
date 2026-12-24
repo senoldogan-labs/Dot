@@ -6,8 +6,8 @@ import json
 import secrets
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
-from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Coroutine, Iterator, Sequence, Set, Sized
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from functools import partial, wraps
 from pathlib import Path
@@ -27,9 +27,11 @@ from dotagent.agent.attachments import (
 from dotagent.agent.bounds import bounded_tools
 from dotagent.agent.busy import OpenTask, RouteVerdict, is_separate, route_message
 from dotagent.agent.chat_choices import (
+    CHAT_APPROVALS,
     CHAT_MODEL,
     MessageChoices,
     ResumeChoices,
+    approvals_since,
     first_chat_mode,
     message_choices,
     picked_over,
@@ -153,6 +155,7 @@ from dotagent.agent.resume import (
     cut_by_restart,
     cut_off_by,
     handoff_of,
+    held_back,
     helper_not_resumed,
     identities_of,
     interrupted_calls,
@@ -805,6 +808,15 @@ def _settles_detached(status: RunStatus, run_id: str, detached: Collection[Detac
     return status != "done" and any(one.parent_run_id == run_id for one in detached)
 
 
+# Why a run the plan's limit ended does not go on by itself (item 4155), as the owner reads it.
+_PLAN_HELD_BACK: str = (
+    "Yarım kalan son adım bir şey göndermiş olabilir; iki kez olmasın diye bekliyorum. Kontrol edip sohbetten “Şimdi "
+    "sürdür” ile devam ettirebilirsin."
+)
+_PLAN_UNREADABLE: str = "Sohbetin kaydının bir satırı okunamıyor."
+_PLAN_OVERTAKEN: str = "Aynı sohbette başka bir iş çalıştı. Sürdürmek için sohbete yazabilirsin."
+
+
 def _queue_status(status: RunStatus, cancelled: bool) -> RunStatus:
     """The status a run's queue sees: ``cancelled`` when a stop landed while recording the end, else ``status``."""
     return "cancelled" if cancelled else status
@@ -909,6 +921,22 @@ class _CutRun:
     run: RunRecord
     calls: tuple[InterruptedCall, ...]
     newest_run_id: str | None
+
+
+@contextmanager
+def _decoding(run_id: str) -> Iterator[None]:
+    """A row of the record or history of the run ``run_id`` that does not decode is an ``UnreadableRowError``; any other
+    failure goes on as it is."""
+    try:
+        yield
+    except (sqlite3.OperationalError, DotError, ValidationError) as error:
+        reason: str | None = unreadable_reason(error)
+        if reason is None:
+            raise
+        raise UnreadableRowError(
+            "a row of the run's record or history does not decode",
+            {"run_id": run_id, "error": reason, "raised": type(error).__name__},
+        ) from error
 
 
 def handle_ended(handle: "RunHandle") -> bool:
@@ -4979,8 +5007,8 @@ class RunManager:
         :func:`dotagent.agent.resume.handoff_of`): a new run on its thread goes on from where it stopped. Refused
         unless :meth:`resumable` allows it; any source may be resumed this way."""
         old: RunRecord = await self._to_resume_by_hand(run_id)
-        await self._take_plan_resume(old)
-        return await self._resume(old, await interrupted_calls(self._runtime, old), False)
+        async with self._taken_plan_resume(old):
+            return await self._resume(old, await interrupted_calls(self._runtime, old), False)
 
     @_enters
     async def resume_on(self, run_id: str, model: str) -> RunRecord:
@@ -4996,20 +5024,20 @@ class RunManager:
             speed=old.speed if offers_fast_mode(ref) else "standard",
         )
         log.info("run_resumed_on_a_picked_model", run_id=old.id, model=model, was=old.model)
-        await self._take_plan_resume(old)
-        # Marked on the run that stopped, before the moved run starts (item 4066): a crash between the two, or a
-        # plain resume after the moved run, still never arms an auto-resume for this task.
-        await self._runtime.bus.emit(
-            old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": model, "from_run_id": old.id}, True
-        )
-        try:
-            return await self._go_on(old, await interrupted_calls(self._runtime, old), False, chosen)
-        except DotError:
-            # Refused, so nothing moved: the mark is taken back.
+        async with self._taken_plan_resume(old):
+            # Marked on the run that stopped, before the moved run starts (item 4066): a crash between the two, or a
+            # plain resume after the moved run, still never arms an auto-resume for this task.
             await self._runtime.bus.emit(
-                old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": None, "from_run_id": old.id}, True
+                old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": model, "from_run_id": old.id}, True
             )
-            raise
+            try:
+                return await self._go_on(old, await interrupted_calls(self._runtime, old), False, chosen)
+            except DotError:
+                # Refused, so nothing moved: the mark is taken back.
+                await self._runtime.bus.emit(
+                    old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": None, "from_run_id": old.id}, True
+                )
+                raise
 
     async def _to_resume_by_hand(self, run_id: str) -> RunRecord:
         """The run ``run_id``, when it can go on by hand; refused with why otherwise."""
@@ -5070,20 +5098,12 @@ class RunManager:
         """The run ``run_id`` with what a resume reads of its history, ``None`` when it was not cut off. A row of its
         record or history that does not decode is an ``UnreadableRowError``; any other failure of the store goes on
         as it is."""
-        try:
+        with _decoding(run_id):
             old: RunRecord = await self._runtime.store.get_run(run_id)
             if cut_off_by(old) is None:
                 return None
             calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
             return _CutRun(old, calls, await self._newest_run_id(old.thread_id))
-        except (sqlite3.OperationalError, DotError, ValidationError) as error:
-            reason: str | None = unreadable_reason(error)
-            if reason is None:
-                raise
-            raise UnreadableRowError(
-                "a row of the run's record or history does not decode",
-                {"run_id": run_id, "error": reason, "raised": type(error).__name__},
-            ) from error
 
     async def _newest_readable_run(self, thread_id: str) -> RunRecord | None:
         """The newest run of the chat ``thread_id`` for its queue at the daemon's start: ``None`` when there is none, or
@@ -5136,14 +5156,45 @@ class RunManager:
         for thread_id in chats:
             await store.bump_thread_revision(thread_id)  # its card says when the task goes on
 
-    async def _take_plan_resume(self, old: RunRecord) -> None:
-        """Take ``old``'s auto-resume out for a resume by hand (4066), refused while another process claimed it."""
+    @asynccontextmanager
+    async def _taken_plan_resume(self, old: RunRecord) -> AsyncIterator[None]:
+        """Take ``old``'s auto-resume out while a resume by hand starts (4066), refused while another process claimed
+        it. A start that is refused (its model cannot answer yet) leaves the run as it was, waiting for the reset
+        (item 4155), unless the owner took the task back meanwhile."""
+        before: tuple[int, ...] = self._plan_drops_of(old.id, old.thread_id)
         async with self._plan_resume_lock:
-            claimed: bool = await plan_limit_resumes.take(self._runtime.store, old.id, time.time())
-        if claimed:
+            taken: plan_limit_resumes.Taken = await plan_limit_resumes.take(self._runtime.store, old.id, time.time())
+        if taken.claimed:
             raise RunConflict("the run is already going on by itself after the plan's reset", {"run_id": old.id})
         await self._runtime.store.bump_thread_revision(old.thread_id)
         await self._to_resume_by_hand(old.id)
+        try:
+            yield
+        except DotError:
+            if taken.entry is not None:
+                await self._keep_plan_resume(taken.entry, before)
+            raise
+
+    def _plan_drops_of(self, run_id: str, thread_id: str) -> tuple[int, ...]:
+        """How often the auto-resume of the run or the chat, or every one, was dropped so far (4066)."""
+        return tuple(self._plan_drops.get(key, 0) for key in (run_id, thread_id, "*"))
+
+    async def _keep_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, before: tuple[int, ...]) -> bool:
+        """Store ``entry``, unless its task was taken back since :meth:`_plan_drops_of` said ``before``; whether it was
+        stored. The stops are looked at last: nothing is waited for between that look and the write."""
+        async with self._plan_resume_lock:
+            if (
+                self._plan_drops_of(entry.run_id, entry.thread_id) != before
+                or self.resume_mode() == "off"
+                or await asyncio.to_thread(failsafe_path().exists)
+                or await self.stopped_since_entry(entry.thread_id)
+            ):
+                log.info("plan_limit_resume_not_armed", run_id=entry.run_id, why="the owner took the task back")
+                return False
+            self._plan_armed[entry.run_id] = self._stop_marks()
+            await plan_limit_resumes.put(self._runtime.store, entry)
+        await self._runtime.store.bump_thread_revision(entry.thread_id)  # its card says when the task goes on
+        return True
 
     async def _arm_plan_limit_resume(self, run: RunRecord) -> None:
         """Keep ``run``, which the plan's limit just ended, to go on by itself a minute after the reset (4066),
@@ -5152,11 +5203,7 @@ class RunManager:
         ``resume = "off"`` arm nothing. A Stop, cancel or starting message meanwhile is not lost."""
         if self._resume_mode == "off":
             return
-
-        def drops() -> tuple[int, ...]:
-            return tuple(self._plan_drops.get(key, 0) for key in (run.id, run.thread_id, "*"))
-
-        before: tuple[int, ...] = drops()
+        before: tuple[int, ...] = self._plan_drops_of(run.id, run.thread_id)
         self._plan_arming.add(run.thread_id)
         try:
             if await self.stopped_since_entry(run.thread_id):
@@ -5173,19 +5220,8 @@ class RunManager:
             entry: plan_limit_resumes.PlanLimitResume = plan_limit_resumes.PlanLimitResume(
                 run_id=run.id, thread_id=run.thread_id, due_at=resets_at + plan_limit_resumes.AFTER_RESET_S, count=count
             )
-            async with self._plan_resume_lock:
-                # The stops are looked at last: nothing is waited for between that look and the write.
-                if (
-                    drops() != before
-                    or self.resume_mode() == "off"
-                    or await asyncio.to_thread(failsafe_path().exists)
-                    or await self.stopped_since_entry(run.thread_id)
-                ):
-                    log.info("plan_limit_resume_not_armed", run_id=run.id, why="the owner took the task back")
-                    return
-                self._plan_armed[run.id] = self._stop_marks()
-                await plan_limit_resumes.put(store, entry)
-            await store.bump_thread_revision(run.thread_id)  # its card says when the task goes on
+            if not await self._keep_plan_resume(entry, before):
+                return
         finally:
             self._plan_arming.discard(run.thread_id)
         log.info("plan_limit_resume_armed", run_id=run.id, thread_id=run.thread_id, due_at=entry.due_at, count=count)
@@ -5269,22 +5305,32 @@ class RunManager:
     async def _fire_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, marks: StopMarks, now: float) -> bool:
         """Go on with the claimed ``entry``, marked automatic (item 4066), unless the owner took the task back
         meanwhile (read again here, and once more by the start itself). A waiting message takes nothing back: the
-        queue is let go after the run. A restart that refuses puts the entry back unclaimed. Whether it went on."""
+        queue is let go after the run. A restart that refuses puts the entry back unclaimed. A run a cut call holds
+        back (:func:`held_back`), or whose history cannot be read, waits for the owner, who is told (item 4155).
+        Whether it went on."""
         store: Store = self._runtime.store
-        try:
-            old: RunRecord = await store.get_run(entry.run_id)
-        except NotFoundError:
-            log.info("plan_limit_resume_dropped", run_id=entry.run_id, why="its chat was deleted")
-            await self._forget_plan_resume(entry)
-            return False
-        why: str | None = await self._plan_resume_taken_back(entry, old, marks)
         calls: tuple[InterruptedCall, ...] = ()
-        if why is None:
-            calls = await interrupted_calls(self._runtime, old)
-            why = await self._plan_resume_taken_back(entry, old, marks)
+        try:
+            with _decoding(entry.run_id):
+                old: RunRecord = await store.get_run(entry.run_id)
+                why: str | None = await self._plan_resume_taken_back(entry, old, marks)
+                if why is None:
+                    calls = await interrupted_calls(self._runtime, old)
+                    why = await self._plan_resume_taken_back(entry, old, marks)
+        except NotFoundError:
+            why = "its chat was deleted"
+        except UnreadableRowError as error:
+            log.warning("plan_limit_resume_unreadable", run_id=entry.run_id, error=str(error.context["error"]))
+            await self._leave_plan_resume(entry, _PLAN_UNREADABLE)
+            return False
         if why is not None:
             log.info("plan_limit_resume_dropped", run_id=entry.run_id, why=why)
             await self._forget_plan_resume(entry)
+            return False
+        held: list[str] = [call.tool for call in calls if held_back(call)]
+        if held:
+            log.info("plan_limit_resume_held_back", run_id=entry.run_id, tools=held)
+            await self._leave_plan_resume(entry, _PLAN_HELD_BACK)
             return False
         await self._runtime.bus.emit(
             entry.run_id,
@@ -5293,7 +5339,8 @@ class RunManager:
             True,
         )
         try:
-            run: RunRecord = await self._resume(old, calls, True)
+            with _decoding(entry.run_id):
+                run: RunRecord = await self._resume(old, calls, True)
         except RestartingError as exc:
             # A drain refused the start: the entry goes back unclaimed for the next daemon.
             log.info("plan_limit_resume_kept_for_restart", run_id=entry.run_id, error=exc.message)
@@ -5321,6 +5368,38 @@ class RunManager:
             await plan_limit_resumes.forget(self._runtime.store, entry.run_id)
         await self._runtime.store.bump_thread_revision(entry.thread_id)
 
+    async def _leave_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
+        """Take out ``entry``, whose run does not go on by itself, and tell the owner ``why``: it waits for them."""
+        await self._forget_plan_resume(entry)
+        await self._tell_not_resumed(entry, why)
+
+    async def _tell_not_resumed(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
+        await tell_owner(self._runtime.bus, "Görev devam edemedi", why, f"#/runs/{entry.run_id}", "system", "")
+
+    @asynccontextmanager
+    async def _overtaking_plan_resumes(self, thread_id: str | None, source: str) -> AsyncIterator[None]:
+        """While a run of ``source`` starts in the chat ``thread_id``: one that waits there for the plan's reset no
+        longer goes on by itself (4066), read from the store so another process's entry drops too. A start that is
+        refused leaves it waiting; else the owner is told when no message of theirs started the run (item 4155): a
+        schedule's in their chat, say. A resume is excepted, told by its source, not by what it resumes (a new message
+        after a failed run goes on from one too)."""
+        entries: list[plan_limit_resumes.PlanLimitResume] = []
+        if thread_id is not None and source != RESUME_SOURCE:
+            stored: dict[str, plan_limit_resumes.PlanLimitResume] = await plan_limit_resumes.stored(self._runtime.store)
+            entries = [entry for entry in stored.values() if entry.thread_id == thread_id and not entry.dropped]
+            if entries or thread_id in self._plan_arming:
+                await self._drop_plan_resumes((), (thread_id,), False)
+        before: list[tuple[int, ...]] = [self._plan_drops_of(entry.run_id, entry.thread_id) for entry in entries]
+        try:
+            yield
+        except DotError:
+            for entry, drops in zip(entries, before, strict=True):
+                await self._keep_plan_resume(entry, drops)
+            raise
+        if source in _NOBODY_STARTED or source in _CARRIED_SOURCES:
+            for entry in entries:
+                await self._tell_not_resumed(entry, _PLAN_OVERTAKEN)
+
     async def _plan_resume_failed(self, entry: plan_limit_resumes.PlanLimitResume, now: float, error: DotError) -> None:
         """A start of ``entry`` that failed is tried again, :data:`MOST_RETRIES` times at most; then the entry goes
         and the owner is told. One the owner took back meanwhile goes without a word."""
@@ -5339,20 +5418,13 @@ class RunManager:
                 await plan_limit_resumes.try_again(store, entry.run_id, now + plan_limit_resumes.RETRY_S)
             await store.bump_thread_revision(entry.thread_id)
             return
-        await self._forget_plan_resume(entry)
         if taken_back:
+            await self._forget_plan_resume(entry)
             return
         why: str = (
             "Sohbetin modeli yanıt veremiyor" if isinstance(error, ModelUnavailableError) else "Yeni iş başlatılamadı"
         )
-        await tell_owner(
-            self._runtime.bus,
-            "Görev devam edemedi",
-            f"{why}. Sohbetten “Şimdi sürdür” ile devam ettirebilirsin.",
-            f"#/runs/{entry.run_id}",
-            "system",
-            "",
-        )
+        await self._leave_plan_resume(entry, f"{why}. Sohbetten “Şimdi sürdür” ile devam ettirebilirsin.")
 
     async def _refuse_dropped_resume(self, resumed: Resumption | None) -> None:
         """Refuse the run that goes on by itself once its task was taken back since its entry was claimed (item
@@ -6527,17 +6599,32 @@ class RunManager:
             log.info("run_resumed_on_the_chats_model", run_id=old.id, model=chosen.model, was=old.model)
         return await self._go_on(old, calls, automatic, chosen)
 
+    async def _default_approvals(self, thread_id: str) -> ApprovalMode:
+        """The approval mode a message starts with in a chat set to the default: the mode of the agent whose chat it is,
+        when that has one (:func:`agent_bounds`), else the configured one."""
+        agent_id: str | None = (await self._runtime.store.get_thread(thread_id)).agent_id
+        own: ApprovalMode | None = (
+            None if agent_id is None else (await self._runtime.store.get_agent(agent_id)).approvals
+        )
+        return self._runtime.config.policy.approvals if own is None else own
+
     async def _go_on(
         self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool, chosen: ResumeChoices
     ) -> RunRecord:
         """Launch the run that resumes ``old`` on its thread, as ``chosen``, with its settings and its newest plan: its
-        first message is the note of :func:`dotagent.agent.resume.resume_note`. ``automatic`` is recorded in the
+        first message is the note of :func:`dotagent.agent.resume.resume_note`. Its approvals are the run's, or the
+        chat's where the owner has set a stricter mode there since (item 4155). ``automatic`` is recorded in the
         ``resumed`` event. A run of one of the owner's agents goes on as that agent, within its bounds (item 462);
         deleting an agent clears the runs' ``agent_id``, so the one kept here is an agent that is there."""
         reason: HandOff | None = handoff_of(old)
         if reason is None:
             raise RunConflict("this run cannot be resumed", {"run_id": old.id, "status": old.status})
         resumption: Resumption = await self._resumption(old, reason, calls, automatic)
+        picked: ApprovalMode | None = approvals_since(
+            await self._runtime.store.last_event(old.id, "run_queued"),
+            await self._runtime.store.chat_choices(old.thread_id),
+            await self._default_approvals(old.thread_id),
+        )
         cut_off: HandOff = reason
         run, _ = await self._launch(
             old.goal,
@@ -6548,7 +6635,7 @@ class RunManager:
             None,
             chosen.effort,
             chosen.speed,
-            old.approvals,
+            old.approvals if picked is None else stricter_approvals(old.approvals, picked),
             old.goal_mode,
             RunOpening(
                 text=resume_note(old.goal, resumption),
@@ -6856,40 +6943,27 @@ class RunManager:
         entered: StopMarks = self._entered_marks()
         # Here before a new chat is made for it; its thread's own stops are read where the run is stored.
         self._refuse_stopped_start(entered, (), thread_id)
-        # Something else goes on in the chat: a run waiting for the plan's reset no longer goes on by itself
-        # (4066), read from the store so another process's entry drops too. A resume is excepted, told by its
-        # source, not ``opening.resumed`` (a new message after a failed run carries one too).
-        if (
-            thread_id is not None
-            and source != RESUME_SOURCE
-            and (
-                thread_id in self._plan_arming
-                or any(
-                    e.thread_id == thread_id for e in (await plan_limit_resumes.stored(self._runtime.store)).values()
-                )
-            )
-        ):
-            await self._drop_plan_resumes((), (thread_id,), False)
         under_way: asyncio.Event = asyncio.Event()
         self._launches.add(under_way)
         try:
-            return await self._launch_run(
-                goal,
-                mode,
-                model,
-                thread_id,
-                source,
-                parent_run_id,
-                effort,
-                speed,
-                approvals,
-                goal_mode,
-                opening,
-                agent_id,
-                team_id,
-                entered,
-                sent_claim=sent_claim,
-            )
+            async with self._overtaking_plan_resumes(thread_id, source):
+                return await self._launch_run(
+                    goal,
+                    mode,
+                    model,
+                    thread_id,
+                    source,
+                    parent_run_id,
+                    effort,
+                    speed,
+                    approvals,
+                    goal_mode,
+                    opening,
+                    agent_id,
+                    team_id,
+                    entered,
+                    sent_claim=sent_claim,
+                )
         finally:
             self._launches.discard(under_way)
             under_way.set()
@@ -7281,6 +7355,7 @@ class RunManager:
                     **({} if opening.mode_audit is None else opening.mode_audit.event_data()),
                     "model": model_ref,
                     CHAT_MODEL: None if chats is None else chats.model,
+                    CHAT_APPROVALS: None if chats is None else chats.approvals,
                     "effort": asked_level,
                     "speed": speed,
                     "approvals": approval_mode,

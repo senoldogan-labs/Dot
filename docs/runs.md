@@ -667,9 +667,15 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   plan's usage limit ended goes on by itself a minute after the reset, with its held queue (item 4066); the
   chat says when (`auto_resume_at`), and "Don't go on" cancels it (`POST /api/runs/{id}/auto-resume/cancel`). It goes
   on once, also after Dot restarts or the Mac sleeps through the reset. A start that fails is tried again at most
-  three times, five minutes apart; then you are told once and the run waits for you. Your Resume tap, a starting
-  message, Stop, the emergency stop, or moving it to a picked model (item 4048) drops it; a waiting message goes on
-  after it. One that meets the limit again arms again only after a tool step, at most five times in a row; no
+  three times, five minutes apart; then you are told once and the run waits for you. So it does, and you are told,
+  when its last step was cut while it may have paid, sent or posted, as after a restart, and when a row of its chat
+  cannot be read, which holds up no other chat (item 4155). Your Resume tap, a starting message, Stop, the emergency
+  stop, or moving it to a picked model (item 4048) drops it; a tap that is refused, as while the plan's window is
+  still used up, leaves it waiting, and you are told when a run you did not start (a schedule's in the same chat)
+  takes its place. A waiting message goes on after it. A run that goes on, by itself or by your tap, takes the
+  stricter of its own approvals and those you have set for its chat since it started; one that was started freer
+  than its chat stays so. One that meets the limit again arms again only after a tool step, at most five times in a
+  row; no
   reset named, or `[agent] resume = "off"`, arms none. The chat's next queued message is not held by
   that failure, though: it starts on its own after a failed run, as after a done one, unless the model declined the
   task, a limit (of minutes, tokens or the plan) or a stall ended it, which hold the queue until you resume it, or,

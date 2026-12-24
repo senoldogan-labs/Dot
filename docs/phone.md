@@ -506,7 +506,8 @@ the bot's header.
    a frame of one height, so nothing moves when it comes. A video's card has its length in a corner, plays full screen
    on a tap and has Save video, Share and ⋯ (the preview sheet's menu) under it; while a copy is made Save video shows
    it and a tap cancels, and the copy goes on when the card scrolls out of sight. A picture's card opens the picture
-   viewer. A file that cannot be read says why on the card, with Try again; a
+   viewer. A file the answer names in several ways (its whole path, its path from the home folder, its name) has one card,
+   and one of the same name in another folder has its own (item 4157). A file that cannot be read says why on the card, with Try again; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
    above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both centred, with no icon,

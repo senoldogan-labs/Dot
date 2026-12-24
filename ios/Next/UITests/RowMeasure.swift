@@ -1,6 +1,10 @@
 import UIKit
 import XCTest
 
+/// The least height of a 44 pt target as a test reads it (item 4157): a frame is told to the screen's pixels, so one whose
+/// edges lie between two of them comes out up to a pixel short (43.67 pt at three pixels a point).
+let leastTarget: CGFloat = 44 - 1.0 / 3 - 0.01
+
 /// Measures the rows of a screen from its screenshot (the design bar of SETTINGS-NATIVE.md: measure, do not eyeball).
 /// A row is an element as wide as a grouped section's card; its mark, its chevron and a switch's track are found as
 /// the pixels that differ from the card under them. Every number is in points.
@@ -75,7 +79,7 @@ struct RowMeasure {
             let left: CGFloat = frame.minX
             let right: CGFloat = screenWidth - frame.maxX
             XCTAssertLessThanOrEqual(abs(left - right), tolerance, "\(name) \(label): card insets \(left) / \(right)", file: file, line: line)
-            XCTAssertGreaterThanOrEqual(frame.height, 44, "\(name) \(label): row under 44 pt", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(frame.height, leastTarget, "\(name) \(label): row under 44 pt", file: file, line: line)
             let slot: CGRect = CGRect(x: frame.minX + rowInset, y: frame.minY + 2, width: iconSlot, height: frame.height - 4)
             var parts: [String] = ["\(name) · \(label): h \(fmt(frame.height)), insets \(fmt(left))/\(fmt(right))"]
             if let mark = pixels.ink(in: slot, ground: ground) {

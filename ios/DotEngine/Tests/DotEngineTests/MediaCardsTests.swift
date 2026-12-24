@@ -20,6 +20,30 @@ final class MediaCardsTests: XCTestCase {
         XCTAssertEqual(mediaCards(["/w/a/x.mp4", "/w/b/x.mp4"], files: .every, shown: [], most: 3).count, 2)
     }
 
+    /// Item 4157: an answer that names a video by its path, its path from the home folder and its name opened a card for each.
+    func testAFileNamedInSeveralWaysIsOneCard() {
+        let whole: String = "/Users/me/work/out/a.mp4"
+        let ways: [[String]] = [
+            ["~/work/out/a.mp4", whole, "out/a.mp4", "a.mp4"], ["a.mp4", "out/a.mp4", whole], [whole, "./out/a.mp4", "~/work/out/a.mp4"],
+        ]
+        for names in ways {
+            XCTAssertEqual(mediaCards(names, files: .every, shown: [], most: 3), [MediaCardName(name: whole, kind: .video)], "\(names)")
+        }
+    }
+
+    func testFilesOfOneNameInTwoFoldersAreTwo() {
+        let two: [[String]] = [
+            ["out/a.mp4", "raw/a.mp4"], ["/a.mp4", "out/a.mp4"], ["/w/a.mp4", "/w/old/a.mp4"], ["~/a.mp4", "~/old/a.mp4"],
+            ["~/a.mp4", "/Users/me/work/a.mp4"], ["/Volumes/disk/work/a.mp4", "~/work/a.mp4"], ["~/a.mp4", "old/a.mp4"],
+        ]
+        for names in two {
+            XCTAssertEqual(mediaCards(names, files: .every, shown: [], most: 3).map(\.name), names, "\(names)")
+            XCTAssertEqual(mediaCards(names.reversed(), files: .every, shown: [], most: 3).count, 2, "\(names)")
+        }
+        XCTAssertEqual(mediaCards(["/w/shots/a.png", "/w/art/a.png"], files: .every, shown: ["art/a.png"], most: 3).map(\.name), ["/w/shots/a.png"])
+        XCTAssertEqual(mediaCards(["~/a.png"], files: .every, shown: ["/w/art/a.png"], most: 3).count, 1, "another one of the name is shown")
+    }
+
     func testOnlyWhatTheMacCanShowAndTheChatDoesNotShowAlreadyGetsACard() {
         let names: [String] = ["gone.mp4", "made.png", "kept.mov"]
         XCTAssertEqual(

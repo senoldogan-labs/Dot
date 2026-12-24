@@ -400,9 +400,11 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   from Go's own list of its models (item 4145), which is kept for `models_ttl_s` in `[providers.opencode_go]`
   and read one at a time with a short time limit, so a call never waits long for it; while no list could be
   read, a new Claude, Qwen, MiniMax, Grok, GPT or Muse model goes by the start of its name and any other new
-  model to Chat Completions, as before. A model Go serves only over a route Dot cannot speak is not offered.
+  model to Chat Completions, as before. A model Go serves only over a route Dot cannot speak is not offered; one it
+  recommends over such a route takes the first other route the list names for it (item 4153).
   `route_overrides = { "<model-id>" = "chat" }` in `[providers.opencode_go]` adds or corrects a route (`chat`,
-  `responses` or `messages`) and wins over the catalog and the list both. The Messages route
+  `responses` or `messages`) and wins over the catalog and the list both; the thinking switch or levels offered are
+  then the ones that route can send. The Messages route
   marks the prompt for caching, so Claude, Qwen and MiniMax read a run's prompt back from the cache from its second step
   on, at a tenth of the price and with a faster first token (Claude caches only so); the Chat Completions models cache
   it by themselves. A model Go serves at no cost (its id ends in `-free`) says Free in the model picker. Go's list also names

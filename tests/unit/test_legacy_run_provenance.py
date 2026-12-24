@@ -76,7 +76,10 @@ async def test_resuming_a_saved_social_run_preserves_its_provenance(
         launch = AsyncMock(return_value=(old, None))
         resumption = Resumption(from_run_id=old.id, cut_off="failed", automatic=False, calls=(), plan=EMPTY_PLAN)
         manager = SimpleNamespace(
-            _runtime=SimpleNamespace(store=store), _launch=launch, _resumption=AsyncMock(return_value=resumption)
+            _runtime=SimpleNamespace(store=store),
+            _launch=launch,
+            _resumption=AsyncMock(return_value=resumption),
+            _default_approvals=AsyncMock(return_value="supervised"),
         )
 
         manager._go_on = MethodType(RunManager._go_on, manager)

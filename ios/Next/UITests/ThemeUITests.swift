@@ -206,7 +206,7 @@ final class ThemeUITests: XCTestCase {
         XCTAssertTrue(sepia.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["theme-graphite"].isSelected || app.buttons["theme-graphite"].label == "Graphite")
         revealed(sepia, in: app)
-        XCTAssertGreaterThanOrEqual(sepia.frame.height, 44, "a theme's card is a full tap target")
+        XCTAssertGreaterThanOrEqual(sepia.frame.height, leastTarget, "a theme's card is a full tap target")
         sepia.tap()
         XCTAssertTrue(sepia.isSelected, "the tapped theme is the chosen one")
         sleep(1)
