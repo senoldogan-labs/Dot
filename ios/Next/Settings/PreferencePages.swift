@@ -218,6 +218,7 @@ struct GeneralPage: View {
 /// for the chat, the chat list and the details (item 2779), the tool calls in chat (four modes, D9), response
 /// streaming, the reading width on a wide screen.
 struct AppearancePage: View {
+    @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PrefKey.colorScheme) private var schemeRaw: String = ColorSchemeChoice.system.rawValue
     @AppStorage(PrefKey.theme) private var themeRaw: String = AppTheme.standard.rawValue
     @AppStorage(PrefKey.themeDark) private var themeDarkRaw: String?
@@ -225,7 +226,7 @@ struct AppearancePage: View {
     @AppStorage(PrefKey.rowDensity) private var densityRaw: String = ListDensity.comfortable.rawValue
     @Environment(\.colorSchemeContrast) private var shownContrast: ColorSchemeContrast
     @AppStorage(PrefKey.textSize) private var sizeRaw: String = TextSizeChoice.system.rawValue
-    @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String = DotEngine.ToolCallMode.hideAll.rawValue
+    @AppStorage(PrefKey.toolCallMode) private var toolModeRaw: String?
     @AppStorage(PrefKey.responseStreaming) private var streaming: Bool = true
     @AppStorage(PrefKey.readingWidth) private var widthRaw: String = ReadingWidth.standard.rawValue
     @AppStorage(PrefKey.terminalFontSize) private var terminalSize: Double = 0
@@ -293,8 +294,9 @@ struct AppearancePage: View {
                     localized: "Hide the commands, edits and searches bots run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show. With Hide all and Zen, one line under the last message says what Dot is doing; tap it for the steps.",
                     comment: "Footer of the tool calls setting (UI-STANDARD 14:25, item 1769)")
             ) {
+                let picked: DotEngine.ToolCallMode = .picked(toolModeRaw, developerMode: model.developerMode)
                 ForEach(DotEngine.ToolCallMode.allCases, id: \.self) { mode in
-                    RadioRow(title: mode.title, description: nil, isSelected: toolModeRaw == mode.rawValue) { toolModeRaw = mode.rawValue }
+                    RadioRow(title: mode.title, description: nil, isSelected: picked == mode) { toolModeRaw = mode.rawValue }
                 }
             }
             GroupedSection(header: String(localized: "Answers", comment: "Appearance section: how answers appear"), footer: nil) {

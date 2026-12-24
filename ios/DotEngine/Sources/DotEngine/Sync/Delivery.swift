@@ -178,11 +178,12 @@ public func delivery(of item: OutboxItem, online: Bool) -> Delivery {
 /// Whether the run said it read `steer`, a message of the owner's that reached it while it worked (item 2947): the daemon
 /// puts a `steer_seen` event right after the `steer` event of each message it reads, so the first of the two kinds that
 /// follows `steer` says it. A note of Dot's or an answer to a question has none after it. Pure.
-public func seenByRun(steer: EventRecord, in timeline: RunTimeline) -> Bool {
-    for event in timeline.events where event.id > steer.id && (event.kind == "steer" || event.kind == "steer_seen") {
-        return event.kind == "steer_seen"
-    }
-    return false
+public func seenByRun(steer: EventRecord, in timeline: RunTimeline) -> Bool { seenAt(steer: steer, in: timeline) != nil }
+
+/// When the run read `steer` (`seenByRun`); `nil` while it has not. Pure.
+func seenAt(steer: EventRecord, in timeline: RunTimeline) -> Double? {
+    let next: EventRecord? = timeline.events.first { $0.id > steer.id && ($0.kind == "steer" || $0.kind == "steer_seen") }
+    return next?.kind == "steer_seen" ? next?.ts : nil
 }
 
 /// A steer stored in a run while a tool of the run was open (a `tool_call` with no `tool_result` after it yet): Dot reads it

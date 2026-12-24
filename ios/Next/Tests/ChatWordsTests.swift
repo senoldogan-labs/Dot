@@ -311,6 +311,72 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(groupSymbol(entries), "hammer")
     }
 
+    /// Item 4096: developer mode's one line of a stretch, and what its live line says.
+    func testADeveloperStretchSaysWhatWasDone() {
+        let call: (String, String, String, DotEngine.ToolState) -> TranscriptItem = { id, tool, target, state in
+            .tool(ToolEntry(id: id, tool: tool, kind: ToolKind.of(tool), target: target, args: "", output: "", state: state, images: [], startedAt: 0, endedAt: 1, waitsAwayUpTo: nil))
+        }
+        let thought: TranscriptItem = .thought(id: "th", text: "**Reading**\nFirst.\n**Checking the dates**\nThe 7th is free.", live: false)
+        let commands: [TranscriptItem] = (1...5).map { call("c\($0)", "shell", "ls", .done) }
+        let edits: [TranscriptItem] = [call("e1", "write_file", "/a", .done), call("e2", "write_file", "/b", .done), call("e3", "write_file", "/a", .done)]
+        let reads: [TranscriptItem] = [call("r1", "read_file", "/x", .done), call("r2", "read_file", "/x", .done), call("o", "notify", "", .done)]
+        let all: [TranscriptItem] = [reads[0]] + commands + edits + [reads[1], reads[2], thought]
+        XCTAssertEqual(stretchWords(all, locale: english), "Ran 5 commands, edited 2 files and 3 other steps", "the changes first, a file once")
+        XCTAssertEqual(stretchWords(all, locale: turkish), "5 komut çalıştırdı, 2 dosya düzenledi ve 3 adım daha")
+        XCTAssertEqual(stretchWords(reads, locale: english), "Read 1 file and used 1 tool", "files read once, no rest with two kinds")
+        XCTAssertEqual(stretchWords([call("m", "message_agent", "", .done), reads[0]], locale: english), "Handed over 1 job and read 1 file")
+        XCTAssertEqual(stretchWords([thought, call("c", "shell", "npm test", .done)], locale: english), "Ran npm test", "one call says its row")
+        XCTAssertEqual(stretchWords([thought], locale: english), "Checking the dates", "the newest heading")
+        XCTAssertEqual(stretchWords([thought, thought, thought], locale: turkish), "Düşünce (×3)")
+        XCTAssertEqual(thoughtHeadline("Compare `the` two dates. Then book."), "Compare the two dates")
+        XCTAssertNil(liveThoughtHeadline("Compare the tw"), "half a sentence is not said")
+        XCTAssertEqual(liveThoughtHeadline("Compare the two. Then bo"), "Compare the two")
+        XCTAssertEqual(liveThoughtHeadline("Which one suits better?"), "Which one suits better?")
+    }
+
+    /// Item 4096: the stretch at work is the live line, a helper's call keeps its row, and nothing else stands under them.
+    func testADeveloperStretchAtWorkIsTheLiveLine() {
+        let call: (String, String, DotEngine.ToolState) -> TranscriptItem = { id, tool, state in
+            .tool(ToolEntry(id: id, tool: tool, kind: ToolKind.of(tool), target: "", args: "", output: "", state: state, images: [], startedAt: 0, endedAt: nil, waitsAwayUpTo: nil))
+        }
+        let rows: [TranscriptItem] = [
+            call("f", "read_file", .done), call("d", "delegate", .done), call("s", "shell", .running), call("r", "read_file", .running),
+        ]
+        let parts: [FlowPart] = FlowPart.of(rows, live: true)
+        XCTAssertEqual(parts.map(\.id), ["stretch:f", "d", "stretch:s"], "a helper's call ends the stretch before it, and no row changes its place")
+        XCTAssertEqual(parts.map(\.saysACallAtWork), [false, false, true])
+        XCTAssertEqual(
+            FlowPart.of(rows, live: false).map(\.id), ["stretch:f", "d", "s", "r"],
+            "a call that waits for the owner's yes stands alone, and no line counts it as done")
+        XCTAssertEqual(FlowStretch(steps: [rows[0], rows[2]]).ended, [rows[0]], "nor does the line of an open stretch")
+        XCTAssertEqual(FlowStretch(steps: Array(rows.suffix(2))).atWork?.id, "s", "a read gives way to another running tool")
+        let now: WorkNow = .tool(HelperStep(tool: "shell", target: "ls", line: "", at: 0))
+        let blocks: [TranscriptBlock] = TranscriptBlock.of(rows)
+        XCTAssertEqual(flowWorkLine(now, line: .live, blocks: blocks), .stretch("steps:f"))
+        XCTAssertEqual(flowWorkLine(.thinking, line: .live, blocks: blocks), .live)
+        XCTAssertEqual(flowWorkLine(now, line: .none, blocks: blocks), .none)
+        XCTAssertEqual(flowWorkLine(now, line: .live, blocks: TranscriptBlock.of([call("d", "delegate", .running)])), .none, "the helper's row says it")
+        XCTAssertEqual(flowWorkLine(now, line: .live, blocks: []), .live, "Hide all has no stretch")
+    }
+
+    /// Item 4096: with no mode picked, developer mode shows the steps and a plain chat hides them; a picked one stands.
+    func testDeveloperModeShowsTheStepsUntilAModeIsPicked() {
+        XCTAssertEqual(DotEngine.ToolCallMode.picked(nil, developerMode: true), .showAll)
+        XCTAssertEqual(DotEngine.ToolCallMode.picked(nil, developerMode: false), .hideAll)
+        XCTAssertEqual(DotEngine.ToolCallMode.picked("zen", developerMode: true), .zen)
+    }
+
+    /// Item 4096: the run's line and a summary's, in the owner's words.
+    func testDeveloperRunAndSummaryLines() {
+        let at: Date = Date(timeIntervalSince1970: 180)
+        XCTAssertEqual(runLineWords(.working(since: 100), now: at, locale: turkish), "Çalışıyor · 1 dk 20 sn")
+        XCTAssertEqual(runLineWords(.worked(seconds: 80), now: at, locale: turkish), "1 dk 20 sn çalıştı")
+        XCTAssertEqual(runLineWords(.stopped(seconds: 80), now: at, locale: turkish), "1 dk 20 sn sonra durdurdun")
+        XCTAssertEqual(runLineWords(.continued(seconds: 40), now: at, locale: english), "Continued for 40s")
+        XCTAssertEqual(compactionWords(before: 182_000, after: 24_000, locale: turkish), "Bağlam özetlendi · 182k → 24k token")
+        XCTAssertEqual(compactionWords(before: nil, after: nil, locale: english), "Context compacted")
+    }
+
     /// Item 3999: what the opened work says while the run writes it. A helper stands alone between the groups, a thought
     /// is one line of its words, a picture shows once, and no picture of a strip is too wide or too narrow for a phone.
     func testTheOpenedWorkReadsAsLinesAndShowsItsPictures() {

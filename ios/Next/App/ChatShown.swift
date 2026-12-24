@@ -4,6 +4,8 @@ import Observation
 /// How a chat is told: its steps in a tool mode, or the conversation alone (Show steps off, item 1915).
 enum Telling: Equatable {
     case steps(DotEngine.ToolCallMode)
+    /// Developer mode's steps (`DotEngine.flow`, item 4096).
+    case flow(DotEngine.ToolCallMode)
     case conversation
 }
 
@@ -66,6 +68,9 @@ final class ChatShown {
         switch key.telling {
         case .steps(let mode):
             DotEngine.transcript(
+                of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)
+        case .flow(let mode):
+            DotEngine.flow(
                 of: chat, pending: key.pending, mode: mode, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)
         case .conversation:
             DotEngine.conversation(of: chat, pending: key.pending, streaming: key.streaming, context: key.context, lines: key.lines, memo: memo)

@@ -15,7 +15,8 @@ struct NoticeLine: Equatable {
 /// text buttons under them. A wait on the owner, a refusal and every end of a run that is not done stand so, but a result
 /// nothing verified, which `RunEndCard` draws as one quiet line (item 4040).
 struct ChatNotice<Actions: View>: View {
-    let title: String
+    /// `nil` where the row above says it already.
+    let title: String?
     let lines: [NoticeLine]
     let titleIdentifier: String?
     let titleTraits: AccessibilityTraits
@@ -23,9 +24,11 @@ struct ChatNotice<Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: Space.xxs) {
-            text(NoticeLine(text: title, identifier: titleIdentifier))
-                .fontWeight(.medium).foregroundStyle(Tone.secondary)
-                .accessibilityAddTraits(titleTraits)
+            if let title {
+                text(NoticeLine(text: title, identifier: titleIdentifier))
+                    .fontWeight(.medium).foregroundStyle(Tone.secondary)
+                    .accessibilityAddTraits(titleTraits)
+            }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 text(line).foregroundStyle(Tone.tertiary).textSelection(.enabled)
             }

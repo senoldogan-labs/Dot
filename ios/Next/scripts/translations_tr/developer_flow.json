@@ -1,0 +1,10 @@
+{
+  "%lld other steps": "%lld adım daha",
+  "Context compacted": "Bağlam özetlendi",
+  "Context compacted · %@ → %@ tokens": "Bağlam özetlendi · %1$@ → %2$@ token",
+  "Continued for %@": "%@ daha çalıştı",
+  "Thought (×%lld)": "Düşünce (×%lld)",
+  "Working for %@": "Çalışıyor · %@",
+  "You stopped after %@": "%@ sonra durdurdun",
+  "handed over %lld jobs": "%lld iş devretti"
+}

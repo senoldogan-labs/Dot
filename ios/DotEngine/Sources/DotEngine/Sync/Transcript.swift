@@ -293,6 +293,14 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// The older part of the chat was summarised and not cleanly (a `compacted` event, item 3762): Dot may have lost some
     /// of it. A clean summary says nothing.
     case condensed(id: String, flaw: SummaryFlaw)
+    /// The older part of the chat was summarised cleanly, with the prompt's estimated size before and after. Only
+    /// developer mode's telling draws it (`flow`, item 4096).
+    case compacted(id: String, before: Int?, after: Int?)
+    /// The line of a run's work in developer mode's telling (item 4096).
+    case runLine(RunLine)
+    /// The end of a run the owner stopped, under a run's line that says the stop already (item 4096): what the stop left
+    /// to say and the ways to go on.
+    case stopped(id: String, detail: String)
     /// One of the owner's bots, run on a part this chat handed it, ended other than done (item 2719, the web's "<bot>
     /// failed" and "<bot> was stopped"): `status` is `failed` or `cancelled`. The helper's row is no line of the chat,
     /// and such a run has no answer of its own to show.
@@ -349,12 +357,13 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
-            .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
+            .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _), .seen(let id, _):
             id
         case .tool(let entry): entry.id
         case .decision(let anchor): anchor.id
         case .work(let fold): fold.id
+        case .runLine(let line): line.id
         }
     }
 }
@@ -413,10 +422,22 @@ public func transcript(
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
+/// `transcript(...memo:)` as developer mode tells it (item 4096): each run's work under one line (`flowed`), its steps
+/// never folded into "Worked for" stretches.
+public func flow(
+    of chat: ChatProjection, pending: [PendingMessage], mode: ToolCallMode, streaming: Bool, context: TranscriptContext,
+    lines: TranscriptLines, memo: TranscriptMemo
+) -> [TranscriptItem] {
+    let built: [MemoRun] = builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
+    return built.enumerated().flatMap { $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1) }
+        + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
+}
+
 /// A run's rows and whether it is over, for the transcript's filter and fold.
 struct BuiltRun {
     let rows: [Built]
     let finished: Bool
+    let times: RunTimes
 }
 
 /// Which events a run's timeline holds, in three numbers: a timeline only grows (`RunTimeline.adding`), so another
@@ -470,13 +491,15 @@ final class StoredRows {
     let ended: [Built]
     let images: [String]
     let finished: Bool
+    let times: RunTimes
 
-    init(rows: [Built], newest: Double, ended: [Built], images: [String], finished: Bool) {
+    init(rows: [Built], newest: Double, ended: [Built], images: [String], finished: Bool, times: RunTimes) {
         self.rows = rows
         self.newest = newest
         self.ended = ended
         self.images = images
         self.finished = finished
+        self.times = times
     }
 
     /// The run's rows with what comes live of it. Pure.
@@ -484,7 +507,7 @@ final class StoredRows {
         let run: RunRecord = inputs.stored.run
         let live: [Built] = liveRows(of: run, at: newest, ended: finished, thinking: inputs.thinking, writing: inputs.writing)
         let all: [Built] = withAgentsEnded(printed(rows, inputs.printing) + live, ended: ended)
-        return BuiltRun(rows: withMadeImages(all, run: run.id, names: images), finished: finished)
+        return BuiltRun(rows: withMadeImages(all, run: run.id, names: images), finished: finished, times: times)
     }
 }
 
@@ -508,6 +531,16 @@ final class MemoRun {
         if let kept = byMode[key] { return kept }
         let made: [TranscriptItem] = DotEngine.shaped(
             built.rows, finished: built.finished, mode: mode, workTime: workTime, foldSteps: foldSteps)
+        byMode[key] = made
+        return made
+    }
+
+    /// The run's rows as developer mode tells them (`flowed`), each mode and switch once.
+    func flowed(_ mode: ToolCallMode, foldSteps: Bool, newest: Bool) -> [TranscriptItem] {
+        let key: String = "flow|\(mode.rawValue)|\(foldSteps)|\(newest)"
+        if let kept = byMode[key] { return kept }
+        let made: [TranscriptItem] = DotEngine.flowed(
+            built.rows, run: inputs.stored.run.id, times: built.times, mode: mode, foldSteps: foldSteps, newest: newest)
         byMode[key] = made
         return made
     }
@@ -700,7 +733,7 @@ func conversed(_ built: [Built]) -> [TranscriptItem] {
     speakingOnce(
         keepingPictures(built) { row in
             switch row.category {
-            case .tool, .thought: false
+            case .tool, .thought, .compaction: false
             default: true
             }
         }
@@ -802,6 +835,7 @@ enum Category: Equatable {
     case page
     case firstWords
     case images
+    case compaction
 }
 
 /// A row with what the filter and the fold need: its category and when it began and ended.
@@ -954,8 +988,13 @@ private func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [
                     item: .modelSwitched(id: "ms:\(event.id)", from: from, to: to, reason: event.data["reason"]?.string ?? ""), category: .note,
                     start: event.ts, end: event.ts))
         case "compacted":
-            guard let flaw: SummaryFlaw = SummaryFlaw(event) else { continue }
-            items.append(Built(item: .condensed(id: "cp:\(event.id)", flaw: flaw), category: .note, start: event.ts, end: event.ts))
+            if let flaw: SummaryFlaw = SummaryFlaw(event) {
+                items.append(Built(item: .condensed(id: "cp:\(event.id)", flaw: flaw), category: .note, start: event.ts, end: event.ts))
+            } else {
+                let clean: TranscriptItem = .compacted(
+                    id: "cp:\(event.id)", before: event.data["tokens_before"]?.int, after: event.data["tokens_after"]?.int)
+                items.append(Built(item: clean, category: .compaction, start: event.ts, end: event.ts))
+            }
         case "job_replay":
             guard let steps: Int = event.data["steps"]?.int else { continue }
             let stoppedAt: Int? = event.data["done"]?.bool == true ? nil : event.data["stopped_at"]?.int
@@ -1012,9 +1051,26 @@ private func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [
     if (timeline?.events ?? []).isEmpty, !run.isActive {
         items.append(contentsOf: storedEndRows(of: run))
     }
+    let finished: Bool = !run.isActive || hasEnded(timeline)
+    let times: RunTimes = RunTimes(
+        start: run.createdAt, end: finished ? endedTime(of: run, events: events) : nil, stopped: ownerStopped(run, events: events))
     return StoredRows(
         rows: settledRunItems(items, run: run, timeline: timeline, events: events), newest: events.last?.ts ?? run.createdAt, ended: ended,
-        images: images, finished: !run.isActive || hasEnded(timeline))
+        images: images, finished: finished, times: times)
+}
+
+private func endedTime(of run: RunRecord, events: [EventRecord]) -> Double {
+    events.last(where: { $0.kind == "run_finished" })?.ts ?? run.finishedAt ?? run.createdAt
+}
+
+/// Whether the owner stopped `run`: one that ended with Dot's shutdown or with its Terminal command is cancelled too.
+private func ownerStopped(_ run: RunRecord, events: [EventRecord]) -> Bool {
+    let reason: String? = events.last(where: { $0.kind == "run_finished" })?.data["end_reason"]?.string ?? run.endReason
+    return wasStopped(run, events: events) && reason != "daemon_shutdown" && reason != "process_ended"
+}
+
+private func wasStopped(_ run: RunRecord, events: [EventRecord]) -> Bool {
+    run.status == "cancelled" || events.contains { $0.kind == "run_finished" && $0.data["status"]?.string == "cancelled" }
 }
 
 /// The card rows a `cards_shown` event builds, in the event's order: consecutive valid posts grouped into one row, and
@@ -1116,12 +1172,11 @@ private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
         return note(.note(id: "n:\(event.id)", text: text))
     }
     guard let timeline else { return nil }
-    let delivery: Delivery? =
-        seenByRun(steer: event, in: timeline)
-        ? .seen : readsAfterStep(steer: event, in: timeline) ? .readsAfterStep : nil
+    let seen: Double? = seenAt(steer: event, in: timeline)
+    let delivery: Delivery? = seen != nil ? .seen : readsAfterStep(steer: event, in: timeline) ? .readsAfterStep : nil
     let owner: TranscriptItem = .owner(
         id: "s:\(event.id)", text: text, delivery: delivery, files: attachedFiles(event.data["files"]))
-    return Built(item: owner, category: .owner, start: event.ts, end: event.ts)
+    return Built(item: owner, category: .owner, start: event.ts, end: seen ?? event.ts)
 }
 
 /// `items` updated for a `run_finished` event: interim answers that restate the final answer are removed (items 620
@@ -1225,10 +1280,7 @@ private func settledRunItems(
     }
     // A stopped run waits for nobody (item 3580): an open question card of its folds to No longer open, also when an
     // older daemon sent no approval_decided for it. A run that ended done waiting on the owner keeps its cards open.
-    let stopped: Bool =
-        run.status == "cancelled"
-        || events.contains { $0.kind == "run_finished" && $0.data["status"]?.string == "cancelled" }
-    if stopped {
+    if wasStopped(run, events: events) {
         for at in items.indices {
             if case .decision(let anchor) = items[at].item, anchor.severity == "question", anchor.cardState == .open {
                 items[at].item = .decision(stoppedAnchor(anchor))
@@ -1243,7 +1295,7 @@ private func settledRunItems(
     }
     // The final answer's footer comes once the run ended, with the time it ended.
     if hasEnded(timeline) || !run.isActive {
-        let ended: Double = events.last(where: { $0.kind == "run_finished" })?.ts ?? run.finishedAt ?? run.createdAt
+        let ended: Double = endedTime(of: run, events: events)
         for at in items.indices where items[at].category == .answer(final: true) {
             if case .answer(let id, let text, _, _) = items[at].item {
                 items[at].item = .answer(id: id, text: text, writing: false, endedAt: ended)
@@ -1308,6 +1360,8 @@ func firstLine(_ text: String) -> String {
 /// Whether a row of `category` shows in `mode` (the table on `ToolCallMode`).
 func shows(_ category: Category, mode: ToolCallMode) -> Bool {
     switch (mode, category) {
+    // Developer mode's alone (`flowed`).
+    case (_, .compaction): false
     // Dot's first words are its words, in every mode.
     case (_, .firstWords): true
     case (.showAll, _): true
@@ -1412,6 +1466,8 @@ private func hideAllWithWorkTime(_ built: [Built], foldSteps: Bool) -> [Transcri
     for row in speakingOnce(built) {
         switch row.category {
         case .tool, .thought: stretch.append(row)
+        // Only developer mode's flow draws a clean summary (item 4096), and it ends no stretch here.
+        case .compaction: continue
         default:
             flush()
             if shows(row.category, mode: .hideAll) { out.append(row.item) }

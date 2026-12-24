@@ -694,9 +694,10 @@ While Dot summarises the older part of a long chat before its next step, the lin
 chat says when no model could write the summary, or when its check found something missing or wrong in it.
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
 first; the draft stays in the box.
-Hide successful keeps failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572):
-the task keeps what it showed while it worked, its words and its answer; Show all and Hide successful fold its steps
-under that line, drawn open when one failed. Settings › Chat › Messages has two switches, each off until
+The rest of this paragraph is the chat without developer mode, whose own telling comes below. Hide successful keeps
+failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572): the task keeps what it
+showed while it worked, its words and its answer; Show all and Hide successful fold its steps under that line, drawn
+open when one failed. Settings › Chat › Messages has two switches, each off until
 turned on and kept on the phone (item 3541): **Show working time** keeps the "Worked for" line, as a closed fold of
 the hidden steps, on a finished task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide
 successful fold keeps its header either way), and **Show what ran without asking** draws a line for each action the
@@ -713,6 +714,26 @@ alone, where the mascot greeting stands, one line of now over the composer and, 
 you were away over the Today strip (what waits, works, is due and ended today, two rows a section until Show
 more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read
 or marked.
+With **Developer mode** on (item 4096) the chat tells a task's work as a coding agent's app does, and off it nothing
+changes. The steps between two other rows are one folded line, whatever they are: one call says its row's words, one
+thought its newest heading or first sentence, several say what was done, at most two kinds with the changes first
+("Ran 5 commands, edited 2 files and 4 other steps"), with a ✕ when one failed. A call that hands work to a helper
+keeps its own row and ends the stretch before it, as does one that waits for your yes, and a message the task has not
+read yet stands below the line without cutting it. While the task works, the stretch with a call at work is the one
+live line and says that call, with no ✕ beside it; otherwise the line under the chat says "Thinking" with the newest
+heading, or what the task waits on. A line under your message counts "Working for 1m 20s"; once the task ended it
+reads "Worked for 1m 20s" and holds its steps, its words on the way and every summary but the newest. It starts closed
+also when a step failed, which the ✕ of its stretch then says; with Hide successful, which leaves the failed steps
+alone in it, it starts open, and so it does with **Fold steps** off, but not in Hide all; a stretch always starts
+closed. A task you stopped reads "You stopped after …" and stays open until the next one starts; its end row then
+keeps only its ways to go on. A task that Dot's own shutdown ended keeps the end row that says so. A message the task
+read on its way starts a second line, "Continued for …". A clean summary of the older messages is the line "Context
+compacted · 182k → 24k tokens". The ways of showing steps keep their meaning. In Hide all a tap on the live line or on
+the line under your message opens the steps of a task at work, and a second tap on the latter folds them back; once
+the task ended its line holds them, closed. In Zen, and with **Show steps** off until you open the work, the chat
+reads as it does without developer mode. Until you pick one in Settings › Appearance › Steps in chat, developer mode
+starts with Show all, and a plain chat with Hide all.
+
 If the task itself fails, its end line still says so. The chat shows the plain line first — the Mac's
 `failure_reason` under "The task failed", in the phone's language when it is one of the Mac's fixed sentences (item
 3806) — and keeps the raw record text behind one **Details** fold, closed by default (item 3594): a 44 pt button with a
@@ -765,7 +786,8 @@ name and state in the header. While a task works, a word under the name says wha
 it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
 follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can
-show again, but not while a call or a helper is at work, whose own row moves. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
+show again, but not while a call or a helper is at work, whose own row moves, nor in developer mode's telling, which
+keeps its live line. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
 and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
 phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
 does; Reduce Motion holds them still whatever the switch says.

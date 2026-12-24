@@ -1334,6 +1334,35 @@
         }
       }
     },
+    "%lld other steps": {
+      "comment": "Developer mode: the calls of a folded line that are not named; the argument is how many",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld other step"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld other steps"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld adım daha"
+          }
+        }
+      }
+    },
     "%lld pictures": {
       "comment": "Share sheet: how many pictures are shared",
       "localizations": {
@@ -6231,6 +6260,34 @@
         }
       }
     },
+    "Context compacted": {
+      "comment": "Developer mode: the older part of the chat was summarised",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlam özetlendi"
+          }
+        }
+      }
+    },
+    "Context compacted · %@ → %@ tokens": {
+      "comment": "Developer mode: the older part of the chat was summarised; the arguments are the prompt's size before and after",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Context compacted · %1$@ → %2$@ tokens"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlam özetlendi · %1$@ → %2$@ token"
+          }
+        }
+      }
+    },
     "Continue": {
       "comment": "Run end card: goes on from where the run stopped\nThe one-job bot's questions: goes on to the new bot's form",
       "localizations": {
@@ -6271,6 +6328,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Girişe devam et"
+          }
+        }
+      }
+    },
+    "Continued for %@": {
+      "comment": "Developer mode, the line of the work after a message sent into the run; the argument is a duration",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ daha çalıştı"
           }
         }
       }
@@ -27232,6 +27300,17 @@
         }
       }
     },
+    "Thought (×%lld)": {
+      "comment": "Developer mode: several thoughts in one folded line; the argument is how many",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düşünce (×%lld)"
+          }
+        }
+      }
+    },
     "Three helpers finished the last step.": {
       "comment": "Appearance: the details' preview row",
       "localizations": {
@@ -29725,6 +29804,17 @@
         }
       }
     },
+    "Working for %@": {
+      "comment": "Developer mode, the line of a run at work: how long it has run; the argument is a duration",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışıyor · %@"
+          }
+        }
+      }
+    },
     "Working in the background": {
       "comment": "Inspector section: the chat's background commands, helpers and loops",
       "localizations": {
@@ -30184,6 +30274,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "O adımı reddettin."
+          }
+        }
+      }
+    },
+    "You stopped after %@": {
+      "comment": "Developer mode, the line of a run the owner stopped; the argument is a duration",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sonra durdurdun"
           }
         }
       }
@@ -30993,6 +31094,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "zemin"
+          }
+        }
+      }
+    },
+    "handed over %lld jobs": {
+      "comment": "Work log group: work handed to agents; the argument is how many",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "handed over %lld job"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "handed over %lld jobs"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld iş devretti"
           }
         }
       }

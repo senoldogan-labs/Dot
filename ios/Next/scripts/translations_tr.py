@@ -1660,6 +1660,8 @@ EN_PLURALS: dict[str, tuple[str, str]] = {
     "took %lld steps on the Mac": ("took %lld step on the Mac", "took %lld steps on the Mac"),
     "waited %lld times": ("waited %lld time", "waited %lld times"),
     "started %lld helpers": ("started %lld helper", "started %lld helpers"),
+    "handed over %lld jobs": ("handed over %lld job", "handed over %lld jobs"),
+    "%lld other steps": ("%lld other step", "%lld other steps"),
     "used %lld tools": ("used %lld tool", "used %lld tools"),
 }
 

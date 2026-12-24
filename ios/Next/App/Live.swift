@@ -9,6 +9,12 @@ import UIKit
 // MARK: Words
 
 extension DotEngine.ToolCallMode {
+    /// The mode picked in Settings › Appearance › Steps in chat. Until one is picked, developer mode shows the steps, a
+    /// stretch of them as one line (item 4096), and a plain chat hides them.
+    static func picked(_ raw: String?, developerMode: Bool) -> DotEngine.ToolCallMode {
+        raw.flatMap { DotEngine.ToolCallMode(rawValue: $0) } ?? (developerMode ? .showAll : .hideAll)
+    }
+
     var title: String {
         switch self {
         case .showAll: String(localized: "Show all", comment: "Tool calls setting: every tool call shows")
