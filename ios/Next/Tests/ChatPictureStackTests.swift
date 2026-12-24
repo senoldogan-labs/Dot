@@ -92,4 +92,14 @@ final class ChatPictureStackTests: XCTestCase {
         XCTAssertFalse(photoPagesWhenFitted(zoomScale: 2.5, minimumZoomScale: 1, horizontal: true), "a zoomed picture pans")
         XCTAssertFalse(photoPagesWhenFitted(zoomScale: 1, minimumZoomScale: 1, horizontal: false), "a vertical pull closes rather than pages")
     }
+
+    /// Item 4147: the turned thumbs behind the front one ran past the screen's edge, as the stack took no room for them.
+    func testAStackTakesTheRoomItsTurnedThumbsReachInto() {
+        let one: CGSize = chatStackReach(side: 96, thumbs: 1)
+        XCTAssertEqual(one.width, 0, accuracy: 0.01)
+        XCTAssertEqual(one.height, 0, accuracy: 0.01)
+        let three: CGSize = chatStackReach(side: 96, thumbs: 3)
+        XCTAssertEqual(three.width, 23.4, accuracy: 0.1)
+        XCTAssertEqual(three.height, 18.8, accuracy: 0.1)
+    }
 }

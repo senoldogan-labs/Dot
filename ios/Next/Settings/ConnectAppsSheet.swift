@@ -8,7 +8,7 @@ import UIKit
 /// Connectors catalogue in one sheet. ✕, the title and an "N connected" pill that lists the connected ones alone; the
 /// catalogue's sections as chips (All first); Featured (the web's Popular, at most eight), then each section; a row per
 /// service with its logo, name, one line and its pill (Connect, Start setup, How to set up on the Mac, Connecting,
-/// Connected or Authorize, items 2460 and 4136); a
+/// Needs setup, Connected or Authorize, items 2460, 4136 and 4147); a
 /// floating search over apps, skills and plugins. A row opens the service's detail. Connect takes the daemon's own
 /// step: a service the daemon lets a phone add is added here, with its key or the owner's OAuth client typed in the
 /// key sheet when it takes one (item 4010), and signed in to in the system's sign-in sheet when it signs in, whose
@@ -101,7 +101,7 @@ struct ConnectAppsSheet: View {
         .sheet(item: $shown) { app in
             ConnectAppDetail(
                 app: current(app), finishing: finishing.contains(app.id), signingIn: signingIn.contains(app.id),
-                signInLink: signInLinks[app.id] ?? waitingOnGoogle(app)?.link.flatMap { URL(string: $0) },
+                signInLink: waitingOnGoogle(app)?.link.flatMap { URL(string: $0) } ?? signInLinks[app.id],
                 google: waitingOnGoogle(app)?.googleReturn, problem: stepProblem,
                 service: listed(app), failure: failure(app), customAddress: customAddress(app),
                 continueSignIn: { link in await openSignIn(current(app), link: link) },
@@ -409,7 +409,7 @@ struct ConnectAppsSheet: View {
     private func row(_ app: ConnectApp) -> some View {
         ConnectAppRow(
             app: app, finishing: finishing.contains(app.id) || (app.action == .waiting && waitingOnGoogle(app) == nil),
-            signingIn: signingIn.contains(app.id),
+            needsSetup: needsSetup(app), signingIn: signingIn.contains(app.id),
             open: { shown = app }, connect: { Task { await connect(app, app.action) } })
     }
 
@@ -516,6 +516,11 @@ struct ConnectAppsSheet: View {
         return sources.value?.servers.servers.first { $0.service != nil && $0.service == ref && $0.state == "signing_in" && $0.googleReturn != nil }
     }
 
+    /// Google said the owner's client lacks the address the sign-in comes back to: the row says so, not Connecting.
+    private func needsSetup(_ app: ConnectApp) -> Bool {
+        app.action == .waiting && waitingOnGoogle(app)?.googleReturn?.refused == true
+    }
+
     /// The server of `app` whose actions the owner may choose (item 3858).
     private func pickedServer(_ app: ConnectApp) -> String? {
         let own: [String] = current(app).removals.compactMap { if case .server(let name) = $0 { name } else { nil } }
@@ -588,10 +593,8 @@ struct ConnectAppsSheet: View {
             await signIn(app) { api throws(DaemonRequestError) in try await api.connectMcpServerAgain(server) }
         case .keyHere:
             keying = app
-        case .onMacOnly:
-            finishing.insert(app.id)
-            shown = app
-        case .connected, .waiting, .nothing:
+        case .onMacOnly, .connected, .waiting, .nothing:
+            // A guide starts nothing on the Mac, so nothing is marked and nothing is read again for it (item 4147).
             shown = app
         }
     }
@@ -632,6 +635,8 @@ struct ConnectAppsSheet: View {
     /// sign-in is connected at once.
     private func signIn(_ app: ConnectApp, start: (DaemonAPI) async throws(DaemonRequestError) -> McpServerView) async {
         stepProblem = nil
+        // The page of an earlier try is stale once a new one starts.
+        signInLinks[app.id] = nil
         signingIn.insert(app.id)
         defer { signingIn.remove(app.id) }
         switch await model.write(start) {
@@ -931,6 +936,8 @@ private struct ConnectAppRow: View {
     let app: ConnectApp
     /// The owner started its step here, or Dot waits on the Mac: the line says to finish there.
     let finishing: Bool
+    /// Its sign-in cannot go on until the owner adds to the Google client; the pill opens what to add (item 4147).
+    let needsSetup: Bool
     /// This phone is starting or showing its sign-in (item 2459).
     let signingIn: Bool
     let open: () -> Void
@@ -1003,7 +1010,11 @@ private struct ConnectAppRow: View {
             case .connected:
                 ConnectPill(title: String(localized: "Connected", comment: "Connect apps: the pill of a connected service"), style: .quiet, action: open)
             case .waiting:
-                ConnectPill(title: connectingWord, style: .working, action: open)
+                if needsSetup {
+                    ConnectPill(title: needsSetupWord, style: .ink, action: open)
+                } else {
+                    ConnectPill(title: connectingWord, style: .working, action: open)
+                }
             case .authorizeHere:
                 ConnectPill(title: authorizeWord, style: .accent, action: connect)
             case .signInHere, .keyHere:
@@ -1033,6 +1044,9 @@ private enum ConnectMetric {
 private var connectingWord: String { String(localized: "Connecting", comment: "Connect apps: the pill of a service Dot is connecting or macOS asks about") }
 /// The word of a service whose sign-in ran out and is signed in to again (item 2460).
 private var authorizeWord: String { String(localized: "Authorize", comment: "Connect apps: the pill of a service whose sign-in ran out; signs in to it again") }
+
+/// The words of a service whose sign-in waits on something the owner has to add first (item 4147).
+private var needsSetupWord: String { String(localized: "Needs setup", comment: "Connect apps: the pill and notice of a service whose sign-in waits until the owner adds its return address to their Google client") }
 
 /// The word of a step this phone starts and the Mac finishes (item 4136).
 private var startSetupWord: String { String(localized: "Start setup", comment: "Connect apps: the pill and button of a step the phone starts and the Mac finishes") }
@@ -1309,7 +1323,7 @@ private struct ConnectAppDetail: View {
             Notice(tone: .info, message: String(localized: "Connected: Dot can use it in its tasks.", comment: "Connect apps detail: the service is connected"), dismiss: nil)
         case .waiting:
             if let google, google.refused {
-                Notice(tone: .warn, message: String(localized: "Google does not have the address this sign-in comes back to yet.", comment: "Connect apps detail: Google said the owner's client lacks the sign-in's return address"), dismiss: nil)
+                Notice(tone: .warn, message: "\(needsSetupWord): " + String(localized: "Google does not have the address this sign-in comes back to yet.", comment: "Connect apps detail: Google said the owner's client lacks the sign-in's return address"), dismiss: nil)
                 GoogleReturnStep(google: google)
             } else if signInLink != nil {
                 Notice(tone: .info, message: String(localized: "Dot waits for your sign-in. Continue it here.", comment: "Connect apps detail: a sign-in this phone started waits"), dismiss: nil)

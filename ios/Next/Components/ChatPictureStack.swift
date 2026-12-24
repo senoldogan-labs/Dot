@@ -65,6 +65,20 @@ func photoPagesWhenFitted(zoomScale: CGFloat, minimumZoomScale: CGFloat, horizon
     horizontal && zoomScale <= minimumZoomScale * 1.01
 }
 
+/// How far one thumb of a stack stands to the right of the one in front of it and above it, and how far it is turned.
+private let stackStep: (x: CGFloat, y: CGFloat, degrees: Double) = (10, 6, 3)
+
+/// How far the turned thumbs reach past the front one, a square of `side`, to the right and upwards: the stack takes the
+/// room it is drawn in, so that it ends where a bubble ends and never at the screen's edge (item 4147). Pure.
+func chatStackReach(side: CGFloat, thumbs: Int) -> CGSize {
+    let behind: CGFloat = CGFloat(max(0, thumbs - 1))
+    let turn: CGFloat = behind * CGFloat(stackStep.degrees) * .pi / 180
+    let right: CGFloat = side / 2 + behind * stackStep.x
+    let top: CGFloat = side / 2 + behind * stackStep.y
+    return CGSize(
+        width: right * cos(turn) + (side - top) * sin(turn) - side / 2, height: right * sin(turn) + top * cos(turn) - side / 2)
+}
+
 /// The localized count under a stack: the actual number of pictures, not the thumbs drawn.
 func chatPhotoCountWords(_ count: Int) -> String {
     String(localized: "\(count) photos", comment: "Chat: how many pictures stand in one stack; the argument is the count")
@@ -76,30 +90,32 @@ struct ChatPhotoRef: Identifiable, Hashable {
     let name: String
 }
 
-/// Two or more pictures of one message or result: up to three overlapping rounded thumbs and the count underneath.
-/// A tap on a thumb or on the stack opens the photo browser at that picture.
+/// Two or more pictures of one message or result: up to three overlapping rounded thumbs and the count underneath, on the
+/// `edge` its message stands at. A tap on a thumb or on the stack opens the photo browser at that picture.
 struct ChatPictureStack: View {
     let photos: [ChatPhotoRef]
+    let edge: HorizontalAlignment
     let loadThumb: @MainActor (String) async -> UIImage?
     let open: (String) -> Void
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 96
 
     var body: some View {
         let thumbs = chatStackThumbs(photos)
+        let reach: CGSize = chatStackReach(side: side, thumbs: thumbs.count)
         Button {
             open(photos[0].id)
         } label: {
-            VStack(alignment: .trailing, spacing: Space.xxs) {
-                ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: edge, spacing: Space.xxs) {
+                ZStack(alignment: .bottomLeading) {
                     ForEach(Array(thumbs.enumerated()), id: \.element.id) { index, photo in
                         ChatPictureThumb(id: photo.id, name: photo.name, load: loadThumb)
                             .frame(width: side, height: side)
-                            .offset(x: CGFloat(index) * 10, y: CGFloat(index) * -6)
-                            .rotationEffect(.degrees(Double(index) * -3))
+                            .offset(x: CGFloat(index) * stackStep.x, y: CGFloat(index) * -stackStep.y)
+                            .rotationEffect(.degrees(Double(index) * -stackStep.degrees))
                             .zIndex(Double(thumbs.count - index))
                     }
                 }
-                .frame(width: side + 20, height: side + 12, alignment: .bottomTrailing)
+                .frame(width: side + reach.width, height: side + reach.height, alignment: .bottomLeading)
                 Text(verbatim: chatPhotoCountWords(chatStackCount(photos)))
                     .textRole(.label)
                     .foregroundStyle(Tone.secondary)
@@ -109,7 +125,7 @@ struct ChatPictureStack: View {
         .buttonStyle(.plain)
         .accessibilityLabel(chatPhotoCountWords(chatStackCount(photos)))
         .accessibilityIdentifier("chat.photo.stack")
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottomLeading) {
             HStack(spacing: 0) {
                 ForEach(thumbs) { photo in
                     Button {
@@ -156,7 +172,7 @@ struct OwnerPictureStack: View {
 
     var body: some View {
         ChatPictureStack(
-            photos: files.map { ChatPhotoRef(id: $0.id, name: $0.name) },
+            photos: files.map { ChatPhotoRef(id: $0.id, name: $0.name) }, edge: .trailing,
             loadThumb: { await model.attachmentPicture($0) },
             open: { viewing = $0 }
         )
@@ -184,7 +200,7 @@ struct MadePictureStack: View {
 
     var body: some View {
         ChatPictureStack(
-            photos: names.map { ChatPhotoRef(id: $0, name: $0) },
+            photos: names.map { ChatPhotoRef(id: $0, name: $0) }, edge: .leading,
             loadThumb: { await model.image(named: $0) },
             open: { viewing = $0 }
         )

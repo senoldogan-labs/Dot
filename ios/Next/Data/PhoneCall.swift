@@ -59,6 +59,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private var chatHeard: ChatHeard = .opening
     /// The utterances not yet spoken to their end.
     private var speaking: Set<ObjectIdentifier> = []
+    /// The voice sample among them, so that another one takes its place.
+    private var sampled: ObjectIdentifier?
     /// What is to be said once the owner's turn is over: the voice never cuts into their words, nor drops them.
     private var held: [(words: String, language: String?)] = []
     /// When the first of `held` began to wait; `nil` while nothing waits.
@@ -272,13 +274,19 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Says one sentence in the voice the owner is choosing during the call, through the call, so that its microphone
-    /// does not take it for their words; nothing while they speak or a line waits.
+    /// does not take it for their words; nothing while a line waits or they speak, also before a word of it is written
+    /// down (`phoneAnswerWaits`). A sample that still plays is replaced; an answer being read is not cut.
     func sample(_ words: String, voice: String) {
-        guard !closed, held.isEmpty, transcript.text.isEmpty else { return }
+        guard !closed, held.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) else { return }
+        if let sampled, speaking == [sampled] {
+            speaking = []
+            synthesizer.stopSpeaking(at: .immediate)
+        }
         stopListening()
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
         utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
         speaking.insert(ObjectIdentifier(utterance))
+        sampled = ObjectIdentifier(utterance)
         movedAt = now
         synthesizer.speak(utterance)
         show()

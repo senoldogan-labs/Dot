@@ -27,7 +27,7 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
         }
         synthesizer.stopSpeaking(at: .immediate)
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: text)
-        utterance.voice = SpeechVoices.voice(Self.language(toRead: text))
+        utterance.voice = Self.voice(toRead: text)
         reading = id
         synthesizer.speak(utterance)
     }
@@ -48,6 +48,15 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     /// The language `text` is read in, by the owner's choice (item 4134).
     static func language(toRead text: String) -> String {
         readingLanguage(SpeechVoices.choice(.standard), guessed: language(of: text))
+    }
+
+    /// The voice that reads `text`: the system's for the exact tag recognised while that decides (`scriptTag`), else
+    /// this iPhone's choice for the language.
+    private static func voice(toRead text: String) -> AVSpeechSynthesisVoice? {
+        let choice: SpokenLanguage = SpeechVoices.choice(.standard)
+        let guessed: String = language(of: text)
+        if let tag = scriptTag(choice, guessed: guessed) { return AVSpeechSynthesisVoice(language: tag) }
+        return SpeechVoices.voice(readingLanguage(choice, guessed: guessed))
     }
 
     /// The BCP 47 tag of the text's dominant language ("tr", "en"), the app's own when it cannot be told.

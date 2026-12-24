@@ -45,11 +45,19 @@ for udid in "$@"; do
                     # The mark comes from the app's first task; a loaded Mac can still be compositing the first frame.
                     perl -e 'select(undef, undef, undef, 0.6)'
                     shot="$out/$name-$lang-$look-$size-$(printf '%s' "$asked" | tr '@,' '__').png"
-                    if ! xcrun simctl io "$udid" screenshot --type=png "$shot" >"$out/.shot.log" 2>&1; then
-                        echo "could not capture $shot:" >&2
-                        cat "$out/.shot.log" >&2
-                        exit 1
-                    fi
+                    tries=0
+                    while :; do
+                        if ! xcrun simctl io "$udid" screenshot --type=png "$shot" >"$out/.shot.log" 2>&1; then
+                            echo "could not capture $shot:" >&2
+                            cat "$out/.shot.log" >&2
+                            exit 1
+                        fi
+                        # A screen with nothing on it but the status bar packs into some 75 kB, one with a page into twice
+                        # that at least: a busy Mac had not drawn the app yet, so it is taken again.
+                        tries=$((tries + 1))
+                        if [ "$(wc -c <"$shot")" -ge 100000 ] || [ "$tries" -ge 6 ]; then break; fi
+                        sleep 2
+                    done
                 done
             done
         done

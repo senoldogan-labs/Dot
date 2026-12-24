@@ -2751,7 +2751,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hakkında"
+            "value": "Senin hakkında"
           }
         }
       }
@@ -14337,17 +14337,6 @@
         }
       }
     },
-    "Memory embeddings": {
-      "comment": "Memory: switch for finding notes by meaning",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bellek gömmeleri"
-          }
-        }
-      }
-    },
     "Memory is on word search": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -15016,6 +15005,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gereken: %@"
+          }
+        }
+      }
+    },
+    "Needs setup": {
+      "comment": "Connect apps: the pill and notice of a service whose sign-in waits until the owner adds its return address to their Google client",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulum gerekli"
           }
         }
       }
@@ -21929,6 +21929,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Botlarda ara"
+          }
+        }
+      }
+    },
+    "Search by meaning": {
+      "comment": "Memory: switch for finding notes by meaning",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlama göre arama"
           }
         }
       }
@@ -29845,13 +29856,13 @@
         }
       }
     },
-    "When off, search falls back to words only and nothing is deleted.": {
+    "When off, only notes with the same words are found. Nothing is deleted.": {
       "comment": "Memory: what turning off memory embeddings changes",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapalıyken arama yalnızca sözcüklere döner ve hiçbir şey silinmez."
+            "value": "Kapalıyken yalnızca aynı sözcüklerin geçtiği notlar bulunur. Hiçbir şey silinmez."
           }
         }
       }
@@ -30605,6 +30616,17 @@
         }
       }
     },
+    "You are using the Mac. Touches do nothing until the picture is live again.": {
+      "comment": "VoiceOver hint: the phone holds the Mac, but the picture stands still, is black or the link is down",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'i sen kullanıyorsun. Görüntü yeniden canlı olana kadar dokunuşlar bir şey yapmaz."
+          }
+        }
+      }
+    },
     "You confirm with Face ID. Dot clicks this one button, once; the next payment asks you again.": {
       "comment": "Ask dock: what allowing a payment does",
       "localizations": {
@@ -31081,13 +31103,13 @@
         }
       }
     },
-    "Your iPhone writes down what you say and reads the answer aloud. For a more natural voice, download one in the iPhone's Settings › Accessibility.": {
+    "Your iPhone writes down what you say and reads the answer aloud.": {
       "comment": "Voice settings: what a call by the phone itself means",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone'un söylediğini yazıya çevirir ve yanıtı sesli okur. Daha doğal bir ses için iPhone'un Ayarlar › Erişilebilirlik bölümünden ses indir."
+            "value": "Söylediklerini iPhone'un yazıya çevirir ve yanıtı sesli okur."
           }
         }
       }

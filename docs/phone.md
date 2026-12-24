@@ -89,14 +89,16 @@ Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the
 page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
 as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
 When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the
-service's page shows the address to copy, opens the clients you made and has **Try again**. When Dot cannot tell,
+row says **Needs setup** (item 4147), and the service's page shows the address to copy, opens the clients you made and
+has **Try again**. When Dot cannot tell,
 Google's page opens, and the same stands under **Google shows an error?** while the sign-in waits (item 4135).
 The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
 adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
 only there gives the steps for Dot Pair under **How to set up on the Mac**, with **Copy steps**. A row's pill says what
 its tap comes to (item 4136): **Connect** where the phone finishes it, **Start setup** where the phone starts a step
-that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Connected or Authorize. A
+that the Mac finishes, **How to set up on the Mac** where only the Mac can, else Connecting, Needs setup, Connected
+or Authorize. A
 service's details name it once. The search lists apps, skills and installed plugins (items 2460 and 2473), a skill by a
 readable name ("Weekly summary" for `weekly-summary`, which the search also finds). A service connected there is offered to the
 next task without a restart of Dot. A plugin's server that is not approved yet stands above the services under
@@ -137,7 +139,7 @@ removed, write-only as AI services' keys are.
 there only when something waits, with how many. Then **About you**, and then what Dot learned, by heading (facts,
 preferences, commitments, resting, item 2996), 30 notes at a time: each note a row of at most two lines with a pin on a
 pinned one, and a tap opens it whole with when it last changed, **Edit**, **Pin** and **Forget**. **Trash** and
-**Memory embeddings** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
+**Search by meaning** stand last. The waiting page holds the **Proposed notes** that scheduled tasks, watchers' tasks
 and helpers held back instead of saving (items 1865 and 3856, `GET /api/memories/waiting`): each note whole, which kind
 of task proposed it and when, its goal, a mark when the task had read outside content, and **Save** or **Dismiss**; the
 notes about you that a task saved from a page; and the changes a task proposes to a note you wrote, with **Use** or

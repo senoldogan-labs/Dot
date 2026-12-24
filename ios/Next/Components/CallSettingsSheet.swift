@@ -170,7 +170,7 @@ extension TalkService {
 
     var detail: String {
         switch self {
-        case .phone: String(localized: "Your iPhone writes down what you say and reads the answer aloud. For a more natural voice, download one in the iPhone's Settings › Accessibility.", comment: "Voice settings: what a call by the phone itself means")
+        case .phone: String(localized: "Your iPhone writes down what you say and reads the answer aloud.", comment: "Voice settings: what a call by the phone itself means")
         case .google: String(localized: "Needs your Google AI Studio key and credit. What the microphone hears goes to Google.", comment: "Voice settings: what a call through Google means")
         }
     }

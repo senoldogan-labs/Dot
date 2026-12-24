@@ -189,8 +189,8 @@ struct MemoryPage: View {
         ) {
             ToggleRow(
                 systemImage: nil,
-                title: String(localized: "Memory embeddings", comment: "Memory: switch for finding notes by meaning"),
-                description: String(localized: "When off, search falls back to words only and nothing is deleted.", comment: "Memory: what turning off memory embeddings changes"),
+                title: String(localized: "Search by meaning", comment: "Memory: switch for finding notes by meaning"),
+                description: String(localized: "When off, only notes with the same words are found. Nothing is deleted.", comment: "Memory: what turning off memory embeddings changes"),
                 isOn: Binding(get: { state.embedEnabled }, set: { on in Task { await switchEmbeddings(on) } }), footnote: nil
             )
             .disabled(switchingEmbeddings)

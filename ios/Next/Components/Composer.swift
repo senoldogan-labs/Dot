@@ -43,6 +43,7 @@ struct ComposerButton: View {
         Button { perform(buttons.primary) } label: {
             Image(systemName: glyph(buttons.primary))
                 .font(.system(.callout, weight: .semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(buttons.enabled ? Tone.onAction : Tone.tertiary)
                 .frame(width: Metric.hit, height: Metric.hit)
                 .background(buttons.enabled ? Tone.action : Tone.nested, in: Circle())

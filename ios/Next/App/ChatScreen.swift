@@ -2298,7 +2298,8 @@ private struct EndHoldFollow: ViewModifier {
     /// so the end is aligned again as it grows. It scrolls to the same 1 pt end mark the follow uses, with the
     /// stream's own bottom inset, so the opened box ends above the floating capsule and the composer. It does not
     /// require the follow to have been pinned before the tap: the chat screen pins it as the box opens. A finger on
-    /// the transcript skips a pass, as the follow waits for it.
+    /// the transcript skips a pass, as the follow waits for it, and a reader who scrolled away since ends the passes
+    /// (item 4147).
     private func showDetailEnd(_ reader: ScrollViewProxy) async {
         for pause in [0, 80, 200, 380, 520] {
             do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
@@ -2306,6 +2307,8 @@ private struct EndHoldFollow: ViewModifier {
             // A pass with a finger on the transcript is skipped, not the whole reveal: the tap's own touch can still be
             // ending its scroll phase when the first pass comes.
             if ownerScrolls { continue }
+            // Their move away unpinned the follow (`followsAfterScroll`): they stay where they read.
+            guard pinned else { return }
             reader.scrollTo(Self.endID, anchor: .bottom)
         }
     }
