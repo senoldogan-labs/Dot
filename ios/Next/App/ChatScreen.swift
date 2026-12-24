@@ -671,9 +671,10 @@ struct ChatScreen: View {
             .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
     }
 
-    /// What happens to the chat while it stands. Apart from ``face(_:placeholder:work:drawings:)``, since one chain of both takes
-    /// the compiler longer than it allows itself.
-    private func moments(of face: some View, items: [TranscriptItem]) -> some View {
+    /// What the chat's own state changes on it: the mascot's feed, the dock, the gallery and what a toast says. Apart from
+    /// ``face(_:placeholder:work:drawings:)`` and ``moments(of:items:)``, since one chain of them takes the compiler longer
+    /// than it allows itself.
+    private func reactions(of face: some View) -> some View {
         face
             // The chat feeds its mascot session itself, not only through whichever player stands (item 3996):
             // while Talk covers the chat both players stand down, and a run ending then was only observed on
@@ -710,6 +711,11 @@ struct ChatScreen: View {
             // Pushed inside the Settings root, this chat hides the floating bar while it stands (item 3669);
             // everywhere else nothing is handed down and this says nothing.
             .reportsSettingsChatPush()
+    }
+
+    /// What happens to the chat while it stands: it comes and goes, its thread, its files and its runs change.
+    private func moments(of face: some View, items: [TranscriptItem]) -> some View {
+        reactions(of: face)
             .onAppear {
                 PhaseMeter.enter("chat")
                 #if DEBUG
