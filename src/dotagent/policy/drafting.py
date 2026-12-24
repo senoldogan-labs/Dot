@@ -250,6 +250,26 @@ _PATTERN_SIGNS: frozenset[str] = frozenset(".^$*+?{}[]|()")
 _SPACED: str = r"[ \t]+"
 
 
+def _alternatives(pattern: str) -> list[str]:
+    """``pattern`` split at each ``|`` but those behind a backslash, which are plain signs (``curl \\| sh``)."""
+    parts: list[str] = [""]
+    at: int = 0
+    while at < len(pattern):
+        if pattern[at] == "|":
+            parts.append("")
+            at += 1
+            continue
+        taken: str = pattern[at : at + 2] if pattern[at] == "\\" else pattern[at]
+        parts[-1] += taken
+        at += len(taken)
+    return parts
+
+
+def _is_plain(sign: str) -> bool:
+    """Whether ``sign`` is seen as itself when it is read: printed, and no space but the plain one."""
+    return sign.isprintable() and (not sign.isspace() or sign == " ")
+
+
 def _literal(body: str) -> str | None:
     """The plain words ``body`` fits, when it is nothing but literal characters and the drafter's spacing; None for
     anything else a pattern can say (a class, a repeat, a letter escape such as ``\\d``), for a character that is
@@ -260,15 +280,10 @@ def _literal(body: str) -> str | None:
         if body.startswith(_SPACED, at):
             words.append(" ")
             at += len(_SPACED)
-        elif body[at] == "\\" and at + 1 < len(body) and not body[at + 1].isalnum():
+        elif body[at] == "\\" and at + 1 < len(body) and not body[at + 1].isalnum() and _is_plain(body[at + 1]):
             words.append(body[at + 1])
             at += 2
-        elif (
-            body[at] in _PATTERN_SIGNS
-            or body[at] == "\\"
-            or not body[at].isprintable()
-            or (body[at].isspace() and body[at] != " ")
-        ):
+        elif body[at] in _PATTERN_SIGNS or body[at] == "\\" or not _is_plain(body[at]):
             return None
         else:
             words.append(body[at])
@@ -303,7 +318,7 @@ def _command_words(match_regex: str) -> list[str] | None:
     if not match_regex.startswith(_BEFORE_COMMANDS) or not match_regex.endswith(_AFTER_COMMANDS):
         return None
     commands: list[str | None] = [
-        _literal(name) for name in match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)].split("|")
+        _literal(name) for name in _alternatives(match_regex[len(_BEFORE_COMMANDS) : -len(_AFTER_COMMANDS)])
     ]
     return None if any(command is None for command in commands) else [command for command in commands if command]
 
@@ -325,7 +340,7 @@ def rule_reading(tool_glob: str, match_regex: str) -> RuleReading:
         return RuleReading(fits="runs", words=tuple(commands))
     inner: str = match_regex[3:-1] if match_regex.startswith("(?:") and match_regex.endswith(")") else match_regex
     worded: list[tuple[str, str]] = []
-    for alternative in inner.split("|"):
+    for alternative in _alternatives(inner):
         one: tuple[str, str] | None = _word_alternative(alternative)
         if one is None:
             return RuleReading(fits="pattern", words=())

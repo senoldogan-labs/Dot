@@ -1,28 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "%1$@ that contains %2$@": {
-      "comment": "Rules: uses of the tool named that contain the letters named, anywhere",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ aracında %2$@ harfleri olan işler"
-          }
-        }
-      }
-    },
-    "%1$@ that mentions %2$@": {
-      "comment": "Rules: uses of the tool named that mention the words named, whole",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ aracında %2$@ geçen işler"
-          }
-        }
-      }
-    },
     "%@\n\nSource: %@": {
       "comment": "Plugins: explains what the plugin adds and identifies its pinned source",
       "localizations": {
@@ -639,6 +617,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ sn · %%95'i %@ sn"
+          }
+        }
+      }
+    },
+    "%@ that contains %@": {
+      "comment": "Rules: uses of the tool named that contain the letters named, anywhere",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ aracında %2$@ harfleri olan işler"
+          }
+        }
+      }
+    },
+    "%@ that mentions %@": {
+      "comment": "Rules: uses of the tool named that mention the words named, whole",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ aracında %2$@ geçen işler"
           }
         }
       }

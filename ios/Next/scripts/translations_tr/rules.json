@@ -1,6 +1,6 @@
 {
-  "%1$@ that contains %2$@": "%1$@ aracında %2$@ harfleri olan işler",
-  "%1$@ that mentions %2$@": "%1$@ aracında %2$@ geçen işler",
+  "%@ that contains %@": "%1$@ aracında %2$@ harfleri olan işler",
+  "%@ that mentions %@": "%1$@ aracında %2$@ geçen işler",
   "%@, run alone": "Tek başına çalışan %@",
   "Anything that contains %@": "İçinde %@ harfleri olan her iş",
   "Anything that mentions %@": "İçinde %@ geçen her iş",

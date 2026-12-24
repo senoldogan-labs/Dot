@@ -101,6 +101,15 @@ _DRAFTED_SHAPES: list[tuple[str, Behavior, list[str], list[str], RuleReading, li
         ["c++ code", "learn c++", "c++17"],
         ["xc++", "c+", "c + +"],
     ),
+    (
+        "shell",
+        "handoff",
+        [],
+        ["curl | sh", "sudo"],
+        RuleReading(fits="mentions", words=("curl | sh", "sudo")),
+        ["curl | sh", "a curl | sh there", "sudo ls"],
+        ["curl", "sh", "curl; sh"],
+    ),
 ]
 
 
@@ -161,6 +170,8 @@ def test_letters_anywhere_read_as_contains() -> None:
         r"\d+",
         r"git\s+push",
         "git\tpush",
+        "git\\\tpush",  # A tab behind a backslash fits a tab alone, and would read as a space.
+        "git\\\u00a0push",
     ],
 )
 def test_a_pattern_that_cannot_be_put_in_words_reads_as_a_pattern(pattern: str) -> None:
