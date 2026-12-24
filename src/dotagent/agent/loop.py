@@ -3758,6 +3758,18 @@ def _grounds_of(agent: AgentRun) -> RefusalGrounds | None:
     return refusal_grounds(run.goal, said, lambda name: authorising_if_readable(name, recon))
 
 
+async def _untaken_end(
+    agent: AgentRun, error: ProviderRefusalError | ProviderEmptyError, reply: ModelReply, model: str
+) -> RunOutcome | None:
+    """The end of a run that no other model could take over after ``reply`` of ``model``: empty replies end it, and so
+    does a refusal with no words, as when there is no model to ask (item 3043). ``None`` for a refusal with words: the
+    step is asked again on its own model, whose refusal is then read as before (the grounds, then the parts it will
+    do)."""
+    if isinstance(error, ProviderEmptyError):
+        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+    return await _unless_stopped(agent, _declined_end(agent, reply, model, False))
+
+
 async def _refusal_models(runtime: Runtime, ref: ModelRef, left: frozenset[str]) -> list[str]:
     """The models a run whose model ``ref`` declined its task may move to (item 2201): the standby models, then the
     main model, that are available, the run has not worked on (``left``) and are of another family
@@ -5269,19 +5281,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             standby: _Standby | None = await _to_standby(agent, ref, error, left, specs, steps)
             refusal_moved = refusal_moved or isinstance(error, ProviderRefusalError)
-            if standby is None and isinstance(error, ProviderRefusalError):
-                # No model of another family could take the run over. A refusal with no words ends the run, as it does
-                # when there is no such model (item 3043); with words, the step is asked again on its own model, whose
-                # refusal is then read as before (the grounds, then the parts it will do).
-                unsaid: RunOutcome | None = await _unless_stopped(
-                    agent, _declined_end(agent, reply, step_ref.label, False)
-                )
-                if unsaid is not None:
-                    return _settled(agent, unsaid)
+            if standby is None and isinstance(error, ProviderRefusalError | ProviderEmptyError):
+                untaken: RunOutcome | None = await _untaken_end(agent, error, reply, step_ref.label)
+                if untaken is not None:
+                    return _settled(agent, untaken)
                 steps -= 1
                 continue
-            if standby is None and isinstance(error, ProviderEmptyError):
-                return _settled(agent, RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs=""))
             if standby is None:
                 model_wait = await _wait_unreachable_model(agent, ref, error, steps, config, sink, model_wait)
                 steps -= 1
