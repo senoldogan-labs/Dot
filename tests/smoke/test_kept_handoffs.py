@@ -227,6 +227,8 @@ async def test_a_hand_off_nobody_answers_is_kept_and_i_did_it_carries_the_work_o
         # Its goal, which the review model reads as the owner's, is the goal it goes on from and their note; it reads
         # Dot's words under the goal.
         assert follow.goal == f"{GOAL}\n\nFiled by hand."
+        # Item 4044: words of the owner's are in the goal, so it is drawn.
+        assert follow.goes_on is False
         assert (follow.source, follow.approvals) == (UI_SOURCE, "ask")
         queued: EventRecord | None = await runtime.store.last_event(follow.id, "run_queued")
         assert queued is not None and queued.data["tainted"] is True
@@ -292,6 +294,8 @@ async def test_the_run_that_goes_on_from_a_kept_step_is_of_the_agent_that_kept_i
         await manager.decide(kept.id, True, UI_SOURCE, "", None)
         follow: RunRecord = (await runtime.store.list_runs(1, run.thread_id))[0]
         assert (follow.id != run.id, follow.agent_id) == (True, clerk.id)
+        # Item 4044: answered with no words, so the goal is the earlier run's alone and is not drawn again.
+        assert (follow.goal, follow.goes_on) == (GOAL, True)
         assert (await _ended(manager, follow.id)).status == "done"
 
 

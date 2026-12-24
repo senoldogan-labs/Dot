@@ -710,6 +710,9 @@ class RunOpening(FrozenModel):
     wait_noted: bool = False
     # The plan the run of the owner's message takes from the run that ended before it (item 4063).
     taken_plan: TakenPlan | None = None
+    # The run goes on from an earlier one with that run's goal and no words of the owner's added (item 4044), which the
+    # run keeps (``RunRecord.goes_on``): the conversation would otherwise draw the owner's message a second time.
+    goes_on: bool = False
 
 
 @dataclass(frozen=True)

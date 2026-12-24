@@ -596,9 +596,11 @@ private func builtRuns(
         guard !known.contains(id), let first: EventRecord = timeline.events.first, first.kind == "run_queued",
             first.data["parent_run_id"] == nil || first.data["parent_run_id"] == .null
         else { return nil }
-        return RunRecord(
+        var run: RunRecord = RunRecord(
             id: id, threadId: chat.threadId, goal: first.data["goal"]?.string ?? "", mode: "", model: "", status: "running",
             createdAt: first.ts, finishedAt: nil, result: "", parentRunId: nil, source: "", effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
+        run.goesOn = first.data["goes_on"]?.bool
+        return run
     }
     let runs: [RunRecord] = (listed + told).sorted { $0.createdAt < $1.createdAt }
     let helpers: [HelperView] = chat.view?.helpers ?? []
@@ -884,8 +886,8 @@ func routineTitle(goal: String, schedules: [ChatSchedule]) -> String {
 }
 
 /// The opening row of `run`: a helper report's note (item 1351), a routine's compact row, or the owner's goal (or
-/// live spoken line); empty when `run` follows a reaction (item 844) or welcomes a new agent (items 993 and 1881).
-/// Pure.
+/// live spoken line); empty when `run` follows a reaction (item 844), welcomes a new agent (items 993 and 1881) or goes
+/// on from an earlier run with its goal (item 4044). Pure.
 private func openingItems(of run: RunRecord, heard: HeardLine?, schedules: [ChatSchedule]) -> [Built] {
     // A run a helper's report started (item 1351) begins with Dot's note, not the owner's words; one a routine started
     // with the routine's row.
@@ -897,8 +899,9 @@ private func openingItems(of run: RunRecord, heard: HeardLine?, schedules: [Chat
             : .owner(id: "u:\(run.id)", text: heard?.text ?? messageWords(run.goal), delivery: nil, files: [])
     // A run that follows the owner's reaction (item 844) draws no message of the owner's: the reaction stands on its message.
     // Nor does an agent's first meeting (item 993, source `welcome`): its goal is Dot's words to the agent, and the agent
-    // speaks first (item 1881).
-    return run.followsReaction != nil || run.source == "welcome"
+    // speaks first (item 1881). A run that goes on from an earlier one with its goal (item 4044) would draw the message
+    // that already stands before it a second time.
+    return run.followsReaction != nil || run.source == "welcome" || run.carriesEarlierGoal
         ? [] : [
             Built(
                 item: opening, category: run.source == "helper_report" ? .note : .owner, start: run.createdAt,

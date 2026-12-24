@@ -207,6 +207,8 @@ public struct RunRecord: Codable, Sendable, Hashable {
     public let approvals: String?
     /// The owner's reaction the run follows up (item 844): the transcript draws no owner's message for it.
     public let followsReaction: String?
+    /// Whether the run goes on from an earlier one with that run's goal (item 4044); `nil` from a daemon that does not say.
+    public var goesOn: Bool? = nil
     /// Whether the chat can be rewound to before this run's message (Edit from here and Retry, item 282); `nil` from a
     /// daemon or a fixture that does not say.
     public var rewindable: Bool? = nil
@@ -252,6 +254,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
         case inputTokens = "input_tokens"
         case outputTokens = "output_tokens"
         case followsReaction = "follows_reaction"
+        case goesOn = "goes_on"
         case rewindable
         case agentId = "agent_id"
         case endReason = "end_reason"
@@ -262,6 +265,10 @@ public struct RunRecord: Codable, Sendable, Hashable {
     /// Whether the run still goes (it can be stopped, a steer reaches it).
     public var isActive: Bool { status == "queued" || status == "running" || status == "blocked" || status == "ending" }
 
+    /// Whether the run's goal is an earlier run's, so that no message of the owner's stands for it (item 4044). An older
+    /// daemon does not say; a resumed run (source `resume`) is one all the same.
+    public var carriesEarlierGoal: Bool { goesOn == true || source == "resume" }
+
     /// The same run after a ``run_finished`` event of the stream says how it ended (item 3580), before the view is
     /// read again: the chat's capsule leaves Waiting for you as soon as a stopped run's end arrives.
     public func ended(_ status: String, result: String, at: Double?, endReason: String? = nil) -> RunRecord {
@@ -269,6 +276,7 @@ public struct RunRecord: Codable, Sendable, Hashable {
             id: id, threadId: threadId, goal: goal, mode: mode, model: model, status: status, createdAt: createdAt,
             finishedAt: at ?? finishedAt, result: result, parentRunId: parentRunId, source: source, effort: effort,
             inputTokens: inputTokens, outputTokens: outputTokens, approvals: approvals, followsReaction: followsReaction)
+        copy.goesOn = goesOn
         copy.rewindable = rewindable
         copy.agentId = agentId
         copy.endReason = endReason ?? self.endReason

@@ -492,7 +492,11 @@ async def test_saving_on_a_card_a_run_left_goes_on_with_the_work(
         went_on = await manager.wait(newest.id)
     assert went_on.status == "done", went_on
     assert (went_on.goal, went_on.owner_words) == (asked.goal, asked.owner_words)
+    # Item 4044: the record says the goal is the earlier run's, so the phone does not draw it a second time.
+    assert (asked.goes_on, went_on.goes_on) == (False, True)
     events: list[EventRecord] = await store.list_events(newest.id, 0, 500)
+    (queued,) = [event.data for event in events if event.kind == "run_queued"]
+    assert queued["goes_on"] is True
     (used,) = [str(event.data.get("text", "")) for event in events if event.kind == "tool_result"][:1]
     assert str(len(VALUE)) in used and VALUE not in used, used
     said: str = json.dumps([message.content for message in await store.load_messages(thread_id, 0)])

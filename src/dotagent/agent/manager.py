@@ -6079,6 +6079,7 @@ class RunManager:
                 carried=tuple(dict.fromkeys((asked.id, record.run_id, newest.id))),
                 picks=NO_PICKS,
                 owner_words=(*asked.owner_words, *typed_words(said)),
+                goes_on=said == "",
             ),
             asked.agent_id,
         )
@@ -6298,6 +6299,7 @@ class RunManager:
                 owner_words=asked.owner_words,
                 spoken=await self._marked_spoken(asked.id),
                 unattended=await self._works_unattended(asked),
+                goes_on=True,
             ),
             asked.agent_id,
         )
@@ -6534,6 +6536,7 @@ class RunManager:
                 # A restart does not begin a chain: the run it goes on from is as far from its start as it was.
                 hops=old.hops,
                 from_run_id=old.id,
+                goes_on=True,
             ),
             old.agent_id,
         )
@@ -7207,6 +7210,7 @@ class RunManager:
                 opening.hops,
                 sent_claim=sent_claim,
                 owner_words=own,
+                goes_on=opening.goes_on,
             )
 
         scope: tuple[str, ...] = await self._stop_scope(thread_id)
@@ -7261,6 +7265,8 @@ class RunManager:
                     "agent_name": agent_name,
                     "tainted": starts_tainted,
                     "opening_from_outside": opening.tainted,
+                    # The phone draws a run it heard of here before it has read the run's record.
+                    "goes_on": opening.goes_on,
                     "models": {"steps": model_ref},
                 },
                 True,

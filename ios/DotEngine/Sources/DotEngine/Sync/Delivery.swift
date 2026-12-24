@@ -158,11 +158,13 @@ private func steerSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bo
 
 private func startedRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) -> Bool {
     if let run: String = message.runId, chat.runs[run] != nil || chat.view?.runs.contains(where: { $0.id == run }) == true { return true }
-    if chat.view?.runs.contains(where: { $0.goal == message.text && !message.runsBefore.contains($0.id) }) == true { return true }
+    // A run that goes on with an earlier goal draws no bubble, so it never takes the place of the owner's pending one.
+    let drawn: [RunRecord] = (chat.view?.runs ?? []).filter { !$0.carriesEarlierGoal }
+    if drawn.contains(where: { $0.goal == message.text && !message.runsBefore.contains($0.id) }) { return true }
     // Its `run_queued` came on the stream before the view was read again.
     return chat.runs.contains { id, timeline in
         guard !message.runsBefore.contains(id), let first: EventRecord = timeline.events.first else { return false }
-        return first.kind == "run_queued" && first.data["goal"]?.string == message.text
+        return first.kind == "run_queued" && first.data["goal"]?.string == message.text && first.data["goes_on"]?.bool != true
     }
 }
 

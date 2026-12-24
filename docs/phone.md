@@ -696,6 +696,11 @@ segment opens its detail as a sheet. A run that simply works has no status segme
 the run's Stop is the composer's send while its box is empty, item 2982). What Dot asks, and the Continue of a task that
 was cut off, are cards of their own directly over the capsule, never folded into it.
 
+Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
+**Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;
+its steps and answer follow what stands before. The run's record says so (`goes_on`). From a Mac that does not say, only a
+continued run (source `resume`) draws none. Such a run has no message to edit or retry.
+
 The plan and the helpers are lines of the chat's ⋯ menu and stand nowhere over the box (item 3999): **Plan**, once the
 newest task made one, and **Helpers**, each with how many are done of all. The Plan line adds the task’s known state.
 It names a step only if one step was marked in progress; it does not guess from the next unchecked step.

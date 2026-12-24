@@ -1908,7 +1908,7 @@
     },
     "RunRecord": {
       "additionalProperties": false,
-      "description": "One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);\n``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;\n``once`` is the choice for one message it was started with (item 251; ``effort`` is then the level that choice\nasks for); ``approvals`` and ``goal_mode`` are the approval mode and the goal mode it ran with (runs stored before\nthey were kept hold ``standard``, ``None``, ``ask`` and ``False``, which is how those runs behaved). ``agent_id`` is\nthe agent the run belongs to (item 86), ``None`` for Dot. ``rewindable`` says whether its chat can be rewound to\nbefore its first message (item 282): Dot kept where that message went in the chat's history, which it does not for a\ndelegated run, nor did for runs from before. ``follows_reaction`` is the\nreaction of the owner's that the run follows up (item 844), ``None`` for any other run: the conversation draws no\nmessage of the owner's for it, its goal being Dot's words for the reaction, which stands as a chip on the message\nreacted to.",
+      "description": "One run. ``effort`` is the reasoning level it was started with (``None`` for runs stored before it was kept);\n``speed`` is ``fast`` when it was started in fast mode (item 223), which its steps on a model with fast mode use;\n``once`` is the choice for one message it was started with (item 251; ``effort`` is then the level that choice\nasks for); ``approvals`` and ``goal_mode`` are the approval mode and the goal mode it ran with (runs stored before\nthey were kept hold ``standard``, ``None``, ``ask`` and ``False``, which is how those runs behaved). ``agent_id`` is\nthe agent the run belongs to (item 86), ``None`` for Dot. ``rewindable`` says whether its chat can be rewound to\nbefore its first message (item 282): Dot kept where that message went in the chat's history, which it does not for a\ndelegated run, nor did for runs from before. ``follows_reaction`` is the\nreaction of the owner's that the run follows up (item 844), ``None`` for any other run: the conversation draws no\nmessage of the owner's for it, its goal being Dot's words for the reaction, which stands as a chip on the message\nreacted to. ``goes_on`` says the run goes on from an earlier one with that run's goal and nothing of the owner's\nadded (item 4044): the conversation draws no message of the owner's for it either.",
       "properties": {
         "agent_id": {
           "anyOf": [
@@ -2023,6 +2023,11 @@
         },
         "goal_mode": {
           "title": "Goal Mode",
+          "type": "boolean"
+        },
+        "goes_on": {
+          "default": false,
+          "title": "Goes On",
           "type": "boolean"
         },
         "hops": {

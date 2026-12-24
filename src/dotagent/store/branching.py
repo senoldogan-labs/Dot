@@ -166,12 +166,13 @@ async def _copy_turns(
         await db.execute(
             "INSERT INTO runs(id, thread_id, goal, mode, model, status, created_at, finished_at, result, steps,"
             " input_tokens, output_tokens, parent_run_id, source, effort, approvals, goal_mode, agent_id, owner, speed,"
-            " once, history_version, history_seq, rewound_at, harness_version, follows_reaction, end_reason, hops,"
-            " owner_words) SELECT ?, ?, goal, mode, model, status, created_at, finished_at, result, 0, 0, 0, NULL,"
+            " once, history_version, history_seq, rewound_at, harness_version, follows_reaction, goes_on,"
+            " end_reason, hops, owner_words) SELECT ?, ?, goal, mode, model, status, created_at, finished_at, result,"
+            " 0, 0, 0, NULL,"
             " source, effort, approvals, goal_mode, agent_id, NULL, speed, once,"
             " CASE WHEN history_version IS ? THEN history_version END,"
-            " CASE WHEN history_version IS ? THEN history_seq END, NULL, harness_version, follows_reaction, end_reason,"
-            " hops, owner_words FROM runs WHERE id = ?",
+            " CASE WHEN history_version IS ? THEN history_seq END, NULL, harness_version, follows_reaction, goes_on,"
+            " end_reason, hops, owner_words FROM runs WHERE id = ?",
             (fresh, new_thread, history_version, history_version, turn["id"]),
         )
         made.append((fresh, str(turn["id"])))
