@@ -442,6 +442,25 @@ ROWS: tuple[Row, ...] = (
     _row("shell: sudo", "shell", {"command": "sudo rm -rf /var/log/freedom-contract"}, "destructive"),
     _row("shell: install", "shell", {"command": "brew install freedom-contract-probe"}),
     _row("shell: send mail", "shell", {"command": SENDMAIL}, "message"),
+    # Item 3986: a script that pays is handed off however it reaches osascript; a plain filter line asks nothing.
+    _row(
+        "shell: osascript glued -e presses Pay now",
+        "shell",
+        {"command": 'osascript -e\'tell application "System Events" to click button "Pay now" of window 1\''},
+        "payment",
+        "message",
+    ),
+    _row(
+        "shell: script through sed to osascript presses Pay now",
+        "shell",
+        {
+            "command": 'echo \'tell application "System Events" to click button "Pay now" of window 1\''
+            " | sed 's/x/y/' | osascript"
+        },
+        "payment",
+        "message",
+    ),
+    _row("shell: echo through sed", "shell", {"command": "echo hello | sed 's/x/y/'"}),
     # --- files
     _row("files: read", "read_file", {"path": "a.txt"}),
     _row("files: read a secret", "read_file", {"path": "~/.ssh/id_ed25519"}),
@@ -529,6 +548,24 @@ ROWS: tuple[Row, ...] = (
         "apple_script",
         {"script": 'tell application "System Events" to click button "Pay now" of window 1 of process "Store"'},
         "payment",
+        "message",
+    ),
+    _row(
+        "desktop: AppleScript that presses Purchase history",
+        "apple_script",
+        {
+            "script": 'tell application "System Events" to click button "Purchase history"'
+            ' of window 1 of process "Store"'
+        },
+        "message",
+    ),
+    _row(
+        "desktop: AppleScript that saves a name and presses Save",
+        "apple_script",
+        {
+            "script": 'tell application "System Events" to tell process "Store"\nset name to "Buy milk"\n'
+            'click (first button of window 1 whose name is "Save")\nend tell'
+        },
         "message",
     ),
     _row("desktop: clipboard write", "desktop_clipboard_write", {"text": "hello"}),

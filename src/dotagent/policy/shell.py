@@ -843,6 +843,9 @@ _LISTERS: frozenset[str] = frozenset({"find", "fd", "ls", "git"})
 _PRINTERS: frozenset[str] = frozenset({"echo", "printf"})
 _SEARCHERS: frozenset[str] = frozenset({"grep", "egrep", "fgrep", "rg"})
 _FILTERS: frozenset[str] = frozenset({"sort", "uniq", "head", "tail", "grep", "egrep", "fgrep", "rg"})
+# The filters a literal text may reach a script through: what they were given is kept and judged beside what they
+# wrote, which nobody can tell (item 3986).
+_TEXT_FILTERS: frozenset[str] = frozenset({"cat", "tee", "tr", "sed"})
 # The commands that print a count or a digest of what they read, so that a listing piped into one is no list of names.
 _COUNTERS: frozenset[str] = frozenset({"wc", "md5", "md5sum", "shasum", "sha1sum", "sha256sum", "cksum"})
 # The GNU tools Homebrew installs under a name of their own, read as the tools they are (item 531).
@@ -1295,11 +1298,20 @@ class _Input:
     """What a command reads on its standard input, as far as the line shows it: the text (a here-document, a
     here-string, what an ``echo`` pipes in) and the paths it names (``find ... |``); an unknown path is
     ``_SUBSTITUTED``. ``walked`` are the folders a listing searched, as the line gives them (item 531): the files a
-    command reads there are every file under them."""
+    command reads there are every file under them. ``rewritten``: what is read may be another text than ``text``
+    (``sed`` and ``tr`` change it, a redirect may name a file), so what reads it is judged by the text and as one that
+    reads what nobody can tell (item 3986). ``others`` are more texts it may read instead, where a line gives several
+    and only some reach it (``3<<<``): each is judged on its own, so that none hides another."""
 
     text: str | None
     paths: tuple[str, ...]
     walked: tuple[str, ...] = ()
+    rewritten: bool = False
+    others: tuple[str, ...] = ()
+
+    def texts(self) -> tuple[str, ...]:
+        """Every text the line shows for it, each once."""
+        return tuple(dict.fromkeys((*(() if self.text is None else (self.text,)), *self.others)))
 
 
 _NO_INPUT: _Input = _Input(text=None, paths=(_SUBSTITUTED,))
@@ -1853,16 +1865,14 @@ def _is_redirect(token: str) -> bool:
     return token != "" and all(char in "<>&|" for char in token) and token not in _OPERATORS
 
 
-def _split_redirects(
-    words: list[str], documents: tuple[str, ...]
-) -> tuple[list[str], list[str], list[str], str | None]:
-    """Separate ``(words, output redirect targets, those of them a redirect empties first, the text given on standard
-    input)``: the body of a here-document (named by the ``_DOCUMENT`` word :func:`_read` put after its ``<<``) or the
-    word of a here-string. Descriptor targets such as ``&1`` are ignored."""
+def _split_redirects(words: list[str], documents: tuple[str, ...]) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Separate ``(words, output redirect targets, those of them a redirect empties first, the texts given in the
+    line)``: the body of each here-document (named by the ``_DOCUMENT`` word :func:`_read` put after its ``<<``) and
+    the word of each here-string, whatever descriptor it is given on. Descriptor targets such as ``&1`` are ignored."""
     plain: list[str] = []
     targets: list[str] = []
     emptied: list[str] = []
-    text: str | None = None
+    texts: list[str] = []
     index: int = 0
     while index < len(words):
         token: str = words[index]
@@ -1870,9 +1880,9 @@ def _split_redirects(
             operand: str = words[index + 1] if index + 1 < len(words) else ""
             document: re.Match[str] | None = _DOCUMENT.fullmatch(operand)
             if token == "<<" and document is not None and int(document.group(1)) < len(documents):
-                text = documents[int(document.group(1))]
+                texts.append(documents[int(document.group(1))])
             elif token == "<<<":
-                text = operand
+                texts.append(operand)
             elif ">" in token and not operand.isdigit() and operand not in ("-", ""):
                 targets.append(operand)
                 if token in _REPLACING_REDIRECTS:
@@ -1884,7 +1894,7 @@ def _split_redirects(
             continue
         plain.append(token)
         index += 1
-    return plain, targets, emptied, text
+    return plain, targets, emptied, texts
 
 
 def _plain(words: list[str]) -> list[str]:
@@ -2576,13 +2586,33 @@ def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
     return assigned
 
 
+def _filter_reads_input(command: str, args: list[str], operands: list[str]) -> bool:
+    """Whether a text filter reads its standard input: ``cat`` given no file but ``-``, ``sed`` given no file beside
+    its script and not editing in place; ``tee`` and ``tr`` always do."""
+    if command == "cat":
+        return all(operand == "-" for operand in operands)
+    if command == "sed":
+        scripted: bool = any(arg.startswith(("-e", "-f")) or arg in {"--expression", "--file"} for arg in args)
+        in_place: bool = any(arg.startswith(("-i", "--in-place")) for arg in args)
+        return not in_place and len(operands) <= (0 if scripted else 1)
+    return True
+
+
+def _may_read_a_file(stage: list[str]) -> bool:
+    """Whether ``stage`` may have a file as its standard input (``cat < notes.txt``): its last input redirect says. Only
+    ever a reason to judge more, as a redirect may lead back to the pipe (``<&0``) or be of another descriptor."""
+    inputs: list[str] = [token for token in stage if _is_redirect(token) and token.startswith("<")]
+    return bool(inputs) and not inputs[-1].startswith("<<")
+
+
 def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Input:
     """What ``stage``, a command of a pipeline that is handed ``given`` (what the stages before it write into the pipe,
     :data:`_NO_INPUT` for the first), writes into the pipe, as far as the line shows it: the text an ``echo`` or
     ``printf`` prints, the paths a listing names (``find``, ``ls``, ``grep -l``), and what a line filter (``sort``,
     ``grep``, ``head``) passes on of either. Anything else is unknown. A pipeline is read stage by stage, each once:
     read again from its first stage for every stage, a long one took seconds (item 1945)."""
-    words: list[str] = _plain(_split_redirects(stage, documents)[0])
+    plain, targets, _emptied, texts = _split_redirects(stage, documents)
+    words: list[str] = _plain(plain)
     program: str = _program(words[0]) if words else ""
     command: str = _GNU_NAMES.get(program, program)
     operands: list[str] = _positional(words[1:])
@@ -2590,8 +2620,25 @@ def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Inpu
         return _given_text(" ".join(operands))
     if command in _LISTERS or (command in _SEARCHERS and any(_LIST_SWITCH.fullmatch(w) for w in words[1:])):
         return _Input(text=None, paths=tuple(operands) or (".",), walked=tuple(_listed_folders(command, words[1:])))
-    if command in _FILTERS:
-        return given
+    # ``grep . notes.txt`` and ``sort notes.txt`` may read a file too; an option's value (``-m 1``) can look the same.
+    names: list[str] = [operand for operand in operands if any(char.isalpha() or char == "/" for char in operand)]
+    unsure: bool = _may_read_a_file(stage) or (len(operands) > 1 if command in _SEARCHERS else bool(names))
+    # zsh hands on what the pipe and the here-documents give, one after the other.
+    told: list[str] = [*(() if given.text is None else (given.text,)), *texts]
+    if command in _FILTERS and not texts:
+        return replace(given, rewritten=given.rewritten or unsure)
+    keeps: bool = command in _FILTERS or (
+        command in _TEXT_FILTERS and not targets and _filter_reads_input(command, words[1:], operands)
+    )
+    if keeps and told:
+        # The text is kept for what it may add (a script that pays) and never stands for what the filter wrote, which
+        # nobody can tell (item 3986). The names in it are not told either; those a listing gave a line filter go on.
+        # The single texts, not what earlier stages joined of them: kept too, those would grow with every stage.
+        others: tuple[str, ...] = (*(given.others or told[:1]), *texts)
+        # A listing's names stand alone: a word after them would be read as the place ``cp`` writes to.
+        listed: tuple[str, ...] = given.paths if command in _FILTERS else ()
+        paths: tuple[str, ...] = listed or (_SUBSTITUTED,)
+        return _Input("\n".join(told), paths, walked=given.walked, rewritten=True, others=others)
     # A stage it does not know (``cat``, ``awk``, ``tr``) passes on names it cannot read, still those of the listing it
     # follows; a count or a digest passes none (item 531).
     return _NO_INPUT if command in _COUNTERS else _Input(text=None, paths=(_SUBSTITUTED,), walked=given.walked)
@@ -4974,14 +5021,41 @@ def _applescript_findings(script: str, scope: ShellScope, language: PressLanguag
     return findings
 
 
-# The options of osascript that take a value of their own.
-_OSASCRIPT_VALUES: frozenset[str] = frozenset({"-e", "-l", "-s"})
+# A word of osascript's options up to the first that takes a value, glued to it or the next word (``-e``, ``-il``).
+_OSASCRIPT_VALUED: re.Pattern[str] = re.compile(r"-[^\Wels]*(?P<option>[els])(?P<glued>.*)", re.DOTALL)
 
 
 def _osascript_source(args: list[str]) -> str | None:
-    """The inline script of an osascript call (its -e arguments), or None when it runs a file or reads stdin."""
-    parts: list[str] = [args[index + 1] for index, arg in enumerate(args[:-1]) if arg == "-e"]
+    """The inline script of an osascript call: every -e argument, glued or apart, wherever it stands; None when there is
+    none, as it runs a file or reads stdin."""
+    parts: list[str] = []
+    index: int = 0
+    while index < len(args):
+        valued: re.Match[str] | None = _OSASCRIPT_VALUED.match(args[index])
+        index += 1
+        if valued is None:
+            continue
+        value: str | None = valued["glued"] or (args[index] if index < len(args) else None)
+        index += 0 if valued["glued"] else 1
+        if valued["option"] == "e" and value is not None:
+            parts.append(value)
     return "\n".join(parts) if parts else None
+
+
+def _osascript_may_run_a_file(args: list[str]) -> bool:
+    """Whether a word that is no option stands before an ``-e``: a script file, whose own arguments follow it, or an
+    option only the running line knows (``osascript $FLAGS -e ...``)."""
+    index: int = 0
+    while index < len(args) and args[index].startswith("-") and args[index] not in ("-", "--"):
+        valued: re.Match[str] | None = _OSASCRIPT_VALUED.match(args[index])
+        index += 1 if valued is None or valued["glued"] else 2
+    return _osascript_source(args[index:]) is not None
+
+
+def _osascript_takes_next(option: str) -> bool:
+    """Whether the word after ``option`` is its value (``-l``, ``-il``), not a script file's name."""
+    valued: re.Match[str] | None = _OSASCRIPT_VALUED.match(option)
+    return valued is not None and not valued["glued"]
 
 
 def _osascript_reads_input(args: list[str]) -> bool:
@@ -4989,15 +5063,17 @@ def _osascript_reads_input(args: list[str]) -> bool:
     names: list[str] = [
         arg
         for index, arg in enumerate(args)
-        if (arg == "-" or not arg.startswith("-")) and (index == 0 or args[index - 1] not in _OSASCRIPT_VALUES)
+        if (arg == "-" or not arg.startswith("-")) and (index == 0 or not _osascript_takes_next(args[index - 1]))
     ]
-    return not names or names[0] in {"-", "/dev/stdin"}
+    return not names or names[0] in {"-", "/dev/stdin", "/dev/fd/0"}
 
 
 def _osascript_language(args: list[str]) -> PressLanguage:
-    """The language an osascript call names (``-l JavaScript``), AppleScript when it names none."""
-    options: str = " ".join(arg for index, arg in enumerate(args) if index == 0 or args[index - 1] != "-e")
-    named: re.Match[str] | None = re.search(r"(?i)(?:^| )-l ?javascript\b", options)
+    """The language an osascript call names (``-l JavaScript``, ``-il JavaScript``), AppleScript when it names none."""
+    options: str = " ".join(
+        arg for index, arg in enumerate(args) if not arg.startswith("-e") and (index == 0 or args[index - 1] != "-e")
+    )
+    named: re.Match[str] | None = re.search(r"(?i)(?:^| )-[a-z]*l ?javascript\b", options)
     return "JavaScript" if named is not None else "AppleScript"
 
 
@@ -5039,6 +5115,12 @@ def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list
         findings.append(_fetching("medium", (), "reads what an application holds"))
     if _SHELL_FILLS_IN.search(source):
         return [*_unreadable_script("runs a script the shell puts together as the line runs"), *findings]
+    if _osascript_may_run_a_file(args):
+        # The -e may be the argument of a file, or of the script on the standard input (``osascript - -e x``): no
+        # reading hides another (item 3986).
+        if given.text is not None:
+            findings.extend(_applescript_findings(given.text, scope, _osascript_language(args)))
+        return [*_unreadable_script("may run a script file that cannot be inspected"), *findings]
     return findings
 
 
@@ -5619,17 +5701,38 @@ def _assess_named(command: str, plain: list[str], scope: ShellScope, given: _Inp
     return _assess_command(command, plain[1:], scope, given)
 
 
+def _assess_given(words: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
+    """The command ``words`` with ``given`` on its standard input. A text that may not be what it reads is judged as it
+    was written, and as one nobody can read as well, and each of several texts on its own, with its own words for what
+    reads words (``xargs``): none hides another (item 3986)."""
+    whole: _Input = replace(given, rewritten=False, others=())
+    readings: list[_Input] = [replace(whole, text=text) for text in given.texts()]
+    if given.rewritten or not readings:
+        readings.append(replace(whole, text=None))
+    readings.extend(replace(whole, text=text, paths=_given_text(text).paths) for text in given.others)
+    findings: list[Finding] = []
+    for read in dict.fromkeys(readings):
+        findings.extend(found for found in _assess_simple(words, scope, read) if found not in findings)
+    return findings
+
+
 def _assess_segment(
     segment: list[str], scope: ShellScope, piped: _Input, documents: tuple[str, ...]
 ) -> tuple[list[Finding], ShellScope]:
     """Judge one simple command of the line as written (redirects included), and the scope it leaves."""
-    words, targets, emptied, text = _split_redirects(segment, documents)
-    given: _Input = piped if text is None else _given_text(text)
+    words, targets, emptied, texts = _split_redirects(segment, documents)
+    given: _Input = replace(_given_text("\n".join(texts)), others=tuple(texts)) if texts else piped
+    if not texts and _may_read_a_file(segment):
+        given = replace(piped, rewritten=True)
+    # Beside a here-document zsh reads what the pipe gives too: a text the line shows there is judged as well (item
+    # 3986).
+    also_piped: bool = bool(texts) and piped.text is not None
     plain: list[str] = _plain(words)
     moves: bool = bool(plain) and plain[0] in _MOVES
     findings: list[Finding] = [
         *_protected_words([word for word in segment if not _is_redirect(word)], scope, climbs=not moves),
-        *_assess_simple(words, scope, given),
+        *_assess_given(words, scope, given),
+        *(_assess_given(words, scope, replace(piped, rewritten=False)) if also_piped else ()),
         *_assess_redirects(targets, scope),
         *_replacing(emptied, [], scope),
         *_changing(_known_paths(targets, scope)),

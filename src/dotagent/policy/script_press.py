@@ -308,6 +308,15 @@ def _as_named(target: str) -> str:
     if bare.startswith("{"):
         return bare
     clauses: list[str] = re.split(r" (?:and|or) ", bare[_top_level(bare, (" whose ", " where ")) :])
+    # ``name`` there is the control's own property, no variable: ``whose name is "Save"`` beside a ``set name``.
+    clauses = [
+        re.sub(
+            r"^(\s*(?:whose|where)(?: its)? |\s*)name\b(?= ?[=≠]| (?:is|contains|starts|begins|ends|does|equals?)\b)",
+            r"\1name_of",
+            clause,
+        )
+        for clause in clauses
+    ]
     filtered: str = " ".join(clause for clause in clauses if _AS_NOT.search(clause) is None)
     return f"{bare[: _top_level(bare, (' of ', ' whose ', ' where '))]} {filtered}".strip()
 
@@ -393,8 +402,44 @@ def _as_given(read: _Read, line: str, at: int, until: int) -> None:
     read.given[name].append(_Given(at, until if whole_block else at + 1, _as_control(value), value))
 
 
+def _as_without_comments(script: str) -> str:
+    """``script`` with its ``(* *)`` comments blanked, a comment inside a comment ending neither, and neither a
+    string nor a ``--`` or ``#`` comment starting one. A script in which one never closes does not compile, or is
+    misread here: it is given back whole, so that nothing in it is hidden."""
+    if "(*" not in script:
+        return script
+    told: list[str] = []
+    depth: int = 0
+    quoted: bool = False
+    at: int = 0
+    while at < len(script):
+        pair: str = script[at : at + 2]
+        if depth:
+            depth += (pair == "(*") - (pair == "*)")
+            told.append("  " if pair in {"(*", "*)"} else "\n" if script[at] == "\n" else " ")
+            at += 2 if pair in {"(*", "*)"} else 1
+        elif quoted:
+            told.append(script[at : at + 2] if script[at] == "\\" else script[at])
+            quoted = script[at] != '"'
+            at += 2 if script[at] == "\\" else 1
+        elif pair == "(*":
+            depth = 1
+            told.append("  ")
+            at += 2
+        elif pair == "--" or script[at] == "#":
+            end: int = script.find("\n", at)
+            end = len(script) if end < 0 else end
+            told.append(script[at:end])
+            at = end
+        else:
+            quoted = script[at] == '"'
+            told.append(script[at])
+            at += 1
+    return script if depth else "".join(told)
+
+
 def _read_applescript(script: str) -> _Read:
-    joined: str = re.sub(r"¬[ \t]*\n?", " ", script.replace("\r\n", "\n").replace("\r", "\n"))
+    joined: str = re.sub(r"¬[ \t]*\n?", " ", _as_without_comments(script.replace("\r\n", "\n").replace("\r", "\n")))
     code, strings = _lexed(joined, _AS_LEXED)
     lines: list[str] = [_each_denied(line.strip(), _AS_DENIES) for line in code.lower().split("\n")]
     blocks: _Blocks = _as_blocks(lines)
@@ -410,7 +455,8 @@ def _read_applescript(script: str) -> _Read:
         if control is not None:
             read.presses.append((at, control))
         condition: re.Match[str] | None = _AS_IF.search(line)
-        for clause in re.split(r" (?:and|or) ", condition.group(2)) if condition is not None else ():
+        for written in re.split(r" (?:and|or) ", condition.group(2)) if condition is not None else ():
+            clause: str = re.sub(r"\bname of\b", "name_of", written)  # The control's property, no variable.
             negated: bool = _AS_NOT.search(clause) is not None
             read.compared.append(_Compared(clause, _as_decides(lines, blocks, at, negated)))
         for call in _AS_CALL.finditer(line) if _AS_HANDLER.search(line) is None else ():
@@ -456,7 +502,7 @@ _JS_NOT_NOT: re.Pattern[str] = re.compile(r"!={1,2} ?(?:-1|false)\b|!!")
 _JS_STATEMENTS: re.Pattern[str] = re.compile(r"\b(?:if|return false)\b|\?(?!\.)")
 _JS_SKIPS: re.Pattern[str] = re.compile(r"\s*\{?\s*return\b ?(?:false|null|undefined|0)?\s*(?:;\s*\}?|\}|\n)")
 # What a script writes to its log picks nothing.
-_JS_LOGS: re.Pattern[str] = re.compile(r"(?<=[;{}\n])\s*(?:console\. ?\w+|\$\. ?NSLog) ?\([^(){};\n]*\)(?=\s*[;}\n])")
+_JS_LOG_CALL: re.Pattern[str] = re.compile(r"(?:console\. ?\w+|\$\. ?NSLog) ?\(")
 _JS_DENIES_ALL: re.Pattern[str] = re.compile(r"!(?![=!]) ?")
 _JS_OPERAND: re.Pattern[str] = re.compile(r"[\w$\".]|\?\.|\s(?=[.(\[])")
 _JS_JOINS: re.Pattern[str] = re.compile(r"&&|\|\|")
@@ -592,15 +638,30 @@ def _js_without_skips(part: str) -> str:
     return "".join((*told, part[at:]))
 
 
+def _js_without_logs(part: str) -> str:
+    """``part`` without what it writes to its log, wherever in a callback that stands (item 3986)."""
+    if "console" not in part and "NSLog" not in part:
+        return part
+    pairs: dict[int, int] = _pairs(part)
+    told: list[str] = []
+    at: int = 0
+    for found in _JS_LOG_CALL.finditer(part):
+        if found.start() >= at:
+            told += [part[at : found.start()], " "]
+            at = pairs.get(found.end() - 1, found.end()) + 1
+    return "".join((*told, part[at:]))
+
+
 def _js_asked(part: str) -> str:
     """What the brackets ``part`` ask for, without the names a callback leaves out (``b => b.name() !== "Pay"``)."""
+    part = _js_without_logs(part)
     if "=>" not in part and "function" not in part:
         while (left_out := _JS_LEFT_OUT.search(part)) is not None:
             opened: int = left_out.end()
             part = part[: left_out.start()] + part[opened + _top_level(part[opened:], ("]",)) + 1 :]
         return part
     if _JS_STATEMENTS.search(part) is not None:
-        return _js_without_skips(_JS_LOGS.sub("", part))
+        return _js_without_skips(part)
     return " ".join(clause for clause in _js_pieces(part) if not _js_negated(clause))
 
 
