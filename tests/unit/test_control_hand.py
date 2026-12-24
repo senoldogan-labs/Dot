@@ -18,7 +18,7 @@ from dotagent.desktop.control_hand import ControlHand, ControlTold
 from dotagent.desktop.control_target import MacReader, MainDisplay, TargetJudge
 from dotagent.desktop.input import CGEvent
 from dotagent.desktop.remote_hold import Lease, RemoteHold, Scope, TargetFacts
-from dotagent.desktop.types import Rect, WindowInfo
+from dotagent.desktop.types import Rect, ScreenState, WindowInfo
 
 FULL: Rect = Rect(0, 0, 1000, 800)
 SCOPE: Scope = Scope("main", frozenset({"pointer", "keyboard"}), 900)
@@ -49,6 +49,7 @@ class _Desk:
     told: list[ControlTold] = field(default_factory=list)
     windows: list[WindowInfo] = field(default_factory=lambda: [WindowInfo(1, 2, "Safari", "News", FULL, 0, 1.0, True)])
     focused: list[int | None] = field(default_factory=lambda: [2])
+    state: list[ScreenState] = field(default_factory=lambda: ["ready"])
     stop: threading.Event = field(default_factory=threading.Event)
     seq: int = 0
 
@@ -82,17 +83,17 @@ class _Desk:
 
 
 @contextmanager
-def _desk(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Desk]:
+def _desk(monkeypatch: pytest.MonkeyPatch, scope: Scope = SCOPE) -> Iterator[_Desk]:
     monkeypatch.setattr(control_hand, "keep_display_awake", MagicMock())
     monkeypatch.setattr(control_hand, "let_display_sleep", MagicMock())
     hold = RemoteHold(lambda *_: True)
     now = hold.now()
     nonce, expires_at, _ = hold.enable_challenge("phone-a", now)
     hold.enable("phone-a", nonce, expires_at, "signed", now)
-    challenge = hold.challenge("phone-a", SCOPE, now)
-    lease = hold.start("phone-a", challenge.hold_id, SCOPE, "signed", TargetFacts("ready", "", None, False), now)
+    challenge = hold.challenge("phone-a", scope, now)
+    lease = hold.start("phone-a", challenge.hold_id, scope, "signed", TargetFacts("ready", "", None, False), now)
     desk: _Desk = _Desk(hold, lease, MagicMock())
-    reader = MacReader(lambda: tuple(desk.windows), lambda _w: "ready", lambda: desk.focused[0], lambda: {},
+    reader = MacReader(lambda: tuple(desk.windows), lambda _w: desk.state[0], lambda: desk.focused[0], lambda: {},
                        lambda: MainDisplay(1, FULL))  # fmt: skip
     desk.hand = ControlHand(hold, TargetJudge(reader), CODES, desk.posted.append, desk.told.append, desk.stop.is_set)
     desk.hand.take("phone-a", lease.hold_id)
@@ -167,6 +168,25 @@ def test_whatever_ends_it_lets_go_once_and_nothing_follows(monkeypatch: pytest.M
         assert len(desk.posted) == posted and desk.names().count("up") == 1
 
 
+def test_a_key_on_a_hold_of_the_pointer_alone_is_refused_and_not_said_to_be_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _desk(monkeypatch, Scope("main", frozenset({"pointer"}), 900)) as desk:
+        desk.send(_text("a"), {"kind": "key", "chord": "return"}, _move(0.3))
+        assert desk.names() == ["move"] and desk.refusals() == ["out_of_scope", "out_of_scope"]
+
+
+def test_a_lock_is_seen_by_a_phone_that_only_says_it_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.control_target._MOVE_READING_S", 0.0)
+    with _desk(monkeypatch) as desk:
+        desk.send()
+        desk.state[0] = "locked"
+        desk.send()
+        assert desk.lease.ended == "locked"
+        desk.until(lambda: desk.told[-1].kind == "ended")
+        assert [what.seq for what in desk.told if what.kind == "done"] == [1]
+
+
 def test_a_silent_phone_lets_go_but_keeps_the_hold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(control_hand, "_SILENT_S", 0.1)
     with _desk(monkeypatch) as desk:
@@ -217,7 +237,7 @@ def test_typing_is_one_press_a_character_and_stops_where_the_keyboard_goes(monke
         desk.focused[0] = 7
         desk.until_done(9)
         assert len(desk.posted) < 100
-        assert "keyboard went elsewhere" in desk.refusals()[-1]
+        assert desk.refusals()[-1] == "keyboard_moved"
 
 
 def test_a_fling_goes_on_slows_down_and_stops_at_the_next_touch(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -242,7 +262,7 @@ def test_a_chord_is_its_key_with_flags_and_an_unknown_one_is_told(monkeypatch: p
         assert desk.names() == ["key-down", "key-up"]
         flags = Quartz.CGEventGetFlags(desk.posted[0])
         assert flags & Quartz.kCGEventFlagMaskControl and flags & Quartz.kCGEventFlagMaskSecondaryFn
-        assert desk.refusals() == ["the Mac's keyboard has no such key"]
+        assert desk.refusals() == ["no_such_key"]
 
 
 def test_a_tap_in_the_message_of_a_fling_stops_it(monkeypatch: pytest.MonkeyPatch) -> None:

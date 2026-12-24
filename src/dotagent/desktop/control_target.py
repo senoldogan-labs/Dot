@@ -11,6 +11,7 @@ at the Mac.
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
@@ -29,11 +30,28 @@ _WHEEL_READING_S: float = 0.1
 _BUNDLES_AGAIN_S: float = 1.0
 
 
+# Why something was not done, as a word the phone has its own sentence for.
+type RefusalReason = Literal[
+    "late",  # it came too long after the finger
+    "out_of_scope",  # the hold was signed for the pointer or the keyboard alone
+    "system_prompt",  # macOS asks something there, which is answered on the Mac
+    "password_manager",
+    "dot_window",
+    "password_prompt",  # macOS asks for a password somewhere, so no key goes anywhere
+    "no_keyboard",  # no application has the keyboard
+    "keyboard_moved",  # another one got it while a text was typed
+    "no_such_key",
+    "unread",  # the windows could not be read
+    "locked",
+    "display_changed",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class Refusal:
     """Why an event is not posted, and why the hold ends with it, if it does."""
 
-    reason: str
+    reason: RefusalReason
     ends: EndReason | None
 
 
@@ -54,19 +72,19 @@ class MacReader:
     main_display: Callable[[], MainDisplay]
 
 
-def _refused_window(owner: str, bundle_id: str | None) -> str | None:
+def _refused_window(owner: str, bundle_id: str | None) -> RefusalReason | None:
     if is_system_prompt(owner, bundle_id):
-        return "macOS asks something there; answer it on the Mac"
+        return "system_prompt"
     match app_role(owner, bundle_id):
         case "secrets":
-            return "a password manager is there; it is used on the Mac"
+            return "password_manager"
         case "dot":
-            return "Dot's own window is there; use the app instead"
+            return "dot_window"
         case _:
             return None
 
 
-def refused_at(point: Point, windows: Sequence[WindowInfo], bundles: dict[int, str | None]) -> str | None:
+def refused_at(point: Point, windows: Sequence[WindowInfo], bundles: dict[int, str | None]) -> RefusalReason | None:
     """Why nothing is pressed at ``point``, from the windows front to back. An ordinary opaque window takes the click,
     so what lies under it is not asked. A window of another layer does not end the search: the Dock keeps one over the
     whole screen that lets every click through."""
@@ -101,11 +119,23 @@ class TargetJudge:
             return self._judged(event, dragging)
         except (DesktopError, OSError) as error:
             log.warning("desktop_control_unread", error_type=type(error).__name__, error=str(error))
-            return Refusal("the Mac's windows could not be read", ends=None)
+            return Refusal("unread", ends=None)
+
+    def over(self) -> Refusal | None:
+        """Why the hold is over though nothing was asked of the Mac: its screen was locked, or its display is another.
+        A Mac that cannot be read at this moment does not end it."""
+        try:
+            if self._reader.main_display() != self.display:
+                return Refusal("display_changed", ends="display_changed")
+            self._read(_MOVE_READING_S)
+            return self._locked()
+        except (DesktopError, OSError) as error:
+            log.warning("desktop_control_unread", error_type=type(error).__name__, error=str(error))
+            return None
 
     def _judged(self, event: ControlEvent, dragging: bool) -> Refusal | None:
         if self._reader.main_display() != self.display:
-            return Refusal("the Mac's main display changed", ends="display_changed")
+            return Refusal("display_changed", ends="display_changed")
         match event:
             case ControlMove() if not dragging:
                 self._read(_MOVE_READING_S)
@@ -119,7 +149,7 @@ class TargetJudge:
                 if (ended := self._locked()) is not None:
                     return ended
                 self._know({window.pid for window in self._windows if window.bounds.contains(point)})
-                reason: str | None = refused_at(point, self._windows, self._bundles)
+                reason: RefusalReason | None = refused_at(point, self._windows, self._bundles)
                 return None if reason is None else Refusal(reason, ends=None)
 
     def keeps_the_keyboard(self) -> bool:
@@ -142,7 +172,7 @@ class TargetJudge:
 
     def _locked(self) -> Refusal | None:
         state: ScreenState = self._reader.screen_state(self._windows)
-        return None if state == "ready" else Refusal(f"the Mac's screen is {state.replace('_', ' ')}", ends="locked")
+        return None if state == "ready" else Refusal("locked", ends="locked")
 
     def _know(self, pids: set[int]) -> None:
         """Have the bundle id of each of ``pids``; a process that is no application stays known by its name alone."""
@@ -157,16 +187,16 @@ class TargetJudge:
 
     def _at_the_keyboard(self) -> Refusal | None:
         if self._password_asked():
-            return Refusal("macOS asks for a password on the screen; answer it on the Mac", ends=None)
+            return Refusal("password_prompt", ends=None)
         pid: int | None = self._reader.focused_pid()
         self._typed_in = pid
         if pid is None:
-            return Refusal("no application has the keyboard; click where the text should go", ends=None)
+            return Refusal("no_keyboard", ends=None)
         self._know({pid})
         bundle_id: str | None = self._bundles.get(pid)
         if is_login_window(bundle_id):
-            return Refusal("the login window has the keyboard", ends="locked")
+            return Refusal("locked", ends="locked")
         # A process that is no application has no id: it is known by the name its windows give it.
         owner: str = next((window.owner for window in self._windows if window.pid == pid), "")
-        reason: str | None = _refused_window(owner, bundle_id)
+        reason: RefusalReason | None = _refused_window(owner, bundle_id)
         return None if reason is None else Refusal(reason, ends=None)

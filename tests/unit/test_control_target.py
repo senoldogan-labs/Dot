@@ -58,18 +58,18 @@ UP: ControlUp = ControlUp(kind="up", x=0.05, y=0.05, button="left", clicks=1, mo
 
 
 @pytest.mark.parametrize(
-    ("over", "words"),
+    ("over", "reason"),
     [
-        (_window(SECRETS, "1Password", CORNER), "password manager"),
-        (_window(SECRETS, "1Password", CORNER, layer=101), "password manager"),  # its menu
-        (_window(ALERT, "UserNotificationCenter", CORNER, layer=8), "macOS asks"),
-        (_window(PAIR, "Dot Pair", CORNER), "Dot's own"),
+        (_window(SECRETS, "1Password", CORNER), "password_manager"),
+        (_window(SECRETS, "1Password", CORNER, layer=101), "password_manager"),  # its menu
+        (_window(ALERT, "UserNotificationCenter", CORNER, layer=8), "system_prompt"),
+        (_window(PAIR, "Dot Pair", CORNER), "dot_window"),
     ],
 )
-def test_a_refused_window_is_refused_where_it_stands_and_nowhere_else(over: WindowInfo, words: str) -> None:
+def test_a_refused_window_is_refused_where_it_stands_and_nowhere_else(over: WindowInfo, reason: str) -> None:
     judge = _Mac(windows=(DOCK_OVER_ALL, over, PAGE)).judge()
     refused = judge.refusal(_down(0.05, 0.05), dragging=False)
-    assert refused is not None and words in refused.reason and refused.ends is None
+    assert refused is not None and refused.reason == reason and refused.ends is None
     assert judge.refusal(_down(0.5, 0.5), dragging=False) is None  # the click that gets away from it
 
 
@@ -119,6 +119,7 @@ def test_a_lock_the_login_window_and_another_display_end_the_hold(event: Control
     mac.display = MainDisplay(2, FULL)
     refused = judge.refusal(event, dragging=False)
     assert refused is not None and refused.ends == "display_changed"
+    assert (over := judge.over()) is not None and over.ends == "display_changed"
 
 
 def test_the_login_window_with_the_keyboard_ends_the_hold() -> None:
@@ -132,6 +133,7 @@ def _ends(mac: _Mac, event: ControlEvent) -> str | None:
 
 
 def test_a_mac_that_cannot_be_read_refuses() -> None:
+    assert _Mac(windows=()).judge().over() is None  # and is not over for it
     assert _Mac(windows=()).judge().refusal(_down(0.5, 0.5), dragging=False) is not None
 
     def broken() -> int | None:

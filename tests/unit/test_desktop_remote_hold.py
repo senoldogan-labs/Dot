@@ -162,6 +162,8 @@ def test_only_the_holding_phones_hand_posts_and_only_that_phone_ends(monkeypatch
     hand = _handed(hold, lease, NOW + 30)
     assert lease.expires_at == NOW + 90  # a new connection renews the 60 s it has to live
     assert _posted(hold, lease, hand) and lease.counts["pointer"] == 1
+    assert hold.begin(lease, hand, 1, NOW + 45) and lease.expires_at == NOW + 105  # and so does each message
+    assert not hold.begin(lease, hand, 1, NOW + 50) and lease.expires_at == NOW + 105  # but not one sent again
     assert not _posted(hold, lease, _Hand())  # a hand the lease never took
     for call in (lambda: hold.attach("phone-b", lease.hold_id, _Hand(), lambda: None, NOW + 31),
                  lambda: hold.end("phone-b", lease.hold_id, NOW + 31, "drop")):  # fmt: skip

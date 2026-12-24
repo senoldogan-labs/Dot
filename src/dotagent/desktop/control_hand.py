@@ -31,7 +31,7 @@ from dotagent.desktop.control_events import (
     merge_backlog,
     still_wanted,
 )
-from dotagent.desktop.control_target import MainDisplay, Refusal, TargetJudge
+from dotagent.desktop.control_target import MainDisplay, Refusal, RefusalReason, TargetJudge
 from dotagent.desktop.input import CGEvent, EventSource
 from dotagent.desktop.remote_hold import EndReason, InputClass, Lease, RemoteHold
 from dotagent.desktop.types import Modifier, Point
@@ -61,9 +61,11 @@ class ControlDone(FrozenModel):
 
 
 class ControlRefused(FrozenModel):
+    """Something of the messages up to ``seq`` was not done."""
+
     kind: Literal["refused"] = "refused"
     seq: int
-    reason: str
+    reason: RefusalReason
 
 
 class ControlOver(FrozenModel):
@@ -196,19 +198,29 @@ class ControlHand(threading.Thread):
                 wanted += kept
                 if len(kept) < len(batch.events):
                     self._told(ControlRefused(seq=batch.seq, reason="late"))
-            for event in merge_backlog(wanted):
-                self._fling = None  # whatever comes after a scroll that runs out stops it
-                self._do(lease, seq, event)
-            self._told(ControlDone(seq=seq))
+            self._do_all(lease, seq, wanted)
         elif self._fling is not None:
             self._fling_on(lease, self._fling)
         if self._held is not None and time.monotonic() - self._heard_at > _SILENT_S:
             log.info("desktop_control_button_let_go", reason="the phone went silent")
             self._send(lease, "pointer", False, self._let_go)
 
+    def _do_all(self, lease: Lease, seq: int, wanted: Sequence[ControlEvent]) -> None:
+        for event in merge_backlog(wanted):
+            self._fling = None  # whatever comes after a scroll that runs out stops it
+            self._do(lease, seq, event)
+        if not wanted and (over := self._judge.over()) is not None and over.ends is not None:
+            self._hold.end_lease(lease, over.ends)
+        if self._hold.holds(lease) and lease.hand is self:  # a message that the end cut off is not done
+            self._told(ControlDone(seq=seq))
+
     def _do(self, lease: Lease, seq: int, event: ControlEvent) -> None:
         if isinstance(event, ControlUp) and self._held is None:
             return  # its press was refused, or it was let go already
+        kind: InputClass = "keyboard" if isinstance(event, ControlKey | ControlText) else "pointer"
+        if kind not in lease.scope.input_classes:
+            self._told(ControlRefused(seq=seq, reason="out_of_scope"))
+            return
         refused: Refusal | None = self._judge.refusal(event, dragging=self._held is not None)
         if refused is None:
             self._act(lease, seq, event)
@@ -326,14 +338,14 @@ class ControlHand(threading.Thread):
         try:
             press: tuple[CGEvent, ...] = events.chord_events(self._source, chord, self._codes)
         except DesktopError:
-            self._told(ControlRefused(seq=seq, reason="the Mac's keyboard has no such key"))
+            self._told(ControlRefused(seq=seq, reason="no_such_key"))
             return
         self._press(lease, press)
 
     def _type(self, lease: Lease, seq: int, text: str) -> None:
         for press in events.typed(self._source, text):
             if not self._judge.keeps_the_keyboard():
-                self._told(ControlRefused(seq=seq, reason="the keyboard went elsewhere while typing"))
+                self._told(ControlRefused(seq=seq, reason="keyboard_moved"))
                 return
             if self._stopped():
                 return  # the next round ends the hold
