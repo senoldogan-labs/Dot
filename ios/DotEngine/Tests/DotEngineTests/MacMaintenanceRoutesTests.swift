@@ -55,7 +55,7 @@ final class MacMaintenanceRoutesTests: XCTestCase {
         let api: DaemonAPI = daemon.api()
         let opened: BrowserSettingsView = try await api.openBrowserProfileForSignIn()
         XCTAssertEqual(opened.signInSessionId, "win_1")
-        let taken: SignInResult = try await api.sendSignInInput(session: "win_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1))
+        let taken: SignInResult = try await api.sendSignInInput(session: "win_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1, modifiers: []))
         XCTAssertEqual(taken, SignInResult(accepted: 3, host: "example.com", width: 1280, height: 720))
         let inputBody: [String: JSONValue] = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(daemon.bodies("POST", "/api/browser/sign-in/input").first))
         XCTAssertEqual(inputBody["session_id"]?.string, "win_1")

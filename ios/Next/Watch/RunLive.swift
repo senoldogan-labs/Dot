@@ -4,7 +4,8 @@ import UIKit
 
 // Following a run live inside its chat (items 1839-1840): while the chat's run drives its browser or the Mac's desktop,
 // a mini player floats at the top of the chat with the picture and what the run does now; a tap opens it full screen,
-// where the owner can take the browser over ("Take over", tap and type on the page from the phone) and hand it back.
+// where the owner can take the browser over ("Take over": the page on the screen used by hand, as the Mac's is) and hand
+// it back.
 
 /// The live picture of one run: the browser's cast or the Mac's screen, and the owner's hold of its page.
 @MainActor
@@ -271,6 +272,8 @@ struct PictureHost: UIViewRepresentable {
     func updateUIView(_ host: UIView, context: Context) {
         if picture.superview !== host {
             picture.removeFromSuperview()
+            // The full screen's zoom stays behind: here the picture is shown whole.
+            picture.transform = .identity
             picture.frame = host.bounds
             picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(picture)
@@ -405,7 +408,8 @@ private struct LiveAskBanner: View {
     }
 }
 
-/// A run's live picture over the whole screen, with what it does, and the takeover of its browser.
+/// A run's live picture over the whole screen, with what it does; once its browser is taken over, the screen used by
+/// hand (`HandScreen`).
 struct RunLiveScreen: View {
     let follow: LiveFollow
     let facts: LiveRunFacts?
@@ -415,7 +419,7 @@ struct RunLiveScreen: View {
     var asks: LiveAsks?
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
-    @State private var typing: Bool = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass: UserInterfaceSizeClass?
     @State private var fitToken: Int = 0
     @State private var openedAsk: Bool = false
     @State private var askFolded: Bool = false
@@ -446,22 +450,18 @@ struct RunLiveScreen: View {
         return "\(line) · \(host)"
     }
 
+    /// Whether the page is this phone's and there is one to use.
+    private var handed: Bool { follow.surface == .browser && follow.control.holding && state != .ended }
+
     var body: some View {
-        LiveViewer(
-            title: title, state: state, status: status, connecting: connecting, retry: retry, picture: follow.picture,
-            pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu,
-            menuLabel: String(localized: "Choose run", comment: "Live viewer: the menu of the runs of the chat to follow"),
-            notice: follow.blackReason.map(blackWords), close: close
-        ) {
-            foot
+        Group {
+            if handed { held } else { watched }
         }
-        .background { KeyCatcher(active: typing, taker: follow.control).frame(width: 1, height: 1).opacity(0.01) }
         .onChange(of: follow.control.controlling) { _, controlling in
-            if !controlling {
-                typing = false
-                fitToken += 1
-            }
+            if !controlling { fitToken += 1 }
         }
+        // The screen rotated to look at the page is upright again once it closes, held or not.
+        .onDisappear { if verticalSizeClass == .compact { rotateWindow(to: false) } }
         .haptic(.success, trigger: follow.control.feel)
         .haptic(.medium, trigger: askBuzz)
         // An ask that comes while the picture is open is felt once; one already there when it opened is not.
@@ -478,72 +478,118 @@ struct RunLiveScreen: View {
         }
     }
 
+    private var watched: some View {
+        LiveViewer(
+            title: title, state: state, status: status, connecting: connecting, retry: retry, picture: follow.picture,
+            pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu,
+            menuLabel: runsLabel, notice: follow.blackReason.map(blackWords), close: close
+        ) {
+            foot
+        }
+    }
+
+    private var runsLabel: String { String(localized: "Choose run", comment: "Live viewer: the menu of the runs of the chat to follow") }
+
+    /// The site the owner is typing into; a page with none (a blank one) says that they use it. A long site loses its
+    /// start, not its end, which is what names it.
+    private var heldStatus: String {
+        guard state == .live else { return feedLine(state, connecting: connecting, fps: 0, quality: nil) }
+        guard let host: String = follow.cast.flatMap({ URL(string: $0.address)?.host() }) else { return usingItWords }
+        return host
+    }
+
+    private var chrome: HandChrome {
+        let handBack: String = String(localized: "Hand back", comment: "Live viewer: let the run go on with its page (web computer.js Return control)")
+        return HandChrome(
+            title: title, status: heldStatus, statusCut: .head,
+            typeLabel: String(localized: "Type on the page", comment: "Live viewer: shows the keyboard that types on the page"),
+            keyboardID: "live.keyboard",
+            menuLabel: String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"), menuID: "live.menu",
+            giveBack: handBack, giveBackLabel: handBack, giveBackID: "live.handBack", givingBack: follow.control.phase == .givingBack)
+    }
+
+    private var held: some View {
+        let reconnecting: Bool = if case .reconnecting = state { true } else { false }
+        return HandScreen(
+            control: follow.control, chrome: chrome, live: state == .live, reconnecting: reconnecting, pictureSize: follow.pictureSize,
+            close: close, giveBack: handBack,
+            picture: {
+                ZStack {
+                    LiveCanvasView(
+                        picture: follow.picture, pictureSize: follow.pictureSize, control: follow.control,
+                        spokenValue: "\(title), \(heldStatus)", onWatchTap: {}, fitToken: fitToken)
+                        .opacity(state == .live || state == .idle ? 1 : 0.35)
+                    FeedPlaceholder(state: state, connecting: connecting, retry: retry)
+                }
+            },
+            notices: {
+                VStack(spacing: Space.xs) {
+                    if let banner {
+                        LiveAskBanner(banner: banner) { openedAsk = true }
+                    }
+                    if let words = follow.control.notice {
+                        Notice(tone: .warn, message: words, dismiss: { follow.control.clearNotice() })
+                            .accessibilityIdentifier("live.notice")
+                    }
+                }
+                .frame(maxWidth: 480)
+            },
+            actions: {
+                Button(String(localized: "Back", comment: "Sign-in: the page before")) { follow.control.go(.back) }
+                Button(String(localized: "Forward", comment: "Menu while the phone uses a run's page: the page after")) { follow.control.go(.forward) }
+                Button(String(localized: "Reload", comment: "Sign-in: load the page again")) { follow.control.go(.reload) }
+            },
+            choices: {
+                if !menu.isEmpty {
+                    Section(runsLabel) {
+                        ForEach(menu) { item in
+                            Button {
+                                item.action()
+                            } label: {
+                                if item.chosen { AppMenuLabel(item.title, systemImage: "checkmark") } else { Text(item.title) }
+                            }
+                        }
+                    }
+                }
+            },
+            take: { EmptyView() }, foot: { EmptyView() })
+    }
+
     @ViewBuilder private var foot: some View {
         VStack(spacing: Space.s) {
             if let banner {
                 LiveAskBanner(banner: banner) { openedAsk = true }
             }
             if let refusal = follow.control.refusal {
-                Notice(tone: .warn, message: refusal, dismiss: { follow.control.clearRefusal() })
+                Notice(tone: .warn, message: refusal, dismiss: { follow.control.clearNotice() })
             }
             if !follow.control.controlling, facts?.active ?? false {
                 ActionCaption(call: facts?.action?.call ?? facts?.workCall, fallback: facts?.workWords, compact: false)
             }
-            if let note = follow.control.note, follow.control.controlling {
-                Text(note).textRole(.caption).fontWeight(.medium).foregroundStyle(Tone.text)
-                    .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
-                    .background(Tone.glassFallback, in: Capsule())
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
             if follow.surface == .browser, facts?.active ?? false, follow.state != .ended {
-                controls
+                takeOverButton
             }
         }
     }
 
-    @ViewBuilder private var controls: some View {
-        HStack(spacing: Space.s) {
-            switch follow.control.phase {
-            case .watching, .taking:
-                Button {
-                    guard let api = model.settingsAPI else { return }
-                    Task { await follow.control.takeOver(api: api) }
-                } label: {
-                    AppLabel(String(localized: "Take over", comment: "Live viewer: hold the run and use its page from the phone (web computer.js)"), systemImage: "hand.raised", textStyle: .body)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(follow.control.phase == .taking)
-                .accessibilityHint(
-                    String(localized: "Dot waits at its next step while you tap and type on the page.", comment: "VoiceOver hint of Take over"))
-                .accessibilityIdentifier("live.takeOver")
-            case .held, .givingBack:
-                Button {
-                    typing.toggle()
-                } label: {
-                    Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard")
-                        .font(.system(.body, weight: .medium))
-                        .frame(width: Metric.hit, height: Metric.hit)
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityLabel(
-                    typing
-                        ? String(localized: "Hide the keyboard", comment: "Live viewer: hides the keyboard that types on the page")
-                        : String(localized: "Type on the page", comment: "Live viewer: shows the keyboard that types on the page"))
-                .accessibilityIdentifier("live.keyboard")
-                Button {
-                    guard let api = model.settingsAPI else { return }
-                    typing = false
-                    Task { await follow.control.handBack(api: api) }
-                } label: {
-                    AppLabel(String(localized: "Hand back", comment: "Live viewer: let the run go on with its page (web computer.js Return control)"), systemImage: "arrow.uturn.backward", textStyle: .body)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(follow.control.phase == .givingBack)
-                .accessibilityIdentifier("live.handBack")
-            }
+    private var takeOverButton: some View {
+        Button {
+            guard let api = model.settingsAPI else { return }
+            Task { await follow.control.takeOver(api: api) }
+        } label: {
+            AppLabel(String(localized: "Take over", comment: "Live viewer: hold the run and use its page from the phone (web computer.js)"), systemImage: "hand.raised", textStyle: .body)
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(follow.control.phase == .taking)
+        .accessibilityHint(
+            String(localized: "Dot waits at its next step while you tap and type on the page.", comment: "VoiceOver hint of Take over"))
+        .accessibilityIdentifier("live.takeOver")
+    }
+
+    private func handBack() {
+        guard let api = model.settingsAPI else { return }
+        Task { await follow.control.handBack(api: api) }
     }
 
     private func retry() {
@@ -551,6 +597,71 @@ struct RunLiveScreen: View {
         follow.start(api: api)
     }
 }
+
+#if DEBUG
+    /// A run's live picture with no daemon behind it (`-DotNextScene run-live`, `run-control`, `run-control-ask`): a
+    /// drawn page, watched or held; the last with a question waiting and a step of the run still ending.
+    enum RunSample: String, CaseIterable {
+        case watched = "run-live"
+        case held = "run-control"
+        case waiting = "run-control-ask"
+    }
+
+    struct RunSampleScreen: View {
+        let sample: RunSample
+        @State private var follow: LiveFollow = LiveFollow(run: "run_sample", surface: .browser)
+
+        var body: some View {
+            RunLiveScreen(follow: follow, facts: facts, menu: [], asks: sample == .waiting ? asks : nil, close: {})
+                .onAppear {
+                    follow.cast?.showSample(Self.page, address: "https://shop.example.com/checkout")
+                    if sample != .watched { follow.control.holdSample() }
+                    if sample == .waiting { follow.control.busySample() }
+                }
+        }
+
+        private var facts: LiveRunFacts {
+            LiveRunFacts(
+                run: "run_sample", surface: .browser, active: true, hold: .free, action: nil, workCall: nil,
+                workWords: String(localized: "Thinking", comment: "Capsule: the run's model is thinking"), helper: nil, choices: [])
+        }
+
+        private var asks: LiveAsks {
+            let record: ApprovalRecord = ApprovalRecord(
+                id: "apr_sample", runId: "run_sample", createdAt: 0, status: "pending", tool: "ask_user",
+                summary: "Which card should pay?", severity: "question", args: ["question": .string("Which card should pay?")],
+                note: nil, keptUntil: nil, decidedBy: nil)
+            return LiveAsks(
+                entries: dockEntries(
+                    asks: [record], chatRuns: ["run_sample"], outbox: [], online: true, local: [:], shown: [], decided: [:], answeredHere: []),
+                actor: "Dot",
+                actions: AskDockActions(
+                    decide: { _, _, _, _ in }, allowPayment: { _ in }, openCheck: { _ in }, giveSecret: { _, _ in }, giveSecrets: { _, _ in },
+                    showed: { _ in }, dismiss: { _ in }, stop: nil))
+        }
+
+        private static var page: UIImage {
+            let size: CGSize = CGSize(width: 1280, height: 800)
+            return UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor(red: 0.12, green: 0.24, blue: 0.2, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: size.width, height: 90))
+                let title: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 34, weight: .semibold), .foregroundColor: UIColor.white]
+                ("Harbour Shop" as NSString).draw(at: CGPoint(x: 60, y: 24), withAttributes: title)
+                let text: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 28), .foregroundColor: UIColor.darkText]
+                ("Checkout\n\nName\nDelivery address\nCard number" as NSString).draw(in: CGRect(x: 60, y: 130, width: 520, height: 500), withAttributes: text)
+                UIColor(white: 0.94, alpha: 1).setFill()
+                for row in 0..<3 {
+                    UIBezierPath(roundedRect: CGRect(x: 380, y: 196 + row * 68, width: 560, height: 52), cornerRadius: 10).fill()
+                }
+                UIColor(red: 0.12, green: 0.24, blue: 0.2, alpha: 1).setFill()
+                UIBezierPath(roundedRect: CGRect(x: 540, y: 470, width: 240, height: 72), cornerRadius: 14).fill()
+                ("Pay 24 €" as NSString).draw(at: CGPoint(x: 603, y: 487), withAttributes: title)
+            }
+        }
+    }
+#endif
 
 // MARK: The keyboard
 

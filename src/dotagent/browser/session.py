@@ -155,7 +155,16 @@ from dotagent.browser.profiles import (
     profile_dir,
     write_default_zoom,
 )
-from dotagent.browser.remote_input import InputEvent, InputResult, MouseButton, ScreenHold, dispatch, let_go
+from dotagent.browser.remote_input import (
+    InputResult,
+    PageEvent,
+    Pressed,
+    ScreenHold,
+    dispatch,
+    let_go,
+    pressed_in,
+    with_modifier,
+)
 from dotagent.browser.render import describe_step
 from dotagent.browser.safety import UrlVerdict, check_browser_url, request_verdict
 from dotagent.browser.site_trail import PeekedLines, SiteTrail
@@ -385,6 +394,8 @@ _SCROLL_SHARE: float = 0.8
 _INPUT_WAIT_S: float = 2.0
 _INPUT_DO_S: float = 3.0
 _LET_GO_S: float = 1.0
+# How long after the owner pressed something with a modifier a tab that comes up with no opener is taken for theirs.
+_PRESSED_OPEN_S: float = 3.0
 
 _LAUNCH_ERROR_CHARS: int = 900
 # How long a Chrome that was just started may take to draw before it is used all the same (:func:`draws_within`).
@@ -1448,6 +1459,8 @@ class BrowserSession:
         # registered as a tab is, so their downloads and dialogs are held as a tab's are, and forgotten as they close.
         # They are not closed: the owner may have opened one there, or had it handed to that Chrome.
         self._orphans: dict[Page, Tab] = {}
+        # The tab the owner last pressed something in with a modifier held, by whose it is, and when.
+        self._owner_pressed: tuple[Lineage | None, float] = (None, float("-inf"))
         # Orphans whose landing is being checked now, so one landing is not reset twice at once.
         self._orphan_checking: set[Page] = set()
         # What each new page raised before Dot knew whose it is, and the thread of every tab of Dot's by Chrome's id
@@ -2454,7 +2467,7 @@ class BrowserSession:
             return  # a tab by now: Dot made it, and has it
         if by_opener is None:
             by_opener = self._owner_by_target(opener_id)
-        lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener)
+        lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener) or self._pressed_open(page)
         if lineage is None:
             if lost is not None:
                 # No chat's, and its opener could not be asked: nothing is held for a decision any more.
@@ -2483,6 +2496,13 @@ class BrowserSession:
         if by_opener is not None:
             return Lineage(by_opener[0], by_opener[0].cleaned)
         return self._lineages.of(opener_id)
+
+    def _pressed_open(self, page: Page) -> Lineage | None:
+        """Whose tab a page of Dot's own Chrome with no opener is that came up right after the owner pressed one from
+        the screen with a modifier: Chrome opens the link in a tab of its own then, and names nobody for it."""
+        lineage, pressed_at = self._owner_pressed
+        fresh: bool = time.monotonic() - pressed_at < _PRESSED_OPEN_S
+        return lineage if fresh and self._config.mode == "own" and _judged_in_frame(page.url) else None
 
     def _lives(self, lineage: Lineage) -> bool:
         """Whether the thread of ``lineage`` still is the chat's, with no tabs made clean since."""
@@ -4251,7 +4271,7 @@ class BrowserSession:
         tab: Tab = thread.tabs[thread.active]
         return None if tab.page.is_closed() else tab
 
-    async def send_input(self, thread_id: str, events: Sequence[InputEvent], hold: ScreenHold) -> InputResult:
+    async def send_input(self, thread_id: str, events: Sequence[PageEvent], hold: ScreenHold) -> InputResult:
         """Do the owner's ``events`` on the thread's current tab (item 470), which starts no Chrome. A step of the run
         that was under way when the owner took it over is waited for, up to a moment, under the thread's lock; then the
         ``hold`` must still go on (:meth:`ScreenHold.begin`), so that input sent before the owner handed the run back
@@ -4284,7 +4304,7 @@ class BrowserSession:
             return await self._do_input(thread, thread_id, events, hold)
         finally:
             hold.under_way -= 1
-            left: frozenset[MouseButton] = hold.take_release()
+            left: frozenset[Pressed] = hold.take_release()
             if locked:
                 try:
                     await self._let_go_now(thread_id, left)
@@ -4295,7 +4315,7 @@ class BrowserSession:
                 await self._let_go_logged(thread_id, left)
 
     async def _do_input(
-        self, thread: ThreadTabs, thread_id: str, events: Sequence[InputEvent], hold: ScreenHold
+        self, thread: ThreadTabs, thread_id: str, events: Sequence[PageEvent], hold: ScreenHold
     ) -> InputResult:
         """Do ``events`` on the thread's tab, under its lock, while ``hold`` goes on; the page is given
         :data:`_INPUT_DO_S` to measure itself and take them."""
@@ -4304,11 +4324,15 @@ class BrowserSession:
             raise RunConflict("the run has no page open", {"thread_id": thread_id})
         if not hold.begin(events):
             raise RunConflict("the run is not taken over", {"thread_id": thread_id})
+        if with_modifier(events):
+            self._owner_pressed = (tab.lineage, time.monotonic())
         try:
             async with asyncio.timeout(_INPUT_DO_S):
                 viewport: Viewport = await self._viewport(tab)
                 await dispatch(tab.page, viewport, events)
         except Exception as error:  # noqa: BLE001 - raised again below without its words
+            # A press that failed, or whose release did not come because the batch failed, leaves nothing down.
+            await self._let_go_now(thread_id, pressed_in(events))
             # Whatever failed, its words may hold what the owner typed: only its kind is kept, and it is not chained,
             # so that no traceback carries it either. A page that did not answer in time is a TimeoutError.
             raise BrowserError(
@@ -4318,45 +4342,45 @@ class BrowserSession:
         thread.last_used = time.monotonic()
         return InputResult(accepted=len(events), url=tab.page.url, width=viewport.width, height=viewport.height)
 
-    async def _let_go_now(self, thread_id: str, buttons: frozenset[MouseButton]) -> None:
-        """Let go of ``buttons`` on the thread's tab, its lock held by the caller, giving the page :data:`_LET_GO_S`; a
-        page that does not take it is logged, since the hold it belonged to is over and nobody waits on it."""
+    async def _let_go_now(self, thread_id: str, pressed: frozenset[Pressed]) -> None:
+        """Let go of ``pressed`` on the thread's tab, its lock held by the caller, giving the page :data:`_LET_GO_S`; a
+        page that does not take it is logged, since the press it belonged to is over and nobody waits on it."""
         tab: Tab | None = self._tab_of(thread_id)
-        if tab is None or not buttons:
+        if tab is None or not pressed:
             return
         try:
             async with asyncio.timeout(_LET_GO_S):
-                await let_go(tab.page, buttons)
+                await let_go(tab.page, pressed)
         except (PlaywrightError, TimeoutError) as error:
             _log.warning(
                 "screen_input_release_failed",
                 thread_id=thread_id,
                 url=tab.page.url,
-                buttons=", ".join(sorted(buttons)),
+                pressed=", ".join(sorted(pressed)),
                 error_type=type(error).__name__,
             )
 
-    async def _let_go_logged(self, thread_id: str, buttons: frozenset[MouseButton]) -> None:
+    async def _let_go_logged(self, thread_id: str, pressed: frozenset[Pressed]) -> None:
         try:
-            await self.let_go_of_buttons(thread_id, buttons)
+            await self.let_go_of_pressed(thread_id, pressed)
         except BrowserError as error:
             _log.warning("screen_input_release_failed", thread_id=thread_id, error=error.message)
 
-    async def let_go_of_buttons(self, thread_id: str, buttons: frozenset[MouseButton]) -> None:
-        """Let go of the buttons the owner's input left down (items 470 and 479), once its hold is over and none of
-        its batches is under way: the thread's lock is waited for a moment, then the page is given
+    async def let_go_of_pressed(self, thread_id: str, pressed: frozenset[Pressed]) -> None:
+        """Let go of the buttons and modifiers the owner's input left down (items 470 and 479), once its hold is over
+        and none of its batches is under way: the thread's lock is waited for a moment, then the page is given
         :data:`_LET_GO_S`. A thread with no page has nothing to let go of; a page that is busy past the moment, or does
         not take the release, is a :class:`BrowserError`."""
         thread: ThreadTabs | None = self._threads.get(thread_id)
-        if thread is None or self._tab_of(thread_id) is None or not buttons:
+        if thread is None or self._tab_of(thread_id) is None or not pressed:
             return
         try:
             async with asyncio.timeout(_INPUT_WAIT_S):
                 await thread.lock.acquire()
         except TimeoutError:
             raise BrowserError(
-                "the page was busy, so a button left down was not let go of",
-                {"thread_id": thread_id, "buttons": ", ".join(sorted(buttons))},
+                "the page was busy, so what was left down was not let go of",
+                {"thread_id": thread_id, "pressed": ", ".join(sorted(pressed))},
             ) from None
         try:
             tab: Tab | None = self._tab_of(thread_id)
@@ -4364,13 +4388,13 @@ class BrowserSession:
                 return
             try:
                 async with asyncio.timeout(_LET_GO_S):
-                    await let_go(tab.page, buttons)
+                    await let_go(tab.page, pressed)
             except (PlaywrightError, TimeoutError) as error:
                 raise BrowserError(
-                    "the page did not take the release of a button",
+                    "the page did not take the release of what was left down",
                     {
                         "url": tab.page.url,
-                        "buttons": ", ".join(sorted(buttons)),
+                        "pressed": ", ".join(sorted(pressed)),
                         "error": truncate_middle(str(error), 300) or type(error).__name__,
                     },
                 ) from error

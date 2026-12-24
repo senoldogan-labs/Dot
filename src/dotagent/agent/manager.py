@@ -181,7 +181,7 @@ from dotagent.agent.task_results import (
 from dotagent.agent.welcome import WELCOME_SOURCE
 from dotagent.agent.work_report import WorkReport
 from dotagent.agent.work_words import tell_work_words, tells_work_words
-from dotagent.browser.remote_input import NO_INPUT, InputBatch, InputResult, InputTally, MouseButton, ScreenHold
+from dotagent.browser.remote_input import NO_INPUT, InputBatch, InputResult, InputTally, Pressed, ScreenHold
 from dotagent.browser.session import BrowserSession
 from dotagent.browser.site_actions import TrailEntry
 from dotagent.claude_code.run import run_in_claude_code
@@ -5787,18 +5787,18 @@ class RunManager:
         is under way, which does it as it ends: in a task of its own, so that neither the hand-back nor the run's end
         waits on a page. Its first step takes the page's lock, ahead of the run's next step, which the hand-back lets go
         on after it."""
-        buttons: frozenset[MouseButton] = held.hold.take_release()
-        if not buttons:
+        pressed: frozenset[Pressed] = held.hold.take_release()
+        if not pressed:
             return
-        task: asyncio.Task[None] = asyncio.create_task(self._letting_go(run_id, thread_id, held.browser, buttons))
+        task: asyncio.Task[None] = asyncio.create_task(self._letting_go(run_id, thread_id, held.browser, pressed))
         self._releases.add(task)
         task.add_done_callback(self._releases.discard)
 
     async def _letting_go(
-        self, run_id: str, thread_id: str, browser: BrowserSession, buttons: frozenset[MouseButton]
+        self, run_id: str, thread_id: str, browser: BrowserSession, pressed: frozenset[Pressed]
     ) -> None:
         try:
-            await browser.let_go_of_buttons(thread_id, buttons)
+            await browser.let_go_of_pressed(thread_id, pressed)
         except BrowserError as error:
             # The page went away or does not answer: the hold is over all the same, and nobody waits on it.
             log.warning("screen_input_release_failed", run_id=run_id, error=error.message)

@@ -83,6 +83,8 @@ enum LaunchScene: Equatable, Sendable {
         case botProfile
         /// The Mac's screen on a drawn desktop (item 4028), watched or held (`MacSample`).
         case macScreen
+        /// A run's live picture of a drawn page (item 4090), watched or held (`RunSample`).
+        case runScreen(RunSample)
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -92,6 +94,7 @@ enum LaunchScene: Equatable, Sendable {
     static var names: [String] {
         #if DEBUG
             GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "mac-screen", "mac-control"]
+                + RunSample.allCases.map(\.rawValue)
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
             HomeScene.allCases.map(\.rawValue) + ["live-chat"]
@@ -104,6 +107,7 @@ enum LaunchScene: Equatable, Sendable {
             if let page = GalleryPage(rawValue: name) { return .gallery(page) }
             if let fixture = ChatFixture(rawValue: name) { return .chatFixture(fixture) }
             if let fixture = SettingsFixture(rawValue: name) { return .settingsFixture(fixture) }
+            if let sample = RunSample(rawValue: name) { return .runScreen(sample) }
             switch name {
             case "chat": return .sampleChat(nil)
             case "chat-agents": return .sampleChat(.agents)
@@ -269,6 +273,7 @@ struct RootView: View {
                     }
                     .background(Tone.ground)
                 case .macScreen: WatchMacScreen(close: {})
+                case .runScreen(let sample): RunSampleScreen(sample: sample)
                 case .botProfile: paired(BotProfileScene()).onAppear { model.showSettingsFixture(.agents) }
             #endif
             case .home(.activity): paired(ActivityTab())

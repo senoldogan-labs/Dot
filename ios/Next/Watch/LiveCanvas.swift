@@ -220,6 +220,11 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
         contentInsetAdjustmentBehavior = .never
         decelerationRate = .fast
         backgroundColor = .black
+        // The picture may come from a canvas or a mini player that showed it before (a screen that changed its layout):
+        // their touches, zoom and resizing are not this one's.
+        picture.gestureRecognizers?.forEach(picture.removeGestureRecognizer)
+        picture.transform = .identity
+        picture.autoresizingMask = []
         addSubview(picture)
         zoomTap.numberOfTapsRequired = 2
         zoomTap.addTarget(self, action: #selector(zoomTapped(_:)))
@@ -281,6 +286,8 @@ final class LiveCanvas: UIScrollView, UIScrollViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // A picture another view took (the mini player, as this screen closes and turns upright) is that view's to lay out.
+        guard picture.superview === self else { return }
         guard bounds.width > 0, bounds.height > 0, pictureSize.width > 0, pictureSize.height > 0 else { return }
         let scale: CGFloat = min(bounds.width / pictureSize.width, bounds.height / pictureSize.height)
         let size: CGSize = CGSize(width: (pictureSize.width * scale).rounded(), height: (pictureSize.height * scale).rounded())

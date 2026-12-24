@@ -21,20 +21,29 @@ public struct PictureFraction: Codable, Sendable, Equatable {
     }
 }
 
+/// The browser's own buttons.
+public enum PageStep: String, Codable, Sendable, Equatable {
+    case back
+    case forward
+    case reload
+}
+
 /// One event of a batch the daemon takes.
 public enum RemoteInputEvent: Sendable, Equatable, Encodable {
     case move(PictureFraction)
-    case down(PictureFraction, button: RemoteButton, clicks: Int)
-    case up(PictureFraction, button: RemoteButton, clicks: Int)
+    /// The daemon holds the modifiers down from the press until the release that names them.
+    case down(PictureFraction, button: RemoteButton, clicks: Int, modifiers: [MacModifier])
+    case up(PictureFraction, button: RemoteButton, clicks: Int, modifiers: [MacModifier])
     /// A scroll by `dx`, `dy` CSS pixels at a place.
     case wheel(PictureFraction, dx: Double, dy: Double)
     /// A key or chord as Playwright names it ("Enter", "Backspace", "Shift+Tab").
     case key(String)
     /// Text typed (at most `remoteTextLimit` characters an event).
     case text(String)
+    case go(PageStep)
 
     enum CodingKeys: String, CodingKey {
-        case kind, x, y, button, clicks, dx, dy, key, text
+        case kind, x, y, button, clicks, modifiers, dx, dy, key, text, to
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -44,12 +53,14 @@ public enum RemoteInputEvent: Sendable, Equatable, Encodable {
             try out.encode("move", forKey: .kind)
             try out.encode(at.x, forKey: .x)
             try out.encode(at.y, forKey: .y)
-        case .down(let at, let button, let clicks), .up(let at, let button, let clicks):
+        case .down(let at, let button, let clicks, let modifiers), .up(let at, let button, let clicks, let modifiers):
             try out.encode(isDown ? "down" : "up", forKey: .kind)
             try out.encode(at.x, forKey: .x)
             try out.encode(at.y, forKey: .y)
             try out.encode(button, forKey: .button)
             try out.encode(clicks, forKey: .clicks)
+            // Left out when there are none, so that a daemon that does not know them takes the event.
+            if !modifiers.isEmpty { try out.encode(modifiers.map(\.pageName), forKey: .modifiers) }
         case .wheel(let at, let dx, let dy):
             try out.encode("wheel", forKey: .kind)
             try out.encode(at.x, forKey: .x)
@@ -62,6 +73,9 @@ public enum RemoteInputEvent: Sendable, Equatable, Encodable {
         case .text(let text):
             try out.encode("text", forKey: .kind)
             try out.encode(text, forKey: .text)
+        case .go(let step):
+            try out.encode("go", forKey: .kind)
+            try out.encode(step, forKey: .to)
         }
     }
 
@@ -97,8 +111,8 @@ struct RemoteInputBatch: Encodable, Sendable {
 }
 
 /// A tap on the picture as the page takes it: the pointer moves there, presses and lets go.
-public func tapEvents(at place: PictureFraction, button: RemoteButton, clicks: Int) -> [RemoteInputEvent] {
-    [.move(place), .down(place, button: button, clicks: clicks), .up(place, button: button, clicks: clicks)]
+public func tapEvents(at place: PictureFraction, button: RemoteButton, clicks: Int, modifiers: [MacModifier]) -> [RemoteInputEvent] {
+    [.move(place), .down(place, button: button, clicks: clicks, modifiers: modifiers), .up(place, button: button, clicks: clicks, modifiers: modifiers)]
 }
 
 /// Text cut into events the daemon takes (each at most `remoteTextLimit` characters).

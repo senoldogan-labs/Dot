@@ -17,12 +17,14 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
+from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
 from dotagent.agent.manager import RunManager
-from dotagent.browser.remote_input import InputBatch, InputEvent, InputResult, InputTally, ScreenHold, dispatch
+from dotagent.browser.remote_input import InputBatch, InputResult, InputTally, PageEvent, ScreenHold, dispatch
 from dotagent.browser.session import BrowserSession, no_runs_at_work
 from dotagent.browser.types import ScriptRun, Viewport
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
@@ -66,12 +68,21 @@ document.getElementById("press").addEventListener("click", () => {
 window.pressed = 0;
 document.addEventListener("mousedown", () => { window.pressed += 1; });
 document.addEventListener("mouseup", () => { window.pressed -= 1; });
+window.clicked = "";
+document.addEventListener("click", (event) => { window.clicked = [event.shiftKey, event.metaKey].join(); });
+window.shift = false;
+document.addEventListener("keydown", (event) => { if (event.key === "Shift") window.shift = true; });
+document.addEventListener("keyup", (event) => { if (event.key === "Shift") window.shift = false; });
 document.getElementById("form").addEventListener("submit", (event) => {
   event.preventDefault();
   const submitted = document.getElementById("submitted");
   submitted.textContent = String(Number(submitted.textContent) + 1);
 });
 </script></body></html>"""
+# A page whose one button is a form's: a tap anywhere posts it, and the answer is the same page.
+_CHECKOUT: bytes = b"""<!doctype html><html><head><title>Pay</title></head><body>
+<form method="post" action="/pay">
+<button style="position: fixed; left: 0; top: 0; width: 100vw; height: 100vh">Pay</button></form></body></html>"""
 _BUTTON: tuple[float, float] = (0.5, 0.5)
 _FIELD: tuple[float, float] = (0.2, 0.08)
 
@@ -79,6 +90,8 @@ _FIELD: tuple[float, float] = (0.2, 0.08)
 class _Site(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
+        # How many forms were posted to the site.
+        self.posts: int = 0
 
     @property
     def base(self) -> str:
@@ -87,11 +100,20 @@ class _Site(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        self._answer(_CHECKOUT if self.path in ("/checkout", "/pay") else _PAGE)
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"] or 0))
+        assert isinstance(self.server, _Site)
+        self.server.posts += 1
+        self._answer(_CHECKOUT)
+
+    def _answer(self, body: bytes) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(_PAGE)))
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(_PAGE)
+        self.wfile.write(body)
 
     def log_message(self, format: str, *args: object) -> None:
         return
@@ -155,11 +177,11 @@ async def session(tmp_path: Path) -> AsyncIterator[BrowserSession]:
         await built.aclose()
 
 
-def _batch(*events: dict[str, object]) -> list[InputEvent]:
+def _batch(*events: dict[str, object]) -> list[PageEvent]:
     return InputBatch.model_validate({"events": list(events)}).events
 
 
-def _tap(at: tuple[float, float]) -> list[InputEvent]:
+def _tap(at: tuple[float, float]) -> list[PageEvent]:
     x, y = at
     return _batch(
         {"kind": "move", "x": x, "y": y},
@@ -269,6 +291,114 @@ async def test_a_page_that_fails_keeps_what_was_typed_out_of_its_error(
     assert SENTINEL not in json.dumps(logs, default=str)
 
 
+def _modified_tap(at: tuple[float, float], modifiers: list[str]) -> list[PageEvent]:
+    x, y = at
+    press: dict[str, object] = {"x": x, "y": y, "button": "left", "clicks": 1, "modifiers": modifiers}
+    return _batch({"kind": "down", **press}, {"kind": "up", **press})
+
+
+async def test_a_press_without_modifiers_is_what_it_was_and_an_unknown_one_is_refused() -> None:
+    plain: dict[str, object] = {"kind": "down", "x": 0.5, "y": 0.5, "button": "left", "clicks": 1}
+    assert _batch(plain)[0].model_dump() == {**plain, "modifiers": ()}
+    for wrong in (["Cmd"], ["Shift", "Control", "Alt", "Meta", "Shift"]):
+        with pytest.raises(ValidationError):
+            _batch({**plain, "modifiers": wrong})
+    with pytest.raises(ValidationError):
+        _batch({"kind": "go", "to": "home"})
+
+
+@pytest.mark.browser
+async def test_a_click_holds_its_modifiers_around_the_press_and_lets_them_go_also_when_it_fails(
+    session: BrowserSession, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await session.open_url("mods", f"{site.base}/play", True)
+    hold: ScreenHold = ScreenHold(True)
+    await session.send_input("mods", _modified_tap(_BUTTON, ["Shift", "Meta"]), hold)
+    assert await _read(session, "mods", "window.clicked") == "true,true"
+    assert await _read(session, "mods", "window.shift") is False
+    await session.send_input("mods", _tap(_BUTTON), hold)
+    assert await _read(session, "mods", "window.clicked") == "false,false"
+    page: Page = session._threads["mods"].tabs[0].page
+
+    async def broken(**parts: object) -> None:
+        raise PlaywrightError("the mouse broke")
+
+    for part in ("down", "up"):
+        monkeypatch.setattr(page.mouse, part, broken)
+        with pytest.raises(BrowserError):
+            await session.send_input("mods", _modified_tap(_BUTTON, ["Shift"]), hold)
+        monkeypatch.undo()
+        if part == "up":
+            # The press was made and its release failed, as did letting go of it: the modifier is not left down.
+            await page.mouse.up()
+        assert await _read(session, "mods", "window.shift") is False, part
+    # A key nobody has fails its chord with the modifier down already: it held for every key and click after it.
+    with pytest.raises(BrowserError):
+        await session.send_input("mods", _batch({"kind": "key", "key": "Shift+Nope"}), hold)
+    assert await _read(session, "mods", "window.shift") is False
+
+
+@pytest.mark.browser
+async def test_the_owner_goes_back_and_forward_and_reloads_and_nowhere_to_go_is_no_error(
+    session: BrowserSession, site: _Site
+) -> None:
+    await session.open_url("go", f"{site.base}/play", True)
+    hold: ScreenHold = ScreenHold(True)
+    page: Page = session._threads["go"].tabs[0].page
+
+    async def go(to: str) -> None:
+        taken: InputResult = await session.send_input("go", _batch({"kind": "go", "to": to}), hold)
+        assert taken.accepted == 1
+
+    # Nowhere to go from the first page: the blank one before it is no page of the run's.
+    await go("back")
+    await go("forward")
+    await asyncio.sleep(0.3)
+    assert page.url == f"{site.base}/play"
+    await session.open_url("go", f"{site.base}/next", False)
+    page = session._threads["go"].tabs[0].page
+    await go("back")
+    await page.wait_for_url(f"{site.base}/play")
+    await go("forward")
+    await page.wait_for_url(f"{site.base}/next")
+    await _read(session, "go", "(window.stamp = 1)")
+    async with page.expect_navigation():
+        await go("reload")
+    assert await _read(session, "go", "typeof window.stamp") == "undefined"
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(
+    ("before", "since", "shown"),
+    [
+        ("1", "1", "/pay"),
+        # A tap on a link within the answer makes an entry of its own in the tab's history: no form's.
+        ("1", "location.hash = 'receipt'", "/pay#receipt"),
+        ("(document.forms[0].action = '/pay#done')", "1", "/pay#done"),
+        ("1", "history.pushState({}, '', '/pay?step=2')", "/pay?step=2"),
+        # What the page made of the history's own functions counts for nothing.
+        ("1", "(history.replaceState = null, location.hash = 'receipt')", "/pay#receipt"),
+    ],
+)
+async def test_reloading_the_answer_of_a_form_does_not_send_the_form_again(
+    session: BrowserSession, site: _Site, before: str, since: str, shown: str
+) -> None:
+    await session.open_url("pay", f"{site.base}/checkout", True)
+    hold: ScreenHold = ScreenHold(True)
+    page: Page = session._threads["pay"].tabs[0].page
+    await _read(session, "pay", before)
+    site.posts = 0
+    async with page.expect_navigation():
+        await session.send_input("pay", _tap(_BUTTON), hold)
+    assert site.posts == 1
+    await _read(session, "pay", since)
+    await _read(session, "pay", "(window.stamp = 1)")
+    async with page.expect_event("load"):
+        await session.send_input("pay", _batch({"kind": "go", "to": "reload"}), hold)
+    assert (site.posts, page.url) == (1, f"{site.base}{shown}")
+    assert await _read(session, "pay", "typeof window.stamp") == "undefined"
+
+
 @pytest.mark.browser
 async def test_the_sleep_of_a_code_leaves_the_page_to_the_owner(session: BrowserSession, site: _Site) -> None:
     """Item 4092: such a sleep watches the page until it stands still, for as long as the code said on a page that never
@@ -291,7 +421,7 @@ _WHEEL: dict[str, object] = {"kind": "wheel", "x": 0.5, "y": 0.5, "dx": 0, "dy":
 def _held_up(going: asyncio.Event) -> object:
     """The page's own dispatch, done once ``going`` is set: a batch under way for as long as the test wants."""
 
-    async def held_up(page: Page, viewport: Viewport, events: Sequence[InputEvent]) -> None:
+    async def held_up(page: Page, viewport: Viewport, events: Sequence[PageEvent]) -> None:
         await going.wait()
         await dispatch(page, viewport, events)
 
@@ -362,6 +492,31 @@ async def test_a_page_that_does_not_take_a_batch_holds_it_and_the_page_a_moment_
         assert hold.under_way == 0
         monkeypatch.undo()
         assert await _read(session, "stuck", "document.getElementById('count').textContent") == "0"
+
+
+@pytest.mark.browser
+async def test_a_batch_that_failed_after_its_press_leaves_no_button_down(
+    session: BrowserSession, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The third review of item 4090: the page hung on the press, the release never came, and the run's next move
+    dragged."""
+    await session.open_url("down", f"{site.base}/play", True)
+    page: Page = session._threads["down"].tabs[0].page
+
+    async def broken(**parts: object) -> None:
+        raise PlaywrightError("the mouse broke")
+
+    let_go = page.mouse.up
+    calls: list[object] = []
+
+    async def first_breaks(**parts: object) -> None:
+        calls.append(parts)
+        await (broken if len(calls) == 1 else let_go)(**parts)
+
+    monkeypatch.setattr(page.mouse, "up", first_breaks)
+    with pytest.raises(BrowserError):
+        await session.send_input("down", _tap(_BUTTON), ScreenHold(True))
+    assert await _read(session, "down", "window.pressed") == 0
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -637,6 +792,30 @@ async def test_a_run_that_ends_held_ends_at_once_and_lets_go_of_the_press_left_d
     assert run.id not in manager._holds
     with pytest.raises(RunConflict):
         await manager.send_input(run.id, InputBatch.model_validate(_events(_PRESS)))
+
+
+@pytest.mark.browser
+async def test_a_hand_back_lets_go_of_the_modifier_a_drag_left_down(
+    runtime: Runtime, manager: RunManager, site: _Site
+) -> None:
+    """Item 4090: a modifier held with a press that never ended is let go at the hold's end, as the button is (item
+    479), so that the run's next step does not click or type with it down."""
+    MODEL.script = _opened(site)
+    run: RunRecord = await manager.start(
+        "Wait", "task", SCRIPTED_MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    try:
+        await _results(runtime, run.id, 1)
+        await manager.take_over_on_screen(run.id, "test", False)
+        await manager.send_input(run.id, InputBatch.model_validate(_events({**_PRESS, "modifiers": ["Shift"]})))
+        assert await _on_the_page(runtime, run.thread_id, "window.shift") is True
+        await manager.hand_back(run.id, "test")
+        await _until(runtime, run.thread_id, "window.shift", False)
+        await _until(runtime, run.thread_id, "window.pressed", 0)
+    finally:
+        manager.cancel(run.id)
+        async with asyncio.timeout(_RUN_WAIT_S):
+            await manager.wait(run.id)
 
 
 @pytest.mark.browser

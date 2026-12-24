@@ -7,11 +7,13 @@ struct FloatingGlass<S: Shape>: ViewModifier {
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency: Bool
 
+    /// The whole of the glass takes the touch: the effect takes none by itself, so a button answered only on its words or
+    /// its glyph, and a touch beside them went to what lies under the glass (item 4090).
     func body(content: Content) -> some View {
         if reduceTransparency {
-            content.background(Tone.glassFallback, in: shape)
+            content.background(Tone.glassFallback, in: shape).contentShape(shape)
         } else {
-            content.glassEffect(.regular.interactive(), in: shape)
+            content.glassEffect(.regular.interactive(), in: shape).contentShape(shape)
         }
     }
 }

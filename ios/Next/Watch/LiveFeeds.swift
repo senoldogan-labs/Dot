@@ -397,6 +397,16 @@ final class CastFeed {
         fps = 0
     }
 
+    #if DEBUG
+        /// A still picture of a page at `address`, for the screenshot harness.
+        func showSample(_ image: UIImage, address: String) {
+            picture.image = image
+            pictureSize = image.size
+            self.address = address
+            state = .live
+        }
+    #endif
+
     /// A decoded frame, with the meter's numbers. `@unchecked` only because `UIImage` is not `Sendable`: the image
     /// is decoded once here and never mutated, and `show` consumes it on the main actor.
     struct Shown: @unchecked Sendable {

@@ -64,7 +64,7 @@ struct MacFace: @unchecked Sendable {
 
 @MainActor
 @Observable
-final class MacControl: CanvasControl, KeyTaker {
+final class MacControl: HandControl {
     enum Phase: Equatable {
         case off
         /// Face ID is asked.
@@ -87,7 +87,7 @@ final class MacControl: CanvasControl, KeyTaker {
     }
     /// Why the take failed, why it is over, or why the last touch did nothing.
     private(set) var notice: String?
-    private(set) var latches: [MacModifier: MacLatch] = [:]
+    private(set) var latches: KeyLatches = KeyLatches()
     /// Bumped at what the owner should feel: the Mac taken or given back, and a finger that is ready to drag.
     private(set) var feel: Int = 0
     private(set) var armed: Int = 0
@@ -117,7 +117,6 @@ final class MacControl: CanvasControl, KeyTaker {
     @ObservationIgnored private var display: CGSize = CGSize(width: 1710, height: 1112)
     @ObservationIgnored private var pointer: PictureFraction = PictureFraction(x: 0.5, y: 0.5)
     @ObservationIgnored private weak var canvas: LiveCanvas?
-    @ObservationIgnored private var latchedAt: [MacModifier: Int] = [:]
     @ObservationIgnored private var tapPlace: PictureFraction?
     @ObservationIgnored private var scrollPlace: PictureFraction?
     @ObservationIgnored private var pressPlace: PictureFraction?
@@ -291,7 +290,7 @@ final class MacControl: CanvasControl, KeyTaker {
         let had: Bool = held != nil
         held = nil
         closeSocket()
-        latches = [:]
+        latches = KeyLatches()
         phase = .off
         withdraw()
         sleepAgain()
@@ -470,43 +469,37 @@ final class MacControl: CanvasControl, KeyTaker {
 
     // MARK: Modifiers and keys
 
-    private var down: [MacModifier] { MacModifier.allCases.filter { latches[$0, default: .off] != .off } }
+    private var down: [MacModifier] { latches.down }
 
-    func latch(_ modifier: MacModifier) {
-        let now: Int = Self.nowMs()
-        let since: Double = Double(now - latchedAt[modifier, default: 0]) / 1000
-        latchedAt[modifier] = now
-        latches[modifier] = latches[modifier, default: .off].tapped(sinceLast: since)
-    }
+    func latch(_ modifier: MacModifier) { latches = latches.tapped(modifier, atMs: Self.nowMs()) }
 
     /// The modifiers of one key or click, which lets go of those tapped once.
     private func using() -> [MacModifier] {
         let now: [MacModifier] = down
-        latches = latches.mapValues { $0.used }
+        latches = latches.used
         return now
     }
+
+    func press(_ key: RowKey) { press(key: key.rawValue) }
 
     func press(key: String) { send([.key(macChord(key, modifiers: using()))]) }
 
     func press(chord: String) { send([.key(chord)]) }
 
     func type(_ text: String) {
-        let modifiers: [MacModifier] = down
-        guard !modifiers.isEmpty else {
-            send(macTextEvents(text))
-            return
-        }
-        if modifiers == [.shift] {
-            _ = using()
-            send(macTextEvents(text.uppercased()))
-            return
-        }
-        for character in text {
-            guard let key: String = macChordKey(of: character) else {
-                say(Self.words(.noSuchKey) ?? "", stays: false)
-                continue
+        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(text)
+        latches = typing.after
+        for part in typing.parts {
+            switch part {
+            case .text(let words):
+                send(macTextEvents(words))
+            case .chord(let character, let modifiers):
+                guard let key: String = macChordKey(of: character) else {
+                    say(Self.words(.noSuchKey) ?? "", stays: false)
+                    continue
+                }
+                send([.key(macChord(key, modifiers: modifiers))])
             }
-            press(key: key)
         }
     }
 

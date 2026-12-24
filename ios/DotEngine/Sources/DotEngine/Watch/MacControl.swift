@@ -21,6 +21,41 @@ public enum MacModifier: String, Codable, Sendable, Equatable, CaseIterable {
         case .cmd: "⌘"
         }
     }
+
+    /// The modifier's name on a page (Playwright's).
+    public var pageName: String {
+        switch self {
+        case .ctrl: "Control"
+        case .alt: "Alt"
+        case .shift: "Shift"
+        case .cmd: "Meta"
+        }
+    }
+}
+
+/// A key of the phone's row of keys, which a phone's keyboard does not have; its raw value is the Mac's name of it.
+public enum RowKey: String, Sendable, CaseIterable {
+    case escape
+    case tab
+    case left
+    case down
+    case up
+    case right
+    case delete
+    case enter = "return"
+
+    public var pageName: String {
+        switch self {
+        case .escape: "Escape"
+        case .tab: "Tab"
+        case .left: "ArrowLeft"
+        case .down: "ArrowDown"
+        case .up: "ArrowUp"
+        case .right: "ArrowRight"
+        case .delete: "Backspace"
+        case .enter: "Enter"
+        }
+    }
 }
 
 /// One event the Mac takes; each place is a fraction of its main display.
@@ -354,6 +389,66 @@ public enum MacLatch: Sendable, Equatable {
     }
 
     public var used: MacLatch { self == .once ? .off : self }
+}
+
+/// The modifiers of the row of keys as they are latched now.
+public struct KeyLatches: Equatable, Sendable {
+    private let latched: [MacModifier: MacLatch]
+    private let tappedAtMs: [MacModifier: Int]
+
+    public init() {
+        self.init(latched: [:], tappedAtMs: [:])
+    }
+
+    private init(latched: [MacModifier: MacLatch], tappedAtMs: [MacModifier: Int]) {
+        self.latched = latched
+        self.tappedAtMs = tappedAtMs
+    }
+
+    public func latch(_ modifier: MacModifier) -> MacLatch { latched[modifier, default: .off] }
+
+    /// Those that are down, in the order macOS writes them.
+    public var down: [MacModifier] { MacModifier.allCases.filter { latch($0) != .off } }
+
+    /// After a tap on `modifier` at `atMs` of the phone's clock.
+    public func tapped(_ modifier: MacModifier, atMs: Int) -> KeyLatches {
+        let since: Double = Double(atMs - tappedAtMs[modifier, default: 0]) / 1000
+        return KeyLatches(
+            latched: latched.merging([modifier: latch(modifier).tapped(sinceLast: since)]) { $1 },
+            tappedAtMs: tappedAtMs.merging([modifier: atMs]) { $1 })
+    }
+
+    /// After one key or click, which lets go of those tapped once.
+    public var used: KeyLatches { KeyLatches(latched: latched.mapValues(\.used), tappedAtMs: tappedAtMs) }
+
+    /// `text` typed at once (a paste, a dictated word) in the parts it goes out in, and what stays down after it: a
+    /// modifier tapped once goes with the first character alone, a locked one with each.
+    public func typing(_ text: String) -> (parts: [TypedPart], after: KeyLatches) {
+        var latches: KeyLatches = self
+        var parts: [TypedPart] = []
+        var words: String = ""
+        for character in text {
+            let down: [MacModifier] = latches.down
+            if down.isEmpty {
+                words.append(character)
+            } else if down == [.shift] {
+                words.append(character.uppercased())
+            } else {
+                if !words.isEmpty { parts.append(.text(words)) }
+                words = ""
+                parts.append(.chord(character, down))
+            }
+            latches = latches.used
+        }
+        if !words.isEmpty { parts.append(.text(words)) }
+        return (parts, latches)
+    }
+}
+
+/// A part of a text typed with modifiers down: plain text, or one character as a chord.
+public enum TypedPart: Equatable, Sendable {
+    case text(String)
+    case chord(Character, [MacModifier])
 }
 
 /// What a phone signs for the Mac: first that it may ask for it, then the hold itself.

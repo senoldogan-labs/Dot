@@ -7,13 +7,14 @@ import os
 // Taking a run's page over from the phone (item 1840), as the web's "Use it here" (`computer.js`, `control.js`): the run
 // is held at its next step without anything coming to the front of the Mac (`/takeover/screen`), the owner's taps,
 // drags, presses and keys go to the page (`/input`, in order, one batch at a time), and Hand back lets the run go on.
-// What the daemon refuses is said in its own words: `[browser] remote_input` off, a step still going, a run given back
-// elsewhere.
+// The page is used with the Mac's trackpad and row of keys (item 4090), with a pointer of the phone's own, as a page
+// shows none. What the daemon refuses is said in its own words: `[browser] remote_input` off, a step still going, a run
+// given back elsewhere.
 
 /// The owner's hold of one run's page from this phone.
 @MainActor
 @Observable
-final class RunControl: CanvasControl, KeyTaker {
+final class RunControl: HandControl {
     enum Phase: Equatable {
         case watching
         case taking
@@ -23,22 +24,28 @@ final class RunControl: CanvasControl, KeyTaker {
 
     let run: String
     private(set) var phase: Phase = .watching
-    /// The line under the picture while the phone holds the run: that taps go to the page, or that a step still ends.
+    /// Why the last input of this hold did nothing: a step still ends, or a key no chord takes.
     private(set) var note: String?
-    static let heldNote: String = String(localized: "Your taps go to the page.", comment: "Takeover: the line under the picture once the phone holds the run (web computer.js)")
     static let busyNote: String = String(
         localized: "Dot is finishing a step; try again in a moment.", comment: "Takeover: the page is busy with the run's last step (web computer.js)")
     /// Why the daemon refused the takeover or the input, in its words.
     private(set) var refusal: String?
-    /// Bumped on each change the owner should feel (taken, given back).
+    /// Bumped on each change the owner should feel (taken, given back), and when a finger is ready to drag.
     private(set) var feel: Int = 0
+    private(set) var armed: Int = 0
+    private(set) var latches: KeyLatches = KeyLatches()
     @ObservationIgnored private var api: DaemonAPI?
     @ObservationIgnored private var queue: [RemoteInputEvent] = []
     @ObservationIgnored private var sending: Bool = false
     @ObservationIgnored private var flushTask: Task<Void, Never>?
-    /// The page's width in CSS pixels, from the daemon's last answer; the picture's own until then.
-    @ObservationIgnored var pageWidth: Double = 1280
-    @ObservationIgnored private var pressed: PictureFraction?
+    /// The page's size in CSS pixels, from the daemon's last answer; 1280 by 800 until then.
+    @ObservationIgnored private var pageWidth: Double = 1280
+    @ObservationIgnored private var pageHeight: Double = 800
+    /// The phone's pointer on the page: where the trackpad clicks.
+    @ObservationIgnored private var pointer: PagePointer = PagePointer(place: PictureFraction(x: 0.5, y: 0.5), drag: nil)
+    @ObservationIgnored private weak var canvas: LiveCanvas?
+    /// The press the picture holds down now, with the modifiers it began with.
+    @ObservationIgnored private var pressed: (place: PictureFraction, modifiers: [MacModifier])?
     @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "takeover")
 
     init(run: String) {
@@ -47,23 +54,32 @@ final class RunControl: CanvasControl, KeyTaker {
 
     /// Whether the owner's touches go to the page now.
     var controlling: Bool { phase == .held }
+    /// Whether the run is this phone's, though it is being given back.
+    var holding: Bool { phase == .held || phase == .givingBack }
+    var notice: String? { refusal ?? note }
 
     /// Follows the run's own record: a hold that ended elsewhere (the web, the Mac, the run's end) ends it here, and a
     /// hold made on another screen is one this phone can use.
     func follow(_ hold: RunHold, active: Bool) {
         switch (hold, phase) {
         case (.free, .held), (.free, .givingBack):
-            phase = .watching
-            queue.removeAll()
+            drop()
         case (.held, .watching):
             phase = .held
         default:
             break
         }
-        if !active, phase != .watching {
-            phase = .watching
-            queue.removeAll()
-        }
+        if !active, phase != .watching { drop() }
+    }
+
+    /// The hold is over: nothing waits to be sent, and nothing is pressed or latched.
+    private func drop() {
+        phase = .watching
+        queue.removeAll()
+        pointer = PagePointer(place: pointer.place, drag: nil)
+        pressed = nil
+        latches = KeyLatches()
+        note = nil
     }
 
     func takeOver(api: DaemonAPI) async {
@@ -74,7 +90,6 @@ final class RunControl: CanvasControl, KeyTaker {
         do {
             try await api.takeOverOnScreen(run: run)
             phase = .held
-            note = Self.heldNote
             feel += 1
         } catch {
             phase = .watching
@@ -88,56 +103,144 @@ final class RunControl: CanvasControl, KeyTaker {
         phase = .givingBack
         do {
             try await api.handBack(run: run)
-            phase = .watching
-            note = nil
+            drop()
             feel += 1
         } catch {
             // Given back elsewhere already: the run goes on either way.
-            phase = error.statusCode == 409 ? .watching : .held
-            refusal = error.statusCode == 409 ? nil : refusalWords(error)
+            if error.statusCode == 409 {
+                drop()
+                refusal = nil
+            } else {
+                phase = .held
+                refusal = refusalWords(error)
+                queue.removeAll()
+            }
         }
-        queue.removeAll()
     }
 
     func use(api: DaemonAPI) { self.api = api }
 
-    func clearRefusal() { refusal = nil }
-
-    // MARK: The canvas's touches
-
-    func tap(at place: PictureFraction, clicks: Int) {
-        send(tapEvents(at: place, button: .left, clicks: clicks), now: true)
+    func clearNotice() {
+        refusal = nil
+        note = nil
     }
+
+    /// Back, Forward or Reload of the page.
+    func go(_ step: PageStep) { send([.go(step)], now: true) }
+
+    // MARK: Modifiers and keys
+
+    func latch(_ modifier: MacModifier) {
+        latches = latches.tapped(modifier, atMs: Int(ProcessInfo.processInfo.systemUptime * 1000))
+    }
+
+    /// The modifiers of one key or click, which lets go of those tapped once.
+    private func using() -> [MacModifier] {
+        let now: [MacModifier] = latches.down
+        latches = latches.used
+        return now
+    }
+
+    func press(_ key: RowKey) { chord(key.pageName) }
+    private func chord(_ name: String) { send([.key(pageChord(name, modifiers: using()))], now: true) }
+
+    /// Text typed on the phone's keyboard; with a modifier latched, a character is a chord.
+    func type(_ text: String) {
+        let typing: (parts: [TypedPart], after: KeyLatches) = latches.typing(text)
+        latches = typing.after
+        for part in typing.parts {
+            switch part {
+            case .text(let words):
+                send(textEvents(words), now: false)
+            case .chord(let character, let modifiers):
+                guard let name: String = pageChordKey(of: character) else {
+                    note = MacControl.words(.noSuchKey)
+                    continue
+                }
+                send([.key(pageChord(name, modifiers: modifiers))], now: true)
+            }
+        }
+    }
+
+    func enter() { press(.enter) }
+    func backspace() { press(.delete) }
+
+    // MARK: Fingers on the picture
+
+    func attached(to canvas: LiveCanvas) {
+        self.canvas = canvas
+        canvas.show(pointer: holding ? pointer.place : nil)
+    }
+
+    private func point(_ place: PictureFraction) {
+        pointer = PagePointer(place: place, drag: pointer.drag)
+        canvas?.show(pointer: place)
+    }
+
+    private func click(at place: PictureFraction, button: RemoteButton, clicks: Int) {
+        point(place)
+        canvas?.pulsePointer()
+        send(tapEvents(at: place, button: button, clicks: clicks, modifiers: using()), now: true)
+    }
+
+    func tap(at place: PictureFraction, clicks: Int) { click(at: place, button: .left, clicks: clicks) }
+    func secondTap(at place: PictureFraction) { click(at: place, button: .right, clicks: 1) }
 
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {
         let wheel = scrollFor(dx: Double(points.dx), dy: Double(points.dy), drawnWidth: Double(drawnWidth), pageWidth: pageWidth)
         guard wheel.dx != 0 || wheel.dy != 0 else { return }
+        point(place)
         send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false)
     }
 
     func press(_ state: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {
         switch state {
         case .began:
-            pressed = place
-            send([.move(place), .down(place, button: .left, clicks: 1)], now: true)
+            let modifiers: [MacModifier] = using()
+            pressed = (place, modifiers)
+            point(place)
+            canvas?.pulsePointer()
+            send([.move(place), .down(place, button: .left, clicks: 1, modifiers: modifiers)], now: true)
         case .changed:
-            pressed = place
+            guard let held = pressed else { return }
+            pressed = (place, held.modifiers)
+            point(place)
             send([.move(place)], now: false)
         case .ended, .cancelled, .failed:
             // Never left down: let go where the finger was last.
-            let at: PictureFraction = pressed ?? place
+            guard let held = pressed else { return }
             pressed = nil
-            send([.up(at, button: .left, clicks: 1)], now: true)
+            point(held.place)
+            send([.up(held.place, button: .left, clicks: 1, modifiers: held.modifiers)], now: true)
         default:
             break
         }
     }
 
-    /// Text typed on the phone's keyboard, a key (Return, Backspace).
-    func type(_ text: String) { send(textEvents(text), now: false) }
-    func enter() { key("Enter") }
-    func backspace() { key("Backspace") }
-    private func key(_ name: String) { send([.key(name)], now: true) }
+    // MARK: Fingers on the trackpad
+
+    func pad(_ actions: [PadAction]) {
+        for action in actions {
+            let step: PagePadStep = pagePad(action, pointer: pointer, width: pageWidth, height: pageHeight, modifiers: latches.down)
+            pointer = step.pointer
+            if step.usedModifiers {
+                latches = latches.used
+                canvas?.pulsePointer()
+            }
+            canvas?.show(pointer: pointer.place)
+            switch action {
+            case .armed:
+                armed += 1
+            case .move:
+                canvas?.reveal(pointer.place)
+                send(step.events, now: false)
+            case .scroll:
+                send(step.events, now: false)
+            case .click, .rightClick, .dragBegan, .dragEnded, .scrollEnded:
+                send(step.events, now: true)
+            }
+        }
+    }
 
     // MARK: Sending
 
@@ -166,8 +269,9 @@ final class RunControl: CanvasControl, KeyTaker {
             do throws(DaemonRequestError) {
                 let taken: RemoteInputResult = try await api.sendInput(run: run, events: batch)
                 self?.pageWidth = Double(max(taken.width, 1))
-                // A batch the page took ends a "finishing a step" line: the page is the owner's again.
-                if self?.note == RunControl.busyNote { self?.note = RunControl.heldNote }
+                self?.pageHeight = Double(max(taken.height, 1))
+                // A batch the page took ends what was said of the last one: the page is the owner's again.
+                self?.note = nil
             } catch {
                 self?.refused(error)
             }
@@ -176,6 +280,13 @@ final class RunControl: CanvasControl, KeyTaker {
         }
     }
 
+    #if DEBUG
+        /// Held with no daemon behind it, for the screenshot harness.
+        func holdSample() { phase = .held }
+        /// A step still ending, as the harness shows it.
+        func busySample() { note = Self.busyNote }
+    #endif
+
     private func refused(_ error: DaemonRequestError) {
         queue.removeAll()
         if error.statusCode == 409, error.detail.contains("still going") {
@@ -183,8 +294,7 @@ final class RunControl: CanvasControl, KeyTaker {
             return
         }
         if error.statusCode == 409, error.detail.contains("not taken over") {
-            phase = .watching
-            note = nil
+            drop()
             return
         }
         refusal = refusalWords(error)

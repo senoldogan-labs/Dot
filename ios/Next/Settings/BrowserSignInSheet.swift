@@ -103,7 +103,7 @@ final class SignInControl: CanvasControl {
         }
     }
     // MARK: The canvas's touches and the keyboard
-    func tap(at place: PictureFraction, clicks: Int) { send(tapEvents(at: place, button: .left, clicks: clicks), now: true) }
+    func tap(at place: PictureFraction, clicks: Int) { send(tapEvents(at: place, button: .left, clicks: clicks, modifiers: []), now: true) }
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {
         let wheel = scrollFor(dx: Double(points.dx), dy: Double(points.dy), drawnWidth: Double(drawnWidth), pageWidth: pageWidth)
         if wheel.dx != 0 || wheel.dy != 0 { send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false) }
@@ -112,14 +112,14 @@ final class SignInControl: CanvasControl {
         switch state {
         case .began:
             pressed = place
-            send([.move(place), .down(place, button: .left, clicks: 1)], now: true)
+            send([.move(place), .down(place, button: .left, clicks: 1, modifiers: [])], now: true)
         case .changed:
             pressed = place
             send([.move(place)], now: false)
         case .ended, .cancelled, .failed:
             let at: PictureFraction = pressed ?? place
             pressed = nil
-            send([.up(at, button: .left, clicks: 1)], now: true)
+            send([.up(at, button: .left, clicks: 1, modifiers: [])], now: true)
         default:
             break
         }

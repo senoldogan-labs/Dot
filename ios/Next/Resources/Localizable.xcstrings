@@ -10930,6 +10930,17 @@
         }
       }
     },
+    "Forward": {
+      "comment": "Menu while the phone uses a run's page: the page after",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İleri"
+          }
+        }
+      }
+    },
     "Free": {
       "comment": "Chat settings filter: the models served at no cost",
       "localizations": {
@@ -30906,17 +30917,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dokunuşların ve yazdıkların sayfaya gider. Yazdıkların saklanmaz."
-          }
-        }
-      }
-    },
-    "Your taps go to the page.": {
-      "comment": "Takeover: the line under the picture once the phone holds the run (web computer.js)",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dokunuşların sayfaya gidiyor."
           }
         }
       }

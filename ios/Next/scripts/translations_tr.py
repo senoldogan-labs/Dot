@@ -1347,7 +1347,6 @@ TR: dict[str, str] = {
     "The Mac stopped sending its screen.": "Mac ekranını göndermeyi bıraktı.",
     "Live picture": "Canlı görüntü",
     "Pinch to zoom, double-tap to zoom in": "Yakınlaştırmak için iki parmakla aç ya da iki kez dokun",
-    "Your taps go to the page.": "Dokunuşların sayfaya gidiyor.",
     "Dot is finishing a step; try again in a moment.": "Dot bir adımı bitiriyor; biraz sonra yeniden dene.",
     "Browser control is off. In Dot Next, open Settings › Access › Browser and turn on Use the page from the screen while I hold the task.": "Tarayıcı denetimi kapalı. Dot Next'te Ayarlar › Erişim › Tarayıcı'yı aç ve Görevi devraldığımda sayfayı ekrandan kullan seçeneğini aç.",
     "Your Mac does not let a phone do this.": "Mac'in bunu bir telefona yaptırmıyor.",
