@@ -114,7 +114,7 @@ targets:
         NSContactsUsageDescription: Dot looks up people in your contacts, while Dot Next is open, when you ask it to or a task you gave it needs a phone number, an email or an address.
         NSCameraUsageDescription: Dot uses the camera to attach photos, videos and scanned pages, and to read your Mac’s pairing code. When you tap Show Dot during a call, the photo you take is sent to your Mac and, to answer your question, to the AI model that answers in that chat.
         NSMicrophoneUsageDescription: Dot uses the microphone when you dictate a message, talk to Dot, or record a video to attach. Dictation runs on this iPhone or on your Mac, as selected in Settings › Voice; a call is heard on this iPhone too, unless you choose Google's voice there, which gets your voice through your Mac.
-        NSPhotoLibraryAddUsageDescription: Dot adds a photo to your library only when you tap Save to Photos.
+        NSPhotoLibraryAddUsageDescription: Dot adds a photo or video to your library only when you tap Save to Photos or Save video.
         NSPhotoLibraryUsageDescription: Dot opens your photo library when you choose a photo or video to attach.
         NSSpeechRecognitionUsageDescription: Dot turns your voice into the words of a message on this iPhone when you press the microphone or call Dot.
         CFBundleURLTypes:

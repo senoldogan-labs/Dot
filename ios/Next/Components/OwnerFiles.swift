@@ -150,7 +150,7 @@ private struct OwnerVideoTile: View {
         .task(id: file.id) { preview = await model.attachmentVideo(file.id) }
         .fullScreenCover(isPresented: $playing) {
             if let asset {
-                MediaPlayerScreen(asset: asset, close: { playing = false })
+                MediaPlayerScreen(asset: asset, kind: .video, label: file.name, reload: { await model.attachmentAsset(file.id) }, close: { playing = false })
             }
         }
         .openFailure($failure)
@@ -196,7 +196,7 @@ private struct OwnerFileChip: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("owner.file.sound")
                 .fullScreenCover(isPresented: $playing) {
-                    if let asset { MediaPlayerScreen(asset: asset, close: { playing = false }) }
+                    if let asset { MediaPlayerScreen(asset: asset, kind: .audio, label: file.name, reload: { await model.attachmentAsset(file.id) }, close: { playing = false }) }
                 }
                 .openFailure($failure)
         } else {
@@ -234,21 +234,19 @@ extension View {
     }
 }
 
-/// A video or a sound played full screen with the system's controls, from the asset it is given: a file of the phone, or
-/// the Mac's attachment route in ranges. It plays at once and stops when it is closed.
+/// A video or sound in the full-screen owner attachment viewer, using the same player as a file preview.
 struct MediaPlayerScreen: View {
     let asset: AVURLAsset
+    let kind: MediaPlaybackKind
+    let label: String
+    let reload: @MainActor () async -> Result<AVURLAsset, FileFailure>
     let close: () -> Void
-    @State private var player: AVPlayer = AVPlayer()
-    /// What the audio session was before the player took it (the dictation's, or the app's default): put back on close.
-    @State private var before: AudioSessionState?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            VideoPlayer(player: player)
+            MediaPlaybackView(asset: asset, kind: kind, label: label, identifier: "player.video", reload: reload)
                 .ignoresSafeArea()
-                .accessibilityIdentifier("player.video")
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(.body, weight: .semibold))
@@ -260,15 +258,146 @@ struct MediaPlayerScreen: View {
             .accessibilityLabel(String(localized: "Close", comment: "VoiceOver: closes the full-screen video"))
             .accessibilityIdentifier("player.close")
         }
+    }
+}
+
+enum MediaPlaybackKind {
+    case video, audio
+
+    var failureWords: String {
+        switch self {
+        case .video: String(localized: "The video could not be loaded.", comment: "Player: a video failed to play")
+        case .audio: String(localized: "The audio could not be loaded.", comment: "Player: a sound failed to play")
+        }
+    }
+}
+
+/// One player's item, and the identity that all asynchronous changes must still belong to.
+@MainActor @Observable final class MediaPlayback {
+    let player = AVPlayer()
+    private(set) var item: AVPlayerItem?
+    private(set) var failed = false
+    private(set) var trying = false
+    private(set) var detail: String?
+    private var retryTask: Task<Void, Never>?
+    private(set) var generation = 0
+    private var statusObserver: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+
+    func start(_ asset: AVURLAsset) {
+        stopObserving()
+        generation += 1
+        let mine = generation
+        failed = false
+        detail = nil
+        let next = AVPlayerItem(asset: asset)
+        item = next
+        // Read from the item itself: the change of an Objective-C enum reaches Swift with no new value in it.
+        statusObserver = next.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] item, _ in
+            let status = item.status
+            Task { @MainActor [weak self] in self?.statusChanged(status, for: mine) }
+        }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: next, queue: nil) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.itemFailed(mine) }
+        }
+        player.replaceCurrentItem(with: next)
+        player.play()
+    }
+
+    func statusChanged(_ status: AVPlayerItem.Status, for attempt: Int) {
+        if status == .failed { itemFailed(attempt) }
+    }
+
+    func itemFailed(_ attempt: Int) {
+        guard attempt == generation, item != nil, !trying else { return }
+        player.pause()
+        failed = true
+    }
+
+    @discardableResult func retry(_ reload: @escaping @MainActor () async -> Result<AVURLAsset, FileFailure>) -> Task<Void, Never>? {
+        guard failed, !trying else { return nil }
+        trying = true
+        generation += 1
+        let mine = generation
+        let next = Task { @MainActor in
+            let result = await reload()
+            guard mine == generation, !Task.isCancelled else { return }
+            trying = false
+            retryTask = nil
+            switch result {
+            case .success(let asset): start(asset)
+            case .failure(let why): detail = why.words
+            }
+        }
+        retryTask = next
+        return next
+    }
+
+    private func stopObserving() {
+        statusObserver?.invalidate()
+        statusObserver = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+    }
+
+    func stop() {
+        generation += 1
+        stopObserving()
+        retryTask?.cancel()
+        retryTask = nil
+        trying = false
+        player.pause()
+        item = nil
+        player.replaceCurrentItem(with: nil)
+    }
+}
+
+/// The player's own status, not the presence of a screen, tells when it failed. An unknown item is still loading.
+/// Both observers are scoped to a replacement item; a queued event from an earlier try cannot change this one.
+struct MediaPlaybackView: View {
+    let asset: AVURLAsset
+    let kind: MediaPlaybackKind
+    let label: String
+    let identifier: String
+    let reload: @MainActor () async -> Result<AVURLAsset, FileFailure>
+    @State private var playback = MediaPlayback()
+    @State private var before: AudioSessionState?
+
+    var body: some View {
+        ZStack {
+            VideoPlayer(player: playback.player)
+                .accessibilityLabel(label)
+                .accessibilityIdentifier(identifier)
+            if playback.failed {
+                VStack(spacing: Space.s) {
+                    Text(kind.failureWords).textRole(.headline)
+                    if let detail = playback.detail { Text(detail).textRole(.footnote) }
+                    if playback.trying {
+                        ProgressView().accessibilityLabel(String(localized: "Loading the file", comment: "VoiceOver: a file preview is being fetched"))
+                    } else {
+                        Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { playback.retry(reload) }
+                            .buttonStyle(.borderedProminent)
+                            .frame(minHeight: Metric.hit)
+                            .accessibilityIdentifier("player.retry")
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(Space.gutter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(.white)
+                .background(Color.black)
+                .accessibilityIdentifier("player.failure")
+            }
+        }
         .onAppear {
             // Played as a movie is: the Ring/Silent switch does not mute it.
             before = AudioSessionState.take(for: .playback)
-            player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
-            player.play()
+            playback.start(asset)
         }
         .onDisappear {
-            player.pause()
+            playback.stop()
             before?.restore()
+            before = nil
         }
     }
 }

@@ -64,7 +64,7 @@ private let pdfPagesAtOnce: Int = 3
         asked = [:]
     }
 }
-/// The largest video or sound the phone copies for Save to Files: streamed to disk, and stopped at this many bytes
+/// The largest video or sound the phone copies for export: streamed to disk, and stopped at this many bytes
 /// whatever the Mac says (`DaemonAPI.saveFileMedia`).
 let phoneMediaSaveBytes: Int = 200 * 1024 * 1024
 
@@ -73,7 +73,7 @@ enum FileContent {
     case image(UIImage, URL)
     case pdf(PDFDocument, URL)
     /// A video or a sound (`video` false), streamed from the Mac in ranges as it plays (item 2671): no file kept, so
-    /// Share and Save to Files are not offered.
+    /// export actions ask for their own bounded copy.
     case media(AVURLAsset, video: Bool)
     /// A text read by its format (`fileTextFormat`): its text, for Copy and the Markdown source, and what is drawn of it.
     case text(String, cut: Bool, format: FileTextFormat, FileTextBody, URL)
@@ -171,10 +171,8 @@ struct FilePreviewSheet: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var state: PreviewState = .loading
     @State private var saving: URL?
-    /// The copy of a video or a sound made for Save to Files, up to 200 MB: it goes with the next one and with the sheet.
-    @State private var mediaCopy: URL?
-    /// The copy of a video or a sound being made for Save to Files: one at a time, stopped when the sheet closes (item 2849).
-    @State private var mediaSave: MediaSaveSlot = MediaSaveSlot()
+    @State private var mediaExport = MediaExport()
+    @State private var previewAttempt = 0
     @State private var notice: (tone: NoticeTone, words: String)?
     @State private var opening: Bool = false
     @State private var showsSource: Bool = false
@@ -199,9 +197,22 @@ struct FilePreviewSheet: View {
                     if case .ready(let file, let shown) = state { actions(file, shown) }
                 }
                 .safeAreaInset(edge: .top) {
-                    if let notice {
-                        Notice(tone: notice.tone, message: notice.words, dismiss: { self.notice = nil })
-                            .padding(.horizontal, Space.gutter).padding(.top, Space.xs)
+                    if notice != nil || mediaExport.notice != nil {
+                        VStack(spacing: Space.xs) {
+                            if let notice {
+                                Notice(tone: notice.tone, message: notice.words, dismiss: { self.notice = nil })
+                            }
+                            if let notice = mediaExport.notice {
+                                Notice(tone: notice.tone, message: notice.words, dismiss: mediaExport.dismissNotice)
+                                if let remedy = notice.remedy { exportRemedy(remedy) }
+                            }
+                        }
+                        .padding(.horizontal, Space.gutter).padding(.vertical, Space.xs)
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if case .ready(let file, .media(_, let video)) = state {
+                        MediaExportBar(export: mediaExport, video: video, openOnMac: file.opens ? { openOnMac(file) } : nil, opening: opening, copy: { await model.keptMedia(file, thread: thread) })
                     }
                 }
         }
@@ -209,19 +220,43 @@ struct FilePreviewSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Tone.sheet)
         .tint(Tone.text)
-        .task(id: attachment ?? path) {
+        .task(id: "\(attachment ?? path)\n\(previewAttempt)") {
+            state.removeCopy()
+            state = .loading
             let loaded = await model.filePreview(path, attachment: attachment, thread: thread)
             loaded.publishIfCurrent { state = $0 }
         }
         .onDisappear {
             // The copy stops and leaves no file: nobody is left to save it.
-            mediaSave.cancel()
+            mediaExport.close()
             state.removeCopy()
-            if let mediaCopy { removeFileCopy(mediaCopy) }
         }
         .sheet(item: Binding(get: { saving.map { OpenedFile(path: $0.path) } }, set: { if $0 == nil { saving = nil } })) { _ in
             if let saving { SaveToFiles(url: saving).ignoresSafeArea() }
         }
+        .sheet(item: mediaSheetBinding) { copy in
+            // The share sheet stands at half height, as the system's own does.
+            MediaExportSheet(export: mediaExport, copy: copy).ignoresSafeArea()
+                .presentationDetents(copy.action == .share ? [.medium, .large] : [.large])
+        }
+    }
+
+    @ViewBuilder private func exportRemedy(_ remedy: MediaExportRemedy) -> some View {
+        switch remedy {
+        case .settings:
+            Button(String(localized: "Open iOS Settings", comment: "Opens the app's page in iOS Settings")) {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.openSettings")
+        case .files:
+            Button(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), action: mediaExport.saveInstead)
+                .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("file.media.saveInstead")
+        }
+    }
+
+    private var mediaSheetBinding: Binding<MediaExportPresentation?> {
+        let copy = mediaExport.presentation
+        return Binding(get: { mediaExport.presentation }, set: { if $0 == nil, let copy { mediaExport.presentationWillDismiss(copy) } })
     }
 
     private var title: String {
@@ -234,14 +269,19 @@ struct FilePreviewSheet: View {
         case .loading:
             ProgressView().controlSize(.regular).accessibilityLabel(String(localized: "Loading the file", comment: "VoiceOver: a file preview is being fetched"))
         case .failed(let words):
-            EmptyState(title: String(localized: "The file cannot be shown", comment: "File preview: the Mac did not give the file"), systemImage: "doc.questionmark", detail: words, actionTitle: nil, action: {})
+            VStack(spacing: Space.s) {
+                EmptyState(title: String(localized: "The file cannot be shown", comment: "File preview: the Mac did not give the file"), systemImage: "doc.questionmark", detail: words, actionTitle: nil, action: {})
+                Button(String(localized: "Try again", comment: "Under a refused message: sends it again")) { previewAttempt += 1 }
+                    .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("file.preview.retry")
+                    .padding(.bottom, Space.gutter)
+            }
         case .ready(let file, .image(let image, _)):
             ZoomableImage(image: image, label: file.name, pulledDown: nil).ignoresSafeArea(edges: .bottom)
         case .ready(_, .pdf(let document, _)):
             PDFPages(document: document).ignoresSafeArea(edges: .bottom)
         case .ready(let file, .media(let asset, let video)):
-            FileMediaPlayer(asset: asset, video: video, label: file.name)
-                .padding(.bottom, floatingClearance)
+            MediaPlaybackView(asset: asset, kind: video ? .video : .audio, label: file.name, identifier: video ? "file.video" : "file.audio", reload: { await model.freshFileAsset(file, thread: thread) })
+                .background(video ? Color.black : Tone.sheet).clipped()
         case .ready(_, .text(let text, let cut, let format, let body, _)):
             VStack(spacing: 0) {
                 textBody(text, format: format, body: body)
@@ -342,8 +382,9 @@ struct FilePreviewSheet: View {
                 Toggle(isOn: $wraps) { AppMenuLabel(String(localized: "Wrap long lines", comment: "File preview menu: wraps the long lines of a source file"), systemImage: "text.alignleft") }
             }
             if case .media = shown {
-                Button { saveMedia(file) } label: { AppMenuLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") }
-                    .disabled(mediaSave.isBusy)
+                Button { mediaExport.start(.files) { await model.keptMedia(file, thread: thread) } } label: { AppMenuLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder") }
+                    .disabled(mediaExport.isBusy)
+                    .accessibilityIdentifier("file.media.saveFiles")
             }
             Button { revealOnMac(file) } label: { AppMenuLabel(String(localized: "Show in Finder", comment: "File preview: shows the file selected in the Finder on the Mac"), systemImage: "magnifyingglass") }
         } label: {
@@ -372,25 +413,6 @@ struct FilePreviewSheet: View {
         }
     }
 
-    private func saveMedia(_ file: ShownFile) {
-        mediaSave.start {
-            let result: Result<URL, FileFailure> = await model.keptMedia(file)
-            switch result {
-            case .success(let url):
-                if Task.isCancelled {
-                    // Closed as it finished: nobody is left to save it.
-                    removeFileCopy(url)
-                } else {
-                    if let mediaCopy { removeFileCopy(mediaCopy) }
-                    mediaCopy = url
-                    saving = url
-                }
-            case .failure(let failure):
-                if !failure.cancelled { notice = (.failure, failure.words) }
-            }
-        }
-    }
-
     private func revealOnMac(_ file: ShownFile) {
         opening = true
         Task {
@@ -404,20 +426,27 @@ struct FilePreviewSheet: View {
 
     @ToolbarContentBuilder private func actions(_ file: ShownFile, _ shown: FileContent) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) { moreMenu(file, shown) }
-        ToolbarItemGroup(placement: .bottomBar) {
-            if file.opens {
-                Button { openOnMac(file) } label: { AppLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer", textStyle: .body) }
-                    .disabled(opening)
-                    .accessibilityIdentifier("file.openOnMac")
-            }
-            Spacer()
-            if let local: URL = shown.exportURL {
-                ShareLink(item: local) {
-                    AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
+        if !isMedia(shown) {
+            ToolbarItemGroup(placement: .bottomBar) {
+                if file.opens {
+                    Button { openOnMac(file) } label: { AppLabel(String(localized: "Open on Mac", comment: "File preview: opens the file in its application on the Mac"), systemImage: "desktopcomputer", textStyle: .body) }
+                        .disabled(opening)
+                        .accessibilityIdentifier("file.openOnMac")
                 }
-                Button { saving = local } label: { AppLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder", textStyle: .body) }
+                Spacer()
+                if let local: URL = shown.exportURL {
+                    ShareLink(item: local) {
+                        AppLabel(String(localized: "Share", comment: "Long press on a link or a file preview: the share sheet"), systemImage: "square.and.arrow.up", textStyle: .body)
+                    }
+                    Button { saving = local } label: { AppLabel(String(localized: "Save to Files", comment: "File preview: saves a copy in the Files app"), systemImage: "folder", textStyle: .body) }
+                }
             }
         }
+    }
+
+    private func isMedia(_ shown: FileContent) -> Bool {
+        if case .media = shown { return true }
+        return false
     }
 
     private func openOnMac(_ file: ShownFile) {
@@ -429,37 +458,6 @@ struct FilePreviewSheet: View {
                 failure.map { (.failure, $0) }
                 ?? (.info, String(localized: "Opened on your Mac.", comment: "File preview: the file opened in its application on the Mac"))
         }
-    }
-}
-
-/// A video or a sound of the Mac in the preview sheet, played with the system's controls as soon as it shows, as the
-/// chat's player does (`MediaPlayerScreen`): a sound shows the controls over the sheet's colour.
-struct FileMediaPlayer: View {
-    let asset: AVURLAsset
-    let video: Bool
-    let label: String
-    @State private var player: AVPlayer = AVPlayer()
-    /// What the audio session was before the player took it: put back when the sheet closes.
-    @State private var before: AudioSessionState?
-
-    var body: some View {
-        // Clipped to its frame: the player's view otherwise draws under the sheet's bar, over the file's name.
-        VideoPlayer(player: player)
-            .background(video ? Color.black : Tone.sheet)
-            .clipped()
-            .accessibilityLabel(label)
-            .accessibilityIdentifier(video ? "file.video" : "file.audio")
-            .onAppear {
-                // Played as a movie is: the Ring/Silent switch does not mute it.
-                before = AudioSessionState.take(for: .playback)
-                player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
-                player.play()
-            }
-            .onDisappear {
-                player.pause()
-                player.replaceCurrentItem(with: nil)
-                before?.restore()
-            }
     }
 }
 
@@ -587,15 +585,15 @@ extension AppModel {
         }
     }
 
-    /// A copy of a video or a sound of the Mac kept as a file on the phone, for Save to Files: the player streams it and
+    /// A copy of a video or a sound of the Mac kept as a file on the phone, for export: the player streams it and
     /// keeps none. It is written to disk as it arrives, at most `phoneMediaSaveBytes`, and stopped when the task that asks
     /// is cancelled; a copy that fails, is cancelled or is too long leaves no file behind (item 2849).
-    func keptMedia(_ file: ShownFile) async -> Result<URL, FileFailure> {
+    func keptMedia(_ file: ShownFile, thread: String?) async -> Result<URL, FileFailure> {
         guard file.size <= phoneMediaSaveBytes else { return .failure(FileFailure(words: tooLargeWords)) }
         guard let api: DaemonAPI = settingsAPI else { return .failure(FileFailure(words: fileFailureWords(.transport(path: file.path, underlying: URLError(.notConnectedToInternet))))) }
         let destination: URL = keptFileDestination(named: file.name)
         do throws(MediaSaveFailure) {
-            try await api.saveFileMedia(path: file.path, to: destination, limit: phoneMediaSaveBytes)
+            try await api.saveFileMedia(path: file.path, thread: thread, to: destination, limit: phoneMediaSaveBytes)
             return .success(destination)
         } catch {
             // The file is gone already; its folder of its own goes too.
@@ -612,6 +610,13 @@ extension AppModel {
         }
     }
 
+    /// Retry after a player failure: ask the current connection for a new authenticated asset.
+    func freshFileAsset(_ file: ShownFile, thread: String?) async -> Result<AVURLAsset, FileFailure> {
+        guard let api = settingsAPI else { return .failure(FileFailure(words: fileFailureWords(.transport(path: file.path, underlying: URLError(.notConnectedToInternet))))) }
+        do throws(DaemonRequestError) { return .success(try await mediaAsset(api, file.path, thread)) }
+        catch { return .failure(FileFailure(words: fileFailureWords(error))) }
+    }
+
     /// The asset a video or a sound of the Mac plays from, streamed in ranges with the phone's key.
     private func mediaAsset(_ api: DaemonAPI, _ path: String, _ thread: String?) async throws(DaemonRequestError) -> AVURLAsset {
         let media: (url: URL, headers: [String: String]) = try await api.fileMedia(path: path, thread: thread)
@@ -621,34 +626,6 @@ extension AppModel {
 
     private var tooLargeWords: String {
         String(localized: "The file is too large for the phone; open it on the Mac.", comment: "File preview: an image or a PDF too large to show")
-    }
-}
-
-/// The one copy of a video or a sound that may be made at a time for Save to Files (item 2849): a second ask while one is
-/// at work does nothing, and closing the sheet cancels the one at work.
-@MainActor @Observable final class MediaSaveSlot {
-    private var task: Task<Void, Never>?
-    /// Which start the task is of, so that one that was cancelled does not clear the slot of the next.
-    private var generation: Int = 0
-
-    var isBusy: Bool { task != nil }
-
-    /// Starts `work` unless one is already at work; whether it did.
-    @discardableResult func start(_ work: @escaping @MainActor () async -> Void) -> Bool {
-        guard task == nil else { return false }
-        generation += 1
-        let mine: Int = generation
-        task = Task { @MainActor in
-            await work()
-            if generation == mine { task = nil }
-        }
-        return true
-    }
-
-    func cancel() {
-        generation += 1
-        task?.cancel()
-        task = nil
     }
 }
 
