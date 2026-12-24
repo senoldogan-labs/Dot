@@ -424,38 +424,37 @@ Both modes share what follows.
   Given `refs` of the latest snapshot (at most 20, item 738), the script is a function called with
   their elements, in that order, in the frame they are in (`browser_eval(script="(el) => el.click()", refs=["e12"])`),
   as the `args` of Chrome DevTools' `evaluate_script` are: it reaches the very element a step points at without a
-  selector written for it. Given `selector` instead of `refs` (item 781), the script gets the first element the CSS
-  selector matches, in the same call: `browser_eval(script="(el) => el.click()", selector="button[aria-label='Send']")`
-  is the Fast-Track click a snapshot, a find and a step would take three calls to reach.
   selector written for it, as a button that a click of `browser_act` does not move because it listens for other events
-  (some of Slack's). A ref gone since the snapshot, of another shape, or refs of two frames fail the call with what to
-  do. A page that answers nothing fails that lookup within two seconds, as a step does; one that has answered is given
-  as long as an action to hand the element over, so a busy Chrome is not told the page is stuck. A script that throws
-  fails the call with its message; one still running when the wait ends goes on in the page,
-  and the call says so. A script runs only on the origin its call was asked for (item 3711): when the tab has gone to
-  another site by the time the script would start, as while an approval waited, nothing runs and the call fails.
-  The page is settled after every script as after a step, so a script that leads the tab elsewhere
-  lets it land, also when the page answers after the script's value came back (item 270), and says where, and the URL
-  rules hold after it as after a step: a forbidden address resets the tab and fails the call. The value is fenced as the
-  page's text and makes the run untrusted. As an action it is a click of medium risk on the tab's page: the aggressive
-  and balanced presets allow it, the cautious preset asks, a research run does not have it and a `yolo` run does it
-  without asking. What the script does inside the page is not checked or paced action by action, as `browser_act`'s
-  steps are; what its page sends meanwhile other than reads (a request that is not GET, HEAD or OPTIONS: a form, a
-  site's API called with the page's session) is said with its value and in the run's log (`browser_script_sent`), its
-  method, host and path and how many times (item 741), and nothing of it is held back or asked about; its words are read
-  for a secret, as a command line's are: in a run that read outside content, a script that carries a key or a secret Dot
-  holds is refused in every mode, `yolo` too (item 561, *No secret out* in [Safety](safety.md#safety)). In every mode,
-  `yolo` and free mode too, its press on a control that pays as `browser_act` judges a click (a button or link such as
-  "Pay now" or "Place order") is stopped in the page, also one a timer it left makes later, and the call fails (item
-  2976, *A page script presses no control that pays* in [Safety](safety.md#safety)): the run presses that button with
-  `browser_act`. Outside `yolo`
-  it is refused on a page that holds a password, one-time-code or card field, in any frame (a script reads a field's
-  value whole, one Chrome filled in too), and from then on no text a browser tool of that chat gives back shows the
-  values of the site's cookies, the ones long enough to be a session (a plain word such as `dismissed` is no session):
-  they read `[hidden]` in the script's value, in its error, in where it led the tab and in what a later tool reads, and
-  the judges and the log lines that name a refused address do not have them either (item 533); a screenshot shows a page
-  as pixels, so a cookie a script wrote into its text shows there. It takes the place of AppleScript's `execute
-  javascript`, which lands in the front window of whichever Chrome macOS picks when several run (item 263).
+  (some of Slack's). Given `selector` instead of `refs` (item 781), the script gets the first element the CSS selector
+  matches, in the same call: `browser_eval(script="(el) => el.click()", selector="button[aria-label='Send']")` is the
+  Fast-Track click a snapshot, a find and a step would take three calls to reach. A ref gone since the snapshot, of
+  another shape, or refs of two frames fail the call with what to do. A page that answers nothing fails that lookup
+  within two seconds, as a step does; one that has answered is given as long as an action to hand the element over, so a
+  busy Chrome is not told the page is stuck. A script that throws fails the call with its message; one still running
+  when the wait ends goes on in the page, and the call says so. A script runs only on the origin its call was asked for
+  (item 3711): when the tab has gone to another site by the time the script would start, as while an approval waited,
+  nothing runs and the call fails. The page is settled after every script as after a step, so a script that leads the
+  tab elsewhere lets it land, also when the page answers after the script's value came back (item 270), and says where,
+  and the URL rules hold after it as after a step: a forbidden address resets the tab and fails the call. The value is
+  fenced as the page's text and makes the run untrusted. As an action it is a click of medium risk on the tab's page:
+  the aggressive and balanced presets allow it, the cautious preset asks, a research run does not have it and a `yolo`
+  run does it without asking. What the script does inside the page is not checked or paced action by action, as
+  `browser_act`'s steps are; what its page sends meanwhile other than reads (a request that is not GET, HEAD or OPTIONS:
+  a form, a site's API called with the page's session) is said with its value and in the run's log
+  (`browser_script_sent`), its method, host and path and how many times (item 741), and nothing of it is held back or
+  asked about; its words are read for a secret, as a command line's are: in a run that read outside content, a script
+  that carries a key or a secret Dot holds is refused in every mode, `yolo` too (item 561, *No secret out* in
+  [Safety](safety.md#safety)). In every mode, `yolo` and free mode too, its press on a control that pays as
+  `browser_act` judges a click (a button or link such as "Pay now" or "Place order") is stopped in the page, also one a
+  timer it left makes later, and the call fails (item 2976, *A page script presses no control that pays* in
+  [Safety](safety.md#safety)): the run presses that button with `browser_act`. Outside `yolo` it is refused on a page
+  that holds a password, one-time-code or card field, in any frame (a script reads a field's value whole, one Chrome
+  filled in too), and from then on no text a browser tool of that chat gives back shows the values of the site's
+  cookies, the ones long enough to be a session (a plain word such as `dismissed` is no session): they read `[hidden]`
+  in the script's value, in its error, in where it led the tab and in what a later tool reads, and the judges and the
+  log lines that name a refused address do not have them either (item 533); a screenshot shows a page as pixels, so a
+  cookie a script wrote into its text shows there. It takes the place of AppleScript's `execute javascript`, which lands
+  in the front window of whichever Chrome macOS picks when several run (item 263).
 - `browser_scroll` turns the mouse wheel over the page's centre, or over a scroll container it names, and reads the
   page once the wheel has moved it and it stands still (item 1029): a wheel lands after the call that sends it, late on
   a busy Mac, where a page read too soon said "no change". A wheel that moves nothing (a page at its end), or a page

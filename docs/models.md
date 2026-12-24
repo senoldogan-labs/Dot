@@ -34,15 +34,14 @@ a compaction (the run's own model writes it when the main model gives none; see 
 (item 536), the live line's few words of what a task is doing (item 2555, [Runs](runs.md)), a chat's title and a task's
 first words, the description of an image a tool returns when the run's model cannot see it, a new bot's instructions
 from its name and brief ([Bots](agents-and-campaigns.md#bots)), the check of a run against its goal, the second opinion
-and the answers to the policy's questions in `auto` approvals ([Safety](safety.md)), a skill saved at your word, the
-look of Dot's initiative ([Dot comes to you](proactive.md)) and a meeting's notes. A choice of the default model holds
-from the next call of that work on, with no restart (a run
-under way keeps the model it started with for its goal check, its second opinion and its approvals). The goal check,
-the second opinion and the approvals are asked of the same model that does the work when it is the main
-model, which is the weaker check; when the run's model cannot answer them the models of `standby` are asked in turn
-(below). What these questions are sent has the secrets Dot holds and the ones it recognises masked, as the model may be
-another provider's. A bot's instructions are one question with no action, so a main model of the Claude plan can write
-them too (it answers single questions).
+and the answers to the policy's questions in `auto` approvals ([Safety](safety.md)), a skill saved at your word and the
+look of Dot's initiative ([Dot comes to you](proactive.md)). A choice of the default model holds from the next call of
+that work on, with no restart (a run under way keeps the model it started with for its goal check, its second opinion
+and its approvals). The goal check, the second opinion and the approvals are asked of the same model that does the work
+when it is the main model, which is the weaker check; when the run's model cannot answer them the models of `standby`
+are asked in turn (below). What these questions are sent has the secrets Dot holds and the ones it recognises masked, as
+the model may be another provider's. A bot's instructions are one question with no action, so a main model of the Claude
+plan can write them too (it answers single questions).
 
 A model chosen for the message, the chat, the schedule or the agent takes precedence over `main`; the order is the
 message's choice, then the chat's, then the agent's, then `main`. A helper inherits its parent's model; a model for it

@@ -562,68 +562,62 @@ yolo and free mode are what keep runs off those files.
    into it or send it on. Any other pattern is shown as it is, whole where the rule lets Dot act, for it is more or
    less than words: a boundary at one end of a word only (it fits "git pushes" and not "digit push"), whole words in
    one alternative and the letters anywhere in another, a boundary beside a sign, a character that is not printed, a
-   space that is not the plain one. A rule has its switch, its delete and its **Details**: the tool, the pattern, why,
-   and how it was used. A rule that an earlier enabled rule fits wherever it fits (no
-   expression, or the same one, on a tool pattern that takes in its own: `*`, the same pattern, or one that matches its
-   plain tool name) never decides, nor does a rule that one handing the step
-   to you fits wherever it fits, wherever that one stands, while a hand-off is kept from deciding only by an earlier
-   hand-off; the phone marks it *Never used* (items 449 and 481); whether two different expressions overlap it does not
-   tell. Under a rule's Details, the phone says how it was used on the steps of the last 30 days, with today's
-   rules (`GET /api/rules/usage`, item 473): how many steps it fits, how many it decides (as the first rule to fit, or
-   as a hand-off wherever it stands), how many of those ran in yolo runs or were settled before any rule, and which
-   rules decide the others. Before a rule is added it is tried on the steps of past runs (`POST /api/rules/preview`,
-   item 469), as the policy matches rules, but on the step's summary and target alone (a past page script's record
-   keeps its start, not the whole script the policy reads, item 985, and no record keeps what a command was handed, so
-   a rule for `find` counts a past `find . -delete` it would not decide, item 3775), and nothing is written: a line says how many of
-   the things Dot did in the
-   last 30 days it fits, and under the draft's Details **Test on the last 30 days** gives the whole of it, again once a
-   part is changed: how many steps it fits and which earlier rules
-   decide some of them first. Of the rest, it counts apart the steps of yolo runs, which ask nothing whatever the rules
-   say, and those settled before any rule is read, by the checks above that no rule changes (money, credentials,
-   messages and posts, a login from your 1Password or Dot's vault, Dot's own files, the always-on review,
-   a research run, a spend within its caps; a rule that hands the step to you does take the place of the question
-   about a message, a post, a login or a spend). The steps it would decide it
-   compares with what was decided then: the decision a step's record keeps since item 468, or for a step the gate did
-   not let through (refused, declined, handed to you), what the policy said of it before, in the `policy` event of its
-   call. It says how many would ask more, how many less and how many the same, with the taint the gate weighed then
-   (kept since item 474; for an older step, the run's taint before its result): an allow rule still asks about a step
-   that reaches outside while the run is tainted. A step with no decision on record (held by another run, refused by the
-   model that judged it, from before item 468, or an OpenCode agent's that ran before item 474 or that the gate did not let
-   through) is counted as such. Then come the newest steps it fits, each leading to its run. A drafted rule is tried at
-   once. A try-out reads at most 20,000 steps and two seconds, the newest first, and says so when it read only those; a
-   pattern that takes too long on a past step stops it, with that said, as the daemon would refuse the step. Only steps
-   still in the database count, and a batch of browser or desktop steps is one step, as its record keeps it. A rule is
-   said in your own words, in the box "When Dot wants to" ("run git status and git diff") and the choice "It should":
-   the two are one sentence ("When Dot wants to run git status and git diff, it should do it without asking me.") for
-   the main model, which drafts the rule's parts, the tool, the answer and the commands or words the
-   action must mention, and Dot writes the expression from them, so that a rule that lets Dot run a command fits it
-   run alone with plain arguments (after a `cd` at most; nothing chained to it, substituted into it or sent on with
-   `|` or `>`), and only while the command does its own work: when an argument makes it delete, write or run
-   something your words do not name (`find ~/Documents -exec rm -rf {} +` or `find . -delete` under a rule for `find`,
-   `tar --to-command`, `sort --compress-program`, `git rebase --exec`, `env rm -rf`, `uv run rm -rf`), the rule is
-   passed over and the other rules and the preset decide; name it to allow it ("find . -delete", item 3775). For a
-   command that is there to run others (`env`, `uv run`), that is so only when what it runs is flagged or of high
-   risk, so `uv run pytest` stays allowed. A rule that stops Dot fits the command or the word wherever the action
-   mentions it, as a whole word (`x.com` does not fit `netflix.com`), its edges told as the engine that matches it tells a word character
-   (`x²` fits "run x² now", item 629). So a word that ends in a vowel sign, as Thai and Hindi words often do, is a
-   whole word as any other: in a script written without spaces, a rule that stops Dot at it does not fit it inside
-   running text. A rule that lets Dot act in the shell is made from commands only: a draft
-   that gives words for it (for the shell, or for `*`, which covers it) is refused and the main model asked once
-   more, since a word fits `git push; anything` as well as `git push` (item 561). The same goes for the AppleScript
-   tool (`apple_script`, or a pattern that covers it), which runs shell lines with `do shell script`: a word fits a
-   script that runs a command outside the workspace as well, and the tool has no form for commands, so a rule that lets
-   Dot act in it is for every use of the tool. The draft is read back as a sentence from its expression, "Dot
-   understood: When Dot wants to run “git status” (with plain arguments, after changing folder at most), it goes ahead
-   without asking.", its description the sentence the drafter wrote ("For “git status” run alone in the shell, with
-   plain arguments (after a cd at most): Dot does it without asking."), with its parts under Details, to be changed
-   (its answer is the choice you made until another part is changed, since the drafter writes the expression for that
-   answer); it applies once you say **Add it**, and **Change the words** goes back to the box. A draft whose answer is
-   not the one you chose (you chose *Ask me first* and the model drafted a rule that lets Dot act) is not offered, and
-   nothing is added: the answer says what it understood and what you chose. Words that cover every action ("Dot can run
-   everything without asking me") draft a rule for every tool ("For every use of any tool: Dot does it without
-   asking."), which the protections that are always on still bound; words that make no rule are answered with the
-   reason, in English, and the words stay in the box, The words and the choice stay as they were while a draft is read
-   or waits to be added.
+   space that is not the plain one. A rule has its switch, its delete and its **Details**: the tool, the pattern and,
+   while it is on, how many steps it decided. A rule that an earlier enabled rule fits wherever it fits (no expression,
+   or the same one, on a tool pattern that takes in its own: `*`, the same pattern, or one that matches its plain tool
+   name) never decides, nor does a rule that one handing the step to you fits wherever it fits, wherever that one
+   stands, while a hand-off is kept from deciding only by an earlier hand-off; the phone marks it *Never used* (items
+   449 and 481); whether two different expressions overlap it does not tell. For an enabled rule the phone says how many
+   steps of the last 30 days it decided; `GET /api/rules/usage` (item 473) says how each enabled rule was used, with
+   today's rules: how many steps it fits, how many it decides (as the first rule to fit, or as a hand-off wherever it
+   stands), how many of those ran in yolo runs or were settled before any rule, and which rules decide the others.
+   Before a rule is added it is tried on the steps of past runs (`POST /api/rules/preview`, item 469), as the policy
+   matches rules, but on the step's summary and target alone (a past page script's record keeps its start, not the whole
+   script the policy reads, item 985, and no record keeps what a command was handed, so a rule for `find` counts a past
+   `find . -delete` it would not decide, item 3775), and nothing is written: the phone says how many steps of the last
+   30 days it would have matched and how many of them it would decide. The route answers more: how many steps the rule
+   fits and which earlier rules decide some of them first. Of the rest, it counts apart the steps of yolo runs, which
+   ask nothing whatever the rules say, and those settled before any rule is read, by the checks above that no rule
+   changes (money, credentials, messages and posts, a login from your 1Password or Dot's vault, Dot's own files, the
+   always-on review, a research run, a spend within its caps; a rule that hands the step to you does take the place of
+   the question about a message, a post, a login or a spend). The steps it would decide it compares with what was
+   decided then: the decision a step's record keeps since item 468, or for a step the gate did not let through (refused,
+   declined, handed to you), what the policy said of it before, in the `policy` event of its call. It says how many
+   would ask more, how many less and how many the same, with the taint the gate weighed then (kept since item 474; for
+   an older step, the run's taint before its result): an allow rule still asks about a step that reaches outside while
+   the run is tainted. A step with no decision on record (held by another run, refused by the model that judged it, from
+   before item 468, or an OpenCode agent's that ran before item 474 or that the gate did not let through) is counted as
+   such. Then come the newest steps it fits, each with its run. A drafted rule is tried at once. A try-out reads at most
+   20,000 steps and two seconds, the newest first, and says so when it read only those; a pattern that takes too long on
+   a past step stops it, with that said, as the daemon would refuse the step. Only steps still in the database count,
+   and a batch of browser or desktop steps is one step, as its record keeps it. A rule is said in your own words, in the
+   box "When Dot wants to" ("run git push"), with *Ask me first* or *Leave it to me* chosen under it: the two are one
+   sentence ("When Dot wants to run git push, it should ask me first.") for the main model, which drafts the rule's
+   parts, the tool, the answer and the commands or words the action must mention, and Dot writes the expression from
+   them, so that a rule that lets Dot run a command fits it run alone with plain arguments (after a `cd` at most;
+   nothing chained to it, substituted into it or sent on with `|` or `>`), and only while the command does its own work:
+   when an argument makes it delete, write or run something your words do not name (`find ~/Documents -exec rm -rf {} +`
+   or `find . -delete` under a rule for `find`, `tar --to-command`, `sort --compress-program`, `git rebase --exec`, `env
+   rm -rf`, `uv run rm -rf`), the rule is passed over and the other rules and the preset decide; name it to allow it
+   ("find . -delete", item 3775). For a command that is there to run others (`env`, `uv run`), that is so only when what
+   it runs is flagged or of high risk, so `uv run pytest` stays allowed. A rule that stops Dot fits the command or the
+   word wherever the action mentions it, as a whole word (`x.com` does not fit `netflix.com`), its edges told as the
+   engine that matches it tells a word character (`x²` fits "run x² now", item 629). So a word that ends in a vowel
+   sign, as Thai and Hindi words often do, is a whole word as any other: in a script written without spaces, a rule that
+   stops Dot at it does not fit it inside running text. A rule that lets Dot act in the shell is made from commands
+   only: a draft that gives words for it (for the shell, or for `*`, which covers it) is refused and the main model
+   asked once more, since a word fits `git push; anything` as well as `git push` (item 561). The same goes for the
+   AppleScript tool (`apple_script`, or a pattern that covers it), which runs shell lines with `do shell script`: a word
+   fits a script that runs a command outside the workspace as well, and the tool has no form for commands, so a rule
+   that lets Dot act in it is for every use of the tool. The draft is read back as its description, which Dot writes
+   from the parts ("For any shell command that mentions “git push”: Dot asks you first."), with its tool and pattern
+   under Details; it applies once you say **Add it**, and **Change the words** goes back to the box. A draft whose
+   answer is not the one you chose (you chose *Ask me first* and the model drafted a rule that lets Dot act) is not
+   offered, and nothing is added: the answer says what it understood and what you chose. Words that cover every action
+   ("Dot can run everything without asking me") draft a rule for every tool ("For every use of any tool: Dot does it
+   without asking."), which the protections that are always on still bound; words that make no rule are answered with
+   the reason, in English, and the words stay in the box, The words and the choice stay as they were while a draft is
+   read or waits to be added.
    
    A card of a question open now also offers **Always allow** (item 866):
    with it, your yes holds for the step's kind in that chat, its later runs and their delegated runs, and the steps
@@ -636,15 +630,15 @@ yolo and free mode are what keep runs off those files.
    chat asks again. No rule, model or run gives one, and none is given or used for money, a
    credential, a password manager's fill, Dot's own files, a hand-off, a question of the run's, a secret's card,
    or a step of a chat Dot opened on its own initiative:
-   the card shows no box, and the route refuses it (`POST /api/approvals/{id}/decision` with `remember`). A refusal
-   that is no question still refuses. **What it does not guard:** a run that has read outside content (a page, a mail,
-   a tool's answer) uses the yes too, your choice of 2026-10-31 ("okumuş olsa da sorma"): a mail it read could have it
-   send from the permitted webmail to whoever the mail names, unasked. A command's yes holds for its line, not for what
-   the line reads: a line that runs a script (`./send.sh`, `python3 send.py`) or takes its recipient from a file does
-   what that file says when it runs, and the run may change the file between two runs of the line. A yes is kept until
-   the chat is deleted; a rewind does not take it back. A step whose record masks a secret Dot holds never matches, and
-   is asked. A box ticked on the card of a run that no longer works in the daemon (it started again while the card
-   stood) gives that step's yes alone.
+   the card shows no **Always allow**, and the route refuses it (`POST /api/approvals/{id}/decision` with `remember`). A
+   refusal that is no question still refuses. **What it does not guard:** a run that has read outside content (a page, a
+   mail, a tool's answer) uses the yes too, your choice of 2026-10-31 ("okumuş olsa da sorma"): a mail it read could
+   have it send from the permitted webmail to whoever the mail names, unasked. A command's yes holds for its line, not
+   for what the line reads: a line that runs a script (`./send.sh`, `python3 send.py`) or takes its recipient from a
+   file does what that file says when it runs, and the run may change the file between two runs of the line. A yes is
+   kept until the chat is deleted; a rewind does not take it back. A step whose record masks a secret Dot holds never
+   matches, and is asked. **Always allow** tapped on the card of a run that no longer works in the daemon (it started
+   again while the card stood) gives that step's yes alone.
 7. *The preset* decides everything that is left; in the approval mode `supervised` an action it allows still asks you
    when it changes something (see [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)):
 

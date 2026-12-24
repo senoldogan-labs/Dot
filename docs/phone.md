@@ -12,18 +12,18 @@ in an answer's sheet (hold the answer, item 1064) reads it in the language chose
 
 A message shows no buttons under it on the phone (item 1064), only the reactions that stand on it: hold a message (about
 half a second) and the chat dims and blurs behind it while the message stands sharp where it was (item 2449): over a
-message of Dot's float its seven reactions in a round bar, a thumb's size each, with a "…" that
-lists what each does in the menu's place; under the message a round menu says when it was sent and how long its work
-took, then what the message can do, a row each: copy it, select its text (a hold no longer selects it; the words
-selected so take the phone's own Copy menu), quote it, read it aloud, show its steps, edit from here (your own), open
-its task. The group moves only as far as the screen needs, and a message taller than the room left shows its start.
-Every message can be copied there: what Dot said between steps, and your message while its run works, whose controls
-are kept back, have Copy the text (item 1226). A press on the dim closes it. A reaction does on the phone what
-it does elsewhere: a 👎 on a run at work reaches it, a ✋ holds it until you write, a 📌 keeps the message as a note
-(item 586; see [Reactions](runs.md#reactions-on-dots-messages)). A drag of the chat to the left (item 2450) slides its
-rows a little to the left and shows the time each message of yours and of Dot's was written (18:43) in a column at the
-right; letting go springs them back. A scroll, a pinch, a drag to the right and a drag that begins in a table or a block
-of code that scrolls across stay theirs.
+message of Dot's float its six reactions in a round bar, a thumb's size each, with a "…" that lists what each does in
+the menu's place; under the message a round menu says when it was sent and how long its work took, then what the message
+can do, a row each: copy it, select its text (a hold no longer selects it; the words selected so take the phone's own
+Copy menu), quote it, read it aloud, show its steps, edit from here (your own), open its task. The group moves only as
+far as the screen needs, and a message taller than the room left shows its start. Every message can be copied there:
+what Dot said between steps, and your message while its run works, whose controls are kept back, have Copy the text
+(item 1226). A press on the dim closes it. A reaction does on the phone what it does elsewhere: a 👎 on a run at work
+reaches it, a ✋ holds it until you write, a 📌 keeps the message as a note (item 586; see
+[Reactions](runs.md#reactions-on-dots-messages)). A drag of the chat to the left (item 2450) slides its rows a little to
+the left and shows the time each message of yours and of Dot's was written (18:43) in a column at the right; letting go
+springs them back. A scroll, a pinch, a drag to the right and a drag that begins in a table or a block of code that
+scrolls across stay theirs.
 
 The phone reaches the Dot on your Mac through your own Tailscale network. Setting it up is done on the Mac, in [Dot
 Pair](#dot-pair-the-macs-pairing-window-item-3137), which says the one step left (Tailscale, **Set up**, a restart),
