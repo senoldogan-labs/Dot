@@ -298,6 +298,16 @@ def _closed_page(url: str) -> Page:
     return cast(Page, _ClosedPage(url))
 
 
+async def _answered(browser: BrowserSession) -> None:
+    """Wait until everything the browser began to answer is through (item 4150). ``asyncio.wait`` gives the loop a turn
+    also when all of it is done already, and only in that turn does a finished task leave the set; ``asyncio.gather``
+    gives none, so a loop over it never ended."""
+    while browser._answering:
+        done, _ = await asyncio.wait(browser._answering)
+        for task in done:
+            task.result()
+
+
 async def test_a_download_saved_for_a_chat_with_no_tab_left_is_noted_on_its_next_tab(tmp_path: Path) -> None:
     """Item 4017: the opener is gone too, so no open tab can carry the saved file's note; the chat's next tab does."""
     config = load_default_config()
@@ -311,8 +321,7 @@ async def test_a_download_saved_for_a_chat_with_no_tab_left_is_noted_on_its_next
 
     cast(Any, browser)._register = register
     await browser._take_in(page, Lineage(thread, thread.cleaned), None)
-    while browser._answering:
-        await asyncio.gather(*browser._answering)
+    await _answered(browser)
     assert (tmp_path / "held.txt").read_bytes() == b"held"
     assert thread.tabs == []
 
@@ -412,8 +421,7 @@ async def test_a_held_download_is_saved_when_the_tabs_setup_fails(
     with pytest.raises(BrowserError, match="guard"):
         await browser._register(Tab(page=page, lineage=Lineage(thread, thread.cleaned)))
     await asyncio.wait_for(download.saved.wait(), 5)
-    while browser._answering:
-        await asyncio.gather(*browser._answering)
+    await _answered(browser)
     assert (tmp_path / "held.txt").read_bytes() == b"held"
     assert not download.cancelled.is_set()
 
@@ -488,8 +496,7 @@ async def _told_tab_closes_during_the_save(
     opened.closed = True
     thread.remove(opener)
     gate.set()
-    while browser._answering:
-        await asyncio.gather(*browser._answering)
+    await _answered(browser)
     assert (tmp_path / "held.txt").read_bytes() == b"held"
     return browser, thread, opener, other if keep_other else None
 
