@@ -98,6 +98,7 @@ struct BotProfile: View {
                             title: String(localized: "Chat with \(bot.record.name)", comment: "Agents: opens a chat with the agent; the argument is its name"),
                             busy: opening, open: { openChat(bot) })
                         : nil,
+                    openThread: open,
                     face: {
                         if bot.isDot && showsMascot {
                             DotMascot(

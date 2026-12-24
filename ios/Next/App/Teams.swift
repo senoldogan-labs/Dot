@@ -51,6 +51,7 @@ struct GroupProfile: View {
                     comment: "Group profile: what the Notifications switch does"),
                 // A team has one main chat (item 2650): Start fresh, there while it has one to leave.
                 start: .startFresh(team.home == nil ? nil : { startFresh() }),
+                openThread: open,
                 face: { TeamFaces(members: teamMembers(team), size: profileFaceSize, most: 3) },
                 notices: { notices },
                 configure: { configure },

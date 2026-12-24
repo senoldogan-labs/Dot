@@ -14801,7 +14801,7 @@
       }
     },
     "Name": {
-      "comment": "New group chat: the field of its name\nRename alert: the field of the chat's new name\nSchedule edit: the name\nThis Mac: the Mac's name",
+      "comment": "Library sort: A to Z by the item's name\nNew group chat: the field of its name\nRename alert: the field of the chat's new name\nSchedule edit: the name\nThis Mac: the Mac's name",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15321,6 +15321,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni sürüm bekliyor: %@"
+          }
+        }
+      }
+    },
+    "Newest": {
+      "comment": "Library sort: the most recent items first",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yeni"
           }
         }
       }
@@ -17192,6 +17203,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eski sürüm"
+          }
+        }
+      }
+    },
+    "Oldest": {
+      "comment": "Library sort: the earliest items first",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En eski"
           }
         }
       }
@@ -23512,6 +23534,17 @@
         }
       }
     },
+    "Sort": {
+      "comment": "Library: how the rows are ordered",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sırala"
+          }
+        }
+      }
+    },
     "Source": {
       "comment": "Change sheet: a Markdown file shown as it is written\nPlugins: where the plugin comes from",
       "localizations": {
@@ -27126,6 +27159,17 @@
         }
       }
     },
+    "This file could not be read just now.": {
+      "comment": "Library: a file the Mac could not read, without proving it gone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu dosya şu anda okunamadı."
+          }
+        }
+      }
+    },
     "This file is no longer available.": {
       "comment": "Library: a file the Mac proved is gone",
       "localizations": {
@@ -30187,7 +30231,7 @@
       }
     },
     "Writing": {
-      "comment": "Capsule: the run's model is writing its words\nVoiceOver, the mascot's state: Dot writes a message or a file",
+      "comment": "Capsule: the run's model is writing its words\nVoiceOver, the mascot's state: Dot writes a message or a file\nWork line: the run is writing its words, which stay hidden until they are whole",
       "localizations": {
         "tr": {
           "stringUnit": {

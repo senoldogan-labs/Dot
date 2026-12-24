@@ -71,6 +71,8 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
     var gallery: ProfileGallery? = nil
     /// Chat with the bot; `nil` (a group chat, a bot with nothing to open) draws none.
     var openChat: ProfileChatRow? = nil
+    /// Opens a chat of this profile, for a Library row's origin chat.
+    var openThread: ((String) -> Void)? = nil
     @ViewBuilder let face: () -> Face
     @ViewBuilder let notices: () -> Notices
     @ViewBuilder let configure: () -> Configure
@@ -132,7 +134,12 @@ struct ProfileLayout<Face: View, Notices: View, Configure: View, ChatsList: View
             .buttonStyle(RowPressStyle())
             .accessibilityIdentifier("profile.library")
             .sheet(isPresented: $showsLibrary) {
-                LibraryScreen(close: { showsLibrary = false })
+                LibraryScreen(close: { showsLibrary = false }) { item in
+                    showsLibrary = false
+                    let origin = libraryOrigin(item)
+                    model.galleryShow = GalleryShow(thread: origin.threadId, item: origin.galleryItem)
+                    openThread?(origin.threadId)
+                }
             }
             if let latest = chats.first {
                 Button { library = latest.id } label: {

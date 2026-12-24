@@ -225,6 +225,8 @@
         private static let scheduleChanges = Mutex((offerAnswered: false, plantsMade: false))
         /// Whether the note about the owner saved from a page was said to be right (item 2297).
         nonisolated(unsafe) static var aboutChecked: Bool = false
+        /// Library rows the fixture has saved, by canonical item id: saved id and whether it is pinned.
+        nonisolated(unsafe) static var librarySaved: [String: (String, Bool)] = [:]
         /// Whether Start fresh left the team Desk's main chat (item 2650).
         nonisolated(unsafe) static var deskFresh: Bool = false
         /// Scout's approvals and effort as its page last picked them (item 3613); reset with each scene.
@@ -546,6 +548,19 @@
             // The Library (item 4118): media, a shown page and a file, one of them proved missing.
             case ("GET", "/api/library"):
                 return (200, libraryJSON(now: now))
+            case ("POST", _) where path.hasPrefix("/api/threads/") && path.contains("/gallery/") && path.hasSuffix("/save"):
+                let itemId = path.split(separator: "/").dropLast().last.map(String.init) ?? ""
+                let savedId = "saved_\(itemId)"
+                Self.librarySaved[itemId] = (savedId, Self.librarySaved[itemId]?.1 ?? false)
+                return (200, #"{"id":"\#(savedId)","thread_id":"thr_fixture","title":"\#(itemId)","kind":"file","pinned_at":null,"created_at":\#(now),"updated_at":\#(now),"revision":1,"page_id":"asset_\#(itemId)"}"#)
+            case ("PATCH", _) where path.hasPrefix("/api/saved/saved_"):
+                let savedId = String(path.dropFirst("/api/saved/".count))
+                let pinned = ((try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: Bool])?["pinned"] ?? true
+                if let itemId = Self.librarySaved.first(where: { $0.value.0 == savedId })?.key {
+                    Self.librarySaved[itemId] = (savedId, pinned)
+                }
+                let pinValue = pinned ? "\(now)" : "null"
+                return (200, #"{"id":"\#(savedId)","thread_id":"thr_fixture","title":"\#(savedId)","kind":"file","pinned_at":\#(pinValue),"created_at":\#(now),"updated_at":\#(now),"revision":1,"page_id":"asset"}"#)
             // A chat's gallery (item 3781): one file the fixture chat's first run made.
             case ("GET", _) where path.hasPrefix("/api/threads/") && path.hasSuffix("/gallery"):
                 return (
@@ -1018,17 +1033,29 @@
             let items: URLComponents? = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
             let shelf: String = items?.queryItems?.first { $0.name == "shelf" }?.value ?? "all"
             let query: String = items?.queryItems?.first { $0.name == "q" }?.value?.lowercased() ?? ""
-            func row(_ id: String, _ kind: String, _ name: String, _ shelf: String, missing: Bool, at: Double) -> String {
-                #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","size":1200,"at":\#(at),"run_id":"run_a","message_id":"r:run_a","source":"path","source_ref":"\#(name)","thumbnail_url":null,"download_url":"/api/files/download?item_id=\#(id)","thread_id":"thr_fixture","shelf":"\#(shelf)","missing":\#(missing),"pinned":false}"#
+            let sort: String = items?.queryItems?.first { $0.name == "sort" }?.value ?? "newest"
+            func row(
+                _ id: String, _ kind: String, _ name: String, _ shelf: String, missing: Bool, unavailable: Bool, at: Double
+            ) -> String {
+                let kept = Self.librarySaved[id]
+                let saved = kept != nil
+                let savedId = kept.map { "\"\($0.0)\"" } ?? "null"
+                let pinned = kept?.1 ?? false
+                return #"{"id":"\#(id)","kind":"\#(kind)","name":"\#(name)","size":1200,"at":\#(at),"run_id":"run_a","message_id":"r:run_a","source":"path","source_ref":"\#(name)","thumbnail_url":null,"download_url":"/api/files/download?item_id=\#(id)","thread_id":"thr_fixture","shelf":"\#(shelf)","missing":\#(missing),"unavailable":\#(unavailable),"saved":\#(saved),"saved_id":\#(savedId),"pinned":\#(pinned)}"#
             }
-            let all: [String] = [
-                row("lib_photo", "image", "harbour.png", "media", missing: false, at: now - 100),
-                row("lib_page", "file", "The plan", "links", missing: false, at: now - 200),
-                row("lib_notes", "file", "notes.txt", "files", missing: false, at: now - 300),
-                row("lib_gone", "file", "gone.txt", "files", missing: true, at: now - 400),
+            var all: [(String, String, Double)] = [
+                ("harbour.png", row("lib_photo", "image", "harbour.png", "media", missing: false, unavailable: false, at: now - 100), now - 100),
+                ("The plan", row("lib_page", "file", "The plan", "links", missing: false, unavailable: false, at: now - 200), now - 200),
+                ("notes.txt", row("lib_notes", "file", "notes.txt", "files", missing: false, unavailable: false, at: now - 300), now - 300),
+                ("locked.txt", row("lib_locked", "file", "locked.txt", "files", missing: false, unavailable: true, at: now - 350), now - 350),
+                ("gone.txt", row("lib_gone", "file", "gone.txt", "files", missing: true, unavailable: false, at: now - 400), now - 400),
             ]
-            let kept: [String] = all.filter { json in
-                (shelf == "all" || json.contains("\"shelf\":\"\(shelf)\"")) && (query.isEmpty || json.lowercased().contains(query))
+            if sort == "oldest" { all.sort { $0.2 < $1.2 } }
+            else if sort == "name" { all.sort { $0.0.localizedCaseInsensitiveCompare($1.0) == .orderedAscending } }
+            let kept: [String] = all.compactMap { name, json, _ in
+                let shelfOK = shelf == "all" || json.contains("\"shelf\":\"\(shelf)\"")
+                let queryOK = query.isEmpty || name.lowercased().contains(query) || json.lowercased().contains(query)
+                return shelfOK && queryOK ? json : nil
             }
             return #"{"items":[\#(kept.joined(separator: ","))],"next_before":null}"#
         }

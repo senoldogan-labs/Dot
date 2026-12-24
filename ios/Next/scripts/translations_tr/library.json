@@ -1,5 +1,9 @@
 {
   "Media": "Ortam",
   "Links": "Bağlantılar",
-  "This file is no longer available.": "Bu dosya artık yok."
+  "This file is no longer available.": "Bu dosya artık yok.",
+  "This file could not be read just now.": "Bu dosya şu anda okunamadı.",
+  "Newest": "En yeni",
+  "Oldest": "En eski",
+  "Sort": "Sırala"
 }
