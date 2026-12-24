@@ -172,6 +172,14 @@ final class EndHoldTests: XCTestCase {
         XCTAssertEqual(anchorWhenStepsGo(visible: ["steps:t:2"], drawn: drawn, surviving: surviving), "u:2", "steps at the end: the last row above them")
     }
 
+    /// Item 4023: a chat with no step row drawn keeps its place as it stands; turning "Show steps" off there
+    /// scrolls nothing, so no row is kept.
+    func testNoStepRowDrawnKeepsNothing() {
+        let drawn: [String] = ["u:1", "r:1", "u:2", "r:2"]
+        XCTAssertNil(anchorWhenStepsGo(visible: ["r:1", "u:2"], drawn: drawn, surviving: Set(drawn)), "nothing drawn goes away")
+        XCTAssertNil(anchorWhenStepsGo(visible: ["u:1"], drawn: drawn, surviving: Set(drawn + ["r:3"])), "a row since drawn takes nothing away")
+    }
+
     func testNoRowInSightOrNoneStayingKeepsNothing() {
         let drawn: [String] = ["u:1", "steps:t:1", "r:1"]
         XCTAssertNil(anchorWhenStepsGo(visible: [], drawn: drawn, surviving: ["u:1", "r:1"]), "the scroll said nothing yet")

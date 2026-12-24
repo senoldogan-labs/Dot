@@ -976,15 +976,19 @@ def _known_field_names() -> frozenset[str]:
 def _validation_words(error: ValidationError) -> str:
     """What did not validate and why, without the stored value, which may be the owner's words (item 4002). Only
     numbers and known field names are named (item 4009): any other name in a place can be a key of the stored
-    JSON itself — an unknown key of an object validated directly stands first — so it is shown as ``…``. The
-    message is the validator's own and names no input."""
+    JSON itself — an unknown key of an object validated directly stands first — so it is shown as ``…``. An
+    unknown key (``extra_forbidden``) is masked whatever it is called (item 4023): another model's field of
+    that name does not make it Dot's word here. The message is the validator's own and names no input."""
     known: frozenset[str] = _known_field_names()
 
-    def place(loc: tuple[object, ...]) -> str:
-        return ".".join(str(at) if isinstance(at, int) or at in known else "…" for at in loc)
+    def place(loc: tuple[object, ...], unknown_key: bool) -> str:
+        return ".".join(
+            str(at) if isinstance(at, int) or (at in known and not (unknown_key and index == len(loc) - 1)) else "…"
+            for index, at in enumerate(loc)
+        )
 
     return "; ".join(
-        ": ".join(part for part in (place(found["loc"]), found["msg"]) if part)
+        ": ".join(part for part in (place(found["loc"], found["type"] == "extra_forbidden"), found["msg"]) if part)
         for found in error.errors(include_input=False, include_url=False, include_context=False)
     )
 

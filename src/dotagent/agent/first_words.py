@@ -68,6 +68,7 @@ _OUTPUT_TOKENS: int = 600
 # The events that say the run has spoken: a line of a call, a call, the run's end. Its own words (a ``delta`` or an
 # ``assistant`` with text) are told by :func:`has_spoken`.
 _SPEAKING: frozenset[str] = frozenset({"narration", "tool_call", "run_finished", "approval_requested", "question_left"})
+_TELLING: frozenset[str] = _SPEAKING | {"delta", "assistant"}
 
 # The line speaks to the owner (item 2267): of the lines told to 2026-11-30 some spoke of "the user" ("Önce
 # kullanıcının listelediği üç işin metnini inceliyorum."), some as the owner ("İnternet sağlayıcımın ... trafiğimi"),
@@ -281,7 +282,7 @@ async def _tell(runtime: Runtime, run: RunRecord) -> None:
     the model does not answer in :data:`LINE_WAIT_S` (logged). Cancelled with the run."""
     bus: EventBus = runtime.bus
     fast_model: str = runtime.main_model.current()
-    async with bus.subscribe(run.id) as listening:
+    async with bus.subscribe_run_kinds(run.id, _TELLING) as listening:
         await bus.emit(run.id, FIRST_WORDS_EVENT, line_event("", None), True)
         spoken: asyncio.Task[None] = asyncio.ensure_future(_first_speech(listening.queue))
         asked: asyncio.Task[tuple[str, str] | None] = asyncio.ensure_future(

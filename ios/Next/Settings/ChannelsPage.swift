@@ -1,7 +1,7 @@
 import DotEngine
 import SwiftUI
 
-/// Settings › Channels (item 2208), the phone's side of the web's Settings › Channels: the iMessage channel as it stands
+/// Settings › Channels (item 2208): the iMessage channel as it stands
 /// (on or off, the numbers and addresses paired, what keeps it from working) with Check now, the switch that has a run
 /// started from a channel tell its progress. The channel's switch and its numbers are a way into Dot,
 /// which the daemon answers to the Mac's own token alone (item 670): the phone shows them and says where they are set.

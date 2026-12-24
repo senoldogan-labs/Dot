@@ -112,10 +112,12 @@ func keepsEndOverGrownInset(before: HeightFacts, now: HeightFacts, pinned: Bool,
 /// The row that stays in sight when "Show steps" goes off in This chat while the owner reads a long chat (item 4009):
 /// the step rows leave in one frame and the scroll keeps its offset, so without an anchor the reader lands rows later
 /// than the ones they were reading. The anchor is the topmost row in sight that the conversation still draws; a screen
-/// of steps alone keeps the next such row below them, or the last above them at the chat's end. `visible` is what the
-/// scroll last said was in sight, `drawn` the blocks drawn then in their order, `surviving` the blocks the conversation
-/// draws. Pure.
+/// of steps alone keeps the next such row below them, or the last above them at the chat's end. Where no drawn row
+/// goes away there is nothing to keep and the chat does not scroll (item 4023). `visible` is what the scroll last
+/// said was in sight, `drawn` the blocks drawn then in their order, `surviving` the blocks the conversation draws.
+/// Pure.
 func anchorWhenStepsGo(visible: [String], drawn: [String], surviving: Set<String>) -> String? {
+    guard drawn.contains(where: { !surviving.contains($0) }) else { return nil }
     let seen: Set<String> = Set(visible)
     if let anchor = drawn.first(where: { seen.contains($0) && surviving.contains($0) }) { return anchor }
     guard let last = drawn.lastIndex(where: { seen.contains($0) }) else { return nil }

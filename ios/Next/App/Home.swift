@@ -1531,7 +1531,7 @@ struct WritePickerSheet: View {
             VStack(alignment: .leading, spacing: Space.xl) {
                 if words.isEmpty { tiles }
                 if shown.isEmpty, !words.isEmpty {
-                    ContentUnavailableView.search(text: words).padding(.top, Space.xxl)
+                    SearchEmptyState(query: words)
                 } else if !shown.isEmpty {
                     // With every bot hidden the two tiles stand alone: no heading over an empty card (item 4003).
                     GroupedSection(header: String(localized: "Bots", comment: "Group chat: the bots of the team"), footer: nil) {

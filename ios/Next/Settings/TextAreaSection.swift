@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Settings › Appearance › one text area (item 2779): a line drawn in its font and size, the font (the ones the iPhone can
-/// draw) and the size as steps over the text size above, so that it stays Dynamic Type. The web's Settings › Appearance has
-/// the same three areas: the chat's answers and message box, the sidebar and the details panel.
+/// draw) and the size as steps over the text size above, so that it stays Dynamic Type.
 struct TextAreaSection: View {
     let area: TextArea
     let footer: String?

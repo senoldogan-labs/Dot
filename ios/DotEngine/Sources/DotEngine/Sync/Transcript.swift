@@ -436,12 +436,19 @@ struct TimelineMark: Equatable {
 
 /// Everything one run's rows are built from (`builtRuns`): while it is the same, its rows are.
 struct RunInputs: Equatable {
-    let run: RunRecord
-    let timeline: TimelineMark
+    let stored: StoredInputs
     let writing: String?
     let thinking: LiveThought?
     /// What its commands at work printed so far, by call.
     let printing: [String: String]
+}
+
+/// What a run's rows are built from but for what comes live: the words and the thinking being written, which only add
+/// rows at the end (`liveRows`), and what a command prints, which its own row takes (`printed`). While it is the same,
+/// `StoredRows` are, so a streamed word reads none of the run's events (item 3644).
+struct StoredInputs: Equatable {
+    let run: RunRecord
+    let timeline: TimelineMark
     /// The owner's spoken line of a Talk call while the run is open (item 2886), in place of its goal.
     let heard: HeardLine?
     let helpers: [HelperView]
@@ -456,16 +463,44 @@ struct RunInputs: Equatable {
     let reported: [String]
 }
 
+/// One run's rows from what is stored of it, before its live words, its bots' ends and its pictures take their places.
+final class StoredRows {
+    let rows: [Built]
+    /// When its newest event came: the live rows stand there.
+    let newest: Double
+    let ended: [Built]
+    let images: [String]
+    let finished: Bool
+
+    init(rows: [Built], newest: Double, ended: [Built], images: [String], finished: Bool) {
+        self.rows = rows
+        self.newest = newest
+        self.ended = ended
+        self.images = images
+        self.finished = finished
+    }
+
+    /// The run's rows with what comes live of it. Pure.
+    func with(_ inputs: RunInputs) -> BuiltRun {
+        let run: RunRecord = inputs.stored.run
+        let live: [Built] = liveRows(of: run, at: newest, ended: finished, thinking: inputs.thinking, writing: inputs.writing)
+        let all: [Built] = withAgentsEnded(printed(rows, inputs.printing) + live, ended: ended)
+        return BuiltRun(rows: withMadeImages(all, run: run.id, names: images), finished: finished)
+    }
+}
+
 /// One run's rows as last built, with what they were built from and the shapes asked of them.
 final class MemoRun {
     let inputs: RunInputs
+    let stored: StoredRows
     let built: BuiltRun
     private var byMode: [String: [TranscriptItem]] = [:]
     private var talked: [TranscriptItem]?
 
-    init(inputs: RunInputs, built: BuiltRun) {
+    init(inputs: RunInputs, stored: StoredRows) {
         self.inputs = inputs
-        self.built = built
+        self.stored = stored
+        built = stored.with(inputs)
     }
 
     /// The run's rows filtered by `mode` and folded (`shaped`), each mode and switch once.
@@ -534,21 +569,27 @@ private func builtRuns(
     let built: [MemoRun] = runs.map { run in
         let own: [HelperView] = helpers.filter { $0.parentRunId == run.id }
         let delegated: [String] = delegatedRuns(of: run.id, helpers: helpers)
+        let stored: StoredInputs = StoredInputs(
+            run: run, timeline: TimelineMark(chat.runs[run.id]), heard: chat.heard[run.id], helpers: own, schedules: schedules,
+            shown: shown[run.id] ?? [], context: context, autoLines: autoLines, delegated: delegated.map { TimelineMark(chat.runs[$0]) },
+            reported: own.map(\.runId).filter(reported.contains))
         let inputs: RunInputs = RunInputs(
-            run: run, timeline: TimelineMark(chat.runs[run.id]), writing: streaming ? chat.writing[run.id] : nil,
-            thinking: streaming ? chat.thinking[run.id] : nil, printing: chat.printing[run.id] ?? [:], heard: chat.heard[run.id], helpers: own, schedules: schedules, shown: shown[run.id] ?? [], context: context, autoLines: autoLines,
-            delegated: delegated.map { TimelineMark(chat.runs[$0]) }, reported: own.map(\.runId).filter(reported.contains))
-        if let kept: MemoRun = memo.runs[run.id], kept.inputs == inputs { return kept }
-        let rows: [Built] = runItems(
-            run, timeline: chat.runs[run.id], writing: inputs.writing, thinking: inputs.thinking, printing: inputs.printing, heard: inputs.heard, schedules: schedules,
-            shownEvents: inputs.shown, context: context, autoLines: autoLines)
+            stored: stored, writing: streaming ? chat.writing[run.id] : nil, thinking: streaming ? chat.thinking[run.id] : nil,
+            printing: chat.printing[run.id] ?? [:])
+        let kept: MemoRun? = memo.runs[run.id]
+        if let kept, kept.inputs == inputs { return kept }
+        if let kept, kept.inputs.stored == stored {
+            let made: MemoRun = MemoRun(inputs: inputs, stored: kept.stored)
+            memo.runs[run.id] = made
+            return made
+        }
         // The pictures of the run and of the runs it delegated to, as far as the chat holds their events.
         let events: [EventRecord] = ([run.id] + delegated).flatMap { chat.runs[$0]?.events ?? [] }
-        let ended: [Built] = agentEndedRows(own.filter { !reported.contains($0.runId) })
         let made: MemoRun = MemoRun(
             inputs: inputs,
-            built: BuiltRun(
-                rows: withMadeImages(withAgentsEnded(rows, ended: ended), run: run.id, names: madeImages(of: run.id, events: events)), finished: !run.isActive || hasEnded(chat.runs[run.id])))
+            stored: storedRows(
+                stored, timeline: chat.runs[run.id], ended: agentEndedRows(own.filter { !reported.contains($0.runId) }),
+                images: madeImages(of: run.id, events: events)))
         memo.runs[run.id] = made
         return made
     }
@@ -834,18 +875,17 @@ private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [E
     return extra.isEmpty ? held : (held + extra).sorted { $0.id < $1.id }
 }
 
-/// The rows of one run before mode filtering and folding, built from its record, events and live stream state. Pure.
-private func runItems(
-    _ run: RunRecord, timeline: RunTimeline?, writing: String?, thinking: LiveThought?, printing: [String: String], heard: HeardLine? = nil,
-    schedules: [ChatSchedule], shownEvents: [EventRecord], context: TranscriptContext, autoLines: Bool
-) -> [Built] {
-    var items: [Built] = openingItems(of: run, heard: heard, schedules: schedules)
+/// The rows of one run before mode filtering and folding, built from its record and its stored events. Pure.
+private func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], images: [String]) -> StoredRows {
+    let run: RunRecord = inputs.run
+    let context: TranscriptContext = inputs.context
+    var items: [Built] = openingItems(of: run, heard: inputs.heard, schedules: inputs.schedules)
     var calls: [String: Int] = [:]
     var asks: [String: Int] = [:]
     var planAt: Int?
     // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
     var stepOf: [String: Int] = [:]
-    let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: shownEvents)
+    let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: inputs.shown)
     for event in events {
         switch event.kind {
         case "first_words":
@@ -876,7 +916,7 @@ private func runItems(
             let entry: ToolEntry = ToolEntry(
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
                 output: "", state: .running, images: [], startedAt: event.ts, endedAt: nil, waitsAwayUpTo: nil
-            ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"])).printing(printing[call] ?? "")
+            ).saying(command: commandLine(step.tool, event.data["args"]), title: callTitle(event.data["args"]))
             items.append(Built(item: .tool(entry), category: .tool(.running), start: event.ts, end: event.ts))
         case "tool_result":
             guard let call: String = event.data["call_id"]?.string, let at: Int = calls[call], case .tool(let entry) = items[at].item else { continue }
@@ -944,7 +984,7 @@ private func runItems(
                 items.append(Built(item: .plan(id: "plan:\(run.id)", steps: steps), category: .plan, start: event.ts, end: event.ts))
             }
         case "approval_requested", "question_left", "approval_auto":
-            guard let anchor: AskAnchor = askedAnchor(event, autoLines: autoLines) else { continue }
+            guard let anchor: AskAnchor = askedAnchor(event, autoLines: inputs.autoLines) else { continue }
             if let at: Int = asks[anchor.approvalId] {
                 items[at].item = .decision(anchor)
             } else {
@@ -972,7 +1012,9 @@ private func runItems(
     if (timeline?.events ?? []).isEmpty, !run.isActive {
         items.append(contentsOf: storedEndRows(of: run))
     }
-    return settledRunItems(items, run: run, timeline: timeline, events: events, thinking: thinking, writing: writing)
+    return StoredRows(
+        rows: settledRunItems(items, run: run, timeline: timeline, events: events), newest: events.last?.ts ?? run.createdAt, ended: ended,
+        images: images, finished: !run.isActive || hasEnded(timeline))
 }
 
 /// The card rows a `cards_shown` event builds, in the event's order: consecutive valid posts grouped into one row, and
@@ -1141,11 +1183,35 @@ private func storedEndRows(of run: RunRecord) -> [Built] {
     return items
 }
 
-/// `given` without accepted `finish` calls (item 1996), with any live thought or writing appended while `run` works,
-/// and with the final answer marked and `endedAt` stamped once `run` ended. Pure.
+/// `rows` with what each call at work printed so far, by call. Pure.
+private func printed(_ rows: [Built], _ printing: [String: String]) -> [Built] {
+    guard !printing.isEmpty else { return rows }
+    return rows.map { row in
+        guard case .tool(let entry) = row.item, entry.state == .running, let text: String = printing[String(entry.id.dropFirst(2))] else { return row }
+        var told: Built = row
+        told.item = .tool(entry.printing(text))
+        return told
+    }
+}
+
+/// The rows of the thinking and the words `run` writes now, at `at`: none once it is over, but for words of a run whose
+/// record still says it works. Pure.
+private func liveRows(of run: RunRecord, at: Double, ended: Bool, thinking: LiveThought?, writing: String?) -> [Built] {
+    var items: [Built] = []
+    if let thinking, !thinking.text.isEmpty, !ended {
+        let thought: TranscriptItem = .thought(id: "th:\(run.id):\(thinking.step)", text: thinking.text, live: true)
+        items.append(Built(item: thought, category: .thought, start: at, end: at))
+    }
+    if let writing, !writing.isEmpty, run.isActive {
+        let live: TranscriptItem = .answer(id: "w:\(run.id)", text: writing, writing: true, endedAt: nil)
+        items.append(Built(item: live, category: .writing, start: at, end: at))
+    }
+    return items
+}
+
+/// `given` without accepted `finish` calls (item 1996), and with the final answer marked and `endedAt` stamped once `run` ended. Pure.
 private func settledRunItems(
-    _ given: [Built], run: RunRecord, timeline: RunTimeline?, events: [EventRecord], thinking: LiveThought?,
-    writing: String?
+    _ given: [Built], run: RunRecord, timeline: RunTimeline?, events: [EventRecord]
 ) -> [Built] {
     // The finish is the answer, which stands on its own: its row shows only when it was refused, as on the web (item
     // 1996: "Finish" stood between the step's words and the answer).
@@ -1164,16 +1230,6 @@ private func settledRunItems(
                 items[at].item = .decision(stoppedAnchor(anchor))
             }
         }
-    }
-    if let thinking, !thinking.text.isEmpty, run.isActive, !hasEnded(timeline) {
-        let at: Double = events.last?.ts ?? run.createdAt
-        let thought: TranscriptItem = .thought(id: "th:\(run.id):\(thinking.step)", text: thinking.text, live: true)
-        items.append(Built(item: thought, category: .thought, start: at, end: at))
-    }
-    if let writing, !writing.isEmpty, run.isActive {
-        let at: Double = events.last?.ts ?? run.createdAt
-        let live: TranscriptItem = .answer(id: "w:\(run.id)", text: writing, writing: true, endedAt: nil)
-        items.append(Built(item: live, category: .writing, start: at, end: at))
     }
     // While the run works, its newest reply is not yet known to be its last; once it ended, the last reply is the answer.
     if hasEnded(timeline) || !run.isActive, !items.contains(where: { $0.category == .answer(final: true) }),

@@ -115,6 +115,25 @@ async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(sce
     assert manager.answered == [(thread.id, "Blue", settled.sent_at)]
 
 
+async def test_a_run_sent_again_under_another_chat_closes_the_first_chats_cards(scene: Scene) -> None:
+    """Item 4023: the same key sent again naming another chat, other words and a source no person typed
+    closes the cards of the chat the key was settled with, with that sending's words (item 4009), and no
+    card of the chat the replay names."""
+    ctx, store, manager, _path = scene
+    thread = await store.create_thread("Colour", "ui")
+    other = await store.create_thread("Size", "ui")
+    request = StartRunRequest(goal="Blue", key=KEY, mode="auto", thread_id=thread.id)
+    with patch.object(store, "chat_choices", side_effect=OSError("disk")), pytest.raises(StoreError):
+        await _start_run(ctx, request, asyncio.Lock())
+    assert manager.answered == []
+    settled = await store.settled_sent(f"run:{KEY}", 0)
+    assert settled is not None
+    replay = StartRunRequest(goal="Green", key=KEY, mode="auto", thread_id=other.id, source="review")
+    again = await _start_run(ctx, replay, asyncio.Lock())
+    assert again.thread_id == thread.id and manager.calls == 1
+    assert manager.answered == [(thread.id, "Blue", settled.sent_at)]
+
+
 async def test_a_message_taken_before_is_answered_before_its_files_are_looked_for(scene: Scene) -> None:
     """Its answer was lost, and its file is gone by the time the phone sends it again (item 3708)."""
     ctx, store, manager, _ = scene

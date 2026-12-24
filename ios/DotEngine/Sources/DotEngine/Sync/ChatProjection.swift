@@ -460,8 +460,11 @@ public enum ChatReducer {
                 return (next, [])
             }
             if event.kind == StreamKind.output {
-                guard let call: String = event.data["call_id"]?.string, let text: String = event.data["text"]?.string else { return (state, []) }
-                next.printing[event.runId, default: [:]][call] = text
+                guard let call: String = event.data["call_id"]?.string, let text: String = event.data["text"]?.string,
+                    !hasEnded(call, in: next.runs[event.runId])
+                else { return (state, []) }
+                // An empty text takes back what the call showed.
+                next.printing[event.runId, default: [:]][call] = text.isEmpty ? nil : text
                 return (next, [])
             }
             guard event.kind == StreamKind.heard, let line: HeardLine = heardLine(event, runs: next.runs) else { return (state, []) }
@@ -618,6 +621,14 @@ public enum ChatReducer {
         } else if event.kind == "tool_result", let call: String = event.data["call_id"]?.string {
             next.printing[event.runId]?[call] = nil
         }
+    }
+
+    /// Whether `call` of a run has its result, or the run its end: the chat's view may bring either before the stream's
+    /// last live text, which then says nothing new.
+    private static func hasEnded(_ call: String, in timeline: RunTimeline?) -> Bool {
+        timeline?.events.contains { event in
+            event.kind == "run_finished" || event.kind == "tool_result" && event.data["call_id"]?.string == call
+        } ?? false
     }
 
     /// The steps whose model writes a call, once `event` told: one begins only on the run's open step, and an end that

@@ -23,7 +23,7 @@ func speedRowName(_ name: String, label: (String) -> String) -> String {
     return ([label(first)] + parts.dropFirst().filter { $0 != "step" }).joined(separator: " · ")
 }
 
-/// Settings › Maintenance › Speed (item 2214), the phone's side of the web's Settings › Maintenance › Speed: how long each stage of
+/// Settings › Maintenance › Speed (item 2214): how long each stage of
 /// Dot's work took over the last day or week, read from the run history (median, 95th percentile, and how many took
 /// over three seconds); and Day by day (item 2305), each day's numbers of the last 14 days (`DailySections`). Read
 /// only; read when the page opens, on pull to refresh and when the window changes.

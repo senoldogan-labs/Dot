@@ -4,7 +4,7 @@ import SwiftUI
 /// Access (item 2623, the owner's ask of 2026-12-04): one page that says what Dot can reach, in three groups, each row
 /// with its state in plain words and the one step it needs next. The Mac's rows come from `GET /api/access` (item 2622);
 /// the iPhone's three are read live from iOS, so the page is never behind iOS Settings, and their Connect is iOS's own
-/// question. The web's Settings › Access draws the same rows from the same answer.
+/// question.
 struct AccessPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
