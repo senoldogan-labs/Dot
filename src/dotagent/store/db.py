@@ -3044,6 +3044,11 @@ class Store:
         rows: list[aiosqlite.Row] = await self._all("SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?", (limit,))
         return [_thread(row) for row in rows]
 
+    async def all_thread_ids(self) -> list[str]:
+        """Every chat's id, newest first: the Library reads each chat's gallery, not a phone's loaded slice."""
+        rows: list[aiosqlite.Row] = await self._all("SELECT id FROM threads ORDER BY updated_at DESC", ())
+        return [str(row["id"]) for row in rows]
+
     @_writing
     async def retitle_thread(self, thread_id: str, was: str, title: str) -> bool:
         """Give a chat ``title`` only while it is still titled ``was`` (item 2261): a name the owner typed meanwhile
