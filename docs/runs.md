@@ -498,8 +498,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   run fails with "The model's replies were cut short" and the reason the last one ended with. A reply in which the
   model declined (it ends with `refusal`: Anthropic's stop reason, and a refusal of an OpenAI model, on either of its
   wires) is never taken as the answer either (item 552): with words, it goes the text-based refusal way (the one note
-  with the task's grounds, item 1889); with no words at all, the run ends at once, failed under "The model declined
-  this task", with no move to a standby model (item 3043).
+  with the task's grounds, item 1889); with no words at all, it moves to an available standby or main model of another
+  family when grounds exist and that model can take the run over (item 4048), else the run ends at once, failed under "The model declined this task" (item
+  3043).
 - The markup a model writes its tool calls in (DeepSeek's `DSML` tags between full-width bars) is cut out of a reply
   and of a `finish`'s answer before anything is stored, shown or sent to the model again, and the daemon logs
   `model_call_markup_cut` (item 4042). Only markup that stands as a call goes: a call written whole as words, or its

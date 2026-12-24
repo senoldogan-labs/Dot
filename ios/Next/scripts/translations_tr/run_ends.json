@@ -1,4 +1,5 @@
 {
+  "Continuing on %@…": "%@ üzerinde devam ediliyor…",
   "Dot could not connect to the AI service. Check the connection, then send a message here to go on.": "Dot yapay zekâ hizmetine bağlanamadı. Bağlantıyı kontrol et, sonra devam etmek için buraya bir mesaj gönder.",
   "Not verified: Dot could not confirm all of it.": "Doğrulanmadı: Dot hepsini teyit edemedi.",
   "Not verified: the evidence is not enough.": "Doğrulanmadı: kanıt yetmiyor.",
@@ -13,5 +14,6 @@
   "The model declined this task.": "Model bu görevi reddetti.",
   "The run failed without a recorded reason.": "Görev başarısız oldu, nedeni kaydedilmedi.",
   "The service had a fault of its own. Send a message here in a while to go on.": "Hizmetin kendisinde bir arıza oldu. Devam etmek için biraz sonra buraya bir mesaj gönder.",
-  "The service refused the request. Choose another model, or send a message here later to go on.": "Hizmet isteği reddetti. Başka bir model seç ya da daha sonra buraya bir mesaj gönder."
+  "The service refused the request. Choose another model, or send a message here later to go on.": "Hizmet isteği reddetti. Başka bir model seç ya da daha sonra buraya bir mesaj gönder.",
+  "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.": "Claude planının sınırı şimdilik doldu. Yenilenince buradan devam et ya da başka bir model seç."
 }

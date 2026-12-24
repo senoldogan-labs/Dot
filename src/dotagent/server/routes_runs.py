@@ -105,6 +105,7 @@ from dotagent.server.views import (
     LoopRequest,
     RecapRequest,
     RestartRequest,
+    ResumeRunRequest,
     RewindRequest,
     RewindView,
     RunActions,
@@ -1008,10 +1009,12 @@ def _register_run_control(router: APIRouter, ctx: ServerContext) -> None:
         return await _restart_run(ctx, run_id, request)
 
     @router.post("/runs/{run_id}/resume", status_code=201)
-    async def resume_run(run_id: str) -> RunRecord:
-        """Resume a run that was cut off (by the daemon, or by the end of its ``dotx`` command): a new run on its
-        thread goes on from where it stopped (see ``agent.resume``). Returns the new run."""
-        return await ctx.manager.resume(run_id)
+    async def resume_run(run_id: str, request: ResumeRunRequest | None = None) -> RunRecord:
+        """Resume a run that was cut off, blocked, failed or stopped: a new run on its thread goes on from where it
+        stopped (see ``agent.resume``), optionally on another ``model`` (item 4048). Returns the new run."""
+        if request is None:
+            return await ctx.manager.resume(run_id)
+        return await ctx.manager.resume_on(run_id, request.model)
 
     @router.post("/runs/{run_id}/cancel", status_code=202)
     async def cancel_run(run_id: str, http: Request, request: StopRequest | None = None) -> RunDetail:

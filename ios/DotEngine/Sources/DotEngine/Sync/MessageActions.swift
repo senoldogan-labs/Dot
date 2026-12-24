@@ -242,10 +242,39 @@ public func endOffer(run: RunRecord, newest: RunDetail?, chatWorking: Bool) -> E
     return EndOffer(resume: resume, retry: retry, cutOff: isNewest ? newest?.cutOff : nil)
 }
 
-/// Whether the end card of `run` offers its task to another model (item 3857; web `restartline.js`): its model declined
-/// it, it is the chat's newest and nothing works there. The daemon restarts no run of the retired Share mode. Pure.
+/// How the end card of `run` hands the task to another model (items 3857 and 4048): a declined task starts again on the
+/// chosen model (`POST /runs/{id}/restart`), while a resumable provider limit, balance or service refusal continues
+/// from where it stopped (`POST /runs/{id}/resume` with `model`). Pure.
+public enum AnotherModelWay: Equatable, Sendable {
+    case restart
+    case resume
+}
+
+/// The daemon's `_service_line` failure reasons (`store/endings.py`) that tell the owner to choose another model
+/// (item 4048): their end cards offer Try another model directly instead of making them hunt for the model menu.
+private let anotherModelFailureReasons: Set<String> = [
+    "The account reached its limit for now. Send a message here later to go on, or choose another model.",
+    "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose another model, then send a message here to go on.",
+    "The service refused the request. Choose another model, or send a message here later to go on.",
+    "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.",
+]
+
+/// How the end card of `run` offers its task to another model (items 3857 and 4048); `nil` when it does not. Only the
+/// chat's newest finished run when nothing works there, never the retired Share mode. Pure.
+public func anotherModelWay(run: RunRecord, newest: RunDetail?, chatWorking: Bool) -> AnotherModelWay? {
+    guard run.finishedAt != nil, run.mode != "share", newest?.run.id == run.id, !chatWorking else { return nil }
+    if run.endReason == modelRefused { return .restart }
+    if run.status == "failed", newest?.resumable == true, let reason = run.failureReason,
+        anotherModelFailureReasons.contains(reason)
+    {
+        return .resume
+    }
+    return nil
+}
+
+/// Whether the end card of `run` offers its task to another model (items 3857 and 4048). Pure.
 public func offersAnotherModel(run: RunRecord, newest: RunDetail?, chatWorking: Bool) -> Bool {
-    run.endReason == modelRefused && run.finishedAt != nil && run.mode != "share" && newest?.run.id == run.id && !chatWorking
+    anotherModelWay(run: run, newest: newest, chatWorking: chatWorking) != nil
 }
 
 /// Retry's new run (web `retry`, item 1185): the rewound message's words and files, with the choices the chat keeps, for

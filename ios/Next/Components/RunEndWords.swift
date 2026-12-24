@@ -98,6 +98,8 @@ func failureReasonWords(_ line: String) -> String {
         String(localized: "The account reached its limit for now. Send a message here later to go on, or choose another model.", comment: "Why a run failed: the account's rate or usage limit")
     case "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose another model, then send a message here to go on.":
         String(localized: "The account's balance or plan does not pay for this model. Top it up on the service's site, or choose another model, then send a message here to go on.", comment: "Why a run failed: the account cannot pay for the model")
+    case "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.":
+        String(localized: "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.", comment: "Why a run failed: the usage limit of the owner's Claude plan")
     case "The service had a fault of its own. Send a message here in a while to go on.":
         String(localized: "The service had a fault of its own. Send a message here in a while to go on.", comment: "Why a run failed: the model service had an error")
     case "The service refused the request. Choose another model, or send a message here later to go on.":

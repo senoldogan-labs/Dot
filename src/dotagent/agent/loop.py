@@ -2030,10 +2030,10 @@ def _cut_short_end(reply: ModelReply) -> RunOutcome:
 
 
 async def _declined_end(agent: AgentRun, reply: ModelReply, model: str, past_limit: bool) -> RunOutcome | None:
-    """The end of a run whose model declined the request and gave no words (item 3043): failed at once, saying the
-    model declined, with no move to a standby model. ``None`` for any other reply: a refusal with words goes the
-    way it always has (:func:`_refusal_turn`), a reply that calls a tool acts, and past its limit a run ends with
-    its limit instead."""
+    """The end of a run whose model declined the request and gave no words (items 3043 and 4048): failed at once,
+    saying the model declined, when no model of another family could take it over (:func:`refusal_to_move`). ``None``
+    for any other reply: a refusal with words goes the way it always has (:func:`_refusal_turn`), a reply that calls a
+    tool acts, and past its limit a run ends with its limit instead."""
     if past_limit or reply.raw_finish != _DECLINED or reply.text.strip() or reply.tool_calls:
         return None
     log.warning("model_refused", run_id=agent.run.id, model=model, finish=reply.raw_finish)
@@ -3770,15 +3770,17 @@ async def _refusal_models(runtime: Runtime, ref: ModelRef, left: frozenset[str])
 async def refusal_to_move(
     agent: AgentRun, ref: ModelRef, reply: ModelReply, left: frozenset[str]
 ) -> ProviderRefusalError | None:
-    """The error that moves the run to a model of another family (item 2201), when ``reply`` of ``ref`` declines the
-    task, the task has grounds to give (the owner's own words or a scoped host) and such a model is available;
-    otherwise ``None``, and the reply is read as the loop reads any other."""
+    """The error that moves the run to a model of another family (items 2201 and 4048), when ``reply`` of ``ref``
+    declines the task (in words, or with a ``refusal`` stop and no words), the task has grounds to give (the owner's
+    own words or a scoped host) and such a model is available; otherwise ``None``, and the reply is read as the loop
+    reads any other."""
+    wordless: bool = reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
     text: str | None = declined_text(reply)
-    if text is None or not looks_like_refusal(text) or _grounds_of(agent) is None:
+    if (not wordless and (text is None or not looks_like_refusal(text))) or _grounds_of(agent) is None:
         return None
     if not await _refusal_models(agent.runtime, ref, left):
         return None
-    return ProviderRefusalError(REFUSAL_REASON, {"model": ref.label, "words": truncate_middle(text, 2000)})
+    return ProviderRefusalError(REFUSAL_REASON, {"model": ref.label, "words": truncate_middle(text or "", 2000)})
 
 
 async def _refusal_turn(
@@ -5268,8 +5270,14 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
             standby: _Standby | None = await _to_standby(agent, ref, error, left, specs, steps)
             refusal_moved = refusal_moved or isinstance(error, ProviderRefusalError)
             if standby is None and isinstance(error, ProviderRefusalError):
-                # No model of another family could take the run over: the step is asked again on its own model, whose
+                # No model of another family could take the run over. A refusal with no words ends the run, as it does
+                # when there is no such model (item 3043); with words, the step is asked again on its own model, whose
                 # refusal is then read as before (the grounds, then the parts it will do).
+                unsaid: RunOutcome | None = await _unless_stopped(
+                    agent, _declined_end(agent, reply, step_ref.label, False)
+                )
+                if unsaid is not None:
+                    return _settled(agent, unsaid)
                 steps -= 1
                 continue
             if standby is None and isinstance(error, ProviderEmptyError):

@@ -19,7 +19,7 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.store.models import EventRecord, RunRecord
+from dotagent.store.models import ChatChoices, EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio
@@ -78,9 +78,14 @@ async def _stopped_in_its_second_step(runtime: Runtime, manager: RunManager) -> 
     run: RunRecord = await manager.start(
         _GOAL, "task", SCRIPTED_MODEL, None, "ui", None, None, "standard", None, "yolo", False, ()
     )
+    return await _stopped_at(runtime, manager, run, 2)
+
+
+async def _stopped_at(runtime: Runtime, manager: RunManager, run: RunRecord, calls: int) -> RunRecord:
+    """``run`` stopped by the owner once it has made ``calls`` calls."""
     deadline: float = time.monotonic() + _WAIT_S
-    while len(await runtime.store.events_of_kind(run.id, "tool_call", 5)) < 2:
-        assert time.monotonic() < deadline, "the run never reached its second step"
+    while len(await runtime.store.events_of_kind(run.id, "tool_call", 5)) < calls:
+        assert time.monotonic() < deadline, f"the run never made its call {calls}"
         await asyncio.sleep(0.05)
     manager.cancel(run.id)
     stopped: RunRecord = await manager.wait(run.id)
@@ -156,3 +161,37 @@ async def test_a_message_to_a_chat_whose_run_ended_done_is_told_nothing() -> Non
         )
         assert (await manager.wait(second.id)).status == "done"
         assert "The owner stopped the run" not in str(model.requests[-1].messages)
+
+
+async def test_a_stopped_run_goes_on_with_its_steps_on_the_model_the_owner_picks() -> None:
+    """Item 4048: the picked model is handed the steps already taken, and the chat keeps its own model."""
+    model: _Recording = _Recording([_FIRST, _WAITS, _FINISH])
+    async with _chatting(model) as (runtime, manager):
+        stopped: RunRecord = await _stopped_in_its_second_step(runtime, manager)
+        resumed: RunRecord = await manager.resume_on(stopped.id, "ollama:backup-model")
+        assert (await manager.wait(resumed.id)).status == "done"
+        assert (resumed.thread_id, resumed.source, resumed.goal) == (stopped.thread_id, RESUME_SOURCE, _GOAL)
+        assert (resumed.model, model.requests[-1].model) == ("ollama:backup-model", "backup-model")
+        assert "echo one" in str(model.requests[-1].messages)
+        kept: ChatChoices | None = await runtime.store.chat_choices(stopped.thread_id)
+        assert kept is not None and kept.model == SCRIPTED_MODEL
+
+
+async def test_a_task_on_a_picked_model_stays_there_until_the_owner_picks_another_in_its_chat() -> None:
+    """Item 4048: the chat's own model is no pick over the task's. Continue took a stopped task back to the model that
+    had just reached its limit."""
+    model: _Recording = _Recording([_FIRST, _WAITS, _WAITS, _WAITS, _FINISH])
+    async with _chatting(model) as (runtime, manager):
+        stopped: RunRecord = await _stopped_in_its_second_step(runtime, manager)
+        moved: RunRecord = await manager.resume_on(stopped.id, "ollama:backup-model")
+        await _stopped_at(runtime, manager, moved, 1)
+        again: RunRecord = await manager.resume(moved.id)
+        assert again.model == "ollama:backup-model"
+        await _stopped_at(runtime, manager, again, 1)
+        kept: ChatChoices | None = await runtime.store.chat_choices(stopped.thread_id)
+        assert kept is not None and kept.model == SCRIPTED_MODEL
+        await runtime.store.set_chat_choices(
+            stopped.thread_id, kept.model_copy(update={"model": "ollama:the-owners-pick"})
+        )
+        picked: RunRecord = await manager.resume(again.id)
+        assert (picked.model, (await manager.wait(picked.id)).status) == ("ollama:the-owners-pick", "done")

@@ -26,10 +26,12 @@ from dotagent.agent.attachments import (
 from dotagent.agent.bounds import bounded_tools
 from dotagent.agent.busy import OpenTask, RouteVerdict, is_separate, route_message
 from dotagent.agent.chat_choices import (
+    CHAT_MODEL,
     MessageChoices,
     ResumeChoices,
     first_chat_mode,
     message_choices,
+    picked_over,
     resume_choices,
 )
 from dotagent.agent.chat_title import give_chat_title, thread_title, titles_chat
@@ -4922,6 +4924,27 @@ class RunManager:
         """Resume by hand a run that was cut off, is blocked, failed, or that the owner stopped (item 2278;
         :func:`dotagent.agent.resume.handoff_of`): a new run on its thread goes on from where it stopped. Refused
         unless :meth:`resumable` allows it; any source may be resumed this way."""
+        old: RunRecord = await self._to_resume_by_hand(run_id)
+        return await self._resume(old, await interrupted_calls(self._runtime, old), False)
+
+    @_enters
+    async def resume_on(self, run_id: str, model: str) -> RunRecord:
+        """:meth:`resume` on the ``model`` the owner picked (item 4048), with the reasoning level and the speed of the
+        run that stopped as near as that model offers them. Only that run goes on there: the chat's own model stays."""
+        old: RunRecord = await self._to_resume_by_hand(run_id)
+        ref: ModelRef = parse_model_ref(model)
+        await self.check_model_answers(ref)
+        info: ModelInfo = await self._runtime.router.model_info(ref)
+        chosen: ResumeChoices = ResumeChoices(
+            model=model,
+            effort=None if old.effort is None else effective_effort(info.efforts, old.effort),
+            speed=old.speed if offers_fast_mode(ref) else "standard",
+        )
+        log.info("run_resumed_on_a_picked_model", run_id=old.id, model=model, was=old.model)
+        return await self._go_on(old, await interrupted_calls(self._runtime, old), False, chosen)
+
+    async def _to_resume_by_hand(self, run_id: str) -> RunRecord:
+        """The run ``run_id``, when it can go on by hand; refused with why otherwise."""
         old: RunRecord = await self._runtime.store.get_run(run_id)
         newest_run_id: str | None = await self._newest_run_id(old.thread_id)
         if not can_resume(old, newest_run_id):
@@ -4936,7 +4959,7 @@ class RunManager:
                     "newest_run_id": newest_run_id,
                 },
             )
-        return await self._resume(old, await interrupted_calls(self._runtime, old), False)
+        return old
 
     async def resume_safe(self) -> tuple[RunRecord, ...]:
         """Resume the runs that :func:`dotagent.agent.resume.resumes_on_start` allows among those that ended at most
@@ -6107,23 +6130,33 @@ class RunManager:
         return await self._stopped_note(newest[0])
 
     async def _resume(self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool) -> RunRecord:
-        """Launch the run that resumes ``old`` on its thread, with its settings and its newest plan: its first message
-        is the note of :func:`dotagent.agent.resume.resume_note`. ``automatic`` is recorded in the ``resumed`` event.
-        A run of one of the owner's agents goes on as that agent, within its bounds (item 462); deleting an agent
-        clears the runs' ``agent_id``, so the one kept here is an agent that is there."""
-        reason: HandOff | None = handoff_of(old)
-        if reason is None:
-            raise RunConflict("this run cannot be resumed", {"run_id": old.id, "status": old.status})
-        # The chat's model when the owner picked another one since the run started (item 2071), refused at once when
-        # its provider cannot answer, as a message on it would be.
+        """:meth:`_go_on` on the chat's model when the owner picked another one since the run started (item 2071),
+        refused at once when its provider cannot answer, as a message on it would be; else on the run's own."""
+        store: Store = self._runtime.store
         chosen: ResumeChoices = resume_choices(
-            old.model, old.effort, old.speed, await self._runtime.store.chat_choices(old.thread_id)
+            old.model,
+            old.effort,
+            old.speed,
+            await store.chat_choices(old.thread_id),
+            picked_over(await store.last_event(old.id, "run_queued")),
         )
         if chosen.model != old.model:
             await self.check_model_answers(parse_model_ref(chosen.model))
             if chosen.effort is not None and not await self._level_offered(chosen.model, chosen.effort):
                 chosen = chosen.model_copy(update={"effort": None})
             log.info("run_resumed_on_the_chats_model", run_id=old.id, model=chosen.model, was=old.model)
+        return await self._go_on(old, calls, automatic, chosen)
+
+    async def _go_on(
+        self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool, chosen: ResumeChoices
+    ) -> RunRecord:
+        """Launch the run that resumes ``old`` on its thread, as ``chosen``, with its settings and its newest plan: its
+        first message is the note of :func:`dotagent.agent.resume.resume_note`. ``automatic`` is recorded in the
+        ``resumed`` event. A run of one of the owner's agents goes on as that agent, within its bounds (item 462);
+        deleting an agent clears the runs' ``agent_id``, so the one kept here is an agent that is there."""
+        reason: HandOff | None = handoff_of(old)
+        if reason is None:
+            raise RunConflict("this run cannot be resumed", {"run_id": old.id, "status": old.status})
         resumption: Resumption = await self._resumption(old, reason, calls, automatic)
         cut_off: HandOff = reason
         run, _ = await self._launch(
@@ -6805,6 +6838,7 @@ class RunManager:
         launched: asyncio.Event = asyncio.Event()
         self._launching[run.id] = _Launching(thread_id, launched)
         try:
+            chats: ChatChoices | None = None
             if parent_run_id is None and parse_model_ref(model_ref).provider != COMMAND_PROVIDER:
                 # What the chat's next follow-up starts with, from its first run on (item 199): a move of the run
                 # to a standby model later leaves it as it is. A command run's are none (item 2323): the owner's
@@ -6820,6 +6854,7 @@ class RunManager:
                         goal_mode=with_goal_mode,
                     ),
                 )
+                chats = await runtime.store.chat_choices(thread_id)
             # The name of the agent a message went to, for the conversation that shows its answer as its message (item
             # 668). A helper an agent's run delegated to carries the agent's id too (item 553), but it is no message to
             # the agent: it is named as a helper.
@@ -6836,6 +6871,7 @@ class RunManager:
                     "mode": mode,
                     **({} if opening.mode_audit is None else opening.mode_audit.event_data()),
                     "model": model_ref,
+                    CHAT_MODEL: None if chats is None else chats.model,
                     "effort": asked_level,
                     "speed": speed,
                     "approvals": approval_mode,

@@ -480,7 +480,8 @@ and keep an eye on the token count of a long one (`--verbose`, or **This chat** 
 **Resuming a run that was cut off.** A run that a crash, a restart or a shutdown of the daemon cut off, or a run of
 `dotx run` in its own process (no daemon ran) whose terminal was closed (or that got SIGTERM) or whose command died, and a run that is blocked, that
 failed, or that you stopped after it had taken a step (item 2278), can go on where it stopped: **Continue** at its end
-on the phone, `dotx resume RUN_ID` (in this terminal, like `dotx run`), or `POST /api/runs/{id}/resume`. A
+on the phone, `dotx resume RUN_ID` (in this terminal, like `dotx run`), or `POST /api/runs/{id}/resume` (optionally
+with `{"model": "provider:model"}` to continue on another model, item 4048). A
 message that waited in that chat's queue or came by a channel, after a blocked, failed or cut-off run, is handed the same note.
 After a run you stopped, your next message in its chat is told so in front of your words, whichever way it is sent:
 that the run was stopped and after how many steps, how many calls of the step it was in were cut, and what

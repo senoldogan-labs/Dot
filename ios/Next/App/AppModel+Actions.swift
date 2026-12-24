@@ -311,6 +311,11 @@ extension AppModel {
         await write { api throws(DaemonRequestError) in try await api.resume(run: run) }
     }
 
+    /// Continues a failed run on another model the owner picked (item 4048), in the same chat.
+    func resume(run: String, on ref: String) async -> Result<RunRecord, SettingsFailureBox> {
+        await write { api throws(DaemonRequestError) in try await api.resume(run: run, on: ref) }
+    }
+
     /// Starts the task of a run whose model declined it again on another model, in the same chat.
     func restart(run: String, on ref: String) async -> Result<RunRecord, SettingsFailureBox> {
         await write { api throws(DaemonRequestError) in try await api.restart(run: run, model: ref) }

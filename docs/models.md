@@ -117,14 +117,17 @@ With no such model, the same model is given that note once. A model that decline
 with no lecture, which part it will not do, and to do every part it can; a third no, or the refusal of a task with no
 such grounds (one Dot began itself, a part another run handed on), ends the run: failed, with the model's own words
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
-again). Dot does not word the model's answer for it. A reply that ends as a refusal with no words at all ends the
-run at once the same way, failed under "The model declined this task" and saying the model declined the request
-(item 3043): it is not asked again as a reply cut short, and the run does not move to a standby model. A run that
+again). Dot does not word the model's answer for it. A reply that ends as a refusal with no words at all moves to an
+available standby or main model of another family when the task has grounds (item 4048); with no such model, or none
+that can take the run over, it ends the run at once the same way, failed under "The model declined this task" and saying the model declined the request
+(item 3043), never asked again as a reply cut short. A run that
 moved to the main model has its finish checked by that same model, as a run on a standby model may (below). The end of
 the run in the chat offers **Try another model**: the model list without the model that declined, and the model you pick
 starts the same task in the same chat (`POST /api/runs/{id}/restart`), as a message of yours, with the old run's
 approvals, goal mode, and its reasoning level and speed as near as the new model offers them; the old run records that
-you chose it. A refused run of a schedule or a delegated part restarts so too, as your own task in its chat. A saved run
+you chose it. A resumable failed run whose service hit a limit, your Claude plan's among them, lacked balance, or
+refused the request also offers **Try another model** on its card: the model you pick goes on where it stopped, and
+the chat keeps its own model (`POST /api/runs/{id}/resume` with `model`, item 4048). A refused run of a schedule or a delegated part restarts so too, as your own task in its chat. A saved run
 of the removed post starts (`share`, `mention`), or one whose origin can no longer be read, restarts untrusted and
 without your words (item 2824), and a run of the retired Share mode cannot be restarted. A message the
 Claude plan's safeguards flagged (item 1761) ends the same way, and is never tried again on the same model. A Claude
