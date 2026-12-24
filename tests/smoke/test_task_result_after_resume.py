@@ -77,12 +77,16 @@ async def test_a_task_that_was_resumed_hands_its_result_to_the_chat_it_was_start
         except (TimeoutError, AssertionError):
             pytest.fail("the resumed task's result was not handed to its chat")
 
-        # The chat's run at work reads it at its next step: once, and as the resumed run's.
+        # The chat's run at work reads it at its next step: once, and as the resumed run's. A lane's run that failed
+        # was told of first, as each of a lane's runs is (item 4043), in a note with no result.
+        expected: list[str] = [resumed.id] if chat_tasks == 1 else [failed.id, resumed.id]
+
         async def told() -> bool:
-            return len(await _results_read(runtime, main.id)) == 1
+            return len(await _results_read(runtime, main.id)) == len(expected)
 
         await _until(told, "the main run to read the task's result")
-        (read,) = await _results_read(runtime, main.id)
-        assert read["task_run_id"] == resumed.id and _DENTIST in str(read["text"])
+        reads: list[JsonObject] = await _results_read(runtime, main.id)
+        assert [read["task_run_id"] for read in reads] == expected
+        assert (_DENTIST in str(reads[-1]["text"])) == (chat_tasks == 1)
         gates["REPORT"].set()
         assert (await _ended(runtime, main.id)).status == "done"

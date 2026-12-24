@@ -3231,7 +3231,7 @@
     },
     "ThreadView": {
       "additionalProperties": false,
-      "description": "A chat's small state at ``revision`` (module docstring). ``runs`` are its newest runs, oldest first, and\n``older`` whether older ones are left (read them with ``before``); ``newest`` is the chat's newest run's page,\n``newest_events`` the tail of its events (``newest_events_cut`` when older ones were left out), from which its\ncursor goes on; both are empty (``None``, no events) for a page of older runs read with ``before``.\n``shown_events`` holds what the runs in this window showed in the conversation, independent of stream cursors:\ntheir page references and the card events that hold a chart, products or a social post. ``branched_from`` is where a\nchat started from an answer came from (item 2864), ``None`` for any other.",
+      "description": "A chat's small state at ``revision`` (module docstring). ``runs`` are its newest runs, oldest first, and\n``older`` whether older ones are left (read them with ``before``); ``newest`` is the chat's newest run's page,\n``newest_events`` the tail of its events (``newest_events_cut`` when older ones were left out), from which its\ncursor goes on; both are empty (``None``, no events) for a page of older runs read with ``before``.\n``shown_events`` holds what the runs in this window showed in the conversation, independent of stream cursors:\ntheir page references and the card events that hold a chart, products or a social post. ``branched_from`` is where a\nchat started from an answer came from (item 2864), ``None`` for any other.\n\n``lane_runs`` are the top-level runs of the chat's tasks (its lanes, item 4043) that were at work within this\npage's time, oldest first (a long one may be on two pages), whose ``shown_events`` also hold the files their\nmessage carried, the owner's words steered into them, their pictures and their end. ``lane_queue`` holds the\nowner's messages waiting in the tasks' queues. Both are empty in a task's own view.",
       "properties": {
         "asks": {
           "items": {
@@ -3270,6 +3270,20 @@
             "$ref": "#/$defs/HelperView"
           },
           "title": "Helpers",
+          "type": "array"
+        },
+        "lane_queue": {
+          "items": {
+            "$ref": "#/$defs/QueuedMessageView"
+          },
+          "title": "Lane Queue",
+          "type": "array"
+        },
+        "lane_runs": {
+          "items": {
+            "$ref": "#/$defs/RunRecord"
+          },
+          "title": "Lane Runs",
           "type": "array"
         },
         "newest": {

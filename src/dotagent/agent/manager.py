@@ -174,6 +174,7 @@ from dotagent.agent.task_results import (
     UntoldTaskResult,
     forget_untold,
     keep_untold,
+    lane_result_note,
     task_result_note,
     task_result_shown,
     untold_for,
@@ -3357,7 +3358,7 @@ class RunManager:
 
     async def _task_run_started(self, run: RunRecord, resumed_from: str | None) -> None:
         """A run of the owner's started in a chat (item 2759): it reads the results of the tasks that wait for this
-        chat's next run, and, when it is a lane of a chat whose own run works, its end hands its result to that chat.
+        chat's next run, and, when it is a lane of a chat, its end is told to that chat (item 4043).
         A task the owner's request started that was cut off and resumed (a restart, a failure, their Resume) goes on
         with its result handed on as the first run's was, whether it is a lane or a chat of its own the main model's
         split started (item 3070): the follower lives in memory and is made again here (``resumed_from`` is the run it
@@ -3367,7 +3368,7 @@ class RunManager:
             thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
             if run.source == RESUME_SOURCE and resumed_from is not None:
                 await self._follow_resumed_task(run, thread, resumed_from)
-            elif thread.lane_of is not None and self._top_run_on(thread.lane_of) is not None:
+            elif thread.lane_of is not None:
                 self._follow_task_run(run, thread.lane_of, None)
         except Exception:
             log.exception("task_results_not_handed", thread_id=run.thread_id, run_id=run.id)
@@ -3386,9 +3387,10 @@ class RunManager:
 
     def _follow_task_run(self, run: RunRecord, chat_id: str, source: str | None) -> None:
         """Hand the result of ``run``, a request of the owner's that started beside the run at work in the chat
-        ``chat_id`` (a chat of its own, or a lane of it), to that chat when it ends done (item 2759). Only the owner's
-        own message is followed, once: a helper's, a review's or a run of Dot's own hands nothing. ``source`` is the
-        source of the request when ``run`` is the resumption of the run that handled it (:func:`origin_source`)."""
+        ``chat_id`` (a chat of its own, or a lane of it), to that chat when it ends done (item 2759), a lane's however
+        it ends (item 4043). Only the owner's own message is followed, once: a helper's, a review's or a run of Dot's
+        own hands nothing. ``source`` is the source of the request when ``run`` is the resumption of the run that
+        handled it (:func:`origin_source`)."""
         origin: str = run.source if source is None else source
         if origin not in APP_MESSAGE_SOURCES or run.parent_run_id is not None or run.id in self._task_runs_followed:
             return
@@ -3404,15 +3406,18 @@ class RunManager:
         log.info("task_run_followed", run_id=run.id, chat_id=chat_id)
 
     async def _hand_when_ended(self, handle: RunHandle, chat_id: str) -> None:
-        """Wait for the task run of ``handle`` to end, and hand its result to the chat ``chat_id`` when it ended done.
-        What goes wrong is logged: nothing awaits this task, and **Send to the chat** still hands the result."""
+        """Wait for the task run of ``handle`` to end, and hand its result to the chat ``chat_id`` when it ended done,
+        or however a lane's ended, since its note says how (item 4043). What goes wrong is logged: nothing awaits this
+        task, and **Send to the chat** still hands the result."""
         await handle.finished.wait()
         self._task_runs_followed.discard(handle.run_id)
         if self._stopping:
             return
         try:
             run: RunRecord = await self._runtime.store.get_run(handle.run_id)
-            if run.status == "done":
+            thread: ThreadRecord = await self._runtime.store.get_thread(run.thread_id)
+            # A run still shown at work is one whose end is not stored: it has not ended to be told of.
+            if run.status == "done" or (thread.lane_of is not None and run.status not in WORKING_STATUSES):
                 await self._hand_task_result(run, chat_id, "auto")
         except Exception:
             log.exception("task_result_not_handed", run_id=handle.run_id, chat_id=chat_id)
@@ -3524,24 +3529,31 @@ class RunManager:
             await forget_untold(store, handed)
 
     async def _task_result_note(self, run: RunRecord, handed_by: HandedBy) -> _TaskResultNote:
-        """The note that hands the result of the task run ``run`` to its chat, marked as content third parties can
-        author when the task ended so (:meth:`_ended_tainted`)."""
+        """The note that hands the result of the task run ``run`` to its chat: a lane's holds none of the result's words
+        (item 4043); another's holds them, marked as content third parties can author when the task ended so
+        (:meth:`_ended_tainted`)."""
         store: Store = self._runtime.store
         thread: ThreadRecord = await store.get_thread(run.thread_id)
         agent: str = "Dot"
         if run.agent_id is not None:
             with contextlib.suppress(NotFoundError):
                 agent = (await store.get_agent(run.agent_id)).name
-        text: str = task_result_note(
-            thread.title, agent, run.status, run.result, handed_by, thread.id, secrets.token_hex(8)
-        )
+        text: str
+        tainted: bool = False
+        if thread.lane_of is None:
+            text = task_result_note(
+                thread.title, agent, run.status, run.result, handed_by, thread.id, secrets.token_hex(8)
+            )
+            tainted = await self._ended_tainted(run.id)
+        else:
+            text = lane_result_note(thread.title, agent, run.status, thread.id)
         mark: TaskResultMark = TaskResultMark(
             task_run_id=run.id,
             task_thread_id=thread.id,
             shown=task_result_shown(thread.title, agent),
             handed_by=handed_by,
         )
-        return _TaskResultNote(text=text, tainted=await self._ended_tainted(run.id), mark=mark)
+        return _TaskResultNote(text=text, tainted=tainted, mark=mark)
 
     def note_task_result(self, run_id: str, note: _TaskResultNote) -> None:
         """Hand the running agent ``run_id`` a task's result (item 2759), which it reads before its next step as a

@@ -13,7 +13,8 @@ The revisions come from one counter for every chat (``kv`` key :data:`COUNTER_KE
 before it: a chat's revision only grows, though not by one, and the daemon finds the chats that changed since a
 revision with one indexed read. A deleted chat leaves a mark (``kv`` key :data:`DELETED_PREFIX` + its id, its value the
 revision of the delete) for the daemon to tell, which it then removes. A step of a run (its tokens, its step count, its
-events, the words being written) moves nothing: that comes on the run's own stream.
+events, the words being written) moves nothing: that comes on the run's own stream. A message steered into a run does
+(item 4043): a chat draws one of its task's from its view and follows no stream of the task's run.
 """
 
 from dataclasses import dataclass
@@ -77,6 +78,8 @@ SOURCES: tuple[RevisionSource, ...] = (
     RevisionSource("drafts", _RUN_THREADS, ("status", "decided_at"), ""),
     # The work orders a chat's runs handed out, which its view lists (item 4095).
     RevisionSource("work_orders", "SELECT {row}.thread_id", ("status", "agent_id", "run_ids", "tainted"), ""),
+    # A message steered into a run (item 4043): the chat draws a task's from its view.
+    RevisionSource("events", _RUN_THREADS, ("data",), "{row}.kind = 'steer'"),
     # A helper let go to the background, and its report handed or its parent's end: the chat it reports to.
     RevisionSource("kv", _DETACHED_THREADS, ("value",), f"{{row}}.key = '{DETACHED_HELPERS_KEY}'"),
 )
@@ -86,7 +89,6 @@ SOURCES: tuple[RevisionSource, ...] = (
 NOT_STATE: dict[str, str] = {
     "messages": "the conversation comes on the runs' streams; a rewind moves threads.history_version",
     "message_archive": "what a rewind set aside; the rewind moves threads.history_version and runs.rewound_at",
-    "events": "a run's events come on its own stream, one by one",
     "todos": "a run's plan comes on its stream as events",
     "shown_pages": "a page a run showed comes on its stream as an event",
     "saved_outputs": "what the owner saved from a chat, listed on its own page, not a chat's state",

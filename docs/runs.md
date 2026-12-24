@@ -863,19 +863,20 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   routes it. `GET /api/threads/{id}/tasks` and the chat's view (`tasks`) say the tasks; a thread's revision is the
   newest of its family's (the chat's and every lane's of it), since the chat's view and each lane's show the chat's
   tasks, so a change of any of them moves every one's view.
-- The result of a task handled beside the chat (item 2759): a request of the owner's that started while the chat's
-  run worked, in a chat of its own (the main model's split above) or in a lane of the chat (a request the router sent
-  there, or a message the owner wrote in a task opened from the chat's tasks while the chat's own run worked), hands
-  its result to the chat when its run ends done, as a helper's report does: the chat's run at work reads it at its
-  next step, as a note of Dot's ("While this chat's run worked, the owner handled “<task>” in another chat with <who>; its result
-  follows", the result fenced and cut to 4000 characters), marked as content third parties can author when the task
-  ended so. With no run at work in the chat it waits for the chat's next run, which reads it at its first step; unlike a
+- A task handled beside the chat (item 2759): every run of a lane of the chat started by the owner's own message is
+  told to the chat when it ends, however it ends (item 4043), in a short note of Dot's with none of its result and no
+  mark of outside content: the task's title, how it ended, that the owner saw it in this chat and it is not to be
+  repeated, and the chat to read. A chat of its own the main model's split started while the chat's run worked hands
+  its result when its run ends done: the note ("While this chat's run worked, the owner handled “<task>” in another
+  chat with <who>; its result follows") holds it fenced and cut to 4000 characters, marked as content third parties
+  can author when the task ended so. Either way the chat's run at work reads it at its next step, as a helper's
+  report. With no run at work in the chat it waits for the chat's next run, which reads it at its first step; unlike a
   helper's report it starts no run (the store keeps it, `task_results_untold`, so a restart loses nothing). One that
   reached the run while its end was checked, too late for it to read, waits the same way for the chat's next run. Only the
   owner's own message counts (typed or spoken in the app): a helper's, a review's or a run of Dot's own hands nothing,
-  and a later run of the task, started while nothing worked in the chat, hands nothing by itself. A task that is cut off and
+  and a later run of a split's chat, started while nothing worked in the chat, hands nothing by itself. A task that is cut off and
   resumed (by the daemon when it starts again, or by your Resume) is followed again, its resumed run handing the result on when
-  it ends done (item 3070); one nothing resumes is not followed, and **Send to the chat** still hands it. **Send to the chat** in the ⋯ menu
+  it ends (item 3070); one nothing resumes is not followed, and **Send to the chat** still hands it. **Send to the chat** in the ⋯ menu
   of a task of the chat (a lane) hands the task's newest result on demand, and the toast
   says where it went. Its route, `POST /api/threads/{id}/send-result`, takes a chat the split started too, whose ⋯ menu
   has no such entry: nothing the app reads names the chat a split started it from. A result is handed once: its run

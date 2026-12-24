@@ -1822,8 +1822,9 @@ beside the old calls, which stay as they were. Their shapes are frozen in
 **The revision.** Each chat has a `revision`, an integer that grows whenever something its view shows changes: its name,
 pin, seen mark or choices; a run of it or of one of its helpers starts, ends or is rewound; its queue, the queue's hold
 or claim; a reaction; a schedule whose runs go on in it; an ask or a draft of its runs
-or their helpers; a helper let go to the background or its report handed; its terminal sessions. A step of a run (its tokens, its events, the words being written) moves
-nothing: that comes on the stream. SQLite triggers on those tables move it, in the transaction of the write, whichever
+or their helpers; a helper let go to the background or its report handed; its terminal sessions; a message steered
+into a run (item 4043: the chat draws its task's from the view). Any other step of a run (its tokens, its events, the
+words being written) moves nothing: that comes on the stream. SQLite triggers on those tables move it, in the transaction of the write, whichever
 process writes (a `dotx` command too), and the terminal sessions, which live in the daemon, move it with the same
 statement. Revisions come from one counter for every chat: a chat's revision only grows, not by one, so a client
 compares it for equality, never counts gaps. `tests/unit/test_thread_revision.py` lists every table that names a chat or
@@ -1855,9 +1856,23 @@ order moves the chat's revision). The stream keeps the helpers live: their event
 each change of their status moves the chat's revision. 404 for no chat. A cold
 open is this one call, made beside the stream's.
 
+**A chat's tasks in its view (item 4043).** `lane_runs` are the top-level runs of the chat's tasks (its lanes) that
+were at work within the page's time: made before the run `before` names, and not ended before the oldest run of
+`runs` when `older` says more are left, oldest first. A long one is on two pages, so keep one per run id; one made
+between a rewound message and its rewind is left out. A page holds 200 of them at most: one that would hold more
+starts at a later run of the chat's own and says `older`, so the rest is a page back (a page with a single run of
+the chat holds them all). Their `shown_events` also hold the files their message carried (`attachments`), the owner's
+words steered into them (`steer`, never a note of Dot's), their pictures (`generate_image`'s `tool_result`) and
+their end (`run_finished`). `lane_queue` holds the owner's messages waiting in the tasks' queues, as `queue` holds
+its own. A task's asks and drafts are not in the chat's: its own view answers them. In a task's view both are empty.
+A client of an older contract reads none of the two fields. Do not put a task's run in the chat stream's cursors: it
+is refused (404).
+
 **`GET /api/threads/view`** answers the chats as the list shows them (`ThreadsView`): `revision`, the shared counter every
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
-parent's chat), plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
+parent's chat and a task's in its chat). The `summary`'s words and time are of the newest run of the chat and its
+tasks (item 4043: `last_message`, `last_role`, `updated_at`, `latest_created_at`), its status and unread mark of the
+chat's own (`unread_tasks` names the tasks unseen); plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
 helper's latest event or each chat's schedule panel. To show the latest run and exact turn count, it looks up the
 newest visible top-level run for each eligible chat and reads its stored count, instead of ranking the entire run
 history on every read. Opening an individual chat still shows the full details.

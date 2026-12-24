@@ -18,6 +18,7 @@ import pytest_asyncio
 from dotagent.agent.busy import ROUTE_TOOL
 from dotagent.agent.lanes import RoutedMessage
 from dotagent.agent.manager import RunManager
+from dotagent.agent.task_results import TASK_RESULT_SOURCE
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import InvalidValueError, ProviderProtocolError, StoreError
 from dotagent.core.types import JsonObject
@@ -972,8 +973,11 @@ async def test_a_routed_message_sent_again_after_a_failure_is_done_once(
         for run_id, said in ((x_run.id, "Also fix the avatar."), (chat.id, "Use the March figures too.")):
             events = [event for event in await store.list_events(run_id, 0, 500) if event.kind == "steer"]
             assert sum(said in str(event.data["text"]) for event in events) <= 1, events
+        # The stopped task is also told of there, in a note of Dot's (item 4043), which is no message of the owner's.
         steers: list[str] = [
-            str(event.data["text"]) for event in await store.list_events(chat.id, 0, 500) if event.kind == "steer"
+            str(event.data["text"])
+            for event in await store.list_events(chat.id, 0, 500)
+            if event.kind == "steer" and event.data.get("source") != TASK_RESULT_SOURCE
         ]
         assert steers == ["Use the March figures too."], steers
 
