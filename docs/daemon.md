@@ -10,11 +10,15 @@ You use Dot from its iPhone app, Dot Next ([Dot on the phone](phone.md)), and fr
 line](command-line.md)). On the Mac, Dot Pair ([Dot Pair](phone.md#dot-pair-the-macs-pairing-window-item-3137)) pairs
 the phone, asks for the macOS permissions, starts and restarts the engine, signs accounts in and connects the vault.
 
-The installed service starts with `MallocSpaceEfficient=1` (item 2989). A foreground `dotx daemon` or older service
-without that setting still starts itself again once, with the same process ID and arguments (item 730). With the
-setting, macOS's malloc gives the memory the daemon freed back to the system instead of keeping it for later, which
-Activity Monitor counted as the daemon's memory (a run's step builds and drops megabytes: the conversation sent to the
-model, its JSON, the tool output). The processes it starts inherit it. The libraries only some tools need are loaded by
+The daemon starts itself again once, with the same process ID and arguments, to run with `MallocSpaceEfficient=1`
+(item 730) and `PYTHONMALLOC=malloc` (item 4161). With the first, macOS's malloc gives the memory the daemon freed back
+to the system instead of keeping it for later, which Activity Monitor counted as the daemon's memory (a run's step
+builds and drops megabytes: the conversation sent to the model, its JSON, the tool output). With the second, Python's
+small objects live there too: Python's own allocator kept a whole megabyte for one object that lived on, so a daemon
+that had once grown stayed as large. The processes it starts inherit the first alone. Every ten minutes the daemon
+writes its footprint, the number Activity Monitor shows, to `dotx.log` (`daemon_memory`), and each time it has passed
+another 1024 MB also the kinds of object there are most of (`daemon_memory_high`; names and counts, nothing they
+hold). The libraries only some tools need are loaded by
 their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers with numpy and macOS's
 Vision (the text of a screenshot).
 

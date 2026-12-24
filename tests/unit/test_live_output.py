@@ -207,10 +207,11 @@ async def test_a_watched_command_is_told_while_it_runs_and_not_after(tmp_path: P
         told = feed.waiting()
         await asyncio.sleep(0.3)
         assert feed.waiting() == [] and other.waiting() == []
-    assert [event.data for event in told] == [
-        {"call_id": "call_1", "text": "first\nAPI_TOKEN=***"},
-        {"call_id": "call_1", "text": "first\nAPI_TOKEN=***\nsecond"},
-    ]
+    texts: list[object] = [event.data["text"] for event in told]
+    assert texts[-2:] == ["first\nAPI_TOKEN=***", "first\nAPI_TOKEN=***\nsecond"]
+    # A slow Mac may be told of the first line before the second one is written (item 4162).
+    assert texts[:-2] in ([], ["first"])
+    assert all(event.data.keys() == {"call_id", "text"} and event.data["call_id"] == "call_1" for event in told)
     assert all(event.kind == TOOL_OUTPUT_EVENT and event.id == 0 for event in told)
     # The result is the command's own, unmasked here: the executor masks it as before.
     assert result.text.split("\n")[1:] == ["first", "API_TOKEN=abcd1234efgh", "second"]
