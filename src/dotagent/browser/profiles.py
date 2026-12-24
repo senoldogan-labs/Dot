@@ -13,7 +13,9 @@ from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
+from dotagent.browser.kept import forget
 from dotagent.browser.look import zoom_level
+from dotagent.browser.profile_lock import held_for_import
 from dotagent.core.errors import BrowserError, InvalidValueError, NotFoundError
 from dotagent.core.files import write_whole
 from dotagent.core.paths import browser_incognito_dir, browser_profile_dir, browser_profiles_dir
@@ -134,10 +136,14 @@ def known_profile(name: str) -> ProfileView:
 
 
 def delete_profile(name: str) -> None:
-    """Delete a profile the owner added, with what it kept (blocking); Default and Incognito stay."""
+    """Delete a profile the owner added, with what it kept and its copy as it was before (blocking); Default and
+    Incognito stay. Refused, as :func:`clear_site_data` is, while Dot's Chrome starts on it."""
     if known_profile(name).kind != "added":
         raise InvalidValueError("only a profile you added can be deleted", {"name": name})
-    shutil.rmtree(browser_profiles_dir() / name)
+    folder: Path = browser_profiles_dir() / name
+    with held_for_import(folder):
+        forget(folder)
+        shutil.rmtree(folder)
 
 
 def _remove(path: Path) -> None:
@@ -151,11 +157,15 @@ def _remove(path: Path) -> None:
 def clear_site_data(folder: Path) -> None:
     """Delete what the sites left in the profile in ``folder`` and what Chrome saved for them, while no Chrome holds it
     (blocking): their cookies, their storage (local and session storage, IndexedDB, service workers), the logins and
-    the autofill Chrome saved, and the caches, so that every site is signed out (item 532). Its settings, extensions
-    and history stay."""
-    profile: Path = folder / _PROFILE_DIR
-    for name in (*_COOKIES, *_SITE_STORAGE, *_SAVED_SIGN_INS, *_CACHES):
-        _remove(profile / name)
+    the autofill Chrome saved, and the caches, so that every site is signed out (item 532), with the copy of the profile
+    as it was before, which holds the same (item 4091). Its settings, extensions and history stay. Refused while Dot's
+    Chrome starts on it, as an import is: a start that takes the sign-ins to another Chrome holds them meanwhile, and
+    would write them back."""
+    with held_for_import(folder):
+        forget(folder)
+        profile: Path = folder / _PROFILE_DIR
+        for name in (*_COOKIES, *_SITE_STORAGE, *_SAVED_SIGN_INS, *_CACHES):
+            _remove(profile / name)
 
 
 def clear_session_files(folder: Path) -> None:

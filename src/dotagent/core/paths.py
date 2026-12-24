@@ -101,6 +101,17 @@ def browser_profile_dir() -> Path:
     return dot_home() / "browser-profile"
 
 
+def browser_app_dir() -> Path:
+    """The copies of Chrome that Dot's own browser runs from (item 4091), a folder for each version."""
+    return dot_home() / "browser-app"
+
+
+def browser_before_dir() -> Path:
+    """The profiles of Dot's own Chrome as they were before an older Chrome took them over (item 4091), kept for a while
+    and as private as the profiles."""
+    return dot_home() / "browser-before"
+
+
 def browser_incognito_dir() -> Path:
     """The profile of Dot's own Chrome that keeps nothing (item 355): emptied before Chrome starts on it and after it
     closes."""

@@ -94,7 +94,7 @@ def _locked(profile: Path, mode: int, refusal: str) -> Iterator[None]:
 def held_for_import(profile: Path) -> contextlib.AbstractContextManager[None]:
     """The profile held for an import of sign-ins (blocking, item 554): nothing else imports into it, and Dot's own
     Chrome does not start on it (:func:`held_for_start`) while the files are swapped in. Refused when Dot's Chrome is
-    starting on it now, or another import runs."""
+    starting on it now, or another import runs. What clears a profile's sign-ins or deletes it holds it so too."""
     return _locked(
         profile,
         fcntl.LOCK_EX,

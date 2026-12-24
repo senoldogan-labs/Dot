@@ -1445,7 +1445,8 @@ checks hold for such a run, and neither asks you:
   (`[policy] sealed_paths`, which the sandbox below closes to a command as well, item 531; a list of your own replaces
   this one too), nor Dot's own key file, token, APNs key (`[apns] key_path`, whatever that list says), what signing in
   to an MCP server gave it,
-  browser profiles, configuration, database, the copies of the database (`[store] backup_dir`, and
+  browser profiles (and the copy it keeps for a while of one an older Chrome took over, `<home>/browser-before`, item
+  4091), configuration, database, the copies of the database (`[store] backup_dir`, and
   `<home>/backups-partial` while one is made, item 526) and journals of file changes, nor what Dot keeps of the runs on
   your Claude plan (`<home>/claude_code`: the chats' sessions and each run's MCP config with its door's secret) nor the
   workspace's `.claude` folder and `.mcp.json`, which Claude Code would read as a project's settings and servers (item

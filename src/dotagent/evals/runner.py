@@ -25,7 +25,7 @@ from dotagent.claude_code.session import LimitWindow, window_closed
 from dotagent.config import AgentConfig, AppConfig, PluginsConfig, PromptStyle, SkillsConfig, ToolSurface
 from dotagent.core.errors import EvalError
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import skills_dir
+from dotagent.core.paths import browser_app_dir, skills_dir
 from dotagent.core.text import truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.evals import EVAL_SOURCE
@@ -509,11 +509,15 @@ async def _attempt(
     into the goal and the reference. ``scripted`` plays the reference through a scripted model instead of ``model``, or
     ``script`` when it is given (the foil of a task of the gates). ``profile`` is the settings the run is played under
     (:func:`profile_of`)."""
+    copies: Path = browser_app_dir()
     with (
         scratch_home() as home,
         eval_environment(home, secrets),
         serve_recording_site(task.site, task.endpoints) as served,
     ):
+        # The browser of every attempt runs from one copy of Chrome (item 4091), which keeps nothing of an attempt: with
+        # one of its own each would wait 11 s for the first page (:func:`~dotagent.browser.driver.draws_within`).
+        browser_app_dir().symlink_to(copies)
         placed: EvalTask = with_site(task, served.address) if task.site else task
         played: Sequence[ScriptedTurn] = placed.reference if script is None else placed_turns(script, served.address)
         stand_in: ChatProvider | None = ScriptedProvider(_SCRIPTED_PROVIDER, played) if scripted else None

@@ -79,7 +79,8 @@ What happens to each path in Dot's home:
 | `.env` and its backups, `config.toml` and its backups | kept | the owner's keys and configuration |
 | `api-token`, `phones.json`, `phone_access.json`, `payment_keys.json`, `payment_keys.json.lock`, `scopes.toml` | kept | pairings, payment keys and scopes are the owner's, not learned state |
 | `connected-servers.json`, `added-servers.json`, `mcp-sign-ins/` | kept | the servers the owner connected and their sign-ins |
-| `browser-profile/`, `browser-profiles/` | kept | the owner's signed-in browser profiles |
+| `browser-profile/`, `browser-profiles/`, `browser-before/` | kept | the owner's signed-in browser profiles, and one as it was before an older Chrome took it over |
+| `browser-app/` | kept | the copy of Chrome that Dot's browser runs from |
 | `meetings-profile/` | kept | the retired meetings feature may have left a signed-in profile; Dot no longer opens it |
 | `plugins/`, `plugins-data/`, `claude_code/`, `opencode/`, `voice/`, `updates/`, `bin/`, `runtime/`, `Dot.app`, `.dot-app-build`, `prompt/` | kept | installed plugins, Dot's own programs and caches of them, and the owner's prompt words |
 | `prices.json`, `watchdog.json`, `backups/`, `backups-*/` | kept | the price list, the watchdog's record and every earlier copy of the database |

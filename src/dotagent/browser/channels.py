@@ -2,12 +2,12 @@
 
 While any process of an app bundle runs, macOS takes that app for running: a click on its Dock icon, or a link opened in
 the default browser, then brings forward the windowless instance and shows nothing. So Dot keeps its processes out of
-the owner's own Google Chrome app where it can:
+the owner's own Google Chrome app:
 
 - the browser Dot's sessions run on is a real Chrome (sites such as Google refuse automated or test browsers), and
-  ``[browser] channel`` says which: ``chrome`` (the default, the owner's own Chrome), ``chrome-beta`` or
-  ``chrome-canary``, which are apps of their own, with a Dock icon of their own, so that Dot's windows no longer take
-  over the owner's Chrome;
+  ``[browser] channel`` says which: ``chrome`` (the default, the same Google Chrome the owner uses), ``chrome-beta`` or
+  ``chrome-canary``. Dot runs a copy of it from its own home, which macOS takes for another app (item 4091,
+  :mod:`dotagent.browser.own_app`);
 - a throwaway browser with no profile (``dotx doctor``'s launch check) runs on Playwright's bundled Chromium
   (:func:`throwaway_channel`), where it is installed.
 
@@ -26,6 +26,7 @@ _APPS: dict[str, str] = {
     "chrome-canary": "Google Chrome Canary",
 }
 
+CHROME_CHANNELS: tuple[str, ...] = tuple(_APPS)
 APPLICATIONS: Path = Path("/Applications")
 DEFAULT_CHANNEL: str = "chrome"
 # Playwright's channel for its bundled full Chromium.

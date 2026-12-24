@@ -18,6 +18,7 @@ from dotagent.browser.chrome_import import (
     has_stored_cookies,
     import_chrome_profile,
 )
+from dotagent.browser.kept import UNDER_WAY, kept_copy
 from dotagent.browser.keychain import read_keychain_mode, write_keychain_mode
 from dotagent.browser.profile_lock import IMPORT_LOCK, held_for_import, held_for_start
 from dotagent.core.errors import BrowserError
@@ -239,6 +240,37 @@ def test_a_profile_holds_cookies_when_its_cookie_file_has_a_row(tmp_path: Path) 
     assert has_stored_cookies(profile)
     cookies.write_bytes(b"this is not a database")
     assert has_stored_cookies(profile)
+    # A carry was cut off: the cookies are in the copy, and an import would leave none of them (item 4091).
+    cookies.unlink()
+    (profile / UNDER_WAY).touch()
+    assert has_stored_cookies(profile)
+
+
+def test_an_import_puts_a_profile_right_first_whose_carry_was_cut_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dot went down after the import, and the next start put the old sign-ins over the imported ones."""
+    monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
+    dot_profile: Path = tmp_path / "home" / "browser-profile"
+    dot_profile.mkdir(parents=True)
+    old: Path = kept_copy(dot_profile) / "Default" / "Cookies"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"the old sign-ins")
+    (dot_profile / UNDER_WAY).touch()
+    swapped: list[bool] = []
+    swap: Callable[[Path, Path], Path | None] = chrome_import._swap_in
+
+    def swap_and_look(staging: Path, profile: Path) -> Path | None:
+        swapped.append((profile / UNDER_WAY).exists())
+        return swap(staging, profile)
+
+    monkeypatch.setattr(chrome_import, "_swap_in", swap_and_look)
+
+    import_chrome_profile(make_chrome(tmp_path / "Chrome"), "Default", dot_profile)
+
+    assert swapped == [False] and not kept_copy(dot_profile).exists()
+    with closing(sqlite3.connect(dot_profile / "Default" / "Cookies")) as cookies:
+        assert cookies.execute("SELECT COUNT(*) FROM cookies").fetchone() == (3,)
 
 
 def test_the_incognito_profile_is_refused_before_anything_is_copied(

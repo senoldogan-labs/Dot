@@ -56,7 +56,9 @@ from pydantic import JsonValue
 
 from dotagent.browser import ledger
 from dotagent.browser.attach import INSPECT_PAGE, DebugEndpoint, endpoint_url, read_debug_endpoint, redact_endpoint
+from dotagent.browser.carry import fit_profile, undo_cut_off
 from dotagent.browser.challenge import challenge_title
+from dotagent.browser.channels import is_real_chrome
 from dotagent.browser.console import console_lines
 from dotagent.browser.devtools import devtools_switches, port_is_taken, port_taken
 from dotagent.browser.driver import (
@@ -74,6 +76,7 @@ from dotagent.browser.driver import (
     cookie_secrets,
     cut_masked,
     document_of,
+    draws_within,
     element_now,
     fill_login_field,
     focus_landed,
@@ -109,6 +112,7 @@ from dotagent.browser.keychain import KeychainMode, keychain_switches, playwrigh
 from dotagent.browser.labels import mark_screenshot
 from dotagent.browser.look import PageLook, color_scheme
 from dotagent.browser.network import Fetched, answer_text, call_lines, hidden_address
+from dotagent.browser.own_app import LAUNCH_ARGS, SWITCHES_LEFT_OUT, app_program, own_app
 from dotagent.browser.pages import (
     READ_METHODS,
     DownloadLimits,
@@ -145,8 +149,6 @@ from dotagent.browser.profile_lock import (
     withdraw_handover,
 )
 from dotagent.browser.profiles import (
-    HIDE_CRASH_BUBBLE,
-    INCOGNITO_PROFILE,
     clear_session_files,
     empty_incognito,
     keep_session_cookies,
@@ -245,6 +247,7 @@ from dotagent.core.outcomes import (
     page_reacted,
     url_shows,
 )
+from dotagent.core.paths import browser_incognito_dir
 from dotagent.core.secret_forms import forget_forms
 from dotagent.core.text import KNOWN_SECRET_MIN_CHARS, SECRET_MASK, truncate_middle
 from dotagent.core.types import JsonObject
@@ -383,16 +386,9 @@ _INPUT_WAIT_S: float = 2.0
 _INPUT_DO_S: float = 3.0
 _LET_GO_S: float = 1.0
 
-_LAUNCH_ARGS: list[str] = [
-    "--disable-blink-features=AutomationControlled",
-    "--no-first-run",
-    "--no-default-browser-check",
-    HIDE_CRASH_BUBBLE,
-]
-# Playwright's own switches that Dot's Chrome starts without: the bar that says software controls it, and
-# --disable-extensions, which would keep the extensions installed in its profile from loading (item 264).
-_PLAYWRIGHT_SWITCHES_LEFT_OUT: list[str] = ["--enable-automation", "--disable-extensions"]
 _LAUNCH_ERROR_CHARS: int = 900
+# How long a Chrome that was just started may take to draw before it is used all the same (:func:`draws_within`).
+_FIRST_FRAME_S: float = 30.0
 # The address Chrome asks of every page to find out which extensions are installed: refused, and not worth a log line.
 _CHROME_PROBE: str = "chrome-extension://invalid/"
 # A page that answered with a bot wall gets this long to pass its own check (a challenge page reloads itself) before
@@ -1585,6 +1581,31 @@ class BrowserSession:
             app, permit = before
             await run_focus(lambda stop: give_focus_back(app, chrome, permit, stop))
 
+    def _incognito(self) -> bool:
+        """Whether Dot's own Chrome is on Incognito, by the folder it opens: a check of the sign-ins of a profile opens
+        that profile whatever ``[browser] profile`` names (:func:`~dotagent.browser.readable.readable_cookies`)."""
+        return self._profile == browser_incognito_dir()
+
+    async def _own_program(self, keychain: KeychainMode) -> Path | None:
+        """The program of Dot's copy of the Chrome ``[browser] channel`` names (item 4091), once the profile is one it
+        can start on with every sign-in in it (:func:`~dotagent.browser.carry.fit_profile`); ``None`` for a channel
+        that names no Chrome app, whose program Playwright finds: the cookies a carry was cut off with are put back for
+        it too."""
+        config: BrowserConfig = self._config
+        if not is_real_chrome(config.channel):
+            await undo_cut_off(self._profile)
+            return None
+        app: Path = await asyncio.to_thread(own_app, config.channel)
+        if not self._incognito():
+            await fit_profile(self._profile, app, keychain)
+        return app_program(app)
+
+    async def _until_it_draws(self, context: BrowserContext) -> None:
+        """Wait until the Chrome that was just started draws its first page (:func:`draws_within`): 0.1 s, or up to 12 s
+        the first time a new copy of Chrome runs."""
+        if context.pages and not await draws_within(context.pages[0], _FIRST_FRAME_S):
+            _log.warning("browser_draws_nothing", profile=str(self._profile), waited_s=_FIRST_FRAME_S)
+
     async def _start_own(self) -> _Opened:
         """Start Dot's own Chrome on its own profile, taking DevTools connections on ``[browser] debug_port`` when
         one is set (item 265): a port another program holds stops the start, so that a script told the address does not
@@ -1612,20 +1633,22 @@ class BrowserSession:
             await asyncio.to_thread(clear_session_files, self._profile)
             self._filled_profiles.discard(self._profile)
         # Incognito starts with nothing, however its last Chrome ended (item 355).
-        if config.profile == INCOGNITO_PROFILE:
+        if self._incognito():
             await asyncio.to_thread(empty_incognito)
         # Chrome reads the zoom it draws pages at from the profile when it starts (item 358), and whether it gives the
         # cookies of its last run without an expiry back (item 453).
         await asyncio.to_thread(write_default_zoom, self._profile, config.zoom)
         await asyncio.to_thread(keep_session_cookies, self._profile)
         keychain: KeychainMode = await asyncio.to_thread(read_keychain_mode, self._profile)
+        program: Path | None = await self._own_program(keychain)
         playwright: Playwright = await self._driver()
         # With the window kept in the background (item 97), whoever has the focus now gets it back after the launch.
         earlier = await self._observe_startup_front()
         launching: asyncio.Task[BrowserContext] = asyncio.create_task(
             playwright.chromium.launch_persistent_context(
                 user_data_dir=str(self._profile),
-                channel=config.channel,
+                channel=config.channel if program is None else None,
+                executable_path=program,
                 headless=config.headless,
                 # A page fills the window, or has the size Settings › Access › Browser gave it (item 354).
                 viewport=None
@@ -1640,8 +1663,8 @@ class BrowserSession:
                 # Playwright adds --no-sandbox unless asked not to; Chrome then shows its "unsupported flag" banner.
                 chromium_sandbox=True,
                 # The cookies of the profile must be read with the key they were written with (see keychain.py).
-                ignore_default_args=[*_PLAYWRIGHT_SWITCHES_LEFT_OUT, *playwright_defaults_to_drop(keychain)],
-                args=[*_LAUNCH_ARGS, *keychain_switches(keychain), *devtools_switches(config.debug_port)],
+                ignore_default_args=[*SWITCHES_LEFT_OUT, *playwright_defaults_to_drop(keychain)],
+                args=[*LAUNCH_ARGS, *keychain_switches(keychain), *devtools_switches(config.debug_port)],
             )
         )
         try:
@@ -1666,6 +1689,7 @@ class BrowserSession:
             "browser_started",
             mode=config.mode,
             channel=config.channel,
+            program=None if program is None else str(program),
             headless=config.headless,
             raise_window=config.raise_window,
             debug_port=config.debug_port,
@@ -1679,6 +1703,7 @@ class BrowserSession:
             await context.route(_EVERY_URL, self._on_request)
             self._chrome_pid = None if config.headless else await asyncio.to_thread(chrome_to_watch, self._profile)
             await self._restore_startup_front(earlier)
+            await self._until_it_draws(context)
         except BaseException:
             self._chrome_pid = None
             await context.close()
@@ -2027,7 +2052,7 @@ class BrowserSession:
                 self._playwright = None
             # What Incognito kept goes with its Chrome (item 355), also when that Chrome ended before Dot let go of it:
             # the owner quit it, or it crashed (item 554).
-            if self._config.mode == "own" and self._config.profile == INCOGNITO_PROFILE:
+            if self._incognito():
                 await self._empty_incognito()
             await self._clear_session_files()
             self._threads.clear()
@@ -2213,9 +2238,8 @@ class BrowserSession:
 
     async def _close_unused(self) -> None:
         """Close Dot's own Chrome and stop the driver once they are unused (:meth:`_unused`, item 454), unless its
-        window is the one in front, where the owner may be using it. A Chrome left open keeps its memory, and macOS
-        takes it for the owner's Google Chrome: the Dock's icon then brings it forward instead of opening theirs. The
-        next call that needs it starts it again on the same profile; the chats' tabs go with it."""
+        window is the one in front, where the owner may be using it. A Chrome left open keeps its memory. The next call
+        that needs it starts it again on the same profile; the chats' tabs go with it."""
         if not self._unused():
             return
         chrome: int | None = self._chrome_pid
@@ -5082,7 +5106,7 @@ class BrowserSession:
                 "browser_handoff opens Dot's own Chrome in a plain window; in your Chrome, pass the check in its tab",
                 {"mode": self._config.mode},
             )
-        if self._config.profile == INCOGNITO_PROFILE:
+        if self._incognito():
             raise BrowserError("Incognito keeps nothing, so a check passed in a plain window would be forgotten", {})
 
     async def hand_off(

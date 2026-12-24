@@ -736,16 +736,28 @@ Both modes share what follows.
   Chrome show a warning bar and weakens the browser that opens untrusted pages.
 - Which Chrome app Dot's windows run on (item 2774): while any process of an app runs, macOS takes the app for running,
   and a click on its Dock icon, or a link opened in your default browser, brings forward that instance, which may have
-  no window, and shows nothing. So Dot's browser keeps its processes out of your Google Chrome where it can.
-  Every session of Dot's, a headless one too, and the sign-in window run on a real Chrome (sites such as Google refuse
-  automated or test browsers), the one `channel` names; only `dotx doctor`'s launch check, which opens no profile, runs
+  no window, and shows nothing. macOS tells apps apart by where they are, so Dot runs a copy of the Chrome `channel`
+  names from its own home (`<home>/browser-app/<version>/`, item 4091): the same program, version and signature, and a
+  click on your Chrome's Dock icon opens your Chrome as it always did. The copy is a clone, made at once and with no
+  room of its own while your Chrome is not updated; when it is, the next start makes a new one and removes the old one.
+  That start takes about 11 s longer, once: macOS reads a new copy through before it draws, and Dot waits until the
+  first page draws, 30 s at most. Before each start Google's signature on the copy is checked, and a copy that was changed is made anew. It runs with
+  `--disable-updater-scheduler`: without it Google's updater takes the copy for your Chrome, and yours is no longer
+  updated.
+  Every session of Dot's, a headless one too, the sign-in window and the window of a human check run on it, since sites
+  such as Google refuse automated or test browsers; only `dotx doctor`'s launch check, which opens no profile, runs
   on Playwright's bundled Chromium (install it with `uv run playwright install chromium`; until then the check starts
-  nothing and says so). Playwright's Chromium is older than your Chrome, and an older Chromium that opens a profile a
-  newer Chrome wrote drops its cookies for good, so no session of Dot's moves to it. The Chrome `channel` names: `"chrome"`, the
-  default, is your own Google Chrome; `"chrome-beta"` and `"chrome-canary"` are the apps Google Chrome Beta and Google
-  Chrome Canary, with a Dock icon of their own. Install Chrome Beta and set `channel = "chrome-beta"` and Dot's windows
-  and its sign-in window no longer take over your Chrome: a click on your Chrome's Dock icon opens your Chrome as
-  it always did. Closing is also Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
+  nothing and says so). `channel` is `"chrome"`, the Google Chrome installed on this Mac, by default; `"chrome-beta"` and
+  `"chrome-canary"` are Google Chrome Beta and Google Chrome Canary. An older Chrome that opens a profile a newer one
+  wrote can drop its cookies for good, so before each start Dot reads which version used the profile last. When that was
+  a newer one, the newer Chrome is started once more without a window and says the cookies, and the older one is given
+  them; all else in the profile stays as it is. One such carry works at a time, and one that ends with fewer cookies than
+  the profile had (more than five in a hundred missing) puts the profile back and says so. The profile as it was is kept
+  in `<home>/browser-before/`, which no run can read. It goes when Dot or its browser next starts after fourteen days,
+  and at once when you clear or delete the profile or import sign-ins into it, none of which runs while a Chrome of
+  Dot's starts on the profile.
+  With no Chrome as new installed the start is refused with what to install, and no sign-in is lost. Closing is also
+  Dot's: its own Chrome ends when its session ends (idle for `idle_close_s`, a switch, or the
   daemon stopping), the sign-in window being the one exception: it is yours to quit, or Done on the phone closes it, and ten idle minutes close it only after the phone has used its cast or input (item 3447).
 
 ## Site actions
