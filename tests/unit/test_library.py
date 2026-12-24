@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 
 from dotagent.agent.attachments import attachment_summary, store_attachment
-from dotagent.core.errors import NotFoundError
+from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
 from dotagent.server.guard import LocalGuard
@@ -52,6 +52,10 @@ async def _library(store: Store, workspace: Path, tmp_path: Path) -> AsyncIterat
     @app.exception_handler(NotFoundError)
     async def not_found(_: Request, error: NotFoundError) -> JSONResponse:
         return JSONResponse({"message": error.message}, status_code=404)
+
+    @app.exception_handler(InvalidValueError)
+    async def refused(_: Request, error: InvalidValueError) -> JSONResponse:
+        return JSONResponse({"message": error.message}, status_code=422)
 
     phones = PairedPhones.load(tmp_path / "phones.json")
     _, key = await phones.pair("Dot Next", 1000)
@@ -125,6 +129,9 @@ async def test_library_lists_every_chat_once_and_filters_media_links_and_files(t
                 before = answer["next_before"]
             assert named == ["blue.png", "holiday.mp4", "note.wav", "notes.txt", "red.png", "The plan"]
             assert before is None
+            gone = {"sort": "name", "before": f"1.0:{ours.id}.{'0' * 24}"}
+            refused = await client.get("/api/library", params=gone)
+            assert refused.status_code == 422, "a place that is gone is refused, not taken for a Mac without a Library"
     finally:
         await store.close()
 

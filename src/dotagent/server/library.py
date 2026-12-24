@@ -159,7 +159,7 @@ async def _in_order(
         rows.sort(key=lambda row: fold_search(_name(row[1])))
     places: list[tuple[float, str]] = [_key(record) for _, record in rows]
     if after is not None and after not in places:
-        raise NotFoundError("The Library changed. Read it again from the start.", {})
+        raise InvalidValueError("The Library changed. Read it again from the start.", {})
     found: list[LibraryItem] = []
     for chat, record in rows[0 if after is None else places.index(after) + 1 :]:
         item = await _item(gallery, chat, record, pinned)
