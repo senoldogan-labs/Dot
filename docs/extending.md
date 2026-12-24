@@ -193,8 +193,9 @@ installed without you.
 sections as chips (item 545): Featured, Password managers (item 493), Code, Design, Data, Research, Communication,
 Productivity, Business, Support and This Mac (item 492), beside the iPhone's own permissions. With no chip chosen it
 shows the featured services, Dot's built-in web research switch and then every section. Each row has the service's mark,
-its name, a line of what Dot does with it and a button of where it stands (**Connect**, **Connecting**, **Authorize**,
-**Connected**); a row opens the service's detail: what it does, the accounts it is connected as, each way it connects,
+its name, a line of what Dot does with it and a button of where it stands (**Connect** where the phone can finish it,
+**Start setup** where the Mac finishes it, **How to set up on the Mac** where only the Mac can, **Connecting**,
+**Authorize**, **Connected**); a row opens the service's detail: what it does, the accounts it is connected as, each way it connects,
 and Connect or Disconnect. `GET /api/plugins` returns the listings (`connections/directory.py`).
 
 Each mark is the service's logo, drawn in one colour on a quiet tile (item 946), so that no brand's colours show. The

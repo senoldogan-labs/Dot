@@ -7,14 +7,16 @@ import UIKit
 /// Connect apps (item 1862, PLAN §27, the owner's grok-connect-apps.png in Dot's words): every service of the Mac's
 /// Connectors catalogue in one sheet. ✕, the title and an "N connected" pill that lists the connected ones alone; the
 /// catalogue's sections as chips (All first); Featured (the web's Popular, at most eight), then each section; a row per
-/// service with its logo, name, one line and its pill (Connect, Connecting, Connected or Authorize, item 2460); a
+/// service with its logo, name, one line and its pill (Connect, Start setup, How to set up on the Mac, Connecting,
+/// Connected or Authorize, items 2460 and 4136); a
 /// floating search over apps, skills and plugins. A row opens the service's detail. Connect takes the daemon's own
 /// step: a service the daemon lets a phone add is added here, with its key or the owner's OAuth client typed in the
 /// key sheet when it takes one (item 4010), and signed in to in the system's sign-in sheet when it signs in, whose
 /// code comes back to the daemon, which keeps the sign-in (item 2459); one whose sign-in ran out is authorized again
-/// the same way; a Mac application's step is started from here and answered on the Mac; a service that runs on the Mac,
-/// moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac (item 678), so
-/// the row says "Finish on your Mac". "For you" is not shown: the daemon gives no suggestion for services.
+/// the same way; a Mac application's step is started from here (Start setup) and answered on the Mac; a service that
+/// runs on the Mac, moves money or signs in there alone, an official sign-in and 1Password's token are taken on the Mac
+/// (item 678), so the pill says How to set up on the Mac and the detail gives the steps to copy. "For you" is not shown:
+/// the daemon gives no suggestion for services.
 struct ConnectAppsSheet: View {
     /// The service whose detail opens at once (screenshot fixtures); `nil` opens the list.
     let opensDetail: String?
@@ -428,7 +430,7 @@ struct ConnectAppsSheet: View {
         HStack(spacing: ConnectMetric.gap) {
             LogoTile(logo: nil, glyph: nil, name: skill.name, ground: Tone.card)
             VStack(alignment: .leading, spacing: 2) {
-                Text(skill.name).textRole(.body).foregroundStyle(Tone.text)
+                Text(sentence(skill.name)).textRole(.body).foregroundStyle(Tone.text)
                 Text(skill.description).textRole(.footnote).foregroundStyle(Tone.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -437,7 +439,7 @@ struct ConnectAppsSheet: View {
             if let example = skillExample(skill) {
                 Button(String(localized: "Try", comment: "Skills: puts the skill's example in the new chat's box as a draft, to read, change and send")) { tryExample(example) }
                     .textRole(.footnote).buttonStyle(.bordered)
-                    .accessibilityLabel(String(localized: "Try \(skill.name)", comment: "VoiceOver: Try on a skill; the argument is its name"))
+                    .accessibilityLabel(String(localized: "Try \(sentence(skill.name))", comment: "VoiceOver: Try on a skill; the argument is its name"))
             }
         }
         .padding(.horizontal, ConnectMetric.inset)
@@ -912,15 +914,24 @@ private struct ConnectAppRow: View {
     let open: () -> Void
     let connect: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// The logo tile's width, as `LogoTile` grows it: a pill under the words starts where they do.
+    @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 44
 
     var body: some View {
-        // At the accessibility sizes the pill stands under the words, so neither the name nor the line is cut.
+        // At the accessibility sizes, and under the long words of a service of the Mac alone, the pill stands under the
+        // words, so neither the name nor the line is cut.
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: ConnectMetric.gap) {
                     opener
                     pill
                 }
+            } else if app.action == .onMacOnly && !signingIn {
+                VStack(alignment: .leading, spacing: ConnectMetric.lineGap) {
+                    opener
+                    pill.padding(.leading, min(tile, 64) + ConnectMetric.gap)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: ConnectMetric.gap) {
                     opener
@@ -940,7 +951,7 @@ private struct ConnectAppRow: View {
                 VStack(alignment: .leading, spacing: ConnectMetric.lineGap) {
                     Text(app.name).textRole(.body).foregroundStyle(Tone.text).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
-                    Text(line).textRole(.footnote).foregroundStyle(finishing && !app.isConnected ? Tone.warn : Tone.secondary)
+                    Text(line).textRole(.footnote).foregroundStyle(waitsForTheMac ? Tone.warn : Tone.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         // A nil line limit still truncated on a small phone at AX3 ("etkinliklerini g…").
                         .fixedSize(horizontal: false, vertical: true)
@@ -955,8 +966,11 @@ private struct ConnectAppRow: View {
         .accessibilityHint(String(localized: "Shows what it can do", comment: "VoiceOver: a Connect apps row opens the service's detail"))
     }
 
+    /// Something was started that the owner answers on the Mac; reading how to set a service up there starts nothing.
+    private var waitsForTheMac: Bool { finishing && !app.isConnected && app.action != .onMacOnly }
+
     private var line: String {
-        finishing && !app.isConnected && !signingIn ? String(localized: "Finish on your Mac", comment: "Connect apps: the step of this service is answered on the Mac") : app.does
+        waitsForTheMac && !signingIn ? String(localized: "Finish on your Mac", comment: "Connect apps: the step of this service is answered on the Mac") : app.does
     }
 
     @ViewBuilder private var pill: some View {
@@ -970,8 +984,12 @@ private struct ConnectAppRow: View {
                 ConnectPill(title: connectingWord, style: .working, action: open)
             case .authorizeHere:
                 ConnectPill(title: authorizeWord, style: .accent, action: connect)
-            case .stepOnMac, .onMacOnly, .signInHere, .keyHere:
+            case .signInHere, .keyHere:
                 ConnectPill(title: String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service"), style: .ink, action: connect)
+            case .stepOnMac:
+                ConnectPill(title: startSetupWord, style: .ink, action: connect)
+            case .onMacOnly:
+                MacStepsPill(action: connect)
             case .nothing:
                 EmptyView()
             }
@@ -993,6 +1011,32 @@ private enum ConnectMetric {
 private var connectingWord: String { String(localized: "Connecting", comment: "Connect apps: the pill of a service Dot is connecting or macOS asks about") }
 /// The word of a service whose sign-in ran out and is signed in to again (item 2460).
 private var authorizeWord: String { String(localized: "Authorize", comment: "Connect apps: the pill of a service whose sign-in ran out; signs in to it again") }
+
+/// The word of a step this phone starts and the Mac finishes (item 4136).
+private var startSetupWord: String { String(localized: "Start setup", comment: "Connect apps: the pill and button of a step the phone starts and the Mac finishes") }
+/// The words of a service only the Mac can set up (item 4136): its pill, and the heading of its steps.
+private var macStepsWord: String { String(localized: "How to set up on the Mac", comment: "Connect apps: the pill and heading of a service only the Mac can set up") }
+
+/// The pill of a service only the Mac sets up: a `ConnectPill`'s look, whose longer words wrap instead of being cut.
+private struct MacStepsPill: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(macStepsWord).textRole(.footnote).fontWeight(.medium)
+                .foregroundStyle(Tone.text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, ConnectMetric.inset)
+                .padding(.vertical, ConnectMetric.lineGap)
+                .frame(minHeight: ConnectMetric.pill)
+                .background(Tone.nested, in: Capsule())
+                .frame(minHeight: Metric.hit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 /// How a row's pill looks (the chat's action cards wear it too, item 2942): Connect in ink, Authorize in the accent, Connected quiet, Connecting quiet with a spinner.
 enum PillStyle {
@@ -1125,7 +1169,7 @@ private struct ConnectAppDetail: View {
                 HStack(spacing: ConnectMetric.gap) {
                     LogoTile(logo: app.logo, glyph: app.glyph, name: app.name, ground: Tone.card)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text)
+                        Text(app.name).dotRole(.profileName).foregroundStyle(Tone.text).accessibilityAddTraits(.isHeader)
                         if experimentalConnectors.contains(app.id) { ExperimentalBadge() }
                         Text(sectionTitle(app.section)).textRole(.footnote).foregroundStyle(Tone.secondary)
                     }
@@ -1169,7 +1213,8 @@ private struct ConnectAppDetail: View {
             .padding(Space.gutter)
             .readableColumn()
         }
-        .modifier(SheetChrome(title: app.name, close: { dismiss() }))
+        // The name stands once, over the description: the bar carries Close alone (item 4136).
+        .modifier(SheetChrome(title: "", close: { dismiss() }))
         .sheet(isPresented: $choosesActions) {
             if let pickedServer { AppActionsSheet(server: pickedServer, saved: reload) }
         }
@@ -1266,7 +1311,15 @@ private struct ConnectAppDetail: View {
         case .authorizeHere:
             Notice(tone: .warn, message: String(localized: "Its sign-in ran out. Authorize Dot again to use it.", comment: "Connect apps detail: the service's sign-in ran out"), dismiss: nil)
         case .onMacOnly:
-            Notice(tone: finishing ? .warn : .info, message: finishOnTheMac, dismiss: nil)
+            GroupedSection(header: macStepsWord, footer: nil) {
+                Text(macSteps).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.groupedGutter)
+                Button { UIPasteboard.general.string = macSteps } label: {
+                    ListRow(systemImage: "doc.on.doc", title: String(localized: "Copy steps", comment: "Connect apps detail: copies the steps of setting a service up on the Mac"), description: nil, accessory: .none)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("connect.detail.copySteps")
+            }
         case .stepOnMac:
             if finishing {
                 Notice(
@@ -1285,8 +1338,8 @@ private struct ConnectAppDetail: View {
         }
     }
 
-    /// Where to finish a service the Mac alone adds, and why.
-    private var finishOnTheMac: String {
+    /// How to set up a service the Mac alone adds, and why it is added there.
+    private var macSteps: String {
         let reason: String
         switch service?.macOnly {
         case "runs_on_mac":
@@ -1298,14 +1351,15 @@ private struct ConnectAppDetail: View {
         default:
             reason = String(localized: "Your Mac takes a sign-in, a key or an access code there, not from a phone.", comment: "Connect apps detail: why the Mac alone adds it")
         }
-        let place: String = String(localized: "Finish on your Mac: connect \(app.name) in Dot Pair, under Set up on this Mac.", comment: "Connect apps detail: where a service of the Mac alone is connected; the argument is the service")
+        let place: String = String(localized: "In Dot Pair on your Mac, open Set up on this Mac and connect \(app.name).", comment: "Connect apps detail: the steps of setting up a service of the Mac alone; the argument is the service")
         return "\(place) \(reason)"
     }
 
-    /// What a way does, for "What it can do": a connected app's long connecting words stand on its own steps.
-    private func whatItDoes(_ way: PluginWayView) -> String {
-        if way.kind == "mcp" { return way.does }
-        return way.does == app.does ? way.how : "\(way.does) \(way.how)"
+    /// What a way does, for "What it can do", without the description over it said again (item 4136): a connected app's
+    /// long connecting words stand on its own steps.
+    private func whatItDoes(_ way: PluginWayView) -> String? {
+        if way.does == app.does { return way.kind == "mcp" ? nil : way.how }
+        return way.kind == "mcp" ? way.does : "\(way.does) \(way.how)"
     }
 
     /// The words of the other step the service offers.
@@ -1357,7 +1411,7 @@ private struct ConnectAppDetail: View {
             .accessibilityIdentifier("connect.detail.offer")
         }
         if case .stepOnMac = app.action {
-            Button(finishing ? String(localized: "Start again on the Mac", comment: "Connect apps detail: takes the Mac's step once more") : String(localized: "Connect", comment: "Connect apps: the pill that starts connecting a service")) {
+            Button(finishing ? String(localized: "Start again on the Mac", comment: "Connect apps detail: takes the Mac's step once more") : startSetupWord) {
                 Task {
                     working = true
                     await connect(app.action)
@@ -1367,13 +1421,6 @@ private struct ConnectAppDetail: View {
             .buttonStyle(PrimaryButtonStyle())
             .frame(maxWidth: .infinity)
             .disabled(working)
-        }
-        if case .onMacOnly = app.action {
-            Button(String(localized: "Copy instructions", comment: "Settings: copies where to do a refused thing on the Mac")) {
-                UIPasteboard.general.string = finishOnTheMac
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .frame(maxWidth: .infinity)
         }
         if !app.removals.isEmpty {
             Button(String(localized: "Disconnect", comment: "Connect apps detail: takes a service's connection away"), role: .destructive) { asksDisconnect = true }
