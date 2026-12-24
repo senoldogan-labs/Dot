@@ -55,6 +55,21 @@ def is_loop(record: ScheduleRecord) -> bool:
     return record.cron is not None and record.name.startswith(LOOP_PREFIX)
 
 
+def renamed(current: str, name: str, chars: int) -> str:
+    """The name a rename of the schedule named ``current`` to ``name`` keeps, ``chars`` long at most. A loop is known by
+    its name (:func:`is_loop`), so a rename keeps which of the two it is (item 4084): a loop keeps the mark, and a
+    schedule that is none cannot take it."""
+    if current.startswith(LOOP_PREFIX):
+        marked: str = name if name.startswith(LOOP_PREFIX) else f"{LOOP_PREFIX}{name}"
+        return marked if len(marked) <= chars else marked[: chars - 1] + "…"
+    bare: str = name
+    while bare.startswith(LOOP_PREFIX):
+        bare = bare.removeprefix(LOOP_PREFIX)
+    if not bare:
+        raise InvalidValueError(f'"{LOOP_PREFIX}" marks a loop: give the schedule a name of its own', {"name": name})
+    return bare
+
+
 def loop_goal(text: str, rhythm: LoopRhythm, name: str) -> str:
     """What each run of the loop is asked: the message, and how the loop ends."""
     return (
