@@ -846,12 +846,12 @@ A rejected proof or mismatched scope on a retry does not cancel the pending requ
 If a valid retry finds a blocked target, it ends the request.
 Releasing control never replays input. If a managed script's process group cannot be confirmed gone after a short
 wait, the owner can still obtain the signed hold, but new managed agent actions stay paused until confirmed exit.
-The registered shell stops only its anchored group. After bounded cleanup the inert signed hold can start even if exit
+The registered shell stops only its anchored group. After bounded cleanup the signed hold can start even if exit
 is unconfirmed; Dot stays paused until confirmed exit. If a command exits while its group still holds its output pipe open
 after the drain grace, Dot kills the group (again until it is gone) and returns the command's exit code: a background
 job meant to outlive its command redirects its output away from the pipe (for example `job > out.log 2>&1 &`). Such a job
 is no unfinished work once its command has answered: a restart of Dot neither waits for it nor warns of it (item 3913).
-An unresolved new shell receipt pauses agent input on restart. A signed hold still returns a warning and sends no input.
+An unresolved new shell receipt pauses agent input on restart. A signed hold still starts, with a warning, and takes the phone's input.
 Dropping the hold does not clear the warning. Dot rechecks the original, readable startup receipts without removing
 them or stopping work. It clears the warning only when every receipt it pinned (the original ones and any a later recheck
 added) still matches and each group's absence is confirmed. If any receipt was unreadable, locked, removed or changed, the warning stays. Follow the local log's
@@ -864,8 +864,8 @@ groups, creates a new session, or is handed to another application. How the rece
 work is written down, not built (item 3584). The command checks of `wait_until` run as `shell`'s
 commands do, under all of this ([waits](runs.md)).
 Actions already handed to apps, terminal and CLI calls, and daemon scripts for drafts,
-channels and notifications are outside this guard. A failsafe file written outside the Stop route does not revoke
-a lease; its expiry still applies. These routes never send phone input.
+channels and notifications are outside this guard. A failsafe file written outside the Stop route ends a hold whose
+phone is connected, at once; one without a connection keeps its expiry, and takes no input meanwhile.
 
 **The browser pauses with the desktop (item 3773).** While the Mac is held, a call that changes a page or which tab is
 shown gets the desktop's "Desktop input paused" answer and does nothing: opening, going back, a batch, a script, a
@@ -1154,7 +1154,8 @@ be hidden (item 3770), which takes about 2 ms more a frame.
   meanwhile. A viewer that falls behind (a slow network) drops frames until the next key frame and so shows the screen
   as it is now, not with a growing delay.
 - `GET /api/screen/live` is read with the installation's token or a phone's key, like any other answer of the API: a
-  plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652).
+  plain HTTP answer whose body is the stream, as the daemon lets no WebSocket through but Talk's (item 2652)
+  and the one a phone steers the Mac by (item 4027).
   `?quality=light` (item 1837) is a capture of its own for a phone on a weak link: 1280 pixels, 30 frames a second, a
   fifth of the bit rate and a key frame every 2 s rather than 4; `hd` is the default. Its format is in
   `dotagent/desktop/live.py`. A Mac that has not granted Screen Recording to the app that runs Dot answers 403 with that

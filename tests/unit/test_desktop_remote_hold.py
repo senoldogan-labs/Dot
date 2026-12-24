@@ -1,4 +1,4 @@
-"""Item 3499 slice 1: the inert guard layer for live Mac control from the phone."""
+"""Who holds the Mac from a phone (items 3499 and 4027): challenges, the one lease, its hand and its end."""
 
 import time
 from dataclasses import replace
@@ -7,6 +7,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from dotagent.desktop.remote_hold import (
+    HARD_CAP_S,
+    IDLE_S,
     Challenge,
     HoldRefused,
     Lease,
@@ -19,7 +21,7 @@ from dotagent.desktop.remote_hold import (
 
 NOW = 1_000.0
 SCOPE = Scope("main", frozenset({"pointer", "keyboard"}), 900)
-READY = TargetFacts("ready", "Finder", "com.apple.finder", False, False)
+READY = TargetFacts("ready", "Finder", "com.apple.finder", False)
 
 
 def _hold() -> RemoteHold:
@@ -34,6 +36,30 @@ def _enabled(hold: RemoteHold, phone: str = "phone-a") -> None:
 def _started(hold: RemoteHold, phone: str = "phone-a", now: float = NOW):
     challenge: Challenge = hold.challenge(phone, SCOPE, now)
     return hold.start(phone, challenge.hold_id, SCOPE, f"sig:{phone}:{challenge.message(phone).decode()}", READY, now)
+
+
+class _Hand:
+    """A connection's hand as the hold sees it: it says when it was made to let go."""
+
+    def __init__(self) -> None:
+        self.let_gos: int = 0
+
+    def let_go(self) -> None:
+        self.let_gos += 1
+
+
+def _handed(hold: RemoteHold, lease: Lease, now: float = NOW) -> _Hand:
+    hand = _Hand()
+    assert hold.attach(lease.phone_id, lease.hold_id, hand, hand.let_go, now) is lease
+    return hand
+
+
+def _posted(hold: RemoteHold, lease: Lease, hand: _Hand, *, acts: bool = True) -> bool:
+    """Whether the hold lets ``hand`` post one event; the post runs exactly when it says so."""
+    sent: list[int] = []
+    allowed = hold.post(lease, hand, "pointer", acts, lambda: sent.append(1))
+    assert len(sent) == int(allowed)
+    return allowed
 
 
 def test_enable_and_challenge_message_and_scope_hash_are_exact(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,7 +82,7 @@ def test_enable_and_challenge_message_and_scope_hash_are_exact(monkeypatch: pyte
     assert SCOPE.hash != Scope("main", frozenset({"pointer"}), 900).hash
     assert SCOPE.hash != Scope("side", SCOPE.input_classes, 900).hash
     with pytest.raises(ValueError):
-        Scope("main", SCOPE.input_classes, 901)
+        Scope("main", SCOPE.input_classes, int(HARD_CAP_S) + 1)
 
 
 def test_enable_and_challenge_share_the_hold_mutex(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +107,7 @@ def test_held_by_another_reads_without_the_mutex_and_judges_expiry_itself(monkey
     hold._pending = PendingHold("phone-b", "hold-1", NOW, NOW)
     assert not hold.held_by_another("phone-a")
     hold._pending = None
-    hold.lease = Lease("phone-b", "hold-1", SCOPE, NOW - 10, NOW + 60)
+    hold.lease = Lease("phone-b", "hold-1", SCOPE, NOW - 10, NOW + 60, NOW - 10)
     assert hold.held_by_another("phone-a") and not hold.held_by_another("phone-b")
     hold.lease.expires_at = NOW
     assert not hold.held_by_another("phone-a")
@@ -127,119 +153,152 @@ def test_start_refuses_replay_scope_mismatch_and_a_second_hold(monkeypatch: pyte
     assert refused.value.status == 409
 
 
-def test_only_the_holding_phone_inputs_or_ends_and_receipts_are_inert() -> None:
+def test_only_the_holding_phones_hand_posts_and_only_that_phone_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW + 30)
     hold = _hold()
     _enabled(hold)
     _enabled(hold, "phone-b")
     lease = _started(hold)
-    receipt = hold.record_input("phone-a", lease.hold_id, "pointer", 3, 7, ("mouse-left", "shift"), READY, NOW + 30)
-    assert (receipt.action_class, receipt.count, receipt.frame_generation) == ("pointer", 3, 7)
-    assert lease.expires_at == NOW + 90  # a batch renews the 60 s TTL
-    with pytest.raises(HoldRefused) as refused:
-        hold.record_input("phone-b", lease.hold_id, "pointer", 1, 8, (), READY, NOW + 31)
-    assert refused.value.status == 403
-    with pytest.raises(HoldRefused):
-        hold.end("phone-b", lease.hold_id, NOW + 31, "drop")
+    hand = _handed(hold, lease, NOW + 30)
+    assert lease.expires_at == NOW + 90  # a new connection renews the 60 s it has to live
+    assert _posted(hold, lease, hand) and lease.counts["pointer"] == 1
+    assert hold.begin(lease, hand, 1, NOW + 45) and lease.expires_at == NOW + 105  # and so does each message
+    assert not hold.begin(lease, hand, 1, NOW + 50) and lease.expires_at == NOW + 105  # but not one sent again
+    assert not _posted(hold, lease, _Hand())  # a hand the lease never took
+    for call in (lambda: hold.attach("phone-b", lease.hold_id, _Hand(), lambda: None, NOW + 31),
+                 lambda: hold.end("phone-b", lease.hold_id, NOW + 31, "drop")):  # fmt: skip
+        with pytest.raises(HoldRefused) as refused:
+            call()
+        assert refused.value.status == 403
+    assert hand.let_gos == 0
     hold.end("phone-a", lease.hold_id, NOW + 32, "drop")
-    releases = [r.pressed for r in lease.receipts if r.action_class == "release"]
-    assert releases == ["shift", "mouse-left"]  # reverse order, only what this session pressed
-    assert lease.ended == "drop" and hold.agent_may_send_input
+    assert lease.ended == "drop" and hand.let_gos == 1 and hold.agent_may_send_input
+    assert not _posted(hold, lease, hand)  # the end is a fence
 
 
-def test_ttl_renewal_never_passes_the_hard_cap_and_expiry_releases_once() -> None:
+def test_a_scope_without_a_class_posts_none_of_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
+    hold = _hold()
+    _enabled(hold)
+    typing_only = Scope("main", frozenset({"keyboard"}), 900)
+    challenge = hold.challenge("phone-a", typing_only, NOW)
+    signature = f"sig:phone-a:{challenge.message('phone-a').decode()}"
+    lease = hold.start("phone-a", challenge.hold_id, typing_only, signature, READY, NOW)
+    assert not _posted(hold, lease, _handed(hold, lease))
+
+
+def test_a_new_connection_takes_the_place_of_the_broken_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
     hold = _hold()
     _enabled(hold)
     lease = _started(hold)
+    first = _handed(hold, lease)
+    second = _handed(hold, lease)
+    assert first.let_gos == 1 and not _posted(hold, lease, first) and _posted(hold, lease, second)
+    hold.detach(lease, first)  # the broken one is noticed late, and takes nothing from the newer
+    assert second.let_gos == 0 and _posted(hold, lease, second)
+    hold.detach(lease, second)
+    assert second.let_gos == 1 and hold.lease is lease  # the hold itself lives on for its minute
+    assert not _posted(hold, lease, second)
+
+
+def test_ttl_renewal_never_passes_the_scopes_end_and_expiry_lets_go_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [NOW]
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: clock[0])
+    hold = _hold()
+    _enabled(hold)
+    lease = _started(hold)
+    hand = _handed(hold, lease)
     for step in range(1, 16):
-        hold.heartbeat("phone-a", lease.hold_id, NOW + step * 59)
+        clock[0] = NOW + step * 59
+        hold.heartbeat("phone-a", lease.hold_id, clock[0])
+        assert _posted(hold, lease, hand)
     assert lease.expires_at == NOW + 900
-    hold.record_input("phone-a", lease.hold_id, "keyboard", 1, None, ("a",), READY, NOW + 899)
     with pytest.raises(HoldRefused):
         hold.heartbeat("phone-a", lease.hold_id, NOW + 900)
-    assert lease.ended == "expiry"
-    assert [r.pressed for r in lease.receipts if r.action_class == "release"] == ["a"]
+    assert lease.ended == "expiry" and hand.let_gos == 1
+
+
+def test_a_phone_that_does_nothing_gives_the_mac_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4027: the open picture keeps the connection, but only a press, a scroll or a key counts as use."""
+    clock = [NOW]
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: clock[0])
+    hold = _hold()
+    _enabled(hold)
+    lease = _started(hold)
+    hand = _handed(hold, lease)
+    clock[0] = NOW + 50
+    hold.heartbeat("phone-a", lease.hold_id, clock[0])
+    assert _posted(hold, lease, hand)
+    while clock[0] < NOW + 50 + IDLE_S - 50:
+        clock[0] += 50
+        hold.heartbeat("phone-a", lease.hold_id, clock[0])
+        assert _posted(hold, lease, hand, acts=False)  # a pointer that only moves
+    clock[0] = NOW + 50 + IDLE_S
+    assert not hold.holds(lease)
+    assert lease.ended == "idle" and hand.let_gos == 1 and hold.agent_may_send_input
 
 
 @pytest.mark.parametrize(
-    "facts",
+    ("facts", "said"),
     [
-        TargetFacts("locked", "Finder", None, False, False),
-        TargetFacts("ready", "loginwindow", None, False, False),
-        TargetFacts("ready", "SecurityAgent", None, False, False),
-        TargetFacts("ready", "Finder", None, True, False),
-        TargetFacts("ready", "Finder", None, False, True),
-        TargetFacts("ready", "Dot", "dev.dot.desktop", False, False),
-        TargetFacts("ready", "1Password", "com.1password.1password", False, False),
+        (TargetFacts("locked", "Finder", None, False), "the screen is locked"),
+        (TargetFacts("ready", "loginwindow", None, False), "the login window is frontmost"),
+        (TargetFacts("ready", "SecurityAgent", None, False), "the login window is frontmost"),
+        # What stands on a usable screen is judged for each event, by what that event would reach (item 4027).
+        (TargetFacts("ready", "SecurityAgent", None, True), None),
+        (TargetFacts("ready", "Finder", None, True), None),
+        (TargetFacts("ready", "Dot", "dev.dot.desktop", False), None),
+        (TargetFacts("ready", "1Password", "com.1password.1password", False), None),
     ],
 )
-def test_refused_targets(facts: TargetFacts) -> None:
-    assert refused_reason(facts) is not None
+def test_only_a_mac_that_cannot_be_used_refuses_a_start(facts: TargetFacts, said: str | None) -> None:
+    assert refused_reason(facts) == said
 
 
-def test_an_administrators_prompt_pauses_a_hold_and_the_login_window_ends_it() -> None:
-    """Item 3825: SecurityAgent draws both; one of its windows seen as a prompt tells them apart."""
-    hold = _hold()
-    _enabled(hold)
-    lease = _started(hold)
-    prompt = TargetFacts("ready", "SecurityAgent", None, False, True)
-    with pytest.raises(HoldRefused, match="system permission prompt"):
-        hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), prompt, NOW + 1)
-    assert lease.ended is None
-    hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), READY, NOW + 2)
-    login = TargetFacts("ready", "SecurityAgent", None, False, False)
-    with pytest.raises(HoldRefused, match="login window"):
-        hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), login, NOW + 3)
-    assert lease.ended == "locked"
-
-
-def test_locked_start_is_409_and_a_lock_during_a_hold_ends_it() -> None:
+def test_a_locked_start_is_409() -> None:
     hold = _hold()
     _enabled(hold)
     challenge = hold.challenge("phone-a", SCOPE, NOW)
-    locked = TargetFacts("locked", "loginwindow", None, False, False)
+    locked = TargetFacts("locked", "loginwindow", None, False)
+    signature = f"sig:phone-a:{challenge.message('phone-a').decode()}"
     with pytest.raises(HoldRefused) as refused:
-        hold.start(
-            "phone-a", challenge.hold_id, SCOPE, f"sig:phone-a:{challenge.message('phone-a').decode()}", locked, NOW
-        )
-    assert refused.value.status == 409
-    lease = _started(hold)
-    with pytest.raises(HoldRefused):
-        hold.record_input("phone-a", lease.hold_id, "pointer", 1, 1, (), locked, NOW + 1)
-    assert lease.ended == "locked" and hold.lease is None
+        hold.start("phone-a", challenge.hold_id, SCOPE, signature, locked, NOW)
+    assert refused.value.status == 409 and hold.lease is None
 
 
-@pytest.mark.parametrize(
-    "facts",
-    [
-        TargetFacts("ready", "loginwindow", None, False, False),
-        TargetFacts("ready", "Finder", None, True, False),
-    ],
-)
-def test_the_login_window_or_secure_input_during_a_hold_ends_it(facts: TargetFacts) -> None:
+def test_only_the_phones_own_signature_may_wake_the_display() -> None:
+    """Item 4027: the look at the signature spends nothing, so the take that follows still counts."""
     hold = _hold()
     _enabled(hold)
-    lease = _started(hold)
-    hold.record_input("phone-a", lease.hold_id, "keyboard", 1, None, ("shift",), READY, NOW)
-    with pytest.raises(HoldRefused):
-        hold.record_input("phone-a", lease.hold_id, "keyboard", 1, None, (), facts, NOW + 1)
-    assert lease.ended == "locked" and hold.lease is None
-    assert [r.pressed for r in lease.receipts if r.action_class == "release"] == ["shift"]
+    challenge = hold.challenge("phone-a", SCOPE, NOW)
+    signature = f"sig:phone-a:{challenge.message('phone-a').decode()}"
+    assert not hold.signed("phone-a", challenge.hold_id, SCOPE, "forged", NOW)
+    assert not hold.signed("phone-b", challenge.hold_id, SCOPE, signature, NOW)
+    assert not hold.signed("phone-a", challenge.hold_id, SCOPE, signature, NOW + 61)
+    assert hold.signed("phone-a", challenge.hold_id, SCOPE, signature, NOW)
+    assert hold.start("phone-a", challenge.hold_id, SCOPE, signature, READY, NOW) is hold.lease
+    assert not hold.signed("phone-a", challenge.hold_id, SCOPE, signature, NOW)
 
 
-def test_disable_unpair_and_physical_input_end_the_hold() -> None:
-    for end in ("disable", "unpair", "physical"):
+def test_disable_unpair_physical_input_and_what_the_hand_found_end_the_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dotagent.desktop.remote_hold.hold_clock", lambda: NOW)
+    for end in ("disable", "unpair", "physical", "locked"):
         hold = _hold()
         _enabled(hold)
         lease = _started(hold)
-        hold.record_input("phone-a", lease.hold_id, "keyboard", 1, None, ("cmd",), READY, NOW)
+        hand = _handed(hold, lease)
         if end == "physical":
             hold.physical_input(replace(lease))  # a watch of an earlier lease ends nothing
             assert hold.lease is lease
             hold.physical_input(lease)
+        elif end == "locked":
+            hold.end_lease(replace(lease), "locked")
+            assert hold.lease is lease
+            hold.end_lease(lease, "locked")
         else:
             getattr(hold, end)("phone-a")
-        assert hold.lease is None
-        assert [r.pressed for r in lease.receipts if r.action_class == "release"] == ["cmd"]
-        if end != "physical":
+        assert hold.lease is None and hand.let_gos == 1 and not _posted(hold, lease, hand)
+        if end in ("disable", "unpair"):
             with pytest.raises(HoldRefused):
                 hold.challenge("phone-a", SCOPE, NOW)

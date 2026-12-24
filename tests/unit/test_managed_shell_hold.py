@@ -116,7 +116,7 @@ async def test_busy_then_inert_lease_does_not_unpause_the_agent(tmp_path, monkey
     with pytest.raises(HoldRefused, match="finishing"):
         w.take()
     monkeypatch.setattr("dotagent.desktop.remote_hold._worker_now", lambda: float("inf"))
-    assert not w.take().receipts
+    assert not w.take().counts
     w.drop()
     assert not w.hold.agent_may_send_input
     await w.finish()
@@ -131,7 +131,7 @@ async def test_lost_pin_quarantines_without_signaling_or_guessing_absence(tmp_pa
     os.close(w.writer)
     with pytest.raises(ChildProcessError):
         await w.run()
-    assert not w.take().receipts and w.signals.empty()
+    assert not w.take().counts and w.signals.empty()
     w.drop()
     assert not w.hold.agent_may_send_input
     await w.finish()

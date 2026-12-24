@@ -1,5 +1,5 @@
-"""Desktop hold routes (items 3501, 3514): paired phones only, signed enable/hold, inert input; a lease ends on
-unpair and on the failsafe, which also refuses a start and a batch; pending keys prove nothing."""
+"""Desktop hold routes (items 3501, 3514): paired phones only, signed enable/hold; a lease ends on unpair and on
+the failsafe, which also refuses a start; pending keys prove nothing."""
 
 import asyncio
 import base64
@@ -19,6 +19,7 @@ from dotagent.core.errors import DesktopError, ToolSteer
 from dotagent.core.paths import failsafe_path
 from dotagent.desktop.remote_hold import RemoteHold, TargetFacts
 from dotagent.desktop.types import AppInfo, Rect, WindowInfo
+from dotagent.server import routes_desktop_hold
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -27,7 +28,6 @@ TOKEN: str = "test-installation-token"
 PORT: int = 18766
 HOLD_ID: str = "0123456789abcdef"
 SCOPE: dict[str, object] = {"display": "main", "input_classes": ["pointer", "keyboard"], "max_duration_s": 900}
-INPUT: dict[str, object] = {"kind": "pointer", "count": 2, "frame_generation": 1, "pressed": ["mouse-left"]}
 
 
 def _sign(key: ec.EllipticCurvePrivateKey, message: str) -> str:
@@ -60,7 +60,7 @@ async def _app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     manager.emergency_stop = AsyncMock(return_value=[])
     ctx = ServerContext(runtime=runtime, manager=manager, scheduler=None, token=TOKEN, host="127.0.0.1",
                         port=PORT, started_at=0, stopping=asyncio.Event(), phones=phones)  # fmt: skip
-    ctx.remote_hold.facts = lambda: TargetFacts("ready", "Safari", "com.apple.Safari", False, False)
+    ctx.remote_hold.facts = lambda: TargetFacts("ready", "Safari", "com.apple.Safari", False)
     ctx.remote_hold.watch = lambda _lease: None  # no test watches the Mac it runs on (item 3774)
     return SimpleNamespace(app=create_app(ctx), owner={"Authorization": f"Bearer {owner_key}"}, owner_id=owner.id,
                            other={"Authorization": f"Bearer {other_key}"}, other_id=other.id, ctx=ctx,
@@ -90,7 +90,6 @@ def _live_hold(client: TestClient, env: SimpleNamespace) -> str:
     _enable(client, env)
     hold_id, body = _start_body(client, env)
     assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
-    assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 200
     return hold_id
 
 
@@ -101,7 +100,6 @@ async def test_the_installation_token_is_refused_on_every_hold_route(
     main = {"Authorization": f"Bearer {TOKEN}"}
     calls = [("POST", "/api/desktop/remote-input", {"enabled": True}), ("POST", "/api/desktop/hold/challenge", SCOPE),
              ("POST", "/api/desktop/hold", {"hold_id": HOLD_ID, "signature": "x", **SCOPE}),
-             ("POST", f"/api/desktop/hold/{HOLD_ID}/input", INPUT),
              ("DELETE", f"/api/desktop/hold/{HOLD_ID}", None),
              ("GET", "/api/desktop/hold", None)]  # fmt: skip
     with _client(env) as client:
@@ -112,9 +110,7 @@ async def test_the_installation_token_is_refused_on_every_hold_route(
         assert client.post("/api/desktop/hold/challenge", headers=env.owner, json=SCOPE).status_code == 403
 
 
-async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_signed_enable_then_a_signed_hold_and_its_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = await _app(tmp_path, monkeypatch)
     with _client(env) as client:
         body = client.post("/api/desktop/remote-input", headers=env.owner, json={"enabled": True}).json()
@@ -154,9 +150,6 @@ async def test_signed_enable_then_a_signed_hold_inputs_and_ends(
         env.ctx.remote_hold.fence_shell_restart()
 
         path = f"/api/desktop/hold/{hold['hold_id']}"
-        accepted = client.post(f"{path}/input", headers=env.owner, json=INPUT)
-        assert accepted.status_code == 200 and accepted.json()["accepted"] and accepted.json()["expires_at"]
-        assert client.post(f"{path}/input", headers=env.other, json=INPUT).status_code == 403
         assert client.delete(path, headers=env.other).status_code == 403
         assert client.delete(path, headers=env.owner).status_code == 204
         assert client.delete(path, headers=env.owner).status_code == 404
@@ -205,14 +198,13 @@ async def test_a_broken_facts_probe_refuses_the_hold_and_logs_a_warning(
     assert [(entry["log_level"], entry["error_type"]) for entry in warnings] == [("warning", "DesktopError")]
 
 
-def _mac(monkeypatch: pytest.MonkeyPatch, secure: bool, prompt: WindowInfo | None) -> None:
-    """The Mac with Safari in front, ``prompt`` over it, and secure event input as ``secure`` says."""
-    front = AppInfo(10, "Safari", "com.apple.Safari", "/Applications/Safari.app", "regular", True)
+def _mac(monkeypatch: pytest.MonkeyPatch, state: str, front: str, prompt: WindowInfo | None) -> None:
+    """The Mac with its screen ``state``, ``front`` in front and ``prompt`` over it."""
+    app = AppInfo(10, front, f"com.apple.{front}", "", "regular", True)
     agent = AppInfo(20, "Kullanıcı Bildirim Merkezi", "com.apple.UserNotificationCenter", "", "accessory", False)
-    windows = (_window(10, "Safari"),) if prompt is None else (prompt, _window(10, "Safari"))
-    monkeypatch.setattr(desktop, "apps", SimpleNamespace(list_apps=lambda: (front, agent)), raising=False)
-    probes = SimpleNamespace(windows_on_screen=lambda: windows, screen_state=lambda _: "ready",
-                             secure_event_input=lambda: secure)  # fmt: skip
+    windows = (_window(10, front),) if prompt is None else (prompt, _window(10, front))
+    monkeypatch.setattr(desktop, "apps", SimpleNamespace(list_apps=lambda: (app, agent)), raising=False)
+    probes = SimpleNamespace(windows_on_screen=lambda: windows, screen_state=lambda _: state)
     monkeypatch.setattr(desktop, "screen", probes, raising=False)
 
 
@@ -221,58 +213,61 @@ def _window(pid: int, owner: str) -> WindowInfo:
 
 
 @pytest.mark.parametrize(
-    ("secure", "prompt", "ends"),
+    ("state", "front", "prompt", "status"),
     [
-        (True, None, True),
-        # Known by its bundle id, whatever the Mac's language calls it, and by its process when it is no application.
-        (False, _window(20, "Kullanıcı Bildirim Merkezi"), False),
-        (False, _window(30, "coreautha"), False),
-        # Opening a downloaded program, and the place of the Mac (item 3825).
-        (False, _window(40, "CoreServicesUIAgent"), False),
-        (False, _window(41, "CoreLocationAgent"), False),
+        ("ready", "Safari", None, 200),
+        # A prompt that stands somewhere on the screen is refused where the finger meets it, not here (item 4027);
+        # known by its bundle id, whatever the Mac's language calls it, and by its process when it is no application.
+        ("ready", "Safari", _window(20, "Kullanıcı Bildirim Merkezi"), 200),
+        ("ready", "SecurityAgent", _window(10, "SecurityAgent"), 200),
+        ("locked", "Safari", None, 409),
+        ("ready", "loginwindow", None, 409),
     ],
 )
-async def test_secure_input_and_a_system_prompt_refuse_a_start_and_a_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secure: bool, prompt: WindowInfo | None, ends: bool
+async def test_only_a_mac_that_cannot_be_used_refuses_a_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    front: str,
+    prompt: WindowInfo | None,
+    status: int,
 ) -> None:
-    """Item 3771: both are read from the Mac at every start and every batch; secure input also ends a live hold."""
     env = await _app(tmp_path, monkeypatch)
     env.ctx.remote_hold.facts = None
     with _client(env) as client:
         _enable(client, env)
-        _mac(monkeypatch, secure, prompt)
-        refused = client.post("/api/desktop/hold", headers=env.owner, json=_start_body(client, env)[1])
-        assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
-        _mac(monkeypatch, False, None)
-        hold_id, body = _start_body(client, env)
-        assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
-        _mac(monkeypatch, secure, prompt)
-        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
-        assert batch.status_code == 409, batch.text
-        assert (env.ctx.remote_hold.lease is None) is ends
+        _mac(monkeypatch, state, front, prompt)
+        told = client.post("/api/desktop/hold", headers=env.owner, json=_start_body(client, env)[1])
+        assert told.status_code == status and (env.ctx.remote_hold.lease is None) is (status != 200), told.text
 
 
 async def test_a_window_list_of_none_is_not_read_as_no_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 3825: macOS always lists a window or more, so a list of none refuses a start and ends a live hold."""
+    """Item 3825: macOS always lists a window or more, so a list of none refuses a start."""
     env = await _app(tmp_path, monkeypatch)
     with _client(env) as client:
-        hold_id = _live_hold(client, env)
-        _mac(monkeypatch, False, None)
+        _enable(client, env)
+        _mac(monkeypatch, "ready", "Safari", None)
         monkeypatch.setattr(desktop.screen, "windows_on_screen", lambda: ())
         env.ctx.remote_hold.facts = None
-        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
-        assert batch.status_code == 409 and env.ctx.remote_hold.lease is None, batch.text
         refused = client.post("/api/desktop/hold", headers=env.owner, json=_start_body(client, env)[1])
         assert refused.status_code == 409 and env.ctx.remote_hold.lease is None, refused.text
 
 
-def test_an_unreadable_secure_input_is_an_error_and_never_no(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("Quartz", reason="the probe is macOS's own")
-    from dotagent.desktop import screen
-
-    monkeypatch.setattr(screen, "_CARBON", "/usr/lib/libSystem.B.dylib")
-    with pytest.raises(DesktopError):
-        screen.secure_event_input()
+async def test_only_a_signed_take_wakes_the_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4027: a sleeping display is woken for the owner's own signature, and for no other request."""
+    env = await _app(tmp_path, monkeypatch)
+    woken: list[int] = []
+    states: list[str] = ["display_asleep"]
+    monkeypatch.setattr(routes_desktop_hold, "wake_display", lambda: (woken.append(1), states.append("ready")))
+    env.ctx.remote_hold.facts = lambda: TargetFacts(states[-1], "Safari", "com.apple.Safari", False)
+    with _client(env) as client:
+        _enable(client, env)
+        body = _start_body(client, env)[1]
+        forged = {**body, "signature": _sign(env.other_face, "not the hold message")}
+        assert client.post("/api/desktop/hold", headers=env.owner, json=forged).status_code >= 400 and not woken
+        body = _start_body(client, env)[1]
+        started = client.post("/api/desktop/hold", headers=env.owner, json=body)
+        assert started.status_code == 200 and woken == [1], started.text
 
 
 async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -286,7 +281,7 @@ async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: p
         assert removed.status_code == 204, removed.text
         assert env.ctx.remote_hold.lease is None
         env.ctx.runtime.desktop.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
-        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 401
+        assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 401
 
 
 async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -300,17 +295,15 @@ async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch:
         assert engaged.status_code == 200 and engaged.json()["engaged"] is True, engaged.text
         assert env.ctx.remote_hold.lease is None
         env.ctx.runtime.desktop.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
-        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 409
+        assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 404
 
 
-async def test_the_failsafe_refuses_a_hold_start_and_an_input_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 3514: while the failsafe file stands, refuse_failsafe refuses both routes; released, both work."""
+async def test_the_failsafe_refuses_a_hold_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 3514: while the failsafe file stands, refuse_failsafe refuses the start; released, it works."""
     env = await _app(tmp_path, monkeypatch)
     with _client(env) as client:
         _enable(client, env)
-        hold_id, body = _start_body(client, env)
+        _hold_id, body = _start_body(client, env)
         ready = env.ctx.remote_hold.facts
 
         def facts() -> TargetFacts:
@@ -323,8 +316,3 @@ async def test_the_failsafe_refuses_a_hold_start_and_an_input_batch(
         env.ctx.remote_hold.facts = ready
         failsafe_path().unlink()
         assert client.post("/api/desktop/hold", headers=env.owner, json=body).status_code == 200
-        failsafe_path().touch()
-        batch = client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT)
-        assert batch.status_code == 409, batch.text
-        failsafe_path().unlink()
-        assert client.post(f"/api/desktop/hold/{hold_id}/input", headers=env.owner, json=INPUT).status_code == 200

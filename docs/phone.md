@@ -1259,11 +1259,11 @@ paired`) and nothing is kept for it.
 | `GET /api/threads/mentions?limit=` | any token | 2755 | 200, the chats the composer's `@` offers, whose each is |
 | `POST /api/phone/metrics` | the phone's key | 1926 | 204, the phone's performance record kept |
 | `GET /api/phone/metrics` | the phone's key | 1926 | 200, its summary of the last seven days |
-| `POST /api/desktop/remote-input` | the phone's key; turning on also Face ID | 3501 | inert; see below |
+| `POST /api/desktop/remote-input` | the phone's key; turning on also Face ID | 3501 | control of the Mac from this phone on or off; see below |
 | `POST /api/desktop/hold/challenge` | the phone's key, once it turned control on | 3501 | a one-use hold challenge |
-| `POST /api/desktop/hold` | the phone's key + Face ID | 3501 | the inert hold lease |
+| `POST /api/desktop/hold` | the phone's key + Face ID | 3501 | the Mac held by this phone |
 | `GET /api/desktop/hold` | the phone's key | 3567 | `{"warning": …}`: the managed shell restart warning, nothing else; starts no hold |
-| `POST /api/desktop/hold/{hold_id}/input` | the phone's key, within its signed hold | 3501 | an inert receipt; nothing is posted |
+| `WS /api/desktop/control` | the phone's key, within its signed hold | 4027 | the mouse and the keyboard; see below |
 | `DELETE /api/desktop/hold/{hold_id}` | the phone's key | 3501 | the hold ended (stop) |
 
 What changed in calls and replies that were there before: **every alert push carries `aps.badge`**, how many things
@@ -1802,14 +1802,49 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
 
 ### Live Mac control routes (item 3501)
 
-The five `/api/desktop/…` routes in the table are inert: item 3499's guard checks and records, but nothing posts
-input yet. Each call needs the phone's own key; the main token is 403. Two take a Face ID signature from a registered
-key (a pending key or passkey is refused): turning control on and starting a hold. A challenge needs control turned
-on and input needs the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A
-refused target is 409, and so are a start and an input while macOS asks for a permission, a password, Touch ID or
-whether to open a downloaded program on the screen, while an application takes keys in secret (secure event input, as a
-password field does), and when Dot cannot read either (item 3771); all but the first also end a hold that is live. A
-lease ends on unpair or the failsafe, and the audit keeps counts, phone, duration and end reason, never the input.
+While your phone holds the Mac, its finger is the Mac's mouse and keyboard, and Dot's own work on the Mac waits. Each
+call needs the phone's own key; the main token is 403. Two take a Face ID signature from a registered key (a pending
+key or passkey is refused): turning control on and starting a hold. **That signature and the lease it gives are the
+lock**: a phone's key alone watches the screen and moves nothing. A challenge needs control turned on, and input needs
+the phone's own signed hold; turning off and the stop need only the key, so stopping stays easy. A start is 409 when
+the screen is locked or cannot be read, when the login window is in front and while the failsafe is on; a display that
+sleeps is switched on for a signed start, and for no other call. No phone unlocks a Mac.
+
+**The input (item 4027)** goes over one socket, `WS /api/desktop/control`, opened by the app with its key and never by a
+page. The first message, within five seconds, is `{"hold_id": "…"}`; the answer is `{"kind": "ready", "width", "height",
+"applied_seq"}` (the main display in points, and the last message begun) or `{"kind": "not_ready", "reason"}`. From then
+on the phone sends `{"seq", "at_ms", "events": […]}`: `seq` grows by one with each message, `at_ms` is the phone's own
+clock, one and the same for all the sockets of a hold, and an event is one of
+
+| `kind` | Fields |
+| ------ | ------ |
+| `move` | `x`, `y`: a place as fractions of the main display, 0 to 1 |
+| `down`, `up` | `x`, `y`, `button` (`left`, `right`), `clicks` (2 for a double click), `modifiers` |
+| `wheel` | `x`, `y`, `dx`, `dy` in points, `modifiers`; a positive `dy` shows what is above |
+| `fling` | `x`, `y`, `vx`, `vy` in points a second, `modifiers`: a scroll the Mac lets run out by itself |
+| `key` | `chord`, as `cmd+c` or `left` |
+| `text` | `text`, typed as it is whatever the Mac's keyboard layout |
+
+and hears `{"kind": "done", "seq"}`, `{"kind": "refused", "seq", "reason"}` or `{"kind": "ended", "reason"}`, after
+which the socket closes. A `reason` is one word (`RefusalReason` and `EndReason` in the code), which the app has its own
+sentence for, and `seq` is the message, or the last of those done together. A message of no events says that the phone is still
+there, and is when the Mac looks whether it was locked meanwhile. Messages that pile up are caught
+up with: the moves among them become one. A press, a scroll, a key or text that comes a second later than the others
+did is not done and answered `late`, so that nothing clicks in a picture the owner no longer sees. A button let go of
+by nobody (the phone was silent for 2.5 s, the socket broke, the hold ended) is let go by the Mac. A broken socket
+leaves the hold its 60 seconds, within which the phone may open another; what the first had pressed is let go, and a
+message that was done is not done again. A message Dot cannot read closes the socket, and is neither logged nor
+repeated, as it may hold what you typed.
+
+**What is refused is what the event would reach**, not what stands somewhere on the screen: a click or a scroll goes
+by the window under it, a key by the application that has the keyboard. A password manager, Dot's own windows and the
+windows in which macOS asks for a permission, a password or Touch ID take nothing from a phone, and no key is typed at
+all while one that asks for a password is on the screen. These refusals keep you from an accident; they are no second
+lock, as whoever holds the Mac can use everything else on it. A drag that comes over such a window is given up. The
+hold ends when the Mac locks, the login window has the keyboard, the main display changes, the phone is removed or the
+failsafe is engaged; after five minutes without a press, a scroll or a key; and an hour after it began at the latest.
+The log keeps how many events of each kind there were, for how long, which phone and why it ended, never the input. A
+daemon that is killed outright while a button is down cannot let go of it: a click at the Mac does.
 
 A hold's minute and hard cap, a challenge's minute and a waiting hold's two minutes are measured on a clock that a
 change of the Mac's date or time does not move and that goes on while the Mac sleeps, so none lasts longer than the

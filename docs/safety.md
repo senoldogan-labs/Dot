@@ -1062,6 +1062,10 @@ checks hold for such a run, and neither asks you:
   watcher thread reads the window list four times a second and changes the running stream's filter in place, so that an
   animation that draws a window outside its bounds shows none of it. A frame whose window list cannot be read is not
   sent, and a filter that cannot be refreshed ends the capture. While one phone holds the Mac, no other phone may watch.
+- A phone that holds the Mac (item 4027) uses it as you would at its desk: its click asks no rule and no approval, as
+  it is yours and not a run's. What guards it is Face ID for turning it on and for each hold, one phone at a time, an
+  end at your own hand on the Mac, and the limits in
+  [Live Mac control routes](phone.md#live-mac-control-routes-item-3501).
 - A connected app's key or OAuth client is typed on the Mac, in Dot Pair (**Set up on this Mac** › **Connected apps**,
   item 3881), or, for a service of the list reached at its address, on a paired phone (item 4010,
   [what a phone may add](extending.md#connect-from-the-phone)). A phone sends the value to the Mac and keeps none; the

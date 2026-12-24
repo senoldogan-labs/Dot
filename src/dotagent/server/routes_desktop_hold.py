@@ -1,12 +1,13 @@
-"""Live Mac control from the phone, slice 2 (item 3501): five inert routes over remote_hold. A paired phone signs
-its enable and each hold with its registered Face ID key; input batches are receipts only, nothing posts input. A hold
-is given only with the Mac's own input watched, which ends it (item 3774)."""
+"""How a phone takes the Mac and gives it back (item 3501), over :mod:`dotagent.desktop.remote_hold`. A paired
+phone signs its enable and each hold with its registered Face ID key. A hold is given only with the Mac's own input
+watched, which ends it (item 3774). What the finger does meanwhile comes over a socket
+(:mod:`dotagent.server.routes_desktop_control`)."""
 
 import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from typing import Annotated, cast
+from typing import cast
 
 from fastapi import APIRouter, Request, Response
 from pydantic import Field
@@ -15,6 +16,7 @@ from dotagent.core.errors import DesktopError, DotError, InvalidValueError, NotF
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path, payment_keys_path
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.awake import wake_display
 from dotagent.desktop.hand import watch_the_mac
 from dotagent.desktop.remote_hold import (
     Challenge,
@@ -33,6 +35,9 @@ from dotagent.server.context import ServerContext
 from dotagent.server.routes_phone import asking_phone
 
 log = get_logger(__name__)
+
+# The screens that a signed take switches on.
+_SLEEPS: frozenset[str] = frozenset({"display_asleep", "screensaver"})
 
 
 class RemoteInputBody(FrozenModel):
@@ -53,20 +58,12 @@ class HoldBody(ScopeBody):
     signature: str = Field(max_length=4096)
 
 
-class InputBody(FrozenModel):
-    kind: str
-    count: int = Field(ge=1, le=1000)
-    frame_generation: int | None = None
-    pressed: list[Annotated[str, Field(max_length=32)]] = Field(default_factory=list, max_length=64)
-
-
-class HoldView(FrozenModel):  # one answer shape for the five routes; unanswered fields stay ``None``
+class HoldView(FrozenModel):  # one answer shape for the routes; unanswered fields stay ``None``
     enabled: bool | None = None
     hold_id: str | None = None
     nonce: str | None = None
     expires_at: int | None = None
     scope_hash: str | None = None
-    accepted: int | None = None
     warning: str | None = None
 
 
@@ -93,7 +90,7 @@ def _scope(body: ScopeBody) -> Scope:
 
 
 def _real_facts() -> TargetFacts:
-    """What the Mac shows and takes keys for now (item 3771: secure event input and macOS's own prompts too)."""
+    """What the Mac shows now, and what is in front (items 3771 and 3825)."""
     try:
         from dotagent.desktop import apps, screen
 
@@ -106,12 +103,11 @@ def _real_facts() -> TargetFacts:
             screen.screen_state(windows),
             front.name if front is not None else "",
             front.bundle_id if front is not None else None,
-            screen.secure_event_input(),
             system_prompt_shown(windows, {app.pid: app.bundle_id for app in listed}),
         )
     except (DesktopError, ImportError, OSError) as error:  # a broken probe refuses the hold, never allows it
         log.warning("desktop_hold_facts_unavailable", error_type=type(error).__name__, error=str(error))
-        return TargetFacts("unavailable", "", None, False, False)
+        return TargetFacts("unavailable", "", None, False)
 
 
 class _HoldDeps:  # the hold, its lock and the registered keys as last read; a pending key never verifies
@@ -203,7 +199,12 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
             scope: Scope = _scope(body)
             deps.refuse_failsafe()
             await deps.refresh()
-            facts = await deps.facts()
+            facts: TargetFacts = await deps.facts()
+            if facts.screen_state in _SLEEPS and deps.hold.signed(
+                phone, body.hold_id, scope, body.signature, deps.hold.now()
+            ):
+                await asyncio.to_thread(wake_display)
+                facts = await deps.facts()
             deps.refuse_failsafe()
             # What the watch sees waits for the hold's lock, so it ends the lease just given.
             with _naming_a_waiting_key(deps, phone), deps.hold.mutex:
@@ -211,21 +212,6 @@ def _hold_routes(router: APIRouter, deps: _HoldDeps) -> None:
                 deps.watch_hand(lease)
             return HoldView(hold_id=lease.hold_id, expires_at=told_at(lease.expires_at, deps.hold.now(), time.time()),
                             warning=deps.hold.shell_restart_warning)  # fmt: skip
-
-    @router.post("/desktop/hold/{hold_id}/input")
-    async def record(hold_id: str, body: InputBody, http: Request) -> HoldView:
-        phone: str = asking_phone(http)
-        if body.kind not in ("pointer", "keyboard"):
-            raise InvalidValueError("an input kind is pointer or keyboard", {})
-        async with deps.lock, _mapped():
-            kind: InputClass = cast(InputClass, body.kind)
-            facts = await deps.facts()
-            deps.refuse_failsafe()
-            with deps.hold.mutex:  # an agent worker may lazily expire the lease at its cap
-                deps.hold.record_input(phone, hold_id, kind, body.count, body.frame_generation, tuple(body.pressed),
-                                       facts, deps.hold.now())  # fmt: skip
-                expires_at: float = cast(Lease, deps.hold.lease).expires_at
-                return HoldView(accepted=body.count, expires_at=told_at(expires_at, deps.hold.now(), time.time()))
 
     @router.delete("/desktop/hold/{hold_id}")
     async def drop(hold_id: str, http: Request) -> Response:

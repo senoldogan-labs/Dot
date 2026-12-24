@@ -270,7 +270,7 @@ def _taking(hold: RemoteHold) -> Callable[[], str]:
     hold.enable("phone", nonce, expires, "signed", time.time())
     scope = Scope("main", frozenset({"pointer"}), 60)
     challenge = hold.challenge("phone", scope, time.time())
-    ready = TargetFacts("ready", "Finder", None, False, False)
+    ready = TargetFacts("ready", "Finder", None, False)
     return lambda: hold.start("phone", challenge.hold_id, scope, "signed", ready, time.time()).hold_id
 
 
