@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 import pytest
 from payment_proofs import OwnersFace
 
-from dotagent.agent import executor
+from dotagent.agent import executor, loop
 from dotagent.agent.attachments import RunInbox, UserInput
 from dotagent.agent.compact import repair_history
 from dotagent.agent.gate import RunGate
@@ -20,7 +20,7 @@ from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
-from dotagent.llm.router import parse_model_ref
+from dotagent.llm.router import ModelRef, parse_model_ref
 from dotagent.llm.types import ModelReply, ToolSpec, Usage
 from dotagent.policy.pace import PacedAction
 from dotagent.policy.types import ActionInfo, Amount
@@ -263,6 +263,11 @@ async def test_superseded_steps_do_not_enable_a_hidden_group_or_stop_the_correct
     def steer_when(kind: str, data: JsonObject) -> bool:
         return kind == "assistant" and (data.get("tool_calls") == [ghost] or (not rounds and data["step"] == 1))
 
+    async def no_other_model(runtime: Runtime, ref: ModelRef, left: frozenset[str]) -> list[str]:
+        return []
+
+    # The refusal's step is read here: where another model is available, the run moves to it instead (item 4048).
+    monkeypatch.setattr(loop, "_refusal_models", no_other_model)
     old = ScriptedTurn(text="", calls=(ScriptedCall(tool=ghost, arguments={}),))
     stale = [old] * rounds or [ScriptedTurn(text="", calls=(), finish="refusal")]
     ended, events = await _play_steered(monkeypatch, ghost, never_prepare, [*stale, _finish("Corrected.")], steer_when)

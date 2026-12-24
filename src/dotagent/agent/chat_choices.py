@@ -5,15 +5,22 @@ reasoning level, the speed, the approval mode and goal mode. The iPhone's follow
 that named no model started on the daemon's default model, not the one the chat showed (a chat on Claude Haiku 5.5 ran
 three times on DeepSeek). So a message to a chat takes each choice
 it leaves out from the chat, and a choice it names, ``null`` too (the daemon's default), stays its own. A resume starts
-on the chat's model as well, when the chat names another model than the run it resumes: the owner picked it since.
+on the chat's model as well, when the owner picked another one there since the run started. A run started on a model
+picked for it alone (another one for a stopped task, a message's own) differs from its chat's model from the start, so
+each run's ``run_queued`` event says what its chat kept then (:data:`CHAT_MODEL`, item 4048).
 """
 
 from collections.abc import Set
 
+from pydantic import JsonValue
+
 from dotagent.core.types import FrozenModel
 from dotagent.llm.types import Effort, Speed
 from dotagent.policy.types import ApprovalMode
-from dotagent.store.models import ChatChoices, ChatMode, ModeAudit, RunMode
+from dotagent.store.models import ChatChoices, ChatMode, EventRecord, ModeAudit, RunMode
+
+# The field of a run's ``run_queued`` event that holds the model its chat kept as the run started.
+CHAT_MODEL: str = "chat_model"
 
 
 class MessageChoices(FrozenModel):
@@ -53,12 +60,25 @@ def message_choices(sent: MessageChoices, named: Set[str], kept: ChatChoices | N
     )
 
 
-def resume_choices(model: str, effort: Effort | None, speed: Speed, kept: ChatChoices | None) -> ResumeChoices:
+def picked_over(started: EventRecord | None) -> str | None:
+    """The model the chat kept as a run started on another one, picked for that run alone, from its ``run_queued``
+    event ``started``. ``None`` for a run that started on the chat's model, and for one whose event is gone or is from
+    before it said the chat's."""
+    if started is None:
+        return None
+    chats: JsonValue = started.data.get(CHAT_MODEL)
+    return chats if isinstance(chats, str) and chats != started.data.get("model") else None
+
+
+def resume_choices(
+    model: str, effort: Effort | None, speed: Speed, kept: ChatChoices | None, over: str | None
+) -> ResumeChoices:
     """The model, level and speed a resume of a run on ``model`` (with ``effort`` and ``speed``) starts with in a chat
     that keeps ``kept``: the chat's model when it names another one, with the chat's level and speed; else the run's
     own. A chat that keeps none, or keeps the daemon's default (``None``), leaves the run's: the default is no model
-    the owner picked over the one the run worked on."""
-    if kept is None or kept.model is None or kept.model == model:
+    the owner picked over the one the run worked on. Nor is the model the run was picked ``over``
+    (:func:`picked_over`), while the chat keeps it still."""
+    if kept is None or kept.model is None or kept.model in (model, over):
         return ResumeChoices(model=model, effort=effort, speed=speed)
     return ResumeChoices(model=kept.model, effort=kept.effort, speed=kept.speed)
 

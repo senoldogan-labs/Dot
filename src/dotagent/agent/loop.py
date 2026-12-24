@@ -2032,10 +2032,10 @@ def _cut_short_end(reply: ModelReply) -> RunOutcome:
 
 
 async def _declined_end(agent: AgentRun, reply: ModelReply, model: str, past_limit: bool) -> RunOutcome | None:
-    """The end of a run whose model declined the request and gave no words (item 3043): failed at once, saying the
-    model declined, with no move to a standby model. ``None`` for any other reply: a refusal with words goes the
-    way it always has (:func:`_refusal_turn`), a reply that calls a tool acts, and past its limit a run ends with
-    its limit instead."""
+    """The end of a run whose model declined the request and gave no words (items 3043 and 4048): failed at once,
+    saying the model declined, when no model of another family could take it over (:func:`refusal_to_move`). ``None``
+    for any other reply: a refusal with words goes the way it always has (:func:`_refusal_turn`), a reply that calls a
+    tool acts, and past its limit a run ends with its limit instead."""
     if past_limit or reply.raw_finish != _DECLINED or reply.text.strip() or reply.tool_calls:
         return None
     log.warning("model_refused", run_id=agent.run.id, model=model, finish=reply.raw_finish)
@@ -3801,6 +3801,18 @@ def _grounds_of(agent: AgentRun) -> RefusalGrounds | None:
     return refusal_grounds(run.goal, said, lambda name: authorising_if_readable(name, recon))
 
 
+async def _untaken_end(
+    agent: AgentRun, error: ProviderRefusalError | ProviderEmptyError, reply: ModelReply, model: str
+) -> RunOutcome | None:
+    """The end of a run that no other model could take over after ``reply`` of ``model``: empty replies end it, and so
+    does a refusal with no words, as when there is no model to ask (item 3043). ``None`` for a refusal with words: the
+    step is asked again on its own model, whose refusal is then read as before (the grounds, then the parts it will
+    do)."""
+    if isinstance(error, ProviderEmptyError):
+        return RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs="")
+    return await _unless_stopped(agent, _declined_end(agent, reply, model, False))
+
+
 async def _refusal_models(runtime: Runtime, ref: ModelRef, left: frozenset[str]) -> list[str]:
     """The models a run whose model ``ref`` declined its task may move to (item 2201): the standby models, then the
     main model, that are available, the run has not worked on (``left``) and are of another family
@@ -3813,15 +3825,17 @@ async def _refusal_models(runtime: Runtime, ref: ModelRef, left: frozenset[str])
 async def refusal_to_move(
     agent: AgentRun, ref: ModelRef, reply: ModelReply, left: frozenset[str]
 ) -> ProviderRefusalError | None:
-    """The error that moves the run to a model of another family (item 2201), when ``reply`` of ``ref`` declines the
-    task, the task has grounds to give (the owner's own words or a scoped host) and such a model is available;
-    otherwise ``None``, and the reply is read as the loop reads any other."""
+    """The error that moves the run to a model of another family (items 2201 and 4048), when ``reply`` of ``ref``
+    declines the task (in words, or with a ``refusal`` stop and no words), the task has grounds to give (the owner's
+    own words or a scoped host) and such a model is available; otherwise ``None``, and the reply is read as the loop
+    reads any other."""
+    wordless: bool = reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
     text: str | None = declined_text(reply)
-    if text is None or not looks_like_refusal(text) or _grounds_of(agent) is None:
+    if (not wordless and (text is None or not looks_like_refusal(text))) or _grounds_of(agent) is None:
         return None
     if not await _refusal_models(agent.runtime, ref, left):
         return None
-    return ProviderRefusalError(REFUSAL_REASON, {"model": ref.label, "words": truncate_middle(text, 2000)})
+    return ProviderRefusalError(REFUSAL_REASON, {"model": ref.label, "words": truncate_middle(text or "", 2000)})
 
 
 async def _refusal_turn(
@@ -5310,13 +5324,12 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 continue
             standby: _Standby | None = await _to_standby(agent, ref, error, left, specs, steps)
             refusal_moved = refusal_moved or isinstance(error, ProviderRefusalError)
-            if standby is None and isinstance(error, ProviderRefusalError):
-                # No model of another family could take the run over: the step is asked again on its own model, whose
-                # refusal is then read as before (the grounds, then the parts it will do).
+            if standby is None and isinstance(error, ProviderRefusalError | ProviderEmptyError):
+                untaken: RunOutcome | None = await _untaken_end(agent, error, reply, step_ref.label)
+                if untaken is not None:
+                    return _settled(agent, untaken)
                 steps -= 1
                 continue
-            if standby is None and isinstance(error, ProviderEmptyError):
-                return _settled(agent, RunOutcome(status="failed", result=RESULT_EMPTY_REPLIES, needs=""))
             if standby is None:
                 model_wait = await _wait_unreachable_model(agent, ref, error, steps, config, sink, model_wait)
                 steps -= 1

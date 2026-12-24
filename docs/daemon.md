@@ -137,7 +137,9 @@ the mode its words settled, and a chat that keeps none shows Auto, not the mode 
 that leaves a choice out of its request takes the chat's (item 2071): `POST /threads/{id}/queue`, and `POST /runs` with
 a `thread_id`; a choice the request names, `"model": null` (the daemon's default) among them, stays its own, and a
 model it names brings its own level and speed. The chat's model then wins over the agent's own; a resume starts on the
-chat's model too when the chat names another one than the run it resumes (with the chat's level and speed). A chat
+chat's model too when you picked another one there since the run started (with the chat's level and speed). A run
+started on a model picked for it alone, a task moved to another model or a message's own, goes on with that one (item
+4048: the run's `run_queued` event keeps the chat's model of that moment as `chat_model`). A chat
 whose model cannot answer refuses the message by name and starts nothing. The run under way keeps its own.
 
 Dot Next's composer offers on `/` Dot's commands (`/btw`, `/side`, `/loop`, `/plan`, `/model`, `/stop`), then the

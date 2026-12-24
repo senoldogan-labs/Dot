@@ -63,8 +63,10 @@ async def login_env() -> dict[str, str]:
 
 @asynccontextmanager
 async def _manager(login_env: dict[str, str], model: _CutShort) -> AsyncIterator[tuple[Runtime, RunManager]]:
-    """A run manager in a throw-away home whose model is `model`."""
-    config: AppConfig = eval_config(load_default_config())
+    """A run manager in a throw-away home whose model is `model`, which is the main model too: no other can take a run
+    over."""
+    base: AppConfig = eval_config(load_default_config())
+    config: AppConfig = base.model_copy(update={"models": base.models.model_copy(update={"main": SCRIPTED_MODEL})})
     with scratch_home() as home, eval_environment(home, {}):
         runtime: Runtime = await open_runtime(config, login_env)
         try:

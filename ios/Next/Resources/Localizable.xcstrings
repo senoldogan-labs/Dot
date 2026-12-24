@@ -6263,6 +6263,17 @@
         }
       }
     },
+    "Continuing on %@…": {
+      "comment": "Toast: a failed task is continued on another model, the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ üzerinde devam ediliyor…"
+          }
+        }
+      }
+    },
     "Continuing the task…": {
       "comment": "Toast: a resumed run started",
       "localizations": {
@@ -15596,7 +15607,7 @@
       }
     },
     "No other model can take this task. Add one in Settings › AI services.": {
-      "comment": "Run end card: the owner asked for another model and the Mac has only the one that declined",
+      "comment": "Run end card: the owner asked for another model and the Mac has only the one the task ran on",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -27485,7 +27496,7 @@
       }
     },
     "Try another model": {
-      "comment": "Run end card: starts a task its model declined again on a model the owner picks",
+      "comment": "Run end card: goes on with a task on a model the owner picks, after its model declined it or could not finish it",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -30106,6 +30117,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chrome'un"
+          }
+        }
+      }
+    },
+    "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.": {
+      "comment": "Why a run failed: the usage limit of the owner's Claude plan",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude planının sınırı şimdilik doldu. Yenilenince buradan devam et ya da başka bir model seç."
           }
         }
       }

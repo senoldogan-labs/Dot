@@ -105,6 +105,7 @@ from dotagent.server.views import (
     LoopRequest,
     RecapRequest,
     RestartRequest,
+    ResumeRunRequest,
     RewindRequest,
     RewindView,
     RunActions,
@@ -688,6 +689,13 @@ async def _start_loop(
     return await _make_loop(ctx, making_loops, run_id, request.every, request.text)
 
 
+async def _resume_run(ctx: ServerContext, run_id: str, request: ResumeRunRequest | None) -> RunRecord:
+    """The run gone on with on its own model, or on the one the owner picked."""
+    if request is None:
+        return await ctx.manager.resume(run_id)
+    return await ctx.manager.resume_on(run_id, request.model)
+
+
 async def _restart_run(ctx: ServerContext, run_id: str, request: RestartRequest) -> RunRecord:
     """Start the task of a run that ended again, on the model the owner picked (item 1889)."""
     store: Store = ctx.runtime.store
@@ -1008,10 +1016,10 @@ def _register_run_control(router: APIRouter, ctx: ServerContext) -> None:
         return await _restart_run(ctx, run_id, request)
 
     @router.post("/runs/{run_id}/resume", status_code=201)
-    async def resume_run(run_id: str) -> RunRecord:
-        """Resume a run that was cut off (by the daemon, or by the end of its ``dotx`` command): a new run on its
-        thread goes on from where it stopped (see ``agent.resume``). Returns the new run."""
-        return await ctx.manager.resume(run_id)
+    async def resume_run(run_id: str, request: ResumeRunRequest | None = None) -> RunRecord:
+        """Resume a run that was cut off, blocked, failed or stopped: a new run on its thread goes on from where it
+        stopped (see ``agent.resume``), optionally on another ``model`` (item 4048). Returns the new run."""
+        return await _resume_run(ctx, run_id, request)
 
     @router.post("/runs/{run_id}/cancel", status_code=202)
     async def cancel_run(run_id: str, http: Request, request: StopRequest | None = None) -> RunDetail:

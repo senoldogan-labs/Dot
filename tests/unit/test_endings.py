@@ -1,10 +1,12 @@
 """How a stored run is told to have ended: the texts the harness writes, and the ones it does not."""
 
+import re
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
+from dotagent.claude_code.stream import limit_message
 from dotagent.store.endings import (
     _FAILURE_LINES,
     ENDING_LABELS,
@@ -269,7 +271,36 @@ def test_the_phone_translates_every_fixed_line_of_a_failure() -> None:
         *_FAILURE_LINES.values(),
         FAILURE_UNRECORDED,
         _service_line("cannot connect to x: y"),
+        _service_line(limit_message(None, None)),
         *services,
     ]
     missing: list[str | None] = [line for line in lines if line is None or f'case "{line}":' not in phone]
     assert missing == []
+
+
+def test_the_phone_offers_another_model_where_the_failure_says_to_choose_one() -> None:
+    """Item 4048: Dot Next finds these failures by their whole sentence (``anotherModelFailureReasons``), so a line that
+    tells the owner to choose another model and is not in that set would leave its card without the button."""
+    actions: str = (
+        Path(__file__).resolve().parents[2]
+        / "ios"
+        / "DotEngine"
+        / "Sources"
+        / "DotEngine"
+        / "Sync"
+        / "MessageActions.swift"
+    ).read_text(encoding="utf-8")
+    known: str = actions.partition("anotherModelFailureReasons: Set<String> = [")[2].partition("\n]")[0]
+    held: set[str] = set(re.findall(r'^ +"(.+)",$', known, re.MULTILINE))
+    told: set[str] = {
+        line
+        for line in (
+            *_FAILURE_LINES.values(),
+            _service_line("cannot connect to x: y"),
+            _service_line(limit_message(None, None)),
+            *(_service_line(f"provider answered HTTP {code}: x") for code in (400, 401, 402, 403, 429, 500, 529)),
+        )
+        if line is not None and "choose another model" in line.lower()
+    }
+    assert told
+    assert held == told

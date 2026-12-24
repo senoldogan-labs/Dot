@@ -79,6 +79,8 @@ async def test_resuming_a_saved_social_run_preserves_its_provenance(
             _runtime=SimpleNamespace(store=store), _launch=launch, _resumption=AsyncMock(return_value=resumption)
         )
 
+        manager._go_on = MethodType(RunManager._go_on, manager)
+
         await RunManager._resume(cast(RunManager, manager), old, (), False)
 
         opening = launch.await_args.args[10]

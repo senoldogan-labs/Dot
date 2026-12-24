@@ -23,6 +23,7 @@ from dotagent.claude_code.session import LimitWindow, limit_of, result_text
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
+from dotagent.store.endings import PREFIX_PLAN_LIMIT
 
 type BlockKind = Literal["text", "thinking", "tool"]
 
@@ -391,8 +392,8 @@ def limit_message(window: LimitWindow | None, resets_at: float | None) -> str:
         else f"it resets at {datetime.fromtimestamp(resets_at).astimezone().strftime('%Y-%m-%d %H:%M %Z')}"
     )
     return (
-        f"Your Claude plan's usage limit is reached{kind}; {when}. Dot does not move the task to another model on its "
-        "own: send it again after the reset, or on another model"
+        f"{PREFIX_PLAN_LIMIT}{kind}; {when}. Dot does not move the task to another model on its own: continue it after "
+        "the reset, or on another model"
     )
 
 

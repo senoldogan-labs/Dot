@@ -108,17 +108,37 @@ final class MessageActionsTests: XCTestCase {
         XCTAssertEqual(endOffer(run: cut, newest: try detail(cut, resumable: true, cutOff: "daemon_restarted"), chatWorking: false), EndOffer(resume: true, retry: false, cutOff: "daemon_restarted"))
     }
 
-    /// Item 3857: only the newest run, declined by its model and with nothing at work, is offered to another one.
+    /// Items 3857 and 4048: a declined task restarts on another model; a resumable provider limit, balance or service
+    /// refusal continues on another model.
     func testATaskItsModelDeclinedIsOfferedToAnotherModel() throws {
         let declined: RunRecord = try run(id: "run_e", status: "failed", source: "ui", parent: nil, rewindable: true, follows: nil, ended: "model_refused")
             .ended("failed", result: "", at: 2, endReason: "model_refused")
         let newest: RunDetail = try detail(declined, resumable: true, cutOff: nil)
         XCTAssertTrue(offersAnotherModel(run: declined, newest: newest, chatWorking: false))
+        XCTAssertEqual(anotherModelWay(run: declined, newest: newest, chatWorking: false), .restart)
         XCTAssertFalse(offersAnotherModel(run: declined, newest: newest, chatWorking: true), "nothing while a run works")
         let failed: RunRecord = try run(id: "run_a", status: "failed", source: "ui", parent: nil, rewindable: true, follows: nil)
             .ended("failed", result: "", at: 2, endReason: nil)
         XCTAssertFalse(offersAnotherModel(run: failed, newest: try detail(failed, resumable: true, cutOff: nil), chatWorking: false), "another failure")
         XCTAssertFalse(offersAnotherModel(run: declined, newest: try detail(failed, resumable: true, cutOff: nil), chatWorking: false), "an older run")
+        for reason: String in [
+            "The account reached its limit for now. Send a message here later to go on, or choose another model.",
+            "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model.",
+        ] {
+            let limited: RunRecord = try decode(
+                RunRecord.self,
+                """
+                {"id":"run_l","thread_id":"thr_1","goal":"Check it","mode":"task","model":"anthropic:claude-sonnet-5-5","status":"failed",
+                 "created_at":1,"finished_at":2,"result":"","steps":3,"input_tokens":1,"output_tokens":1,
+                 "parent_run_id":null,"source":"ui","effort":null,"speed":"standard","once":null,"approvals":"yolo","goal_mode":false,
+                 "agent_id":null,"rewindable":true,"follows_reaction":null,"end_reason":null,"hops":0,
+                 "failure_reason":"\(reason)"}
+                """)
+            let limitedNewest: RunDetail = try detail(limited, resumable: true, cutOff: nil)
+            XCTAssertEqual(anotherModelWay(run: limited, newest: limitedNewest, chatWorking: false), .resume, reason)
+            XCTAssertTrue(offersAnotherModel(run: limited, newest: limitedNewest, chatWorking: false), reason)
+            XCTAssertNil(anotherModelWay(run: limited, newest: try detail(limited, resumable: false, cutOff: nil), chatWorking: false), "non-resumable limit cannot continue")
+        }
     }
 
     func testRetrySendsTheRewoundWordsWithTheChatsChoicesInTheSameChat() throws {

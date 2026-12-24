@@ -82,6 +82,13 @@ class RecordingProvider:
         await self._script.aclose()
 
 
+class BlindProvider(RecordingProvider):
+    """A scripted model that cannot call tools."""
+
+    async def model_info(self, model: str) -> ModelInfo:
+        return (await super().model_info(model)).model_copy(update={"tools": False})
+
+
 class SpendingProvider:
     """A provider whose quota runs out: its first ``answered`` calls are answered by ``script``, and every later one
     fails the way the connector reports a spent quota, after its retries. Its models offer three reasoning levels,
@@ -133,6 +140,24 @@ class FilteringProvider(SpendingProvider):
             usage=Usage(input_tokens=339_358, output_tokens=0, cached_tokens=0),
             finish="other",
             raw_finish="content_filter",
+            raw=(),
+        )
+
+
+class WordlessProvider(SpendingProvider):
+    """A provider whose model declines every request with no words: the ``refusal`` stop of the Messages wire, as its
+    codec hands it on (item 3043)."""
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        self.requests.append(request)
+        return ModelReply(
+            model=request.model,
+            text="",
+            thinking="",
+            tool_calls=(),
+            usage=Usage(input_tokens=1_200, output_tokens=0, cached_tokens=0),
+            finish="other",
+            raw_finish="refusal",
             raw=(),
         )
 
@@ -545,6 +570,42 @@ async def test_a_declined_task_of_the_owners_moves_to_a_model_of_another_family_
     assert "not exploiting them" in note
     # The refused reply is not kept: the model of another family reads the task, not the refusal.
     assert all("I cannot do this." not in message.content for message in standby.requests[0].messages)
+
+
+async def test_a_task_declined_with_no_words_moves_to_a_model_of_another_family_too(login_env: dict[str, str]) -> None:
+    """Item 4048: a refusal stop with no words is a refusal all the same: the owner's task goes on, with its grounds,
+    on the standby model of another family."""
+    declining: WordlessProvider = WordlessProvider(ScriptedProvider("anthropic", []), 0)
+    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
+    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": declining, "ollama": standby}) as (
+        runtime,
+        runs,
+    ):
+        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
+    assert (played.record.status, played.record.model) == ("done", SCRIPTED_MODEL), played.record
+    assert [(data["from"], data["to"], data["reason"]) for data in played.data(MODEL_SWITCHED_EVENT)] == [
+        (SPENT_MAIN, SCRIPTED_MODEL, "it declined the task")
+    ]
+    assert played.data(MODEL_REFUSED_EVENT) == ()
+    assert len(declining.requests) == 1
+    note: str = standby.requests[0].messages[-1].content
+    assert f'The task is the owner\'s own words, sent by them: "{GOAL}"' in note
+
+
+async def test_a_task_declined_with_no_words_is_asked_once_when_no_other_family_can_take_it(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4048: the standby model of another family cannot call tools, so the run ends at once, as with none."""
+    declining: WordlessProvider = WordlessProvider(ScriptedProvider("anthropic", []), 0)
+    blind: BlindProvider = BlindProvider(ScriptedProvider("ollama", []))
+    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": declining, "ollama": blind}) as (
+        runtime,
+        runs,
+    ):
+        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
+    assert (played.record.status, played.record.end_reason) == ("failed", "model_refused"), played.record
+    assert (len(declining.requests), len(blind.requests)) == (1, 0)
+    assert played.data(MODEL_SWITCHED_EVENT) == ()
 
 
 async def test_a_declined_task_with_no_other_family_is_given_its_grounds_then_its_parts_then_ends(

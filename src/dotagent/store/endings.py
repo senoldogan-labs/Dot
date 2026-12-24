@@ -36,6 +36,9 @@ PREFIX_CUT_SHORT: str = "The model's replies were cut short"
 # (item 3043): the model's own words follow where it gave any. Its page offers a restart on a model the owner
 # picks; no schedule tries it again on the same model.
 PREFIX_MODEL_REFUSED: str = "The model declined this task"
+# A run the usage limit of the owner's Claude plan stopped (item 1206): which window and when it resets follow
+# (``claude_code.stream.limit_message``).
+PREFIX_PLAN_LIMIT: str = "Your Claude plan's usage limit is reached"
 PREFIX_EMERGENCY_STOP: str = "Emergency stop: "
 # The result of a run the emergency stop ended (``RunManager.emergency_stop``).
 RESULT_EMERGENCY_STOPPED: str = f"{PREFIX_EMERGENCY_STOP}every active run was stopped."
@@ -334,6 +337,8 @@ _HELD_BY_RUNNING: re.Pattern[str] = re.compile(r"in-flight requests", re.IGNOREC
 
 def _service_line(result: str) -> str | None:
     """The plain cause and next step of a run a model service or its connection ended, else ``None``."""
+    if result.strip().startswith(PREFIX_PLAN_LIMIT):
+        return "Your Claude plan reached its limit for now. Continue here after it resets, or choose another model."
     if result.strip().startswith("cannot connect to "):
         return "Dot could not connect to the AI service. Check the connection, then send a message here to go on."
     found: re.Match[str] | None = _PROVIDER_ANSWER.match(result.strip())

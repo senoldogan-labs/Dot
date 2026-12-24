@@ -1003,6 +1003,13 @@ class RestartRequest(FrozenModel):
     model: ModelReference
 
 
+class ResumeRunRequest(FrozenModel):
+    """The model an ended run goes on with (item 4048), for ``POST /runs/{run_id}/resume``; a request with no body
+    keeps the chat's."""
+
+    model: ModelReference
+
+
 class ResumeRequest(FrozenModel):
     """Whether the daemon's next start resumes on its own the runs it cut off (item 231): ``[agent] resume``."""
 

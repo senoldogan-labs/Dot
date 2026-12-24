@@ -77,9 +77,9 @@ struct RunEndCard: View {
         return endOffer(offer, status: status)
     }
 
-    private var otherModel: Bool {
-        guard let run else { return false }
-        return offersAnotherModel(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
+    private var otherModelWay: AnotherModelWay? {
+        guard let run else { return nil }
+        return anotherModelWay(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
     }
 
     var body: some View {
@@ -112,21 +112,16 @@ struct RunEndCard: View {
     /// One notice for every other end that is not done (item 3806): a failure, a stop, a cut-off, a limit and a wait on
     /// the owner differ in their words, not in their drawing.
     private func notice(_ offer: EndOffer, words: FailedEndWords?) -> some View {
-        let otherModel: Bool = otherModel
+        let way: AnotherModelWay? = otherModelWay
         return ChatNotice(
             title: words?.title ?? title(offer), lines: lines(offer, words: words), titleIdentifier: "end.line", titleTraits: .isHeader
         ) {
             failureLine
-            if otherModel || offer.resume || offer.retry || words?.record != nil {
-                // Three buttons do not fit side by side.
-                let buttons: AnyLayout = buttonsLayout(stacked: otherModel && offer.retry && words?.record != nil)
-                buttons {
-                    if otherModel {
-                        Button(String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks")) { Task { await pickModel() } }
-                            .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.otherModel")
-                    }
-                    actions(offer)
-                    if words?.record != nil { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
+            if way != nil || offer.resume || offer.retry || words?.record != nil {
+                // On one line where their words fit, one under another where they do not.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.l) { buttons(offer, way: way, recorded: words?.record != nil) }
+                    VStack(alignment: .center, spacing: 0) { buttons(offer, way: way, recorded: words?.record != nil) }
                 }
                 .noticeActions()
             }
@@ -197,16 +192,21 @@ struct RunEndCard: View {
             .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.retry")
     }
 
+    /// Everything the card offers, in the order it is read.
+    @ViewBuilder private func buttons(_ offer: EndOffer, way: AnotherModelWay?, recorded: Bool) -> some View {
+        if let way {
+            Button(String(localized: "Try another model", comment: "Run end card: goes on with a task on a model the owner picks, after its model declined it or could not finish it")) { Task { await pickModel(way: way) } }
+                .buttonStyle(NoticeButtonStyle()).disabled(busy).accessibilityIdentifier("end.otherModel")
+        }
+        actions(offer)
+        if recorded { RunEndDetailsButton(open: $detailsOpen, runID: runID) }
+    }
+
     /// Continue and Retry, off while one of them is on its way.
     @ViewBuilder private func actions(_ offer: EndOffer) -> some View {
         if offer.resume { resumeButton }
         if offer.retry { retryButton }
         if busy { ProgressView().controlSize(.small) }
-    }
-
-    private func buttonsLayout(stacked: Bool) -> AnyLayout {
-        stacked || dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.l))
     }
 
     /// The run ended partly done (item 2581): its answer stands, and the plan the owner asked for was not shown as a page.
@@ -295,8 +295,8 @@ struct RunEndCard: View {
         }
     }
 
-    /// Opens the models that can take the task, but the one that declined it.
-    private func pickModel() async {
+    /// Opens the models that can take the task, excluding the one that declined or hit its limit.
+    private func pickModel(way: AnotherModelWay) async {
         guard let run else { return }
         busy = true
         failure = nil
@@ -308,13 +308,33 @@ struct RunEndCard: View {
         }
         let others: [ProviderModels] = otherModels(model.models, than: run.model)
         guard !others.isEmpty else {
-            failure = String(localized: "No other model can take this task. Add one in Settings › AI services.", comment: "Run end card: the owner asked for another model and the Mac has only the one that declined")
+            failure = String(localized: "No other model can take this task. Add one in Settings › AI services.", comment: "Run end card: the owner asked for another model and the Mac has only the one the task ran on")
             return
         }
         picking = ModelPick(
-            id: run.id, title: String(localized: "Try another model", comment: "Run end card: starts a task its model declined again on a model the owner picks"), current: "",
+            id: run.id, title: String(localized: "Try another model", comment: "Run end card: goes on with a task on a model the owner picks, after its model declined it or could not finish it"), current: "",
             effort: nil, candidates: others, none: nil
-        ) { ref, _ in await restart(run.id, on: ref) }
+        ) { ref, _ in
+            switch way {
+            case .restart: await restart(run.id, on: ref)
+            case .resume: await resumeOn(run.id, on: ref)
+            }
+        }
+    }
+
+    private func resumeOn(_ run: String, on ref: String) async -> SettingsFailure? {
+        switch await model.resume(run: run, on: ref) {
+        case .success:
+            tell(
+                ToastMessage(
+                    id: UUID(),
+                    text: String(
+                        localized: "Continuing on \(modelLabel(ref, in: model.models))…",
+                        comment: "Toast: a failed task is continued on another model, the argument is its name"),
+                    systemImage: "checkmark", actionTitle: nil))
+            return nil
+        case .failure(let box): return box.failure
+        }
     }
 
     private func restart(_ run: String, on ref: String) async -> SettingsFailure? {

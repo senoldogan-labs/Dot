@@ -5,7 +5,8 @@ import Foundation
 // `background.js`). A call is made once; the screen that made it says the failure and offers the tap again.
 
 private struct RewindBody: Encodable { let files: RewindFiles }
-private struct RestartBody: Encodable { let model: String }
+/// The model the owner picked for a run that ended: `restart` and `resume(run:on:)` send it.
+private struct PickedModelBody: Encodable { let model: String }
 private struct RecapBody: Encodable { let force: Bool }
 private struct UndoBody: Encodable { let path: String }
 private struct BranchBody: Encodable {
@@ -53,10 +54,15 @@ extension DaemonAPI {
         try await send("POST", "/api/runs/\(run)/resume", body: nil)
     }
 
+    /// `resume(run:)` on the `model` the owner picked (item 4048); the chat's own model stays as it is.
+    public func resume(run: String, on model: String) async throws(DaemonRequestError) -> RunRecord {
+        try await send("POST", "/api/runs/\(run)/resume", body: Self.json(PickedModelBody(model: model)))
+    }
+
     /// Starts the task of a run whose model declined it again, on another `model` (`POST /api/runs/{id}/restart`), as the
     /// old run was set. 422 for a run that ended any other way, or for the model that declined it.
     public func restart(run: String, model: String) async throws(DaemonRequestError) -> RunRecord {
-        try await send("POST", "/api/runs/\(run)/restart", body: Self.json(RestartBody(model: model)))
+        try await send("POST", "/api/runs/\(run)/restart", body: Self.json(PickedModelBody(model: model)))
     }
 
     public func recap(run: String) async throws(DaemonRequestError) -> RecapView { try await get("/api/runs/\(run)/recap", query: []) }
