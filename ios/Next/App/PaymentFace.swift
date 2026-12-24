@@ -22,6 +22,18 @@ enum PaymentFace {
     static let tag: Data = Data("dev.dotagent.phone.next.payment-face".utf8)
     nonisolated static let log: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "payment-face")
 
+    /// What stands before each use of the key: Face ID or Touch ID as it is set up now.
+    static func access() throws(PaymentFaceError) -> SecAccessControl {
+        var failure: Unmanaged<CFError>?
+        guard
+            let access: SecAccessControl = SecAccessControlCreateWithFlags(
+                nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], &failure)
+        else {
+            throw .unavailable(String(describing: failure?.takeRetainedValue()))
+        }
+        return access
+    }
+
     /// The key, made the first time.
     static func key() throws(PaymentFaceError) -> SecKey {
         let query: [CFString: Any] = [
@@ -32,13 +44,8 @@ enum PaymentFace {
             // Security returns a SecKey for kSecReturnRef of a key class.
             return found as! SecKey  // swiftlint:disable:this force_cast
         }
+        let access: SecAccessControl = try access()
         var failure: Unmanaged<CFError>?
-        guard
-            let access: SecAccessControl = SecAccessControlCreateWithFlags(
-                nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], &failure)
-        else {
-            throw .unavailable(String(describing: failure?.takeRetainedValue()))
-        }
         let attributes: [CFString: Any] = [
             kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256, kSecAttrTokenID: kSecAttrTokenIDSecureEnclave,
             kSecPrivateKeyAttrs: [kSecAttrIsPermanent: true, kSecAttrApplicationTag: tag, kSecAttrAccessControl: access] as [CFString: Any],
@@ -62,10 +69,15 @@ enum PaymentFace {
 
     /// The signature over `message` (base64 of DER), after Face ID with `reason` on its prompt.
     static func sign(_ message: Data, reason: String) throws(PaymentFaceError) -> String {
-        let secret: SecKey = try key()
         let context: LAContext = LAContext()
         context.localizedReason = reason
         context.localizedFallbackTitle = ""
+        return try sign(message, in: context)
+    }
+
+    /// The signature over `message` (base64 of DER) with the Face ID of `context`: asked now, unless it was already.
+    static func sign(_ message: Data, in context: LAContext) throws(PaymentFaceError) -> String {
+        let secret: SecKey = try key()
         let query: [CFString: Any] = [
             kSecClass: kSecClassKey, kSecAttrApplicationTag: tag, kSecReturnRef: true, kSecUseAuthenticationContext: context,
         ]

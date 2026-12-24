@@ -342,7 +342,7 @@ struct ActivityHome: View {
     }
 
     private var watchSection: some View {
-        GroupedSection(header: nil, footer: String(localized: "Opens the Mac's live screen; nothing plays until you open it.", comment: "Activity screen: footer under Watch the Mac")) {
+        GroupedSection(header: nil, footer: String(localized: "Opens the Mac's live screen; nothing plays until you open it.", comment: "Activity screen: footer under See and use the Mac")) {
             WatchMacRow()
         }
     }

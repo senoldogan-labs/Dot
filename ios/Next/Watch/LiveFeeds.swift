@@ -175,6 +175,18 @@ final class ScreenFeed {
         restart()
     }
 
+    #if DEBUG
+        /// A still picture in place of a Mac's, for the screenshot harness.
+        func showSample(_ image: UIImage) {
+            pictureSize = image.size
+            let view: UIImageView = UIImageView(image: image)
+            view.frame = picture.bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            picture.addSubview(view)
+            state = .live
+        }
+    #endif
+
     /// Stops reading: the Mac stops its capture a moment after its last viewer goes.
     func stop() {
         task?.cancel()

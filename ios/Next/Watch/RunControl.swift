@@ -13,7 +13,7 @@ import os
 /// The owner's hold of one run's page from this phone.
 @MainActor
 @Observable
-final class RunControl: CanvasControl {
+final class RunControl: CanvasControl, KeyTaker {
     enum Phase: Equatable {
         case watching
         case taking
@@ -115,7 +115,7 @@ final class RunControl: CanvasControl {
         send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false)
     }
 
-    func press(_ state: UIGestureRecognizer.State, at place: PictureFraction) {
+    func press(_ state: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {
         switch state {
         case .began:
             pressed = place
@@ -135,7 +135,9 @@ final class RunControl: CanvasControl {
 
     /// Text typed on the phone's keyboard, a key (Return, Backspace).
     func type(_ text: String) { send(textEvents(text), now: false) }
-    func key(_ name: String) { send([.key(name)], now: true) }
+    func enter() { key("Enter") }
+    func backspace() { key("Backspace") }
+    private func key(_ name: String) { send([.key(name)], now: true) }
 
     // MARK: Sending
 

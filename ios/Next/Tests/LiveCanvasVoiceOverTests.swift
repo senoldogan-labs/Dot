@@ -110,5 +110,5 @@ final class LiveCanvasVoiceOverTests: XCTestCase {
 private final class StubControl: CanvasControl {
     func tap(at place: PictureFraction, clicks: Int) {}
     func scroll(by points: CGVector, at place: PictureFraction, drawnWidth: CGFloat) {}
-    func press(_ phase: UIGestureRecognizer.State, at place: PictureFraction) {}
+    func press(_ phase: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {}
 }

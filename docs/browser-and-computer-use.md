@@ -1140,7 +1140,7 @@ every mode but `yolo` (item 433).
 
 ### Watch: the Mac's screen, live
 
-**Watch the Mac** in Dot Next (on Activity, and behind the Computer row of a bot's profile) shows the Mac's main display
+**See and use the Mac** in Dot Next (on Activity, and behind the Computer row of a bot's profile) shows the Mac's main display
 live, whether a task works or not (item 1264). ScreenCaptureKit captures
 it at up to 1920 pixels on its longest side and 60 frames a second, the Mac's hardware encoder makes it H.264
 (VideoToolbox), and the phone's own decoder draws it. Measured on a MacBook: 57
@@ -1148,7 +1148,8 @@ frames a second, about 15 ms to encode a frame, 8% of one core and 1 to 1.5 Mbit
 picture within a third of a second. Those were measured before every frame also read the window list, to hide what must
 be hidden (item 3770), which takes about 2 ms more a frame.
 
-- It only watches: the mouse and the keyboard stay the Mac's.
+- The picture alone changes nothing on the Mac: its mouse and keyboard are the phone's only after **Use the Mac** and
+  Face ID ([how](phone.md), item 4028).
 - One capture serves every phone that watches; it starts with the first and stops a second or two after the last one
   closes or goes out of sight, so nothing is captured while nobody watches, and macOS shows its screen recording mark
   meanwhile. A viewer that falls behind (a slow network) drops frames until the next key frame and so shows the screen

@@ -836,9 +836,25 @@ shows or hides one, a row's handle moves it, Reset to default brings them all ba
 over), and goes back to where it was opened from when it closes. **Zoom** beside the address, or a tap on the page while
 it is only watched, opens the view in the full-screen viewer, live (item 1071): two fingers, a double tap or − and +
 zoom it, to read a page's small print; the frames come at JPEG quality 80 (50 before), so the print holds when zoomed.
-**Watch the Mac** (Activity) shows the Mac's whole screen live, at any moment, with no task needed
+**See and use the Mac** (Settings and Activity) shows the Mac's whole screen live, at any moment, with no task needed
 ([Watch](browser-and-computer-use.md#watch-the-macs-screen-live), item 1264); turn the phone sideways for a
-larger picture.
+larger picture. **Use the Mac** under it makes the phone the Mac's mouse and keyboard after one Face ID (item 4028):
+
+| On the phone | On the Mac |
+| ------------ | ---------- |
+| Tap the picture, twice for a double click | Clicks there |
+| Tap with two fingers, or hold a finger still and lift it | Right click |
+| Hold a finger still, then move it | Drags |
+| Move one finger over the picture | Scrolls what is under it, and lets it run out |
+| Two fingers on the picture | Zoom and move the picture; the Mac is not touched |
+| Slide on the trackpad under the picture | Moves the pointer: finely when slow, across the screen when quick |
+| Tap, two-finger slide and two-finger tap on the trackpad | Click, scroll and right click at the pointer |
+
+The row of keys has the keyboard and the keys a phone lacks (esc, tab, the arrows). ⌘, ⌥, ⌃ and ⇧ stay down for the
+next key or click, and until tapped again after a double tap. **⋯** has Spotlight, Mission Control and turning the
+screen. **Finish**, closing the screen or locking the phone gives the Mac back; so does a touch of the Mac's own mouse
+or keyboard. A locked phone gives it back about ten seconds later, when iOS tells the app, and at the latest after the
+minute that the Mac waits while the app is away.
 **Take over** holds the run and uses its page from the phone (item 475): a tap clicks, a drag scrolls the page, a finger
 held still and then dragged drags on it, two fingers zoom
 the picture, and **Keyboard** types into the page; the card of a browser step handed to you offers it too, and **Hand
@@ -1754,7 +1770,7 @@ clock.
 
 Dot Next shows the Mac's screen and a run's browser live, and lets the owner take a run's page over, with these routes:
 
-- **Watch the Mac** (Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
+- **See and use the Mac** (Settings and Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `notices=1` (item 3779) adds frames of kind 3
   on the same 13-byte header, never decoded or metered: a black notice whose payload names why the picture is black
   (`locked`, `display_asleep`, `screensaver`, `permission`, `hidden`, `black_unknown`), which the viewer shows instead
@@ -1849,6 +1865,13 @@ hold ends when the Mac locks, the login window has the keyboard, the main displa
 failsafe is engaged; after five minutes without a press, a scroll or a key; and an hour after it began at the latest.
 The log keeps how many events of each kind there were, for how long, which phone and why it ended, never the input. A
 daemon that is killed outright while a button is down cannot let go of it: a click at the Mac does.
+
+**The app's side (item 4028).** One Face ID signs both messages. The socket takes at most one message a frame and
+twelve unanswered at a time; on a slower link moves and scrolls wait in the app and become one. A message goes each
+second, and a link that leaves one unanswered for four seconds, or for as long as a long text takes to type, is opened again
+within the hold's minute; nothing of before is sent again, and `at_ms` is a clock that goes on while the phone sleeps.
+Touches do nothing while the picture is black, stopped or not there yet, and a button held down is let go when it
+stops.
 
 A hold's minute and hard cap, a challenge's minute and a waiting hold's two minutes are measured on a clock that a
 change of the Mac's date or time does not move and that goes on while the Mac sleeps, so none lasts longer than the

@@ -108,7 +108,7 @@ final class SignInControl: CanvasControl {
         let wheel = scrollFor(dx: Double(points.dx), dy: Double(points.dy), drawnWidth: Double(drawnWidth), pageWidth: pageWidth)
         if wheel.dx != 0 || wheel.dy != 0 { send([.wheel(place, dx: wheel.dx, dy: wheel.dy)], now: false) }
     }
-    func press(_ state: UIGestureRecognizer.State, at place: PictureFraction) {
+    func press(_ state: UIGestureRecognizer.State, at place: PictureFraction, travel: CGFloat) {
         switch state {
         case .began:
             pressed = place
