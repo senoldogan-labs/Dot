@@ -145,10 +145,7 @@ class FinishArgs(ToolArgs):
     )
     needs_from_user: Annotated[str, StringConstraints(strip_whitespace=True)] | None = Field(
         default=None,
-        description=(
-            "What you could not do without the user (not a decision): what they must give or do. A password, key or "
-            "token is asked with ask_secret first, where you have it."
-        ),
+        description=("What you could not do without the user (not a decision): what they must give or do."),
     )
     questions: list[FinishQuestion] | None = Field(
         default=None,
@@ -952,10 +949,9 @@ def _ask_secret_tool() -> RegisteredTool:
     return make_tool(
         name=ASK_SECRET_TOOL,
         description=(
-            "Call this as soon as the work needs a password, key or token you do not have. A card opens on the "
-            "user's phone, kept out of the chat and your sight; this chat's shell and terminal commands then read it "
-            "as $name for 24 hours (a browser field cannot). Never ask for a secret in a message, with ask_user or in "
-            "needs_from_user. A short code may come back in words."
+            "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by "
+            "you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A "
+            "short code may come back in words."
         ),
         args_model=AskSecretArgs,
         modes=ALL_MODES,

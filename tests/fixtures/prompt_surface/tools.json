@@ -42,7 +42,7 @@
     }
   },
   {
-    "description": "Call this as soon as the work needs a password, key or token you do not have. A card opens on the user's phone, kept out of the chat and your sight; this chat's shell and terminal commands then read it as $name for 24 hours (a browser field cannot). Never ask for a secret in a message, with ask_user or in needs_from_user. A short code may come back in words.",
+    "description": "Call when the work needs a password, key or token you lack. A card opens on the user's phone, unseen by you; shell and terminal commands read it as $name for 24 hours. Never ask in a message or ask_user. A short code may come back in words.",
     "name": "ask_secret",
     "parameters": {
       "additionalProperties": false,
@@ -1588,7 +1588,7 @@
           "type": "string"
         },
         "needs_from_user": {
-          "description": "What you could not do without the user (not a decision): what they must give or do. A password, key or token is asked with ask_secret first, where you have it.",
+          "description": "What you could not do without the user (not a decision): what they must give or do.",
           "type": "string"
         },
         "nothing_new": {
