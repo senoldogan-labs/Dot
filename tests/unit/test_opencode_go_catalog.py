@@ -79,6 +79,7 @@ async def test_the_list_of_go_holds_only_models_that_chat(monkeypatch: pytest.Mo
         base_url="https://opencode.ai/zen/go/v1",
         api_key_env="OPENCODE_API_KEY",
         route_overrides={},
+        models_ttl_s=3600.0,
         connect_timeout_s=5.0,
         read_timeout_s=30.0,
         attempts=1,
