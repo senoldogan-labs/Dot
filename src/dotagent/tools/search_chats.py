@@ -138,7 +138,12 @@ async def _find(args: SearchChatsArgs, ctx: ToolContext) -> ToolResult:
             f"{_one_line(hit.snippet, _HIT_CHARS)}",
             await _is_outside(store, thread),
         )
-    head: str = f"{shown} hits, the best first. Words in [brackets] are the match. around and read show more."
+    stopped: str = (
+        f" It stopped at its limit of {MOST_HITS} hits, so more may exist; search with a rarer word."
+        if len(hits) == MOST_HITS
+        else ""
+    )
+    head: str = f"{shown} hits, the best first.{stopped} Words in [brackets] are the match. around and read show more."
     return _answer(words, head, held)
 
 

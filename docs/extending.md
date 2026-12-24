@@ -1140,7 +1140,7 @@ What is read, from each app's own layout:
 **Finding help.** Before it takes a hard way (writing a script or a program for the work, clicking through an
 application or a site, trial and error in the shell), a run is told to call `find_help` with its need in a few plain
 words, and to call it again once a way has failed twice. It searches the skills the run is offered, the tools of the MCP
-servers that the run's mode allows and, when the run can use `apple_script`, the applications that AppleScript can
+servers that the run may use (its mode allows them and they are among the tools it was given; item 4094) and, when the run can use `apple_script`, the applications that AppleScript can
 drive: those whose Info.plist names a scripting dictionary or turns AppleScript on, in `/Applications`,
 `/System/Applications` (each with its `Utilities`), `/System/Library/CoreServices` and `~/Applications`, each told by
 the commands and classes of its dictionary's own suites (the suites that many applications share are ranked, not

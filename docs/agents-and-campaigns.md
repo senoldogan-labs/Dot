@@ -383,7 +383,8 @@ search (SQLite FTS5, no model call) over every message of the chats that the use
 answer, written into the index by the database itself as the chats change (a trigger on the messages and the runs, so a
 rewind, a rewrite of the history or a deleted chat leaves nothing stale). Three modes: `find` gives the best eight hits
 for some words (Turkish case, accents and the dotless i do not matter, and a word of five letters matches its endings),
-each with its chat's title, when it was said, whose words they are and the text around the match; `around` shows the two
+each with its chat's title, when it was said, whose words they are and the text around the match, and says when it
+stopped at eight, so that more may exist (item 4094); `around` shows the two
 messages before and after a hit, from the chat's id and the place the hit named; `read` shows one run by its id: its
 goal, how it ended and its answer. A tool's output is not in the index (it is a page's or a file's text), and the text a
 compaction replaced with its note is kept aside only for rewinding the chat and is not searched; the run's answer is.

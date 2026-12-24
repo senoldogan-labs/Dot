@@ -1,12 +1,13 @@
 """The ``find_help`` tool (item 163): what this Mac already offers for a need, before a run takes the hard way.
 
 It searches the skills the run is offered (:func:`dotagent.agent.playbooks.offered_to_run`), the tools of the MCP
-servers that the run's mode allows and, when the run can use apple_script, the applications that AppleScript can drive
+servers that the run may use (its mode allows them and, in a loop, they are among the tools it was given,
+``ctx.run_tools``; item 4094) and, when the run can use apple_script, the applications that AppleScript can drive
 (:func:`dotagent.help.apps.scriptable_apps`); it ranks them for the need by their words and, with the memory's
 embeddings on, by their meaning (:func:`dotagent.help.rank.rank`, :mod:`dotagent.help.meaning`), and says how to use
-each one it lists. When the search by meaning fails, the answer says so and holds what the words found. Like
-use_tools, it reads the tools of the runtime by the run's mode: a tool that an agent's own tool list leaves out is found
-all the same, and a call of it is answered as a call of an unknown tool.
+each one it lists. When the search by meaning fails, the answer says so and holds what the words found. A tool whose
+group is only not turned on yet is among the tools the run was given, so it stays a suggestion: a call of it turns
+its group on, as use_tools would. Outside a loop (``run_tools`` is ``None``) the mode alone decides, as before.
 
 With ``[skills] elsewhere`` on, it also searches the skills and MCP servers that the Mac's other agents set up and
 the owner can add to Dot (:mod:`dotagent.help.elsewhere`, item 165): one that fits is told with how to ask the owner to
@@ -151,6 +152,11 @@ def render_help(need: str, found: Sequence[HelpItem], searched: str) -> str:
     return "\n".join(lines)
 
 
+def _given(ctx: ToolContext, name: str) -> bool:
+    """Whether the run was given the tool ``name`` (item 4094); outside a loop, where no list is kept, it was."""
+    return ctx.run_tools is None or name in ctx.run_tools
+
+
 def build_find_help_tool() -> RegisteredTool:
     def classify(args: FindHelpArgs, ctx: ToolContext) -> ActionInfo:
         return ActionInfo(
@@ -167,15 +173,18 @@ def build_find_help_tool() -> RegisteredTool:
         catalog: SkillCatalog = await asyncio.to_thread(
             load_skills, config.skills, ctx.runtime.plugins.plugins, playbooks_dir()
         )
-        skills: tuple[Skill, ...] = await offered_to_run(config, catalog, ctx.agent_id)
+        # A skill is used by calling the skill tool; a run that cannot call it is not sent to one (item 4094).
+        skills: tuple[Skill, ...] = (
+            await offered_to_run(config, catalog, ctx.agent_id) if _given(ctx, SKILL_TOOL) else ()
+        )
         tools: list[HelpItem] = [
             _mcp_help(name, tool.spec.description)
             for name, tool in ctx.runtime.registry.tools.items()
-            if name.startswith(PREFIX) and ctx.mode in tool.modes
+            if name.startswith(PREFIX) and ctx.mode in tool.modes and _given(ctx, name)
         ]
         apple: RegisteredTool | None = ctx.runtime.registry.tools.get(APPLE_SCRIPT_TOOL)
         apps: list[HelpItem] = []
-        if apple is None or ctx.mode not in apple.modes:
+        if apple is None or ctx.mode not in apple.modes or not _given(ctx, APPLE_SCRIPT_TOOL):
             searched: str = (
                 f"Searched {_counted(len(skills), 'skill')} and {_counted(len(tools), 'MCP tool')}; scriptable "
                 f"applications were not searched: this run cannot use {APPLE_SCRIPT_TOOL}."

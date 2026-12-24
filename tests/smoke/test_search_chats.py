@@ -262,3 +262,22 @@ async def test_find_needs_words_around_needs_a_place_and_read_a_known_run(runtim
     ):
         with pytest.raises(ToolInputError):
             await _call(runtime, asker, arguments)
+
+
+async def test_find_says_when_it_stopped_at_its_limit(runtime: Runtime) -> None:
+    """Item 4094: exactly the limit of hits came back, so the answer says before the hits that it stopped at its
+    limit, that more may exist, and to search with a rarer word; below the limit it says none of that."""
+    asker: RunRecord = await _asker(runtime)
+    for word, count in (("quince4094", 0), ("rowan4094", 7), ("sorbus4094", 8), ("tamarind4094", 9)):
+        for number in range(count):
+            await _chat(runtime, f"{word} {number}", [_message("user", f"The {word} note {number}.")], "", False)
+        result: ToolResult = await _call(runtime, asker, {"mode": "find", "query": word})
+        if count == 0:
+            assert result.text == f"No chat says '{word}'."
+        elif count < MOST_HITS:
+            assert result.text.startswith(f"{count} hits, the best first.")
+            assert "stopped at its limit" not in result.text
+        else:
+            head, _, _ = result.text.partition("\n- ")
+            assert f"{MOST_HITS} hits" in head
+            assert "stopped at its limit" in head and "more may exist" in head and "rarer word" in head
