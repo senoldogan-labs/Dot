@@ -198,6 +198,16 @@ final class TalkSession {
         phoneCall?.setMuted(on)
     }
 
+    /// One sentence in a voice of this iPhone, for the owner to hear before choosing it: through the call when this
+    /// iPhone holds one (item 4134).
+    func hear(_ words: String, voice: String) {
+        if isOn, isPhoneCall {
+            phoneCall?.sample(words, voice: voice)
+        } else {
+            ReadAloud.shared.sample(words, voice: voice)
+        }
+    }
+
     /// Who hears and speaks from the next call on.
     func choose(service: TalkService) { settings.choose(service: service) }
 

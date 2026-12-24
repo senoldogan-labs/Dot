@@ -19,6 +19,13 @@ struct CallSettingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     group(TalkService.groupWords) { services }
+                    // Not while a call through Google still listens: the sample would be heard as the owner's words.
+                    if choices.service == .phone, !talk.isOn || talk.isPhoneCall {
+                        group(SpokenVoiceRows.title) {
+                            SpokenVoiceRows { words, voice in talk.hear(words, voice: voice) }
+                                .background(Tone.nested, in: RoundedRectangle(cornerRadius: Radius.inner))
+                        }
+                    }
                     if choices.service == .google {
                         group(String(localized: "Voice", comment: "Call settings: the group of the voice's names")) { voices }
                     }

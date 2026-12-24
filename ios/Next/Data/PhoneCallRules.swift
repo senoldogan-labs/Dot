@@ -118,13 +118,52 @@ struct PhoneVoice: Equatable, Sendable {
     let novelty: Bool
 }
 
-/// The best voice for `language` ("tr"): the highest quality, and among equals the first by id, so that a call always
-/// speaks with the same one; `nil` when the phone has none for it. Pure.
+/// The voices for `language` ("tr"), the best first: the highest quality, and among equals by id, so that a call always
+/// speaks with the same one. Pure.
+func phoneVoices(_ voices: [PhoneVoice], language: String) -> [PhoneVoice] {
+    voices
+        .filter { !$0.novelty && languageCode($0.language) == languageCode(language) }
+        .sorted { ($1.quality, $0.id) < ($0.quality, $1.id) }
+}
+
+/// The best voice for `language`; `nil` when the phone has none for it. Pure.
 func phoneVoice(_ voices: [PhoneVoice], language: String) -> PhoneVoice? {
-    let code: Substring = language.prefix { $0 != "-" && $0 != "_" }
-    return voices
-        .filter { !$0.novelty && $0.language.prefix { $0 != "-" && $0 != "_" } == code }
-        .min { ($1.quality, $0.id) < ($0.quality, $1.id) }
+    phoneVoices(voices, language: language).first
+}
+
+/// The voice that reads `language`: the one the owner `chosen` while it is installed and is of that language, else the
+/// best of the language. Pure.
+func spokenVoice(_ voices: [PhoneVoice], language: String, chosen: String?) -> PhoneVoice? {
+    let own: [PhoneVoice] = phoneVoices(voices, language: language)
+    return own.first { $0.id == chosen } ?? own.first
+}
+
+/// "tr" of "tr-TR" or "tr_TR".
+func languageCode(_ tag: String) -> Substring {
+    tag.prefix { $0 != "-" && $0 != "_" }
+}
+
+/// The language answers are read aloud in (item 4134).
+enum SpokenLanguage: String, CaseIterable, Sendable {
+    /// Guessed from each text.
+    case automatic
+    /// Every answer by the Turkish voice, its English words too.
+    case turkish
+}
+
+/// The choice that holds: the `kept` one, and when nothing was ever chosen, Turkish if the iPhone's first language
+/// (`phone`) or the app's (`app`) is Turkish. Pure.
+func spokenLanguage(kept: String?, phone: String, app: String) -> SpokenLanguage {
+    if let choice = kept.flatMap(SpokenLanguage.init(rawValue:)) { return choice }
+    return [phone, app].contains { languageCode($0) == "tr" } ? .turkish : .automatic
+}
+
+/// The language a text is read in: Turkish when chosen, else `guessed` from the text. Pure.
+func readingLanguage(_ choice: SpokenLanguage, guessed: String) -> String {
+    switch choice {
+    case .automatic: guessed
+    case .turkish: "tr-TR"
+    }
 }
 
 /// How fast this iPhone's voice speaks at `pace`, as a share of its usual speed. Pure.

@@ -1948,6 +1948,17 @@
         }
       }
     },
+    "A better free Turkish voice can be downloaded in the iPhone's Settings › Accessibility › Read & Speak › Voices.": {
+      "comment": "Voice settings: only the basic Turkish voice is installed; the path is the iPhone's own menu names",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha iyi, ücretsiz bir Türkçe ses iPhone'da Ayarlar › Erişilebilirlik › Oku ve Konuş › Sesler bölümünden indirilebilir."
+          }
+        }
+      }
+    },
     "A bot for just this": {
       "comment": "Templates: the sheet of the one-job bot's questions (item 2688)",
       "localizations": {
@@ -6926,6 +6937,17 @@
         }
       }
     },
+    "Default quality": {
+      "comment": "Voice settings: under a voice's name, the kind the iPhone comes with",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standart kalite"
+          }
+        }
+      }
+    },
     "Default · medium": {
       "comment": "Component gallery (debug builds): a heading or sample text",
       "localizations": {
@@ -9861,6 +9883,17 @@
         }
       }
     },
+    "Enhanced quality": {
+      "comment": "Voice settings: under a voice's name, a better downloaded kind",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geliştirilmiş kalite"
+          }
+        }
+      }
+    },
     "Enter the code": {
       "comment": "Pairing screen: the second way, typing the address and the code",
       "localizations": {
@@ -11549,6 +11582,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sağlık denetimleri"
+          }
+        }
+      }
+    },
+    "Hear this voice": {
+      "comment": "Voice settings: VoiceOver's name of the button that plays one sentence in a voice",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sesi dinle"
           }
         }
       }
@@ -19118,6 +19162,17 @@
         }
       }
     },
+    "Premium quality": {
+      "comment": "Voice settings: under a voice's name, the best kind the iPhone has",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En yüksek kalite"
+          }
+        }
+      }
+    },
     "Preparing attachments…": {
       "comment": "Composer status while opening or exporting selected files",
       "localizations": {
@@ -19880,6 +19935,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sayfa okuyor"
+          }
+        }
+      }
+    },
+    "Reading aloud": {
+      "comment": "Voice settings: the group that picks the language and voice answers are read in",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli okuma"
           }
         }
       }

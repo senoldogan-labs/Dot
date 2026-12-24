@@ -11,7 +11,14 @@ Speaking into the message box writes down what you say, on the iPhone or on your
 ## Read aloud
 
 To hear an answer read aloud, hold it and choose **Read aloud**.
-The language the microphone listens in and an answer is read aloud in is in **Settings › Voice**.
+
+**Reading aloud**, in **Settings › Voice**, holds the language answers are read in, for **Read aloud** and calls on this
+iPhone. **Automatic** guesses it from each text. **Turkish** reads every sentence of an answer with a Turkish voice,
+English words too; until you choose, it is Turkish when the iPhone's first language or the app's is Turkish. With
+Turkish, the best installed voice reads (premium, then enhanced, then default) unless you pick another one there, after
+hearing it. A better free voice is downloaded in the iPhone's Settings › Accessibility › Read & Speak › Voices.
+
+The language the microphone listens in is a separate choice, **Language** on the same page.
 
 ## Talk to Dot
 
@@ -35,8 +42,8 @@ no sound leaves the phone. The answer comes from the model the chat uses, as for
   rest is in the chat. A question or an approval is said, and is answered in the chat after the call.
 - A photo shown with **Show Dot** goes with the next thing you say.
 - After three minutes in which nobody speaks and nothing is awaited, the call ends.
-- For a more natural voice, download one for your language in the iPhone's Settings › Accessibility: a call takes the
-  best one there is. The dictation language in **Settings › Voice** is the language it hears.
+- The voice is the one **Reading aloud** gives, above; the gear of the call screen has the same choice. The dictation
+  language in **Settings › Voice** is the language the call hears.
 - **Settings › Voice › Calls with Dot**, or the gear of the call screen, picks **This iPhone, free** or
   **Google Gemini Live**, which the rest of this page is about.
 
