@@ -4,8 +4,25 @@ import XCTest
 
 @testable import DotNext
 
-/// Item 4116: the chat's type hierarchy and the attach sheet's actions.
+/// Items 4116 and 4117: the chat's type hierarchy, the attach sheet's actions, and a task's words shown once they are whole.
 final class ChatLookTests: XCTestCase {
+    func testTheChatShipsWithAnswersShownOnceTheyAreWhole() {
+        XCTAssertFalse(ChatStreaming.shipped, "a task's words appear once they are whole unless the owner turns streaming on")
+    }
+
+    func testTheWorkLineSaysWritingWhenPartialWordsAreHidden() {
+        XCTAssertNil(workLineWords(.writing, wordsInSight: true), "words in sight speak for themselves")
+        XCTAssertEqual(
+            workLineWords(.writing, wordsInSight: false),
+            String(localized: "Writing", comment: "Work line: the run is writing its words, which stay hidden until they are whole"))
+        XCTAssertEqual(
+            chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: false), .live,
+            "with streaming off the live line says the run is writing")
+        XCTAssertEqual(
+            chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: true), .none,
+            "with streaming on the writing row speaks for itself")
+    }
+
     func testTheAttachSheetKeepsTheSameActionsAsTheMenu() {
         let shown: [ComposerAttachAction] = composerAttachActions(camera: true, scan: true, paste: true)
         XCTAssertEqual(shown.map(\.id), ["camera", "photos", "files", "scan", "paste"])

@@ -442,3 +442,9 @@ enum AppLanguage: String, CaseIterable, Sendable {
         }
     }
 }
+
+/// Whether a chat draws a run's words as they are written (item 4117). Off as shipped: a task's words appear once
+/// they are whole, and the live line says Writing. The owner can turn streaming on in Appearance.
+enum ChatStreaming {
+    static let shipped: Bool = false
+}
