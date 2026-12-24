@@ -4792,7 +4792,7 @@
       }
     },
     "Cancel": {
-      "comment": "Agents: keep the order\nBrowser: cancels clearing or deleting a profile\nBrowser: close the profile form\nCancels the confirmation\nCloses an MCP starter form\nEdit sheet toolbar: discards the edits\nMemory: keep the owner line\nShare sheet: closes it without sending",
+      "comment": "Agents: keep the order\nBrowser: cancels clearing or deleting a profile\nBrowser: close the profile form\nCancels the confirmation\nCloses an MCP starter form\nEdit sheet toolbar: discards the edits\nMemory: keep the owner line\nShare sheet: closes it without sending\nStops an operation",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -8424,6 +8424,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dot, Dot Next açıkken yalnızca seçtiğin kişilerde arama yapar."
+          }
+        }
+      }
+    },
+    "Dot may not add to Photos. Allow it in iOS Settings, then try again.": {
+      "comment": "Video export: permission to add to the library was denied; a button under it opens iOS Settings",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot Fotoğraflar'a ekleyemiyor. iOS Ayarları'nda izin ver, sonra yeniden dene."
           }
         }
       }
@@ -18520,6 +18531,17 @@
         }
       }
     },
+    "Photos could not save this video. Its format may not be supported.": {
+      "comment": "Video export: the same original can be saved to Files instead",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraflar bu videoyu kaydedemedi. Biçimi desteklenmiyor olabilir."
+          }
+        }
+      }
+    },
     "Pick a bot on the left, or make a new one.": {
       "comment": "iPad detail column when no bot is selected",
       "localizations": {
@@ -18901,6 +18923,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ekler hazırlanıyor…"
+          }
+        }
+      }
+    },
+    "Preparing file…": {
+      "comment": "A video or sound is being copied for an export",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya hazırlanıyor…"
           }
         }
       }
@@ -21174,6 +21207,17 @@
         }
       }
     },
+    "Save video": {
+      "comment": "Video preview: adds a copy to the iPhone photo library",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videoyu kaydet"
+          }
+        }
+      }
+    },
     "Saved": {
       "comment": "Settings row and page: the pages the owner saved from a chat",
       "localizations": {
@@ -21258,6 +21302,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaydedildi: •••• %@"
+          }
+        }
+      }
+    },
+    "Saving video…": {
+      "comment": "Photos is writing the video",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video kaydediliyor…"
           }
         }
       }
@@ -25484,6 +25539,17 @@
         }
       }
     },
+    "The audio could not be loaded.": {
+      "comment": "Player: a sound failed to play",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses yüklenemedi."
+          }
+        }
+      }
+    },
     "The backup folder could not be read.": {
       "comment": "Backups: the Mac cannot list copies",
       "localizations": {
@@ -26473,6 +26539,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güncellenen sürüm Çöp Kutusu'na taşınır."
+          }
+        }
+      }
+    },
+    "The video could not be loaded.": {
+      "comment": "Player: a video failed to play",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video yüklenemedi."
           }
         }
       }
@@ -28393,6 +28470,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Video %@, %@"
+          }
+        }
+      }
+    },
+    "Video saved to Photos.": {
+      "comment": "Video export: Photos accepted the copy",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video Fotoğraflar'a kaydedildi."
           }
         }
       }

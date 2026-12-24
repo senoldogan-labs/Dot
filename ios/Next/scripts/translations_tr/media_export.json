@@ -1,0 +1,10 @@
+{
+  "Save video": "Videoyu kaydet",
+  "Video saved to Photos.": "Video Fotoğraflar'a kaydedildi.",
+  "Photos could not save this video. Its format may not be supported.": "Fotoğraflar bu videoyu kaydedemedi. Biçimi desteklenmiyor olabilir.",
+  "Dot may not add to Photos. Allow it in iOS Settings, then try again.": "Dot Fotoğraflar'a ekleyemiyor. iOS Ayarları'nda izin ver, sonra yeniden dene.",
+  "Saving video…": "Video kaydediliyor…",
+  "Preparing file…": "Dosya hazırlanıyor…",
+  "The video could not be loaded.": "Video yüklenemedi.",
+  "The audio could not be loaded.": "Ses yüklenemedi."
+}
