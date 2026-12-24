@@ -4613,8 +4613,28 @@ class Store:
         end stored late) keeps that end: nothing is stored and ``None`` is returned (item 1045), so no run has two ends
         nor its notes scored twice."""
 
+        return await self._end_at(run_id, status, result, data, reason, time.time)
+
+    async def end_run_as_at(
+        self, run_id: str, status: RunStatus, result: str, data: JsonObject, reason: Ending, finished_at: float
+    ) -> EventRecord | None:
+        """:meth:`end_run_as` for an end decided at ``finished_at`` and stored only now, by a later start (item 4086):
+        the run ended then, which decides what is resumed."""
+        return await self._end_at(run_id, status, result, data, reason, lambda: finished_at)
+
+    async def _end_at(
+        self,
+        run_id: str,
+        status: RunStatus,
+        result: str,
+        data: JsonObject,
+        reason: Ending,
+        clock: Callable[[], float],
+    ) -> EventRecord | None:
+        """The one write of an end, at the time ``clock`` gives once the transaction holds the write lock."""
+
         async def statements() -> EventRecord | None:
-            now: float = time.time()
+            now: float = clock()
             if not await self._set_end(run_id, status, result, now, reason):
                 return None
             await self._score_memory_uses(run_id, status)
@@ -5019,6 +5039,16 @@ class Store:
         runs made before owners were kept."""
         rows = await self._all(f"SELECT DISTINCT owner FROM runs WHERE status IN ({_OCCUPIED_SQL}) ORDER BY owner", ())
         return [None if row["owner"] is None else str(row["owner"]) for row in rows]
+
+    async def runs_left_by(self, gone: Sequence[str]) -> set[str]:
+        """The active runs :meth:`mark_interrupted_runs` would close for the owners ``gone``: theirs, and those made
+        before owners were kept."""
+        rows = await self._all(
+            f"SELECT id FROM runs WHERE status IN ({_OCCUPIED_SQL})"
+            f" AND (owner IS NULL OR owner IN ({','.join('?' * len(gone))}))",
+            tuple(gone),
+        )
+        return {str(row["id"]) for row in rows}
 
     async def working_runs_of_others(self, owner: str) -> list[WorkingRun]:
         """The runs at work that processes other than ``owner`` drive (``dotx`` commands, for the daemon), oldest

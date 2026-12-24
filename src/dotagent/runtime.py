@@ -55,6 +55,7 @@ from dotagent.core.paths import (
     playbooks_dir,
     plugin_approvals_path,
     plugins_data_dir,
+    run_ends_dir,
     run_owners_dir,
     running_mark_path,
     screenshots_dir,
@@ -364,7 +365,7 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
     sealed until the owner deletes it, item 2712), the settings that decide what it
     may do (policy, rules, MCP servers), its own database and its copies (item 526: a copy is the whole database, and
     one planted in their folder would be what the owner goes back to; the copy made before an upgrade too, item 1268),
-    the journals of file changes (``dotx undo``
+    the ends of runs not stored yet (item 4086), the journals of file changes (``dotx undo``
     writes back what a journal says), the locks that tell which process drives a run, the ledger of the tabs Dot has
     open in the Chrome of the user (item 703: Dot writes and reads it outside the sandbox), and the daemon's pid file
     and mark, which it opens and writes at its start (item 676), and the copies of the files a run uploaded, which the
@@ -406,6 +407,8 @@ def _guarded_files(config: AppConfig) -> tuple[Path, ...]:
         database.parent / BEFORE_UPGRADE_DIR,
         undo_dir(),
         run_owners_dir(),
+        # The ends of runs the store does not hold yet (item 4086): a file written there would become a run's end.
+        run_ends_dir(),
         *ledger_files(),
         pid_path(),
         running_mark_path(),

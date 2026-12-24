@@ -25,6 +25,7 @@ from pydantic import BaseModel, ValidationError
 from dotagent.agent.attachments import AttachedFile, StoredAttachment
 from dotagent.agent.context_parts import ContextParts
 from dotagent.agent.handover import ChatSession
+from dotagent.agent.kept_ends import KeptEnd
 from dotagent.agent.prompt_pin import PromptPin
 from dotagent.agent.team_review import TeamReviewState
 from dotagent.agent.templates import AgentFile
@@ -117,6 +118,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "InitiativeState": InitiativeState,
     "JobRecording": JobRecording,
     "JournalEntry": JournalEntry,
+    "KeptEnd": KeptEnd,
     "KeptReports": KeptReports,
     "KeysFile": KeysFile,
     "MemoryRecord": MemoryRecord,

@@ -61,6 +61,7 @@ from dotagent.agent.helper_reports import (
 )
 from dotagent.agent.job_replay import record_job, replayed_first
 from dotagent.agent.keep_going import keep_going_ask
+from dotagent.agent.kept_ends import KeptEnd, forget_end, keep_end, kept_run_ids, read_end
 from dotagent.agent.lanes import (
     OPEN_TASK_S,
     ChatTask,
@@ -210,7 +211,7 @@ from dotagent.core.errors import (
 )
 from dotagent.core.first_word import bind_run, mark_steered
 from dotagent.core.logs import get_logger
-from dotagent.core.paths import failsafe_path, playbooks_dir, run_owners_dir
+from dotagent.core.paths import failsafe_path, playbooks_dir, run_ends_dir, run_owners_dir
 from dotagent.core.text import redact_json, redact_json_by, redact_known, truncate_middle, truncate_tail
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.drafts.service import fail_unsettled_drafts
@@ -1113,6 +1114,10 @@ class RunManager:
         for owner in await store.active_run_owners():
             if owner is not None and not await asyncio.to_thread(owner_alive, directory, owner):
                 gone.append(owner)
+        # First the ends those processes had decided (item 4086); what is left at work was cut.
+        decided_ends: list[EventRecord] = await self._store_kept_ends(gone)
+        for finished in decided_ends:
+            self._runtime.bus.publish(finished)
         interrupted: int = await store.mark_interrupted_runs(gone)
         # The process groups the processes that are gone left at work (item 1670): a shell command, a terminal, a
         # Claude Code program or a code-mode script of a run that no longer works is ended, and named to the run that
@@ -1142,7 +1147,7 @@ class RunManager:
             if reason is not None and not await store.restart_drain_marked(thread_id):
                 await store.hold_queue(thread_id, reason)
         await asyncio.to_thread(clear_gone_owners, directory)
-        return interrupted
+        return len(decided_ends) + interrupted
 
     async def close_runs_of_dead_commands(self) -> int:
         """Close the runs that ``dotx`` commands (``run``, ``resume``, ``chat``) left active when they died without
@@ -1161,7 +1166,9 @@ class RunManager:
             if owner is not None and not await asyncio.to_thread(owner_alive, directory, owner):
                 gone.append(owner)
         held: int = await self._hold_claims_of_gone(directory)
-        told: list[EventRecord] = await store.close_runs_of(gone, RESULT_COMMAND_DIED) if gone else []
+        kept: list[EventRecord] = await self._store_kept_ends(gone)
+        closed: list[EventRecord] = await store.close_runs_of(gone, RESULT_COMMAND_DIED) if gone else []
+        told: list[EventRecord] = [*kept, *closed]
         for finished in told:
             self._runtime.bus.publish(finished)
         if told:
@@ -1319,6 +1326,7 @@ class RunManager:
                 )
                 continue
             del self._left_ends[left.run.id]
+            await self._forget_end(left.run.id)
             if ended is None:
                 # Closed meanwhile (the daemon's start, a dead command's close): that end was told and followed.
                 log.info("run_end_already_recorded", run_id=left.run.id, status=left.status)
@@ -7539,6 +7547,8 @@ class RunManager:
                 # sqlite's own errors, as its writes do not (item 3070): one of them there left the run at work
                 # until the daemon's next start.
                 log.exception("late_messages_not_kept", run_id=run.id, status=status)
+            # On disk before the writes: a daemon that stops before the store takes the end still has it (item 4086).
+            await self._keep_end(run.id, status, clean, data, ending)
             # Before the end itself: if that write is refused, the row is already ``ending``, not running.
             await runtime.store.mark_run_ending(run.id)
             ended: EventRecord | None = await runtime.store.end_run_as(run.id, status, clean, data, ending)
@@ -7547,6 +7557,7 @@ class RunManager:
                 run=run, status=status, result=clean, needs=needed, data=data, reason=ending
             )
             raise
+        await self._forget_end(run.id)
         if ended is None:
             # The run was closed while it worked (its command's process seemed gone): that end stands, and was told
             # and followed then; this one is not stored over it (item 1045).
@@ -7554,6 +7565,64 @@ class RunManager:
             return False
         runtime.bus.publish(ended)
         return True
+
+    async def _keep_end(self, run_id: str, status: RunStatus, result: str, data: JsonObject, reason: Ending) -> None:
+        """Keep the decided end of ``run_id`` on disk (item 4086, :mod:`dotagent.agent.kept_ends`). A file that cannot
+        be written is logged and the store is written all the same: the run is then recovered as interrupted should
+        the daemon stop first."""
+        try:
+            end: KeptEnd = KeptEnd(
+                run_id=run_id, status=status, result=result, data=data, reason=reason, finished_at=time.time()
+            )
+            await asyncio.to_thread(keep_end, run_ends_dir(), end)
+        except (OSError, ValueError) as error:
+            log.warning("run_end_not_kept_on_disk", run_id=run_id, error_type=type(error).__name__)
+
+    async def _forget_end(self, run_id: str) -> None:
+        """Remove what is on disk for a run whose end the store holds. What stays is removed by a later look."""
+        try:
+            await asyncio.to_thread(forget_end, run_ends_dir(), run_id)
+        except OSError as error:
+            log.warning("kept_end_not_removed", run_id=run_id, error_type=type(error).__name__)
+
+    async def _store_kept_ends(self, gone: Sequence[str]) -> list[EventRecord]:
+        """Store the ends that processes that are gone (the owners of ``gone``) decided and did not store (item 4086),
+        those of delegated runs first, and stop the work orders of a chat whose run was stopped. What is kept for a run
+        that ended or is gone is removed. An end the store refuses here too stays unstored, and its run is closed as
+        interrupted like one with no file. Returns their ``run_finished`` events, for the caller to tell."""
+        store: Store = self._runtime.store
+        left: set[str] = await store.runs_left_by(gone)
+        found: list[tuple[RunRecord, KeptEnd]] = []
+        for run_id in await asyncio.to_thread(kept_run_ids, run_ends_dir()):
+            try:
+                run: RunRecord = await store.get_run(run_id)
+            except NotFoundError:
+                await self._forget_end(run_id)
+                continue
+            except DotError:
+                log.exception("kept_end_run_not_read", run_id=run_id)
+                continue
+            if run.status not in OCCUPIED_STATUSES:
+                await self._forget_end(run_id)
+            elif run_id in left:
+                end: KeptEnd | None = await asyncio.to_thread(read_end, run_ends_dir(), run_id)
+                if end is not None:
+                    found.append((run, end))
+        stored: list[EventRecord] = []
+        for run, end in sorted(found, key=lambda pair: pair[0].parent_run_id is None):
+            try:
+                event: EventRecord | None = await store.end_run_as_at(
+                    run.id, end.status, end.result, end.data, end.reason, end.finished_at
+                )
+            except (DotError, sqlite3.Error, OSError):
+                log.exception("kept_end_not_stored", run_id=run.id, status=end.status)
+                continue
+            await self._forget_end(run.id)
+            if event is not None:
+                log.info("kept_end_stored", run_id=run.id, status=end.status)
+                await self._stop_orders_with(run, end.status, end.result)
+                stored.append(event)
+        return stored
 
     async def _follow_queue(self, run: RunRecord, status: RunStatus) -> None:
         """Move the queue of a run's chat on as the run ends: an end done, and a failed end but for the ones that wait

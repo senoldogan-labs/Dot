@@ -36,6 +36,7 @@ from dotagent.agent.attachments import StoredAttachment
 from dotagent.agent.context_parts import ContextParts
 from dotagent.agent.handover import ChatSession
 from dotagent.agent.helper_reports import DetachedHelper
+from dotagent.agent.kept_ends import KeptEnd
 from dotagent.agent.lanes import RoutedMessage
 from dotagent.agent.playbooks import PlaybookMeta
 from dotagent.agent.prompt_pin import PromptPin
@@ -151,6 +152,7 @@ STORED: tuple[Stored, ...] = (
         "the data of a run's `context_parts` event",
         ContextParts,
     ),
+    Stored("kept_end", "KeptEnd", "the `<run id>.json` files under `run-ends`", KeptEnd),
     # The store's kv table, read back by the daemon.
     Stored("daily_window", "DailyWindow", "the scheduler.daily.* maintenance windows in the kv table", DailyWindow),
     Stored("agent_look", "AgentLook", "the `look:dot` key of the store's kv table", AgentLook),

@@ -167,6 +167,11 @@ def run_owners_dir() -> Path:
     return dot_home() / "run-owners"
 
 
+def run_ends_dir() -> Path:
+    """The decided ends of runs until the store holds them (:mod:`dotagent.agent.kept_ends`, item 4086)."""
+    return dot_home() / "run-ends"
+
+
 def failsafe_path() -> Path:
     """Touching this file aborts every running desktop action (the emergency stop)."""
     return dot_home() / "STOP"
