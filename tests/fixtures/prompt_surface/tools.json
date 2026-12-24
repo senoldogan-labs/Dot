@@ -398,7 +398,7 @@
     }
   },
   {
-    "description": "Pass the human check in front of the page: hCaptcha, reCAPTCHA, Cloudflare Turnstile, or the site's own 'Press & Hold' or 'Verify you are human'. It finds the widget in any frame of the page, presses its checkbox or holds its button down until the widget says it is done, and reads the page again a few times a second instead of sleeping - one call where a screenshot, a guess at a pixel and a wait used to go. Call it the moment a page shows a check, and again after acting on an image challenge. A check that needs eyes comes back with its own picture at twice its size and the box to click in.",
+    "description": "Pass the human check in front of the page: hCaptcha, reCAPTCHA, Cloudflare Turnstile, or the site's own 'Press & Hold' or 'Verify you are human'. It finds the widget in any frame of the page, presses its checkbox or holds its button down until the widget says it is done, and reads the page again a few times a second instead of sleeping - one call where a screenshot, a guess at a pixel and a wait used to go. Call it the moment a page shows a check, and again after acting on an image challenge. A check that needs eyes comes back with its own picture at twice its size and the box to click in. A challenge page still standing after three calls goes to the owner.",
     "name": "browser_captcha",
     "parameters": {
       "additionalProperties": false,
@@ -616,6 +616,30 @@
       },
       "required": [
         "text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Hand a challenge page Dot's browser does not pass to the owner: the same profile opens in a plain Chrome window with no automation, the owner passes the check there, then Dot's browser opens the page again. Closes Dot's tabs, so refused while another chat works there. browser_captcha does this itself after three tries; use this when there is nothing to press.",
+    "name": "browser_handoff",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "timeout_s": {
+          "default": 300.0,
+          "description": "How long to wait for the owner to pass the check (default 300 s).",
+          "maximum": 600.0,
+          "minimum": 30.0,
+          "type": "number"
+        },
+        "url": {
+          "description": "Address of the challenge page. A bare host such as example.com gets https://.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
       ],
       "type": "object"
     }

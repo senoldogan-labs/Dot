@@ -522,6 +522,7 @@ ROWS: tuple[Row, ...] = (
     _row("browser: switch tab", "browser_switch_tab", {"index": 1}, page=SHOP),
     _row("browser: close tab", "browser_close_tab", {}, page=SHOP),
     _row("browser: captcha", "browser_captcha", {}, page=SHOP),
+    _row("browser: hand a check to the owner", "browser_handoff", {"url": "https://example.com"}),
     # Site actions (item 2638): a save writes Dot's own record of the chat's batches and asks nothing; a replay's own
     # call is a read, and each batch it sends is a nested browser_act judged as the rows above judge one.
     _row("browser: save a site action", "browser_action_save", {"name": "post", "description": "Posts", "batches": 1}),

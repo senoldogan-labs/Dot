@@ -4,7 +4,8 @@
 
 Dot solves the human check in front of it — hCaptcha, reCAPTCHA, Cloudflare Turnstile, a site's own "Press & Hold" or
 "Verify you are human" — in its own Chrome, and then carries on with the task. It does not stop to ask the owner; that
-is a standing instruction.
+is a standing instruction. The one exception is a Cloudflare challenge page it cannot pass, which goes to the owner
+([below](#a-cloudflare-challenge-page)).
 
 ## How it is solved
 
@@ -38,6 +39,30 @@ The method is the built-in `captcha` skill (`src/dotagent/skills/builtin/captcha
 grid, the drag puzzle, Cloudflare's wait, the three-attempt limit, and what a failure looks like. The system prompt
 says the same in one line, so a run does not turn a check into a question.
 
+## A Cloudflare challenge page
+
+A challenge page answers 403 or 503 with `cf-mitigated: challenge`, or has a title such as "Just a moment..." (also
+as a Turkish Chrome shows it). The page view says so in its first line. Cloudflare draws Turnstile's checkbox inside a
+closed shadow root in a frame of its own, which no script can read, so Dot knows the widget by its `<iframe>`, runs
+nothing of its own inside it, and presses where the box sits. Every press of Dot's, `click_at` and `drag_at` too, comes
+with a pointer that travels to the pixel over 8 to 12 moves.
+
+A challenge can still tell a Chrome that speaks DevTools from one that does not. So the third `browser_captcha` call in
+a row that leaves a challenge page standing hands it to the owner, and `browser_handoff(url, timeout_s=300)` does so
+at once:
+
+1. Dot's Chrome closes, which refuses the call while another chat works in it. Every tab of Dot's is gone after it.
+2. The same profile opens in an ordinary window of the same Chrome, with no automation switch, the profile's own
+   keychain and sync off (without that switch Chrome deleted the history older than 30 days).
+3. The owner is told "Tarayıcıda doğrulamayı geç" and clicks the check.
+4. Dot watches the profile's cookie and history files, read only, for a `cf_clearance` cookie or a title of the site
+   that is no challenge's. Chrome writes them some seconds late.
+5. Dot quits that window, so Chrome writes its cookies out, starts its own Chrome on the profile again and opens the
+   page.
+
+It works with Dot's own Chrome only: in the owner's Chrome the check is passed in its tab, and Incognito keeps no
+cookie to carry back.
+
 ## What it is not
 
 - Not a CAPTCHA farm or a solving service: the check is solved in the owner's own session, by looking at it. No image
@@ -51,4 +76,5 @@ says the same in one line, so a run does not turn a check into a question.
 
 `browser_captcha` answers `unfinished` with the check's picture as it stands. After three honest attempts (other tiles,
 the other closed loop, a new tab for Cloudflare, the audio challenge once) the tab is left open and the result says what
-is left. A check is a step in the work, not a reason to sit on the page until it times out.
+is left. A Cloudflare challenge page goes to the owner instead. A check is a step in the work, not a reason to sit on the
+page until it times out.

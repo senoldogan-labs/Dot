@@ -229,7 +229,8 @@ at the full surface with the desktop on, may not grow. `tests/fixtures/tool_budg
 target (60 tools, 20,000 characters); `tests/unit/test_tool_budget.py` reads them against the checked-in
 `tests/fixtures/prompt_surface/tools.json`, so it runs on Linux, and `summary.txt` there says the two measured numbers. A
 change that merges or removes tools lowers the ceiling in the same pull request; one that needs a new tool deletes or
-merges another first.
+merges another first. The one raise so far is item 4071: the owner asked for `browser_handoff` as a tool of its own,
+with the signatures of the other browser tools unchanged.
 
 The twelve largest tool schemas (`show_cards`, `browser_act`, `desktop_act`, `schedule_create`, `memory`, `web_fetch`,
 `delegate`, `update_plan`, `finish`, `ask_secret`, `shell` and `show_page`) have a ceiling of their own in the same file,

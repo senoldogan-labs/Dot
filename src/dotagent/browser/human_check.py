@@ -7,6 +7,9 @@ site's own "Verify you are human" button), presses it and reads its state again 
 What is left is the part that needs eyes - an image grid or a drag puzzle - and that comes back as the widget's own
 picture at twice its size, with the box to act in.
 
+Cloudflare's own frame draws its checkbox inside a closed shadow root, which no script sees, so it is known by the
+``<iframe>`` alone and nothing of Dot's runs inside it (item 4071).
+
 The boxes are in CSS pixels of the main frame's viewport, the coordinates ``page.mouse`` and ``browser_act click_at``
 take.
 """
@@ -20,6 +23,8 @@ from dataclasses import dataclass, field
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
 
+from dotagent.browser import pointer
+from dotagent.browser.challenge import challenge_frame
 from dotagent.browser.types import CheckBox, HumanCheckOutcome
 from dotagent.core.images import crop_scaled
 from dotagent.core.logs import get_logger
@@ -43,6 +48,8 @@ _CROP_SCALE: float = 2.0
 _CROP_MOST_PX: int = 1024
 # A click on a widget iframe whose inside cannot be read goes where its checkbox sits: the left of the anchor.
 _CHECKBOX_INSET_X: float = 30.0
+# A Cloudflare frame smaller than this is no widget one can press (Turnstile's is 300 by 65, or 150 by 140).
+_WIDGET_LEAST_PX: float = 40.0
 # How far a check may sit from where it was read and still be the same check in a hold that is under way.
 _MOVED_PX: float = 12.0
 # How far apart two reads of a check may be for it to count as standing still, and how many more reads a check that was
@@ -80,12 +87,18 @@ _UNDER: str = r"""
 }
 """
 
-# What is on top at a pixel of the document an <iframe> sits in: the <iframe> itself, or what covers it.
+# What is on top at a pixel of the document an <iframe> sits in: the <iframe> itself, or what covers it. An <iframe>
+# in a shadow root is asked from inside each root in turn, the document last: a closed one answers only from inside.
 _FRAME_ON_TOP: str = r"""
 (frame, [x, y]) => {
-  const top = frame.ownerDocument.elementsFromPoint(x, y)[0];
-  if (top === frame) return '';
-  return top ? (top.tagName || '').toLowerCase() + (top.id ? '#' + top.id : '') : 'nothing';
+  let node = frame;
+  for (;;) {
+    const root = node.getRootNode();
+    const top = root.elementsFromPoint(x, y)[0];
+    if (top !== node) return top ? (top.tagName || '').toLowerCase() + (top.id ? '#' + top.id : '') : 'nothing';
+    if (!root.host) return '';
+    node = root.host;
+  }
 }
 """
 
@@ -297,6 +310,8 @@ class Check:
     # against (item 1295). Not part of what a check is, so they do not take part in comparing two.
     frame: Frame | None = field(default=None, compare=False, repr=False)
     offset: tuple[float, float] = field(default=(0.0, 0.0), compare=False, repr=False)
+    # A widget known by its frame alone, ``frame``, whose inside is closed to scripts (item 4071).
+    sealed: bool = field(default=False, compare=False)
 
     @property
     def passed(self) -> bool:
@@ -366,6 +381,36 @@ class Reading:
     unreadable: bool = False
 
 
+async def _sealed_check(frame: Frame) -> Check | None:
+    """The check of a Cloudflare frame, known by its ``<iframe>`` alone; ``None`` for one that is not drawn. A frame
+    that is going away raises, and the caller counts that as unreadable."""
+    element = await frame.frame_element()
+    if not await element.is_visible():
+        return None
+    box = await element.bounding_box()
+    if box is None or min(box["width"], box["height"]) < _WIDGET_LEAST_PX:
+        return None
+    return Check(
+        kind="turnstile",
+        role="checkbox",
+        box=CheckBox(x=box["x"], y=box["y"], width=box["width"], height=box["height"]),
+        frame=frame,
+        offset=(box["x"], box["y"]),
+        sealed=True,
+    )
+
+
+async def _with_sealed(frame: Frame, readings: list[Check], held: set[Frame]) -> list[Check]:
+    """``readings`` with the check of the Cloudflare ``frame`` in place of what the page's own read holds of that
+    frame as a widget, and the frame added to ``held``; unchanged for a frame that is not drawn, or on a page that
+    already holds the token and so is past the widget, whatever it still draws."""
+    sealed: Check | None = await asyncio.wait_for(_sealed_check(frame), _PROBE_TIMEOUT_S)
+    if sealed is None or _passed(tuple(readings)):
+        return readings
+    held.add(frame)
+    return [*(one for one in readings if not (one.role == "widget" and _near(one.box, sealed.box))), sealed]
+
+
 def _matters(frame: Frame, page: Page, watched: set[Frame]) -> bool:
     return frame is page.main_frame or frame in watched or _WIDGET_URL.search(frame.url) is not None
 
@@ -381,6 +426,9 @@ async def find_checks(page: Page, watched: set[Frame] | None = None) -> Reading:
     unreadable: bool = False
     for frame in page.frames:
         try:
+            if frame.parent_frame is not None and challenge_frame(frame.url):
+                readings = await _with_sealed(frame, readings, held)
+                continue
             raw: object = await asyncio.wait_for(frame.evaluate(_PROBE), _PROBE_TIMEOUT_S)
             offset: tuple[float, float] | None = await _offset_of(frame)
         except (PlaywrightError, TimeoutError) as error:
@@ -449,12 +497,17 @@ def _cleared(checks: tuple[Check, ...]) -> bool:
     )
 
 
-async def _poll(page: Page, until: float, watched: set[Frame]) -> Reading:
+def _pressable(check: Check | None) -> bool:
+    return check is not None and check.role in ("challenge", "hold", "checkbox") and not check.passed
+
+
+async def _poll(page: Page, until: float, watched: set[Frame], *, to_press: bool = False) -> Reading:
     """Read the page again every ``_POLL_S`` until it says the check passed or ended, or ``until`` comes. A read that
-    could not see a frame that matters is read again, never taken for an end."""
+    could not see a frame that matters is read again, never taken for an end. With ``to_press`` it also ends as soon as
+    there is something to press: a page that was checking itself then asks for a click."""
     reading: Reading = await find_checks(page, watched)
     while True:
-        if _passed(reading.checks):
+        if _passed(reading.checks) or (to_press and _pressable(_front(reading.checks))):
             return reading
         if _settled(reading):
             # A widget that is gone for a blink is a frame being rebuilt, not a check that passed.
@@ -468,12 +521,6 @@ async def _poll(page: Page, until: float, watched: set[Frame]) -> Reading:
             return reading
         await asyncio.sleep(min(_POLL_S, left))
         reading = await find_checks(page, watched)
-
-
-async def wait_cleared(page: Page, timeout_s: float) -> bool:
-    """Wait for a check that is already working (Turnstile's, Cloudflare's) to clear itself."""
-    reading: Reading = await _poll(page, time.monotonic() + timeout_s, set())
-    return _passed(reading.checks) or _settled(reading)
 
 
 async def _crop(page: Page, box: CheckBox, viewport: dict[str, float]) -> tuple[bytes, CheckBox] | None:
@@ -513,7 +560,7 @@ class _Press:
 def _press_point(check: Check) -> tuple[float, float]:
     """Where a check is pressed: the middle of a checkbox or a button, the checkbox's place at the left of a widget
     whose inside could not be read."""
-    if check.role == "widget":
+    if check.role == "widget" or check.sealed:
         return (check.box.x + min(_CHECKBOX_INSET_X, check.box.width / 2), check.box.y + check.box.height / 2)
     return check.box.center
 
@@ -538,16 +585,16 @@ async def _covered_by(check: Check, point: tuple[float, float]) -> str:
         return "an unknown element"
     x, y = point
     try:
-        left, top = check.box.x - check.offset[0], check.box.y - check.offset[1]
-        covering: object = await asyncio.wait_for(
-            frame.evaluate(
-                _UNDER,
-                [x - check.offset[0], y - check.offset[1], left, top, check.box.width, check.box.height, _BOX_SLACK_PX],
-            ),
-            _PROBE_TIMEOUT_S,
-        )
-        if covering != "":
-            return str(covering)[:_NAME_CHARS] or "an unknown element"
+        # A sealed widget is asked of only from outside: nothing of Dot's runs in its frame.
+        if not check.sealed:
+            left, top = check.box.x - check.offset[0], check.box.y - check.offset[1]
+            local: list[float] = [x - check.offset[0], y - check.offset[1]]
+            covering: object = await asyncio.wait_for(
+                frame.evaluate(_UNDER, [*local, left, top, check.box.width, check.box.height, _BOX_SLACK_PX]),
+                _PROBE_TIMEOUT_S,
+            )
+            if covering != "":
+                return str(covering)[:_NAME_CHARS] or "an unknown element"
         while frame.parent_frame is not None:
             parent: Frame = frame.parent_frame
             parent_offset: tuple[float, float] | None = await _offset_of(parent)
@@ -612,7 +659,7 @@ async def _hold(
     jiggled: bool = False
     if guard is not None:
         await guard(x, y)
-    await page.mouse.move(x, y)
+    await pointer.approach(page, x, y)
     await page.mouse.down()
     try:
         while time.monotonic() - started < limit:
@@ -797,7 +844,7 @@ async def _click_check(
     point: tuple[float, float] = press.point
     if guard is not None:
         await guard(point[0], point[1])
-    await page.mouse.click(point[0], point[1])
+    await pointer.press_at(page, point[0], point[1])
     pressed: str = f"pressed the check at {point[0]:.0f},{point[1]:.0f}"
     return await _read_after(
         page,
@@ -828,7 +875,53 @@ async def _press_check(
     return await _click_check(page, press, timeout_s, guard, watched, started)
 
 
-async def pass_human_check(page: Page, timeout_s: float, guard: PressGuard | None = None) -> HumanCheckOutcome:
+# Whether a page is a Cloudflare challenge still, asked of the session that loaded it (item 4071).
+Challenged = Callable[[], Awaitable[bool]]
+
+
+def _nothing_shown(started: float) -> HumanCheckOutcome:
+    return HumanCheckOutcome(
+        result="unfinished",
+        kind="turnstile",
+        role="wait",
+        box=None,
+        text="",
+        seconds=time.monotonic() - started,
+        note="the page is a Cloudflare challenge and shows nothing to press",
+    )
+
+
+def went_on(seconds: float) -> HumanCheckOutcome:
+    """Outcome of a challenge page that went on by itself, with nothing to press."""
+    return HumanCheckOutcome(
+        result="passed",
+        kind="turnstile",
+        role="wait",
+        box=None,
+        text="",
+        seconds=seconds,
+        did=("waited for the page's own check to clear",),
+        note="the page went on",
+    )
+
+
+async def _await_widget(
+    page: Page, timeout_s: float, watched: set[Frame], started: float, challenged: Challenged
+) -> Reading | None:
+    """Read a challenge page that shows no check yet until one shows or ``timeout_s`` passes: Cloudflare draws its
+    widget some seconds after the page. ``None`` once the page is no challenge any more."""
+    reading: Reading = await find_checks(page, watched)
+    while _front(reading.checks) is None and time.monotonic() - started < timeout_s:
+        if not await challenged():
+            return None
+        await asyncio.sleep(_POLL_S)
+        reading = await find_checks(page, watched)
+    return reading
+
+
+async def pass_human_check(
+    page: Page, timeout_s: float, guard: PressGuard | None = None, challenged: Challenged | None = None
+) -> HumanCheckOutcome:
     """Find the human check in front of the page and pass the part of it a press can pass.
 
     Every press is put to ``guard`` first, with the pixel it would land on: the tool that calls this weighs that
@@ -836,11 +929,19 @@ async def pass_human_check(page: Page, timeout_s: float, guard: PressGuard | Non
     read again and the pixel is checked to be the check's own element (item 1295).
 
     A page that could not be read is never a page that passed: after a press it is ``unfinished`` and the run is told
-    to look at it."""
+    to look at it. On a page ``challenged`` says is a Cloudflare challenge, a read with no check is waited past and is
+    never "no check" (item 4071)."""
     started: float = time.monotonic()
     watched: set[Frame] = set()
     reading: Reading = await find_checks(page, watched)
     front: Check | None = _front(reading.checks)
+    if front is None and challenged is not None and await challenged():
+        later: Reading | None = await _await_widget(page, timeout_s, watched, started, challenged)
+        if later is None:
+            return went_on(time.monotonic() - started)
+        reading, front = later, _front(later.checks)
+        if front is None and not reading.unreadable:
+            return _nothing_shown(started)
     if front is None:
         return _no_check_outcome(reading, started)
     if front.passed:
@@ -848,7 +949,16 @@ async def pass_human_check(page: Page, timeout_s: float, guard: PressGuard | Non
     if front.role == "challenge":
         return _with_crop(_challenge(front, reading.checks, started), await _crop(page, front.box, reading.viewport))
     if front.role == "wait":
-        return _wait_outcome(front, await wait_cleared(page, timeout_s), started)
+        # The page checks itself: waited for until it goes on, or asks for a press after all.
+        reading = await _poll(page, time.monotonic() + timeout_s, watched, to_press=True)
+        asked: Check | None = _front(reading.checks)
+        if asked is None or not _pressable(asked):
+            return _wait_outcome(front, _passed(reading.checks) or _settled(reading), started)
+        front = asked
+        if front.role == "challenge":
+            return _with_crop(
+                _challenge(front, reading.checks, started), await _crop(page, front.box, reading.viewport)
+            )
     # A button to hold, a checkbox, or a widget whose inside could not be read: the page is read once more, and the
     # press goes to where the check stands now if it is the element under that pixel.
     return await _press_check(page, front, timeout_s, guard, watched, started)

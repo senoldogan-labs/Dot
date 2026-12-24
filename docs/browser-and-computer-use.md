@@ -201,6 +201,9 @@ Both modes share what follows.
   on, not after a fixed wait. What needs eyes comes back as the check's own picture at twice its size, the box it came
   from, its tile count when the widget names it (reCAPTCHA's `rc-imageselect-table-33` and `-44`) and the box of its
   Verify / Next button; the answer also carries the page after a pass. See [Captcha](captcha.md).
+- A Cloudflare challenge page that three `browser_captcha` calls in a row leave standing is handed to the owner in a
+  plain Chrome window on the same profile, with no automation (`browser_handoff`, item 4071). See
+  [Captcha](captcha.md).
 - A collapsed dropdown lists its options on its own line, for example
   `combobox "Shipping" [ref=e3]: options "Standard (3-5 days)" [selected], "Express (next day)"`. `select` takes the
   label or the value of one of them, written as listed; a choice that is not there is refused at once with the options

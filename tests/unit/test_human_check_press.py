@@ -56,7 +56,7 @@ class _Mouse:
     def __init__(self) -> None:
         self.calls: list[tuple[str, float, float]] = []
 
-    async def click(self, x: float, y: float) -> None:
+    async def click(self, x: float, y: float, delay: float = 0) -> None:
         self.calls.append(("click", x, y))
 
     async def move(self, x: float, y: float) -> None:
@@ -77,6 +77,11 @@ class _Page:
 
     async def screenshot(self, **_: object) -> bytes:
         raise PlaywrightError("no picture in a test")
+
+
+def _presses(page: Any) -> list[tuple[str, float, float]]:
+    """What the mouse did besides travelling."""
+    return [call for call in page.mouse.calls if call[0] != "move"]
 
 
 def _page_of(main: _Frame, *others: _Frame) -> Any:
@@ -116,7 +121,7 @@ async def test_a_press_after_which_the_page_cannot_be_read_is_unfinished_never_p
     assert outcome.result == "unfinished"
     assert outcome.unreadable
     assert "could not read the page" in outcome.note
-    assert page.mouse.calls == [("click", 115.0, 115.0)]
+    assert _presses(page) == [("click", 115.0, 115.0)]
 
 
 def test_the_note_of_an_unreadable_page_after_something_was_done_is_one_sentence_that_reads() -> None:
@@ -173,7 +178,10 @@ async def test_a_press_goes_to_where_the_check_stopped_and_the_guard_weighs_that
     outcome = await pass_human_check(page, 5.0, guard)
 
     assert outcome.result == "passed", outcome
-    assert page.mouse.calls == [("click", 315.0, 115.0)]
+    assert _presses(page) == [("click", 315.0, 115.0)]
+    # The pointer came over to the pixel in 8 to 12 moves, not one jump.
+    assert 8 <= len(page.mouse.calls) - 1 <= 12
+    assert page.mouse.calls[-2] == ("move", 315.0, 115.0)
     assert weighed == [(315.0, 115.0)]
 
 
@@ -242,8 +250,8 @@ async def test_a_hold_whose_page_stops_answering_is_not_ended_as_a_button_that_w
 
     assert outcome.result == "unfinished"
     assert outcome.unreadable
-    assert [call[0] for call in page.mouse.calls][:2] == ["move", "down"]
-    assert page.mouse.calls[-1][0] == "up"
+    assert [call[0] for call in _presses(page)] == ["down", "up"]
+    assert page.mouse.calls[0][0] == "move"
 
 
 async def test_a_hold_whose_button_goes_away_on_a_whole_read_still_passes() -> None:

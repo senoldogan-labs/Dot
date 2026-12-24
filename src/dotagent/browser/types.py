@@ -267,6 +267,18 @@ class PageView(FrozenModel):
     offscreen_refs: int
     tabs: tuple[TabSummary, ...]
     notes: tuple[str, ...]
+    # The page is a Cloudflare challenge page still (:mod:`dotagent.browser.challenge`, item 4071).
+    challenge: bool = False
+
+
+class HandoffOutcome(FrozenModel):
+    """What handing a page to the owner in a plain Chrome window came to (item 4071): whether the page now opens in
+    Dot's browser past its check, how the wait ended, how long it took and the page as Dot's browser shows it."""
+
+    passed: bool
+    note: str
+    seconds: float
+    view: PageView
 
 
 class ActOutcome(FrozenModel):
@@ -362,6 +374,8 @@ class HumanCheckOutcome(FrozenModel):
     crop_box: CheckBox | None = None
     view: PageView | None = None
     unreadable: bool = False
+    # How many calls in a row, this one among them, left a Cloudflare challenge page standing (item 4071).
+    failures: int = 0
 
 
 class TextView(FrozenModel):

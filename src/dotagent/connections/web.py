@@ -15,7 +15,7 @@ from dotagent.core.errors import BrowserError
 type CookieKey = tuple[str, str]
 
 # Where Chrome keeps a profile's cookies: in the profile's network folder since Chrome 96, and at its top before.
-_COOKIE_FILES: tuple[str, ...] = ("Default/Network/Cookies", "Default/Cookies")
+COOKIE_FILES: tuple[str, ...] = ("Default/Network/Cookies", "Default/Cookies")
 # The files SQLite keeps beside a database while it is written, copied with it so the copy holds what Chrome wrote last.
 _SIDECARS: tuple[str, ...] = ("-wal", "-journal")
 # Chrome counts the time of a cookie in microseconds since 1601-01-01; this many seconds lie between that and 1970.
@@ -31,7 +31,7 @@ def chrome_time(seconds: float) -> int:
 def profile_cookies(profile: Path, now: float) -> frozenset[CookieKey]:
     """The cookies Chrome's profile ``profile`` keeps that have not expired at ``now`` (seconds since 1970), read from
     a copy of its cookie file, which Chrome holds open while it runs; none for a profile without one."""
-    found: Path | None = next((profile / name for name in _COOKIE_FILES if (profile / name).is_file()), None)
+    found: Path | None = next((profile / name for name in COOKIE_FILES if (profile / name).is_file()), None)
     if found is None:
         return frozenset()
     with tempfile.TemporaryDirectory(prefix="dot-cookies-") as scratch:

@@ -56,6 +56,7 @@ from pydantic import JsonValue
 
 from dotagent.browser import ledger
 from dotagent.browser.attach import INSPECT_PAGE, DebugEndpoint, endpoint_url, read_debug_endpoint, redact_endpoint
+from dotagent.browser.challenge import challenge_title
 from dotagent.browser.console import console_lines
 from dotagent.browser.devtools import devtools_switches, port_is_taken, port_taken
 from dotagent.browser.driver import (
@@ -102,7 +103,8 @@ from dotagent.browser.driver import (
     wait_for_text_or_dialog,
 )
 from dotagent.browser.extract import ExtractedRecords, extract_records, render_records
-from dotagent.browser.human_check import PressGuard, pass_human_check
+from dotagent.browser.handoff import close_window, open_window, wait_passed
+from dotagent.browser.human_check import PressGuard, pass_human_check, went_on
 from dotagent.browser.keychain import KeychainMode, keychain_switches, playwright_defaults_to_drop, read_keychain_mode
 from dotagent.browser.labels import mark_screenshot
 from dotagent.browser.look import PageLook, color_scheme
@@ -177,6 +179,7 @@ from dotagent.browser.types import (
     Attachment,
     FindResult,
     Frame,
+    HandoffOutcome,
     HeldValue,
     HumanCheckOutcome,
     PageView,
@@ -394,6 +397,9 @@ _CHROME_PROBE: str = "chrome-extension://invalid/"
 # it is read as it stands: 202 is DuckDuckGo's check, the others are the usual walls.
 _CHALLENGE_STATUS: frozenset[int] = frozenset({202, 403, 429, 503, 999})
 _CHALLENGE_WAIT_MS: int = 8000
+# A Cloudflare challenge page whose widget was pressed loads the real page this long after, at most.
+_CHALLENGE_GO_ON_S: float = 15.0
+_CHALLENGE_GO_ON_POLL_S: float = 0.2
 _DRIVER_LOST: str = "Connection closed while reading from the driver"
 # What a step says when the Chrome of the user went away since Dot connected to it, and what the owner is told on the
 # Mac when Dot connects to it again (item 341).
@@ -1470,6 +1476,11 @@ class BrowserSession:
         # and Dot waits now for its Allow (item 341): what the browser card and a call that meets the loss say.
         self._lost: bool = False
         self._waiting_allow: bool = False
+        # The address Dot's Chrome was closed for, to be opened in a plain window the owner passes its check in
+        # (:meth:`hand_off`, item 4071), and how many ``browser_captcha`` calls in a row left the challenge page of a
+        # chat and a host standing.
+        self._handed_over: str | None = None
+        self._check_failures: dict[tuple[str, str], int] = {}
         # When a wait for that Allow last ran out (item 699): for ``UNANSWERED_HOLD_S`` from then a connection for a
         # chat whose run nobody watches (``_unattended``, a schedule's or a watcher's) fails at once instead of waiting
         # ``attach_timeout_s`` again.
@@ -1585,6 +1596,7 @@ class BrowserSession:
         one is set (item 265): a port another program holds stops the start, so that a script told the address does not
         reach that program instead."""
         config: BrowserConfig = self._config
+        self._require_not_handed_over()
         holder: int | None = await asyncio.to_thread(profile_holder_pid, self._profile)
         if holder is not None and await asyncio.to_thread(started_by_dot, holder):
             holder = await self._ask_for_profile()
@@ -1947,6 +1959,7 @@ class BrowserSession:
         async with self._launch_lock:
             if self._closed:
                 raise BrowserError("the browser session was closed", {})
+            self._require_not_handed_over()
             busy: list[JsonValue] = [*threads_in_use(self._threads, self._kept())]
             if busy:
                 raise BrowserError("the browser is in use; wait for the running work to finish", {"threads": busy})
@@ -1966,6 +1979,7 @@ class BrowserSession:
                 raise BrowserError("the browser session was closed", {})
             if self._config.mode != "own":
                 raise BrowserError("only Dot's own Chrome is closed for signing in", {"mode": self._config.mode})
+            self._require_not_handed_over()
             busy: list[JsonValue] = [*threads_in_use(self._threads, self._kept())]
             if busy:
                 raise BrowserError("the browser is in use; wait for the running work to finish", {"threads": busy})
@@ -2298,6 +2312,8 @@ class BrowserSession:
         own tabs are closed: those of other chats and tasks, at work or not, and the owner's tabs are not touched.
         While the owner holds the Mac from the phone nothing is closed (item 3773): the idle reaper releases the tabs
         once the hold is over and ``keep_s`` is past."""
+        for key in [key for key in self._check_failures if key[0] == thread_id]:
+            del self._check_failures[key]
         thread: ThreadTabs | None = self._threads.get(thread_id)
         if thread is None or thread_id in self._kept():
             return
@@ -3162,11 +3178,13 @@ class BrowserSession:
         self, thread: ThreadTabs, tab: Tab, capture: _Capture, body: str, mode: Literal["full", "delta"]
     ) -> PageView:
         url: str = tab.page.url
+        title: str = await self._tab_title(tab)
         view: PageView = PageView(
             tab_index=thread.active + 1,
             url=url,
-            title=await self._tab_title(tab),
+            title=title,
             status=tab.status,
+            challenge=tab.challenged or challenge_title(title),
             mode=mode,
             body=body,
             overlay=capture.overlay,
@@ -3620,6 +3638,7 @@ class BrowserSession:
         self._require_allowed(url)
         config: BrowserConfig = self._config
         tab.status = None
+        tab.challenged = False
         try:
             navigation: Navigation = await self._navigate_checked(tab.page, url, config.navigation_attempts)
         except ForbiddenUrlError as refused:
@@ -4976,9 +4995,17 @@ class BrowserSession:
                     with self._owner_hold.set_aside():
                         await guard(x, y)
 
-            outcome: HumanCheckOutcome = await pass_human_check(tab.page, timeout_s, still_ours)
+            challenged = partial(self._is_challenge, tab)
+            # Answered as a challenge (by the site's own words, not only the title): a new page is to come.
+            stood: bool = tab.challenged
+            outcome: HumanCheckOutcome = await pass_human_check(tab.page, timeout_s, still_ours, challenged)
+            if stood and outcome.result == "none":
+                # The challenge page went on between the call and its first read.
+                outcome = went_on(outcome.seconds)
             if outcome.result != "passed":
-                return outcome
+                return self._counted(thread_id, tab.page.url, outcome, await self._is_challenge(tab))
+            if stood:
+                await self._wait_gone_on(tab)
             # A page whose check passed often loads again on its own: the view is read once it has.
             await self._settle(tab)
             current: Tab = await self._current_tab(thread)
@@ -4988,7 +5015,126 @@ class BrowserSession:
                 if current is tab
                 else await self._settled_view(thread, current, hide_secrets)
             )
-            return outcome.model_copy(update={"view": view})
+            still: bool = stood and current.challenged
+            if still:
+                # The widget was done with, and the site still asks: that try did not pass it.
+                outcome = outcome.model_copy(update={"result": "unfinished", "note": "the page is still the challenge"})
+            return self._counted(thread_id, view.url, outcome.model_copy(update={"view": view}), still)
+
+    async def _wait_gone_on(self, tab: Tab) -> None:
+        """Wait, at most :data:`_CHALLENGE_GO_ON_S`, for a challenge page whose widget is done with to go on: it loads
+        the page it stood before some seconds later (item 4071)."""
+        for _ in range(int(_CHALLENGE_GO_ON_S / _CHALLENGE_GO_ON_POLL_S)):
+            if not tab.challenged:
+                return
+            await asyncio.sleep(_CHALLENGE_GO_ON_POLL_S)
+
+    async def _view_once_gone_on(self, thread_id: str, hide_secrets: bool) -> PageView:
+        """The page of the thread's tab after :meth:`_wait_gone_on`, gone on or not."""
+        async with self._locked(thread_id) as thread:
+            tab: Tab = await self._current_tab(thread)
+            await self._wait_gone_on(tab)
+            await self._enforce_landing(tab)
+            return await self._full_view(thread, tab, hide_secrets)
+
+    async def _is_challenge(self, tab: Tab) -> bool:
+        """Whether ``tab``'s page is a challenge now: its answer said so, or its title does (item 4071)."""
+        return tab.challenged or challenge_title(await self._tab_title(tab))
+
+    def _counted(self, thread_id: str, url: str, outcome: HumanCheckOutcome, challenged: bool) -> HumanCheckOutcome:
+        """``outcome`` with how many calls in a row have left the challenge page of ``url``'s host standing for the
+        chat, this one counted. A page that is no challenge starts the count again; an image to solve is no failed
+        try (item 4071)."""
+        key: tuple[str, str] = (thread_id, urlsplit(url).hostname or "")
+        if not challenged:
+            self._check_failures.pop(key, None)
+            return outcome
+        if outcome.result == "challenge":
+            return outcome
+        failures: int = self._check_failures.get(key, 0) + 1
+        self._check_failures[key] = failures
+        return outcome.model_copy(update={"failures": failures})
+
+    def _require_not_handed_over(self) -> None:
+        """Refuse what would start or take Dot's Chrome while a plain window of the owner's has its profile."""
+        if self._handed_over is not None:
+            raise BrowserError(
+                "Dot's browser is in a plain window where the owner passes a check, and comes back when that ends: "
+                "wait and try again, and do not close that window",
+                {"url": self._shown(self._handed_over)},
+            )
+
+    async def hand_off(
+        self, thread_id: str, url: str, timeout_s: float, hide_secrets: bool, tell: Callable[[], Awaitable[None]]
+    ) -> HandoffOutcome:
+        """Hand ``url`` to the owner in a plain Chrome window on Dot's profile (:mod:`dotagent.browser.handoff`)
+        until its check is passed, they close the window or ``timeout_s`` passes; then open it in Dot's browser again
+        (item 4071). ``tell`` tells the owner once the window is up. Dot's Chrome is closed meanwhile, so the call is
+        refused while another chat's run works in it, and every tab of Dot's is gone after it."""
+        self._require_allowed(url)
+        self._owner_hold.ticket()
+        if self._config.mode != "own":
+            raise BrowserError(
+                "browser_handoff opens Dot's own Chrome in a plain window; in your Chrome, pass the check in its tab",
+                {"mode": self._config.mode},
+            )
+        if self._config.profile == INCOGNITO_PROFILE:
+            raise BrowserError("Incognito keeps nothing, so a check passed in a plain window would be forgotten", {})
+        started: float = time.monotonic()
+        with self._in_use():
+            async with self._launch_lock:
+                if self._closed:
+                    raise BrowserError("the browser session was closed", {})
+                self._require_not_handed_over()
+                busy: list[JsonValue] = [
+                    chat for chat in threads_in_use(self._threads, self._kept()) if chat != thread_id
+                ]
+                if busy:
+                    raise BrowserError(
+                        "other chats are at work in Dot's browser, which browser_handoff closes: try again once they "
+                        "are done",
+                        {"threads": busy},
+                    )
+                await self._let_go()
+                self._handed_over = url
+            try:
+                await self._wait_profile_free()
+                how: str = await self._pass_in_window(url, timeout_s, tell)
+            finally:
+                self._handed_over = None
+        view: PageView = await self.open_url(thread_id, url, hide_secrets)
+        if view.challenge:
+            # Dot's browser may pass it by itself some seconds later, now that the profile holds what the window kept.
+            view = await self._view_once_gone_on(thread_id, hide_secrets)
+        self._check_failures.pop((thread_id, urlsplit(url).hostname or ""), None)
+        if view.challenge:
+            how = f"{how}, and Dot's browser is still shown the challenge"
+        return HandoffOutcome(passed=not view.challenge, note=how, seconds=time.monotonic() - started, view=view)
+
+    async def _wait_profile_free(self) -> None:
+        """Wait until the Chrome just closed has let go of the profile, so that no second Chrome opens on it."""
+        for _ in range(int(_CHROME_EXIT_WAIT_S / _CHROME_EXIT_POLL_S)):
+            if await asyncio.to_thread(profile_holder_pid, self._profile) is None:
+                return
+            await asyncio.sleep(_CHROME_EXIT_POLL_S)
+        raise BrowserError(
+            "the Dot browser profile is open in another window; close it and try again",
+            {"profile": str(self._profile)},
+        )
+
+    async def _pass_in_window(self, url: str, timeout_s: float, tell: Callable[[], Awaitable[None]]) -> str:
+        """Open ``url`` in the plain window, tell the owner, wait, and quit the window so Chrome writes what it
+        holds; how the wait ended."""
+        since: float = time.time()
+        with self._owner_hold.admit(self._owner_hold.ticket()):
+            pid: int = await open_window(self._profile, url, self._config.channel)
+        try:
+            await tell()
+            _passed, how = await wait_passed(self._profile, url, since, pid, timeout_s)
+            _log.info("browser_handoff_ended", url=self._shown(url), how=how)
+            return how
+        finally:
+            await close_window(self._profile, pid)
 
     async def act(
         self,
