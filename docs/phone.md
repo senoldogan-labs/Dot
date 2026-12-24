@@ -88,6 +88,9 @@ is authorized again there once its sign-in ran out. One that takes a key (GitHub
 Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
 page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
 as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
+When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the
+service's page shows the address to copy, opens the clients you made and has **Try again**. When Dot cannot tell,
+Google's page opens, and the same stands under **Google shows an error?** while the sign-in waits (item 4135).
 The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
 adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in

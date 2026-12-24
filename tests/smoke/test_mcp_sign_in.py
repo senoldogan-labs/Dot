@@ -48,7 +48,7 @@ from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
-from dotagent.mcp import google_client
+from dotagent.mcp import google_client, signin
 from dotagent.mcp.catalogue import (
     GOOGLE_CLIENT_NAMES,
     MCP_SERVICES,
@@ -61,7 +61,7 @@ from dotagent.mcp.connected import keep_connected, read_connected
 from dotagent.mcp.google_client import share_google_client
 from dotagent.mcp.hub import McpHub, open_hub
 from dotagent.mcp.signin import SIGN_IN_AGAIN, kept_sign_in, read_sign_in, sign_in_path
-from dotagent.mcp.types import McpTool
+from dotagent.mcp.types import McpGoogleReturn, McpTool
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.secrets import parse_env_file, remove_env_value, write_env_value
 from dotagent.server import routes_mcp
@@ -847,8 +847,9 @@ async def test_a_phone_adds_a_service_that_takes_the_owners_client_at_the_addres
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Item 4010: the list says to a phone which address to register for a sign-in it starts, and the sign-in then
-    comes back to that one. The client's id and secret typed on the phone are kept as the Mac's are, not asked for
-    again once Dot holds them, and go with the server."""
+    comes back to that one; what a sign-in on Google's page would need of the client goes with its link (item 4135).
+    The client's id and secret typed on the phone are kept as the Mac's are, not asked for again once Dot holds them,
+    and go with the server."""
     own: McpService = McpService(
         id="own-phone",
         name="Own",
@@ -870,6 +871,12 @@ async def test_a_phone_adds_a_service_that_takes_the_owners_client_at_the_addres
         steps=(SetupStep(text="Make a client.", redirect=True),),
     )
     monkeypatch.setattr(routes_mcp, "MCP_SERVICES", (*MCP_SERVICES, own))
+
+    async def refused(_link: str, redirect_uri: str, _client: httpx.AsyncClient) -> McpGoogleReturn:
+        return McpGoogleReturn(address=redirect_uri, clients_page="https://clients.example.test", refused=True)
+
+    # The server here stands in for Google, whose own address is never asked from a test.
+    monkeypatch.setattr(signin, "google_return", refused)
     world.owned_provider.clients["phone-client"] = OAuthClientInformationFull(
         client_id="phone-client",
         client_secret=OWNED_SECRET,
@@ -899,6 +906,11 @@ async def test_a_phone_adds_a_service_that_takes_the_owners_client_at_the_addres
             )
             assert added.status_code == 200, added.text
             assert OWNED_SECRET not in added.text
+            assert added.json()["google_return"] == {
+                "address": shown["redirect"],
+                "clients_page": "https://clients.example.test",
+                "refused": True,
+            }
             link: str = added.json()["link"]
             assert parse_qs(urlsplit(link).query)["redirect_uri"] == [shown["redirect"]]
             async with httpx.AsyncClient(timeout=30.0) as sheet:
