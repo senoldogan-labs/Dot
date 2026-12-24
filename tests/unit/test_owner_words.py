@@ -30,7 +30,8 @@ def _sent_on(text: str) -> UserInput:
 def test_only_the_owners_own_words_count() -> None:
     assert _owner("stop").owners_own() and _sent_on("stop").owners_own()
     answer: UserInput = UserInput(text="yes", files=(), question_id="apr_1", vouches=False, said="yes")
-    assert answer.owners_own()
+    assert answer.owners_own() and not answer.unasked()
+    assert _owner("stop").unasked() and not _reaction("👍").unasked()
     assert not _reaction("👍").owners_own() and not _dots_note("the helper is done").owners_own()
 
 
@@ -40,7 +41,7 @@ def test_the_inbox_counts_the_owners_message_until_a_wait_gives_way_to_it_or_the
     inbox.put_nowait(_dots_note("a work order"))
     assert not inbox.owner_unread()
     inbox.put_nowait(_owner("stop waiting"))
-    assert inbox.owner_unread()
+    assert inbox.owner_unread() and inbox.owner_messages() == 1
     inbox.heed_owner()
     assert not inbox.owner_unread()
     inbox.put_nowait(_sent_on("and look at the log"))
@@ -56,11 +57,12 @@ def test_the_inbox_counts_the_owners_message_until_a_wait_gives_way_to_it_or_the
 def test_the_program_holds_the_owners_message_until_it_says_it_took_it_in() -> None:
     owner: OwnerUnread = OwnerUnread()
     assert not owner.owner_unread()
-    owner.sent()
-    assert owner.owner_unread()
+    owner.sent(True)
+    assert owner.owner_unread() and owner.owner_messages() == 1
     owner.heed_owner()
     assert not owner.owner_unread()
-    owner.sent()
+    owner.sent(False)
+    assert owner.owner_messages() == 1
     owner.taken()
     assert owner.owner_unread()
     owner.taken()

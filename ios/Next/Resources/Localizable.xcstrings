@@ -8062,6 +8062,17 @@
         }
       }
     },
+    "Dot could not pass the check on %@ and went on with the rest of the work.": {
+      "comment": "Ask dock: a human check left to the owner; the argument is the site",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot, %@ sitesindeki doğrulamayı geçemedi ve işin geri kalanına devam etti."
+          }
+        }
+      }
+    },
     "Dot could not read the Mac service.": {
       "comment": "System: the Mac could not read launchd",
       "localizations": {
@@ -11856,6 +11867,17 @@
         }
       }
     },
+    "Human check": {
+      "comment": "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İnsan doğrulaması"
+          }
+        }
+      }
+    },
     "I am on it.": {
       "comment": "Call without a voice service: spoken once while an answer takes a while",
       "localizations": {
@@ -11885,6 +11907,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notlarında buldum"
+          }
+        }
+      }
+    },
+    "I'm ready, open it": {
+      "comment": "Ask dock: opens the page of a human check on the Mac for the owner to pass",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazırım, aç"
           }
         }
       }
@@ -29518,6 +29551,17 @@
         }
       }
     },
+    "When you are ready, the page opens in a Chrome window on your Mac. Pass the check there, or from here on the Mac's screen.": {
+      "comment": "Ask dock: what the button of a human check left to the owner does",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazır olduğunda sayfa Mac'inde bir Chrome penceresinde açılır. Doğrulamayı orada ya da buradan, Mac'in ekranında geçebilirsin."
+          }
+        }
+      }
+    },
     "Where": {
       "comment": "File preview row: the file's folder on the Mac",
       "localizations": {
@@ -30274,6 +30318,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "O adımı reddettin."
+          }
+        }
+      }
+    },
+    "You said you were ready": {
+      "comment": "Transcript anchor: the owner said that they are ready to pass a human check, whose page Dot then opens on the Mac",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazır olduğunu söyledin"
           }
         }
       }

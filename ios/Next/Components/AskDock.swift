@@ -9,6 +9,8 @@ struct AskDockActions {
     let decide: (_ ask: Ask, _ approve: Bool, _ note: String, _ remember: Bool) -> Void
     /// "Allow Dot to do this payment" on a hand-off's card (item 2965): Face ID, then Dot makes that one click.
     let allowPayment: (_ ask: Ask) -> Void
+    /// Opens the page of a human check for the owner, who is ready to pass it (item 4080), and shows them the Mac.
+    let openCheck: (_ ask: Ask) -> Void
     /// Sends a secret to its own route; the value is held only in the field.
     let giveSecret: (_ ask: Ask, _ value: String) -> Void
     /// Sends every field of a card of several secrets together (item 2040), in the card's order.
@@ -298,7 +300,10 @@ struct AskCard: View {
             } else if ask.kind != .question || ask.fromHelper {
                 kindHead
             }
-            if !ask.text.isEmpty {
+            if let host = ask.checkHost {
+                Text(String(localized: "Dot could not pass the check on \(host) and went on with the rest of the work.", comment: "Ask dock: a human check left to the owner; the argument is the site"))
+                    .textRole(.body).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
+            } else if !ask.text.isEmpty {
                 // A question is the dock's heading; any other ask's words follow the heading of its kind (item 3967).
                 Text(ask.text).textRole(ask.kind == .question ? .headline : .body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -379,6 +384,12 @@ struct AskCard: View {
                     denyStep
                 }
             }
+        case .handoff where ask.checkHost != nil:
+            Text(String(localized: "When you are ready, the page opens in a Chrome window on your Mac. Pass the check there, or from here on the Mac's screen.", comment: "Ask dock: what the button of a human check left to the owner does"))
+                .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)
+            stacked(
+                primary: String(localized: "I'm ready, open it", comment: "Ask dock: opens the page of a human check on the Mac for the owner to pass"), approve: { actions.openCheck(ask) }, extra: nil,
+                deny: (String(localized: "Skip", comment: "Ask dock: skips a question or a kept step"), { actions.decide(ask, false, "", false) }), primaryEnabled: true)
         case .handoff:
             Text(String(localized: "Do this step yourself on your Mac (Dot's window comes to the front and Dot waits), then tap I did it.", comment: "Ask dock: finish this hand-off on the Mac, then acknowledge it here"))
                 .textRole(.footnote).foregroundStyle(Tone.secondary).fixedSize(horizontal: false, vertical: true)

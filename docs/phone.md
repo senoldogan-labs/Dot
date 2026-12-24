@@ -1559,10 +1559,12 @@ goes on without it. It is **told as `needs_you` and pushed as such** ("Dot needs
 line, nothing more), and it closes with the card: when you say you did it or skip it, when the run's wait ends, when the
 step's time kept for you is over, or when the run ends. The badge counts **one hand-off for a chat**: the newest (the
 ones kept before it wait behind it, and count once it is answered). Activity lists the card in the run's own chat.
-Answer it as before with `POST /api/approvals/{id}/decision`. What is **not** a hand-off here: a human check (a CAPTCHA,
-"Press & Hold", Turnstile), which Dot passes itself as a standing instruction ([Captcha](captcha.md); a Cloudflare
-challenge page it cannot pass goes to you in a Chrome window on the Mac, with a notification and no card), and a
-login page that Dot meets without a step the policy hands over (it asks you with `ask_user`, a `question`, or with
+Answer it as before with `POST /api/approvals/{id}/decision`. A **human check** Dot could not pass (a CAPTCHA, "Press &
+Hold", Turnstile, a challenge page; item 4080) is a hand-off nothing waits for: the run went on, and the card, one for
+each site in a chat, has `human_check` in its `args`, `{"url": "…", "challenge": "<the page's title>" | null}`. A yes
+says that you are ready, not that you did it: the page then opens in a Chrome window on the Mac, where you pass the
+check ([Captcha](captcha.md)). What is **not** a hand-off here: a login page that Dot meets without a step the policy
+hands over (it asks you with `ask_user`, a `question`, or with
 `ask_secret`, a `secret`): the browser tools give the daemon no sure sign that a page is one only you can pass, so none
 is recorded.
 

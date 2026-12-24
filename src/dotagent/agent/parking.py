@@ -151,6 +151,14 @@ def send_parking(conversation_id: str, schedule_id: str | None) -> Parking:
     return Parking(thread_id=conversation_id, campaign_id=None, schedule_id=schedule_id, keep_s=SEND_KEEP_S)
 
 
+def check_parking(policy: PolicyConfig, conversation_id: str, schedule_id: str | None) -> Parking:
+    """Where a run leaves a human check it could not pass (item 4080), whatever ``[policy] unanswered`` says: its
+    conversation, for as long as a kept step waits (``parked_hours``)."""
+    return Parking(
+        thread_id=conversation_id, campaign_id=None, schedule_id=schedule_id, keep_s=policy.parked_hours * 3600.0
+    )
+
+
 def kept_send_text(approval_id: str, created: bool) -> str:
     """What a run is told of a send kept for the owner's yes (item 922): it did not happen; its draft stays."""
     waits: str = (

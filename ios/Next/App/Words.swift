@@ -286,6 +286,7 @@ enum ReactionKind: String, CaseIterable, Identifiable {
 
 /// The ask's title, by its kind (`approvals.js` `titleOf`).
 func askTitle(_ ask: Ask) -> String {
+    if ask.checkHost != nil { return String(localized: "Human check", comment: "Ask dock title: a check of a site that asks whether one is human, which Dot could not pass") }
     if ask.kept { return String(localized: "Kept for you", comment: "Ask dock title: a step kept after nobody answered in time") }
     switch ask.kind {
     case .question: return String(localized: "Dot is asking you", comment: "Ask dock title: a question")
@@ -353,9 +354,10 @@ func anchorWords(_ anchor: AskAnchor) -> String {
             case ("expired", _): String(localized: "Nobody answered in time", comment: "Ask dock: the ask expired")
             case ("approved", "question"): String(localized: "Answered", comment: "Transcript anchor: a question answered")
             case ("approved", "handoff"): String(localized: "Done by you", comment: "Transcript anchor: a hand-off done")
+            case ("approved", humanCheckSeverity): String(localized: "You said you were ready", comment: "Transcript anchor: the owner said that they are ready to pass a human check, whose page Dot then opens on the Mac")
             case ("approved", "secret"): String(localized: "Saved securely", comment: "Transcript anchor: a secret given (§20: stays one line)")
             case ("approved", _): String(localized: "Allowed", comment: "Transcript anchor: an approval allowed")
-            case ("denied", "question"), ("denied", "handoff"): String(localized: "Skipped", comment: "Transcript anchor: a question or hand-off skipped")
+            case ("denied", "question"), ("denied", "handoff"), ("denied", humanCheckSeverity): String(localized: "Skipped", comment: "Transcript anchor: a question or hand-off skipped")
             case ("denied", "secret"): String(localized: "Declined", comment: "Transcript anchor: a secret declined")
             case ("denied", _): String(localized: "Denied", comment: "Transcript anchor: an approval denied")
             default: anchor.status

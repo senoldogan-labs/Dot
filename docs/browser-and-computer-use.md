@@ -194,16 +194,17 @@ Both modes share what follows.
   new snapshot lines the marks up again. A model that cannot see is shown the same marked picture.
 - `browser_captcha` finds the human check in front of the page and passes the part of it a press can pass, in one call
   (item 1288): it reads the DOM of every frame for hCaptcha, reCAPTCHA, Cloudflare Turnstile and a site's own
-  pressable "Press & Hold" or "Verify you are human" button, takes each box in CSS pixels of the main frame's viewport,
+  pressable "Press & Hold" (only beside the question whether you are human, item 4080) or "Verify you are human"
+  button, takes each box in CSS pixels of the main frame's viewport,
   presses a checkbox or holds a button down (until the widget stops asking for it, at most `timeout_s`, 8 s by default)
   and reads the page again every 120 ms until the check clears - the widget gone, its box checked, the site's token
   set, or the widget's own words saying success - so a page that is still checking itself is left the moment it goes
   on, not after a fixed wait. What needs eyes comes back as the check's own picture at twice its size, the box it came
   from, its tile count when the widget names it (reCAPTCHA's `rc-imageselect-table-33` and `-44`) and the box of its
   Verify / Next button; the answer also carries the page after a pass. See [Captcha](captcha.md).
-- A Cloudflare challenge page that three `browser_captcha` calls in a row leave standing is handed to the owner in a
-  plain Chrome window on the same profile, with no automation (`browser_handoff`, item 4071). See
-  [Captcha](captcha.md).
+- A human check that three tries of `browser_captcha` in a row leave standing waits for the owner on a card, and the run
+  goes on without that page (item 4080). Once they say they are ready, `browser_handoff` opens it in a plain Chrome
+  window on the same profile, with no automation (item 4071). See [Captcha](captcha.md).
 - A collapsed dropdown lists its options on its own line, for example
   `combobox "Shipping" [ref=e3]: options "Standard (3-5 days)" [selected], "Express (next day)"`. `select` takes the
   label or the value of one of them, written as listed; a choice that is not there is refused at once with the options
@@ -889,11 +890,16 @@ been made, and a site action's resume token is used up: the call is made again. 
 most: one that has not begun by then never does, and one that runs on in the page keeps Dot's desktop, browser and shell
 actions paused until it returns, after you let go too.
 
+One call goes on while you hold the Mac: `browser_handoff`, once you said on the card of a human check that you are
+ready (item 4080). It closes Dot's Chrome and opens the plain Chrome window you pass the check in, which you may reach
+from the phone alone. Dot's own browser opens again after you gave the Mac back; when you go on using it for two minutes
+after that window, the run goes on without the page and opens it later.
+
 Reading goes on: snapshot, find, links, text, records, requests, console, screenshot, waiting for a text, the saved
 logins, and the web tools' reads in a background tab of their own. A read in a chat with no tab yet still opens a blank
 one, but none starts Dot's own Chrome. A page at a URL the rules forbid is not read, and is left as it is until the hold
 is over. The tabs of a run that ends, and those that stood unused, are closed after the hold, and Dot's own Chrome is
-neither closed nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page
+neither closed (but for the window of a human check, above) nor handed to another Dot process during it. What Dot put into a page stays at work: a dialog of the page
 is answered as at any other time, and a cookie banner is declined. Your own use of a page you took over is not paused. A
 headless browser is paused like a visible one: the live view shows its page, and it acts on your accounts all the same.
 

@@ -372,10 +372,9 @@ _BROWSER_CAPTCHA: str = """
 work, not a reason to stop or to ask: call browser_captcha first, before any screenshot - it finds the widget in any \
 frame, presses its checkbox or holds its button down, and reads the page again until the check clears, all in one \
 call. What it hands back as a picture needs eyes: pick the tiles with click_at or drag the puzzle with drag_at, then \
-call browser_captcha again. The owner has told you to solve it without asking him. A Cloudflare challenge page that \
-three calls leave standing it hands to the owner by itself, in a plain window (browser_handoff does so at once, for a \
-challenge that shows nothing to press); after three ways that fail on anything else, say what is left and keep the \
-tab open."""
+call browser_captcha again. The owner has told you to solve it without asking. A check that three tries leave \
+standing it leaves to the owner on a card (browser_handoff does so at once, for one that shows nothing to press): go \
+on without that page, and call browser_handoff when you are told they are ready."""
 
 _DESKTOP_HEAD: str = "# Desktop"
 _DESKTOP_ACT_STEPS: str = """
@@ -462,8 +461,8 @@ when it ends, with the tool result that shows it done.
 - A human check (hCaptcha, reCAPTCHA, Cloudflare Turnstile, "Verify you are human") is part of the work, not a \
 reason to stop or ask: call browser_captcha first, before any screenshot - it presses the check or \
 holds its button and waits for it to clear, in one call; solve what it hands back with click_at or drag_at, then call \
-it again. A Cloudflare challenge page it hands to the owner itself after three tries; after three on anything else, \
-say what is left and keep the tab open.
+it again. After three tries it leaves the check to the owner on a card: go on without that page, and call \
+browser_handoff when you are told they are ready.
 - In another project of the user's, work in a git worktree of your own, never in its main checkout. Put a site \
 live only through the project's own release, never by hand or from a local build. Say of the user's own \
 products only what their source says, and mark what you could not check as not verified. Keep to the plan and \

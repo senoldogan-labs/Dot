@@ -116,6 +116,8 @@ struct LiveFollowModifier: ViewModifier {
     /// Whether the chat has a run to watch now, told to the capsule.
     @Binding var offered: Bool
     @Binding var fullScreen: Bool
+    /// The full screen has left the chat: another cover can come over it now.
+    let closed: () -> Void
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
@@ -148,7 +150,7 @@ struct LiveFollowModifier: ViewModifier {
                 }
             }
             .animation(motionAnimation(.enter, reduceMotion: reduceMotion), value: current?.run)
-            .fullScreenCover(isPresented: $fullScreen) {
+            .fullScreenCover(isPresented: $fullScreen, onDismiss: closed) {
                 if let follow {
                     RunLiveScreen(
                         follow: follow, facts: facts, menu: switchMenu(current, following: follow.run), asks: asks, close: { fullScreen = false })
@@ -242,8 +244,11 @@ struct LiveFollowModifier: ViewModifier {
 extension View {
     /// The live follow of the chat `thread` (items 1839-1840).
     /// `asks` are the chat's, for the banner over the full screen (item 2936).
-    func liveFollow(thread: String, asks: LiveAsks?, headRoom: CGFloat, offered: Binding<Bool>, fullScreen: Binding<Bool>) -> some View {
-        modifier(LiveFollowModifier(thread: thread, asks: asks, headRoom: headRoom, offered: offered, fullScreen: fullScreen))
+    func liveFollow(
+        thread: String, asks: LiveAsks?, headRoom: CGFloat, offered: Binding<Bool>, fullScreen: Binding<Bool>, closed: @escaping () -> Void
+    ) -> some View {
+        modifier(
+            LiveFollowModifier(thread: thread, asks: asks, headRoom: headRoom, offered: offered, fullScreen: fullScreen, closed: closed))
     }
 }
 

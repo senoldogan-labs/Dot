@@ -273,12 +273,15 @@ class PageView(FrozenModel):
 
 class HandoffOutcome(FrozenModel):
     """What handing a page to the owner in a plain Chrome window came to (item 4071): whether the page now opens in
-    Dot's browser past its check, how the wait ended, how long it took and the page as Dot's browser shows it."""
+    Dot's browser with no challenge page before it, how the wait ended, whether that was its time running out (item
+    4080), how long it took and the page as Dot's browser shows it; ``None`` while the owner still holds the Mac from
+    the phone, when Dot's browser opens nothing."""
 
     passed: bool
     note: str
+    timed_out: bool
     seconds: float
-    view: PageView
+    view: PageView | None
 
 
 class ActOutcome(FrozenModel):
@@ -374,7 +377,7 @@ class HumanCheckOutcome(FrozenModel):
     crop_box: CheckBox | None = None
     view: PageView | None = None
     unreadable: bool = False
-    # How many calls in a row, this one among them, left a Cloudflare challenge page standing (item 4071).
+    # How many tries in a row, this one among them, left a check of this site standing (items 4071, 4080).
     failures: int = 0
 
 

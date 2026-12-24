@@ -1,8 +1,8 @@
-system-task-ask: 36405 characters, ~11377 tokens
-system-task-yolo: 35811 characters, ~11191 tokens
+system-task-ask: 36354 characters, ~11361 tokens
+system-task-yolo: 35760 characters, ~11175 tokens
 system-task-lean: 25657 characters, ~8018 tokens
-system-chat: 34902 characters, ~10907 tokens
-system-research: 28752 characters, ~8985 tokens
-tools: 129616 characters, ~40505 tokens
+system-chat: 34851 characters, ~10891 tokens
+system-research: 28701 characters, ~8969 tokens
+tools: 129582 characters, ~40494 tokens
 tool count: 105
-tool descriptions: 27886 characters
+tool descriptions: 27846 characters

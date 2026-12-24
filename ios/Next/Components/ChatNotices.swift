@@ -92,5 +92,5 @@ extension View {
 /// Whether an ask anchor stands as a notice: a secret or an approval was refused (item 3783). A skipped question or
 /// hand-off, and every other anchor (allowed, answered, still waiting in the dock), is an event.
 func anchorStandsAsNotice(status: String, severity: String) -> Bool {
-    status == "denied" && severity != "question" && severity != "handoff"
+    status == "denied" && !["question", "handoff", humanCheckSeverity].contains(severity)
 }

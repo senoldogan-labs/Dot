@@ -2,7 +2,7 @@
 
 It answers 403 or 503 with ``cf-mitigated: challenge``, and its title says so in the browser's language. Turnstile
 draws its checkbox in a frame of :data:`CHALLENGE_HOST` inside a closed shadow root, which no script of the page sees.
-``browser_captcha`` presses it, and hands a challenge that does not pass to the owner
+``browser_captcha`` presses it, and leaves a challenge that does not pass to the owner
 (:mod:`dotagent.browser.handoff`).
 """
 

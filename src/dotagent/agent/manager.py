@@ -59,6 +59,7 @@ from dotagent.agent.helper_reports import (
     reports_as_agent,
     unread_reports,
 )
+from dotagent.agent.human_checks import CheckToPass, check_of, ready_text
 from dotagent.agent.job_replay import record_job, replayed_first
 from dotagent.agent.keep_going import keep_going_ask
 from dotagent.agent.lanes import (
@@ -87,6 +88,7 @@ from dotagent.agent.parking import (
     Parking,
     allowed_send_text,
     allowed_text,
+    check_parking,
     handed_back_text,
     is_kept_send,
     parking_for,
@@ -606,8 +608,12 @@ def _answer_input(question: ApprovalRecord, asked: RunRecord, answer: str, sourc
 def kept_answer_words(record: ApprovalRecord, note: str) -> tuple[str, str | None]:
     """What the run the owner's yes to the step ``record`` kept for them reaches is told (items 482, 483, 922), with
     their ``note``: Dot's words, which vouch for nothing, and the fingerprint of a kept send it may do once (``None``
-    for any other step). A hand-off they did themselves, a send of a chat of Dot's own initiative (done exactly as its
-    card showed it once, when the card showed all of it), or a step allowed once."""
+    for any other step). A human check they are ready to pass now (item 4080), a hand-off they did themselves, a send
+    of a chat of Dot's own initiative (done exactly as its card showed it once, when the card showed all of it), or a
+    step allowed once."""
+    check: CheckToPass | None = check_of(record.args)
+    if check is not None:
+        return ready_text(record.id, check, note), None
     if record.severity == "handoff":
         return handed_back_text(record.id, note), None
     if is_kept_send(record.args):
@@ -5636,7 +5642,11 @@ class RunManager:
         """Decide a kept step as :meth:`_decide_kept` says, at ``now``."""
         if not approve:
             return await self._runtime.approvals.resolve(record.id, False, source, note, None)
-        carry: Callable[[], Awaitable[str | None]] = partial(self._carry_kept, record, source, note)
+
+        def carry(answered: ApprovalRecord) -> Callable[[], Awaitable[str | None]]:
+            # The answered card: it says when they answered, and the word of a check to pass holds from then.
+            return partial(self._carry_kept, answered, source, note)
+
         if record.severity == "handoff" or is_kept_send(record.args):
             # A send of a chat of Dot's own initiative (item 922): no yes is stored for any run of the chat to find. The
             # run it reaches may do the step exactly as its card showed it, once; any other asks the owner again.
@@ -5646,12 +5656,12 @@ class RunManager:
                 approved: ApprovalRecord = await self._runtime.approvals.approve_kept_payment(
                     record, source, note, proof
                 )
-                return await self._carry_stored(approved, carry, RunConflict)
+                return await self._carry_stored(approved, carry(approved), RunConflict)
             answered: ApprovalRecord = await self._runtime.approvals.take_answer(record, True, source, note, proof)
-            return await self._carry_stored(answered, carry, Exception)
+            return await self._carry_stored(answered, carry(answered), Exception)
         hours: float = self._runtime.config.policy.permit_hours
         granted: ApprovalRecord = await self._runtime.approvals.grant(record, source, note, now + hours * 3600.0, proof)
-        return await self._carry_stored(granted, carry, Exception)
+        return await self._carry_stored(granted, carry(granted), Exception)
 
     async def _carry_kept(self, record: ApprovalRecord, source: str, note: str) -> str | None:
         """Tell the step's chat what the owner answered to a step kept for them (items 482, 483), in Dot's words
@@ -5717,6 +5727,9 @@ class RunManager:
             handle.gate.owner_answers_sends()
         if send_once is not None:
             handle.gate.allow_send_once(send_once)
+        check: CheckToPass | None = check_of(record.args)
+        if check is not None:
+            handle.gate.ready_for_check(check, record.decided_at or time.time())
         handle.inbox.put_nowait(
             UserInput(
                 text=text, files=(), question_id=record.id, vouches=False, said=said, answer=said, answered_by=source
@@ -5758,9 +5771,12 @@ class RunManager:
             ),
             asked.agent_id,
         )
+        # Given to the handle: a run that ended while starting is no longer listed, and a delivery must not fail.
         if send_once is not None:
-            # Given to the handle: a run that ended while starting is no longer listed, and a delivery must not fail.
             handle.gate.allow_send_once(send_once)
+        check: CheckToPass | None = check_of(record.args)
+        if check is not None:
+            handle.gate.ready_for_check(check, record.decided_at or time.time())
         return run
 
     async def _root_of(self, run_id: str) -> RunRecord:
@@ -7078,8 +7094,9 @@ class RunManager:
         kept as a run that asks keeps it."""
         if parent_run_id is not None:
             gate.keep_for(None if parent is None else parent.gate.parking)
-            # A helper keeps its sends where the run that delegated it does (item 922).
+            # A helper keeps its sends where the run that delegated it does (item 922), and leaves its checks there.
             gate.keep_sends_for(None if parent is None else parent.gate.send_parking)
+            gate.leave_checks_for(None if parent is None else parent.gate.check_parking)
             return
         schedule_id: str | None = await self._runtime.store.schedule_of_thread(thread_id)
         parking: Parking | None = parking_for(
@@ -7091,6 +7108,7 @@ class RunManager:
         # there takes it.
         if source != EVAL_SOURCE:
             gate.keep_sends_for(send_parking(thread_id, schedule_id))
+            gate.leave_checks_for(check_parking(self._runtime.config.policy, thread_id, schedule_id))
 
     async def _stored_run(self, store_run: Callable[[], Awaitable[RunRecord]]) -> RunRecord:
         """Store a new run with ``store_run`` (:meth:`Store.create_run`). A chat on which the run of a ``dotx`` command

@@ -202,6 +202,11 @@ KNOWN_ASKS: dict[tuple[str, str], str] = {
         "on, leaves it on the chat (parked) and goes on, as ask_user is left (item 1563); a watched run in a mode "
         "that asks, with free mode off, may wait for the card"
     ),
+    ("agent/gate.py", "leave_check"): (
+        "browser_captcha: a human check three tries did not pass, or browser_handoff's (item 4080), left on the chat "
+        "as a card nothing waits on, in every mode, yolo and free too; the owner's word of 2026-12-24 "
+        "(docs/freedom.md): hand it to me after three tries, and do not wait for me"
+    ),
 }
 
 

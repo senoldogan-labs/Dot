@@ -18,7 +18,7 @@ import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
@@ -102,10 +102,40 @@ _FRAME_ON_TOP: str = r"""
 }
 """
 
+# What an element stands in, when that is a human check: the words of the smallest block around it that ask whether
+# somebody is human, or that is named a captcha's; ``""`` for any other element. Asked of a button to hold and of the
+# <iframe> one is drawn in, since "Hold to confirm" is as often a bank's own button (item 4080).
+_CHECK_AROUND: str = r"""
+(el) => {
+  const most = 600;
+  const asks = new RegExp([
+    "\\b(?:you\\s+are|you['\u2019]re|i\\s+am|i['\u2019]m|are\\s+you)\\s+(?:a\\s+)?(?:human|robot|bot)\\b",
+    '\\bnot\\s+a\\s+(?:ro)?bot\\b',
+    '\\bhuman\\s+(?:verification|check|challenge|test|touch)\\b',
+    '\\b(?:human\\s+or\\s+(?:a\\s+)?(?:ro)?bot|(?:ro)?bot\\s+or\\s+(?:a\\s+)?human)\\b',
+    'insan\\s+oldu\u011fun',
+    'robot\\s+(?:olmad\u0131\u011f|de\u011fil)',
+  ].join('|'), 'i');
+  for (let at = el; at && at.nodeType === 1 && at !== document.documentElement; at = at.parentElement) {
+    if ((at.textContent || '').length > 20000) return '';
+    const said = ((at.innerText || '') + '').replace(/\s+/g, ' ').trim();
+    if (said.length > most) return '';
+    const named = [at.title, at.getAttribute('aria-label')].join(' ').trim();
+    const captcha = at !== document.body && /captcha/i.test([at.id, at.getAttribute('class'), named].join(' '));
+    if (captcha || asks.test(said) || asks.test(named)) return said || named || 'captcha';
+  }
+  return '';
+}
+"""
+
 # The probe that finds the checks of one frame. It reads the DOM only: what is visible, where it is, what it says and
 # whether it already passed. Nothing is pressed here.
-_PROBE: str = r"""
+_PROBE: str = (
+    r"""
 () => {
+  const checkAround = """
+    + _CHECK_AROUND.strip()
+    + r""";
   const out = [];
   const seen = new Set();
   // The most a page's text may hold to be read as one body, and the most nodes of a page looked at for a check of its
@@ -136,7 +166,7 @@ _PROBE: str = r"""
       return false;
     }
   };
-  const push = (kind, role, el, text, state, cols, rows) => {
+  const push = (kind, role, el, text, state, cols, rows, around) => {
     if (!shown(el)) return;
     const box = rectOf(el);
     const key = kind + '|' + role + '|' + Math.round(box[0]) + ',' + Math.round(box[1]) + ',' +
@@ -144,7 +174,7 @@ _PROBE: str = r"""
     if (seen.has(key)) return;
     seen.add(key);
     out.push({kind, role, box, text: (text || '').slice(0, 200), state: state || '',
-              cols: cols || 0, rows: rows || 0});
+              cols: cols || 0, rows: rows || 0, around: around || ''});
   };
   const kindOf = (url) => {
     if (!url) return '';
@@ -282,15 +312,17 @@ _PROBE: str = r"""
       const quiet = beside !== null && (!words(beside) || HOLD.test(words(beside)) || CHECKBOX.test(words(beside)));
       const target = role === 'wait' ? el : clickable(el) || (quiet ? beside : null);
       if (!target) continue;
-      push('human_check', role, target, text, '', 0, 0);
+      push('human_check', role, target, text, '', 0, 0, role === 'hold' ? checkAround(target) : '');
     }
   }
   return {vw, vh, findings: out};
 }
 """
+)
 
-# Put to before any press: what the pixel it would land on is judged by (item 1252).
-PressGuard = Callable[[float, float], Awaitable[None]]
+# Put to before any press: the pixel it would land on is judged by it (item 1252), and what the check says: its own
+# words, and for a button to hold those around it.
+PressGuard = Callable[[float, float, str, str], Awaitable[None]]
 
 _HOLD_WORDS: re.Pattern[str] = re.compile(r"press\s*(?:&|and)\s*hold|hold", re.IGNORECASE)
 
@@ -306,6 +338,8 @@ class Check:
     state: str = ""
     cols: int = 0
     rows: int = 0
+    # Of a button to hold: the words around it that make it a human check; empty for one that is none.
+    around: str = ""
     # The frame whose probe found it and where that frame's viewport sits in the main frame's: what a press is checked
     # against (item 1295). Not part of what a check is, so they do not take part in comparing two.
     frame: Frame | None = field(default=None, compare=False, repr=False)
@@ -343,6 +377,7 @@ def _finding(item: object, offset_x: float, offset_y: float, frame: Frame | None
     text = item.get("text")
     state = item.get("state")
     kind = item.get("kind")
+    around = item.get("around")
     return Check(
         kind=kind if isinstance(kind, str) else "",
         role=role,
@@ -351,6 +386,7 @@ def _finding(item: object, offset_x: float, offset_y: float, frame: Frame | None
         state=state if isinstance(state, str) else "",
         cols=int(_as_float(item.get("cols"))),
         rows=int(_as_float(item.get("rows"))),
+        around=around if isinstance(around, str) else "",
         frame=frame,
         offset=(offset_x, offset_y),
     )
@@ -374,11 +410,13 @@ class Reading:
 
     ``unreadable`` is set when the main frame, a frame that held a check a moment ago or a frame whose address is a
     captcha widget's did not answer in time or went away while it was read. What such a read lacks is not a check that
-    passed: an empty ``checks`` with ``unreadable`` set says nothing (item 1295)."""
+    passed: an empty ``checks`` with ``unreadable`` set says nothing (item 1295). ``plain_holds`` are the buttons to
+    hold with nothing of a human check around them: a bank's "Hold to confirm" is one, and is never pressed here."""
 
     viewport: dict[str, float]
     checks: tuple[Check, ...]
     unreadable: bool = False
+    plain_holds: tuple[Check, ...] = ()
 
 
 async def _sealed_check(frame: Frame) -> Check | None:
@@ -411,8 +449,31 @@ async def _with_sealed(frame: Frame, readings: list[Check], held: set[Frame]) ->
     return [*(one for one in readings if not (one.role == "widget" and _near(one.box, sealed.box))), sealed]
 
 
+async def _of_a_check(hold: Check) -> Check:
+    """``hold`` with the words around the ``<iframe>`` it is drawn in, or one around that, where its own document says
+    nothing of a human check: a widget's button stands in a frame, and the site's question beside the frame."""
+    frame: Frame | None = hold.frame
+    while hold.around == "" and frame is not None and frame.parent_frame is not None:
+        element = await frame.frame_element()
+        around: object = await asyncio.wait_for(element.evaluate(_CHECK_AROUND), _PROBE_TIMEOUT_S)
+        hold = replace(hold, around=around if isinstance(around, str) else "")
+        frame = frame.parent_frame
+    return hold
+
+
 def _matters(frame: Frame, page: Page, watched: set[Frame]) -> bool:
     return frame is page.main_frame or frame in watched or _WIDGET_URL.search(frame.url) is not None
+
+
+async def _found(raw: object, offset: tuple[float, float], frame: Frame) -> list[Check]:
+    """What the probe of ``frame`` found, placed in the page; a button to hold with what stands around it."""
+    findings: object = raw.get("findings") if isinstance(raw, dict) else None
+    checks: list[Check] = []
+    for item in findings if isinstance(findings, list) else []:
+        check: Check | None = _finding(item, *offset, frame=frame)
+        if check is not None:
+            checks.append(await _of_a_check(check) if check.role == "hold" else check)
+    return checks
 
 
 async def find_checks(page: Page, watched: set[Frame] | None = None) -> Reading:
@@ -422,6 +483,7 @@ async def find_checks(page: Page, watched: set[Frame] | None = None) -> Reading:
     that cannot be read makes the reading ``unreadable`` as the main frame does."""
     held: set[Frame] = watched if watched is not None else set()
     readings: list[Check] = []
+    plain_holds: list[Check] = []
     viewport: dict[str, float] = {"width": 1280.0, "height": 800.0}
     unreadable: bool = False
     for frame in page.frames:
@@ -431,6 +493,7 @@ async def find_checks(page: Page, watched: set[Frame] | None = None) -> Reading:
                 continue
             raw: object = await asyncio.wait_for(frame.evaluate(_PROBE), _PROBE_TIMEOUT_S)
             offset: tuple[float, float] | None = await _offset_of(frame)
+            found: list[Check] = [] if offset is None else await _found(raw, offset, frame)
         except (PlaywrightError, TimeoutError) as error:
             if _matters(frame, page, held):
                 unreadable = True
@@ -447,13 +510,13 @@ async def find_checks(page: Page, watched: set[Frame] | None = None) -> Reading:
             continue
         if frame is page.main_frame:
             viewport = {"width": _as_float(raw.get("vw")) or 1280.0, "height": _as_float(raw.get("vh")) or 800.0}
-        findings = raw.get("findings")
-        for item in findings if isinstance(findings, list) else []:
-            check = _finding(item, *offset, frame=frame)
-            if check is not None:
+        for check in found:
+            if check.role == "hold" and check.around == "":
+                plain_holds.append(check)
+            else:
                 readings.append(check)
                 held.add(frame)
-    return Reading(viewport, tuple(readings), unreadable)
+    return Reading(viewport, tuple(readings), unreadable, tuple(plain_holds))
 
 
 def _settled(reading: Reading) -> bool:
@@ -646,6 +709,11 @@ async def _confirm_press(page: Page, front: Check, watched: set[Frame]) -> tuple
     return (_Press(now, point), reading, "")
 
 
+def _holds(reading: Reading) -> tuple[Check, ...]:
+    """Every button to hold: one whose question the page took away while it is held is still the one that is held."""
+    return (*(one for one in reading.checks if one.role == "hold"), *reading.plain_holds)
+
+
 async def _hold(page: Page, press: _Press, timeout_s: float, watched: set[Frame]) -> tuple[float, str, Reading]:
     """Press the button the pointer was brought to, hold it until the page says it took it, and let go. Returns how
     long it was held, what told the hold to end, and the reading after it."""
@@ -664,7 +732,7 @@ async def _hold(page: Page, press: _Press, timeout_s: float, watched: set[Frame]
                 await page.mouse.move(x + 1, y + 1)
                 jiggled = True
             reading: Reading = await find_checks(page, watched)
-            now = next((one for one in reading.checks if one.role == "hold" and _near(one.box, check.box)), None)
+            now = next((one for one in _holds(reading) if _near(one.box, check.box)), None)
             if now is None:
                 if reading.unreadable:
                     # The page did not answer: the button is not known to be gone, so the hold goes on.
@@ -802,7 +870,8 @@ def _wait_outcome(front: Check, waited: bool, started: float) -> HumanCheckOutco
 def _hold_outcome(check: Check, held: float, note: str, reading: Reading, started: float) -> HumanCheckOutcome:
     """Outcome after a Press & Hold button was held and the page was polled."""
     did: tuple[str, ...] = (f"held it {held:.1f} s at {check.box.words()}",)
-    if _passed(reading.checks) or _settled(reading):
+    stands: bool = any(_near(one.box, check.box) for one in _holds(reading))
+    if _passed(reading.checks) or (_settled(reading) and not stands):
         return HumanCheckOutcome(
             result="passed",
             kind=check.kind,
@@ -858,7 +927,7 @@ async def _press_check(
     press, latest, why = await _confirm_press(page, front, watched)
     if press is not None:
         if guard is not None:
-            await guard(*press.point)
+            await guard(*press.point, press.check.text, press.check.around)
         await pointer.approach(page, *press.point)
         # What the pointer passed on its way may have opened over the check: a menu that opens on hover.
         covering: str = await _covered_by(press.check, press.point)

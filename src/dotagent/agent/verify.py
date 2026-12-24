@@ -20,6 +20,7 @@ from pydantic import JsonValue
 
 from dotagent.agent.continuity import identifiers
 from dotagent.agent.executor import ToolOutcome
+from dotagent.agent.human_checks import CAPTCHA_TOOL
 from dotagent.agent.page_script import reads
 from dotagent.core.outcomes import StepTally, tally_unverified
 from dotagent.core.text import redact_secrets
@@ -376,9 +377,9 @@ def _closes(act: OpenAct, action: ActionInfo, tool: str, result: ToolResult, che
 
 def _opened(action: ActionInfo, tool: str, result: ToolResult) -> OpenAct | None:
     """The act a successful call classified as ``action``, which returned ``result``, leaves open, or ``None``: one its
-    own record proves (a command, a message sent, a value fetched, an act whose tally says each step held, a write its
-    tool read back and found held, a picture its tool showed the model as it wrote it, a script in the page that only
-    read it) leaves none."""
+    own record proves (a command, a message sent, a value fetched, an act whose tally says each step held, a press on a
+    human check, a write its tool read back and found held, a picture its tool showed the model as it wrote it, a script
+    in the page that only read it) leaves none."""
     tally: StepTally | None = result.tally
     if (
         action.kind == "write"
@@ -392,6 +393,10 @@ def _opened(action: ActionInfo, tool: str, result: ToolResult) -> OpenAct | None
         # found the bytes it wrote (``read_back``, item 2568): the bytes landed; whether they are right is the goal
         # check's to judge, as it was after a read.
         return OpenAct(kind="file", tool=tool, target=action.target)
+    if tool == CAPTCHA_TOOL:
+        # A press on a human check says in its answer whether the check stands; one left to the owner (item 4080) leaves
+        # a page the run was told not to open again.
+        return None
     if action.kind in ("browser_input", "browser_click") and not _act_held(tally) and not script_reads(action):
         return OpenAct(kind="page", tool=tool, target=_whole(action.target))
     if action.kind == "desktop_input" and not _act_held(tally):

@@ -195,6 +195,10 @@ class UserInput(FrozenModel):
         these end a wait of the run's (``wait_until``, item 1685)."""
         return not self.of_dot and self.reaction is None
 
+    def unasked(self) -> bool:
+        """Whether the owner wrote it of their own accord: it is theirs, and answers no question and no kept step."""
+        return self.owners_own() and self.question_id is None
+
 
 class StepGuard:
     """One model step's checkpoint in a run's inbox (item 3632): calling it says whether a later arrival that
@@ -235,6 +239,7 @@ class RunInbox(asyncio.Queue[UserInput]):
         self._owners_put: int = 0
         self._owners_taken: int = 0
         self._owners_heeded: int = 0
+        self._owners_written: int = 0
         # How many messages were put in the chat's queue while the run worked (:meth:`note_queued`, item 2888).
         self.queued_count: int = 0
 
@@ -247,6 +252,7 @@ class RunInbox(asyncio.Queue[UserInput]):
             self._interrupts += 1
         if item.owners_own():
             self._owners_put += 1
+            self._owners_written += item.unasked()
         self._arrived.set()
 
     def step_guard(self) -> StepGuard:
@@ -297,6 +303,10 @@ class RunInbox(asyncio.Queue[UserInput]):
         """Whether the inbox holds an owner's own message (:meth:`UserInput.owners_own`) that no wait of the run gave
         way to yet (item 1685): a wait gives way to a message once, and the loop reads it at the next step."""
         return self._owners_put > max(self._owners_taken, self._owners_heeded)
+
+    def owner_messages(self) -> int:
+        """How many messages the owner wrote to the run of their own accord (:meth:`UserInput.unasked`)."""
+        return self._owners_written
 
     def heed_owner(self) -> None:
         """A wait gave way to the owner's messages in the inbox: a later wait does not end on them again."""
