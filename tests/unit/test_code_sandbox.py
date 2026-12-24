@@ -137,14 +137,14 @@ def test_the_output_window_keeps_the_head_and_the_tail_and_says_how_much_it_drop
     for chunk in (b"0123456789", b"abcdefghij", b"KLMNOPQRST", b"uvwxyz"):
         window.feed(chunk)
     assert (window.total, window.dropped) == (36, 16)
-    assert window.render() == "0123456789\n[... 16 bytes of output omitted ...]\nQRSTuvwxyz"
+    assert window.render_without((), ()) == "0123456789\n[... 16 bytes of output omitted ...]\nQRSTuvwxyz"
     short: OutputWindow = OutputWindow(100, 100)
     short.feed("héllo \U0001f600".encode())
-    assert (short.render(), short.dropped) == ("héllo \U0001f600", 0)
-    # A cut inside a character shows as the replacement sign and is no error.
+    assert (short.render_without((), ()), short.dropped) == ("héllo \U0001f600", 0)
+    # A cut inside a character is no error, and what is left of it is not shown.
     cut: OutputWindow = OutputWindow(3, 3)
     cut.feed("ä".encode() * 6)
-    assert cut.render().startswith("ä\ufffd")
+    assert cut.render_without((), ()).startswith("ä\n[")
 
 
 def test_the_run_folders_and_the_files_every_run_has_are_written_and_the_launcher_is_the_packages_own(

@@ -29,6 +29,7 @@ from io import FileIO
 from pathlib import Path
 from typing import Literal
 
+from dotagent.agent.held_secrets import all_held_values
 from dotagent.codemode.bridge import (
     MAX_FRAME_BYTES,
     PAUSE_CALL,
@@ -41,8 +42,10 @@ from dotagent.codemode.bridge import (
 from dotagent.codemode.sandbox import Interpreter, Layout, launch_words
 from dotagent.codemode.tree import Tree
 from dotagent.codemode.watch import ScratchUsage, resident_bytes, scratch_usage
+from dotagent.core.text import mask_cut_fragment, mask_held
 from dotagent.core.types import JsonObject
 from dotagent.process_groups import forget_group, record_group
+from dotagent.secrets import known_secrets
 from dotagent.tools.env_filter import hides_secret
 from dotagent.tools.shell import kill_group
 
@@ -101,8 +104,9 @@ class RunPlan:
 
 @dataclass(frozen=True)
 class Ended:
-    """How a start ended. ``output`` is what the code printed, its head and its tail with a mark between them when it
-    printed more than they hold (``printed_bytes`` says how much). ``exit_code`` is the process's own exit status and
+    """How a start ended. ``output`` is what the code printed, masked as :meth:`OutputWindow.render_without` says,
+    its head and its tail with a mark between them when it printed more than they hold (``printed_bytes`` says how
+    much). ``exit_code`` is the process's own exit status and
     ``signal`` the signal that ended it, ``None`` for the other; ``detail`` says what the verdict names (the malformed
     frame, the memory, the file count). ``seconds`` is the wall time of the whole start, ``own_seconds`` the code's
     own."""
@@ -117,6 +121,9 @@ class Ended:
     seconds: float
     own_seconds: float
     peak_mb: float
+    # How many printed bytes the window dropped between its head and its tail: what says the head and the tail are
+    # shown, now that masking alone can make ``output`` shorter than what was printed (item 4128).
+    dropped_bytes: int = 0
 
 
 type Handler = Callable[[str, JsonObject], Awaitable[BridgeAnswer]]
@@ -147,12 +154,19 @@ class OutputWindow:
             del self._tail[:excess]
             self.dropped += excess
 
-    def render(self) -> str:
+    def render_without(self, known: tuple[str, ...], held: tuple[str, ...]) -> str:
+        """What the code printed, with the secrets Dot holds and the values the chats' cards hold masked whole and
+        at the cut edges (item 4128), as a shell command's long output is masked (items 4058 and 4112): the result
+        cuts this text again to what one result holds, and the executor masks whole values only after that, so a
+        secret either cut divided would stand in the result as a piece neither pass can see."""
         head: str = self._head.decode("utf-8", errors="replace")
         tail: str = self._tail.decode("utf-8", errors="replace")
-        if self.dropped:
-            return f"{head}\n[... {self.dropped} bytes of output omitted ...]\n{tail}"
-        return head + tail
+        if not self.dropped:
+            return mask_held(head + tail, known, held)
+        secrets: tuple[str, ...] = (*known, *held)
+        start: str = mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
+        end: str = mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
+        return f"{start}\n[... {self.dropped} bytes of output omitted ...]\n{end}"
 
 
 class _Clock:
@@ -375,14 +389,14 @@ async def _cancelled(tasks: tuple[asyncio.Task[None], ...]) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def _ended(state: _State, wall: float) -> Ended:
+def _ended(state: _State, wall: float, known: tuple[str, ...], held: tuple[str, ...]) -> Ended:
     code: int | None = state.process.returncode
     signalled: int | None = -code if code is not None and code < 0 else None
     exit_code: int | None = code if code is not None and code >= 0 else None
     ending: Ending = state.verdict or ("finished" if code == 0 else "failed")
     return Ended(
         ending=ending,
-        output=state.window.render(),
+        output=state.window.render_without(known, held),
         printed_bytes=state.window.total,
         exit_code=exit_code,
         signal=signalled,
@@ -391,6 +405,7 @@ def _ended(state: _State, wall: float) -> Ended:
         seconds=wall,
         own_seconds=max(state.clock.own(), 0.0),
         peak_mb=state.peak_bytes / (1024 * 1024),
+        dropped_bytes=state.window.dropped,
     )
 
 
@@ -557,7 +572,9 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
         raised: BaseException | None = _first_task_error(tasks)
         if raised is not None:
             raise raised
-        return _ended(state, state.clock.wall())
+        known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
+        held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
+        return _ended(state, state.clock.wall(), known, held)
     finally:
         if process.returncode is None:
             kill_group(process.pid)

@@ -317,7 +317,7 @@ def _printed(ended: Ended, layout: Layout, interpreter: Interpreter, limit: int)
     """What the code printed, as the model reads it: its traceback short, the head and the tail when it is long."""
     text: str = _tidy(ended.output.strip("\n"), layout, interpreter)
     shown: str = truncate_middle(text, limit)
-    if ended.printed_bytes > len(ended.output.encode("utf-8")) or len(shown) < len(text):
+    if ended.dropped_bytes or len(shown) < len(text):
         shown = f"{shown}\n(the code printed {ended.printed_bytes} bytes; the head and the tail are shown)"
     return shown
 

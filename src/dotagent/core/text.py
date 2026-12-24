@@ -473,6 +473,30 @@ def redact_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
     return redact_secrets(mask_held(text, known, held))
 
 
+# What decoding leaves of a letter that is cut in the middle, as a Turkish one of two bytes can be.
+_CUT_LETTER: str = "\N{REPLACEMENT CHARACTER}"
+
+
+def mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> str:
+    """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
+    (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
+    value the cap's cut divided, so the piece that was kept would be written and shown as it stands (item 4112).
+    The shortest fragment masked for is what a held value is masked from (:data:`HELD_SECRET_MIN_CHARS`): a shorter
+    piece at an edge is not told from ordinary text. What is left of a letter the cut went through stands beside
+    it, and goes."""
+    text = text.lstrip(_CUT_LETTER) if at_start else text.rstrip(_CUT_LETTER)
+    longest: int = 0
+    for secret in secrets:
+        for length in range(min(len(secret) - 1, len(text)), HELD_SECRET_MIN_CHARS - 1, -1):
+            fragment: str = secret[-length:] if at_start else secret[:length]
+            if text.startswith(fragment) if at_start else text.endswith(fragment):
+                longest = max(longest, length)
+                break
+    if not longest:
+        return text
+    return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
+
+
 def secret_value(name: str, value: str, prose: bool) -> bool:
     """Whether ``value``, given to the key ``name`` that names a secret, is one to mask: not a placeholder nor a mask
     already (:data:`_PLACEHOLDER`); a password's whatever it is, another's from :data:`_MIN_VALUE_CHARS` characters

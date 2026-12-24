@@ -150,6 +150,11 @@ EXPECTED: dict[str, tuple[bool, ...]] = {
     "tools/live_output.py:_judged": (True,),
     # A command's long output, masked before it is kept in a file (item 4058).
     "tools/shell.py:_longer_than_a_result": (True,),
+    # A wait's shortened output and an address check's error, and a code run's head and tail, masked before they
+    # are cut (item 4128).
+    "tools/waits.py:_command_check.check": (True,),
+    "tools/waits.py:_url_check.check": (True,),
+    "codemode/runner.py:run_code": (True,),
     "agent/reactions.py:_holds_a_secret": (False,),
     # An agent is exported only if its words hold none; the file has the values masked.
     "server/routes_agents.py:agents_router.export_agent": (False,),

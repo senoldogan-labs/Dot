@@ -1,0 +1,164 @@
+"""Item 4128: a wait's and a code run's shortened output keeps no piece of a secret Dot holds. The executor masks
+whole values after a tool returns, so a cut inside the tool (a wait's 600 characters, an address check's 200, a code
+run's head and tail) must be made on masked text, as a shell command's long output is (items 4058 and 4112). The
+values here are made up."""
+
+import asyncio
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from dotagent.codemode import tool
+from dotagent.codemode.runner import Ended, Limits, OutputWindow
+from dotagent.codemode.sandbox import Interpreter, layout_for
+from dotagent.config import load_default_config
+from dotagent.core.errors import DotError
+from dotagent.tools import waits
+from dotagent.tools.context import ToolContext
+from dotagent.tools.owned_shell import Ending
+from dotagent.tools.waits import WaitArgs
+
+_SECRET: str = "Qw7zX9kLm2Np5Rs8Tv3Wy6Ab1Cd4Ef7Gh0JkMn4P"
+_OTHER: str = "Zx3Qw9Er8Ty7Ui6Op5As4Df3Gh2Jk1Lz9Xc8Vb7N"
+
+
+def _no_piece(text: str, secret: str) -> None:
+    """No 8 characters of ``secret`` in a row stand in ``text``."""
+    pieces: list[str] = [secret[at : at + 8] for at in range(len(secret) - 7)]
+    assert [piece for piece in pieces if piece in text] == [], text
+
+
+def _held(monkeypatch: pytest.MonkeyPatch, module: Any) -> None:
+    monkeypatch.setattr(module, "known_secrets", lambda *, filled: (_SECRET, _OTHER), raising=False)
+    monkeypatch.setattr(module, "all_held_values", lambda: (), raising=False)
+
+
+def _context(workspace: Path, web: Any = None) -> ToolContext:
+    runtime: Any = SimpleNamespace(
+        protected=(),
+        dot_paths=(),
+        shell_env={},
+        desktop=SimpleNamespace(remote_hold=None),
+        approvals=SimpleNamespace(free=False),
+        sandbox=SimpleNamespace(for_run=lambda *args, **kwargs: SimpleNamespace(commands=())),
+        web=web,
+    )
+    return ToolContext(
+        runtime=runtime,
+        browser=cast(Any, None),
+        run_id="run_4128",
+        agent_id=None,
+        thread_id="thr_4128",
+        mode="task",
+        approvals="yolo",
+        questions="leave",
+        workspace=workspace,
+        gate=cast(Any, None),
+        cancel=asyncio.Event(),
+        output_chars=12_000,
+        facts=cast(Any, lambda: None),
+    )
+
+
+async def test_a_waits_command_output_is_masked_before_it_is_cut_to_what_is_seen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The secret lies across the head edge of the 600 characters a wait shows, and ``contains`` names it: the
+    check still holds (it looks in the unmasked output), and what is seen holds no piece of it, not the text
+    ``contains`` was given either."""
+    output: bytes = ("a" * 370 + _SECRET + "b" * 400).encode()
+    _held(monkeypatch, waits)
+    monkeypatch.setattr(waits, "assess_shell", lambda *args: SimpleNamespace(fetches=False))
+    monkeypatch.setattr(waits, "mentions_third_party", lambda *args: False)
+
+    async def managed(argv: Any, cwd: Any, env: Any, run_id: Any, limit: Any, feed: Any, hold: Any) -> Any:
+        feed(output)
+        return 0, Ending.EXITED
+
+    monkeypatch.setattr(waits, "managed_command", managed)
+    check = waits._command_check(
+        WaitArgs(command="test -f out.zip", contains=_SECRET), _context(tmp_path), "test -f out.zip"
+    )
+    held, seen, _untrusted = await check(60.0)
+    assert held
+    _no_piece(seen, _SECRET)
+
+
+async def test_an_address_checks_error_is_masked_before_it_is_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: str = "a" * 100 + _SECRET + "b" * 100
+    _held(monkeypatch, waits)
+
+    async def get(url: str, most: int) -> Any:
+        raise DotError(said, {})
+
+    check = waits._url_check(
+        WaitArgs(url="https://example.invalid/", contains=_SECRET),
+        _context(tmp_path, web=SimpleNamespace(get=get)),
+        "https://example.invalid/",
+    )
+    held, seen, _untrusted = await check(60.0)
+    assert not held
+    _no_piece(seen, _SECRET)
+
+
+async def test_a_file_check_answers_with_or_without_the_text_and_echoes_none_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Opening a file with no link followed is macOS's; here the plain open stands in, as only the echo is judged.
+    monkeypatch.setattr(waits, "_opened", lambda path: os.open(path, os.O_RDONLY))
+    monkeypatch.setattr(waits, "holds_third_party", lambda *args: False)
+    (tmp_path / "built.txt").write_text(f"done {_SECRET}\n", encoding="utf-8")
+    check = waits._file_check(WaitArgs(file="built.txt", contains=_SECRET), _context(tmp_path), tmp_path / "built.txt")
+    held, seen, _untrusted = await check(60.0)
+    assert (held, seen) == (True, "there, with the text")
+    _no_piece(seen, _SECRET)
+
+
+def test_a_code_runs_head_and_tail_keep_no_piece_of_a_secret_the_cut_divided() -> None:
+    """One secret lies across the head's edge, another across the tail's start, and a third whole in the head,
+    where the result's own cut would divide it later: what the runner hands on is masked whole and at the edges."""
+    window: OutputWindow = OutputWindow(96, 64)
+    window.feed((_OTHER + "a" * 16 + _SECRET + "b" * 400 + _SECRET + "c" * 40).encode())
+    shown: str = window.render_without((_SECRET, _OTHER), ())
+    _no_piece(shown, _SECRET)
+    _no_piece(shown, _OTHER)
+    assert shown.count("***") == 3, shown
+
+
+async def test_a_waits_window_cut_is_masked_even_when_spaces_make_what_is_seen_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past the window's cap the middle is dropped and a secret can lie across its head edge; stripped of the
+    spaces around it, what is seen is short, and the fragment is masked all the same."""
+    output: bytes = b" " * (65_536 - 20) + _SECRET.encode() + b" " * 300_000
+    _held(monkeypatch, waits)
+    monkeypatch.setattr(waits, "assess_shell", lambda *args: SimpleNamespace(fetches=False))
+    monkeypatch.setattr(waits, "mentions_third_party", lambda *args: False)
+
+    async def managed(argv: Any, cwd: Any, env: Any, run_id: Any, limit: Any, feed: Any, hold: Any) -> Any:
+        feed(output)
+        return 0, Ending.EXITED
+
+    monkeypatch.setattr(waits, "managed_command", managed)
+    check = waits._command_check(WaitArgs(command="test -f out.zip"), _context(tmp_path), "test -f out.zip")
+    _held_flag, seen, _untrusted = await check(60.0)
+    _no_piece(seen, _SECRET)
+
+
+def test_masking_alone_does_not_say_a_code_runs_head_and_tail_are_shown(tmp_path: Path) -> None:
+    """What the code printed was masked in the runner (item 4128), so it is shorter than the bytes printed with
+    nothing dropped: the result does not claim a cut, nor say how long the masked value was."""
+    layout = layout_for(tmp_path, "run_4128")
+    interpreter = Interpreter(
+        executable=Path("/opt/py/cpython-3.13/bin/python3.13"), prefix=Path("/opt/py/cpython-3.13"), version="3.13.0"
+    )
+    ended = Ended("finished", "***\n", 41, 0, None, "", 0, 0.1, 0.1, 1.0)
+    result = tool.result_of(
+        ended, load_default_config().code, Limits(120.0, 512, 200, 32_000), layout, interpreter, tool._Dealt()
+    )
+    assert "head and the tail" not in result.text and "41" not in result.text
