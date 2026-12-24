@@ -23126,6 +23126,17 @@
         }
       }
     },
+    "Show source": {
+      "comment": "File preview menu: shows a Markdown file as it is written, with its marks",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaynağı göster"
+          }
+        }
+      }
+    },
     "Show steps": {
       "comment": "Settings switch: a chat shows its runs' tool calls and thoughts (item 1915)",
       "localizations": {

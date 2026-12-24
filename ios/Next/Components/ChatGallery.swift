@@ -105,8 +105,14 @@ struct ChatGallery: View {
             if item.source == .page, let page = ShownPage(id: item.sourceRef, title: item.name), let host = model.pageHost {
                 PageSurface(url: page.url(on: host), fittedHeight: nil, answer: nil) { EmptyView() }
                     .inspectorSheet(title: item.name, close: { file = nil })
-            } else {
+            } else if opensInQuickLook(item.name) {
                 GalleryFilePreview(item: item, close: { file = nil })
+            } else {
+                // The view a file named in the chat opens in: Quick Look shows a Markdown file with its marks (item 4143).
+                FilePreviewSheet(
+                    path: item.source == .path ? item.sourceRef : item.name, close: { file = nil },
+                    attachment: item.source == .attachment ? item.sourceRef : nil)
+                    .environment(\.fileThread, thread)
             }
         }
     }
@@ -338,6 +344,13 @@ struct GalleryFileActions: View {
             if !Task.isCancelled { problem = String(localized: "The copy could not be saved.", comment: "Gallery: saving a copy to the iPhone failed") }
         }
     }
+}
+
+/// Whether a file of this name opens in Quick Look: the kinds it reads and the app's own file view does not, PDF, office
+/// files and web pages. Pure.
+func opensInQuickLook(_ name: String) -> Bool {
+    let kinds: Set<String> = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "rtf", "html", "htm"]
+    return kinds.contains((name as NSString).pathExtension.lowercased())
 }
 
 /// Quick Look reads only a bounded temporary copy from the gallery's scoped file URL.

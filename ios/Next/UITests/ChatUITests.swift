@@ -785,7 +785,7 @@ final class ChatUITests: XCTestCase {
 
     /// The owner, 2026-11-26: an answer's links and files show in its words, not listed under it. A GitHub pull
     /// request reads `#1012` after the GitHub mark, a link keeps the words it was written with, a file is its name
-    /// after its kind's symbol; a tap on the file opens its preview sheet with Open on Mac.
+    /// after its kind's symbol; a tap on the file opens its preview sheet, whose menu has Open on Mac.
     func testAnAnswersLinksAndFilesShowInItsWordsAndOpenInPlace() {
         let app: XCUIApplication = launch("n2-chat")
         let file: XCUIElement = app.links["ci-notes.md"]
@@ -810,7 +810,8 @@ final class ChatUITests: XCTestCase {
         sheet.name = "answer-file-sheet"
         sheet.lifetime = .keepAlways
         add(sheet)
-        app.buttons["file.openOnMac"].tap()
+        app.buttons["file.more"].tap()
+        app.buttons["Open on Mac"].tap()
         XCTAssertTrue(app.staticTexts["Opened on your Mac."].waitForExistence(timeout: 5))
     }
 
