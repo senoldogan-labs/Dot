@@ -966,6 +966,11 @@ READS: tuple[Read, ...] = (
     _r("browser_close_tab", {}, _TABS, SHOP),
     _r("browser_captcha", {}, "solves a human check in Dot's own Chrome and presses nothing else", SHOP),
     _r(
+        "browser_handoff",
+        {"url": "https://example.com"},
+        "opens the address in a plain window of Dot's own Chrome for the owner to pass its check, and presses nothing",
+    ),
+    _r(
         "browser_upload",
         {"ref": "e1", "paths": ["a.txt"]},
         "attaches a file of the workspace to a field; the form's own Submit is a browser_act click, judged there",

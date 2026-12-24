@@ -303,6 +303,7 @@ def test_each_tool_a_code_cannot_call_is_named_has_a_reason_and_is_a_tool_of_dot
         "create_agent",
         "create_team",
         "browser_captcha",
+        "browser_handoff",
         "schedule_create",
     }
     assert named <= set(NOT_CALLABLE)

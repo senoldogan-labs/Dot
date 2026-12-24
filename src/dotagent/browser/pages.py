@@ -16,6 +16,7 @@ from pathlib import Path
 from playwright.async_api import CDPSession, Dialog, Download, FileChooser, Page, Request, Response, WebSocket
 from playwright.async_api import Error as PlaywrightError
 
+from dotagent.browser.challenge import challenge_answer
 from dotagent.browser.console import KEPT_MESSAGES, ConsoleEntry, note_message, note_page_error
 from dotagent.browser.network import KEPT_CALLS, Fetched, note_call
 from dotagent.browser.safety import dialog_is_financial, safe_download_name
@@ -67,6 +68,8 @@ class Tab:
     download_watches: list["_Watch"] = field(default_factory=list)
     nav_idle: asyncio.Event = field(default_factory=_set_event)
     status: int | None = None
+    # The document of the tab was answered with a Cloudflare challenge (:func:`challenge_answer`, item 4071).
+    challenged: bool = False
     accept_confirms: bool = False
     expect_chooser: bool = False
     lines: tuple[SnapshotLine, ...] = ()
@@ -613,6 +616,7 @@ def _on_websocket_close(tab: Tab, socket: WebSocket) -> None:
 def _on_response(tab: Tab, response: Response) -> None:
     if _is_main_navigation(tab, response.request):
         tab.status = response.status
+        tab.challenged = challenge_answer(response.status, response.headers.get("cf-mitigated"))
         # A new document is on its way: the console of the page starts again (item 746). A route of a page's own
         # scripts (pushState, a fragment) makes no request, and keeps what the page wrote before it.
         tab.console.clear()

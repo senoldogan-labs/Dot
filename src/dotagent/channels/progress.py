@@ -100,6 +100,7 @@ _PAGE_STEPS: dict[str, str] = {
     "web_crawl": "crawled_site",
     "browser_open": "opened_page",
     "browser_new_tab": "opened_page",
+    "browser_handoff": "opened_page",
 }
 # The tools whose step carries one clipped text argument when present: ``(arg_key, max_chars, bare_key, detail_key)``.
 _DETAIL_STEPS: dict[str, tuple[str, int, str, str]] = {

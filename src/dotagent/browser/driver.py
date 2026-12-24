@@ -14,6 +14,7 @@ from playwright.async_api import CDPSession, Cookie, ElementHandle, Frame, JSHan
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from dotagent.browser import pointer
 from dotagent.browser.safety import element_in, key_enters_text, secret_kind, secret_selector
 from dotagent.browser.snapshot import (
     SnapshotLine,
@@ -2075,13 +2076,8 @@ def _holds_replaced(reading: FieldReading, wanted: str) -> bool:
 async def _drag_at(page: Page, step: Step) -> StepResult:
     x, y, to_x, to_y = _drag_points(step, page.url)
     try:
-        await page.mouse.move(x, y)
-        await page.mouse.down()
-        await page.mouse.move(to_x, to_y, steps=_DRAG_MOVES)
-        await page.mouse.up()
+        await pointer.drag(page, (x, y), (to_x, to_y))
     except PlaywrightError as error:
-        with contextlib.suppress(PlaywrightError):
-            await page.mouse.up()  # a drag that fails after the press leaves the button down
         raise _failure("drag_at failed", page, {"from": f"{x},{y}", "to": f"{to_x},{to_y}"}, error) from error
     return _NO_CHECK
 
@@ -2089,7 +2085,7 @@ async def _drag_at(page: Page, step: Step) -> StepResult:
 async def _click_at(page: Page, step: Step) -> StepResult:
     x, y = _click_point(step, page.url)
     try:
-        await page.mouse.click(x, y)
+        await pointer.press_at(page, x, y)
     except PlaywrightError as error:
         raise _failure("click_at failed", page, {"x": str(x), "y": str(y)}, error) from error
     return _NO_CHECK

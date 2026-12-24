@@ -67,6 +67,7 @@ from dotagent.browser.types import (
     WRITING_ACTIONS,
     ActOutcome,
     FindResult,
+    HandoffOutcome,
     HumanCheckOutcome,
     PageView,
     Screenshot,
@@ -82,7 +83,14 @@ from dotagent.browser.types import (
     Viewport,
 )
 from dotagent.config import AppConfig, BrowserConfig
-from dotagent.core.errors import DotError, ForbiddenUrlError, NotFoundError, ToolExecutionError, ToolInputError
+from dotagent.core.errors import (
+    BrowserError,
+    DotError,
+    ForbiddenUrlError,
+    NotFoundError,
+    ToolExecutionError,
+    ToolInputError,
+)
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.logs import get_logger
 from dotagent.core.outcomes import (
@@ -95,6 +103,7 @@ from dotagent.core.outcomes import (
 from dotagent.core.paths import uploads_dir, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData
+from dotagent.notify.owner import tell_owner
 from dotagent.policy.elements import Element, StepAssessment, assessment_for, combine_assessments
 from dotagent.policy.pace import pace_class, paced_in_batch
 from dotagent.policy.paths import PathClass, classify_path, expand_path
@@ -166,6 +175,12 @@ _DEFAULT_CONSOLE_LIMIT: int = 30
 _DEFAULT_WAIT_S: float = 10.0
 _QUICK_TIMEOUT_S: float = 45.0
 _SLOW_TIMEOUT_S: float = 120.0
+# A challenge page that browser_captcha left standing this many calls in a row is handed to the owner (item 4071), who
+# gets this long to pass it; a call of browser_handoff may ask for up to the most.
+_HANDOFF_AFTER: int = 3
+_HANDOFF_WAIT_S: float = 300.0
+_MOST_HANDOFF_WAIT_S: float = 600.0
+_HANDOFF_TITLE: str = "Tarayıcıda doğrulamayı geç"
 # browser_eval (item 263): the wait for a script's value, by default and at most, the longest script it takes, and how
 # much of the script the summary of the action shows.
 _DEFAULT_SCRIPT_S: float = 30.0
@@ -1224,6 +1239,11 @@ def render_human_check(outcome: HumanCheckOutcome) -> str:
         said: str = f" ({outcome.note})" if outcome.note else ""
         return f"Human check: {name}{where} - {how}{said}, in {outcome.seconds:.1f} s. Go on with the task."
     asks: str = f" The page asks: {outcome.text!r}." if outcome.text else ""
+    if outcome.result == "unfinished" and outcome.view is not None and outcome.view.challenge:
+        return (
+            f"Human check: {name}{where} is done with ({did}), and the page is still the challenge page "
+            f"({outcome.seconds:.1f} s). Call browser_captcha again."
+        )
     if outcome.result == "challenge":
         grid: str = f", {outcome.cols} by {outcome.rows} tiles" if outcome.cols and outcome.rows else ""
         send: str = (
@@ -1313,7 +1333,14 @@ def _captcha_tool() -> RegisteredTool:
         outcome: HumanCheckOutcome = await ctx.browser.human_check(
             ctx.thread_id, args.timeout_s, hides_secrets(ctx.approvals), press
         )
+        if outcome.failures >= _HANDOFF_AFTER:
+            return await _hand_over_unpassed(outcome, ctx)
         text: str = render_human_check(outcome)
+        if outcome.failures:
+            text = (
+                f"{text}\nTry {outcome.failures} of {_HANDOFF_AFTER} on this challenge page: after the last it is "
+                "handed to the owner in a plain window."
+            )
         if outcome.view is not None:
             text = f"{text}\n\n{render_page_view(outcome.view, _nonce(), _body_budget(ctx))}"
         picture: tuple[ImageData, ...] = (_jpeg(outcome.crop),) if outcome.crop else ()
@@ -1329,12 +1356,101 @@ def _captcha_tool() -> RegisteredTool:
             "checkbox or holds its button down until the widget says it is done, and reads the page again a few times "
             "a second instead of sleeping - one call where a screenshot, a guess at a pixel and a wait used to go. "
             "Call it the moment a page shows a check, and again after acting on an image challenge. A check that needs "
-            "eyes comes back with its own picture at twice its size and the box to click in."
+            "eyes comes back with its own picture at twice its size and the box to click in. A challenge page still "
+            "standing after three calls goes to the owner."
         ),
         args_model=CaptchaArgs,
         modes=ALL_MODES,
         parallel_safe=False,
-        timeout_s=_SLOW_TIMEOUT_S,
+        # The third call that does not pass waits for the owner.
+        timeout_s=_HANDOFF_WAIT_S + 2 * _SLOW_TIMEOUT_S,
+        classify=classify,
+        run=run,
+    )
+
+
+def _tell_to_pass(ctx: ToolContext, url: str) -> Callable[[], Awaitable[None]]:
+    """Tell the owner that a plain window of Dot's browser waits for them to pass the check of ``url``."""
+
+    async def tell() -> None:
+        host: str = urlsplit(url).hostname or url
+        text: str = f"{host}: açılan Chrome penceresinde doğrulamayı tamamla; geçince pencere kendiliğinden kapanır."
+        await tell_owner(ctx.runtime.bus, _HANDOFF_TITLE, text, f"#/runs/{ctx.run_id}", "system", "")
+
+    return tell
+
+
+def render_handoff(outcome: HandoffOutcome) -> str:
+    """What the run reads of a page handed to the owner: whether Dot's browser now opens it past its check."""
+    if outcome.passed:
+        return (
+            f"The owner's window ended: {outcome.note}, after {outcome.seconds:.0f} s. Dot's browser is on the page "
+            "again, with what the window kept. Go on with the task."
+        )
+    return (
+        f"The check is not passed: {outcome.note}, after {outcome.seconds:.0f} s. The page below is what Dot's browser "
+        "is shown now: tell the owner it waits for them, or go on another way."
+    )
+
+
+def _handed_result(said: str, outcome: HandoffOutcome, ctx: ToolContext) -> ToolResult:
+    page: str = render_page_view(outcome.view, _nonce(), _body_budget(ctx))
+    return mark_untrusted(ok(f"{said}{render_handoff(outcome)}\n\n{page}"))
+
+
+async def _hand_over_unpassed(outcome: HumanCheckOutcome, ctx: ToolContext) -> ToolResult:
+    """Hand the challenge page that the last ``_HANDOFF_AFTER`` calls left standing to the owner (item 4071)."""
+    url: str = ctx.browser.current_url(ctx.thread_id) or ""
+    said: str = (
+        f"Human check: {outcome.failures} tries in a row did not pass the challenge page (the last: "
+        f"{outcome.note or outcome.result}), so it was handed to the owner. "
+    )
+    try:
+        handed: HandoffOutcome = await ctx.browser.hand_off(
+            ctx.thread_id, url, _HANDOFF_WAIT_S, hides_secrets(ctx.approvals), _tell_to_pass(ctx, url)
+        )
+    except BrowserError as error:
+        return mark_untrusted(
+            ok(f"{render_human_check(outcome)}\nIt could not be handed to the owner: {error.message}")
+        )
+    return _handed_result(said, handed, ctx)
+
+
+class HandoffArgs(ToolArgs):
+    url: str = Field(description="Address of the challenge page. A bare host such as example.com gets https://.")
+    timeout_s: Annotated[float, at_most(_MOST_HANDOFF_WAIT_S)] = Field(
+        default=_HANDOFF_WAIT_S,
+        ge=30.0,
+        le=_MOST_HANDOFF_WAIT_S,
+        description="How long to wait for the owner to pass the check (default 300 s).",
+    )
+
+
+def _handoff_tool() -> RegisteredTool:
+    def classify(args: HandoffArgs, ctx: ToolContext) -> ActionInfo:
+        url: str = checked_url(args.url, ctx.runtime.config)
+        summary: str = f"Open {url} in a plain Chrome window for the owner to pass its check"
+        return _action("browser_handoff", "browser_navigate", "low", summary, url, url_flags(url))
+
+    async def run(args: HandoffArgs, ctx: ToolContext) -> ToolResult:
+        url: str = checked_url(args.url, ctx.runtime.config)
+        outcome: HandoffOutcome = await ctx.browser.hand_off(
+            ctx.thread_id, url, args.timeout_s, hides_secrets(ctx.approvals), _tell_to_pass(ctx, url)
+        )
+        return _handed_result("", outcome, ctx)
+
+    return make_tool(
+        name="browser_handoff",
+        description=(
+            "Hand a challenge page Dot's browser does not pass to the owner: the same profile opens in a plain Chrome "
+            "window with no automation, the owner passes the check there, then Dot's browser opens the page again. "
+            "Closes Dot's tabs, so refused while another chat works there. browser_captcha does this itself after "
+            "three tries; use this when there is nothing to press."
+        ),
+        args_model=HandoffArgs,
+        modes=ALL_MODES,
+        parallel_safe=False,
+        timeout_s=_MOST_HANDOFF_WAIT_S + 2 * _SLOW_TIMEOUT_S,
         classify=classify,
         run=run,
     )
@@ -2596,6 +2712,7 @@ def _browser_tools() -> tuple[RegisteredTool, ...]:
         _links_tool(),
         _act_tool(),
         _captcha_tool(),
+        _handoff_tool(),
         _eval_tool(),
         _scroll_tool(),
         _read_text_tool(),
