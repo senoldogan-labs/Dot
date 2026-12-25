@@ -88,6 +88,9 @@ final class MascotTests: XCTestCase {
         XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: true), .live)
         XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: true), .fold)
         XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: false, stepsOpen: false, wordsInSight: true), .none)
+        // Item 4268: with streaming off the stream has no live thought, so the line says the thinking itself.
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: false), .live)
+        XCTAssertEqual(chatWorkLine(.thinking, activity: nil, linesTheWork: false, stepsOpen: false, wordsInSight: false), .live)
         XCTAssertEqual(chatWorkLine(.writing, activity: nil, linesTheWork: true, stepsOpen: false, wordsInSight: true), .none)
         let wait = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
         let line = chatWorkLine(.tool(wait), activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true)

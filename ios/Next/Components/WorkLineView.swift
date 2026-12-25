@@ -155,6 +155,8 @@ func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, st
     if now != .stopping, case .tool(let step)? = activity, let words = waitingWords(step) {
         return .waiting(words: words, canEnd: step.tool == "wait_until")
     }
+    // With streaming off, the transcript has no live thought for the line to give way to (item 4268).
+    if now == .thinking, !wordsInSight { return .live }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }
     if now == .writing { return wordsInSight ? .none : .live }
     if case .callWait = now { return .live }
