@@ -447,7 +447,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    The last chat can still open when the bots list is empty or the Mac cannot be reached. If you have already
    switched tabs, opened a sheet or group profile, or started a search, a late answer will not take you back.
    If the bots and groups cannot be checked, the phone opens the saved thread without changing its owner (item 3670).
-   The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac.
+   The owner card in Settings opens Profile, where you can edit your name and Dot's name and see the paired Mac. A save
+   sends only the name you changed, so a name changed on another device meanwhile stays (item 4200).
 
 On the iPhone's Chats root the filters are glass capsule chips under the head, **All**, **Needs you**, **Working** and
 **Unread** (items 3616 and 4065, replacing item 3519's underlined words): the chosen chip is filled, each narrower chip's
@@ -2279,4 +2280,6 @@ priority 5; a start, a wait and an end go at once at priority 10.
 (`approval_requested`, `question_left`, the end of a run that is blocked or waits on you, a schedule that did not run or was switched off, a restart
 after an unexpected stop), `ready` (a draft written for you, what Dot tells you on its own) and `done` (a run's
 successful or failed end that does not wait on you, or a schedule's run at its notice level). A kind that is off is not sent to that phone. A key or a connected app
-that a phone changed is told to every phone, whatever is off. A phone that is removed is sent nothing.
+that a phone changed is told to every phone, whatever is off. A phone that is removed is sent nothing. Dot Next writes
+the switches one change at a time, the last choice of each counting; a change the Mac did not take shows as it kept it
+(item 4200).

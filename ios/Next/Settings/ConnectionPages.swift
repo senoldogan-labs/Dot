@@ -458,8 +458,41 @@ func noticeFlawWords(_ flaw: NoticeFlaw) -> String {
     }
 }
 
+/// Writes the notification switches one at a time (item 4200, `PushChoices`). Kept by the model, not the page, so that
+/// a choice made just before the page is left still reaches the Mac, and a page opened meanwhile shows it.
+@MainActor
+@Observable
+final class PushSwitches {
+    private(set) var choices: PushChoices?
+    private(set) var problem: SettingsFailure?
+
+    func read(_ settings: PushSettings) {
+        choices = choices?.read(settings) ?? PushChoices(confirmed: settings)
+        problem = nil
+    }
+
+    func choose(_ key: WritableKeyPath<PushSettings, Bool>, _ on: Bool, model: AppModel) {
+        choices = choices?.choosing(key, on)
+        Task { await write(model) }
+    }
+
+    private func write(_ model: AppModel) async {
+        while let due: PushSettings = choices?.due {
+            choices = choices?.sending(due)
+            switch await model.write({ api throws(DaemonRequestError) in try await api.changePushSettings(due) }) {
+            case .success(let saved):
+                choices = choices?.answered(saved)
+                problem = nil
+            case .failure(let box):
+                choices = choices?.refused()
+                problem = box.failure
+            }
+        }
+    }
+}
+
 /// Settings › Notifications: the kinds of push this phone gets (`/api/phone/push-settings`, a phone's key only); a
-/// switch is flipped at once and put back when the Mac refuses it.
+/// switch is flipped at once and shows the Mac's word again when the Mac refuses it.
 struct NotificationsPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @AppStorage(PreviewKeyStore.setting) private var privatePreviews = false
@@ -475,7 +508,6 @@ struct NotificationsPage: View {
         })
     }
     @State private var state: Loadable<PushSettings> = .loading
-    @State private var problem: SettingsFailure?
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @State private var flaw: NoticeFlaw?
 
@@ -490,7 +522,7 @@ struct NotificationsPage: View {
                     .buttonStyle(SecondaryButtonStyle())
                 }
             }
-            if let problem { FailureBanner(failure: problem, retry: nil) }
+            if let problem = model.pushSwitches.problem { FailureBanner(failure: problem, retry: nil) }
             LoadedPage(state: state, retry: { Task { await load() } }) { settings in
                 GroupedSection(
                     header: String(localized: "Tell me when", comment: "Notifications section: the kinds of push"),
@@ -553,27 +585,12 @@ struct NotificationsPage: View {
 
     private func load() async {
         state = await model.read { api throws(DaemonRequestError) in try await api.pushSettings() }
+        if let settings: PushSettings = state.value { model.pushSwitches.read(settings) }
     }
 
     private func binding(_ settings: PushSettings, _ key: WritableKeyPath<PushSettings, Bool>) -> Binding<Bool> {
         Binding(
-            get: { state.value?[keyPath: key] ?? settings[keyPath: key] },
-            set: { on in
-                guard var changed = state.value else { return }
-                let before: PushSettings = changed
-                changed[keyPath: key] = on
-                state = .loaded(changed)
-                let sent: PushSettings = changed
-                Task {
-                    switch await model.write({ api throws(DaemonRequestError) in try await api.changePushSettings(sent) }) {
-                    case .success(let saved):
-                        state = .loaded(saved)
-                        problem = nil
-                    case .failure(let box):
-                        state = .loaded(before)
-                        problem = box.failure
-                    }
-                }
-            })
+            get: { model.pushSwitches.choices?.wanted[keyPath: key] ?? settings[keyPath: key] },
+            set: { on in model.pushSwitches.choose(key, on, model: model) })
     }
 }

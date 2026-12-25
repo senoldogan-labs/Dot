@@ -63,13 +63,16 @@ struct ProfilePage: View {
     }
 
     private func save() async {
-        guard let before = assistant.value else { return }
-        let change: AssistantChange = AssistantChange(name: dotName.trimmingCharacters(in: .whitespaces), owner: ownerName.trimmingCharacters(in: .whitespaces))
-        guard change.name != before.name || change.owner != before.owner else { return }
+        guard let before = assistant.value,
+            let change: AssistantChange = .edited(name: dotName, owner: ownerName, since: before)
+        else { return }
         saving = true
         switch await model.write({ api throws(DaemonRequestError) in try await api.changeAssistant(change) }) {
         case .success(let saved):
             assistant = .loaded(saved)
+            // The answer holds what another device changed; the next save compares with these.
+            dotName = saved.name
+            ownerName = saved.owner
             problem = nil
         case .failure(let box):
             dotName = before.name

@@ -676,6 +676,7 @@ final class AppModel {
     @ObservationIgnored var probeSent: [String: Date] = [:]
     /// One reaction settings transaction across page loads and navigation.
     let reactionPreferences = ReactionPreferences()
+    let pushSwitches = PushSwitches()
     @ObservationIgnored let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "app")
 
     init() {}
