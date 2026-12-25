@@ -977,6 +977,8 @@ final class SyncTests: XCTestCase {
         await rig.supervisor.enterBackground()
         await rig.supervisor.stop()
         let second: Rig = Rig(daemon: daemon, folder: folder)
+        // Keep this restart offline: a live link may already have moved the restored picture to .syncing.
+        second.link.report(.down)
         await second.supervisor.openChat("thr_1")
         let cached: EngineSnapshot = await second.store.snapshot
         XCTAssertEqual(cached.chats["thr_1"]?.freshness, .cached, "drawn from the cache before any network")
