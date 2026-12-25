@@ -106,10 +106,10 @@ change of the memory is drawn while the run works or once it ended (a failed one
 unless you open the work from the line below while it goes on (item 3999); the pictures of its steps always show;
 what the run says on the way to its calls is drawn as one of its messages and stays where it was said; a call is never
 a message of its own (the owner's word of 2026-11-27: stacked "Code run" and "Running a command" lines read as noise).
-The one line under the conversation says what the run does now, in plain words and never by a tool's name, with the
-whole minutes it has worked ("Reading README.md… · 2 min"; a tool with no phrase of its own is "Working"), and wears
-the bot's face; pressed, it opens the steps in the chat until it is pressed again or the run ends (item 3999). The line says the call at hand rather than
-words already shown above it (item 2472).
+The one line under the conversation says what the run does now, in plain words and never by a tool's name ("Reading
+README.md…"; a tool with no phrase of its own is "Working"), and wears the bot's face; pressed, it opens the steps in
+the chat until it is pressed again or the run ends (item 3999). The line says the call at hand rather than words already
+shown above it (item 2472).
 
 While a task you started in a chat is at its own work (a call, its model typing or thinking), the line says in a few
 words of your language what it is doing ("Gistsmith için kanal araştırıyor") (items 2555 and 2556,
@@ -896,10 +896,11 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   keeps a
   `result_sent_to_chat` event (the chat, `auto` or `owner`, and the run that read it), and pressing it again says
   *This result was already sent to <chat>*. A helper's or a review's chat, a chat that is no task of another and a
-  task at work are refused. The chat draws the note as one line, *Task finished: <task>*, cut at its end (the `steer`
-  event's `source: "task_result"`, `shown` and `task_thread_id`), in the run's work as a helper's report is, and in an
-  earlier turn too, never as the owner's message; a tap opens the task's chat, where the result is. None of the result
-  is drawn (item 4042).
+  task at work are refused. For a chat of its own that the split started, and on a Mac from before item 4043, the chat
+  draws the note as one line, *Task finished: <task>*, cut at its end (the `steer` event's `source: "task_result"`,
+  `shown` and `task_thread_id`), in the run's work as a helper's report is, and in an earlier turn too, never as the
+  owner's message; a tap opens the task's chat, where the result is. None of the result is drawn (item 4042). A task of
+  the chat already stands there with its own line, so no second one is drawn (item 4045).
 - A message that cannot steer the run at work (a run a Terminal command drives, a free task of a chat with several,
   one that reached the run too late) waits in the chat's queue: it starts as the chat's next
   run, with the mode, model, reasoning, approvals and goal mode it was sent with, once the run before it has ended
@@ -919,14 +920,14 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `POST /api/queue/{id}/now`) does not wait: the run at work on the chat stops, and that stop starts the message as the
   chat's next run instead of holding the queue, the rest of the queue after it; with no run at work it starts at once,
   a hold of a stop or a crash let go for it (a hold for a free task stays). It starts once, whether the stop or the
-  run's own end gets there first; a run a `dotx` command drives is not stopped from there (409). **Add to current
-  task** in the queue sheet sends a queued message into the run at work instead (steered, `POST
-  /api/queue/{id}/steer`). A message starts once, and only after the run at work on the chat has ended, in whichever
-  process that run worked: the daemon moves the queue of a chat whose run a `dotx` command drove once it sees that run
-  end, and holds it when it starts after such an end. While a message's run is starting, editing it, taking it out or
-  steering it is refused (409). **Queued** in the chat's ⋯ menu, and a tap on the note under a queued message, open the
-  queue sheet (items 1383 and 4163): a message there is moved a place up or down (`PUT
-  /threads/{id}/queue`, item 1348), edited, removed or sent now, and **Resume** lets a held queue go.
+  run's own end gets there first; a run a `dotx` command drives is not stopped from there (409). **Add to task** in the
+  queue sheet sends a queued message into the run at work instead (steered, `POST /api/queue/{id}/steer`). A message
+  starts once, and only after the run at work on the chat has ended, in whichever process that run worked: the daemon
+  moves the queue of a chat whose run a `dotx` command drove once it sees that run end, and holds it when it starts
+  after such an end. While a message's run is starting, editing it, taking it out or steering it is refused (409).
+  **Queued** in the chat's ⋯ menu, and a tap on the note under a queued message, open the queue sheet (items 1383 and
+  4163): a message there is moved a place up or down (`PUT /threads/{id}/queue`, item 1348), edited, removed or sent
+  now, and **Resume** lets a held queue go.
 - `/btw <question>` (or `/side <question>`) in the composer of a run (the `/` panel offers both)
   asks on the side: the run's model answers from what
   the run has done so far,
@@ -1053,7 +1054,7 @@ something the run said in a step, "your message" stands for "your answer"). It s
 what the chat chose (its mode, model, reasoning level, approvals, goal mode and agent, as a message you type
 there), and the chat goes on at the run it starts, as it does for your message (item 451). When a run
 works in the chat it waits in the chat's queue as a message does: edit it (files too), take it out, start it now
-with Send now, or add it to the run at work (**Add to current task**). The files you put on it go with it, whether it
+with Send now, or add it to the run at work (**Add to task**). The files you put on it go with it, whether it
 starts as the chat's next run or
 is sent on. Sent on, its words stand in the conversation as your message, on the run's page and in the turns before a
 later run, while the run reads a note that vouches for nothing. Started as the chat's next run in Dot's words for the
