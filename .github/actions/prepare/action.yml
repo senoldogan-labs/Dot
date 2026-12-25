@@ -1,9 +1,12 @@
-# What every job of the gate installs, once: the checkout, the locked environment, and the tools that job asks for.
+# What every job of the gate installs, once: the locked environment, and the tools that job asks for. A job checks the
+# tree out and then names this action by its place in it (`./`), which zizmor would have as `$/`: for that GitHub's
+# runner downloads and unpacks the whole repository a second time, 7 seconds of every Linux job and 18 of every Intel
+# Mac's. The two are the same commit, and nothing runs between the checkout and this action that could change it.
 # Ripgrep and Playwright's browsers are cached, so a run does not download either when a previous run already did.
 # The cache holds those tools, not a build of Dot. Only runs outside pull requests save it (see the uv step).
 
 name: Prepare
-description: Check out the tree and install the locked environment, ripgrep and Playwright's browsers when asked
+description: Install the locked environment, ripgrep and Playwright's browsers when asked
 
 inputs:
   ripgrep:
@@ -18,9 +21,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
     # A pull request's run only restores caches. A cache saved there is scoped to that pull request, so no other run
     # could restore it, and saving it cost every macOS job about 47 seconds and pushed the repository past its cache
     # quota, which evicts main's caches. Runs on main (pushes, the night) save the caches every pull request restores.
