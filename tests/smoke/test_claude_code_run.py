@@ -28,14 +28,16 @@ from dotagent.agent.handover import ChatSession, read_chat, write_chat
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.owed import OUTCOME_REMINDER_EVENT
 from dotagent.agent.review import GoalRequest, GoalVerdict
+from dotagent.agent.rewind import rewind_chat
 from dotagent.claude_code import cut as cut_module
 from dotagent.claude_code import renew as renew_module
 from dotagent.claude_code import run as run_module
 from dotagent.claude_code.cut import EndedTogether
+from dotagent.claude_code.renew import write_note_ahead
 from dotagent.claude_code.run import chat_path
 from dotagent.config import load_config
 from dotagent.core.errors import FailSafeTriggered, InvalidValueError, ProviderError, RunConflict
-from dotagent.core.paths import claude_code_dir
+from dotagent.core.paths import claude_code_dir, failsafe_path
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
@@ -1728,8 +1730,11 @@ async def test_a_session_grown_past_its_limit_starts_anew_from_a_note_and_the_ne
     async with _renewing(tmp_path_factory, "claude-code-renewal", writer, "") as place:
         long: RunRecord = await _owner_run(place, first_goal, None)
         assert long.status == "done", long.result
+        # Item 4275: the note is written as the long run has ended, before the owner's next message.
+        await place.runtime.notes_ahead.settled(long.thread_id)
         kept: dict[str, object] = await asyncio.to_thread(_json, chat_path(long.thread_id))
-        assert kept["tokens"] == 160_000 and kept["summary"] is None
+        ahead: dict[str, object] = kept["summary"]  # type: ignore[assignment]  # the note the chat keeps
+        assert kept["tokens"] == 160_000 and ahead["text"] == note
         # Before: the session the next run would resume is 160,000 tokens.
         renewed: RunRecord = await _owner_run(place, "Write the note again.", long.thread_id)
         assert renewed.status == "done", renewed.result
@@ -1745,7 +1750,7 @@ async def test_a_session_grown_past_its_limit_starts_anew_from_a_note_and_the_ne
         events: list[EventRecord] = await place.runtime.store.events_of_kind(
             renewed.id, "claude_code_session_renewed", 1
         )
-        assert events[0].data["note"] == "written" and events[0].data["tokens"] == 160_000
+        assert events[0].data["note"] == "kept" and events[0].data["tokens"] == 160_000
         assert events[0].data["tainted"] is False
         # After: the new session's first step is Claude Code's floor and the seed, about 80k at most.
         size: int = await _first_step_input(place.runtime, renewed.id)
@@ -1763,6 +1768,75 @@ async def test_a_session_grown_past_its_limit_starts_anew_from_a_note_and_the_ne
         assert events[0].data["note"] == "kept"
         first = await asyncio.to_thread((place.record / "first.json").read_text, encoding="utf-8")
         assert note in json.loads(first)[0]["text"]
+
+
+class _HeldWriter(ScriptedProvider):
+    """A writer whose note comes only once ``go`` is set; it counts the notes asked for and those cut off."""
+
+    def __init__(self, note: str) -> None:
+        super().__init__(_SCRIPTED, [ScriptedTurn(text=note, calls=())])
+        self.go: asyncio.Event = asyncio.Event()
+        self.began: asyncio.Event = asyncio.Event()
+        self.asked: int = 0
+        self.cut_off: int = 0
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        self.asked += 1
+        self.began.set()
+        try:
+            await self.go.wait()
+        except asyncio.CancelledError:
+            self.cut_off += 1
+            raise
+        return await super().complete(request, sink)
+
+
+async def test_a_message_waits_for_the_note_under_way_and_a_rewind_and_the_emergency_stop_end_it(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Item 4275: a message that comes while the note of its long chat is being written waits for that one rather than
+    ask for a second; a rewind ends the writing, and no session comes back for the chat it cut; the emergency stop ends
+    it too, and none begins while the stop is engaged."""
+    long_goal: str = "Write a note in the workspace, in a session of 160000 tokens. Keep it to one line, please."
+    writer: _HeldWriter = _HeldWriter("Dot wrote notes.txt.")
+    async with _renewing(tmp_path_factory, "claude-code-note-ahead", writer, "") as place:
+        long: RunRecord = await _owner_run(place, long_goal, None)
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+        started: RunRecord = await place.manager.start(
+            "And once more.", "task", MODEL, long.thread_id, UI_SOURCE, None, None, "standard", None, "auto", False, ()
+        )
+        await asyncio.sleep(0.2)
+        assert not await place.runtime.store.events_of_kind(started.id, "claude_code_session_renewed", 1)
+        writer.go.set()
+        renewed: RunRecord = await place.manager.wait(started.id)
+        assert renewed.status == "done", renewed.result
+        events: list[EventRecord] = await place.runtime.store.events_of_kind(
+            renewed.id, "claude_code_session_renewed", 1
+        )
+        assert events[0].data["note"] == "kept" and writer.asked == 1
+        # Another long chat, rewound to before its message while its note is being written.
+        writer.go.clear()
+        writer.began.clear()
+        other: RunRecord = await _owner_run(place, long_goal, None)
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+            await rewind_chat(place.runtime, other.id, [other.id])
+        assert writer.cut_off == 1
+        assert not await asyncio.to_thread(chat_path(other.thread_id).exists)
+        # A third, whose note the emergency stop meets; and what would begin while the stop is engaged asks nothing.
+        writer.began.clear()
+        third: RunRecord = await _owner_run(place, long_goal, None)
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+            await place.manager.emergency_stop()
+            await place.runtime.notes_ahead.settled(third.thread_id)
+        assert writer.cut_off == 2 and writer.asked == 3
+        await asyncio.to_thread(failsafe_path().touch)
+        await write_note_ahead(place.runtime, third.id, third.thread_id, chat_path(third.thread_id))
+        assert writer.asked == 3
+        kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(third.thread_id))
+        assert kept is not None and kept.summary is None
 
 
 class _DownWriter(ScriptedProvider):

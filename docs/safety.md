@@ -1941,7 +1941,8 @@ event and approval.
   schedule, which has no next time, waits and fires once the stop is released); a run that a schedule was starting
   when the file appeared ends as an
   emergency stop as soon as it exists; the scheduled look for plugins (one under way ends at its next plugin and stores nothing, items 711 and 712), nor the daily look at Dot's own record (one under way is cancelled; [Problems](repair.md), item 921), nor the hourly pass over the
-  notes without a kind (one under way is cancelled, and what it recorded stays; item 1975)
+  notes without a kind (one under way is cancelled, and what it recorded stays; item 1975), nor a long chat's note ahead
+  of its next message (one being written is ended by **Stop everything**; item 4275)
 - while the `STOP` file exists, no watcher looks (a stop engaged while one looks keeps the next from looking and the
   one at work from starting a run, item 683), and **a message on a channel** (iMessage, [Channels](channels.md),
   item 611) starts no run and is not queued either: a message queued starts its run when the one at work ends, stop or

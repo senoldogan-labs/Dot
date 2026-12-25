@@ -684,7 +684,10 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   6,000; the older ones counted, not paraphrased) and the newest messages whole, a call with its results, within
   `seed_tail_tokens` (25,000): about 80,000 tokens with Claude Code's own part, against the 774,000 a session reached
   on 2026-12-03. The note is written again only once the messages after it pass `summary_rewrite_tokens` (40,000), so a
-  renewal until then begins as the last one did; Dot writes a `claude_code_session_renewed` event. A note
+  renewal until then begins as the last one did; Dot writes a `claude_code_session_renewed` event. The note is written
+  in the background once the run that made the session that long has answered, so your next message finds it ready (item
+  4275). A message that comes sooner waits for the one being written; after a run that was stopped, or one of a `dotx`
+  command, the note is written as your message comes. A note
   that cannot be written after three tries fails the run's start, saying why, and the session stays for the next
   message: neither the long session nor one with less of the chat stands in for it. The note keeps the mark of what it
   read: a renewed session that holds the words of a tainted run, or of any run of the chat that read such content,

@@ -24,6 +24,7 @@ from dotagent.awake import KeepAwake
 from dotagent.browser.ledger import ledger_files
 from dotagent.browser.pool import BrowserPool
 from dotagent.browser.session import RECONNECT_NOTICE, BrowserSession
+from dotagent.claude_code.notes_ahead import NotesAhead
 from dotagent.codemode.tool import build_code_run_tools
 from dotagent.config import AppConfig, McpServerConfig
 from dotagent.core.errors import ElsewhereError, McpError, StoreError
@@ -287,6 +288,8 @@ class Runtime:
     runs_add_scopes: RunsAddScopes
     # The waits of wait_until at work, which the owner may end (item 2754).
     waits: WaitEnds
+    # The notes of long chats being written before their next message (item 4275).
+    notes_ahead: NotesAhead
 
     @property
     def schedule_zone(self) -> ZoneInfo:
@@ -940,6 +943,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
             prices=prices,
             runs_add_scopes=RunsAddScopes(config.recon.runs_add_scopes),
             waits=WaitEnds(),
+            notes_ahead=NotesAhead(),
         )
         # Chrome asks for its Allow again when Dot connects again to the Chrome of the user it lost, maybe behind
         # another window while a step waits on it: the owner is told on the Mac (item 341).
@@ -964,6 +968,7 @@ async def close_runtime(runtime: Runtime) -> None:
             closing.push_async_callback(runtime.judge_service.aclose)
         closing.push_async_callback(runtime.judge.aclose)
         closing.push_async_callback(runtime.router.aclose)
+        closing.push_async_callback(runtime.notes_ahead.aclose)
         closing.push_async_callback(runtime.web.aclose)
         closing.push_async_callback(runtime.mcp.close)
         closing.push_async_callback(runtime.browsers.aclose)

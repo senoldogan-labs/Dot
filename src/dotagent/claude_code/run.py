@@ -166,6 +166,7 @@ from dotagent.claude_code.renew import (
     seeded,
     session_size,
     teller,
+    write_note_ahead,
 )
 from dotagent.claude_code.session import LimitWindow, read_error_tail, window_refused
 from dotagent.claude_code.stream import (
@@ -238,7 +239,7 @@ from dotagent.process_groups import forget_group, record_group
 from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.secrets import known_secrets
-from dotagent.server import REVIEW_SOURCE
+from dotagent.server import CLI_SOURCE, REVIEW_SOURCE
 from dotagent.skills.types import Skill
 from dotagent.store.db import Store
 from dotagent.store.endings import PREFIX_CUT_SHORT, PREFIX_MODEL_REFUSED
@@ -2458,6 +2459,28 @@ async def _write_whole(store: Store, thread_id: str, session: ChatSession) -> No
         raise
 
 
+def _answered(
+    agent: AgentRun, follow: _Follow, clean: bool, session: ChatSession | None, config: ClaudeCodeConfig
+) -> None:
+    """Log the end of ``agent``'s run, which answered. When the ``session`` it keeps is too long to be resumed, the
+    chat's next run starts a new one from a note of the chat, whatever that run is: the note is begun now (item
+    4275), but for a run of a ``dotx`` command, whose process ends with it."""
+    run: RunRecord = agent.run
+    log.info(
+        "claude_code_run_ended",
+        run_id=run.id,
+        session=follow.session_id,
+        steps=follow.steps,
+        clean=clean,
+        session_tokens=follow.last_input,
+    )
+    if session is not None and renewal_due(session, config.renew_tokens) and run.source != CLI_SOURCE:
+        path: Path = chat_path(run.thread_id)
+        agent.runtime.notes_ahead.start(
+            run.thread_id, partial(write_note_ahead, agent.runtime, run.id, run.thread_id, path)
+        )
+
+
 async def _emit_opening(agent: AgentRun) -> None:
     """Emit the opening events of ``agent``'s run before its model is looked up: the run it resumes (item 1076) with
     its plan (item 1693), and its attached files."""
@@ -2483,6 +2506,8 @@ async def _prepare_session(
     run: RunRecord = agent.run
     tell: Teller = await teller(agent, config)
     shares: bool = run.parent_run_id is None
+    if shares:
+        await runtime.notes_ahead.settled(run.thread_id)
     chat: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(run.thread_id)) if shares else None
     found: ChatSession | None = None if chat is None else placed(chat, earlier)
     if chat is not None and found is None:
@@ -2733,14 +2758,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
         # kept session: it stays for the next run.
         if chat is not None and not kept and following is not None:
             await asyncio.to_thread(forget_chat, run.thread_id)
-    log.info(
-        "claude_code_run_ended",
-        run_id=run.id,
-        session=follow.session_id,
-        steps=follow.steps,
-        clean=clean,
-        session_tokens=follow.last_input,
-    )
+    _answered(agent, follow, clean, session, provider.config)
     # Its lessons are drawn as a run of Dot's own loop's are (item 1694), from the record of its calls.
     return _outcome(follow, answer, run, quiet.finished)
 

@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from dotagent.claude_code.notes_ahead import NotesAhead
 from dotagent.events import EventBus
 from dotagent.llm.types import assistant_message, user_message
 from dotagent.server import routes_runs
@@ -39,7 +40,7 @@ async def test_a_take_back_that_fails_after_the_rewind_leaves_the_receipt_and_th
         raise RuntimeError("the disk went away while the files were put back")
 
     monkeypatch.setattr(routes_runs, "take_back", broken)
-    runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo")
+    runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo", notes_ahead=NotesAhead())
     ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=SimpleNamespace()))
     app = FastAPI()
     app.include_router(routes_runs.rewind_router(ctx))
@@ -89,7 +90,7 @@ async def test_a_revert_whose_files_step_fails_leaves_a_receipt_that_names_the_f
 
     monkeypatch.setattr(routes_runs, "plan_take_back", planned)
     monkeypatch.setattr(routes_runs, "take_back", broken)
-    runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo")
+    runtime = SimpleNamespace(store=store, bus=EventBus(store), undo_dir=tmp_path / "undo", notes_ahead=NotesAhead())
     ctx = cast(ServerContext, SimpleNamespace(runtime=runtime, manager=SimpleNamespace()))
     app = FastAPI()
     app.include_router(routes_runs.rewind_router(ctx))
