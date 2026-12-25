@@ -10,6 +10,7 @@ tests/unit/test_shell_guard_linear.py`` writes them again, from the guard it imp
 line differently writes them again, and says so in its pull request."""
 
 import json
+import platform
 import random
 import re
 import sys
@@ -135,7 +136,11 @@ _LONG_LINES: dict[str, str] = {
     "a group that hands its shells a group": "{ " + "sh;" * 2_500 + "} <<<'{ " + "sh;" * 2_500 + "} <<<1;'",
     "700 inputs of one descriptor": "".join(f"exec 3<<<{at};" for at in range(700)) + "sh /dev/fd/3;" * 500,
 }
-_LONG_LINE_CPU_S: float = 8.0
+# The dearest of these takes 0.7 s of the processor on an Apple silicon Mac. GitHub's Intel Mac, which runs the unit
+# tests side by side on main, needed 8.5 s for the same work on a busy day (run 51724622654) and failed main for no
+# fault of the guard: it gets more room, still far below what a line read in the square of its length takes there.
+_INTEL_MAC: bool = (sys.platform, platform.machine()) == ("darwin", "x86_64")
+_LONG_LINE_CPU_S: float = 20.0 if _INTEL_MAC else 8.0
 
 
 @pytest.mark.parametrize("shape", list(_LONG_LINES))
