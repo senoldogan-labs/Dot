@@ -20,6 +20,7 @@ from dotagent.core.types import FrozenModel
 from dotagent.previews.delivery import describe_asset
 from dotagent.server.context import ServerContext
 from dotagent.store.db import Store
+from dotagent.store.file_writes import FILE_WRITE_TOOLS, written_paths
 from dotagent.store.models import EventRecord, GalleryAsset, GalleryEvent, GalleryKind, SavedOutput
 
 log = get_logger(__name__)
@@ -95,7 +96,9 @@ def _attachment_records(event: EventRecord, run: str) -> Iterator[_Record]:
 
 
 class _FileReceipt(FrozenModel):
-    tool: Literal["write_file", "edit_file", "generate_image"]
+    # A tool of the one file-write list, or generate_image beside it; checked in _tool_records, as the list is
+    # the store's and a Literal here would be a second list of the same names.
+    tool: str
     ok: bool
     ran: bool = True
     refused: bool = False
@@ -114,6 +117,8 @@ def _tool_records(event: EventRecord, run: str) -> Iterator[_Record]:
     except ValidationError:
         log.warning("gallery_tool_receipt_unreadable", event_id=event.id)
         return
+    if receipt.tool not in FILE_WRITE_TOOLS and receipt.tool != "generate_image":
+        return
     if not receipt.ok or not receipt.ran or receipt.refused or receipt.steered:
         return
     message = f"e:{event.id}"
@@ -131,13 +136,15 @@ def _tool_records(event: EventRecord, run: str) -> Iterator[_Record]:
                     name=Path(receipt.target).name or image,
                     generated=True,
                 )
-    elif (
-        receipt.kind == "write"
-        and "\0" not in receipt.target
-        and "***" not in receipt.target  # A redacted action target is not the path the tool wrote.
-        and Path(receipt.target).is_absolute()
-    ):
-        yield _Record("path", receipt.target, run, message, event.ts, path=receipt.target)
+    elif receipt.kind == "write":
+        # One record a path: a call that wrote several files (a patch of two) holds them all in its
+        # target, a line each (``written_paths``, as the files search reads them).
+        written = event.data.get("written_target")
+        target = written if receipt.tool == "opencode_patch" and isinstance(written, str) else receipt.target
+        for path in written_paths(target):
+            # A redacted action target ("***") is not a path the tool wrote.
+            if "\0" not in path and "***" not in path and Path(path).is_absolute():
+                yield _Record("path", path, run, message, event.ts, path=path)
 
 
 def _file_key(record: _Record) -> str:

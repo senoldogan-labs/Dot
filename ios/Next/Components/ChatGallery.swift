@@ -414,7 +414,7 @@ private struct GalleryFilePreview: View {
     }
 }
 
-private struct GalleryQuickLook: UIViewControllerRepresentable {
+struct GalleryQuickLook: UIViewControllerRepresentable {
     let file: URL
 
     final class Source: NSObject, QLPreviewControllerDataSource {

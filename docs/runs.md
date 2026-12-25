@@ -653,15 +653,21 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   stop, stops them and cancels their orders, while a turn that ends on its own leaves them going); a run stored the
   other way, before item 197, reads how they ended from the
   database. An end the database refused (a full disk, say) is tried again every half minute until it is stored, with the
-  event that tells of it and what follows it (the chat's next message). An end recorded while the secrets file
+  event that tells of it and what follows it (the chat's next message). Before the write, the decided end of a run is
+  kept in a private file under `<home>/run-ends/` (item 4086), and removed once the database holds it. A later start,
+  or the look for dead `dotx` commands, stores these ends first, at the time they were decided. An end recorded while
+  the secrets file
   (`<home>/.env`) cannot be read is stored all the same, its answer, what it needs and the words of its error withheld,
   as they cannot be masked of that file's values; the kind of its error stays (item 3723). The row is marked
   `ending` before that write, so the run reads as ending rather than as still working, and
   a Stop does not add a second end. If even that mark is refused, it still reads `ending` from the end this
   process is holding, and a Stop says the end is on its way. A run that could not be started is stored as
-  failed with that event too, so a client that showed it queued sees it end. A run that a crashed daemon left behind is
-  marked as failed the next time Dot starts, as ended at its last event (the runs it delegated before it), and so is one
-  that a `dotx` command left when it died, by the daemon within half a minute when it runs. Either can be resumed, and
+  failed with that event too, so a client that showed it queued sees it end. A run that a crashed daemon left behind
+  without a restorable end is marked as failed the next time Dot starts, as ended at its last event (the runs it
+  delegated before it), and so is one that a `dotx` command left when it died, by the daemon within half a minute when
+  it runs. A restored end is not counted as cut off. With no readable end (the disk refused the file too, say), or
+  if the database still refuses the recovered end, ordinary interruption recovery applies. Either interrupted run
+  can be resumed, and
   so can a run that a shutdown of the daemon cut off; a run of your chat that the daemon's restart, shutdown or crash
   cut off goes on by itself when it starts again, unless what was cut may have paid, sent or posted (item 1854, see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
@@ -987,15 +993,18 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   not written yet is plain text (item 4037). The sheet shows a PDF's pages as pictures the daemon draws with
   Core Graphics (a page more than 20,000 px tall at the width asked is refused rather than drawn, item 386), an image,
   a video or a sound streamed from the Mac, a text file by its format, a CSV or TSV table as a grid (split at its
-  commas, or at its semicolons where a comma marks decimals), and an Office file by its facts; **Open on Mac** opens a
-  document, a picture, a video or a sound in its application (`open`), never a script or a program. A file in This chat
+  commas, or at its semicolons where a comma marks decimals), and a Word, Excel or PowerPoint file in Quick Look, over
+  a copy the phone removes as the sheet closes (item 4246; by its facts when it is too large for the phone); **Open on
+  Mac** opens a document, a picture, a video or a sound in its application (`open`), never a script or a program. A file
+  in This chat
   › Changes opens on its change read by its format (item 2017): a changed file as a diff with its line numbers, a file
   the runs made as the file, an image or a PDF as the file it is now.
   The daemon serves files of the workspace and of the home folder outside hidden folders and outside `~/Library`, but
   for the folders cloud drives sync (OneDrive's and the others' in `~/Library/CloudStorage`, iCloud Drive's in
   `~/Library/Mobile Documents`), judged once links are followed; for another file it says why not. The routes are `GET
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/page` (a PDF's page as a PNG), `GET
-  /api/files/image`, `GET /api/files/media`, `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the
+  /api/files/image`, `GET /api/files/media`, `GET /api/files/download?path=` (a Word, Excel or PowerPoint file whole,
+  item 4246), `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the
   Finder; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named
   in: a bare or relative name then first matches the paths that chat's runs wrote or read, then the same name in the
   folders its commands ran in or named, still under the same place rules, so a file made outside the workspace opens by

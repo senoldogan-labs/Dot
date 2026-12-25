@@ -194,7 +194,6 @@ class Channels:
         await self._imessage.load()
         await self._router.load()
         feed: Subscription = await self._stack.enter_async_context(self._runtime.bus.subscribe_kinds(WATCHED_KINDS))
-        self._watcher = asyncio.create_task(_kept_up("watch", partial(self._router.watch, feed)), name="channels-watch")
         self._sweeper = asyncio.create_task(_kept_up("sweep", self._sweep_copies), name="channels-sweep")
         # What a restart cut off is read before a channel is: a message read first would start a run in front of it
         # (item 3880). It is sent once the channel is up, and the start does not wait for Messages.
@@ -203,6 +202,8 @@ class Channels:
         for channel_id, on in self._on.items():
             if on:
                 self._launch(channel_id)
+        watch = partial(self._router.watch, feed, None if notice is None else notice.run_id)
+        self._watcher = asyncio.create_task(_kept_up("watch", watch), name="channels-watch")
         if notice is not None:
             self._teller = asyncio.create_task(self._tell_cut_off("imessage", notice, lost), name="channels-restart")
 

@@ -397,11 +397,24 @@ class ChannelRouter:
 
     # ----- outbound --------------------------------------------------------------------------
 
-    async def watch(self, feed: Subscription) -> None:
+    async def watch(self, feed: Subscription, restart_cut: str | None) -> None:
         """Tell the owner what the events of ``feed`` (:data:`WATCHED_KINDS`) say of the runs of the channels' chats and
         what Dot tells on its own, until cancelled. The tells and the waits held for a channel's window go out when it
         ends, between two events. An event that cannot be told of (its run was deleted, the store failed) is logged and
         the next one still goes."""
+        # Recovery preceded the subscription. Tell only the newly restored ends, not the historical event stream.
+        # Take them once before attempting delivery: an ambiguous send, or another restart, must not resend them.
+        for recovered in self._manager.take_recovered_ends():
+            if recovered.run_id == restart_cut:
+                continue  # The startup notice already covers this cut (item 4263).
+            try:
+                run = await self._store.get_run(recovered.run_id)
+                if run.parent_run_id is None:
+                    channel_id = await self._channel_of(run.thread_id)
+                    if channel_id is not None and self._reachable(channel_id):
+                        await self._tell_finished(channel_id, recovered, run)
+            except Exception:
+                log.exception("recovered_channel_answer_not_told", run_id=recovered.run_id)
         while True:
             try:
                 event: EventRecord = await asyncio.wait_for(feed.queue.get(), self._held_for())
@@ -433,15 +446,7 @@ class ChannelRouter:
         if event.kind == "run_finished":
             # The end of a helper's run is not the chat's: the run that delegated it answers.
             if run.parent_run_id is None:
-                # The ends told on a channel go one at a time, each after the "Stopping the run." of a stop at work on
-                # it (item 2964): the end of a run the stop ended comes while that line is still on its way.
-                async with self._stopping.setdefault(channel_id, asyncio.Lock()):
-                    await self._say_answer(
-                        channel_id,
-                        self._answer(event, run.goal.endswith(UNREAD_NOTE), self._words()),
-                        run.id,
-                        event.data.get("status") == "done",
-                    )
+                await self._tell_finished(channel_id, event, run)
             return
         # A wait for the owner: the first of a window goes at once, and one that comes inside it is held and told when
         # it ends, never dropped (item 611): a run that stays blocked must reach the owner, and a run that leaves a
@@ -450,6 +455,16 @@ class ChannelRouter:
         await self._tell_held()
         if channel_id in self._held_asks:
             log.info("channel_wait_held", channel=channel_id, run_id=root.id)
+
+    async def _tell_finished(self, channel_id: ChannelId, event: EventRecord, run: RunRecord) -> None:
+        """The ends told on a channel go one at a time, after the stop notice of a run at work (item 2964)."""
+        async with self._stopping.setdefault(channel_id, asyncio.Lock()):
+            await self._say_answer(
+                channel_id,
+                self._answer(event, run.goal.endswith(UNREAD_NOTE), self._words()),
+                run.id,
+                event.data.get("status") == "done",
+            )
 
     async def _channel_of(self, thread_id: str) -> ChannelId | None:
         """The channel whose chat the thread ``thread_id`` is, or is a lane of (item 2384: a task that runs beside

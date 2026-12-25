@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import pytest
 import pytest_asyncio
@@ -29,11 +30,21 @@ _PAGES: dict[str, str] = {
 class _Handler(BaseHTTPRequestHandler):
     # While set, /slow is taken and never answered, as a page that never loads.
     hang_slow: bool = False
+    answers: ClassVar[dict[str, str]] = {}
 
     def do_GET(self) -> None:
         path: str = self.path.split("?", 1)[0]
         if path == "/slow" and _Handler.hang_slow:
             threading.Event().wait(60)
+            return
+        if path in _Handler.answers:  # 204, or a download, as an earlier page can answer on the way back
+            download: bool = _Handler.answers[path] == "download"
+            self.send_response(200 if download else 204)
+            if download:
+                self.send_header("Content-Disposition", "attachment; filename=hello.txt")
+            self.send_header("Content-Length", "5" if download else "0")
+            self.end_headers()
+            self.wfile.write(b"hello" if download else b"")
             return
         body: bytes = _PAGES.get(path, "").encode()
         self.send_response(200 if path in _PAGES else 404)
@@ -67,7 +78,7 @@ async def browser() -> AsyncIterator[Browser]:
 
 @pytest_asyncio.fixture(loop_scope="module")
 async def page(browser: Browser) -> AsyncIterator[Page]:
-    context = await browser.new_context()
+    context = await browser.new_context(accept_downloads=True)
     opened: Page = await context.new_page()
     yield opened
     await context.close()
@@ -137,3 +148,20 @@ async def test_back_is_not_the_pages_to_redefine(page: Page, site: str) -> None:
 
     assert (step.moved, step.status) == ("page", 200)
     assert page.url == f"{site}/main"
+
+
+@pytest.mark.parametrize("case", ["no content", "download"])
+async def test_back_that_moves_nothing_stays_at_once(page: Page, site: str, case: str) -> None:
+    """A 204 and a download: stayed at once, why said, step not taken (item 4230)."""
+    await page.goto(f"{site}/main")
+    await page.goto(f"{site}/two")
+    _Handler.answers["/main"] = case
+    try:
+        started = time.monotonic()
+        step = await go_back(page, 6000)
+        assert time.monotonic() - started < 5.0
+        assert (step.moved, step.why) == ("stayed", case)
+        assert page.url == f"{site}/two"
+        assert (await go_back(page, 6000)).moved == "stayed"  # again tries the same earlier page
+    finally:
+        _Handler.answers.clear()

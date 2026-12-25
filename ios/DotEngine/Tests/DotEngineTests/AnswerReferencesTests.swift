@@ -104,6 +104,9 @@ final class FileNamingTests: XCTestCase {
         XCTAssertTrue(codeNamesFile("Q3 report.pdf"))
         XCTAssertTrue(codeNamesFile("~/Desktop/My Notes/voice memo.m4a"))
         XCTAssertFalse(codeNamesFile("python main.py"), "a command is no file")
+        XCTAssertTrue(codeNamesFile("Özet raporu.docx"), "a Turkish capital begins a name as any capital does")
+        XCTAssertTrue(codeNamesFile("İstanbul raporu.docx"))
+        XCTAssertFalse(codeNamesFile("the report is ready.docx"), "a sentence in a code span stays text")
         let words: String = "Listen to memo.m4a, watch demo.webm or open shot.png."
         XCTAssertEqual(fileWordRanges(words).map { String(words[$0]) }, ["memo.m4a", "demo.webm", "shot.png"])
     }

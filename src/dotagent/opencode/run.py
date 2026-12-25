@@ -35,6 +35,7 @@ from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from os.path import normpath
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -171,6 +172,10 @@ log = get_logger(__name__)
 
 # The names of OpenCode's tools in Dot's timeline: ``opencode_shell``, ``opencode_edit``, ...
 TOOL_PREFIX: str = "opencode_"
+# OpenCode's own tools that write a file, each asking permission as "edit": ``write`` and ``edit`` for
+# most models, ``patch`` (its input a ``patchText``, no path) for its GPT ones. What a chat wrote is
+# read from these names under the prefix (item 4250).
+EDIT_TOOLS: tuple[str, ...] = ("write", "edit", "patch")
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_-]")
 _EVENT_TEXT_CHARS: int = 4000
 _RISK_RANK: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
@@ -486,15 +491,49 @@ class _Call:
     action: ActionInfo | None = None
     waited_s: float = 0.0
     decision: StepDecision | None = None
+    patch_targets: dict[str, str] = field(default_factory=dict)
     # The call as the chat keeps it, for a tool of OpenCode's own (item 4061).
     stored: ToolCall | None = None
 
-    def asked(self, action: ActionInfo) -> None:
+    def asked(self, action: ActionInfo, resources: tuple[str, ...], directory: Path) -> None:
         """The agent asks to act for this call. OpenCode may ask twice for one call (a folder outside the workspace,
         then the edit itself): the call's action and decision are those of its last ask, the decision only once the
         gate lets it through."""
         self.action = action
         self.decision = None
+        self.patch_targets.clear()
+        targets = action.target.splitlines()
+        if action.kind == "write" and len(targets) == len(resources) == len(set(targets)):
+            # Keep the permission's pre-action names; no resolving paths again after a move or deletion.
+            for resource, target in zip(resources, targets, strict=True):
+                for name in (resource, normpath(str(directory / resource)), target):
+                    if self.patch_targets.setdefault(name, target) != target:
+                        self.patch_targets.clear()
+                        return
+
+
+def _remaining_patch(event: ToolSeen, call: _Call) -> tuple[str, ...] | None:
+    """The permission targets minus what the ordered completion proves is gone; None for unestablished changes."""
+    if (
+        call.action is None
+        or call.action.kind != "write"
+        or call.decision is None
+        or not call.patch_targets
+        or not event.patch_paths
+    ):
+        return None
+    removed: set[str] = set()
+    for source, resource, status in event.patch_paths:
+        old, new = call.patch_targets.get(normpath(source)), call.patch_targets.get(resource)
+        if old is None or new is None:
+            return None
+        if status != "modified" and old != new:
+            return None
+        if status == "deleted" or old != new:
+            removed.add(old)
+        if status != "deleted":
+            removed.discard(new)
+    return tuple(path for path in call.action.target.splitlines() if path not in removed)
 
 
 def step_result(
@@ -505,7 +544,13 @@ def step_result(
     one that never asked has no summary and no action. The secrets Dot holds (``known``) are
     masked in what it says of the call, as they are in the executor's (item 551)."""
     action: ActionInfo | None = None if call.action is None else masked_action(call.action, known)
+    written: JsonObject = {}
+    if name == "opencode_patch" and event.status == "completed":
+        paths = _remaining_patch(event, call)
+        if paths is not None:
+            written["written_target"] = "\n".join(redact_known(path, known) for path in paths)
     return {
+        **written,
         "call_id": event.call_id,
         "tool": name,
         "ok": event.status == "completed",
@@ -1128,7 +1173,7 @@ class _Follow:
             # A step that cannot be told (a path or a line with a NUL character, item 727) is refused, the run goes on.
             await self.refuse(event.request_id, refused.message)
             return
-        call.asked(action)
+        call.asked(action, event.resources, self.directory)
         # An edit that would step on another run at work is refused, as a call of Dot's own tools is (item 301).
         held: str | None = runtime.peers.conflict(self.agent.run.id, action.tool, action)
         if held is not None:

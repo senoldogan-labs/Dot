@@ -185,6 +185,14 @@ extension DaemonAPI {
             route: "/api/files/media", query: fileQuery(path, thread), to: destination, limit: limit)
     }
 
+    /// Copies the document, workbook or presentation at `path` to the file `destination` on the phone (item 4246),
+    /// streamed and stopped at `limit` as ``saveFileMedia(path:thread:to:limit:)`` is: Quick Look opens the copy, as
+    /// it opens a Gallery file's. The Mac refuses any other kind.
+    public func saveDrawnFile(path: String, thread: String? = nil, to destination: URL, limit: Int) async throws(MediaSaveFailure) {
+        try await saveFileTransfer(
+            route: "/api/files/download", query: fileQuery(path, thread), to: destination, limit: limit)
+    }
+
     func saveFileTransfer(route: String, query: [URLQueryItem], to destination: URL, limit: Int) async throws(MediaSaveFailure) {
         _ = try await transfer(route, query: query, to: destination, limit: limit, timeout: 300, on: streamSession)
     }

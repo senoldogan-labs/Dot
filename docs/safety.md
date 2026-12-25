@@ -1502,7 +1502,8 @@ checks hold for such a run, and neither asks you:
   to an MCP server gave it,
   browser profiles (and the copy it keeps for a while of one an older Chrome took over, `<home>/browser-before`, item
   4091), configuration, database, the copies of the database (`[store] backup_dir`, and
-  `<home>/backups-partial` while one is made, item 526) and journals of file changes, nor what Dot keeps of the runs on
+  `<home>/backups-partial` while one is made, item 526), the kept run ends (`<home>/run-ends`, item 4086), and journals
+  of file changes, nor what Dot keeps of the runs on
   your Claude plan (`<home>/claude_code`: the chats' sessions and each run's MCP config with its door's secret) nor the
   workspace's `.claude` folder and `.mcp.json`, which Claude Code would read as a project's settings and servers (item
   1013; a run there is told to read none, so this is the second line). The configuration holds the policy

@@ -37,6 +37,7 @@ _PINNED: dict[int, str] = {
     10: "df4e81f9fc19810d6c979c7ee36a4e23dcae3fcabb7283ee828a20ab89021459",
     11: "6a489e3d1c0b719e5831e8df2fc3534e3a03231ba7cf7614935bc0a6221d5eaa",
     12: "4f61c7e2cbb47a6a1a8abeeeaa1a2cfb1fe19dddd9236f9c04212fe00fea7306",
+    13: "83e34fa659dca70b7078af59268d930a0cb8d78e9be2407b71fe102ec36dfafc",
 }
 
 
@@ -182,8 +183,8 @@ async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_ord
     finally:
         await opened.close()
 
-    assert _version(database) == SCHEMA_VERSION == 12
-    assert _tables_digest(database) == _PINNED[12]
+    assert _version(database) == SCHEMA_VERSION == 13
+    assert _tables_digest(database) == _PINNED[13]
     with sqlite3.connect(database) as migrated:
         tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert "objectives" not in tables
@@ -637,3 +638,34 @@ async def test_a_removed_phone_takes_the_web_push_subscriptions_an_older_dot_kep
     finally:
         left.close()
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
+
+
+async def test_a_version_12_database_has_its_file_indexes_made_again_with_the_one_list(tmp_path: Path) -> None:
+    """Version 13 (item 4250): indexes made under the old two-name list keep their old words, so the new
+    indexes stand under new names with the other engine's write tools in the predicate, and the old are gone."""
+    database: Path = tmp_path / "dot.sqlite3"
+    first: Store = await Store.open(database, tmp_path / "images")
+    await first.close()
+    with sqlite3.connect(database) as legacy:
+        legacy.executescript(
+            """
+            DROP INDEX events_file_write_calls;
+            DROP INDEX events_file_write_results;
+            CREATE INDEX events_file_calls ON events(kind, ts) WHERE kind = 'tool_call' AND CASE
+                WHEN json_valid(data) THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file') ELSE 0 END;
+            CREATE INDEX events_file_results ON events(kind, ts) WHERE kind = 'tool_result' AND CASE
+                WHEN json_valid(data) THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file')
+                AND json_extract(data, '$.ok') = 1 ELSE 0 END;
+            PRAGMA user_version = 12;
+            """
+        )
+    opened: Store = await Store.open(database, tmp_path / "images")
+    await opened.close()
+    assert _version(database) == SCHEMA_VERSION == 13
+    assert _tables_digest(database) == _PINNED[13]
+    with sqlite3.connect(database) as migrated:
+        for name in ("events_file_write_calls", "events_file_write_results"):
+            sql = migrated.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,)).fetchone()[0]
+            assert "'opencode_write'" in sql and "'opencode_edit'" in sql
+        for name in ("events_file_calls", "events_file_results"):
+            assert migrated.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone() is None

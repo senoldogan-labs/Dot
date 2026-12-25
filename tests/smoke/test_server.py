@@ -1699,6 +1699,45 @@ async def test_a_video_the_panel_shows_is_served_in_ranges_and_only_from_where_t
     assert bare.status_code == 401
 
 
+async def test_a_document_the_panel_draws_downloads_by_path_and_no_other_kind_does(
+    live: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    """Item 4246: a document named in an answer had no route that gave its bytes, so the phone showed its facts
+    alone; the download route now takes its path too, for the kinds the panel draws and no other, and only from
+    where the panel shows files. The Gallery's form of the route is unchanged (its own tests)."""
+    document: bytes = tiny_office("Özet raporu.docx", "Özet")
+    folder: Path = runtime.workspace / "reports"
+    await asyncio.to_thread(folder.mkdir, exist_ok=True)
+    await asyncio.to_thread((folder / "Özet raporu.docx").write_bytes, document)
+    await asyncio.to_thread((folder / "notes.txt").write_text, "not a document\n")
+    await asyncio.to_thread((folder / "old.doc").write_bytes, b"\xd0\xcf\x11\xe0" + bytes(64))
+
+    shown: httpx.Response = await live.get("/api/files/preview", params={"path": "reports/Özet raporu.docx"})
+    assert (shown.status_code, shown.json()["preview"]["kind"]) == (200, "document"), shown.text
+    whole: httpx.Response = await live.get("/api/files/download", params={"path": "reports/Özet raporu.docx"})
+    assert (whole.status_code, whole.headers["content-type"], whole.content) == (
+        200,
+        "application/octet-stream",
+        document,
+    )
+    assert "attachment" in whole.headers["content-disposition"]
+
+    # A file of another kind, an Office file that cannot be read, one outside the places shown, and the two forms
+    # of the route mixed are refused.
+    text: httpx.Response = await live.get("/api/files/download", params={"path": "reports/notes.txt"})
+    assert (text.status_code, text.json()["message"]) == (422, "the file is no document the phone opens")
+    old: httpx.Response = await live.get("/api/files/download", params={"path": "reports/old.doc"})
+    assert old.status_code == 422 and "before 2007" in old.json()["message"], old.text
+    outside: httpx.Response = await live.get("/api/files/download", params={"path": "/etc/hosts"})
+    assert (outside.status_code, outside.json()["message"]) == (422, "the file is outside your home folder")
+    mixed: httpx.Response = await live.get(
+        "/api/files/download", params={"path": "reports/Özet raporu.docx", "thread_id": "t", "item_id": "i"}
+    )
+    assert (mixed.status_code, mixed.json()["message"]) == (422, "Choose one file or one item in this chat.")
+    neither: httpx.Response = await live.get("/api/files/download")
+    assert (neither.status_code, neither.json()["message"]) == (422, "Choose one file or one item in this chat.")
+
+
 async def test_a_video_is_sent_as_the_raw_body_and_kept_where_the_json_upload_keeps_it(
     live: httpx.AsyncClient, runtime: Runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:

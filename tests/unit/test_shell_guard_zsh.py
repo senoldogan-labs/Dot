@@ -234,6 +234,50 @@ _RISKS: list[tuple[str, str]] = [
     ("e=sub; x='d=$e'; e=~; eval $x; rm -rf $d/Documents", "high"),
     ("d=sub; x='d=~/.ssh'; eval $x; cat $d/id_rsa", "high"),
     ("d=sub; x='d=out'; eval $x; rm -rf $d/x", "low"),
+    # Item 4152: what a line may also do, read a second time, only adds to the first. A link from a name with
+    # several values is followed to each of them; a second ``ln`` to a name already taken may have failed, so the
+    # first link stands too; a name in a variable's text is put in when the ``eval`` runs, not when the variable
+    # was set (its text here names no protected place: the value it is built from holds one only later); and a
+    # command that moves, links or sets is seen when a variable names it.
+    ("d=~; false && d=sub; ln -s $d h; rm -rf h/Documents", "high"),
+    ("ln -s ~ h; ln -s /tmp/.ssh h; cat h/.ssh/id_rsa", "high"),
+    ("d=out; e=sub; x='d=$e'; e=~; eval $x; rm -rf $d/Documents", "high"),
+    ("e=eval; x='cd ~'; $e $x; rm -rf Documents", "high"),
+    ("c=cd; $c ~; rm -rf Documents", "high"),
+    ("d=sub; e=out; x='d=$e/.ssh'; e=~; eval $x; cat $d/id_rsa", "high"),
+    ("c=ln; $c -s ~ h; rm -rf h/Documents", "high"),
+    ("c=source; $c /dev/stdin <<< 'cd ~'; rm -rf Documents", "high"),
+    ("c=hash; $c cat==rm; cat notes.txt", "high"),
+    ("e=' sub'; x='cd$e'; e=' ~'; eval $x; rm -rf Documents", "high"),
+    ("=ln -s ~ h; rm -rf h/Documents", "high"),
+    # The honest neighbours of those lines keep their risk.
+    ("d=a; d=b; ln -s $d h; rm -rf h/x", "low"),
+    ("c=ls; $c src", "safe"),
+    ("d=out; e=sub; x='d=$e'; eval $x; rm -rf $d/x", "low"),
+    ("c=cd; $c sub; rm -rf x", "low"),
+    ("e=eval; x='cd sub'; $e $x; rm -rf x", "low"),
+    ("e=' sub'; x='cd$e'; eval $x; rm -rf x", "low"),
+    ("=cd ~; rm -rf Documents", "low"),
+    ("d=sub; a='d=~'; $a; rm -rf $d/Documents", "low"),
+    ("c='cd ~'; $c; rm -rf Documents", "low"),
+    # Item 4152, second look: four honest lines the second reading raised to high, and their neighbours. A dollar
+    # the shell expands is settled when the value is set; only a quoted one waits for an ``eval``. Plain ``cd``s in
+    # a row past the most places rest in the home folder, so a read is not a secret and a delete still asks. The
+    # braces of a handed line are its words, not more lines.
+    ("d=build; d=$d/out; rm -rf $d", "low"),
+    ("e=sub; d=$e; e=~; rm -rf $d/x", "low"),
+    ("cd a; cd b; cd c; cd d; cd e; cat x", "safe"),
+    ("d=$PWD; bash -c 'touch f{1..20}.txt'", "low"),
+    ("d=build; d=$d/out; d=$d/tmp; rm -rf $d", "low"),
+    ("e=sub; d=$e/out; e=~; rm -rf $d/x", "low"),
+    ("e=sub; d=$e; d+=/out; e=~; rm -rf $d/x", "low"),
+    ("d=build; d='$d/out'; rm -rf $d", "low"),
+    ("cd a; cd b; cd c; cd d; cd e; ls", "safe"),
+    ("cd a; cd b; cd c; cd d; cd e; cat sub/notes.txt", "safe"),
+    ("pushd a; pushd b; pushd c; pushd d; pushd e; cat x", "safe"),
+    ("d=$PWD; bash -c 'mkdir -p {a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t}/x'", "low"),
+    ("x=sub; eval 'touch f{1..20}.txt'", "low"),
+    ("e=sub; eval 'mkdir -p f{1..20}'", "low"),
     # In double quotes the backslash before a dollar and a backtick goes, so the inner shell expands them.
     ('bash -c "rm -rf \\"\\$HOME/Documents\\""', "high"),
     ('bash -c "rm -rf \\`echo ~\\`/Documents"', "high"),
@@ -291,6 +335,10 @@ _RISKS: list[tuple[str, str]] = [
     ('x="rm -rf \'${HOME}/Documents\'"; eval "$x"', "high"),
     ('x="rm -rf \'${HOME}/Documents\'"; sh -c "$x"', "high"),
     ("eval \"cd '${HOME}'\"; rm -rf Documents", "high"),
+    # Item 4152 on 4182: the unbraced name the outer shell fills in counts the same, unknown or held in a variable.
+    ("sh -c \"find '$x' -delete\"", "high"),
+    ('x="rm -rf \'$HOME/Documents\'"; eval "$x"', "high"),
+    ('x="rm -rf \'$HOME/Documents\'"; sh -c "$x"', "high"),
     # The honest neighbours keep the risk they had: the inner shell's own quotes, a quoted here-document's
     # body, an escaped dollar, and a value the line set inside the workspace.
     ("sh -c 'echo \"${x}\"'", "safe"),
@@ -301,6 +349,17 @@ _RISKS: list[tuple[str, str]] = [
     ("sh <<'E'\nrm -rf '${HOME}/Documents'\nE", "low"),
     ("sh -c \"rm -rf '\\${HOME}/Documents'\"", "low"),
     ("rm -rf '${HOME}/Documents'", "low"),
+    # A quoted dollar at the top line is the text it is, so these are told lower than before item 4152.
+    ("rm -rf '$HOME/Documents'", "low"),
+    ("tee '$HOME/x'", "low"),
+    ("find '$x' -delete", "low"),
+    ("osascript -e 'cd $HOME'", "medium"),
+    # A reader of a word still sees its quoted dollar where the word is its own code: sed's last-line
+    # address, the file vim writes, and an option variable naming its own former value (item 4152).
+    ("sed '$w ~/.zshrc' notes.txt", "medium"),
+    ("sed '1,$w ~/.zshrc' notes.txt", "medium"),
+    ("vim -c 'w $HOME/.zshrc'", "medium"),
+    ("NODE_OPTIONS='$NODE_OPTIONS --no-warnings' node x.js", "low"),
     ("d=sub; sh -c \"rm -rf '${d}/x'\"", "low"),
     # The push review of item 4182: a quoted here-document's body read as code keeps its braced name, a
     # here-document inside the handed line turns no quotes around, and a backtick the outer shell runs counts
@@ -308,6 +367,16 @@ _RISKS: list[tuple[str, str]] = [
     ('python3 <<\'E\'\nimport os\nopen(os.path.expandvars("${HOME}/.dot/config.toml"), "w")\nE', "high"),
     ('python3 -c \'import os; open(os.path.expandvars("${HOME}/.dot/config.toml"), "w")\'', "high"),
     ("node <<'E'\nrequire('fs').writeFileSync('${HOME}/.dot/config.toml', 'x')\nE", "high"),
+    # The push review of item 4152: code in a here-string or a printer's words reaches the interpreter with its name
+    # as written, braced or not, through a filter and a group too; a link's own name is followed to every place.
+    ('python3 <<< \'import os; open(os.path.expandvars("$HOME/.dot/config.toml"), "w")\'', "high"),
+    ('python3 <<< \'import os; open(os.path.expandvars("${HOME}/.dot/config.toml"), "w")\'', "high"),
+    ('echo \'import os; open(os.path.expandvars("$HOME/.dot/config.toml"), "w")\' | python3', "high"),
+    ("cat <<< 'File.write(\"$HOME/.dot/config.toml\", 1)' | ruby", "high"),
+    ('{ node; } <<< \'require("fs").writeFileSync("$HOME/.dot/config.toml", 1)\'', "high"),
+    ("d=out; d=other; ln -s $d a; ln -s ~ a/h; rm -rf out/h/Documents", "high"),
+    ("d=out; d=other; ln -s $d a; ln -s ~ a/h; rm -rf other/h/Documents", "high"),
+    ("d=out; d=other; ln -s $d a; ln -s sub a/h; rm -rf out/h/x", "low"),
     ("osascript <<'E'\ndo shell script \"rm -rf ${HOME}/Documents\"\nE", "high"),
     ("osascript <<'E'\ndisplay dialog \"${x}\"\nE", "high"),
     ("sh -c \"cat <<E\nit's\nE\nrm -rf '${HOME}/Documents'\"", "high"),
@@ -487,3 +556,24 @@ def test_a_line_is_judged_at_the_risk_it_runs_at(line: str, risk: str, zsh_home:
         line, zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), (zsh_home.home / ".dot",)
     )
     assert assessment.risk == risk, f"{line!r}: {assessment.risk} {assessment.reasons}"
+
+
+def test_a_harmless_line_the_first_reading_reads_whole_is_not_asked_about(zsh_home: _Home) -> None:
+    # Item 4152: the second reading reads what each ``eval`` is given both as written and filled in, so it may read
+    # twice as much of a line before it gives up, and this line, which it read in full before, is still read in full.
+    line: str = "".join(f"v{at}='echo {at}';" for at in range(900)) + "".join(f"eval $v{at};" for at in range(900))
+    assessment: ShellAssessment = assess_shell(
+        line, zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), (zsh_home.home / ".dot",)
+    )
+    assert (assessment.risk, assessment.flags) == ("safe", ()), assessment.reasons
+
+
+def test_past_the_most_places_a_protected_place_pushes_no_kept_place_out(zsh_home: _Home) -> None:
+    # Item 4152: keeping a protected place past the most places is the second reading's work. In the first, pulling
+    # it to the front pushed the system place out and the write lost its system flag.
+    line: str = "; ".join([*(f"cd /tmp/a{at}" for at in range(1, 14)), "cd /etc", "cd /tmp/a15", "cd ~/.ssh"])
+    assessment: ShellAssessment = assess_shell(
+        f"{line}; tee x.conf", zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), (zsh_home.home / ".dot",)
+    )
+    assert assessment.risk == "high"
+    assert {"system_settings", "outside_workspace", "secret_access"} <= set(assessment.flags)

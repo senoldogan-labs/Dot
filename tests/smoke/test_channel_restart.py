@@ -12,17 +12,23 @@ import pytest_asyncio
 from channel_stand_ins import PROVIDER, FakeMacos, Osascript, Replies, finish
 from messages_db import MessagesDb
 
+from dotagent.agent.kept_ends import KeptEnd, keep_end
 from dotagent.agent.manager import RunManager
 from dotagent.channels import router as router_module
 from dotagent.channels.handles import STATE_KEY, ImessageState
 from dotagent.channels.inbox import Incoming
+from dotagent.channels.router import THREAD_KEY
 from dotagent.channels.service import Channels
 from dotagent.config import load_config
 from dotagent.core.errors import DesktopError
+from dotagent.core.paths import run_ends_dir
 from dotagent.core.retry import RetryPolicy
 from dotagent.desktop.script import ScriptLanguage
 from dotagent.evals.runner import SCRIPTED_MODEL
+from dotagent.notify.owner import tell_owner
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.store.endings import RESULT_SHUTDOWN, Ending
+from dotagent.store.models import NO_PICKS, RunRecord, RunStatus, ThreadRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -211,3 +217,86 @@ async def test_an_answer_is_sent_again_only_when_it_surely_did_not_go(
     await asyncio.sleep(0.2)
     await daemon.stop()
     assert (osascript.tries, daemon.said) == (tries, ["Sunny."] * arrived)
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["completed", "cut-off"])
+async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, tmp_path: Path, cut: bool) -> None:
+    messages = MessagesDb(tmp_path / "chat.db")
+    messages.chat(PHONE)
+    thread: ThreadRecord = await runtime.store.create_thread("Channel chat", "imessage")
+    await runtime.store.kv_set(f"{THREAD_KEY}imessage", thread.id)
+    run: RunRecord = await runtime.store.create_run(
+        thread.id,
+        "A task",
+        "task",
+        SCRIPTED_MODEL,
+        None,
+        "imessage",
+        None,
+        "standard",
+        None,
+        "yolo",
+        False,
+        None,
+        None,
+    )
+    await runtime.store.set_run_status(run.id, "running")
+    await runtime.store.add_queued(
+        thread.id,
+        "Later task",
+        (),
+        "task",
+        SCRIPTED_MODEL,
+        None,
+        "standard",
+        None,
+        NO_PICKS,
+        "yolo",
+        False,
+        None,
+        "imessage",
+    )
+    answer = RESULT_SHUTDOWN if cut else "Already completed."
+    status: RunStatus = "cancelled" if cut else "done"
+    reason: Ending = "daemon_shutdown" if cut else "finished"
+    expected = _CUT if cut else answer
+    await asyncio.to_thread(
+        keep_end,
+        run_ends_dir(),
+        KeptEnd(
+            run_id=run.id,
+            status=status,
+            result=answer,
+            data={"status": status, "result": answer, "needs": "", "end_reason": reason},
+            reason=reason,
+            finished_at=time.time(),
+        ),
+    )
+    second = Daemon(runtime, messages, tmp_path, Osascript())
+    try:
+        await second.start()
+        assert (await runtime.store.get_run(run.id)).result == answer
+        # The marker follows the recovered ends in the watcher; also wait for the independent cut notice, if any.
+        await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
+        async with asyncio.timeout(3):
+            await _until(
+                lambda: expected in second.said and any("Marker." in text for text in second.said),
+                "the answer and watcher barrier",
+            )
+        assert [text for text in second.said if "Marker." not in text] == [expected]
+        assert {handle for handle, _ in second.osascript.sent} == {PHONE}
+        assert await runtime.store.queue_held(thread.id)
+        assert len(await runtime.store.events_of_kind(run.id, "run_finished", 5)) == 1
+    finally:
+        await second.stop()
+    third = Daemon(runtime, messages, tmp_path, Osascript())
+    try:
+        await third.start()
+        # An inert send through the watcher is a barrier: earlier startup events had their chance to be delivered.
+        await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
+        async with asyncio.timeout(3):
+            await _until(lambda: any("Marker." in text for text in third.said), "the watcher barrier")
+        assert len(third.said) == 1 and answer not in third.said[0]
+        assert len(await runtime.store.events_of_kind(run.id, "run_finished", 5)) == 1
+    finally:
+        await third.stop()

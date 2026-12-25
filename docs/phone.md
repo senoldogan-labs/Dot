@@ -610,7 +610,8 @@ the bot's header.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
-   an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143).
+   an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143), and an office file named
+   in an answer opens there too, with Share and Save to Files (item 4246).
    Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
    selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
@@ -1871,7 +1872,8 @@ beside the old calls, which stay as they were. Their shapes are frozen in
 pin, seen mark or choices; a run of it or of one of its helpers starts, ends or is rewound; its queue, the queue's hold
 or claim; a reaction; a schedule whose runs go on in it; an ask or a draft of its runs
 or their helpers; a helper let go to the background or its report handed; its terminal sessions; a message steered
-into a run (item 4043: the chat draws its task's from the view). Any other step of a run (its tokens, its events, the
+into a run, a hold of the owner's, its end, or a task started beside the chat (items 4043 and 4188: the chat draws
+its task's, hold and all, from the view). Any other step of a run (its tokens, its events, the
 words being written) moves nothing: that comes on the stream. SQLite triggers on those tables move it, in the transaction of the write, whichever
 process writes (a `dotx` command too), and the terminal sessions, which live in the daemon, move it with the same
 statement. Revisions come from one counter for every chat: a chat's revision only grows, not by one, so a client
@@ -2158,9 +2160,10 @@ words that fold to nothing find nothing, and an empty `q` is a 422. A tool's out
 The Files chip of the search on the phone finds the files of the chats by their names: `q` and `limit` as
 above. The answer is a list, newest first, of `{"thread_id", "run_id", "kind", "name", "path", "attachment_id", "at"}`,
 each file once per chat: `kind` `attachment` is a file the owner attached to a message (`attachment_id` its upload,
-`path` its name), `made` one a run wrote or edited with `write_file` or `edit_file` in a call that did its job (`path`
-as the call named it, `~/` for the home folder; a path the call gave relative to its folder stays relative). A helper's
-file stands under the chat and the run that started its line, the chat the owner sees (`run_id`). Every word of `q`,
+`path` its name), `made` one a run wrote or edited with a tool that writes files, Dot's own or the other engine's, in a
+call that did its job (`path` as the call named it, `~/` for the home folder; a path the call gave
+relative to its folder stays relative; a call that named no path, a patch of several files, holds each path its
+result names, but for those the patch says it deleted or moved away). A helper's file stands under the chat and the run that started its line, the chat the owner sees (`run_id`). Every word of `q`,
 folded, must be in the file's name (an attachment) or its path (a file made). The search
 reads the newest 5,000 calls that write or edit a file and the newest 5,000 messages of each kind that carry
 attachments, no further back, so its cost does not grow with the store (items 2039 and 4226); a file older than that is

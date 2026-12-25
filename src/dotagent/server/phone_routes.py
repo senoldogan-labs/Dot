@@ -141,7 +141,7 @@ GET /api/doctor/full
 GET /api/drafts
 GET /api/drafts/{draft_id}
 GET /api/failsafe
-GET /api/files/download # Download an item proven to belong to the requested chat.
+GET /api/files/download # Download a document at a path, or an item proven to belong to the requested chat.
 GET /api/files/image # Show a file preview, or an image checked against this chat's Gallery.
 GET /api/files/media
 GET /api/files/page

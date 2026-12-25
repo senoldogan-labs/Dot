@@ -33,7 +33,8 @@ KEEP_PREFIXES: tuple[str, ...] = (".env", "backups-", "config.toml")
 # The retired meetings feature may have left a signed-in ``meetings-profile``; it is kept, not reopened.
 RESET_DIRS: frozenset[str] = frozenset({
     "browser-incognito", "checks", "downloads", "evals", "held-secrets", "job-replays", "playbooks",
-    "pr_review", "problem-reports", "process-groups", "run-owners", "screenshots", "site-actions",
+    "pr_review", "problem-reports", "process-groups", "run-ends", "run-owners", "screenshots",
+    "site-actions",
     "undo", "uploads", "web-research", "workspace",
 })  # fmt: skip
 # Removed: the emergency stop, the tab ledger and its lock/staging file, a dead daemon's mark; the database

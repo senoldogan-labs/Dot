@@ -38,6 +38,7 @@ class _Response:
     def __init__(self, frame: _Frame, status: int) -> None:
         self.frame = frame
         self.status = status
+        self.headers: dict[str, str] = {}
         self.request = cast(Any, _Request(frame))
 
 
@@ -220,6 +221,23 @@ async def test_a_page_that_never_loads_ends_at_the_limit_and_says_not_to_go_back
     assert _steps(page) == [("Runtime.evaluate", {"expression": "history.back()", "contextId": 7})]
     assert page.listeners == {"framenavigated": [], "response": [], "requestfailed": []}
     assert page.cdp.detached
+
+
+async def test_a_frames_204_waits_as_before() -> None:
+    """Only the main frame's ending says stayed (item 4230): a frame's 204, history standing where it stood,
+    still waits the limit as still loading."""
+
+    def lands(page: _Page, entry_id: int) -> None:
+        page.cdp.history["currentIndex"] += 1  # the step moved nothing, the index stands where it stood
+        page.answered(page.child, 204)
+        page.failed(page.child)
+
+    page = _Page(_MAIN, "http://site.example/frame-c", _history(3, "about:blank", _MAIN, _MAIN, _MAIN), lands)
+
+    with pytest.raises(BrowserError) as failed:
+        await go_back(cast(Any, page), 200)
+
+    assert "still loading" in failed.value.message
 
 
 async def test_a_commit_that_comes_late_is_waited_for() -> None:

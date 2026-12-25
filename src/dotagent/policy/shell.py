@@ -126,8 +126,9 @@ _FD_MARK: str = "\x01"
 # the number a variable of that name was given.
 _DESCRIPTOR_VARIABLE: re.Pattern[str] = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # What stands for a ``$`` zsh does not expand: escaped in double quotes, and any other quoted or escaped one before
-# ``{`` or ``(``, so a literal ``'${commands[cat]::==rm}'`` is not read as the assignment it names (item 4073). It is
-# given back where a word is code, as the shell the word is handed to expands it.
+# a name, ``{`` or ``(``, so a literal ``'${commands[cat]::==rm}'`` is not read as the assignment it names (item
+# 4073) and a quoted ``'$e'`` is told from the ``$e`` the shell expands where it stands (item 4152). It is given
+# back where a word is code, as the shell the word is handed to expands it.
 _LITERAL_DOLLAR: str = "\ue007"
 _NAME: re.Pattern[str] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # An assignment: a variable's name, an element's subscript (``arr[0]=x``) or ``+=``, then the value; and the start of
@@ -1136,16 +1137,20 @@ _AWK_PIPE_OUT: re.Pattern[str] = re.compile(
     r"(?<!\|)\|&?(?!\|)(?!\s*getline)(?:\s*" + _AWK_MARK + r"(?=\s*(?:[;})\n]|$)))?"
 )
 _AWK_PIPE_IN: re.Pattern[str] = re.compile(r"(?:(?:^|(?<=[;{}(\n]))\s*" + _AWK_MARK + r")?\s*\|&?\s*getline")
-_AWK_PRINT: re.Pattern[str] = re.compile(r"(?<![\w$])printf?\b")
+_AWK_PRINT: re.Pattern[str] = re.compile(r"(?<![\w$" + _LITERAL_DOLLAR + r"])printf?\b")
 _AWK_TARGET: re.Pattern[str] = re.compile(r"(?:" + _AWK_MARK + r"|\(\s*" + _AWK_MARK + r"\s*\))")
 _AWK_REGEX_AFTER: str = "(,{};!~&|\n?:"
 # sed's ``w``/``W`` (write) and ``r``/``R`` (read) commands and flags, with the file they name: one that starts a
 # line or follows a command's end (``;``, ``{``, ``}``, ``!``), an address (``$``, a digit, a regex's ``/``) or a flag
-# of ``s``. Each match is tried from the left end of its run of flags alone (item 1945; K1-07 of the code review of
-# 2026-11-19): tried from every digit, a 16,000-digit script took seconds on the event loop. Its matches are those of
+# of ``s``. The address ``$`` stands marked in the word when the line quoted it (``sed '$w file'``, item 4152), so
+# the mark counts as the address it is; the file it names keeps its own marks. Each match is tried from the left
+# end of its run of flags alone (item 1945; K1-07 of the code review of 2026-11-19): tried from every digit, a
+# 16,000-digit script took seconds on the event loop. Its matches are those of
 # ``(?:^|[;{}!$/0-9])[gpiIemM0-9]*\s*([wWrR])\s+([^\n]+)``, which ``tests/unit/test_shell_guard_linear.py`` compares.
 _SED_FILES: re.Pattern[str] = re.compile(
-    r"(?:^[^\S\n]*|^[gpiIemM0-9]++\s*|[;{}!$/][gpiIemM0-9]*+\s*|(?<![gpiIemM0-9])[gpiIemM]*+[0-9][gpiIemM0-9]*+\s*)"
+    r"(?:^[^\S\n]*|^[gpiIemM0-9]++\s*|[;{}!$/"
+    + _LITERAL_DOLLAR
+    + r"][gpiIemM0-9]*+\s*|(?<![gpiIemM0-9])[gpiIemM]*+[0-9][gpiIemM0-9]*+\s*)"
     r"([wWrR])\s+([^\n]+)",
     re.MULTILINE,
 )
@@ -1478,9 +1483,9 @@ class ShellScope:
     builtin's name there is an outside program's. ``descriptors`` are the inputs ``exec`` opened on a descriptor
     (``exec 3<<<'...'``), by descriptor, that a later command may read (``sh <&3``, item 4073). ``left`` is one list for
     every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first.
-    ``filled``: this is the second reading of the line (:func:`_read_twice`), where an ``eval`` also leaves what its
-    line does with its variables put in; ``respelled``, one list for every scope too, is not empty once one was met
-    whose variables make another line of it."""
+    ``filled``: this is the second reading of the line (:func:`_read_twice`), where what it may also do is read too
+    (item 4152); ``respelled``, one list for every scope too, is not empty once such a may-also-be was met in the
+    first reading, which itself is read exactly as before."""
 
     cwds: tuple[Path, ...]
     workspace: Path
@@ -1504,12 +1509,15 @@ class ShellScope:
     # substituted command twice is; the first reading is read exactly as before and keeps no memo.
     handed: dict[tuple[str, str, tuple[object, ...]], tuple[Finding, ...]] = field(default_factory=dict, compare=False)
     ran: dict[tuple[tuple[str, ...], tuple[object, ...]], "ShellScope"] = field(default_factory=dict, compare=False)
+    classes: dict[Path, PathClass] = field(default_factory=dict, compare=False)
+    kept: dict[Path, Flag | None] = field(default_factory=dict, compare=False)
+    landed: dict[tuple[Path, Path, str], Path] = field(default_factory=dict, compare=False)
 
 
 def _scope_key(scope: ShellScope) -> tuple[object, ...]:
     """What of ``scope`` a judgement in it may turn on, for the second reading's memo: every place, value, link and
-    descriptor it holds and how deep it stands. The shared lists are left out: noting a may-also-be is the first
-    reading's work, and the reading budget counts text that is read, so a text met again costs none of it."""
+    descriptor it holds and how deep it stands. The shared lists and caches are left out: noting a may-also-be is
+    the first reading's work, and the reading budget counts text that is read, so a text met again costs none of it."""
     return (
         scope.cwds,
         scope.workspace,
@@ -1525,6 +1533,12 @@ def _scope_key(scope: ShellScope) -> tuple[object, ...]:
         scope.builtins_off,
         scope.descriptors,
     )
+
+
+def _respell(scope: ShellScope) -> None:
+    """Note that the first reading met a may-also-be, so the line is read a second time (:func:`_read_twice`)."""
+    if not scope.filled and not scope.respelled:
+        scope.respelled.append(True)
 
 
 @dataclass(frozen=True)
@@ -1631,14 +1645,15 @@ def _expansion_end(text: str, index: int) -> int:
 
 
 def _expansion_span(text: str, index: int) -> int | None:
-    """Where the braced name or substitution at ``index`` ends, None when neither stands there."""
+    """Where the name or substitution at ``index`` ends, None when neither stands there."""
     if text.startswith("${", index):
         return _expansion_end(text, index)
     if text.startswith("$(", index):
         return min(_closing_paren(text, index + 2) + 1, len(text))
     if text[index : index + 1] == "`":
         return min(_closing_backtick(text, index + 1) + 1, len(text))
-    return None
+    name: re.Match[str] | None = _NAME.match(text, index + 1) if text[index : index + 1] == "$" else None
+    return name.end() if name is not None else None
 
 
 def _single_quoted_step(given: str, index: int, body: bool) -> tuple[int, str, str | None]:
@@ -1755,19 +1770,18 @@ def _filled_documents(
 
 
 def _filled_in(given: str, depth: int, body: bool) -> str:
-    """``given``, a line one shell hands to another, with a braced name or a substitution the outer shell fills in
-    inside the inner line's single quotes written as the expansion it is: in ``sh -c "rm -rf '${HOME}/x'"`` the
+    """``given``, a line one shell hands to another, with a name or a substitution the outer shell fills in
+    inside the inner line's single quotes written as the expansion it is: in ``sh -c "rm -rf '$HOME/x'"`` the
     single quotes are plain characters while the outer shell reads its double quotes, so the inner shell is handed
-    the home folder's path, not the name (item 4182). In a here-document's ``body``, which stands as it is written, a
-    backtick substitution counts the same; in a word it never does, as one the outer shell ran is a stand-in there
-    already, and one that still stands is the inner shell's text. A dollar the outer shell left as text stands marked
-    (``_LITERAL_DOLLAR``) and is not touched, so the inner shell's own quoting still decides it; an unbraced name
-    needs no rewriting, as the inner reading already expands it wherever it stands.
+    the home folder's path, not the name (items 4152, 4182). In a here-document's ``body``, which stands as it is
+    written, a backtick substitution counts the same; in a word it never does, as one the outer shell ran is a
+    stand-in there already, and one that still stands is the inner shell's text. A dollar the outer shell left as
+    text stands marked (``_LITERAL_DOLLAR``) and is not touched, so the inner shell's own quoting still decides it.
     A here-document in the handed line is read by its body: an apostrophe there is text, and turns no quotes
     around for what follows the delimiter, and the body itself is rewritten only where a shell reads it
     (:func:`_body_rewritten`), no deeper than ``_DEEPEST`` nestings. A here-string's word is taken whole, so its
     quotes are no here-document delimiter."""
-    if depth > _DEEPEST or ("${" not in given and "$(" not in given and not (body and "`" in given)):
+    if depth > _DEEPEST or (re.search(r"\$[A-Za-z_({]", given) is None and not (body and "`" in given)):
         return given
     out: list[str] = []
     quote: str | None = None
@@ -1813,19 +1827,28 @@ def _assess_handed_line(given: str, scope: ShellScope, outer_filled: _Filled) ->
     """Judge a line one shell hands to another (a ``-c`` string, a ``trap`` or ``eval`` line, the text a shell
     reads): as it is written first, exactly as it was judged before item 4182, and then, where the outer shell
     filled its names in (``outer_filled``) and the rewriting differs, as :func:`_filled_in` writes it, so the
-    second reading only adds findings and nothing the first showed is lost to a rewritten text. A line a variable
-    holds whole (``x="rm -rf '${HOME}/x'"; sh -c "$x"``) is judged as the value it holds too: the name was filled
-    in when the variable was set, and the quotes around the path are the inner shell's."""
+    second reading only adds findings and nothing the first showed is lost to a rewritten text; and in item
+    4152's second reading as each of its variables makes it, its braces words of the line, not more lines. A line
+    a variable holds whole (``x="rm -rf '${HOME}/x'"; sh -c "$x"``) is judged as the value it holds too: the name
+    was filled in when the variable was set, and the quotes around the path are the inner shell's."""
     key: tuple[str, str, tuple[object, ...]] | None = (given, outer_filled, _scope_key(scope)) if scope.filled else None
     if key is not None and key in scope.handed:
         return list(scope.handed[key])
     findings: list[Finding] = _assess_all(given, scope)
-    if outer_filled and (rewritten := _filled_in(given, 0, outer_filled == "body")) != given:
-        findings.extend(_assess_all(rewritten, scope))
+    line: str = _filled_in(given, 0, outer_filled == "body") if outer_filled else given
+    if line != given:
+        findings.extend(_assess_all(line, scope))
     if _VARIABLE.fullmatch(given.strip()):
         for value in _expansions(given.strip(), scope) or []:
             if value != given.strip():
                 findings.extend(_assess_handed_line(value, scope, "word"))
+    if scope.filled:
+        spellings: list[str] = [
+            spelled for spelled in _spellings(line, scope, unbrace=False)[0] or () if spelled != line
+        ]
+        findings.extend(found for spelled in spellings[:_MOST_PLACES] for found in _assess_all(spelled, scope))
+        if len(spellings) > _MOST_PLACES:
+            findings.append(_unknown("hands a shell more lines than can be judged"))
     if key is not None:
         scope.handed[key] = tuple(findings)
     return findings
@@ -2228,7 +2251,8 @@ def _escaped_piece(command: str, index: int, quote: str | None) -> _ReadPiece:
     escaped: str = command[index + 1 : index + 2]
     if escaped == "\n":
         return _ReadPiece(index + 2, None, quote)
-    if escaped == "$" and command[index + 2 : index + 3] in ("{", "("):
+    following: str = command[index + 2 : index + 3]
+    if escaped == "$" and (following in ("{", "(") or following.isalpha() or following == "_"):
         return _ReadPiece(index + 2, _LITERAL_DOLLAR, quote, ends_variable=True, attached=True)
     if quote == '"' and escaped in ("$", "`"):
         # The shell takes the backslash away here: a shell the word is handed to as code expands what stands after it.
@@ -2256,14 +2280,15 @@ def _ansi_piece(command: str, index: int) -> _ReadPiece:
     end: int = index + 2
     while end < len(command) and command[end] != "'":
         end += 2 if command[end] == "\\" else 1
-    text: str = shlex.quote(re.sub(r"\$(?=[{(])", _LITERAL_DOLLAR, ansi_c_text(command[index + 2 : end])))
+    text: str = shlex.quote(re.sub(r"\$(?=[{(\w])", _LITERAL_DOLLAR, ansi_c_text(command[index + 2 : end])))
     return _ReadPiece(end + 1, text.translate(_HIDE_OPERATORS))
 
 
 def _word_piece(command: str, index: int, quote: str | None, attached: bool) -> _ReadPiece | None:
     char: str = command[index]
     if quote == "'":
-        literal: bool = char == "$" and command[index + 1 : index + 2] in ("{", "(")
+        following: str = command[index + 1 : index + 2]
+        literal: bool = char == "$" and (following in ("{", "(") or following.isalpha() or following == "_")
         shown: str = _LITERAL_DOLLAR if literal else char.translate(_HIDE_OPERATORS)
         return _ReadPiece(index + 1, shown, None if char == quote else quote)
     if char == "\\":
@@ -2918,11 +2943,10 @@ def _brace_words(word: str) -> list[str]:
     return words
 
 
-def _spellings(raw: str, scope: ShellScope) -> tuple[list[str] | None, bool]:
-    """:func:`_expansions` and whether it gave up for want of room: more spellings (variables, braces) than
-    :data:`_MOST_VALUES`, as against a part only the running line knows. A part only the running line knows (a variable
-    nothing set, a substitution's stand-in) is one opaque spelling and the rest is still counted: it fills nothing in,
-    and a word of 128 spellings with it in front hides what it hides without it."""
+def _spelled_once(raw: str, scope: ShellScope, *, unbrace: bool = True) -> tuple[list[str] | None, bool]:
+    """``raw`` with its variables put in once; a value still naming one is given back in the second reading. A line
+    handed to a shell is spelled with its braces left in (``unbrace`` false): they are its words, not more lines
+    (item 4152)."""
     pieces: list[tuple[str, ...]] = []
     last: int = 0
     unknown: bool = False
@@ -2937,13 +2961,44 @@ def _spellings(raw: str, scope: ShellScope) -> tuple[list[str] | None, bool]:
         values = [value + choice for value in values for choice in choices]
         if len(values) > _MOST_VALUES:
             return None, True
-    spelled: list[str] | None = _unbraced(values)
+    spelled: list[str] | None = _unbraced(values) if unbrace else values
     if spelled is None:
         return None, True
     if unknown:
         return None, False
     expanded: list[str] = [tilded for value in spelled for tilded in _tilde(value, scope)]
-    return (None if any("$" in value for value in expanded) else expanded), False
+    return (None if any("$" in value for value in expanded) and not scope.filled else expanded), False
+
+
+def _spellings(raw: str, scope: ShellScope, *, unbrace: bool = True) -> tuple[list[str] | None, bool]:
+    """:func:`_expansions` and whether it gave up for want of room: more spellings (variables, braces) than
+    :data:`_MOST_VALUES`, as against a part only the running line knows, which is one opaque spelling and the rest
+    is still counted. In the second reading a name in a value's own text is put in as it stands now, a few rounds; a
+    value that cannot be settled so (one naming itself, ``d='$d/out'``) is dropped alone, and the variable's other
+    values stand (item 4152)."""
+    values, gave_up = _spelled_once(raw, scope, unbrace=unbrace)
+    if values is None or not scope.filled:
+        return values, gave_up
+    for _ in range(8):
+        if not any(_VARIABLE.search(value) and _SUBSTITUTED not in value for value in values):
+            break
+        refilled: list[str] = []
+        for value in values:
+            spelled = (
+                [value]
+                if _SUBSTITUTED in value or not _VARIABLE.search(value)
+                else _spelled_once(value, scope, unbrace=unbrace)[0]
+            )
+            if spelled is not None:
+                refilled.extend(spelled)
+        if not refilled:
+            return None, False
+        if len(refilled) > _MOST_VALUES or sum(len(each) for each in refilled) > 16 * 1024:
+            return None, True
+        values = refilled
+    tilded: list[str] = [each for value in values for each in _tilde(value, scope)]
+    kept: list[str] = [value for value in tilded if "$" not in value or _SUBSTITUTED in value]
+    return (kept or None), False
 
 
 def _tilde(value: str, scope: ShellScope) -> list[str]:
@@ -2964,25 +3019,58 @@ def _expansions(raw: str, scope: ShellScope) -> list[str] | None:
     return _spellings(raw, scope)[0]
 
 
-def _through_links(path: Path, links: tuple[tuple[Path, Path], ...]) -> Path:
+def _landed(scope: ShellScope, link: Path, target: Path, current: Path) -> Path:
+    key: tuple[Path, Path, str] = (link, target, str(current)[len(str(link)) :])
+    if key not in scope.landed:
+        scope.landed[key] = kernel_path(Path(os.path.realpath(f"{target}{key[2]}")))
+    return scope.landed[key]
+
+
+def _through_links(path: Path, scope: ShellScope) -> Path:
     """``path`` with a link the line made in front of it replaced by where the link points, link after link."""
     current: Path = path
     for _ in range(8):
         found: tuple[Path, Path] | None = next(
-            ((link, target) for link, target in links if within(current, link)), None
+            ((link, target) for link, target in scope.links if within(current, link)), None
         )
         if found is None:
             return current
-        link, target = found
-        current = kernel_path(Path(os.path.realpath(f"{target}{str(current)[len(str(link)) :]}")))
+        current = _landed(scope, *found, current)
     return current
 
 
 def _located(value: str, cwd: Path, scope: ShellScope) -> Path:
-    return _through_links(expand_path(value, cwd), scope.links)
+    return _through_links(expand_path(value, cwd), scope)
+
+
+def _located_many(value: str, cwd: Path, scope: ShellScope) -> list[Path]:
+    """Where ``value`` may land: the one place :func:`_located` gives, and in the second reading the path itself
+    and every target of every link in front of it (item 4152), past :data:`_MOST_PLACES` a protected location."""
+    if not scope.filled:
+        return [_located(value, cwd, scope)]
+    seen: dict[Path, None] = {expand_path(value, cwd): None}
+    queue: list[Path] = list(seen)
+    for current in queue:  # places found are appended, and read in their turn
+        for link, target in scope.links:
+            if not within(current, link):
+                continue
+            landed: Path = _landed(scope, link, target, current)
+            if landed in seen:
+                continue
+            if len(seen) >= _MOST_PLACES:
+                return [*seen, scope.protected[0] if scope.protected else Path.home()]
+            seen[landed] = None
+            queue.append(landed)
+    return list(seen)
 
 
 def _class_of(path: Path, scope: ShellScope) -> PathClass:
+    if path not in scope.classes:
+        scope.classes[path] = _class_once(path, scope)
+    return scope.classes[path]
+
+
+def _class_once(path: Path, scope: ShellScope) -> PathClass:
     """The class of a resolved path. A glob is protected when it can reach a protected location, Dot's own when it can
     reach one of Dot's own folders, and is otherwise judged by the directory it starts from."""
     if not any(char in part for part in path.parts for char in _GLOB_CHARS):
@@ -3003,7 +3091,7 @@ def _path_classes(raw: str, scope: ShellScope) -> list[PathClass] | None:
     values: list[str] | None = _expansions(raw, scope)
     if values is None:
         return None
-    return [_class_of(_located(value, cwd, scope), scope) for value in values for cwd in scope.cwds]
+    return [_class_of(p, scope) for v in values for cwd in scope.cwds for p in _located_many(v, cwd, scope)]
 
 
 def _path_class(raw: str, scope: ShellScope) -> PathClass:
@@ -3027,11 +3115,12 @@ def _known_paths(raws: list[str], scope: ShellScope) -> list[str]:
     """The paths ``raws`` name from each directory the line may be in, as far as the line shows them: a word only the
     running line knows names none, and neither does a terminal or ``/dev/null``."""
     return [
-        str(_located(value, cwd, scope))
+        str(place)
         for raw in raws
         if raw not in _QUIET_TARGETS
         for value in _expansions(raw, scope) or []
         for cwd in scope.cwds
+        for place in _located_many(value, cwd, scope)
     ]
 
 
@@ -3060,7 +3149,7 @@ def _places(raw: str, scope: ShellScope) -> list[Path]:
     values: list[str] | None = _expansions(raw, scope)
     if values is None:
         return [Path.home()]
-    return [_located(value, cwd, scope) for value in values for cwd in scope.cwds]
+    return [place for value in values for cwd in scope.cwds for place in _located_many(value, cwd, scope)]
 
 
 # The builtins that move the line to the folder they are given: zsh's ``chdir`` is its ``cd``.
@@ -3120,10 +3209,22 @@ def _home_places(scope: ShellScope) -> list[Path]:
 
 
 def _with_places(scope: ShellScope, places: list[Path]) -> ShellScope:
-    """``scope`` in the directories ``places``; past ``_MOST_PLACES`` of them, the home folder stands for the rest."""
+    """``scope`` in ``places``; past ``_MOST_PLACES`` the home folder stands for the rest, so a read there is no
+    secret and a delete or a write still asks (plain ``cd``s in a row double the places; item 4152). In the second
+    reading a protected or Dot place among them is kept, wherever it stood, so the rest never pushes one out; the
+    first reading keeps the places it always kept, so nothing it showed is lost to the keeping."""
     cwds: tuple[Path, ...] = tuple(dict.fromkeys(places))
     if len(cwds) > _MOST_PLACES:
-        cwds = (*cwds[: _MOST_PLACES - 1], Path.home())
+        kept: list[Path] = []
+        if scope.filled:
+            for locations in (scope.protected, scope.dot_paths):
+                found: Path | None = next(
+                    (place for place in cwds if any(within(place, location) for location in locations)), None
+                )
+                if found is not None and found not in kept:
+                    kept.append(found)
+        kept.extend(place for place in cwds if place not in kept)
+        cwds = (*kept[: _MOST_PLACES - 1], Path.home())
     return replace(scope, cwds=cwds)
 
 
@@ -3146,12 +3247,27 @@ def _kept_values(held: tuple[str, ...]) -> tuple[str, ...]:
     return (_SEVERAL if any(_SEVERAL in value for value in held) else _SUBSTITUTED,)
 
 
+def _code_text(raw: str) -> bool:
+    """Whether ``raw`` may be text a later ``eval`` runs, its names put in only then (``x='cd$e'``; item 4152)."""
+    return bool(_VARIABLE.search(raw))
+
+
 def _assigned(scope: ShellScope, name: str, raws: list[str]) -> ShellScope:
     """``scope`` with ``name`` also holding the values of ``raws`` (as :func:`_expansions` gives them, a stand-in for
     one only the running line knows); a variable keeps every value the line gave it. What it holds may be run as code
-    later (``eval $x``), so a dollar the line quoted counts as one."""
+    later (``eval $x``), so the raw text of a value whose dollar the line quoted is kept too; one the shell expands
+    is settled where it is set (``d=$d/out``; item 4152). In the second reading the raw text stands alone, without
+    the expansion of it beside it as another value it may hold: a name in it is put in where the text is used
+    (:func:`_spellings`), with every value it may hold by then, and the two together made each use of the variable
+    choose between the text and its expansion afresh (``a='eval $b; eval $b'`` nested, item 4152)."""
     values: list[str] = []
-    for raw in map(_as_code, raws):
+    for given in raws:
+        raw: str = _as_code(given)
+        if _LITERAL_DOLLAR in given:
+            _respell(scope)
+            if scope.filled:
+                values.append(raw)
+                continue
         values.extend(_expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED])
     held: tuple[str, ...] = tuple(dict.fromkeys([*scope.variables.get(name, ()), *values]))
     return replace(scope, variables={**scope.variables, name: _kept_values(held)})
@@ -3162,10 +3278,25 @@ def _appended(scope: ShellScope, name: str, raw: str) -> ShellScope:
     ``K=~/.s; K+=sh`` holds ``~/.ssh``, not ``~/.s`` or ``sh``): every value ``name`` may hold joined with every value
     of ``raw``, the old values kept too. A variable nothing set holds what the daemon's environment gives it, else a
     part only the running line knows."""
+    given: str = raw
     raw = _as_code(raw)
     before: tuple[str, ...] = _held(name, scope) or (_SUBSTITUTED,)
     added: list[str] = _expansions(raw, scope) or [_SEVERAL if _SEVERAL in raw else _SUBSTITUTED]
     joined: list[str] = [old + new for old in before for new in added]
+    # As in ``_assigned``: only a quoted dollar waits for an ``eval``. Where the old value is the code text and the
+    # appended part was settled where it stands, the joined code text holds that settled part, not its raw names.
+    code_old: list[str] = [old for old in before if _code_text(old) and _SUBSTITUTED not in old]
+    if _LITERAL_DOLLAR in given or code_old:
+        _respell(scope)
+        if scope.filled:
+            # As in ``_assigned``, the joined code text stands alone for the values it is joined from: their
+            # expansions are read where the text is used, not kept beside it as values it may also hold.
+            joined = (
+                [old + raw for old in before]
+                if _LITERAL_DOLLAR in given
+                else [old + new for old in before if old not in code_old for new in added]
+                + [old + new for old in code_old for new in added]
+            )
     held: tuple[str, ...] = tuple(dict.fromkeys([*scope.variables.get(name, ()), *joined]))
     return replace(scope, variables={**scope.variables, name: _kept_values(held)})
 
@@ -3206,11 +3337,24 @@ def _linked(scope: ShellScope, args: list[str]) -> ShellScope:
         pairs = [(target, f"{operands[-1]}/{Path(target).name}") for target in operands[:-1]]
     made: list[tuple[Path, Path]] = []
     for target, link in pairs:
-        for place in _places(link, scope):
+        values: list[str] | None = _expansions(target, scope)
+        if values is None or len(set(values)) > 1:
+            _respell(scope)  # the link may point at each value (item 4152)
+        named: list[str] | None = _expansions(link, scope)
+        itself: list[Path] = [expand_path(value, cwd) for value in named or [] for cwd in scope.cwds]
+        taken: bool = any(place == link for place in itself for link, _ in scope.links)
+        if taken and not any(name in ("-f", "--force") for name, _ in options):
+            _respell(scope)  # a name already taken: this ``ln`` may have failed (item 4152)
+        places: list[Path] = (
+            [Path.home()]
+            if named is None
+            else [place for v in named for cwd in scope.cwds for place in _located_many(v, cwd, scope)]
+        )
+        for place in places:
             where: Path = place / Path(target).name if place.is_dir() and not place.is_symlink() else place
-            values: list[str] | None = _expansions(target, scope)
             made.extend((where, expand_path(value, where.parent)) for value in (values or [str(Path.home())]))
-    return replace(scope, links=(*scope.links, *made))
+    fresh: list[tuple[Path, Path]] = [pair for pair in dict.fromkeys(made) if pair not in scope.links]
+    return replace(scope, links=(*scope.links, *fresh)) if fresh else scope
 
 
 def _past_modifiers(words: list[str]) -> list[str]:
@@ -3228,31 +3372,6 @@ def _eval_line(args: list[str]) -> str:
     return " ".join(args[1:] if args[:1] == ["--"] else args)
 
 
-def _merged_scope(one: ShellScope, other: ShellScope) -> ShellScope:
-    """The scope that holds what either of ``one`` and ``other`` holds: every place, value, link and descriptor
-    of both, for the two readings of one line (item 4182)."""
-    variables: dict[str, tuple[str, ...]] = {
-        name: tuple(dict.fromkeys((*one.variables.get(name, ()), *other.variables.get(name, ()))))
-        for name in dict.fromkeys((*one.variables, *other.variables))
-    }
-    descriptors: dict[str, tuple[_Source, ...]] = {
-        name: tuple(dict.fromkeys((*dict(one.descriptors).get(name, ()), *dict(other.descriptors).get(name, ()))))
-        for name in dict.fromkeys((*dict(one.descriptors), *dict(other.descriptors)))
-    }
-    merged: ShellScope = replace(
-        one,
-        links=tuple(dict.fromkeys((*one.links, *other.links))),
-        variables=variables,
-        downloaded=tuple(dict.fromkeys((*one.downloaded, *other.downloaded))),
-        decoded=tuple(dict.fromkeys((*one.decoded, *other.decoded))),
-        remapped=one.remapped or other.remapped,
-        path_set=one.path_set or other.path_set,
-        builtins_off=one.builtins_off or other.builtins_off,
-        descriptors=tuple(descriptors.items()),
-    )
-    return _with_places(merged, [*one.cwds, *other.cwds])
-
-
 def _line_scope(line: str, scope: ShellScope) -> ShellScope:
     """The scope ``line`` leaves when the shell runs it in place (``eval``): its simple commands in turn, as
     written and with what the outer shell filled in counting in its single quotes (item 4182), the two readings
@@ -3268,7 +3387,7 @@ def _line_scope(line: str, scope: ShellScope) -> ShellScope:
             words, _, _, _, _ = _split_redirects(segment, ())
             state = _next_scope(words, state)
         states.append(state)
-    return states[0] if len(states) == 1 else _merged_scope(states[0], states[1])
+    return states[0] if len(states) == 1 else _merged_scope(states[0], [states[1]])
 
 
 def _run_by_wrappers(words: list[str], scope: ShellScope) -> tuple[list[str], ShellScope]:
@@ -3369,14 +3488,66 @@ def _scope_run_in_place(words: list[str], scope: ShellScope) -> ShellScope:
     if key is not None and key in scope.ran:
         return scope.ran[key]
     left: ShellScope = _line_scope(line, scope)
-    spellings: list[str] = [spelled for spelled in _expansions(line, scope) or () if spelled != line]
-    if spellings and not scope.filled:
-        scope.respelled.append(True)
+    spellings: list[str] = [spelled for spelled in _spellings(line, scope, unbrace=False)[0] or () if spelled != line]
+    if spellings:
+        _respell(scope)
     for spelled in spellings if scope.filled else ():
         left = _line_scope(spelled, left)
     if key is not None:
         scope.ran[key] = left
     return left
+
+
+_STATE_COMMANDS: frozenset[str] = _CHANGES_FOLDER | _DECLARERS | frozenset(
+    ("ln", "eval", "source", ".", "alias", "hash", "disable", "enable", "set", "unset", "read", "printf", "print",
+     "let", "shift", "exec", "trap", "for", "select", "foreach", "popd")
+)  # fmt: skip
+
+
+def _merged_scope(base: ShellScope, others: list[ShellScope]) -> ShellScope:
+    """``base`` with everything each of ``others`` may have set up beside it: every place, value, link and
+    descriptor of each, for the readings of one line (items 4152, 4182)."""
+    variables: dict[str, tuple[str, ...]] = dict(base.variables)
+    descriptors: dict[str, tuple[_Source, ...]] = dict(base.descriptors)
+    for other in others:
+        for name, held in other.variables.items():
+            variables[name] = _kept_values(tuple(dict.fromkeys([*variables.get(name, ()), *held])))
+        for name, sources in other.descriptors:
+            descriptors[name] = tuple(dict.fromkeys([*descriptors.get(name, ()), *sources]))
+    merged: ShellScope = replace(
+        base,
+        variables=variables,
+        descriptors=tuple(descriptors.items()),
+        links=tuple(dict.fromkeys([*base.links, *(link for other in others for link in other.links)])),
+        downloaded=tuple(dict.fromkeys([*base.downloaded, *(path for other in others for path in other.downloaded)])),
+        decoded=tuple(dict.fromkeys([*base.decoded, *(path for other in others for path in other.decoded)])),
+        remapped=base.remapped or any(other.remapped for other in others),
+        path_set=base.path_set or any(other.path_set for other in others),
+        builtins_off=base.builtins_off or any(other.builtins_off for other in others),
+    )
+    return _with_places(merged, [*base.cwds, *(cwd for other in others for cwd in other.cwds)])
+
+
+def _named_state(rest: list[str], assigned: ShellScope) -> ShellScope | None:
+    """The scope ``rest`` leaves where a name may give a command that moves, links or sets (``c=cd; $c ~``)."""
+    head: str = rest[0]
+    braced: list[str] = _brace_words(head)
+    names: list[str] | None = _expansions(head, assigned)
+    # ``=ln`` runs the external ``ln`` and still makes the link; ``=cd`` cannot move this shell. A name holding
+    # several words is one missing command in zsh, not the words, and an expanded word is no assignment.
+    spellings: list[list[str]] = ([braced] if len(braced) > 1 else []) + ([[head[1:]]] if head == "=ln" else [])
+    spellings += [[name] for name in names or [] if names != [head] and len(name.split()) == 1]
+    state: list[list[str]] = [w for w in spellings if _program(w[0]) in _STATE_COMMANDS or w[0] == "."]
+    if not state:
+        return None
+    _respell(assigned)
+    if not assigned.filled:
+        return None
+    others: list[ShellScope] = [_next_scope([*words, *rest[1:]], assigned) for words in state[:_MOST_PLACES]]
+    if len(state) > _MOST_PLACES:
+        rest_place: Path = assigned.protected[0] if assigned.protected else Path.home()
+        others.append(_with_places(assigned, [*assigned.cwds, rest_place]))
+    return _merged_scope(assigned, others)
 
 
 def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
@@ -3392,12 +3563,12 @@ def _next_scope(words: list[str], scope: ShellScope) -> ShellScope:
         return _assigned(scope, plain[1], plain[3:] if plain[2:3] == ["in"] else [_SUBSTITUTED])
     if plain[0] in _DECLARERS:
         return _assign_words(scope, plain[1:])
-    count: int = 0
-    while count < len(plain) and _ENV_ASSIGNMENT.fullmatch(plain[count]):
-        count += 1
+    count: int = len(list(takewhile(_ENV_ASSIGNMENT.fullmatch, plain)))
     assigned: ShellScope = _assign_words(scope, plain[:count])
     rest: list[str] = _past_modifiers(plain[count:])
     command: str = _program(rest[0]) if rest else ""
+    if rest and (named := _named_state(rest, assigned)) is not None:
+        return named
     if command == "eval" or rest[:1] in (["source"], ["."]):
         return _scope_run_in_place(rest, assigned)
     if command in _CHANGES_FOLDER:
@@ -3529,6 +3700,13 @@ _STRONGER_PLACES: frozenset[PathClass] = frozenset({"protected", "dot", "system"
 
 
 def _kept_places(paths: list[Path], scope: ShellScope) -> list[tuple[Path, Flag]]:
+    missing: list[Path] = [place for place in paths if place not in scope.kept]
+    found: dict[Path, Flag] = dict(_kept_once(missing, scope))
+    scope.kept.update({place: found.get(place) for place in missing})
+    return [(place, flag) for place in paths if (flag := scope.kept[place]) is not None]
+
+
+def _kept_once(paths: list[Path], scope: ShellScope) -> list[tuple[Path, Flag]]:
     """The places among ``paths`` whose change stays on the Mac beyond the run (item 3972), each with its flag: a shell
     start file or a job of launchd. A protected, Dot's own or system place is left to the stronger verdicts."""
     kept: list[tuple[Path, Flag]] = []
@@ -3709,14 +3887,19 @@ def _protected_words(words: list[str], scope: ShellScope, *, climbs: bool = True
     (:func:`_leads_toward_protected`) is a finding too; ``climbs`` is false for a move, which is no step by a ``..``."""
     parts: list[str] = [part for word in words for part in (word, word.partition("=")[2]) if part]
     candidates: list[str] = [*parts, *(part[1:] for part in parts if part.startswith("@") and part != "@-")]
+    # Both, where both hold: a word may name a protected location as it stands and another part of it may only be
+    # known when the line runs (``sh -c 'cat $d/.ssh/id_rsa'``), and neither finding stands for the other.
+    found: list[Finding] = []
     if any(_reaches_protected(candidate, scope) for candidate in candidates):
-        return [_finding("high", ("secret_access",), "names a protected location")]
+        found.append(_finding("high", ("secret_access",), "names a protected location"))
     if any(_leads_toward_protected(candidate, scope, climbs=climbs) for candidate in candidates):
-        return [
+        found.append(
             _maybe_protected(
                 "names a path that may lie in a protected location: part of it is only known when the line runs"
             )
-        ]
+        )
+    if found:
+        return found
     if any(_has_too_many_spellings(candidate, scope) for candidate in candidates):
         return [
             _maybe_protected(
@@ -4283,9 +4466,8 @@ def _fetched_places(command: str, args: list[str], scope: ShellScope) -> list[Pa
 def _located_all(raws: list[str], scope: ShellScope) -> list[Path]:
     """Where each of ``raws`` lands from each directory the line may be in; a word only the running line knows is
     taken as written."""
-    return [
-        _located(value, cwd, scope) for raw in raws for value in _expansions(raw, scope) or [raw] for cwd in scope.cwds
-    ]
+    return [p for raw in raws for v in _expansions(raw, scope) or [raw] for cwd in scope.cwds
+            for p in _located_many(v, cwd, scope)]  # fmt: skip
 
 
 def _carried_download(command: str, args: list[str], scope: ShellScope) -> list[str]:
@@ -4309,7 +4491,7 @@ def _names_one(raw: str, places: tuple[Path, ...], scope: ShellScope, *, under: 
     if not places:
         return False
     paths: list[Path] = [
-        _located(value, cwd, scope) for value in _expansions(raw, scope) or [raw] for cwd in scope.cwds
+        p for v in _expansions(raw, scope) or [raw] for cwd in scope.cwds for p in _located_many(v, cwd, scope)
     ]
     return any(
         _same_file(path, place) or (under and any(_same_file(parent, place) for parent in path.parents))
@@ -4956,9 +5138,9 @@ def _assess_interpreter(command: str, args: list[str], scope: ShellScope, given:
     inline: list[str] = list(line.code)
     if given.text is not None and (not line.operands or line.operands[0] == "-") and not inline:
         inline.append(given.text)
-    # Code in an argument stands with its quoted dollars marked, and is read as written there, so a braced name
-    # for a Dot folder counts as a body's does; a body itself stands as written already (item 4182).
-    code: str = "\n".join([*(_as_code(part) for part in line.code), *inline[len(line.code) :]])
+    # Code in an argument, a here-string or a printer's words stands with its quoted dollars marked, and is read as
+    # written there, so a name for a Dot folder counts as a here-document's does (items 4182, 4152).
+    code: str = _as_code("\n".join(inline))
     runs: Finding = _finding(
         "medium" if inline else "low", (), f"{command} runs {'inline code' if inline else 'a script'}"
     )
@@ -6564,7 +6746,9 @@ def _vim_writes(args: list[str]) -> list[str]:
         for part in command.lstrip(": \t").split("|"):
             found: re.Match[str] | None = re.fullmatch(r"\s*wq?!?\s+(\S+)\s*", part)
             if found is not None and not found.group(1).startswith("!"):
-                writes.append(found.group(1))
+                # Vim expands a name in the file it writes (``-c 'w $HOME/.zshrc'``), so the quoted dollar
+                # the line marked stands plain for it (item 4152).
+                writes.append(_as_code(found.group(1)))
     return writes
 
 
@@ -6734,7 +6918,8 @@ def _option_loads(name: str, value: str) -> tuple[list[str], list[str]] | None:
     folders: list[str] = []
     words: Iterator[str] = iter(value.split())
     for word in words:
-        if word in kept or _LOADS_NOTHING[name].fullmatch(word.replace("_", "-") if name == "NODE_OPTIONS" else word):
+        plain: str = word.replace("_", "-") if name == "NODE_OPTIONS" else word
+        if _as_code(word) in kept or _LOADS_NOTHING[name].fullmatch(plain):
             continue
         load: re.Match[str] | None = _PLAIN_LOAD[name].fullmatch(word)
         if load is None or load.lastgroup is None:
@@ -7540,7 +7725,9 @@ def _past_reading(command: str, scope: ShellScope) -> list[Finding]:
     if scope.depth > _DEEPEST:
         return [_unknown("nests command strings too deeply to judge")]
     if not scope.left:
-        scope.left.append(_READ_TIMES * max(len(command), GUARDED_LINE_CHARS))
+        # The second reading reads a text both as written and filled in, so it may read twice as much before it stops.
+        times: int = _READ_TIMES * (2 if scope.filled else 1)
+        scope.left.append(times * max(len(command), GUARDED_LINE_CHARS))
     scope.left[0] -= len(command) + _READ_EACH
     return [_unknown("hands its shells more text than can be judged")] if scope.left[0] < 0 else []
 
@@ -7619,10 +7806,10 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
 
 
 def _read_twice(text: str, judge: Callable[[ShellScope], list[Finding]], scope: ShellScope) -> list[Finding]:
-    """What ``judge`` finds in a whole line, ``text``: with what each ``eval`` in it leaves as its line is written, and,
-    where the variables of one make another line of it (``x='cd ~'; eval $x``), once more with what that line leaves
-    too. The second reading only adds findings, so nothing the line as written shows is lost to a value put in (item
-    4073), nor is a payment to a part that was not read (:func:`_unread_payment`)."""
+    """What ``judge`` finds in a whole line, ``text``: as written, and, where it may also do what the first reading
+    does not show (items 4073, 4152), once more with that read too. The second reading only adds findings, so nothing
+    the line as written shows is lost to a value put in, nor is a payment to a part that was not read
+    (:func:`_unread_payment`)."""
     findings: list[Finding] = judge(scope)
     if scope.respelled:
         findings = [*findings, *judge(replace(scope, filled=True, left=[]))]
