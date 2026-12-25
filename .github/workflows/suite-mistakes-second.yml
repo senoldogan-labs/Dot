@@ -1,0 +1,59 @@
+# A measurement, on a branch of its own that never merges (ask of 2026-12-25): a second handful of small mistakes in each
+# function under src/, others than the first (suite-mistakes-smoke.yml), and which unit tests notice them
+# (measure/mutants.py). What the first handful says nobody would miss is held against this one.
+name: suite mistakes, second handful
+on:
+  push:
+    branches: [chore/suite-mistakes-second]
+
+permissions:
+  contents: read
+  # The line records are artifacts of another run.
+  actions: read
+
+concurrency:
+  group: suite-mistakes-second
+  cancel-in-progress: true
+
+env:
+  LINES_RUN: "51773731392"
+
+jobs:
+  unit:
+    name: unit ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      # The first handful's smoke half and the team's own checks go on beside this.
+      max-parallel: 8
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lines-linux-*
+          path: ${{ runner.temp }}/lines
+          run-id: ${{ env.LINES_RUN }}
+          github-token: ${{ github.token }}
+      - name: Mistakes, and who notices
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          export PATH="$PWD/.venv/bin:$PATH" VIRTUAL_ENV="$PWD/.venv"
+          mkdir -p "$RUNNER_TEMP/out"
+          # A mistake in the code that ends processes may send this shell a signal.
+          trap '' HUP INT TERM QUIT
+          .venv/bin/python measure/mutants.py --suite unit --lines "$RUNNER_TEMP/lines" --shard "$PART/16" --turn 2 \
+            --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 50
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mistakes-unit2-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14

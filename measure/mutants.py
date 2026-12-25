@@ -288,22 +288,25 @@ def mistaken(function: Function, site: Site) -> CodeType | None:
     return code
 
 
-def chosen(function: Function, by_line: dict[int, set[int]]) -> list[Site]:
-    """At most PER_FUNCTION mistakes on lines that some test runs: half where the fewest tests pass, half anywhere."""
+def chosen(function: Function, by_line: dict[int, set[int]], turn: int) -> list[Site]:
+    """At most PER_FUNCTION mistakes on lines that some test runs: half where the fewest tests pass, half anywhere. Each
+    ``turn`` picks among those the turns before it left."""
     seen: set[tuple[int, str, int]] = set()
     sites = []
     for site in sites_of(function):
         if by_line.get(site.line) and (site.line, site.kind, site.way) not in seen:
             seen.add((site.line, site.kind, site.way))
             sites.append(site)
-    texts = [s for s in sites if s.kind == "text"]
-    others = [s for s in sites if s.kind != "text"]
     key = lambda s: place(function.file, function.classes, function.name, s.line, s.kind, s.way)  # noqa: E731
-    texts = sorted(texts, key=key)[:2]
-    pool = [*others, *texts]
-    rare = sorted(pool, key=lambda s: (len(by_line[s.line]), key(s)))[: PER_FUNCTION // 2]
-    rest = sorted((s for s in pool if s not in rare), key=key)[: PER_FUNCTION - len(rare)]
-    return [*rare, *rest]
+    picked: list[Site] = []
+    for _ in range(turn):
+        sites = [s for s in sites if s not in picked]
+        texts = sorted((s for s in sites if s.kind == "text"), key=key)[:2]
+        pool = [*(s for s in sites if s.kind != "text"), *texts]
+        rare = sorted(pool, key=lambda s: (len(by_line[s.line]), key(s)))[: PER_FUNCTION // 2]
+        rest = sorted((s for s in pool if s not in rare), key=key)[: PER_FUNCTION - len(rare)]
+        picked = [*rare, *rest]
+    return picked
 
 
 # --- the constants of a module ----------------------------------------------------------------------------------------
@@ -379,13 +382,13 @@ def alternatives(pattern: str) -> list[str]:
     return found
 
 
-def changed_values(value: object, seed: tuple) -> list[tuple[str, object]]:
-    """``value`` with a small mistake in it, at most PER_CONSTANT ways."""
+def changed_values(value: object, seed: tuple, most: int) -> list[tuple[str, object]]:
+    """``value`` with a small mistake in it, at most ``most`` ways, always in the same order."""
     out: list[tuple[str, object]] = []
     if isinstance(value, re.Pattern) and isinstance(value.pattern, str):
         ways = sorted(alternatives(value.pattern), key=lambda p: place(*seed, p))
         out = [("alternative", re.compile(p, value.flags)) for p in ways]
-        if value.flags & re.IGNORECASE and len(out) < PER_CONSTANT:
+        if value.flags & re.IGNORECASE and len(out) < most:
             try:
                 out.append(("case", re.compile(value.pattern, value.flags & ~re.IGNORECASE)))
             except re.error:
@@ -403,12 +406,12 @@ def changed_values(value: object, seed: tuple) -> list[tuple[str, object]]:
             if isinstance(value, (set, frozenset)):
                 return []
             words = [str(n) for n in range(len(words))]
-        for gone in sorted(range(len(words)), key=lambda n: place(*seed, words[n]))[:PER_CONSTANT]:
+        for gone in sorted(range(len(words)), key=lambda n: place(*seed, words[n]))[:most]:
             if isinstance(value, dict):
                 out.append(("element", {k: v for n, (k, v) in enumerate(value.items()) if n != gone}))
             else:
                 out.append(("element", type(value)(x for n, x in enumerate(value) if n != gone)))
-    return out[:PER_CONSTANT]
+    return out[:most]
 
 
 # --- running ----------------------------------------------------------------------------------------------------------
@@ -667,7 +670,7 @@ def measure(runner: Runner) -> None:
     def of_function(f: Function) -> Iterator[Job]:
         held = lines.by_line.get(f.file, {})
         there = live.get((f.file, f.first, f.name), [])
-        for site in chosen(f, held):
+        for site in chosen(f, held, options.turn):
             label = {"file": f.file, "in": ".".join((*f.classes, f.name)), "line": site.line, "kind": site.kind}
             tests, left = of_line(held[site.line])
             if not tests or not there or key_of(label) in noticed:
@@ -689,7 +692,9 @@ def measure(runner: Runner) -> None:
         tests, left = of_line({x for file, line in use.places for x in lines.by_line.get(file, {}).get(line, ())})
         if owner is None or not tests:
             return
-        for number, (kind, new) in enumerate(changed_values(value, (module, name))):
+        for number, (kind, new) in enumerate(changed_values(value, (module, name), PER_CONSTANT * options.turn)):
+            if number < PER_CONSTANT * (options.turn - 1):
+                continue
             label = {"file": module.replace(".", "/"), "in": name, "line": number, "kind": f"constant {kind}"}
             # Its number names another element in a run that ordered them by words with an address in them.
             if key_of(label) in noticed and not holds_addresses(value):
@@ -794,6 +799,7 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, required=True)
     parser.add_argument("--only", default="")
     parser.add_argument("--noticed", default="", help="what the other suite's run wrote: what it noticed is left out")
+    parser.add_argument("--turn", type=int, default=1, help="which handful of each function's mistakes")
     parser.add_argument("--each", type=float, default=MOST_SECONDS, help="seconds of tests for one mistake")
     parser.add_argument("files", nargs="*")
     options = parser.parse_args()
