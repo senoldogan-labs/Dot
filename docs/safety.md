@@ -1991,8 +1991,17 @@ event and approval.
 > content to a file with `write_file` and run that file with a short line. In `supervised`, `ask` and `auto` alike
 > that is a refusal of the step, not a question, so the run goes on another way. A `yolo` run and every run while free
 > mode is on read such a line whole and decide it as before; for a `shell` call the daemon's log keeps how long the
-> guard took on it (`shell_guard_long_line`). A shorter line that would still take that long is asked about instead of
-> read to its end: one that may give a command more than four inputs, or hands its shells more than four times its
+> guard took on it (`shell_guard_long_line`). A line of any length whose reading runs past five seconds of the
+> reading thread's own processor time is refused in every mode, yolo and free mode included (item 4251): a short
+> line can nest its reading past any count of characters (an `eval` of a variable that evals twice, level on
+> level), and past the limit it is not judged high and unread — which yolo and free mode would run, a payment
+> behind it included — but refused before anything runs, with one plain sentence: the line is too tangled for the
+> guard to check, write it as several simple ones instead. The limit is the reading thread's own time, so waiting
+> does not count; a slower or busier processor takes longer over the same line, so one near the limit may be refused
+> on one run and judged on another. No ordinary line comes near it (the guard's ordinary commands took 3.4 ms at
+> most, measured 2026-12-25); a line read within it is judged exactly as before. A shorter line that would still
+> take that long is asked about instead of read to its end: one that may give a command more than four inputs, or
+> hands its shells more than four times its
 > length to run (item 4073; where the line is read a second time with the variables of an `eval` filled in, a text
 > handed on again in the same place counts once, item 4152).
 > What git is given to write or to run is read too (item 1301): the file or folder a `git diff|log|show --output`,

@@ -406,10 +406,13 @@ def _fetched(
     command: str, cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
 ) -> bool:
     """Whether ``command``'s output is what other people wrote (item 494), judged again once it has run. Blocking:
-    the guard is a pure reader of the line, so it is judged on a worker thread (item 4211)."""
-    return assess_shell(command, cwd, workspace, protected, dot_paths).fetches or mentions_third_party(
-        command, cwd, workspace
-    )
+    the guard is a pure reader of the line, so it is judged on a worker thread (item 4211). A line read just within
+    its limit before it ran may pass it now (item 4251): it has run, so its output counts as other people's."""
+    try:
+        fetches: bool = assess_shell(command, cwd, workspace, protected, dot_paths).fetches
+    except PolicyDenied:
+        return True
+    return fetches or mentions_third_party(command, cwd, workspace)
 
 
 def build_shell_tool() -> RegisteredTool:
