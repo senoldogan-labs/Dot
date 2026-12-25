@@ -16,6 +16,9 @@ from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.store import db
 from dotagent.store.db import BEFORE_UPGRADE_DIR, SCHEMA_VERSION, Store
 
+# How a database is made is what is tested here: no copy of another test's stands in for it (item 4177).
+pytestmark = pytest.mark.usefixtures("databases_made_by_dot")
+
 # The tables, columns, indexes and triggers of the version, as `_tables_digest` reads them. A new column, index or
 # trigger (added at every open by `db._add_missing_columns`) changes it under the same version: pin the new digest. Any
 # other change of the tables needs a step in `db._MIGRATIONS` under the next version, `SCHEMA_VERSION` raised, and its
