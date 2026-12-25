@@ -1,0 +1,44 @@
+# A trial, never to be merged: the first build on a GitHub Mac takes 540 seconds and the next ones on it 200. Who else
+# uses the processors of a Mac that has just started, and is it over by itself or can it be told to rest?
+name: mac first minutes
+on:
+  push:
+    branches: [chore/mac-first-minutes]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-first-minutes
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.way }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        way: [as it comes, quiet, after a wait]
+    env:
+      WAY: ${{ matrix.way }}
+      XCODE: "26.6"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      - name: XcodeGen
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: The build, watched
+        run: bash measure/watch.sh "$WAY"
