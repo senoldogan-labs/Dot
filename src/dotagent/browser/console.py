@@ -10,6 +10,7 @@ from playwright.async_api import ConsoleMessage
 from playwright.async_api import Error as PlaywrightError
 
 from dotagent.browser.network import hidden_address, hidden_text
+from dotagent.browser.payment_guard import PAYMENT_GUARD_TELL
 
 # The messages a tab keeps, newest last: the last of a page's own run, and no more held in memory.
 KEPT_MESSAGES: int = 100
@@ -38,7 +39,10 @@ def _cut(text: str, limit: int) -> str:
 
 def note_message(kept: deque[ConsoleEntry], message: ConsoleMessage) -> None:
     """Keep ``message``, a line of the page's console, among a tab's; a type that is no level (``dir``, ``table``,
-    ``trace``...) is a plain log line."""
+    ``trace``...) is a plain log line. The payment guard's telling of a stopped press (item 4050) is Dot's own
+    line, not the page's, and is kept nowhere a run reads."""
+    if message.text.startswith(PAYMENT_GUARD_TELL):
+        return
     where = message.location
     kept.append(
         ConsoleEntry(

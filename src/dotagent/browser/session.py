@@ -39,6 +39,7 @@ from playwright.async_api import (
     Browser,
     BrowserContext,
     CDPSession,
+    ConsoleMessage,
     Cookie,
     Dialog,
     Download,
@@ -141,7 +142,7 @@ from dotagent.browser.pages import (
     watch_births,
     watch_downloads,
 )
-from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING, PAYMENT_GUARD_SCRIPT
+from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING, PAYMENT_GUARD_SCRIPT, PAYMENT_GUARD_TELL
 from dotagent.browser.profile_lock import (
     ask_handover,
     handover_asked,
@@ -402,6 +403,9 @@ _PRESSED_OPEN_S: float = 3.0
 _LAUNCH_ERROR_CHARS: int = 900
 # How long a Chrome that was just started may take to draw before it is used all the same (:func:`draws_within`).
 _FIRST_FRAME_S: float = 30.0
+# How long putting the payment guard into a tab just taken in may take before it is left to the next script
+# (item 4050): a page with a question up does not answer, and adoption does not wait on it.
+_GUARD_PUT_TIMEOUT_S: float = 2.0
 # The address Chrome asks of every page to find out which extensions are installed: refused, and not worth a log line.
 _CHROME_PROBE: str = "chrome-extension://invalid/"
 # A page that answered with a bot wall gets this long to pass its own check (a challenge page reloads itself) before
@@ -1556,6 +1560,18 @@ class BrowserSession:
         self._guard_lock: asyncio.Lock = asyncio.Lock()
         self._guard_bound: BrowserContext | None = None
         self._guarded_context: BrowserContext | None = None
+        # In the Chrome of the user the guard is each tab of Dot's own (item 4050): the pages given it, so no
+        # tab of the owner's has it. A tab is given it as it is taken in once a script has run in this
+        # connection (:meth:`_guard_payments` sets ``_script_ran``); before any script no tab of Dot's has it,
+        # as none had before the first script when the guard was the context's, and a page's own late submit
+        # after a press the owner approved is not stopped in silence. Putting it into a page is that page's
+        # lock alone, never the session's: a page whose renderer is busy never answers, and one such popup
+        # stopped every chat while the session's lock was held across it. The pages whose stopped presses are
+        # already heard on their console, so the listener is bound once, before the wait that may not answer.
+        self._payment_guarded_pages: set[Page] = set()
+        self._page_guard_locks: dict[Page, asyncio.Lock] = {}
+        self._guard_listening_pages: set[Page] = set()
+        self._script_ran: bool = False
         self._stopped_presses: dict[Page, int] = {}
         # Chrome's ids of the tabs this session has open in the Chrome of the user, kept in the ledger (item 703) so
         # that a Dot that did not end cleanly has them closed by the next; the writes go one at a time.
@@ -1788,7 +1804,8 @@ class BrowserSession:
             # Nobody clicked Allow a moment ago: a run of a schedule or a watcher does not wait for it again at every
             # call. A run the owner started still waits, as they may be there to click; after the hold, so does this.
             raise BrowserError(
-                f"Chrome's Allow went unanswered {time.monotonic() - unanswered:.0f} s ago, and Dot asks again only "
+                f"a connection to Chrome went unanswered {time.monotonic() - unanswered:.0f} s ago (Allow not "
+                "clicked, or a question open in a tab), and Dot asks again only "
                 f"after {UNANSWERED_HOLD_S:g} s: nobody may be at the Mac. Go on without the browser where you can "
                 "(the web tools read pages), or try the browser again later",
                 {"data_dir": str(self._profile), "hold_s": UNANSWERED_HOLD_S},
@@ -1808,16 +1825,27 @@ class BrowserSession:
                 no_defaults=True,
             )
         except PlaywrightError as error:
-            # A wait that ran out says so: Chrome's Allow was not clicked in time, or Chrome did not answer.
+            # A wait that ran out says so: Chrome's Allow was not clicked in time, or Chrome did not answer. A tab
+            # of the user's with a question up does not answer a new connection either, and the connection waits
+            # the whole limit on it (measured, item 4050), so the error names that too, and Dot does not answer
+            # the question for the user.
             timed_out: bool = isinstance(error, PlaywrightTimeoutError)
             if timed_out:
                 self._unanswered_at = time.monotonic()
             waited: str = f" (no answer within {config.attach_timeout_s:g} s)" if timed_out else ""
+            question: str = (
+                f"; keep a Chrome window open, click Allow when Chrome asks, and check that remote debugging "
+                f"is on ({INSPECT_PAGE})"
+                + (
+                    ". If you already clicked Allow, a question may be open in one of your own tabs in Chrome (or a "
+                    "tab is not responding); answer it there and try again: a tab with a question up does not answer "
+                    "a new connection, and Dot does not answer it for you"
+                    if timed_out
+                    else ""
+                )
+            )
             raise BrowserError(
-                (CHROME_RESTARTED if again else "Chrome did not accept the connection")
-                + waited
-                + f"; keep a Chrome window open, click Allow when Chrome asks, and check that remote debugging is on "
-                f"({INSPECT_PAGE})",
+                (CHROME_RESTARTED if again else "Chrome did not accept the connection") + waited + question,
                 {
                     "data_dir": str(self._profile),
                     "port": endpoint.port,
@@ -1867,8 +1895,13 @@ class BrowserSession:
         context.set_default_timeout(_ms(config.action_timeout_s))
         context.set_default_navigation_timeout(_ms(config.navigation_timeout_s))
         for page in context.pages:
-            # Open before the connection: no tab of a chat unless one is made of it (:meth:`_register`).
-            self._listen_early(page).no_tab()
+            # Open before the connection: no tab of a chat unless one is made of it (:meth:`_register`). In the
+            # Chrome of the user it is their tab, and its questions wait for them (item 4050).
+            early: EarlyEvents = self._listen_early(page)
+            if config.mode == "attach":
+                early.leave()
+            else:
+                early.no_tab()
         context.on("page", self._on_page)
         context.on("dialog", self._on_context_dialog)
         context.on("close", self._on_context_closed)
@@ -1908,6 +1941,10 @@ class BrowserSession:
         self._guarded.clear()
         self._asked_again.clear()
         self._form_frames.clear()
+        self._payment_guarded_pages.clear()
+        self._page_guard_locks.clear()
+        self._guard_listening_pages.clear()
+        self._script_ran = False
         self._kept_out.clear()
         self._orphans.clear()
         self._orphan_checking.clear()
@@ -2126,6 +2163,10 @@ class BrowserSession:
                 await self._empty_incognito()
             await self._clear_session_files()
             self._threads.clear()
+            self._payment_guarded_pages.clear()
+            self._page_guard_locks.clear()
+            self._guard_listening_pages.clear()
+            self._script_ran = False
             self._kept_out.clear()
             self._orphans.clear()
             self._orphan_checking.clear()
@@ -2492,9 +2533,21 @@ class BrowserSession:
     async def _on_context_dialog(self, dialog: Dialog) -> None:
         """A dialog of any page of the context. Listening here keeps Playwright from answering a dialog by itself
         before a page's own listeners are bound (a popup's, as it loads, item 3993): each is then for the page's own
-        listeners (:meth:`_listen_early`, :func:`attach_handlers`). One Playwright names no page for has none, and is
-        answered here, since a page with a dialog up holds up every script put into the whole browser."""
-        if dialog.page is None:
+        listeners (:meth:`_listen_early`, :func:`attach_handlers`). One Playwright names no page for has none, and in
+        Dot's own Chrome is answered here, since a page with a dialog up holds up every script put into the whole
+        browser. In the Chrome of the user it may be their question, and nothing put into the whole browser waits
+        on it any more (item 4050): it is left standing, unlogged, unless a tab of Dot's has a popup Chrome made
+        for it that Playwright has not reported yet (:attr:`Tab.unreported`): a question that popup raises, its
+        opener's script calling ``alert`` on it while it loads, is named no page for either, and left standing it
+        held the click that opened it and the popup with it. Such a question, a leave-site one apart, is answered
+        here as where nothing listens; a question of the owner's own popup raised in that same while is answered
+        too, which ``docs/safety.md`` says."""
+        if dialog.page is not None:
+            return
+        if self._config.mode == "own" or (
+            dialog.type != "beforeunload"
+            and any(tab.unreported for thread in self._threads.values() for tab in thread.tabs)
+        ):
             await answer_unowned_dialog(dialog)
 
     async def _adopt_popup(self, page: Page, early: EarlyEvents, front: _FrontBefore | None) -> None:
@@ -2520,26 +2573,48 @@ class BrowserSession:
         # Nothing is remembered before a first tab of ours: there is nothing to ask Chrome about then.
         if self._lineages:
             target, opener_id = await page_family(page)
-        if early.taken:
-            return  # a tab by now: Dot made it, and has it
-        if by_opener is None:
-            by_opener = self._owner_by_target(opener_id)
-        lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener) or self._pressed_open(page)
-        if lineage is None:
-            if lost is not None:
-                # No chat's, and its opener could not be asked: nothing is held for a decision any more.
-                self._early.pop(page, None)
-                await early.answer()
-                self._popup_lost(lost, page, None)
+        try:
+            if early.taken:
+                return  # a tab by now: Dot made it, and has it
+            if by_opener is None:
+                by_opener = self._owner_by_target(opener_id)
+            lineage: Lineage | None = self._lineage_of(target, opener_id, by_opener) or self._pressed_open(page)
+            if lineage is None:
+                if lost is not None:
+                    # No chat's, and its opener could not be asked: nothing is held for a decision any more. In the
+                    # Chrome of the user its questions are the user's, and are left (item 4050).
+                    self._early.pop(page, None)
+                    if self._config.mode == "attach":
+                        early.leave()
+                    else:
+                        await early.answer()
+                    self._popup_lost(lost, page, None)
+                    return
+                await self._hold_orphan(page, early)
                 return
-            await self._hold_orphan(page, early)
+            self._return_front(front)
+            if not self._lives(lineage):
+                await self._close_let_go(page)
+                return
+            opener_tab: Tab | None = None if by_opener is None or by_opener[0] is not lineage.thread else by_opener[1]
+            await self._take_in(page, lineage, opener_tab)
+        finally:
+            self._popup_reported(target)
+
+    def _popup_reported(self, target: str | None) -> None:
+        """Playwright has reported the popup Chrome made as ``target`` and it is decided: no tab waits for it any
+        more, whoever opened it. Cleared from every tab, not only the opener's thread: a popup whose opener
+        Playwright cannot name, or whose lineage is another thread's, otherwise stays ``unreported`` for its whole
+        life, and a question of the owner's that Playwright names no page for would be answered meanwhile
+        (item 4050)."""
+        if target is None:
             return
-        self._return_front(front)
-        if not self._lives(lineage):
-            await self._close_let_go(page)
-            return
-        opener_tab: Tab | None = None if by_opener is None or by_opener[0] is not lineage.thread else by_opener[1]
-        await self._take_in(page, lineage, opener_tab)
+        for thread in self._threads.values():
+            for tab in thread.tabs:
+                if target in tab.born:
+                    tab.born.discard(target)
+                    tab.born_changed.set()
+                tab.unreported.discard(target)
 
     def _lineage_of(
         self, target: str | None, opener_id: str | None, by_opener: tuple[ThreadTabs, Tab] | None
@@ -2739,8 +2814,8 @@ class BrowserSession:
         (:meth:`_close_unreset`): the owner may have opened it in that Chrome, or had it handed there, and the way
         back of a sign-in is let through as it is for a tab no run drives (item 448). ``browser.allowed_hosts`` is
         not read: that list is for the pages a run opens, and a sign-in the owner is making there is not one. In the
-        Chrome of the user such a page is the owner's own tab, and is not touched: its dialogs are answered as
-        where nothing listens. A blank page is left alone: a tab Dot is making for a thread or a quiet read is one,
+        Chrome of the user such a page is the owner's own tab, and is not touched: its dialogs wait for the owner
+        (item 4050). A blank page is left alone: a tab Dot is making for a thread or a quiet read is one,
         and is registered by whoever made it; one the owner then sends somewhere is no orphan either, so its downloads,
         dialogs and cookie banners are not held as a tab's are, though its requests are judged as every page of that
         Chrome's are. Where it landed is asked again on every navigation of its main frame
@@ -2754,10 +2829,17 @@ class BrowserSession:
             # download it began is dropped with it, not saved for a chat it never named (item 4017): say so.
             _log.info("browser_unowned_page_closed_itself", url=truncate_middle(page.url, _LAUNCH_ERROR_CHARS))
             self._early.pop(page, None)
-            await early.answer()
+            if self._config.mode == "attach":
+                if not early.decided:
+                    early.leave()
+            else:
+                await early.answer()
             return
         if self._config.mode != "own":
-            await early.answer()
+            # The owner's own tab: its questions wait for them (item 4050). A page already decided Dot's, a
+            # quiet read's, keeps the answering it was given.
+            if not early.decided:
+                early.leave()
             return
         # Chrome was asked who opened it in between: a tab Dot was making then is its thread's by now.
         if self._owner_of(page) is not None:
@@ -2909,6 +2991,14 @@ class BrowserSession:
             if self._config.mode == "attach":
                 self._dot_targets.add(tab.target_id)
                 await self._write_ledger()
+                # Every tab of Dot's carries the payment guard alone (item 4050), its current document too, once
+                # a script has run in this connection: a popup that redirected, or one no opener guard reached, is
+                # not left to the next script. Before any script no tab of Dot's has it, as none had before the
+                # first script when the guard was the context's. A guard that cannot go in now (a page that does
+                # not answer within the limit) is logged and tried again by the next script, which fails until it
+                # is in; the tab is not lost over it, and no other chat waits on this page.
+                if self._script_ran:
+                    await self._guard_at_take_in(page)
                 await keep_focused(page)
             else:
                 await self._guard_hops(page)
@@ -2927,6 +3017,23 @@ class BrowserSession:
             self._dispose_held(tab, downloads)
             raise
         return downloads
+
+    async def _guard_at_take_in(self, page: Page) -> None:
+        """Put the payment guard into a tab taken in after a script has run (item 4050), its current document
+        too. A guard that cannot go in now (a page that does not answer within the limit) is logged and tried
+        again by the next script, which fails until it is in; the tab is not lost over it, and no other chat
+        waits on this page."""
+        try:
+            await self._guard_page(page, _GUARD_PUT_TIMEOUT_S)
+            await put_in_every_frame([page], PAYMENT_GUARD_SCRIPT, _GUARD_PUT_TIMEOUT_S)
+        except (BrowserError, PlaywrightError) as error:
+            if page.is_closed():
+                raise
+            _log.warning(
+                "browser_payment_guard_not_put_in",
+                url=truncate_middle(page.url, _LAUNCH_ERROR_CHARS),
+                error=truncate_middle(str(error), _LAUNCH_ERROR_CHARS),
+            )
 
     def _dispose_held(self, tab: Tab, downloads: Sequence[Download]) -> None:
         """Downloads a tab began before it was one, when its setup failed and no caller is handed them (item
@@ -2975,6 +3082,9 @@ class BrowserSession:
         # What was kept out of addresses for this tab goes with it: another tab at the same origin is held to nothing.
         self._kept_out.pop(tab.page, None)
         self._stopped_presses.pop(tab.page, None)
+        self._payment_guarded_pages.discard(tab.page)
+        self._page_guard_locks.pop(tab.page, None)
+        self._guard_listening_pages.discard(tab.page)
         self._orphans.pop(tab.page, None)
         for thread in self._threads.values():
             if tab in thread.tabs:
@@ -5709,20 +5819,74 @@ class BrowserSession:
     async def _guard_payments(self, thread: ThreadTabs) -> None:
         """Put the payment guard (:mod:`dotagent.browser.payment_guard`, item 2976) into every document of the chat's
         tabs, before a script runs there, in every approval mode, yolo and free mode too: a script's press passes no
-        payment's ask. The first script of a browser context also puts it among the context's init scripts, so every
-        document loaded after (a frame, a window a script opens, the next page) has it from its start, and each keeps
-        it for its life, against a timer or a listener a script leaves behind."""
+        payment's ask. In Dot's own Chrome the first script of a browser context also puts it among the context's
+        init scripts, so every document loaded after (a frame, a window a script opens, the next page) has it from
+        its start, and each keeps it for its life, against a timer or a listener a script leaves behind. In the
+        Chrome of the user nothing context-wide is put in (item 4050): a binding waits on every tab of the context,
+        a tab of the owner's with a question up among them, and an init script of the context would enter the
+        owner's tabs. Each tab of Dot's carries the guard alone (:meth:`_guard_page`): the chat's tabs here, and a
+        tab taken in from now on as it is taken in (:meth:`_register`), this call being what says a script has run
+        in the connection."""
         context: BrowserContext = await self._ensure_context()
-        # Each is marked once it is in: a second binding would be refused, and an init script that failed to go in is
-        # tried again by the next call, which fails until it is in.
-        async with self._guard_lock:
-            if self._guard_bound is not context:
-                await context.expose_binding(PAYMENT_GUARD_BINDING, self._press_stopped)
-                self._guard_bound = context
-            if self._guarded_context is not context:
-                await context.add_init_script(PAYMENT_GUARD_SCRIPT)
-                self._guarded_context = context
+        if self._config.mode == "attach":
+            # Each page's own lock, and no session lock: a tab of this chat that does not answer fails this
+            # script within the limit, and no other chat waits on it.
+            for tab in list(thread.tabs):
+                try:
+                    await self._guard_page(tab.page, self._config.action_timeout_s)
+                except PlaywrightError as error:
+                    # A tab that closed meanwhile has no document to guard, as :func:`put_in_every_frame` has it.
+                    if not tab.page.is_closed():
+                        raise BrowserError(
+                            "putting Dot's payment guard into the tab failed: let the page settle and try again",
+                            {"url": tab.page.url, "error": truncate_middle(str(error), _LAUNCH_ERROR_CHARS)},
+                        ) from error
+        else:
+            # Each is marked once it is in: a second binding would be refused, and an init script that failed to
+            # go in is tried again by the next call, which fails until it is in.
+            async with self._guard_lock:
+                if self._guard_bound is not context:
+                    await context.expose_binding(PAYMENT_GUARD_BINDING, self._press_stopped)
+                    self._guard_bound = context
+                if self._guarded_context is not context:
+                    await context.add_init_script(PAYMENT_GUARD_SCRIPT)
+                    self._guarded_context = context
         await put_in_every_frame([tab.page for tab in thread.tabs], PAYMENT_GUARD_SCRIPT, self._config.action_timeout_s)
+        # Only once the guard is in: a first script whose guard could not go in has not run, and a tab taken in
+        # after it must not carry the guard before any script (item 4050).
+        self._script_ran = True
+
+    async def _guard_page(self, page: Page, timeout_s: float) -> None:
+        """Give one tab of Dot's in the Chrome of the user the payment guard for its documents to come, and hear
+        its stopped presses on its console (item 4050). The page's own lock is held, no other's: a page whose
+        renderer is busy never answers ``add_init_script``, and held across the session's lock one such popup
+        stopped every chat. The console listener is bound once, before that wait, so a press stopped in a
+        document the guard already reached is heard however the wait ends. Marked once it is in: an init script
+        that failed to go in, or did not answer within ``timeout_s``, is tried again by the next call, which fails
+        until it is in."""
+        if page in self._payment_guarded_pages:
+            return
+        async with self._page_guard_locks.setdefault(page, asyncio.Lock()):
+            if page in self._payment_guarded_pages:
+                return
+            if page not in self._guard_listening_pages:
+                page.on("console", partial(self._guard_told, page))
+                self._guard_listening_pages.add(page)
+            try:
+                async with asyncio.timeout(timeout_s):
+                    await page.add_init_script(PAYMENT_GUARD_SCRIPT)
+            except TimeoutError as error:
+                raise BrowserError(
+                    "putting Dot's payment guard into the tab took too long: wait for the page to settle and try again",
+                    {"url": page.url, "timeout_s": timeout_s},
+                ) from error
+            self._payment_guarded_pages.add(page)
+
+    def _guard_told(self, page: Page, message: ConsoleMessage) -> None:
+        """A console line of a tab of Dot's: one that begins with the guard's token tells of a stopped press, and
+        nothing else of the page's is read here."""
+        if message.text.startswith(PAYMENT_GUARD_TELL):
+            self._note_stopped(page)
 
     def _press_stopped(self, source: dict[str, object], payload: str) -> None:
         """What the guard in a page tells: it stopped a press a page script made on a control that pays."""
@@ -5730,6 +5894,10 @@ class BrowserSession:
         if not isinstance(page, Page):
             _log.warning("browser_payment_press_stopped_unplaced", told_chars=len(payload))
             return
+        self._note_stopped(page)
+
+    def _note_stopped(self, page: Page) -> None:
+        """Count a stopped press the guard told of in ``page``, however it told it."""
         stopped: int = self._stopped_presses.get(page, 0) + 1
         self._stopped_presses[page] = stopped
         # The page's words are not logged, only that presses were stopped and where; a timer a script left behind may

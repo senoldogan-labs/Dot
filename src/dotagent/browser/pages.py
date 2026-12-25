@@ -96,6 +96,12 @@ class Tab:
     lineage: "Lineage | None" = None
     born: set[str] = field(default_factory=set)
     born_changed: asyncio.Event = field(default_factory=asyncio.Event)
+    # The ids of the tabs Chrome made for the page that Playwright has not reported as a page yet, by the same
+    # telling as ``born`` (item 4050): a question such a tab raises is one Playwright names no page for, and
+    # whose it is is read from here. Unlike ``born`` it is never let go of by a step that waited long enough:
+    # a tab still loading is still Dot's, and its question is still Dot's to answer. It is let go of when the
+    # tab is taken in or destroyed.
+    unreported: set[str] = field(default_factory=set)
     # A login of the password manager was filled into a page of the tab (item 493): no script runs in the tabs of its
     # thread while the tab is open. Going on to another page does not end it: going back can bring the filled page
     # back whole, from Chrome's cache of pages, without loading it again.
@@ -351,6 +357,9 @@ class EarlyEvents:
     async def _leave_download(self, download: Download) -> None:
         """Not saved and not cancelled."""
 
+    async def _leave_dialog(self, dialog: Dialog) -> None:
+        """Not answered and not logged: the question is the owner's, and its words are theirs (item 4050)."""
+
     def take(self) -> tuple[list[Dialog], list[Download]]:
         """For a page that is a tab now, whose handlers are bound next: stop listening, and give what was held."""
         self._page.remove_listener("dialog", self._hear_dialog)
@@ -365,6 +374,14 @@ class EarlyEvents:
         answered as where nothing listens, and its downloads are left alone."""
         self.decided = True
         self._on_dialog, self._on_download = answer_unowned_dialog, self._leave_download
+
+    def leave(self) -> None:
+        """The page is the owner's own, in their Chrome (item 4050): its questions wait for them, held ones too,
+        and its downloads are left alone. The listeners stay, so nothing answers in Dot's place. What was held
+        stays held: a page Dot was making, decided the owner's in the race before it was registered, is taken over
+        by :meth:`take` with its held dialogs answered as a tab's then."""
+        self.decided = True
+        self._on_dialog, self._on_download = self._leave_dialog, self._leave_download
 
     async def answer(self) -> None:
         """:meth:`no_tab`, and the dialogs held so far are answered so too."""
@@ -748,11 +765,14 @@ def _on_target_created(tab: Tab, opened: Callable[[Tab, str, str], None], event:
     opened(tab, target, opener)
     if opener == tab.target_id:
         tab.born.add(target)
+        tab.unreported.add(target)
         tab.born_changed.set()
 
 
 def _on_target_destroyed(tab: Tab, event: object) -> None:
     target: str | None = _text(event, "targetId")
+    if target is not None:
+        tab.unreported.discard(target)
     if target in tab.born:
         tab.born.discard(target)
         tab.born_changed.set()
@@ -761,6 +781,7 @@ def _on_target_destroyed(tab: Tab, event: object) -> None:
 def taken_in(opener: Tab, tab: Tab) -> None:
     """``tab``, which Chrome made for the page of ``opener``, is in its thread now, or closed before it got there."""
     opener.born.discard(tab.target_id)
+    opener.unreported.discard(tab.target_id)
     opener.born_changed.set()
 
 

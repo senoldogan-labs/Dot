@@ -2735,7 +2735,7 @@ async def run_script(
 async def put_in_every_frame(pages: Sequence[Page], script: str, timeout_s: float) -> None:
     """Evaluate ``script``, one that puts something into its document once (item 2976's guard), in every frame of
     ``pages``, all at once, within ``timeout_s``. A frame that is gone, or whose document was replaced meanwhile, is
-    passed over: the next document gets it as an init script of the context. Any other failure raises
+    passed over: the next document gets it as an init script. Any other failure raises
     :class:`BrowserError`, as a frame without it cannot be told apart from one with it."""
     frames: list[tuple[Page, Frame]] = [
         (page, frame) for page in pages if not page.is_closed() for frame in page.frames if not frame.is_detached()
