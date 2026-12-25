@@ -439,6 +439,7 @@ jobs:
           fi
           # Unpacked where dpkg would put it, not installed (item 4270): on a fresh machine dpkg read what is installed
           # and made the manual's index anew, 2 to 5 seconds for 0.3. /bin is a link into /usr and stays one.
+          set -o pipefail
           for deb in "$kept"/*.deb; do
             dpkg-deb --fsys-tarfile "$deb" | sudo tar -xpf - --keep-directory-symlink -C /
           done
