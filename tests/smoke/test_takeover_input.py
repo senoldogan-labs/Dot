@@ -97,6 +97,17 @@ _ELSEWHERE: str = "<!doctype html><title>Elsewhere</title><iframe name=empty></i
 _ELSEWHERE += "<form method=post action=//HOST/reloads target=TARGET><button>Pay</button></form>"
 # A page that is one link, to be opened in a tab of its own.
 _LINK: bytes = b"<!doctype html><title>Link</title><a href=/play style='position:fixed;inset:0'>Play</a>"
+# Four fields that look nothing alike to a script: two of the page, one in a component's shadow root, one in a frame.
+_FIELDS: bytes = b"""<!doctype html><title>Fields</title><input id="a"><input id="b"><div id="host"></div>
+<iframe id="frame" srcdoc="<input id=d>"></iframe><script>
+document.getElementById("host").attachShadow({mode: "open"}).innerHTML = "<input>";
+</script>"""
+_FIELD_OF: dict[str, str] = {
+    "a": "document.getElementById('a')",
+    "b": "document.getElementById('b')",
+    "shadow": "document.getElementById('host').shadowRoot.querySelector('input')",
+    "frame": "document.getElementById('frame').contentDocument.getElementById('d')",
+}
 _BUTTON: tuple[float, float] = (0.5, 0.5)
 _FIELD: tuple[float, float] = (0.2, 0.08)
 
@@ -132,6 +143,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._answer(_CHECKOUT)
             case "link":
                 self._answer(_LINK)
+            case "fields":
+                self._answer(_FIELDS)
             case _:
                 self._answer(_PAGE)
 
@@ -305,6 +318,66 @@ async def test_input_waits_out_a_step_under_way_and_lands_only_while_the_run_is_
     assert await _read(session, "held", "document.getElementById('count').textContent") == "1"
 
 
+def _words(text: str) -> dict[str, object]:
+    return {"kind": "text", "text": text}
+
+
+def _correct(erased: int, text: str) -> dict[str, object]:
+    return {"kind": "correct", "erased": erased, "text": text}
+
+
+@pytest.mark.browser
+async def test_a_correction_is_typed_only_into_the_field_that_took_the_words(
+    session: BrowserSession, site: _Site
+) -> None:
+    await session.open_url("fields", f"{site.base}/fields", True)
+    hold: ScreenHold = ScreenHold(True)
+
+    async def send(*events: dict[str, object]) -> None:
+        assert (await session.send_input("fields", _batch(*events), hold)).corrects
+
+    async def focus(name: str) -> None:
+        await session.run_script("fields", f"{_FIELD_OF[name]}.focus()", _SCRIPT_S, False)
+
+    async def refused(*events: dict[str, object]) -> None:
+        with pytest.raises(RunConflict, match="nothing was corrected"):
+            await send(*events)
+
+    async def holds(**values: str) -> None:
+        for name, value in values.items():
+            assert await _read(session, "fields", f"{_FIELD_OF[name]}.value") == value, name
+
+    # Each field is told from the others, through a shadow root and a frame, and takes its own correction.
+    for name in ("shadow", "frame", "a"):
+        await focus(name)
+        await send(_words("teh cat"))
+        await send(_correct(6, "he "), _correct(0, "cat"))
+        await holds(**{name: "the cat"})
+    # The focus moved: nothing of the correction reaches the other field, and what comes after it is typed there.
+    await focus("b")
+    await refused(_correct(6, "he dog"), _words("!"))
+    await holds(a="the cat", b="!")
+    # Nor does a correction reach back over more than this field took.
+    await refused(_correct(2, "xx"))
+    await holds(b="!")
+    for typed, moved in (("a", "frame"), ("a", "shadow"), ("frame", "a"), ("shadow", "a")):
+        await focus(typed)
+        await send(_words("."))
+        await focus(moved)
+        await refused(_correct(1, ","))
+    await holds(a="the cat..", frame="the cat.", shadow="the cat.")
+    # Delete takes one back; a tap puts the caret anywhere.
+    await focus("b")
+    await send(_words("yz"), {"kind": "key", "key": "Backspace"})
+    await send(_correct(1, "Y"))
+    await holds(b="!Y")
+    await send({"kind": "down", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
+    await send({"kind": "up", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
+    await focus("b")
+    await refused(_correct(1, "y"))
+    await holds(b="!Y")
+
+
 @pytest.mark.browser
 async def test_a_page_that_fails_keeps_what_was_typed_out_of_its_error(
     session: BrowserSession, site: _Site, monkeypatch: pytest.MonkeyPatch
@@ -312,7 +385,7 @@ async def test_a_page_that_fails_keeps_what_was_typed_out_of_its_error(
     """Whatever fails while the input is done, the error says the page's address and the kinds of the events, never
     what was typed, and does not carry the failure that might."""
 
-    async def broken(page: object, viewport: object, events: object) -> None:
+    async def broken(page: object, viewport: object, events: object, hold: object) -> None:
         raise RuntimeError(f"the page broke on {SENTINEL}")
 
     await session.open_url("broken", f"{site.base}/play", True)
@@ -667,9 +740,9 @@ _WHEEL: dict[str, object] = {"kind": "wheel", "x": 0.5, "y": 0.5, "dx": 0, "dy":
 def _held_up(going: asyncio.Event) -> object:
     """The page's own dispatch, done once ``going`` is set: a batch under way for as long as the test wants."""
 
-    async def held_up(page: Page, viewport: Viewport, events: Sequence[PageEvent]) -> None:
+    async def held_up(page: Page, viewport: Viewport, events: Sequence[PageEvent], hold: ScreenHold) -> bool:
         await going.wait()
-        await dispatch(page, viewport, events)
+        return await dispatch(page, viewport, events, hold)
 
     return held_up
 

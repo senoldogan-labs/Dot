@@ -14,8 +14,8 @@ import Quartz
 from dotagent.core.errors import DesktopError
 from dotagent.desktop.chords import KEYCODES, Chord, parse_chord
 from dotagent.desktop.control_events import ControlButton
-from dotagent.desktop.input import CGEvent, EventSource, chunk_utf16, modifier_flags, typed_units, utf16_units
-from dotagent.desktop.types import Modifier, Point
+from dotagent.desktop.input import CGEvent, EventSource, chunk_utf16, modifier_flags, utf16_units
+from dotagent.desktop.types import Modifier, Point, typed_units
 
 _MAX_UNITS: int = 20
 _SPACE_CODE: int = KEYCODES["space"]

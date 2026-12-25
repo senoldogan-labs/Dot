@@ -12,6 +12,7 @@ A message is never logged or repeated in an error, as it may hold what the owner
 
 import asyncio
 from contextlib import suppress
+from functools import partial
 from importlib import import_module
 from typing import TYPE_CHECKING, Literal
 
@@ -35,6 +36,8 @@ log = get_logger(__name__)
 _FIRST_S: float = 5.0
 _MESSAGE_CHARS: int = 32_768
 _POLICY: int = 1008
+# How long an application may take to say where its keyboard is, asked as words are typed for the phone.
+_FIELD_S: float = 0.1
 
 
 class ControlHello(FrozenModel):
@@ -46,6 +49,8 @@ class ControlReady(FrozenModel):
     width: float
     height: float
     applied_seq: int
+    # This Mac takes ``correct`` events (item 4175), which a phone sends to no Mac that does not say so.
+    corrects: Literal[True] = True
 
 
 class ControlNotReady(FrozenModel):
@@ -70,7 +75,7 @@ def _made_hand(
 ) -> "ControlHand":
     import Quartz
 
-    from dotagent.desktop import apps, input, perms, screen
+    from dotagent.desktop import apps, ax, input, perms, screen
     from dotagent.desktop.control_hand import ControlHand
     from dotagent.desktop.control_target import MacReader, MainDisplay, TargetJudge
     from dotagent.desktop.types import Rect
@@ -89,7 +94,12 @@ def _made_hand(
         loop.call_soon_threadsafe(told.put_nowait, what)
 
     reader: MacReader = MacReader(
-        screen.windows_on_screen, screen.screen_state, apps.frontmost_pid, apps.bundle_ids, main_display
+        screen.windows_on_screen,
+        screen.screen_state,
+        apps.frontmost_pid,
+        partial(ax.keyboard_field, timeout_s=_FIELD_S),
+        apps.bundle_ids,
+        main_display,
     )
     return ControlHand(ctx.remote_hold, TargetJudge(reader), codes, post, tell, failsafe_path().exists)
 

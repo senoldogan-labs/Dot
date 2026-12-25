@@ -26502,6 +26502,17 @@
         }
       }
     },
+    "The keyboard is not where those words went, so nothing was corrected.": {
+      "comment": "Using the Mac or a page: a dictated correction was left out because another window or field has the keyboard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klavye artık o sözlerin yazıldığı yerde değil, bu yüzden hiçbir şey düzeltilmedi."
+          }
+        }
+      }
+    },
     "The keys of the AI services": {
       "comment": "Action card: the line under AI services",
       "localizations": {

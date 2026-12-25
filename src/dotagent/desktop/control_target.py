@@ -6,6 +6,8 @@ and a harmless alert of macOS does not stop the whole hold. Never reached: a pas
 the windows in which macOS asks for a permission or a password. A locked Mac, the login window or another main display
 ends the hold. A password field of an ordinary application is no reason to refuse: the owner types there as they would
 at the Mac.
+
+A correction of words that were typed is also asked whether the keyboard is still where they went (item 4175).
 """
 
 import time
@@ -15,10 +17,17 @@ from typing import Literal
 
 from dotagent.core.errors import DesktopError
 from dotagent.core.logs import get_logger
-from dotagent.desktop.control_events import ControlEvent, ControlKey, ControlMove, ControlText, display_point
+from dotagent.desktop.control_events import (
+    ControlCorrect,
+    ControlEvent,
+    ControlKey,
+    ControlMove,
+    ControlText,
+    display_point,
+)
 from dotagent.desktop.remote_hold import EndReason
 from dotagent.desktop.safety import app_role, asks_a_password, is_login_window, is_system_prompt
-from dotagent.desktop.types import Point, Rect, ScreenState, WindowInfo
+from dotagent.desktop.types import AXElement, Point, Rect, ScreenState, WindowInfo
 
 log = get_logger(__name__)
 
@@ -28,6 +37,8 @@ _MOVE_READING_S: float = 0.25
 _WHEEL_READING_S: float = 0.1
 # How often the list of applications is read again for a window whose process is not in it.
 _BUNDLES_AGAIN_S: float = 1.0
+# How long an application that did not say where its keyboard is, is not asked again: each letter would wait for it.
+_SILENT_APP_S: float = 2.0
 
 
 # Why something was not done, as a word the phone has its own sentence for.
@@ -40,6 +51,7 @@ type RefusalReason = Literal[
     "password_prompt",  # macOS asks for a password somewhere, so no key goes anywhere
     "no_keyboard",  # no application has the keyboard
     "keyboard_moved",  # another one got it while a text was typed
+    "words_elsewhere",  # a correction of words that did not go where the keyboard is now
     "no_such_key",
     "unread",  # the windows could not be read
     "locked",
@@ -62,12 +74,24 @@ class MainDisplay:
 
 
 @dataclass(frozen=True, slots=True)
+class KeyboardPlace:
+    """Where a character typed now goes, as far as the application says: its window with the keyboard and the field
+    there, ``None`` when it names none."""
+
+    pid: int
+    window: AXElement
+    field: AXElement | None
+
+
+@dataclass(frozen=True, slots=True)
 class MacReader:
     """What is read of the Mac, as functions, so that the judgment is tested without one."""
 
     windows: Callable[[], tuple[WindowInfo, ...]]
     screen_state: Callable[[Sequence[WindowInfo]], ScreenState]
     focused_pid: Callable[[], int | None]
+    # The window and the field of an application that have the keyboard.
+    keyboard_field: Callable[[int], tuple[AXElement | None, AXElement | None]]
     bundle_ids: Callable[[], dict[int, str | None]]
     main_display: Callable[[], MainDisplay]
 
@@ -110,6 +134,8 @@ class TargetJudge:
         self._bundles_at: float = float("-inf")
         # The application the last key or text was judged for.
         self._typed_in: int | None = None
+        # The application that last did not answer where its keyboard is, and when.
+        self._silent: tuple[int, float] | None = None
 
     def refusal(self, event: ControlEvent, dragging: bool) -> Refusal | None:
         """Why ``event`` is not posted, or ``None``. A Mac that cannot be read refuses the event. While ``dragging``,
@@ -140,7 +166,7 @@ class TargetJudge:
             case ControlMove() if not dragging:
                 self._read(_MOVE_READING_S)
                 return self._locked()
-            case ControlKey() | ControlText():
+            case ControlKey() | ControlText() | ControlCorrect():
                 self._read(0.0)
                 return self._locked() or self._at_the_keyboard()
             case _:
@@ -151,6 +177,23 @@ class TargetJudge:
                 self._know({window.pid for window in self._windows if window.bounds.contains(point)})
                 reason: RefusalReason | None = refused_at(point, self._windows, self._bundles)
                 return None if reason is None else Refusal(reason, ends=None)
+
+    def place(self) -> KeyboardPlace | None:
+        """Where the keyboard is in the application judged last, or ``None`` when that cannot be told: one that names no
+        window cannot be told from its own dialog."""
+        pid: int | None = self._typed_in
+        now: float = time.monotonic()
+        if pid is None or (
+            self._silent is not None and self._silent[0] == pid and now - self._silent[1] < _SILENT_APP_S
+        ):
+            return None
+        try:
+            window, field = self._reader.keyboard_field(pid)
+        except (DesktopError, OSError) as error:
+            log.warning("desktop_control_place_unread", error_type=type(error).__name__, error=str(error))
+            self._silent = (pid, now)
+            return None
+        return None if window is None else KeyboardPlace(pid, window, field)
 
     def keeps_the_keyboard(self) -> bool:
         """Whether the application that was judged for a text still has the keyboard, and macOS asks for no password

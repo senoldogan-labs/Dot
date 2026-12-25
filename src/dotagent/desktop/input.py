@@ -5,7 +5,6 @@ key codes, so they are positional; text is typed as Unicode and does not depend 
 """
 
 import time
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -17,7 +16,7 @@ from Foundation import NSData
 from dotagent.core.errors import DesktopError
 from dotagent.desktop.call_stop import check_call_stop
 from dotagent.desktop.chords import KEYCODES, Chord
-from dotagent.desktop.types import Modifier, Point, presses_return
+from dotagent.desktop.types import Modifier, Point, presses_return, typed_units
 
 type CGEvent = object
 type EventSource = object
@@ -73,8 +72,6 @@ _MODIFIER_KEYCODES: dict[Modifier, int] = {"cmd": 0x37, "shift": 0x38, "alt": 0x
 _RETURN_KEY: str = "return"
 _TAB_KEY: str = "tab"
 _MAX_UNITS_PER_EVENT: int = 20
-_MARK_CATEGORIES: frozenset[str] = frozenset({"Mn", "Me", "Mc"})
-_JOINER: str = "\u200d"
 _TRANSIENT_TYPE: str = "org.nspasteboard.TransientType"
 _PLAIN_TEXT_TYPE: str = "public.utf8-plain-text"
 
@@ -202,30 +199,6 @@ def chunk_utf16(text: str, max_units: int) -> tuple[str, ...]:
 
 def _press_key_events(source: EventSource, key: str) -> tuple[TimedEvent, ...]:
     return chord_events(source, Chord(key=key, modifiers=()))
-
-
-def _extends_unit(character: str, previous: str) -> bool:
-    """Whether ``character`` belongs with the character before it: a combining mark, a variation selector, a skin tone
-    modifier, or a part of an emoji sequence joined by a zero-width joiner."""
-    code: int = ord(character)
-    return (
-        unicodedata.category(character) in _MARK_CATEGORIES
-        or 0xFE00 <= code <= 0xFE0F
-        or 0x1F3FB <= code <= 0x1F3FF
-        or character == _JOINER
-        or previous == _JOINER
-    )
-
-
-def typed_units(text: str) -> tuple[str, ...]:
-    """``text`` as the pieces that are typed with one key event each: a character together with the marks it carries."""
-    units: list[str] = []
-    for character in text:
-        if units and _extends_unit(character, units[-1][-1]):
-            units[-1] += character
-        else:
-            units.append(character)
-    return tuple(units)
 
 
 def presses_keys(text: str) -> bool:

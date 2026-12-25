@@ -46,4 +46,28 @@ final class SentFieldTests: XCTestCase {
         XCTAssertEqual(macChangeEvents(change(0, "")), [])
         XCTAssertEqual(pageChangeEvents(change(0, "")), [])
     }
+
+    func testACorrectionIsOneEventToAMacThatTakesThemAndWordsAddedAreTyping() {
+        XCTAssertEqual(macCorrectionEvents(change(2, "cmd a")), [.correct(erased: 2, text: "cmd a")])
+        XCTAssertEqual(macCorrectionEvents(change(3, "")), [.correct(erased: 3, text: "")])
+        XCTAssertEqual(macCorrectionEvents(change(0, "words")), [.text("words")])
+        XCTAssertEqual(macCorrectionEvents(change(0, "")), [])
+        XCTAssertEqual(pageCorrectionEvents(change(2, "a")), [.correct(erased: 2, text: "a")])
+        XCTAssertEqual(pageCorrectionEvents(change(0, "a")), [.text("a")])
+    }
+
+    func testALongCorrectionGoesOnInFurtherOnesThatEraseNothingAndNeverInPlainText() {
+        let long: String = String(repeating: "👩‍💻", count: 200)
+        let parts: [String] = macTextEvents(long).compactMap { if case .text(let part) = $0 { part } else { nil } }
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(macCorrectionEvents(change(4, long)), [.correct(erased: 4, text: parts[0]), .correct(erased: 0, text: parts[1])])
+        XCTAssertEqual(pageCorrectionEvents(change(4, long)), [.correct(erased: 4, text: parts[0]), .correct(erased: 0, text: parts[1])])
+    }
+
+    func testACorrectionIsWrittenAsTheMacAndAPageReadIt() throws {
+        let expected: NSDictionary = ["kind": "correct", "erased": 2, "text": "ağ"]
+        for data in [try JSONEncoder().encode(MacControlEvent.correct(erased: 2, text: "ağ")), try JSONEncoder().encode(RemoteInputEvent.correct(erased: 2, text: "ağ"))] {
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: data) as? NSDictionary, expected)
+        }
+    }
 }

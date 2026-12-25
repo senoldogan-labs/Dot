@@ -69,9 +69,12 @@ public enum MacControlEvent: Sendable, Equatable, Encodable {
     case fling(PictureFraction, vx: Double, vy: Double, modifiers: [MacModifier])
     case key(String)
     case text(String)
+    /// Words that were sent are other words now: `erased` characters back, then `text`. The Mac takes it only where
+    /// those words went, so it is sent to a Mac that says it does (`MacControlTold.ready`).
+    case correct(erased: Int, text: String)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, x, y, button, clicks, modifiers, dx, dy, vx, vy, chord, text
+        case kind, x, y, button, clicks, modifiers, dx, dy, vx, vy, chord, text, erased
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -111,6 +114,10 @@ public enum MacControlEvent: Sendable, Equatable, Encodable {
         case .text(let text):
             try out.encode("text", forKey: .kind)
             try out.encode(text, forKey: .text)
+        case .correct(let erased, let text):
+            try out.encode("correct", forKey: .kind)
+            try out.encode(erased, forKey: .erased)
+            try out.encode(text, forKey: .text)
         }
     }
 }
@@ -138,8 +145,11 @@ public func macClick(at place: PictureFraction, button: RemoteButton, clicks: In
     [.down(place, button: button, clicks: clicks, modifiers: modifiers), .up(place, button: button, clicks: clicks, modifiers: modifiers)]
 }
 
-/// `text` in events the Mac takes: cut between characters, never inside one, each at most `macTextLimit` scalars.
-public func macTextEvents(_ text: String) -> [MacControlEvent] {
+/// `text` in events the Mac takes, each at most `macTextLimit` scalars.
+public func macTextEvents(_ text: String) -> [MacControlEvent] { textPieces(text).map(MacControlEvent.text) }
+
+/// `text` cut between characters, never inside one, each piece at most `macTextLimit` scalars.
+func textPieces(_ text: String) -> [String] {
     var pieces: [String] = []
     var piece: String = ""
     var length: Int = 0
@@ -156,7 +166,7 @@ public func macTextEvents(_ text: String) -> [MacControlEvent] {
         length += size
     }
     if !piece.isEmpty { pieces.append(piece) }
-    return pieces.map(MacControlEvent.text)
+    return pieces
 }
 
 /// A key with its modifiers as the Mac names a chord ("shift+cmd+4").
@@ -189,6 +199,8 @@ public enum MacRefusal: String, Sendable, Equatable, CaseIterable {
     case passwordPrompt = "password_prompt"
     case noKeyboard = "no_keyboard"
     case keyboardMoved = "keyboard_moved"
+    /// A correction of words that did not go where the Mac's keyboard is now.
+    case wordsElsewhere = "words_elsewhere"
     case noSuchKey = "no_such_key"
     case unread
     /// One this build has no name for.
@@ -212,8 +224,8 @@ public enum MacControlEnd: String, Sendable, Equatable, CaseIterable {
 }
 
 public enum MacControlTold: Sendable, Equatable {
-    /// The main display in points, and the last message that was begun.
-    case ready(width: Double, height: Double, appliedSeq: Int)
+    /// The main display in points, the last message that was begun, and whether the Mac takes `correct` events.
+    case ready(width: Double, height: Double, appliedSeq: Int, corrects: Bool)
     case notReady(reason: String)
     case done(seq: Int)
     case refused(MacRefusal)
@@ -227,9 +239,10 @@ private struct MacControlToldWire: Decodable {
     let appliedSeq: Int?
     let seq: Int?
     let reason: String?
+    let corrects: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case kind, width, height, seq, reason
+        case kind, width, height, seq, reason, corrects
         case appliedSeq = "applied_seq"
     }
 }
@@ -240,7 +253,7 @@ public func macControlTold(_ message: String) -> MacControlTold? {
     switch wire.kind {
     case "ready":
         guard let width = wire.width, let height = wire.height, width > 0, height > 0, let applied = wire.appliedSeq else { return nil }
-        return .ready(width: width, height: height, appliedSeq: applied)
+        return .ready(width: width, height: height, appliedSeq: applied, corrects: wire.corrects == true)
     case "not_ready": return .notReady(reason: wire.reason ?? "")
     case "done": return wire.seq.map(MacControlTold.done)
     case "refused": return .refused(wire.reason.flatMap(MacRefusal.init) ?? .other)
@@ -295,7 +308,13 @@ public struct MacControlQueue: Sendable, Equatable {
     public func next(atMs: Int) -> (batch: MacControlBatch, queue: MacControlQueue)? {
         guard !waiting.isEmpty, unanswered < Self.window else { return nil }
         let events: [MacControlEvent] = Array(waiting.prefix(macBatchLimit))
-        let text: Int = events.reduce(0) { if case .text(let piece) = $1 { $0 + piece.unicodeScalars.count } else { $0 } }
+        let text: Int = events.reduce(0) { typed, event in
+            switch event {
+            case .text(let piece): typed + piece.unicodeScalars.count
+            case .correct(let erased, let piece): typed + erased + piece.unicodeScalars.count
+            default: typed
+            }
+        }
         return (
             MacControlBatch(seq: sent + 1, atMs: atMs, events: events),
             MacControlQueue(
