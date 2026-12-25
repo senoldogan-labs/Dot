@@ -394,12 +394,18 @@ def changed_values(value: object, seed: tuple) -> list[tuple[str, object]]:
         out = [("number", value + 1)]
     elif isinstance(value, str):
         out = [("text", value + "~")]
-    elif type(value) in (tuple, list, set, frozenset) and value:
-        items = sorted(value, key=lambda x: place(*seed, repr(x)))[:PER_CONSTANT]
-        out = [("element", type(value)(x for x in value if x is not gone)) for gone in items]
-    elif type(value) is dict and value:
-        keys = sorted(value, key=lambda x: place(*seed, repr(x)))[:PER_CONSTANT]
-        out = [("element", {k: v for k, v in value.items() if k is not gone}) for gone in keys]
+    elif type(value) in (tuple, list, set, frozenset, dict) and value:
+        # An object's own words may hold its address, which no two runs share: such a value goes by its places.
+        words = [repr(x) for x in value]
+        if any(" at 0x" in w for w in words):
+            if isinstance(value, (set, frozenset)):
+                return []
+            words = [str(n) for n in range(len(words))]
+        for gone in sorted(range(len(words)), key=lambda n: place(*seed, words[n]))[:PER_CONSTANT]:
+            if isinstance(value, dict):
+                out.append(("element", {k: v for n, (k, v) in enumerate(value.items()) if n != gone}))
+            else:
+                out.append(("element", type(value)(x for n, x in enumerate(value) if n != gone)))
     return out[:PER_CONSTANT]
 
 
@@ -423,7 +429,7 @@ class Limits:
     least: float
 
     def one_test(self, usual: float | None) -> float:
-        return self.child if usual is None else max(self.least, usual * 4 + 2)
+        return self.least if usual is None else max(self.least, usual * 4 + 2)
 
 
 class Runner:
@@ -432,6 +438,7 @@ class Runner:
     def __init__(self, options: argparse.Namespace) -> None:
         self.options = options
         self.failed: set[str] = set()
+        self.why = ""
         self.now: str | None = None
         self.seconds: dict[int, float] = {}
         self.items: dict[int, list[pytest.Item]] = {}
@@ -441,6 +448,7 @@ class Runner:
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.failed:
             self.failed.add(report.nodeid.split("[", 1)[0])
+            self.why = self.why or f"{report.when} {str(report.longrepr)[-700:]}"
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtestloop(self, session: pytest.Session) -> bool:
@@ -461,6 +469,7 @@ class Runner:
         self.session.config._tmp_path_factory._given_basetemp = home / "tmp"
         result = {"end": "ok", "at": None}
         took: dict[str, float] = {}
+        files: set[pathlib.Path] = set()
         began = time.time()
 
         def late(_signal: int, _frame: object) -> None:
@@ -475,7 +484,7 @@ class Runner:
             finish()
 
         def finish() -> None:
-            out.write_text(json.dumps({**result, "failed": sorted(self.failed), "took": took}))
+            out.write_text(json.dumps({**result, "failed": sorted(self.failed), "took": took, "why": self.why}))
             shutil.rmtree(home, ignore_errors=True)
             os._exit(0)
 
@@ -492,10 +501,15 @@ class Runner:
                     result["end"] = "cut"
                     break
                 signal.signal(signal.SIGALRM, late)
-                signal.setitimer(signal.ITIMER_REAL, limits.one_test(self.seconds.get(self.numbers[self.now])))
+                # The first test of a file makes what its module shares, which its usual time may leave out.
+                shared = 0.0 if item.path in files else 10.0
+                files.add(item.path)
+                signal.setitimer(signal.ITIMER_REAL, shared + limits.one_test(self.seconds.get(self.numbers[self.now])))
                 item.config.hook.pytest_runtest_protocol(item=item, nextitem=following)
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 took[self.now] = took.get(self.now, 0.0) + time.time() - start
+                if result["end"] == "slow":
+                    break
         except BaseException as error:  # noqa: BLE001 - the child says what ended it
             result["end"] = f"broke: {type(error).__name__}: {error}"[:200]
         finish()
@@ -542,7 +556,7 @@ class Runner:
                 os.killpg(pid, signal.SIGKILL)  # what a test left running
             except ProcessLookupError:
                 pass
-            told = json.loads(out.read_text()) if out.exists() else {"end": "died", "failed": [], "took": {}}
+            told = json.loads(out.read_text()) if out.exists() else {"end": "died", "failed": [], "took": {}, "why": ""}
             out.unlink(missing_ok=True)
             yield job, told, time.time() - began
 
@@ -621,7 +635,9 @@ def measure(runner: Runner) -> None:
         for name, took in told["took"].items():
             runner.seconds[lines.number[name]] = took
         if failed:
-            say(f"fail in a child without a mistake: {[lines.names[f] for f in failed if f is not None][:6]}")
+            say(
+                f"fail in a child without a mistake: {[lines.names[f] for f in failed if f is not None][:6]}: {told['why']}"
+            )
     out.write(json.dumps({"sound": sorted(sound)}) + "\n")
     say(f"sound {len(sound)} of {len(runner.items)} after {time.time() - began:.0f} s")
 
@@ -710,6 +726,8 @@ def measure(runner: Runner) -> None:
             "failed": failed,
             "left": job.left,
             "end": told["end"],
+            # The test a limit of time ended, if one did: it may have hung on the mistake, or on a busy machine.
+            "at": lines.number.get(told.get("at")),
             "s": round(seconds, 2),
         }
         out.write(json.dumps(row) + "\n")
@@ -733,7 +751,7 @@ def noticed_already(folder: str) -> set[str]:
     for path in sorted(pathlib.Path(folder).rglob("*.jsonl")) if folder else []:
         for line in path.open():
             row = json.loads(line)
-            if row.get("failed"):
+            if set(row.get("failed", [])) - {row.get("at")}:
                 found.add(key_of(row))
     return found
 

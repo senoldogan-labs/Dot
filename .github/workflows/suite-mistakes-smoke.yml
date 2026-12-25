@@ -1,0 +1,109 @@
+# A measurement, on a branch of its own that never merges (ask of 2026-12-25): one small mistake at a time in the code
+# under src/ that no unit test noticed (the run UNIT_RUN of the branch chore/suite-mistakes), and which smoke tests notice
+# it (measure/mutants.py).
+name: suite mistakes, smoke
+on:
+  push:
+    branches: [chore/suite-mistakes-smoke]
+
+permissions:
+  contents: read
+  # The line records and the unit half's answers are artifacts of other runs.
+  actions: read
+
+concurrency:
+  group: suite-mistakes-smoke
+  cancel-in-progress: true
+
+env:
+  LINES_RUN: "51773731392"
+  UNIT_RUN: "51776760224"
+
+jobs:
+  unit-half:
+    name: the unit half is over
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for _ in $(seq 160); do
+            going="$(gh api "repos/$REPO/actions/runs/$UNIT_RUN/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name | startswith("unit ")) | select(.status != "completed")] | length')"
+            echo "unit parts going: $going"
+            if [[ "$going" == "0" ]]; then
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1
+
+  smoke-try:
+    name: one smoke file, to see soon that a child can run one
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lines-linux-*
+          path: ${{ runner.temp }}/lines
+          run-id: ${{ env.LINES_RUN }}
+          github-token: ${{ github.token }}
+      - name: Mistakes in the chat routes
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          sudo apt-get install -y -q zsh
+          uv run --locked python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard 1/1 --each 12 \
+            --only server/thread --out "$RUNNER_TEMP/try.jsonl" --minutes 4 tests/smoke/test_hidden_chats.py
+          tail -n +3 "$RUNNER_TEMP/try.jsonl" | tail -c 3000
+          # No use in the rest when no test passes in a child.
+          sed -n 2p "$RUNNER_TEMP/try.jsonl" | grep -q '[0-9]'
+
+  smoke:
+    name: smoke ${{ matrix.part }}
+    needs: [unit-half, smoke-try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lines-linux-*
+          path: ${{ runner.temp }}/lines
+          run-id: ${{ env.LINES_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mistakes-unit-*
+          path: ${{ runner.temp }}/noticed
+          run-id: ${{ env.UNIT_RUN }}
+          github-token: ${{ github.token }}
+      - name: Mistakes no unit test noticed, and who does
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          sudo apt-get install -y -q zsh
+          mkdir -p "$RUNNER_TEMP/out"
+          uv run --locked python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard "$PART/24" \
+            --noticed "$RUNNER_TEMP/noticed" --each 12 --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mistakes-smoke-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14
