@@ -494,6 +494,10 @@ def test_a_pull_request_stops_the_older_run_of_its_own_and_the_night_is_never_st
     ios = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["concurrency"]
     assert "github.ref != 'refs/heads/main'" in ios["cancel-in-progress"]
     assert "github.ref" in ios["group"]
+    # Main's gate goes to its end too (item 4224): stopped at each push, it told nothing while merges came fast.
+    gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["concurrency"]
+    assert gate["group"] == "gate-${{ github.ref }}"
+    assert gate["cancel-in-progress"].startswith("${{ github.ref != 'refs/heads/main' && ")
 
 
 def test_no_browser_test_runs_on_github_for_a_pull_request() -> None:

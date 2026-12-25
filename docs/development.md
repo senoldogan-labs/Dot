@@ -63,8 +63,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   imports, as its record traces no body Linux left out. Everything runs when there is no map or the change touches
   what every test sees (a conftest, the lock, `pyproject.toml`, the gate). Main's push
   runs every test, so a test the selection missed is caught there. `uv run python scripts/test_impact.py plan --map
-  <map> --base origin/main` prints what a branch would run. Main's run waits six minutes on Linux before it
-  asks for a macOS runner, so a newer push replaces it (item 2714), and it runs the Linux smoke shards on the merged
+  <map> --base origin/main` prints what a branch would run. Main's run goes to its end, and of the
+  pushes that come meanwhile only the newest waits for it (item 4224); it runs the Linux smoke shards on the merged
   tip, the unit tests and the smoke tests that need macOS. It asks for an Intel Mac of GitHub's, as an Apple silicon one
   often never comes and every merge waits for this run (item 4070). Separate from the gate, `ios.yml` compiles the iPhone app
   and its test bundles on a review-ready pull request from this repository that changes native files, the workflow
@@ -100,8 +100,7 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `-f part=<part>`) and `gh workflow run smoke-macos.yml
   --ref <branch>` (`gh workflow run browser.yml --ref <branch>` runs every browser test of the branch on GitHub's runners;
   on main it also runs each night); its gate's macOS jobs: `gh workflow run gate.yml
-  --ref <branch>`. In a burst of merges less than six minutes apart no run reaches macOS until the burst ends: a deploy
-  waits for it.
+  --ref <branch>`. A deploy waits until merges pause long enough for the newest commit's run to end.
 - The owner's Dot is updated only from a green gate and a green night: `uv run python scripts/main_macos_green.py
   check` exits 0 when the gate's run of main's newest commit passed and the newest completed scheduled or manual run on
   main of each of `browser.yml`, `ios.yml` and `smoke-macos.yml` ended in success (a cancelled run is skipped, one
