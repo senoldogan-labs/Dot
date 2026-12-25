@@ -197,6 +197,8 @@ struct ComposerView: View {
     @State private var trimming: ComposerAttachment?
     /// The + menu of glass rows (item 4127); closed by a pick or a tap outside.
     @State private var attachMenuOpen: Bool = false
+    /// The + menu and its button: a tap anywhere else closes the menu.
+    @State private var menuGround: SparedViews = SparedViews()
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -220,6 +222,8 @@ struct ComposerView: View {
                     attachMenuOpen = false
                     take(action)
                 }
+                .background { SparedGround(spared: menuGround) }
+                .background { TapOutside(spared: menuGround) { attachMenuOpen = false } }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
             // A card of its own over the row (item 3863): the box keeps its size.
@@ -520,6 +524,7 @@ extension ComposerView {
         } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
+                .background { SparedGround(spared: menuGround) }
         }
         .buttonStyle(.plain)
         .disabled(preparing != nil)

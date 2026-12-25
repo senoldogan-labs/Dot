@@ -557,7 +557,8 @@ public func completing(_ text: String, with chosen: String) -> String {
 public struct QueueEdit: Sendable, Equatable {
     public let messageId: String
     public let original: String
-    public let liveDraft: String
+    /// Written to also when a side question comes back under the edit (item 4176).
+    public var liveDraft: String
     public var text: String
 
     public init(message: QueuedMessageView, liveDraft: String) {

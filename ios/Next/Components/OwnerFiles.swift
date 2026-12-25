@@ -102,14 +102,14 @@ struct OwnerFilesView: View {
                 OwnerPictureStack(files: images)
             } else if let image = images.first {
                 OwnerPictureTile(file: image)
-                    .modifier(GalleryBubbleMenu(source: .attachment, ref: image.id))
+                    .modifier(GalleryBubbleMenu(source: .attachment, refs: [image.id]))
             }
             if !videos.isEmpty {
                 // Videos stay their own tiles beside any picture stack.
                 let row = HStack(spacing: Space.xxs) {
                     ForEach(videos, id: \.id) { file in
                         OwnerVideoTile(file: file)
-                            .modifier(GalleryBubbleMenu(source: .attachment, ref: file.id))
+                            .modifier(GalleryBubbleMenu(source: .attachment, refs: [file.id]))
                     }
                 }
                 ViewThatFits(in: .horizontal) {
@@ -118,7 +118,7 @@ struct OwnerFilesView: View {
                 }
             }
             ForEach(chips, id: \.id) { file in
-                OwnerFileChip(file: file).modifier(GalleryBubbleMenu(source: .attachment, ref: file.id))
+                OwnerFileChip(file: file).modifier(GalleryBubbleMenu(source: .attachment, refs: [file.id]))
             }
         }
         .takesTapsBeside(alignment: .trailing)

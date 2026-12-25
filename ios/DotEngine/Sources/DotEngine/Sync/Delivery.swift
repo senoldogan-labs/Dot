@@ -184,6 +184,21 @@ private func startedRunSeen(_ message: AcceptedMessage, _ chat: ChatProjection) 
     }
 }
 
+/// The words of `item` when it is an owner's message drawn while it waits, its row under the outbox's key (`p:`); `nil`
+/// for any other row. Pure.
+public func waitingWords(_ item: TranscriptItem) -> String? {
+    guard case .owner(let id, let text, _, _) = item, id.hasPrefix("p:") else { return nil }
+    return text
+}
+
+/// Whether `item` is the row that took the place of a message drawn waiting with the words `waited`: once the Mac takes
+/// it, its row is the run's (`u:`) or the steer's (`s:`), a new id for the message that stood there already, so it does
+/// not arrive a second time (item 4176). Told by the words, as `startedRunSeen` tells the run of a message. Pure.
+public func standsForWaiting(_ item: TranscriptItem, waited: Set<String>) -> Bool {
+    guard case .owner(let id, let text, _, _) = item, id.hasPrefix("u:") || id.hasPrefix("s:") else { return false }
+    return waited.contains(text)
+}
+
 /// Where an outbox item stands before the daemon took it. Pure.
 public func delivery(of item: OutboxItem, online: Bool) -> Delivery {
     switch item.phase {

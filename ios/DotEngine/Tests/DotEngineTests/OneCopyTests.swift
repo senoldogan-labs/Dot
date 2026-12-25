@@ -54,6 +54,22 @@ final class OneCopyTests: XCTestCase {
         XCTAssertEqual(rows(chat(runs)), ["u:run_a", "r:run_a", "u:run_b", "r:run_b", "r:run_c"])
     }
 
+    /// Item 4176: the row of a message changes its id as the Mac takes it (`p:` to the run's `u:`), and it is still the
+    /// message that stood there, so it rises only once.
+    func testTheRunsRowStandsForTheMessageThatWaitedUnderItsWords() throws {
+        let waiting: PendingMessage = PendingMessage(key: "key_1", text: request, kind: .queue, at: 1, delivery: .sending)
+        let before: [TranscriptItem] = transcript(of: chat([]), pending: [waiting], mode: .hideAll, streaming: true, context: .none)
+        let waited: Set<String> = Set(before.compactMap(waitingWords))
+        XCTAssertEqual(waited, [request])
+        let after: [TranscriptItem] = transcript(
+            of: chat([try run("run_a", at: 2, source: "ui", goesOn: false)]), pending: [], mode: .hideAll, streaming: true, context: .none)
+        XCTAssertEqual(after.filter { standsForWaiting($0, waited: waited) }.map(\.id), ["u:run_a"], "the message's row, not its answer's")
+        XCTAssertFalse(before.contains { standsForWaiting($0, waited: waited) }, "the waiting row itself rises")
+        let steered: TranscriptItem = .owner(id: "s:12", text: request, delivery: nil, files: [])
+        XCTAssertTrue(standsForWaiting(steered, waited: waited), "a message sent into the run at work")
+        XCTAssertFalse(standsForWaiting(.owner(id: "u:run_b", text: "Another one", delivery: nil, files: []), waited: waited))
+    }
+
     func testTheSameWordsSentTwiceStandTwice() throws {
         let runs: [RunRecord] = [try run("run_a", at: 1, source: "ui", goesOn: false), try run("run_b", at: 3, source: "ui", goesOn: false)]
         XCTAssertEqual(rows(chat(runs)), ["u:run_a", "r:run_a", "u:run_b", "r:run_b"])

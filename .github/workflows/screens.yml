@@ -127,6 +127,7 @@ jobs:
         run: ios/Next/scripts/shots.sh "$APP" "$RUNNER_TEMP/screens" tr "$UDID"
       - name: How often a chat opens at its end
         if: ${{ !cancelled() && steps.app.outcome == 'success' && steps.asked.outputs.opens != '' }}
+        shell: bash # with pipefail, so that the script's failure is not hidden behind `tee`
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           OPENS: ${{ steps.asked.outputs.opens }}

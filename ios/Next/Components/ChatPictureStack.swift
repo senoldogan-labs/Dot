@@ -79,6 +79,21 @@ func chatStackReach(side: CGFloat, thumbs: Int) -> CGSize {
         width: right * cos(turn) + (side - top) * sin(turn) - side / 2, height: right * sin(turn) + top * cos(turn) - side / 2)
 }
 
+/// Where one thumb of a stack stands: behind the one before it, moved right and up and turned. The thumbs and the
+/// buttons over them are placed by the same, so that a tap opens the picture seen under the finger, the front one where
+/// they overlap.
+private struct StackPlace: ViewModifier {
+    let index: Int
+    let count: Int
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: CGFloat(index) * stackStep.x, y: CGFloat(index) * -stackStep.y)
+            .rotationEffect(.degrees(Double(index) * -stackStep.degrees))
+            .zIndex(Double(count - index))
+    }
+}
+
 /// The localized count under a stack: the actual number of pictures, not the thumbs drawn.
 func chatPhotoCountWords(_ count: Int) -> String {
     String(localized: "\(count) photos", comment: "Chat: how many pictures stand in one stack; the argument is the count")
@@ -110,9 +125,7 @@ struct ChatPictureStack: View {
                     ForEach(Array(thumbs.enumerated()), id: \.element.id) { index, photo in
                         ChatPictureThumb(id: photo.id, name: photo.name, load: loadThumb)
                             .frame(width: side, height: side)
-                            .offset(x: CGFloat(index) * stackStep.x, y: CGFloat(index) * -stackStep.y)
-                            .rotationEffect(.degrees(Double(index) * -stackStep.degrees))
-                            .zIndex(Double(thumbs.count - index))
+                            .modifier(StackPlace(index: index, count: thumbs.count))
                     }
                 }
                 .frame(width: side + reach.width, height: side + reach.height, alignment: .bottomLeading)
@@ -125,18 +138,22 @@ struct ChatPictureStack: View {
         .buttonStyle(.plain)
         .accessibilityLabel(chatPhotoCountWords(chatStackCount(photos)))
         .accessibilityIdentifier("chat.photo.stack")
-        .overlay(alignment: .bottomLeading) {
-            HStack(spacing: 0) {
-                ForEach(thumbs) { photo in
+        // A button of the picture's own size and place over each thumb, the thumbs standing at the top of the stack.
+        .overlay(alignment: Alignment(horizontal: edge, vertical: .top)) {
+            ZStack(alignment: .bottomLeading) {
+                ForEach(Array(thumbs.enumerated()), id: \.element.id) { index, photo in
                     Button {
                         open(photo.id)
                     } label: {
-                        Color.clear.frame(width: Metric.hit, height: Metric.hit)
+                        Color.clear.frame(width: side, height: side).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Photo \(photo.name)", comment: "VoiceOver: a photo the owner's message carried; the argument is its name"))
                     .accessibilityIdentifier("chat.photo.stack.thumb")
+                    .modifier(StackPlace(index: index, count: thumbs.count))
                 }
             }
+            .frame(width: side + reach.width, height: side + reach.height, alignment: .bottomLeading)
         }
     }
 }
@@ -177,7 +194,7 @@ struct OwnerPictureStack: View {
             loadThumb: { await model.attachmentPicture($0) },
             open: { viewing = $0 }
         )
-        .modifier(GalleryBubbleMenu(source: .attachment, ref: files[0].id))
+        .modifier(GalleryBubbleMenu(source: .attachment, refs: files.map(\.id)))
         .fullScreenCover(item: Binding(get: { viewing.map(PhotoOpen.init) }, set: { viewing = $0?.id })) { start in
             PhotoPagesScreen(
                 pages: files.map { file in
@@ -205,7 +222,7 @@ struct MadePictureStack: View {
             loadThumb: { await model.image(named: $0) },
             open: { viewing = $0 }
         )
-        .modifier(GalleryBubbleMenu(source: .path, ref: names[0], run: run))
+        .modifier(GalleryBubbleMenu(source: .path, refs: names, run: run))
         .fullScreenCover(item: Binding(get: { viewing.map(PhotoOpen.init) }, set: { viewing = $0?.id })) { start in
             PhotoPagesScreen(
                 pages: names.map { name in

@@ -21729,6 +21729,17 @@
         }
       }
     },
+    "Save all": {
+      "comment": "Chat: the menu of a stack of pictures; saves every one of them",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü kaydet"
+          }
+        }
+      }
+    },
     "Save note": {
       "comment": "Tool row of Dot's own tool: a note saved",
       "localizations": {

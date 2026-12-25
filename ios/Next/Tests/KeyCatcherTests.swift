@@ -125,15 +125,20 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertEqual(desk.taker.told, [written(0, "nihao")])
     }
 
-    func testNothingSpokenPressesReturn() {
+    func testReturnWhileWordsWaitSendsThemAndThenReturnOnce() {
         let desk: Desk = desk()
         desk.field.insertText("send it")
         desk.field.insertText("\n")
-        XCTAssertEqual(desk.taker.told, [written(0, "send it ")], "a line break that comes with words is a space")
-        desk.field.forget()
+        desk.still.pass()
+        XCTAssertEqual(desk.taker.told, [written(0, "send it"), .enter])
+        XCTAssertEqual(desk.field.text, "")
+    }
+
+    func testALineBreakWithinWordsIsASpace() {
+        let desk: Desk = desk()
         desk.field.insertText("one\ntwo")
         desk.still.pass()
-        XCTAssertEqual(desk.taker.told.last, written(0, "one two"))
+        XCTAssertEqual(desk.taker.told, [written(0, "one two")])
     }
 
     func testTheEndOfDictationSendsAtOnce() {

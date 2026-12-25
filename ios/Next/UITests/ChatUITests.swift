@@ -2075,6 +2075,10 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5) || app.staticTexts["Photos and videos"].exists)
         XCTAssertTrue(app.buttons["Files"].exists || app.staticTexts["Files"].exists)
+        // A tap outside closes it, and the field it landed on still takes it (item 4176).
+        app.descendants(matching: .any)["composer.field"].firstMatch.tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5), "a tap outside closes the menu")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took the tap too")
     }
 }
 
