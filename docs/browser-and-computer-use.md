@@ -194,7 +194,12 @@ Both modes share what follows.
   say it is a partial view and which part. Its refs work; the next view is a whole one, not a change against it (item
   743). The whole read that timed out runs on in the page, so the part is named once the page answers again, after up
   to twice `action_timeout_s` (item 923). A page for which no part smaller than the page can be named, or that stays
-  busy longer, still fails with the timeout.
+  busy longer, still fails with the timeout. Beside a drawn frame that keeps replacing its document, the snapshot
+  waits at most a second instead of the whole limit (a read that fails in that second is taken again, once, at the
+  whole limit), and the view's notes name each drawn frame it left unread
+  ("a frame at <host> keeps reloading: not read"); a slow frame alone is still waited for and read, and one that
+  never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
+  no line, and a route a frame's own script writes is no new document (item 4265).
 - `browser_screenshot` is the viewport, one CSS pixel a pixel, so a point in the picture is a point for `click_at`.
   The picture a model is sent has a small box at the top-left of each interactive element in the viewport, holding
   that element's ref from the latest snapshot (`e12`, and `f1e2` for one in a frame), at most 40, in the order the

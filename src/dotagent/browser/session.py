@@ -860,6 +860,14 @@ class _Capture:
     overlays: int
     # Says that the page was read only in part (item 743); empty for a whole read.
     partial: str = ""
+    unread: tuple[str, ...] = ()  # drawn frames left unread beside one that never rests (item 4265)
+
+
+def _unread_notes(
+    mode: Literal["full", "delta"], unread: tuple[str, ...], rendered: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The unread-frame lines a view shows (item 4265): full always, a change view only when new."""
+    return unread if mode == "full" or unread != rendered else ()
 
 
 # How much of what a script's page sent its value says (item 741).
@@ -3305,7 +3313,14 @@ class BrowserSession:
             # tab's refs under the next call.
             sizing: asyncio.Task[Viewport] = asyncio.ensure_future(self._viewport(tab))
             snapping: asyncio.Task[PageLines] = asyncio.ensure_future(
-                capture_page(tab.page, _ms(config.action_timeout_s), hide_secrets, tab.vault_held, tab.filled_values)
+                capture_page(
+                    tab.page,
+                    _ms(config.action_timeout_s),
+                    hide_secrets,
+                    tab.vault_held,
+                    tab.filled_values,
+                    tab.frame_navs,
+                )
             )
             try:
                 # The first to fail ends the wait, whichever it is; the other is cancelled below.
@@ -3326,7 +3341,7 @@ class BrowserSession:
         # with nothing of it kept: a step after the view then knows whether the page was changing by itself.
         watching: asyncio.Task[Pulse] = asyncio.ensure_future(page_pulse(tab.page))
         try:
-            viewport, (lines, part_note) = await self._read_held(tab, read)
+            viewport, (lines, part_note, unread) = await self._read_held(tab, read)
         finally:
             if not watching.done():
                 watching.cancel()
@@ -3345,6 +3360,7 @@ class BrowserSession:
             overlay=render_lines(overlay),
             overlays=overlays,
             partial=part_note,
+            unread=unread,
         )
 
     async def _capture_loaded(self, tab: Tab, hide_secrets: bool) -> _Capture:
@@ -3398,7 +3414,11 @@ class BrowserSession:
             overlays=capture.overlays,
             offscreen_refs=capture.offscreen,
             tabs=await self._summaries(thread),
-            notes=(*tab.notes, capture.partial) if capture.partial else tuple(tab.notes),
+            notes=(
+                *tab.notes,
+                *((capture.partial,) if capture.partial else ()),
+                *_unread_notes(mode, capture.unread, tab.rendered_unread),
+            ),
         )
         if not view.challenge:
             self._read_unchallenged(thread, url)
@@ -3407,6 +3427,7 @@ class BrowserSession:
         tab.rendered = capture.rendered
         tab.rendered_url = url
         tab.rendered_partial = bool(capture.partial)
+        tab.rendered_unread = capture.unread
         return view
 
     async def _full_view(self, thread: ThreadTabs, tab: Tab, hide_secrets: bool) -> PageView:

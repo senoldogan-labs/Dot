@@ -54,7 +54,7 @@ class _HeavyPage:
 async def test_a_page_too_heavy_for_the_snapshot_gives_the_part_around_the_middle_and_says_so() -> None:
     root: dict[str, object] = {"selector": "html > body > div:nth-child(2)", "elements": 2400, "tag": "div"}
     page: _HeavyPage = _HeavyPage(root=root)
-    read = await capture_page(page, 8000, True)  # type: ignore[arg-type]
+    read = await capture_page(page, 8000, True, False, (), {})  # type: ignore[arg-type]
     assert render_lines(read.lines) == '- link "Inbox" [ref=e10]'
     assert read.partial.startswith("Partial view: the page was too heavy to read whole in 8 s")
     assert "a <div> of 2400 elements" in read.partial
@@ -70,12 +70,12 @@ async def test_a_page_too_heavy_for_the_snapshot_gives_the_part_around_the_middl
 async def test_a_page_with_no_part_smaller_than_itself_fails_as_it_did(root: object) -> None:
     page: _HeavyPage = _HeavyPage(root=root)
     with pytest.raises(BrowserError, match="taking the page snapshot failed"):
-        await capture_page(page, 8000, True)  # type: ignore[arg-type]
+        await capture_page(page, 8000, True, False, (), {})  # type: ignore[arg-type]
 
 
 async def test_a_failure_that_is_not_a_timeout_is_not_made_a_partial_view() -> None:
     root: dict[str, object] = {"selector": "div", "elements": 5, "tag": "div"}
     page: _HeavyPage = _HeavyPage(root=root, whole_error="Target closed")
     with pytest.raises(BrowserError, match="taking the page snapshot failed"):
-        await capture_page(page, 8000, True)  # type: ignore[arg-type]
+        await capture_page(page, 8000, True, False, (), {})  # type: ignore[arg-type]
     assert page.asked == ["whole ai True 8000"]
