@@ -308,7 +308,7 @@ later messages are told no team.
 The API: `GET
 
 /api/teams` (each team with its bots as they are now, its
-newest chat and its main chat, `home`), `GET /api/teams/{id}` (with its chats and `home`), `POST /api/teams` (201; `name`, `purpose` and `agents`, the ids of
+newest chat and its main chat, `home`), `GET /api/teams/{id}` (with its newest chats, `chat_ids`, the ids of all of them, and `home`), `POST /api/teams` (201; `name`, `purpose` and `agents`, the ids of
 your bots in order; 422 for an id that is not one of your bots, one named twice, or none), `PUT /api/teams/{id}`
 (the same, whole), `DELETE /api/teams/{id}` (204, which forgets its main chat's pointer), `POST /api/teams/{id}/fresh`
 (Start fresh, item 2650: the team's pointer, `team_main_chat:<id>` in the key/value table beside the bots' `main_chat:`,

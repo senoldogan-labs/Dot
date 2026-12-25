@@ -228,6 +228,21 @@ async def test_the_routes_make_list_change_and_remove_a_team_and_a_removed_team_
     await _clear(client)
 
 
+async def test_a_teams_page_names_every_chat_of_the_team_beyond_the_ones_it_lists(
+    client: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    """Item 4201: a schedule may go on in a chat older than the hundred the page lists."""
+    scout: JsonObject = await _agent(client, "Scout", "Finds sources")
+    team: JsonObject = await _team(client, "Desk", "Writes", [str(scout["id"])])
+    other: JsonObject = await _team(client, "Lab", "Tries", [str(scout["id"])])
+    # No run: a chat the page's list leaves out, as it does the chats beyond its hundred.
+    old: str = (await runtime.store.create_thread("Old", "ui", team_id=str(team["id"]))).id
+    elsewhere: str = (await runtime.store.create_thread("Theirs", "ui", team_id=str(other["id"]))).id
+    detail: JsonObject = (await client.get(f"/api/teams/{team['id']}")).json()
+    assert detail["chats"] == [] and detail["chat_ids"] == [old] and elsewhere not in detail["chat_ids"]
+    await _clear(client)
+
+
 async def test_a_deleted_agent_is_no_longer_in_the_team_that_had_it(client: httpx.AsyncClient) -> None:
     scout: JsonObject = await _agent(client, "Scout", "Finds sources")
     writer: JsonObject = await _agent(client, "Writer", "Writes copy")

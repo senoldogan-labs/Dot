@@ -19,6 +19,17 @@ public struct TeamDetail: Codable, Sendable, Hashable {
     public let members: [AgentRecord]
     public let chats: [ThreadSummary]
     public let home: ThreadSummary?
+    /// The ids of all the team's chats (item 4201); `nil` from a Mac before it.
+    public let chatIds: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case record, members, chats, home
+        case chatIds = "chat_ids"
+    }
+
+    /// The chats the team's Routines and Activity are counted over: all the Mac names, however old. A Mac before it
+    /// names only the newest, the ones it lists. Pure.
+    public var everyChatId: Set<String> { Set(chatIds ?? chats.map(\.id)) }
 }
 
 /// What `POST /api/teams/{id}/fresh` did (item 2650, `TeamFreshChat`): the team has no main chat now, and the chat it left

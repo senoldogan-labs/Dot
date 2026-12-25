@@ -1370,12 +1370,13 @@ class TeamSummary(FrozenModel):
 
 
 class TeamDetail(FrozenModel):
-    """A team's page (item 610): the record, its agents as they are now, in its order, its chats, the newest activity
-    first, and its main chat (item 2650), ``None`` when it has none."""
+    """A team's page (item 610): the record, its agents as they are now, in its order, its newest chats, the newest
+    activity first, the ids of all its chats (item 4201), and its main chat (item 2650), ``None`` when it has none."""
 
     record: TeamRecord
     members: list[AgentRecord]
     chats: list[ThreadSummary]
+    chat_ids: list[str]
     home: ThreadSummary | None = None
 
 
