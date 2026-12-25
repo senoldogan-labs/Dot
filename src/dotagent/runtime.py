@@ -820,6 +820,20 @@ def _start_hub_behind(
     return asyncio.create_task(hand_out())
 
 
+def _hub_of(
+    startup: Literal["standalone", "daemon"],
+    servers: tuple[McpServerConfig, ...],
+    login_env: dict[str, str],
+    sandbox: SwitchedSandbox,
+    registry: ToolRegistry,
+) -> asyncio.Task[McpHub]:
+    """The hub of a runtime that starts. A daemon serves before its servers are reached (item 4260): no run works until
+    they stand. A command's runtime is handed on only once discovery has finished, which overlaps with its services."""
+    if startup == "daemon":
+        return _start_hub_behind(servers, login_env, sandbox, registry)
+    return _start_hub(servers, login_env, sandbox)
+
+
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
                          shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
@@ -852,14 +866,9 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         bundled: tuple[McpServerConfig, ...] = builtin_servers(
             config, frozenset(server.name for server in (*others, *connected))
         )
-        # A daemon serves before its servers are reached (item 4260): no run works until they stand. A command's
-        # runtime is handed on only once discovery has finished, which overlaps with the services below.
-        servers: tuple[McpServerConfig, ...] = (*others, *connected, *bundled)
         registry: ToolRegistry = build_registry(_tool_groups(config, judge_key))
-        opening: asyncio.Task[McpHub] = (
-            _start_hub_behind(servers, login_env, sandbox, registry)
-            if shell_startup == "daemon"
-            else _start_hub(servers, login_env, sandbox)
+        opening: asyncio.Task[McpHub] = _hub_of(
+            shell_startup, (*others, *connected, *bundled), login_env, sandbox, registry
         )
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
