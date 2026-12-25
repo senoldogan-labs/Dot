@@ -566,6 +566,24 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(sent.first?.answer, "Keep; Close both\ntoday", "the labels in Dot's order, then the words")
     }
 
+    /// Item 4269: an answer leads to the next question without one, past answered ones and other asks, round to the first.
+    func testAnAnswerLeadsToTheNextQuestionWithoutOne() {
+        let entries: [DockEntry] = dockEntries(
+            asks: [
+                record("q1", at: 1, severity: "question", args: ["question": .string("A?")]), record("a1", at: 2),
+                record("q2", at: 3, severity: "question", args: ["question": .string("B?")]),
+                record("q3", at: 4, severity: "question", args: ["question": .string("C?")]),
+            ],
+            chatRuns: ["run_a"], outbox: [], online: true, local: [:], shown: [], decided: [:], answeredHere: [])
+        let said: QuestionDraft = QuestionDraft(chosen: [], written: "x")
+        XCTAssertEqual(nextQuestion(after: "q1", entries: entries, drafts: ["q1": said]), "q2", "past the step to allow")
+        XCTAssertEqual(nextQuestion(after: "q1", entries: entries, drafts: ["q1": said, "q2": said]), "q3")
+        XCTAssertEqual(nextQuestion(after: "q3", entries: entries, drafts: ["q2": said, "q3": said]), "q1", "one passed over comes last")
+        XCTAssertNil(nextQuestion(after: "q3", entries: entries, drafts: ["q1": said, "q2": said, "q3": said]), "all have one: Submit")
+        XCTAssertEqual(askShown(afterLeaving: "q2", before: ["q1", "q2", "q3"], now: ["q1", "q3"]), "q3", "skipped: on, not back to the first")
+        XCTAssertEqual(askShown(afterLeaving: "q3", before: ["q1", "q2", "q3"], now: ["q1", "q2"]), "q2")
+    }
+
     private func runRecord(_ id: String, parent: String?) -> RunRecord {
         RunRecord(
             id: id, threadId: "thr", goal: "g", mode: "task", model: "m", status: "running", createdAt: 1, finishedAt: nil, result: "", parentRunId: parent,

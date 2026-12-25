@@ -518,7 +518,7 @@ struct ChatScreen: View {
 
     private func activeWork(blocks: [TranscriptBlock], transcriptShown: Bool) -> ActiveWork? {
         guard let run = activeRun, let chat, let now = lineNow(of: chat, run: run.id) else { return nil }
-        guard transcriptShown, !(asksOpen && now == .waitingForYou) else { return ActiveWork(run: run, now: now, line: .none) }
+        guard transcriptShown else { return ActiveWork(run: run, now: now, line: .none) }
         let activity: RunActivity? = activity(of: chat, run: run.id)
         // Developer mode's flow always has one live line, the steps shown or not (item 4096).
         let line: ChatWorkLine =
@@ -602,9 +602,6 @@ struct ChatScreen: View {
     }
 
     private var dock: [DockEntry] { dockedEntries(dockWithChoices) }
-    /// Whether the ask dock is open and holds the floor: its card says the wait, so the header and the live line stay
-    /// quiet until it folds (item 3586).
-    private var asksOpen: Bool { !dock.isEmpty && !dockFolded }
 
     /// What the dock's cards do, which the live screen's card (item 2936) does as well.
     private var askActions: AskDockActions {
@@ -2351,11 +2348,15 @@ func keyNotKeptToast(_ reason: String) -> ToastMessage {
 }
 
 /// A transcript as the stream draws it, at its top and inside each folded run: no plan (a line of the ⋯ menu,
-/// item 3999). The helpers are rows of the stream again (item 1909). Pure.
+/// item 3999), and nothing that an ask says itself (item 4269, the owner's report): the line of an ask that still waits,
+/// which the box over the composer holds, and the end of a run that waits on the owner and names no need. A question
+/// of one answer asked while the run works has its card in the stream. The helpers are rows of the stream again (item 1909). Pure.
 func streamItems(_ items: [TranscriptItem]) -> [TranscriptItem] {
     items.compactMap { item in
         switch item {
         case .plan: return nil
+        case .decision(let anchor) where anchor.choices.isEmpty && anchor.cardState == .open: return nil
+        case .ended(_, waitingEnd, let needs) where needs.isEmpty: return nil
         case .work(let fold):
             return .work(WorkFold(id: fold.id, seconds: fold.seconds, tally: fold.tally, items: streamItems(fold.items), startsOpen: fold.startsOpen))
         default: return item

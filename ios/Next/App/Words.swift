@@ -324,7 +324,7 @@ func secretRefusalWords(_ error: DaemonRequestError) -> String {
     }
 }
 
-/// An ask left in the transcript: what was decided and who decided.
+/// An ask that ended, in the transcript: what was decided and who decided. One that waits has no line (item 4269).
 func anchorWords(_ anchor: AskAnchor) -> String {
     // A question's line says how its card ended, from the state the card folds with (item 2689); any other ask keeps
     // the words it had.
@@ -349,8 +349,6 @@ func anchorWords(_ anchor: AskAnchor) -> String {
     case .open?, nil:
         what =
             switch (anchor.status, anchor.severity) {
-            case ("pending", _): String(localized: "Waiting for your answer", comment: "Transcript anchor: an ask the dock holds")
-            case ("left", _): String(localized: "Dot asked and went on", comment: "Transcript anchor: a question the run left")
             case ("expired", _): String(localized: "Nobody answered in time", comment: "Ask dock: the ask expired")
             case ("approved", "question"): String(localized: "Answered", comment: "Transcript anchor: a question answered")
             case ("approved", "handoff"): String(localized: "Done by you", comment: "Transcript anchor: a hand-off done")

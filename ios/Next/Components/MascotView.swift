@@ -292,8 +292,9 @@ struct MascotAtWork: Equatable, Sendable {
         case .queued, .typing, .thinking, .preparing, .callWait, .compacting: true
         default: false
         }
-        // That Dot waits on the owner stands in the chat itself, on the question or the task's line (item 4236).
-        if now == .waitingForYou { showsWords = false }
+        // That Dot waits on the owner stands in the chat itself: on the question (item 4236), or on the line or the step
+        // that waits for them to leave the Mac (item 4269).
+        if now == .waitingForYou || now == .waitingAway { showsWords = false }
         else if case .modelWait = line { showsWords = false }
         else { showsWords = !thinking || line != .live }
     }

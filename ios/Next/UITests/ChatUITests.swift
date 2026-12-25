@@ -340,27 +340,24 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
-    /// Item 3783 (the owner's shake report): in `n2-notices` the refused secret card and the "Waiting for you" end
-    /// stand centred in the transcript, plain system notices with no filled bar; VoiceOver still reads both (their
-    /// labels), the needs read centred under the waiting title, and the question card stays in the dock. Each text is
-    /// one short line, so its box is its own width: a left-aligned one would have a far wider trailing gap.
-    func testTheRefusalAndTheWaitingNoticeStandCentredAndPlain() {
+    /// Items 3783 and 4269 (the owner's shake reports): in `n2-notices` the refused secret card and the end of a run that
+    /// waits are plain system notices with no filled bar, which begin at one left edge, as the messages' words do; the
+    /// wait is what it needs alone, no "Waiting for you", and the question card stays in the dock.
+    func testTheRefusalAndTheWaitingNoticeStandAtTheLeftAndPlain() {
         let app: XCUIApplication = launch("n2-notices")
         let waiting: XCUIElement = app.descendants(matching: .any).matching(identifier: "end.line").firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 10))
-        XCTAssertEqual(waiting.label, "Waiting for you")
-        let needs: XCUIElement = app.staticTexts["A day for the dentist"]
-        XCTAssertTrue(needs.waitForExistence(timeout: 10), "what the wait needs is read")
-        XCTAssertGreaterThanOrEqual(needs.frame.minY, waiting.frame.maxY - 1, "the needs stand under the title: \(needs.frame)")
+        XCTAssertEqual(waiting.label, "A day for the dentist", "what the wait needs")
+        XCTAssertFalse(app.staticTexts["Waiting for you"].exists)
+        XCTAssertFalse(app.buttons["ask.next"].exists, "a question alone has none after it")
+        XCTAssertEqual(app.buttons["ask.submit"].label, "Submit answer")
         let refusal: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Declined")).firstMatch
         XCTAssertTrue(refusal.waitForExistence(timeout: 10), "the refusal notice is read")
         let screen: CGRect = app.frame
-        for notice in [waiting, needs, refusal] {
-            let frame: CGRect = notice.frame
-            XCTAssertLessThan(frame.width, screen.width * 0.75, "\(notice.label) is one line its own width: \(frame)")
-            XCTAssertEqual(frame.minX - screen.minX, screen.maxX - frame.maxX, accuracy: 24, "\(notice.label) centred: \(frame)")
+        for notice in [waiting, refusal] {
+            XCTAssertLessThan(notice.frame.minX - screen.minX, 48, "\(notice.label) begins at the left: \(notice.frame)")
         }
-        print("notices n2-notices: refusal \(refusal.frame), waiting \(waiting.frame), needs \(needs.frame)")
+        XCTAssertEqual(waiting.frame.minX, refusal.frame.minX, accuracy: 1, "one edge")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "notices-n2-notices"
         shot.lifetime = .keepAlways
@@ -965,16 +962,9 @@ final class ChatUITests: XCTestCase {
     /// Item 1769: with the steps hidden (Hide all, the default), one live line under the last message says what the run
     /// does; a tap shows the steps and a second folds them back.
     func testTheLiveLineSaysTheWorkAndATapShowsTheSteps() {
-        let app: XCUIApplication = launch("n2-asks", defaults: ["-toolCallMode", "hideAll"])
-        XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
+        let app: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "hideAll"])
         let line: XCUIElement = app.buttons["work.line"]
-        XCTAssertFalse(line.exists, "the open ask card carries the wait; the live line stays back")
-        app.buttons["Fold what Dot asked"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 10))
-        // The line is drawn again as its words settle: the label is waited for rather than read once, which threw
-        // "No matches found for work.line" when the read met the redraw (run 47201544881).
-        let waiting: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Waiting for you"), object: line)
-        XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 5), .completed, "the line says what it waits for")
         XCTAssertGreaterThanOrEqual(line.frame.height, leastTarget, "the line is a button: a 44 pt tap target (the design bar; a frame comes out as 43.99999 on this simulator)")
         // The run's calls, each a row of its own here: a helper's is never part of a group (item 3999) and the other
         // call that ended well then stands alone, as the failed command does.
@@ -1797,8 +1787,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop"].exists, "Stop stays reachable")
         app.buttons["Fold what Dot asked"].tap()
         XCTAssertTrue(app.textFields["composer.field"].waitForExistence(timeout: 3), "folded, the composer is back")
-        XCTAssertTrue(line.waitForExistence(timeout: 5), "folded, the live line says the wait")
-        XCTAssertEqual(line.label, "Waiting for you")
+        XCTAssertFalse(line.exists, "folded, the dock's one line holds the ask, and no line of the chat says the wait (item 4269)")
     }
 
     /// Seven posts on X of one run and a payment of it wait in one card that pages; the card names X and asks
@@ -1847,8 +1836,9 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 2001, after another coding agent's question card: three questions page in one card ("1 / 3", never wrapped);
-    /// a single-select pick rings its card, a multi-select one takes several and lets one go, an own answer is written;
-    /// one "Submit answers" waits until every question has an answer and keeps the picks while paging.
+    /// a single-select pick is marked and leads to the next question by itself (item 4269), a multi-select one takes
+    /// several and lets one go, an own answer is written; the main button is Next until every question has an answer,
+    /// then "Submit answers", and the picks are kept while paging.
     func testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers() {
         let app: XCUIApplication = launch("n2-question")
         XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
@@ -1859,19 +1849,22 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(counter.exists, "the count")
         XCTAssertLessThan(counter.frame.height, 30, "the count stays on one line: \(counter.frame)")
         let submit: XCUIElement = app.buttons["ask.submit"]
-        XCTAssertEqual(submit.label, "Submit answers")
-        XCTAssertFalse(submit.isEnabled, "nothing answered yet")
-        // Single select: the pick is the selected card, a second pick moves it.
+        let next: XCUIElement = app.buttons["ask.next"]
+        XCTAssertTrue(next.exists, "three questions: Next, not Submit")
+        XCTAssertFalse(submit.exists)
+        XCTAssertFalse(next.isEnabled, "nothing answered yet")
+        // Single select: a pick leads on by itself; back on it with the arrow, a second pick moves the mark.
         let close: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Close both (Recommended)")).firstMatch
         let keep: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Keep them on")).firstMatch
         keep.tap()
+        XCTAssertTrue(app.staticTexts["2 / 3"].waitForExistence(timeout: 3), "the next question comes by itself")
+        app.buttons["Previous ask"].tap()
+        XCTAssertTrue(app.staticTexts["1 / 3"].waitForExistence(timeout: 3), "the arrow goes back")
+        XCTAssertTrue(keep.isSelected, "the pick is kept")
         close.tap()
-        XCTAssertTrue(close.isSelected)
-        XCTAssertFalse(keep.isSelected, "one answer for a single-select question")
-        XCTAssertFalse(submit.isEnabled, "two questions still wait")
-        // Multi select (the third question): two picks, then one let go; both stay selected until then.
-        app.buttons["Next ask"].tap()
         XCTAssertTrue(app.staticTexts["2 / 3"].waitForExistence(timeout: 3))
+        XCTAssertFalse(next.isEnabled, "the second question has no answer yet")
+        // Multi select (the third question): two picks, then one let go; both stay selected until then.
         app.buttons["Next ask"].tap()
         XCTAssertTrue(app.staticTexts["3 / 3"].waitForExistence(timeout: 3))
         let memory: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "#1199")).firstMatch
@@ -1886,20 +1879,24 @@ final class ChatUITests: XCTestCase {
         add(shot)
         webhook.tap()
         XCTAssertFalse(webhook.isSelected, "a second tap lets an option go")
-        XCTAssertFalse(submit.isEnabled, "the second question still waits")
+        XCTAssertTrue(app.staticTexts["3 / 3"].exists, "several answers: only the owner knows when it is whole")
+        XCTAssertTrue(next.isEnabled, "the second question still waits")
         // Paging back keeps what was picked.
         app.buttons["Previous ask"].tap()
         app.buttons["Previous ask"].tap()
         XCTAssertTrue(app.staticTexts["1 / 3"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Close both (Recommended)")).firstMatch.isSelected)
+        XCTAssertTrue(close.isSelected)
+        XCTAssertFalse(keep.isSelected, "one answer for a single-select question")
         // Free text: the second question is answered in words, the last answer Submit waited for.
-        app.buttons["Next ask"].tap()
+        next.tap()
         XCTAssertTrue(app.staticTexts["2 / 3"].waitForExistence(timeout: 3))
         let written: XCUIElement = app.descendants(matching: .any).matching(identifier: "ask.written").firstMatch
         XCTAssertTrue(written.waitForExistence(timeout: 3))
         written.tap()
         written.typeText("Friday at noon")
-        XCTAssertTrue(submit.isEnabled, "every question has an answer")
+        XCTAssertTrue(submit.waitForExistence(timeout: 3), "every question has an answer")
+        XCTAssertEqual(submit.label, "Submit answers")
+        XCTAssertTrue(submit.isEnabled)
     }
 
     func testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap() {
@@ -2093,8 +2090,8 @@ final class ChatUITests: XCTestCase {
         add(shot)
     }
 
-    /// The asks a finished run left and went on without stand in the dock as the waiting ones do (item 2223: the owner saw
-    /// only "Dot asked and went on"), with Show steps off too: a question with options, one of free text, a secret in a box
+    /// The asks a finished run left and went on without stand in the dock as the waiting ones do (item 2223), and no line of
+    /// the chat says them again (item 4269), with Show steps off too: a question with options, one of free text, a secret in a box
     /// that shows no letter, a card of several secrets and a kept step, each answerable.
     @MainActor
     func testTheAsksARunLeftStandInTheDockWithStepsHidden() {
@@ -2103,10 +2100,9 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 / 5"].exists, "every ask the run left: \(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' / '")).firstMatch.label)")
         let basic: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Basic")).firstMatch
         XCTAssertTrue(basic.exists, "its options")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Dot asked")).firstMatch.exists)
         basic.tap()
-        XCTAssertTrue(basic.isSelected)
-        app.buttons["Next ask"].tap()
-        XCTAssertTrue(app.staticTexts["What shall the site be called?"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["What shall the site be called?"].waitForExistence(timeout: 3), "an answer leads to the next question")
         let written: XCUIElement = app.textFields["ask.written"].exists ? app.textFields["ask.written"] : app.textViews["ask.written"]
         XCTAssertTrue(written.exists, "a question of free text takes written words")
         written.tap()

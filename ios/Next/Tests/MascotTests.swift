@@ -70,11 +70,13 @@ final class MascotTests: XCTestCase {
         }
         XCTAssertTrue(MascotAtWork(.thinking, line: .fold).showsWords)
         let search = HelperStep(tool: "web_search", target: "", line: "", at: 0)
-        for now: WorkNow in [.tool(search), .waitingAway, .stopping, .writing] {
+        for now: WorkNow in [.tool(search), .stopping, .writing] {
             XCTAssertTrue(MascotAtWork(now, line: .live).showsWords, "\(now)")
         }
         for line: ChatWorkLine in [.live, .fold, .none] {
-            XCTAssertFalse(MascotAtWork(.waitingForYou, line: line).showsWords, "the chat itself says that it waits on the owner")
+            for now: WorkNow in [.waitingForYou, .waitingAway] {
+                XCTAssertFalse(MascotAtWork(now, line: line).showsWords, "the chat itself says that it waits on the owner: \(now)")
+            }
         }
     }
 
@@ -90,9 +92,10 @@ final class MascotTests: XCTestCase {
         let wait = HelperStep(tool: "wait_until", target: "", line: "Checking", at: 0)
         let line = chatWorkLine(.tool(wait), activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true)
         guard case .waiting(_, true) = line else { return XCTFail("An active wait has priority over the fold button") }
-        for now: WorkNow in [.waitingForYou, .stopping] {
-            XCTAssertEqual(chatWorkLine(now, activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true), .live)
-        }
+        XCTAssertEqual(chatWorkLine(.stopping, activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true), .live)
+        // Item 4269: an ask says its own wait, so no line does, but for the way to fold open steps.
+        XCTAssertEqual(chatWorkLine(.waitingForYou, activity: .tool(wait), linesTheWork: true, stepsOpen: false, wordsInSight: true), .none)
+        XCTAssertEqual(chatWorkLine(.waitingForYou, activity: .tool(wait), linesTheWork: true, stepsOpen: true, wordsInSight: true), .fold)
     }
 
     /// Item 3762: a summary under way has no row in the work log, so the live line says it with the steps open too.

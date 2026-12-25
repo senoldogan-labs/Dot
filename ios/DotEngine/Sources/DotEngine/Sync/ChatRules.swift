@@ -429,6 +429,22 @@ public func submittedAnswers(_ entries: [DockEntry], drafts: [String: QuestionDr
     }
 }
 
+/// The question that comes after the ask `id` was answered (item 4269): the next one of the dock with no answer yet, from
+/// the first again after the last; `nil` once each has one. Pure.
+public func nextQuestion(after id: String, entries: [DockEntry], drafts: [String: QuestionDraft]) -> String? {
+    let answered: Set<String> = Set(submittedAnswers(entries, drafts: drafts).map(\.ask.id))
+    let at: Int = entries.firstIndex { $0.id == id } ?? -1
+    let inTurn: ArraySlice<DockEntry> = entries[(at + 1)...] + entries[..<max(at, 0)]
+    return inTurn.first { $0.ask.kind == .question && $0.phase.answerable && !answered.contains($0.id) }?.id
+}
+
+/// The ask the dock shows once the one it showed, `id`, left it (item 4269): the one that stood after it, or the last
+/// when none did; `nil` for an empty dock. `before` are the dock's asks with `id` among them, `now` those left. Pure.
+public func askShown(afterLeaving id: String, before: [String], now: [String]) -> String? {
+    guard let at = before.firstIndex(of: id) else { return now.first }
+    return before[at...].first(where: now.contains) ?? now.last
+}
+
 /// The shortest secret a card takes (`SECRET_LEAST_CHARS` of the web's `approvals.js`, item 3782): a shorter one is
 /// refused with its reason on the card and may go as a message instead.
 public let secretLeastCharacters: Int = 4

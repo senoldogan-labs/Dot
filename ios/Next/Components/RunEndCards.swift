@@ -8,8 +8,8 @@ import SwiftUI
 /// - declined by its model (item 3857): another model to start the task again on (`/runs/{id}/restart`), and Retry;
 /// - stopped by the Claude plan's usage limit: when the plan resets, and Resume now (the same `/resume`); when the task
 ///   goes on by itself then (item 4066), the moment it does, and a way to keep it waiting;
-/// - waiting on the owner (item 2070): "Waiting for you" and what it needs as a centred plain notice (item 3783),
-///   nothing offered (item 2130): its question card stays answerable, and its answer carries the work on;
+/// - waiting on the owner (item 2070): what it needs from them and no more (item 4269), nothing offered (item 2130):
+///   its question card stays answerable, and its answer carries the work on;
 /// - stopped by the owner: the line alone;
 /// - a result nothing verified (items 2096 and 2502): one quiet line, the rest behind Details (item 4040).
 /// Nothing is offered while a run of the chat works, and a card of an older run offers no Continue.
@@ -19,6 +19,12 @@ struct RunEndCard: View {
         /// A stop that the run's own line says (developer mode, item 4096): no title.
         case stopped(detail: String)
         case limit(resetsAt: Double?)
+
+        /// What a run that waits on the owner needs from them; `nil` for every other end.
+        var need: String? {
+            guard case .ended(waitingEnd, let detail) = self else { return nil }
+            return detail
+        }
     }
 
     let item: String
@@ -134,7 +140,7 @@ struct RunEndCard: View {
                 // On one line where their words fit, one under another where they do not.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Space.l) { buttons(offer, way: way, recorded: words?.record != nil) }
-                    VStack(alignment: .center, spacing: 0) { buttons(offer, way: way, recorded: words?.record != nil) }
+                    VStack(alignment: .leading, spacing: 0) { buttons(offer, way: way, recorded: words?.record != nil) }
                 }
                 .noticeActions()
             }
@@ -142,15 +148,15 @@ struct RunEndCard: View {
         }
     }
 
-    /// The end of a result nothing verified (item 4040): the state, Continue and Details on one centred quiet line, one
+    /// The end of a result nothing verified (item 4040): the state, Continue and Details on one quiet line, one
     /// under the other at the accessibility sizes. Behind Details: which check it was (items 2096 and 2502), its reason,
     /// what to look at before trying again (item 3594) and Retry.
     private func quietNotice(_ offer: EndOffer, words: FailedEndWords) -> some View {
         let suffix: String = runID.map { ".\($0)" } ?? ""
         let row: AnyLayout =
             dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .center, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s))
-        return VStack(alignment: .center, spacing: Space.xxs) {
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s))
+        return VStack(alignment: .leading, spacing: Space.xxs) {
             row {
                 Text(String(localized: "Not verified", comment: "Status word: the run ended, but Dot never checked part of what it did"))
                     .textRole(.footnote).foregroundStyle(Tone.tertiary)
@@ -168,12 +174,12 @@ struct RunEndCard: View {
             failureLine
             if detailsOpen {
                 Text(verbatim: words.title).textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("end.cause\(suffix)")
                 if let record = words.record { RunEndRecord(text: record, runID: runID) }
                 if let advice = words.advice {
                     Text(verbatim: advice).textRole(.footnote).foregroundStyle(Tone.tertiary)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("end.advice\(suffix)")
                 }
                 if offer.retry { retryButton.noticeActions() }
@@ -181,7 +187,7 @@ struct RunEndCard: View {
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.xxs)
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var dot: some View {
@@ -192,7 +198,7 @@ struct RunEndCard: View {
 
     @ViewBuilder private var failureLine: some View {
         if let failure {
-            Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+            Text(verbatim: failure).textRole(.footnote).foregroundStyle(Tone.secondary)
         }
     }
 
@@ -258,7 +264,8 @@ struct RunEndCard: View {
             if unverified { return unverifiedTitle }
             switch status {
             case "failed": return String(localized: "The task failed", comment: "Notice at the end of a failed run")
-            case waitingEnd: return String(localized: "Waiting for you", comment: "Notice at the end of a run that waits on the owner")
+            // The need itself is the notice: that Dot waits on it goes without saying (item 4269).
+            case waitingEnd: return ending.need
             case "cancelled": return String(localized: "The task was stopped", comment: "Notice at the end of a stopped run")
             default: return String(localized: "The task ended", comment: "Notice at the end of a run that ended another way")
             }
@@ -272,6 +279,7 @@ struct RunEndCard: View {
             guard let resetsAt else { return String(localized: "It resets within a few hours.", comment: "Usage limit card when the plan did not say when") }
             let clock: String = clockWords(Date(timeIntervalSince1970: resetsAt), format: TimestampFormat.current(.standard), locale: .current)
             return String(localized: "It resets at \(clock).", comment: "Usage limit card; the argument is the clock time")
+        case .ended(waitingEnd, _): return nil
         case .ended(_, let detail), .stopped(let detail):
             if offer.cutOff != nil { return String(localized: "Continue picks it up where it was cut off.", comment: "Run end card of a run a restart cut off") }
             return detail.isEmpty ? nil : detail
