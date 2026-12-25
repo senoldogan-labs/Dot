@@ -2,10 +2,14 @@
 
 from dataclasses import replace
 
+from dotagent.core.errors import StoreError
+from dotagent.core.logs import get_logger
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.context import ToolContext
+
+log = get_logger(__name__)
 
 
 def planned_input(tool: RegisteredTool) -> RegisteredTool:
@@ -35,7 +39,11 @@ def planned_input(tool: RegisteredTool) -> RegisteredTool:
                     and counted.pace_row not in taken_back
                 ):
                     taken_back.add(counted.pace_row)
-                    await context.runtime.store.uncount_step(counted.model_copy(update={"spend_row": None}))
+                    try:
+                        await context.runtime.store.uncount_step(counted.model_copy(update={"spend_row": None}))
+                    except StoreError as error:
+                        # The refusal is what the run hears; the place stays counted (item 4223).
+                        log.warning("desktop_refused_pace_kept", pace_row=counted.pace_row, error=str(error))
                 raise
 
         return replace(call, run=run)

@@ -270,7 +270,9 @@ Both modes share what follows.
   did not happen (item 792): after steps or an upload in the page's notes ("do not repeat it"), after a script in what
   it says happened ("then: …"), with any surprise of the tab. When the page cannot be read after steps or an upload
   that went through, the error names the steps that did and says not to repeat them (item 800); so does the error of
-  a page that landed on a forbidden address after them (item 2525). What `browser_act` looks at once the steps' results
+  a page that landed on a forbidden address after them (item 2525). When `browser_back` has moved one step but reading
+  the page fails, it says the step was taken, gives the read error and says to read the page again instead of going back
+  again; a landing refusal is still raised as it was (item 4222). What `browser_act` looks at once the steps' results
   are in (the second try of an unchanged click and the read after it, and the typed check of `expect`) cannot replace
   them: a failure there is a warning above the results that says not to repeat the steps (item 3705); a forbidden
   address is still refused, with the steps named. A step that went out and whose page cannot be

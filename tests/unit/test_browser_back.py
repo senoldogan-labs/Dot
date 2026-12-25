@@ -369,6 +369,108 @@ async def test_a_page_that_does_not_settle_after_back_is_said_not_failed(monkeyp
     assert any("do not repeat it" in note for note in view.notes), view.notes
 
 
+@pytest.mark.parametrize("operation", ["_capture_loaded", "_assemble"])
+@pytest.mark.parametrize("moved", ["page", "frame"])
+async def test_read_failure_after_a_completed_back_says_not_to_send_another_back(
+    monkeypatch: pytest.MonkeyPatch, operation: str, moved: str
+) -> None:
+    from dotagent.browser import session as browser_session
+
+    session, tab = _back_session(monkeypatch, moved, 201, settles=True)
+    stepped = browser_session.go_back
+    calls: int = 0
+
+    async def once(page: object, timeout_ms: int) -> Any:
+        nonlocal calls
+        calls += 1
+        return await stepped(cast(Any, page), timeout_ms)
+
+    failure = BrowserError("taking the page snapshot failed", {"url": _MAIN, "reason": "page closed"})
+
+    async def unreadable(*args: object) -> Any:
+        raise failure
+
+    monkeypatch.setattr(browser_session, "go_back", once)
+    monkeypatch.setattr(session, operation, unreadable)
+    with pytest.raises(BrowserError) as failed:
+        await session.back("chat", True)
+    assert failed.value.message == (
+        "went back one step, but reading the page failed: taking the page snapshot failed; "
+        "do not go back again, read the page again"
+    )
+    assert failed.value.__cause__ is failure
+    assert failed.value.context == failure.context
+    assert calls == 1
+    assert tab.status == (200 if moved == "frame" else 201)
+
+
+@pytest.mark.parametrize("operation", ["_enforce_landing", "_capture_loaded", "_assemble"])
+async def test_back_keeps_landing_refusal_as_it_was(monkeypatch: pytest.MonkeyPatch, operation: str) -> None:
+    from dotagent.core.errors import ForbiddenUrlError
+
+    session, _tab = _back_session(monkeypatch, "page", 200, settles=True)
+    refusal = ForbiddenUrlError("the page may not be opened", _MAIN, "not allowed", "document")
+
+    async def refused(*args: object) -> Any:
+        raise refusal
+
+    monkeypatch.setattr(session, operation, refused)
+    with pytest.raises(ForbiddenUrlError) as failed:
+        await session.back("chat", True)
+    assert failed.value is refusal
+
+
+@pytest.mark.parametrize("kind", ["not_sent", "unknown"])
+async def test_back_does_not_report_a_step_that_failed_before_moving(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from dotagent.browser import session as browser_session
+    from dotagent.browser.driver import BackStillLoading, NoEarlierPage
+
+    session, tab = _back_session(monkeypatch, "page", 404, settles=True)
+    failure = (
+        NoEarlierPage("the tab has no earlier page", {"url": _MAIN})
+        if kind == "not_sent"
+        else BackStillLoading("the step was sent once; do not go back again", {"url": _MAIN})
+    )
+
+    async def not_sent(page: object, timeout_ms: int) -> Any:
+        raise failure
+
+    monkeypatch.setattr(browser_session, "go_back", not_sent)
+    with pytest.raises(type(failure)) as failed:
+        await session.back("chat", True)
+    assert failed.value is failure
+    assert tab.status == 200
+
+
+async def test_a_connection_that_broke_after_back_is_not_told_as_a_page_to_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tab is gone with the browser, and what stands around the call says that the connection broke."""
+    session, _tab = _back_session(monkeypatch, "page", 200, settles=True)
+    lost = Exception("Connection closed while reading from the driver")
+
+    async def dies(*args: object) -> Any:
+        raise lost
+
+    monkeypatch.setattr(session, "_capture_loaded", dies)
+    with pytest.raises(Exception, match="Connection closed") as failed:
+        await session.back("chat", True)
+    assert failed.value is lost
+
+
+async def test_back_read_cancellation_remains_a_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
+    session, _tab = _back_session(monkeypatch, "page", 200, settles=True)
+
+    async def cancelled(*args: object) -> Any:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(session, "_capture_loaded", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await session.back("chat", True)
+
+
 async def test_letting_the_history_session_go_does_not_hold_the_step(monkeypatch: pytest.MonkeyPatch) -> None:
     """Letting the session go waits for a navigation still under way: unbounded, a page that never loads held the
     step long past its limit, in the letting go rather than in the step."""
