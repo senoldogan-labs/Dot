@@ -295,10 +295,25 @@ def tracked_roadmaps(head: str, cwd: str | None) -> set[str]:
     return set(out.splitlines())
 
 
+def blob_ids(revision: str, cwd: str | None) -> dict[str, str]:
+    """The id of each file the commit ``revision`` holds, by its path."""
+    ids: dict[str, str] = {}
+    for line in _git(["ls-tree", "-r", "-z", revision], cwd, "").split("\0"):
+        if line:
+            kept, path = line.split("\t", 1)
+            ids[path] = kept.split()[2]
+    return ids
+
+
 def blobs(revision: str, paths: list[str], cwd: str | None) -> list[str]:
     """The text of each of ``paths`` as the commit ``revision`` holds it, in their order, read in one
-    `git cat-file --batch`."""
-    asked = "".join(f"{revision}:{path}\n" for path in paths).encode("utf-8")
+    `git cat-file --batch`. They are asked for by their ids: asked for as ``revision:path`` git went through the whole
+    folder again for each, and the 3,000 records took 5 to 10 s instead of 0.1 (item 4178)."""
+    ids = blob_ids(revision, cwd)
+    for path in paths:
+        if path not in ids:
+            raise GitReadError(f"{revision} holds no {path}")
+    asked = "".join(f"{ids[path]}\n" for path in paths).encode("ascii")
     out = subprocess.run(["git", "cat-file", "--batch"], input=asked, check=True, capture_output=True, cwd=cwd).stdout
     texts: list[str] = []
     offset = 0

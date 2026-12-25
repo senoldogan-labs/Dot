@@ -299,7 +299,9 @@ def test_the_check_fails_a_branch_whose_number_main_took(
 def test_a_reply_of_git_it_cannot_read_is_a_git_read_error(tmp_path: Path) -> None:
     """An unexpected `git cat-file` answer is no finding about the branch: the script exits 2 on it, not 1."""
     environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True, env=environment)
+    who = ["-c", "user.name=Dot", "-c", "user.email=dot@example.com"]
+    for arguments in (["init", "-q", "-b", "main"], [*who, "commit", "-q", "--allow-empty", "-m", "empty"]):
+        subprocess.run(["git", *arguments], cwd=tmp_path, check=True, env=environment)
     with pytest.raises(records.GitReadError, match=r"no/such\.md"):
         records.blobs("HEAD", ["no/such.md"], str(tmp_path))
 
