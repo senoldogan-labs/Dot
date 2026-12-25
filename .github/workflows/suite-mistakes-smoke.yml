@@ -1,6 +1,6 @@
 # A measurement, on a branch of its own that never merges (ask of 2026-12-25): one small mistake at a time in the code
-# under src/ that no unit test noticed (the run UNIT_RUN of the branch chore/suite-mistakes), and which smoke tests notice
-# it (measure/mutants.py).
+# under src/ that no unit test noticed (the run UNIT_RUN of the branch chore/suite-mistakes, and here again the parts of
+# it that failed), and which smoke tests notice it (measure/mutants.py).
 name: suite mistakes, smoke
 on:
   push:
@@ -24,8 +24,11 @@ jobs:
     name: the unit half is over
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      again: ${{ steps.wait.outputs.again }}
     steps:
       - name: Wait for it
+        id: wait
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -35,11 +38,55 @@ jobs:
               --jq '[.jobs[] | select(.name | startswith("unit ")) | select(.status != "completed")] | length')"
             echo "unit parts going: $going"
             if [[ "$going" == "0" ]]; then
+              # A part that failed is run again below: a mistake that ends processes had ended it.
+              failed="$(gh api "repos/$REPO/actions/runs/$UNIT_RUN/jobs?per_page=100" --jq \
+                '[.jobs[] | select(.name | startswith("unit ")) | select(.conclusion != "success") | .name[5:] | tonumber]')"
+              echo "to run again: $failed"
+              echo "again=$failed" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 30
           done
           exit 1
+
+  unit-again:
+    name: unit ${{ matrix.part }}
+    needs: unit-half
+    if: ${{ needs.unit-half.outputs.again != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.unit-half.outputs.again) }}
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lines-linux-*
+          path: ${{ runner.temp }}/lines
+          run-id: ${{ env.LINES_RUN }}
+          github-token: ${{ github.token }}
+      - name: Mistakes, and who notices
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          mkdir -p "$RUNNER_TEMP/out"
+          uv sync --locked -q
+          # A mistake in the code that ends processes may send this shell a signal.
+          trap '' HUP INT TERM QUIT
+          .venv/bin/python measure/mutants.py --suite unit --lines "$RUNNER_TEMP/lines" --shard "$PART/16" \
+            --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 50
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mistakes-unit-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14
 
   smoke-try:
     name: one smoke file, to see soon that a child can run one
@@ -59,7 +106,10 @@ jobs:
         run: |
           export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
           sudo apt-get install -y -q zsh
-          uv run --locked python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard 1/1 --each 12 \
+          uv sync --locked -q
+          # A mistake in the code that ends processes may send this shell a signal.
+          trap '' HUP INT TERM QUIT
+          .venv/bin/python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard 1/1 --each 12 \
             --only server/thread --out "$RUNNER_TEMP/try.jsonl" --minutes 4 tests/smoke/test_hidden_chats.py
           tail -n +3 "$RUNNER_TEMP/try.jsonl" | tail -c 3000
           # No use in the rest when no test passes in a child.
@@ -67,7 +117,8 @@ jobs:
 
   smoke:
     name: smoke ${{ matrix.part }}
-    needs: [unit-half, smoke-try]
+    needs: [unit-half, unit-again, smoke-try]
+    if: ${{ !cancelled() && needs.unit-half.result == 'success' && needs.smoke-try.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy:
@@ -90,15 +141,22 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mistakes-unit-*
-          path: ${{ runner.temp }}/noticed
+          path: ${{ runner.temp }}/noticed/first
           run-id: ${{ env.UNIT_RUN }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mistakes-unit-*
+          path: ${{ runner.temp }}/noticed/again
       - name: Mistakes no unit test noticed, and who does
         run: |
           export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
           sudo apt-get install -y -q zsh
           mkdir -p "$RUNNER_TEMP/out"
-          uv run --locked python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard "$PART/24" \
+          uv sync --locked -q
+          # A mistake in the code that ends processes may send this shell a signal.
+          trap '' HUP INT TERM QUIT
+          .venv/bin/python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard "$PART/24" \
             --noticed "$RUNNER_TEMP/noticed" --each 12 --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 60
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

@@ -118,6 +118,8 @@ SWAPS: dict[type, type] = {
     ast.Is: ast.IsNot,
     ast.IsNot: ast.Is,
 }
+# What a mistake in the code that ends processes may send to a process that is not the test's: this one goes on.
+SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2)
 LOGS = re.compile(r"^(log|logger|_log|warnings)\.")
 
 
@@ -461,6 +463,8 @@ class Runner:
     def child(self, job: Job, out: pathlib.Path, limits: "Limits") -> None:
         """In the forked process: the mistake, the tests, the names of those that failed."""
         os.setpgid(0, 0)
+        for each in SIGNALS:
+            signal.signal(each, signal.default_int_handler if each == signal.SIGINT else signal.SIG_DFL)
         null = os.open(os.devnull, os.O_RDWR)
         for fd in (0, 1, 2):
             os.dup2(null, fd)
@@ -565,6 +569,8 @@ class Runner:
 
 def measure(runner: Runner) -> None:
     options = runner.options
+    for each in SIGNALS:
+        signal.signal(each, signal.SIG_IGN)
     part, parts = map(int, options.shard.split("/"))
     files = sorted(path for path in SOURCE.rglob("*.py") if path.name != "__main__.py")
     functions = [
@@ -736,9 +742,9 @@ def measure(runner: Runner) -> None:
             "s": round(seconds, 2),
         }
         out.write(json.dumps(row) + "\n")
+        out.flush()
         if sum(count.values()) % 2000 == 0:
             say(f"{dict(count)} after {time.time() - began:.0f} s")
-            out.flush()
     out.write(json.dumps({"whole": bool(finished), "count": count}) + "\n")
     out.close()
     say(
@@ -759,13 +765,16 @@ def noticed_already(folder: str) -> set[str]:
     found: set[str] = set()
     for path in sorted(pathlib.Path(folder).rglob("*.jsonl")) if folder else []:
         for line in path.open():
+            # The last line of a part that was ended may be half of one.
+            if not line.endswith("}\n"):
+                continue
             row = json.loads(line)
             failed = set(row.get("failed", []))
             # A test a limit of time ended may have hung on a busy machine. An older run does not name it: then one
             # failed test alone may be that one.
             if "at" in row:
                 failed.discard(row["at"])
-            elif row.get("end") == "slow" and len(failed) == 1:
+            elif row.get("end") in ("slow", "cut") and len(failed) == 1:
                 failed.clear()
             if failed:
                 found.add(key_of(row))
