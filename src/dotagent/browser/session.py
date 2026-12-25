@@ -6059,9 +6059,19 @@ class BrowserSession:
             # The step went through: a page that does not settle after it is said, not failed, as a run told only
             # that the call failed went back a second time (item 4141).
             unsettled: str | None = await self._settle_acted(tab)
-            await self._enforce_landing(tab)
-            capture: _Capture = await self._capture_loaded(tab, hide_secrets)
-            view: PageView = await self._assemble(thread, tab, capture, capture.rendered, "full")
+            try:
+                await self._enforce_landing(tab)
+                capture: _Capture = await self._capture_loaded(tab, hide_secrets)
+                view: PageView = await self._assemble(thread, tab, capture, capture.rendered, "full")
+            except ForbiddenUrlError:
+                raise
+            except BrowserError as error:
+                # So is a page that cannot be read (item 4222). A connection that broke is no such: its tab is gone.
+                raise BrowserError(
+                    f"went back one step, but reading the page failed: {error.message}; "
+                    "do not go back again, read the page again",
+                    error.context,
+                ) from error
             return view if unsettled is None else view.model_copy(update={"notes": (*view.notes, unsettled)})
 
     async def switch_tab(self, thread_id: str, index: int, hide_secrets: bool) -> PageView:

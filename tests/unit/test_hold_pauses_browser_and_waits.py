@@ -8,14 +8,15 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from structlog.testing import capture_logs
 from tests.unit.test_desktop_remote_hold import READY, SCOPE, _enabled, _hold
 
 from dotagent.browser.session import BrowserSession
 from dotagent.config import load_default_config
-from dotagent.core.errors import ToolExecutionError
+from dotagent.core.errors import StoreError, ToolExecutionError
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import DesktopInputPaused, HoldRefused, Lease, RemoteHold
 from dotagent.llm.types import ToolSpec
@@ -376,3 +377,18 @@ async def test_a_refused_call_with_no_pace_counted_takes_nothing_back(counted: C
     with pytest.raises(DesktopInputPaused):
         await call.run(ctx)
     assert taken_back == []
+
+
+async def test_a_store_that_does_not_take_the_pace_back_leaves_the_refusal_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hold = _hold()
+    call, ctx, _ = await _prepared(hold, _pace(spend_row=3, pace_row=7), lambda _: pytest.fail("the refused call ran"))
+    refusal = DesktopInputPaused("before the call")
+    monkeypatch.setattr(hold, "plan", MagicMock(side_effect=refusal))
+    locked = StoreError("the database stayed locked by another process", {})
+    monkeypatch.setattr(ctx.runtime.store, "uncount_step", AsyncMock(side_effect=locked))
+    with capture_logs() as logs, pytest.raises(DesktopInputPaused) as told:
+        await call.run(ctx)
+    assert told.value is refusal
+    assert [(entry["event"], entry["pace_row"]) for entry in logs] == [("desktop_refused_pace_kept", 7)]
