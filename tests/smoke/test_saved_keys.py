@@ -765,13 +765,17 @@ async def test_a_later_yes_gives_no_other_key_kept_under_the_same_name(home: Pat
     old card gave the new one."""
     async with _daemon(home, [_ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH]) as daemon:
         await _save(daemon, VALUE)
+        usual_s: float = daemon.runtime.approvals._timeout_s
         daemon.runtime.approvals._timeout_s = 0.2
         run: RunRecord = await _start(daemon, "ask")
         await _end(daemon, run)
         (kept,) = [record for record in await _cards_of(daemon, run) if record.status == "left"]
         (key,) = await _keys(daemon)
         assert (await daemon.client.delete(f"/vault/keys/{key['id']}")).status_code in (200, 204)
+        # This card is answered, however slow the machine: it waits as long as any (item 4283).
+        daemon.runtime.approvals._timeout_s = usual_s
         await _save(daemon, NEW_VALUE)
+        daemon.runtime.approvals._timeout_s = 0.2
         await daemon.client.post(f"/approvals/{kept.id}/decision", json={"approve": True})
         after: RunRecord = await _next_run(daemon, run)
         await _end(daemon, after)
