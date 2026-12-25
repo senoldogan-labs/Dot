@@ -1992,7 +1992,8 @@ event and approval.
 > mode is on read such a line whole and decide it as before; for a `shell` call the daemon's log keeps how long the
 > guard took on it (`shell_guard_long_line`). A shorter line that would still take that long is asked about instead of
 > read to its end: one that may give a command more than four inputs, or hands its shells more than four times its
-> length to run (item 4073).
+> length to run (item 4073; where the line is read a second time with the variables of an `eval` filled in, a text
+> handed on again in the same place counts once, item 4152).
 > What git is given to write or to run is read too (item 1301): the file or folder a `git diff|log|show --output`,
 > `archive -o`, `format-patch -o`, `bundle create` or `checkout-index --prefix` names is judged as a redirect to it, and
 > the command line of `rebase --exec`/`-x`, `bisect run`, `submodule foreach`, `filter-branch --*-filter`, `grep -O`,
