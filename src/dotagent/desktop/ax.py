@@ -566,6 +566,13 @@ def focused_element(app: AXElement, pid: int) -> AXElement | None:
     return read_optional(app, "AXFocusedUIElement", pid)
 
 
+def keyboard_field(pid: int, timeout_s: float) -> tuple[AXElement | None, AXElement | None]:
+    """The window and the element of an application that have the keyboard, as it names them: well under a millisecond
+    when it answers, and at most ``timeout_s`` a read when it does not."""
+    app: AXElement = app_element(pid, timeout_s)
+    return read_optional(app, "AXFocusedWindow", pid), focused_element(app, pid)
+
+
 def read_text(element: AXElement, pid: int) -> tuple[str, str, int]:
     """(label, text, total characters) of an element: the whole value of a field rather than the clipped one."""
     state: ElementState = read_state(element, pid)

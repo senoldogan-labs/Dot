@@ -100,6 +100,22 @@ public func chatsEntryPlace(open: String?, thread: String, pushedFrom: String?, 
     return .elsewhere
 }
 
+/// Back closes only the current presentation; choosing a chat is a return to the owner's screen (item 4089).
+public enum OwnerChatMove: Sendable {
+    case back
+    case choose(String)
+}
+
+/// Given the presentations above the owner, outermost first, which to close and which chat to show in place.
+/// On an explicit choice clear the inner bindings before their presenters go away. Choosing the already open
+/// chat leaves its screen, including its draft and reading place, intact.
+public func ownerChatTransition<Overlay>(open: String, overlays: [Overlay], move: OwnerChatMove) -> (close: [Overlay], select: String?) {
+    switch move {
+    case .back: (Array(overlays.suffix(1)), nil)
+    case .choose(let thread): (Array(overlays.reversed()), thread == open ? nil : thread)
+    }
+}
+
 /// What the Chats entry counts on a chat at `place` (pure): `nil`, no entry, away from the owner's screen and its
 /// pushed task and helper chats, and while the owner, a bot or a group (`group`), has no other chat to go to. The
 /// count is the owner's screen's own, `otherChatsAttention` of the chats its sheet lists while `open` shows there,

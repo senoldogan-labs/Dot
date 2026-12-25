@@ -5,17 +5,24 @@ import SwiftUI
 /// any other chat); drawn on the screen of `open` and on a task pushed or a helper's chat presented over it (item 3596),
 /// which are handed it in turn. `scope` is whose chats the list holds: the bot's, or the group chat's, read live from
 /// that owner each time, so the count is the owner's screen's own wherever it stands. `select` shows a chosen chat on
-/// the owner's screen; `leave`, set on the copy a pushed task or a helper's sheet is handed, goes back to that screen
-/// once one is chosen, so no chat is pushed on a pushed chat.
+/// the owner's screen. Each task or sheet adds the binding that closes it, so a choice returns to the owner even from
+/// a helper over a task (item 4089).
 struct ChatSwitch: Sendable {
     let open: String
     let scope: ChatListScope
     let select: @MainActor @Sendable (String) -> Void
-    var leave: (@MainActor @Sendable () -> Void)? = nil
+    var overlays: [@MainActor @Sendable () -> Void] = []
 
-    /// The same switch, going back by `leave` once a chat is chosen over the owner's screen.
-    func leaving(_ leave: @escaping @MainActor @Sendable () -> Void) -> ChatSwitch {
-        ChatSwitch(open: open, scope: scope, select: select, leave: leave)
+    func presenting(_ close: @escaping @MainActor @Sendable () -> Void) -> ChatSwitch {
+        var next = self
+        next.overlays.append(close)
+        return next
+    }
+
+    @MainActor func move(_ move: OwnerChatMove) {
+        let transition = ownerChatTransition(open: open, overlays: overlays, move: move)
+        for close in transition.close { close() }
+        if let thread = transition.select { select(thread) }
     }
 
     /// The owner's chats as they stand, whether the owner is a group and whether it is muted; `nil` for a scope no
@@ -52,24 +59,16 @@ extension EnvironmentValues {
 /// "Chats", so the list adds no second title (item 3519).
 struct BotChatsSheet: View {
     let chatSwitch: ChatSwitch
-    let close: () -> Void
+    let close: @MainActor @Sendable () -> Void
     @State private var selection: String?
 
     var body: some View {
+        let list = chatSwitch.presenting(close)
         ChatListView(scope: chatSwitch.scope, selection: $selection, showsTitle: false)
             .textArea(.list)
             .onChange(of: selection) { _, thread in
-                guard let thread else { return }
-                if thread != chatSwitch.open { chatSwitch.select(thread) }
-                close()
-                // Back to the owner's screen once this sheet is gone, so the two dismissals do not fight.
-                if let leave = chatSwitch.leave {
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(350))
-                        leave()
-                    }
-                }
+                if let thread { list.move(.choose(thread)) }
             }
-            .inspectorSheet(title: String(localized: "Chats", comment: "Title of the chat list"), close: close)
+            .inspectorSheet(title: String(localized: "Chats", comment: "Title of the chat list"), close: { list.move(.back) })
     }
 }

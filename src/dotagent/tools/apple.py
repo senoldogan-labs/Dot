@@ -261,7 +261,7 @@ def build_apple_tool() -> RegisteredTool:
             "shows dictionaries. First use may ask macOS for Automation permission; pass timeout_s (max "
             f"{MAX_SCRIPT_TIMEOUT_S}) for slow scripts. A timed-out script may still run in its app; check before "
             "resending. Outside yolo the sandbox seals the script's files, not the app's own powers. Prefer "
-            "desktop_act for UI controls and browser_eval for web pages."
+            "desktop_act for UI controls."
         ),
         args_model=AppleScriptArgs,
         modes=ACTING_MODES,

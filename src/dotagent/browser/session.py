@@ -4424,7 +4424,7 @@ class BrowserSession:
         try:
             async with asyncio.timeout(_INPUT_DO_S):
                 viewport: Viewport = await self._viewport(tab)
-                await dispatch(tab.page, viewport, events)
+                corrected: bool = await dispatch(tab.page, viewport, events, hold)
         except Exception as error:  # noqa: BLE001 - raised again below without its words
             # A press that failed, or whose release did not come because the batch failed, leaves nothing down.
             await self._let_go_now(thread_id, pressed_in(events))
@@ -4435,6 +4435,11 @@ class BrowserSession:
                 {"url": tab.page.url, "events": [event.kind for event in events], "error_type": type(error).__name__},
             ) from None
         thread.last_used = time.monotonic()
+        if not corrected:
+            raise RunConflict(
+                "nothing was corrected: the field those words went to does not have the keyboard any more",
+                {"thread_id": thread_id},
+            )
         return InputResult(accepted=len(events), url=tab.page.url, width=viewport.width, height=viewport.height)
 
     async def _let_go_now(self, thread_id: str, pressed: frozenset[Pressed]) -> None:

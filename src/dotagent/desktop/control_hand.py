@@ -3,13 +3,17 @@ connection, which judges each event, posts it under the hold's lock and says wha
 
 The lock is held only for the post itself, never while the thread reads the Mac or waits, so an end of the hold is a
 fence: nothing is posted after it, and what the hand pressed is let go by the end itself.
+
+The hand knows where the characters it typed last went, and how many, so that a correction of them erases nothing
+else (item 4175): it is typed only while the keyboard is still there, and reaches back over no more than those.
 """
 
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import Literal
 
 from dotagent.core.errors import DesktopError
@@ -19,6 +23,7 @@ from dotagent.desktop import control_input as events
 from dotagent.desktop.awake import keep_display_awake, let_display_sleep
 from dotagent.desktop.control_events import (
     ControlBatch,
+    ControlCorrect,
     ControlDown,
     ControlEvent,
     ControlFling,
@@ -31,10 +36,10 @@ from dotagent.desktop.control_events import (
     merge_backlog,
     still_wanted,
 )
-from dotagent.desktop.control_target import MainDisplay, Refusal, RefusalReason, TargetJudge
+from dotagent.desktop.control_target import KeyboardPlace, MainDisplay, Refusal, RefusalReason, TargetJudge
 from dotagent.desktop.input import CGEvent, EventSource
 from dotagent.desktop.remote_hold import EndReason, InputClass, Lease, RemoteHold
-from dotagent.desktop.types import Modifier, Point
+from dotagent.desktop.types import Modifier, Point, typed_units
 
 log = get_logger(__name__)
 
@@ -53,6 +58,8 @@ _FLING_KEEPS: float = 0.135
 _FLING_STOPS: float = 30.0
 # How many messages may wait: a phone sends at most one a frame, so this many is seconds of them.
 WAITING_LIMIT: int = 600
+# The keys that erase one character, as Delete on the Mac does; with another modifier it erases more.
+_ERASES_ONE: frozenset[str] = frozenset({"delete", "shift+delete"})
 
 
 class ControlDone(FrozenModel):
@@ -74,6 +81,14 @@ class ControlOver(FrozenModel):
 
 
 type ControlTold = ControlDone | ControlRefused | ControlOver
+
+
+@dataclass(frozen=True, slots=True)
+class _Words:
+    """The characters the hand typed last, one after another into one place."""
+
+    place: KeyboardPlace
+    count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +131,8 @@ class ControlHand(threading.Thread):
         self._held: events.PressedButton | None = None
         self._presses: int = 0
         self._fling: _Fling | None = None
+        # What a correction may take back, until anything else moves the caret or some of what was typed is lost.
+        self._words: _Words | None = None
         # What is left of a scroll below one point, which macOS does not take.
         self._rest: tuple[float, float] = (0.0, 0.0)
 
@@ -192,27 +209,33 @@ class ControlHand(threading.Thread):
             seq: int = fresh[-1][0].seq
             if not self._hold.begin(lease, self, seq, self._hold.now()):
                 return  # over, or another connection's meanwhile: the loop says which
-            wanted: list[ControlEvent] = []
+            # In runs that each begin where typing was left out: what follows takes back nothing that stood before it.
+            runs: list[list[ControlEvent]] = [[]]
             for batch, late_s in fresh:
                 kept = still_wanted(batch.events, late_s)
-                wanted += kept
                 if len(kept) < len(batch.events):
                     self._told(ControlRefused(seq=batch.seq, reason="late"))
-            self._do_all(lease, seq, wanted)
+                    if any(isinstance(event, ControlKey | ControlText | ControlCorrect) for event in batch.events):
+                        runs.append([])
+                runs[-1] += kept
+            self._do_all(lease, seq, runs)
         elif self._fling is not None:
             self._fling_on(lease, self._fling)
         if self._held is not None and time.monotonic() - self._heard_at > _SILENT_S:
             log.info("desktop_control_button_let_go", reason="the phone went silent")
             self._send(lease, "pointer", False, self._let_go)
 
-    def _do_all(self, lease: Lease, seq: int, wanted: Sequence[ControlEvent]) -> None:
-        for event in merge_backlog(wanted):
-            self._fling = None  # whatever comes after a scroll that runs out stops it
-            self._do(lease, seq, event)
-            if self._stopped():
-                self._hold.end_lease(lease, "revoke")
-                return
-        if not wanted and (over := self._judge.over()) is not None and over.ends is not None:
+    def _do_all(self, lease: Lease, seq: int, runs: Sequence[Sequence[ControlEvent]]) -> None:
+        for index, run in enumerate(runs):
+            if index:
+                self._words = None
+            for event in merge_backlog(run):
+                self._fling = None  # whatever comes after a scroll that runs out stops it
+                self._do(lease, seq, event)
+                if self._stopped():
+                    self._hold.end_lease(lease, "revoke")
+                    return
+        if not any(runs) and (over := self._judge.over()) is not None and over.ends is not None:
             self._hold.end_lease(lease, over.ends)
         if self._hold.holds(lease) and lease.hand is self:  # a message that the end cut off is not done
             self._told(ControlDone(seq=seq))
@@ -220,7 +243,7 @@ class ControlHand(threading.Thread):
     def _do(self, lease: Lease, seq: int, event: ControlEvent) -> None:
         if isinstance(event, ControlUp) and self._held is None:
             return  # its press was refused, or it was let go already
-        kind: InputClass = "keyboard" if isinstance(event, ControlKey | ControlText) else "pointer"
+        kind: InputClass = "keyboard" if isinstance(event, ControlKey | ControlText | ControlCorrect) else "pointer"
         if kind not in lease.scope.input_classes:
             self._told(ControlRefused(seq=seq, reason="out_of_scope"))
             return
@@ -230,6 +253,8 @@ class ControlHand(threading.Thread):
         elif refused.ends is not None:
             self._hold.end_lease(lease, refused.ends)
         else:
+            if kind == "keyboard":
+                self._words = None
             self._told(ControlRefused(seq=seq, reason=refused.reason))
             if self._held is not None and isinstance(event, ControlMove | ControlUp):
                 self._drop_the_drag(lease)
@@ -239,6 +264,7 @@ class ControlHand(threading.Thread):
             case ControlMove(x=x, y=y):
                 self._move(lease, display_point(x, y, self.display.bounds))
             case ControlDown():
+                self._words = None  # a click puts the caret elsewhere
                 self._down(lease, event)
             case ControlUp(x=x, y=y):
                 self._up(lease, display_point(x, y, self.display.bounds))
@@ -251,6 +277,8 @@ class ControlHand(threading.Thread):
                 self._key(lease, seq, chord)
             case ControlText(text=text):
                 self._type(lease, seq, text)
+            case ControlCorrect(erased=erased, text=text):
+                self._correct(lease, seq, erased, text)
 
     def _send(self, lease: Lease, kind: InputClass, acts: bool, send: Callable[[], None]) -> bool:
         return self._hold.post(lease, self, kind, acts, send)
@@ -343,15 +371,42 @@ class ControlHand(threading.Thread):
         except DesktopError:
             self._told(ControlRefused(seq=seq, reason="no_such_key"))
             return
+        words, self._words = self._words, None  # any other key may move the caret
+        if chord in _ERASES_ONE and words is not None and self._judge.place() == words.place:
+            self._words = _Words(words.place, max(words.count - 1, 0))
         self._press(lease, press)
 
     def _type(self, lease: Lease, seq: int, text: str) -> None:
-        for press in events.typed(self._source, text):
+        words, self._words = self._words, None
+        place: KeyboardPlace | None = self._judge.place()
+        if self._press_each(lease, seq, events.typed(self._source, text)) and place is not None:
+            before: int = words.count if words is not None and words.place == place else 0
+            self._remember(place, before, len(typed_units(text)))
+
+    def _correct(self, lease: Lease, seq: int, erased: int, text: str) -> None:
+        words, self._words = self._words, None
+        if words is None or erased > words.count or self._judge.place() != words.place:
+            self._told(ControlRefused(seq=seq, reason="words_elsewhere"))
+            return
+        back = (events.chord_events(self._source, "delete", self._codes) for _ in range(erased))
+        if self._press_each(lease, seq, chain(back, events.typed(self._source, text))):
+            self._remember(words.place, words.count - erased, len(typed_units(text)))
+
+    def _remember(self, place: KeyboardPlace, before: int, typed: int) -> None:
+        """``typed`` characters more went to ``place``. A longer text takes a while: one during which the keyboard went
+        elsewhere in the application is not known to be anywhere."""
+        if typed <= 1 or self._judge.place() == place:
+            self._words = _Words(place, before + typed)
+
+    def _press_each(self, lease: Lease, seq: int, presses: Iterable[Sequence[CGEvent]]) -> bool:
+        """Press one key after the other while the keyboard stays with its application; whether all were pressed."""
+        for press in presses:
             if not self._judge.keeps_the_keyboard():
                 self._told(ControlRefused(seq=seq, reason="keyboard_moved"))
-                return
+                return False
             if self._stopped():
-                return  # which ends the hold too
+                return False  # which ends the hold too
             if not self._press(lease, press):
-                return
+                return False
             time.sleep(_CHARACTER_S)
+        return True

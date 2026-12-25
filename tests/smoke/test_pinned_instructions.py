@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from dotagent.agent.loop import FREE_MODE_LINE
 from dotagent.agent.manager import RunManager
 from dotagent.agent.prompt_pin import CHANGES_LEAD, PIN_EVENT
 from dotagent.config import load_default_config
@@ -151,3 +152,20 @@ async def test_a_part_delegated_to_a_plain_helper_keeps_no_instructions() -> Non
         assert (await manager.wait(run.id)).status == "done"
         assert await runtime.store.events_of_kind(run.id, PIN_EVENT, 5) == []
         assert await runtime.store.kv_get(f"{PROMPT_PIN_KEY}{run.thread_id}") is None
+
+
+async def test_a_run_in_free_mode_reads_the_rules_it_is_decided_by_and_the_next_one_its_own_again() -> None:
+    """Item 4100: free mode is decided as yolo, so the run is told yolo's rules, the wait of a payment among them, and
+    no preset; its line says how it differs. With free mode off, the chat's next message is told its own rules."""
+    model: _Recording = _Recording([_FINISH] * 2)
+    async with _chatting(model) as (runtime, manager):
+        runtime.approvals.switch_free(True)
+        first: RunRecord = await _message(manager, "Find three leads.", None, "ask")
+        free: str = model.requests[0].messages[0].content
+        assert "yolo: nothing waits for the user but a payment" in free and FREE_MODE_LINE.strip() in free
+        assert "- Approval preset: " not in free
+        runtime.approvals.switch_free(False)
+        await _message(manager, "And three more.", first.thread_id, "ask")
+        asked: str = model.requests[1].messages[0].content
+        assert "yolo: nothing waits" not in asked and "free mode is on" not in asked
+        assert "- Approval preset: " in asked

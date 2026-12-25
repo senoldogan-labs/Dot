@@ -357,7 +357,12 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   sections cover only the kinds they have (a run that only reads pages or windows, such as research, keeps the browser
   and desktop sections' reading tips and their `<web_content>` and `<screen_content>` fences but not the lines on
   clicking, typing or typing in a password), and a bounded run is told that plain text that looks like a tool call
-  runs nothing and is no record that anything was done.
+  runs nothing and is no record that anything was done. A line that names one tool is left out for a run without it
+  (item 4100): editing files with `edit_file` and `write_file`, the plan, the judge, finding more skills. A bot's own
+  folder is named to each of its runs, and only listing it is left out for one that cannot list. A `yolo` run, and a
+  run in free mode that is not Plan first, is told no approval preset and reads the rules of `yolo`, as the gate
+  decides it, with free mode's differences (its sandbox, a secret carried out recorded not refused) stated in its own
+  line. A code review is offered neither `ask_secret` nor `ask_user`.
 - `mcp_purposes` in `[agent]` (on by default, item 659) decides whether the line of an MCP server's tool group says
   what the server is for: the `description` of its `[[mcp]]` table, Dot's words for the server that comes with it, or
   what the server says of itself, made one plain line of at most 160 characters and put in quotes as its claim, with a

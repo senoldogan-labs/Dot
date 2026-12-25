@@ -292,6 +292,8 @@ def test_blank_owner_preferences_keep_the_prior_prompt_and_pin() -> None:
     # ask_user to a run not offered it: this list has no ask_user, so those two lines read "stop and report what
     # holds you back" and "Never ask permission for an action". Recaptured again when item 4071 made the lean text's
     # human check line say that Dot hands a Cloudflare challenge page to the owner after three tries. Recaptured when
-    # item 4097 left the lines on Dot's file tools out of a run without edit_file, which this list has not, and when
-    # item 4080 made the lean text say that any check is left to the owner on a card after three tries.
-    assert digest.hexdigest() == "34c35379a66c9cbda208eeab465dcb3ad85fd1f31f345c9e9b06938e38a61c45"
+    # item 4097 left the lines on Dot's file tools out of a run without edit_file, which this list has not, when
+    # item 4080 made the lean text say that any check is left to the owner on a card after three tries, and when item
+    # 4100 left out the other lines that name a tool the run lacks, the preset of a yolo run and the goal check's
+    # words, gated the vault lines on their own tools and trimmed the lean text under half of the full one again.
+    assert digest.hexdigest() == "18ccc3f26aba7099552e22b70411b6a3e4d18c1ef6afcbb6995abd032a9825f6"

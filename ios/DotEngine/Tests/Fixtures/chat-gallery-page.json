@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "run_one_01.b2f007c2246fec84f030f55e",
+      "kind": "image",
+      "name": "pixel.gif",
+      "size": 34,
+      "at": 1700000000.25,
+      "run_id": "run_one_01",
+      "message_id": "e:1",
+      "source": "path",
+      "source_ref": "023a87515f37cdbe56282f3d.gif",
+      "thumbnail_url": "/api/files/thumbnail?thread_id=thr_one_01&item_id=run_one_01.b2f007c2246fec84f030f55e",
+      "view_url": "/api/files/image?thread_id=thr_one_01&item_id=run_one_01.b2f007c2246fec84f030f55e",
+      "download_url": "/api/files/download?thread_id=thr_one_01&item_id=run_one_01.b2f007c2246fec84f030f55e"
+    }
+  ],
+  "next_before": "1700000000.25:run_one_01.b2f007c2246fec84f030f55e"
+}

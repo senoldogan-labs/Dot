@@ -40,10 +40,13 @@ public enum RemoteInputEvent: Sendable, Equatable, Encodable {
     case key(String)
     /// Text typed (at most `remoteTextLimit` characters an event).
     case text(String)
+    /// Words that were sent are other words now: `erased` characters back, then `text`. The page takes it only in the
+    /// field those words went to, so it is sent to a Mac that says it does (`RemoteInputResult.corrects`).
+    case correct(erased: Int, text: String)
     case go(PageStep)
 
     enum CodingKeys: String, CodingKey {
-        case kind, x, y, button, clicks, modifiers, dx, dy, key, text, to
+        case kind, x, y, button, clicks, modifiers, dx, dy, key, text, to, erased
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -73,6 +76,10 @@ public enum RemoteInputEvent: Sendable, Equatable, Encodable {
         case .text(let text):
             try out.encode("text", forKey: .kind)
             try out.encode(text, forKey: .text)
+        case .correct(let erased, let text):
+            try out.encode("correct", forKey: .kind)
+            try out.encode(erased, forKey: .erased)
+            try out.encode(text, forKey: .text)
         case .go(let step):
             try out.encode("go", forKey: .kind)
             try out.encode(step, forKey: .to)
@@ -97,12 +104,15 @@ public struct RemoteInputResult: Codable, Sendable, Equatable {
     public let url: String
     public let width: Int
     public let height: Int
+    /// Whether the Mac takes `correct` events; a Mac from before item 4175 does not say.
+    public let corrects: Bool?
 
-    public init(accepted: Int, url: String, width: Int, height: Int) {
+    public init(accepted: Int, url: String, width: Int, height: Int, corrects: Bool?) {
         self.accepted = accepted
         self.url = url
         self.width = width
         self.height = height
+        self.corrects = corrects
     }
 }
 

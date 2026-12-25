@@ -366,8 +366,9 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
    The same line stands in the menu of a task pushed over a bot's or a group chat and of a helper's sheet over it (item 3596),
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
-   choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat. A task's
-   sheet has no such line (item 4046).
+   choosing the open chat returns to it without reopening it. From a helper over a pushed task, choosing any chat
+   in that list or following its origin link closes both the helper and the task; Back alone still retraces the way
+   in (item 4089). A task's sheet has no such line (item 4046).
    A group chat has the same line, listing the team's chats (item 2758): its team's bots working for a run
    are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
    Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it
@@ -987,9 +988,14 @@ one the picture shows.
 What the phone's keyboard types goes out key by key. What it dictates, composes with an input method or pastes goes as
 one text once it is final or has stood still for 0.7 seconds, and is written as it is: a modifier of the row makes no
 shortcut of it, and a line break in it is a space. Return presses Return, after the words that still waited, and so
-does a line break that arrives alone while they wait, as a spoken "new line" may. What the phone corrects afterwards is corrected on the Mac too, with Delete. A key of the row, a click, tap, drag or scroll, and hiding the
+does a line break that arrives alone while they wait, as a spoken "new line" may. What the phone corrects afterwards
+is corrected on the Mac too, with Delete, but only where its words went: when a dialog, a notification or a tap of
+yours has put the keyboard in another app, window or field meanwhile, nothing is erased or written, the screen says
+so, and what you say next is typed where the keyboard is (item 4175; how far a field can be told from another is
+[below](#live-mac-control-routes-item-3501)). A key of the row, a click, tap, drag or scroll, and hiding the
 keyboard send what waits and start anew; what has not gone when the Mac is given back, the screen is closed or the link
-is lost is dropped. A run's page and the sign-in window take the keyboard the same way (item 4123).
+is lost is dropped. A run's page takes the keyboard the same way (item 4123); so does the sign-in window, but it does
+not guard a correction yet: its Delete keys go wherever that window's keyboard is.
 
 Under the Mac's name the screen says that you are using it only over a live picture; otherwise it says what is wrong,
 and VoiceOver hears that once, and once that the picture is back. VoiceOver reads the trackpad's gestures and whether a
@@ -1996,6 +2002,11 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   where there is nowhere to go nothing happens, and the answer of a form is reloaded by its address, never sent again),
   turning the screen and the chat's other runs. All of it goes as `POST /input` batches. Hand back is `POST /handback`; a
   Mac older than the phone refuses a `go` or a modifier with its 422. A
+  correction of words is one `{"kind": "correct", "erased", "text"}` event, sent once the Mac's answers say
+  `"corrects": true` (to a Mac before item 4175, Backspaces and text as before): the page takes it only in the field
+  that took the words and for no more characters than went there, else the batch's other events are done and it is
+  answered 409 "nothing was corrected". A field is the element with the keyboard, through frames and open shadow
+  roots; the fields inside a closed shadow root are one to it. The sign-in window still sends Backspaces and text. A
   409 is said as the daemon means it: `remote_input` off (with where to switch it on), a step still going ("Dot is
   finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). While
   the Mac is held from a phone, this one too, `POST /takeover/screen` answers 422 with "Desktop input paused" and leaves
@@ -2013,7 +2024,8 @@ sleeps is switched on for a signed start, and for no other call. No phone unlock
 
 **The input (item 4027)** goes over one socket, `WS /api/desktop/control`, opened by the app with its key and never by a
 page. The first message, within five seconds, is `{"hold_id": "…"}`; the answer is `{"kind": "ready", "width", "height",
-"applied_seq"}` (the main display in points, and the last message begun) or `{"kind": "not_ready", "reason"}`. From then
+"applied_seq", "corrects": true}` (the main display in points, the last message begun, and that this Mac takes
+`correct` events) or `{"kind": "not_ready", "reason"}`. From then
 on the phone sends `{"seq", "at_ms", "events": […]}`: `seq` grows by one with each message, `at_ms` is the phone's own
 clock, one and the same for all the sockets of a hold, and an event is one of
 
@@ -2025,6 +2037,7 @@ clock, one and the same for all the sockets of a hold, and an event is one of
 | `fling` | `x`, `y`, `vx`, `vy` in points a second, `modifiers`: a scroll the Mac lets run out by itself |
 | `key` | `chord`, as `cmd+c` or `left` |
 | `text` | `text`, typed as it is whatever the Mac's keyboard layout |
+| `correct` | `erased`, `text`: so many characters back with Delete, then `text`, taken only where those characters went (item 4175) |
 
 and hears `{"kind": "done", "seq"}`, `{"kind": "refused", "seq", "reason"}` or `{"kind": "ended", "reason"}`, after
 which the socket closes. A `reason` is one word (`RefusalReason` and `EndReason` in the code), which the app has its own
@@ -2036,6 +2049,18 @@ by nobody (the phone was silent for 2.5 s, the socket broke, the hold ended) is 
 leaves the hold its 60 seconds, within which the phone may open another; what the first had pressed is let go, and a
 message that was done is not done again. A message Dot cannot read closes the socket, and is neither logged nor
 repeated, as it may hold what you typed.
+
+**A correction goes only where its words went** (item 4175). The Mac keeps, for the characters it typed last, the
+application, its window and its field with the keyboard (as Accessibility names them) and how many there were. A
+`correct` event is typed only while those three are the same and `erased` is no more than that many; else nothing of
+it is typed and it is answered `words_elsewhere`. A click, a key other than Delete, a text that came too late, one the
+Mac refused, and an application that names no window or does not say in time where its keyboard is all make the Mac
+forget what it typed.
+The first piece of a long text carries `erased`, the further ones `erased: 0`, so that none of them is typed where the
+first was refused. Plain `text` is not judged by this. An application that names no focused field (Chrome and an
+Electron app named none when this was measured) is told apart by its windows only, so there a correction can still land
+in another field of the same window. The phone sends `correct` only to a Mac whose `ready` says `corrects`, else
+Delete keys and text; an older phone's Delete keys and text are typed as before, wherever the keyboard is.
 
 **What is refused is what the event would reach**, not what stands somewhere on the screen: a click or a scroll goes
 by the window under it, a key by the application that has the keyboard. A password manager, Dot's own windows and the

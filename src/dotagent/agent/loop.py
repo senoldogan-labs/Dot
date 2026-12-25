@@ -458,12 +458,21 @@ from dotagent.tools.work_orders import ASSIGN_WORK_TOOL, WORK_ORDER_TOOLS
 from dotagent.vault.onepassword import kept_token
 
 log = get_logger(__name__)
-# What a run is told when it starts while the owner's free mode is on (item 922): its steps wait for nobody but a
-# payment (item 2140), and a field of a secret is typed as in yolo; the sandbox stays as its own mode has it.
+# What a run is told when it starts while the owner's free mode is on (item 922). It is decided as yolo, so the
+# approvals line it reads is yolo's and the waits are not said twice (item 4100). Free mode differs from yolo in two
+# ways: the sandbox still holds, and a step that carries a secret out is recorded, not refused (item 1097).
 FREE_MODE_LINE: str = (
-    "\n\nThe owner's free mode is on, as it stands when this run started: no step of yours waits for their answer but "
-    "a payment, which waits for their yes in every run; a message or a post goes on, recorded with why it would have "
-    "asked. Do what was asked, and take no way around a refusal."
+    "\n\nThe owner's free mode is on, as it stands when this run started: the approvals above are yolo's, as the gate "
+    "decides them, but the sandbox still holds, and a step that carries a secret out of this Mac is recorded, not "
+    "refused. The rest goes on as that line says, recorded with why it would have asked."
+)
+# The same for a message sent with Plan first, the owner's own word for that run: free mode does not waive the plan
+# (item 1563), so such a run is not presented as yolo and is told what waits (item 4100).
+FREE_MODE_PLAN_FIRST_LINE: str = (
+    "\n\nThe owner's free mode is on, as it stands when this run started, but Plan first stands: your plan and your "
+    "questions wait for the owner. Past that, no step waits for their answer but a payment, which waits for their "
+    "yes in every run (in a run started by voice, a message, post, release or deletion waits too); the sandbox "
+    "still holds, and a step that carries a secret out of this Mac is recorded, not refused."
 )
 # The event of a run's start that found its notes or skills by their words alone (item 256).
 EMBEDDING_FAILED: str = "embedding_failed"
@@ -609,7 +618,7 @@ NO_TOOL_NOTE: str = (
     "in: translate what you wrote in another, but keep the language of a text they asked for in it. Otherwise continue "
     "by calling the tools you need."
 )
-EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task using tools, or call finish."
+EMPTY_NOTE: str = "[system note] Your last reply was empty. Continue with the task, or answer."
 # A call written as words was not a call (item 4098): told once; a second in a row ends as empty replies do.
 WRITTEN_CALL_NOTE: str = (
     "[system note] Your last reply wrote a tool call as text. That is not a call, and nothing ran. "
@@ -2808,9 +2817,12 @@ async def _agent_folder(workspace: Path, agent_id: str) -> Path:
     return folder
 
 
-def free_mode_line(runtime: Runtime) -> str:
-    """What a run's prompt ends with while the owner's free mode is on as it starts (item 922), else nothing."""
-    return FREE_MODE_LINE if runtime.approvals.free else ""
+def free_mode_line(runtime: Runtime, plan_first: bool) -> str:
+    """What a run's prompt ends with while the owner's free mode is on as it starts (item 922), else nothing. A
+    Plan-first run reads the line that says its plan still waits (item 4100)."""
+    if not runtime.approvals.free:
+        return ""
+    return FREE_MODE_PLAN_FIRST_LINE if plan_first else FREE_MODE_LINE
 
 
 @dataclass(frozen=True)
@@ -2822,6 +2834,7 @@ class PromptFacts:
     as it started."""
 
     can_ask: bool
+    plan_first: bool
     # The owner chose not to be asked (yolo, free mode): the prompt tells the run to decide (item 2456).
     declined: bool
     questions: AskMode
@@ -2879,6 +2892,7 @@ async def gather_prompt_facts(
     )
     return PromptFacts(
         can_ask=can_ask,
+        plan_first=plan_first,
         declined=declines_questions(run.approvals, free),
         questions=questions,
         thread=thread,
@@ -2903,7 +2917,8 @@ def turn_skills(facts: PromptFacts) -> list[Skill]:
     """The skills that fit the run's goal, handed under its message (items 404 and 2436), at most
     :data:`_TURN_SKILLS_MOST`: the :data:`_TURN_SKILLS_BEST` best fitting, and then those its instructions do not
     list. None when the instructions list every skill the run has, since nothing then fits better than the rest."""
-    if facts.fitting.left == 0:
+    bounded: frozenset[str] | None = bounded_tools(facts.agent_record)
+    if facts.fitting.left == 0 or (bounded is not None and SKILL_TOOL not in bounded):
         return []
     listed: set[str] = {skill.name for skill in facts.listing.skills}
     best: list[Skill] = list(facts.fitting.skills[:_TURN_SKILLS_BEST])
@@ -2947,7 +2962,9 @@ async def _prompt_inputs(
         run.mode,
         run.source,
         runtime.config.policy.preset,
-        run.approvals,
+        # Free mode is decided as yolo by the gate, so the run reads yolo's rules (item 4100) -- unless Plan
+        # first stands, which free mode does not waive (item 1563).
+        "yolo" if runtime.approvals.free and not facts.plan_first else run.approvals,
         facts.questions,
         run.goal_mode,
         splits_work(run.once),
@@ -4217,6 +4234,13 @@ async def run_helpers(runtime: Runtime, model: str) -> tuple[str, ...]:
     return tuple(helper for helper in roster.available if helper != model)
 
 
+def _unasking(source: str) -> frozenset[str]:
+    """What a run of ``source`` cannot ask with (item 4100): a code review asks nobody. Every other run keeps
+    ``ask_secret`` even with no shell or terminal: a code comes back in words, and a value saved on the card is
+    read by a later run's commands for 24 hours."""
+    return frozenset({ASK_USER_TOOL, ASK_SECRET_TOOL}) if source == REVIEW_SOURCE else frozenset()
+
+
 async def withheld_tools(
     runtime: Runtime,
     run: _PromptRun,
@@ -4243,6 +4267,7 @@ async def withheld_tools(
         names |= {name for name in offered if group_of(name) == BROWSER_GROUP}
     if not has_skills:
         names.add(SKILL_TOOL)
+    names |= _unasking(run.source)
     if not helpers:
         names.add(CONSULT_TOOL)
     if not signed_in:
@@ -4523,6 +4548,7 @@ async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs
     ask = can_ask_user(run.source, None, run.approvals, free)
     facts = PromptFacts(
         can_ask=ask,
+        plan_first=False,
         declined=declines_questions(run.approvals, free),
         questions=question_mode(config.agent.questions, ask, True),
         thread=ThreadRecord(id="", title="", source=run.source, created_at=0, updated_at=0, team_id=None),
@@ -4953,7 +4979,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     prompt_facts: PromptFacts = await gather_prompt_facts(
         agent, query, skills, agent_record, () if in_group else team, signed_in, helpers, held_at_start
     )
-    can_ask: bool = prompt_facts.can_ask
+    can_ask: bool = prompt_facts.can_ask and ASK_USER_TOOL in {spec.name for spec in specs}  # item 4100
     questions: AskMode = prompt_facts.questions
     lead: TeamBrief | None = prompt_facts.lead
     # A run that leads a group chat sends every agent its part in one reply, and they work at once (item 831).
@@ -4961,7 +4987,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
     browser: BrowserSession = prompt_facts.browser
 
     # The owner's free mode (item 922), as it stands when the run starts: the gate reads it at every step.
-    free_line: str = free_mode_line(runtime)
+    free_line: str = free_mode_line(runtime, agent.opening.picks.plan_first)
     prompt_inputs: PromptInputs = await run_prompt_inputs(agent, prompt_facts, specs)
     system: Message = system_message(build_system_prompt(prompt_inputs) + free_line)
 

@@ -6,6 +6,7 @@ the scale of ``model_scale``, so that a full-screen screenshot has exactly one p
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
@@ -345,6 +346,41 @@ def presses_return(text: str) -> bool:
     ``\\r``, which Dot types as the Return key. The review that judges a typed text and the typing that sends it read
     a line break by this one test."""
     return "\n" in text or "\r" in text
+
+
+_MARK_CATEGORIES: frozenset[str] = frozenset({"Mn", "Me", "Mc"})
+_JOINER: str = "\u200d"
+
+
+def _is_flag_half(character: str) -> bool:
+    """Whether ``character`` is a regional indicator, two of which make one flag."""
+    return 0x1F1E6 <= ord(character) <= 0x1F1FF
+
+
+def _extends_unit(character: str, unit: str) -> bool:
+    """Whether ``character`` belongs with ``unit``, the characters before it: a combining mark, a variation selector, a
+    skin tone modifier, a part of an emoji sequence joined by a zero-width joiner, or the second half of a flag."""
+    code: int = ord(character)
+    return (
+        unicodedata.category(character) in _MARK_CATEGORIES
+        or 0xFE00 <= code <= 0xFE0F
+        or 0x1F3FB <= code <= 0x1F3FF
+        or character == _JOINER
+        or unit[-1] == _JOINER
+        or (len(unit) == 1 and _is_flag_half(unit) and _is_flag_half(character))
+    )
+
+
+def typed_units(text: str) -> tuple[str, ...]:
+    """``text`` as the pieces that are typed with one key event each: a character together with the marks it carries,
+    as the phone counts characters and one Delete takes them back."""
+    units: list[str] = []
+    for character in text:
+        if units and _extends_unit(character, units[-1]):
+            units[-1] += character
+        else:
+            units.append(character)
+    return tuple(units)
 
 
 def _check_required_target(action: StepAction, ref: str | None, x: float | None, y: float | None) -> None:

@@ -128,6 +128,8 @@ final class MacControl: HandControl {
     @ObservationIgnored private var unansweredSince: Int?
     @ObservationIgnored private var heardAt: Int = 0
     @ObservationIgnored private var display: CGSize = CGSize(width: 1710, height: 1112)
+    /// Whether this Mac takes a correction as a whole, and types it only where its words went (item 4175).
+    @ObservationIgnored private var macCorrects: Bool = false
     @ObservationIgnored private var pointer: PictureFraction = PictureFraction(x: 0.5, y: 0.5)
     @ObservationIgnored private weak var canvas: LiveCanvas?
     @ObservationIgnored private var tapPlace: PictureFraction?
@@ -363,8 +365,9 @@ final class MacControl: HandControl {
         try await socket.send(.string(DaemonAPI.macControlHello(hold: held.id)))
         guard let first: MacControlTold = try await heard(socket), go == mine else { throw URLError(.cannotParseResponse) }
         switch first {
-        case .ready(let width, let height, let applied):
+        case .ready(let width, let height, let applied, let corrects):
             display = CGSize(width: width, height: height)
+            macCorrects = corrects
             queue = queue.reconnected(appliedSeq: applied)
             heardAt = Self.nowMs()
             if phase != .reconnecting { feel += 1 }
@@ -531,7 +534,7 @@ final class MacControl: HandControl {
 
     func write(_ change: FieldChange) {
         latches = latches.used
-        send(macChangeEvents(change))
+        send(macCorrects ? macCorrectionEvents(change) : macChangeEvents(change))
     }
 
     func enter() { press(key: "return") }
@@ -694,6 +697,7 @@ final class MacControl: HandControl {
         case .noKeyboard: String(localized: "Click where the text should go first.", comment: "Using the Mac: no app has the keyboard")
         case .keyboardMoved: String(localized: "Another window took the keyboard, so typing stopped.", comment: "Using the Mac: the keyboard focus moved while text was typed")
         case .noSuchKey: String(localized: "That key does not work with ⌘, ⌥ or ⌃.", comment: "Using the Mac: a letter such as ç typed with a modifier held")
+        case .wordsElsewhere: String(localized: "The keyboard is not where those words went, so nothing was corrected.", comment: "Using the Mac or a page: a dictated correction was left out because another window or field has the keyboard")
         case .unread, .outOfScope, .other: String(localized: "The Mac did not take that. Try again.", comment: "Using the Mac: a touch was refused for a passing reason")
         }
     }

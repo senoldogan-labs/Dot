@@ -93,6 +93,38 @@ final class ChatsEntryTests: XCTestCase {
         XCTAssertFalse(marked([open, listed("ask", asks: 1, updated: 2)], place: .elsewhere))
     }
 
+    /// Item 4089: the Chats list adds one sheet to the in-chat link's path. Back keeps the parent; an
+    /// explicit choice leaves no task or helper behind, even if the owner chat itself does not change.
+    func testBackAndChoosingAnOwnerChatFromNestedPresentations() {
+        var open = "O"
+        var path = ["task", "helpers", "chats"]
+        func take(_ move: OwnerChatMove) -> String? {
+            let transition = ownerChatTransition(open: open, overlays: path, move: move)
+            for overlay in transition.close { XCTAssertEqual(path.popLast(), overlay, "close the innermost first") }
+            if let chosen = transition.select { open = chosen }
+            return transition.select
+        }
+
+        XCTAssertNil(take(.back))
+        XCTAssertEqual(path, ["task", "helpers"], "closing Chats returns to the helper")
+        XCTAssertNil(take(.back))
+        XCTAssertEqual(path, ["task"], "closing Helpers returns to the task")
+        XCTAssertNil(take(.back))
+        XCTAssertEqual(path, [])
+
+        for nested in [["task", "helpers", "chats"], ["task", "helpers"], ["task"], ["helpers"], []] {
+            for target in ["O", "O2"] {
+                open = "O"
+                path = nested
+                XCTAssertEqual(take(.choose(target)), target == "O" ? nil : "O2", "do not reselect the same owner chat")
+                XCTAssertEqual(open, target)
+                XCTAssertEqual(path, [])
+                XCTAssertNil(take(.back))
+                XCTAssertEqual(path, [], "Back cannot re-enter the closed task")
+            }
+        }
+    }
+
     /// Item 3596 (findings 7 and 13): the Chats entry stands on the owner's screen, on a task pushed over it and in a
     /// helper's sheet, counting the owner's other chats exactly as the owner's screen counts them; nowhere else, and
     /// not while the owner has no other chat to go to. A group's chats all count, as its sheet lists them.

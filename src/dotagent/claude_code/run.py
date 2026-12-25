@@ -1687,7 +1687,7 @@ async def _prompt_of(agent: AgentRun, door: Door, inputs: PromptInputs) -> str:
     """Dot's system prompt for the run (item 1691): the one Dot's own loop builds from ``inputs``, the owner's free
     mode as it stands, and what the harness changes of it."""
     runtime: Runtime = agent.runtime
-    dot_prompt: str = build_system_prompt(inputs) + free_mode_line(runtime)
+    dot_prompt: str = build_system_prompt(inputs) + free_mode_line(runtime, agent.opening.picks.plan_first)
     return system_prompt(dot_prompt, door.name, [spec.name for spec in door.specs], runtime.workspace)
 
 

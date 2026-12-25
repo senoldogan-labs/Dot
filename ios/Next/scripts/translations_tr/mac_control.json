@@ -51,5 +51,6 @@
   "Stop is on, so nothing moves the Mac. Turn it off first.": "Durdur açık, Mac'i hiçbir şey kullanamaz. Önce onu kapat.",
   "Another phone is using the Mac.": "Mac'i başka bir telefon kullanıyor.",
   "Dot on your Mac is too old for this. Update it first.": "Mac'indeki Dot bunun için eski. Önce onu güncelle.",
-  "Slide: pointer · Tap: click · Hold: drag\nTwo fingers: slide to scroll, tap for right click": "Kaydır: imleç · Dokun: tıkla · Basılı tut: sürükle\nİki parmak: kaydırınca sayfa kayar, dokununca sağ tık"
+  "Slide: pointer · Tap: click · Hold: drag\nTwo fingers: slide to scroll, tap for right click": "Kaydır: imleç · Dokun: tıkla · Basılı tut: sürükle\nİki parmak: kaydırınca sayfa kayar, dokununca sağ tık",
+  "The keyboard is not where those words went, so nothing was corrected.": "Klavye artık o sözlerin yazıldığı yerde değil, bu yüzden hiçbir şey düzeltilmedi."
 }

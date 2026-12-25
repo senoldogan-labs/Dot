@@ -220,7 +220,7 @@ def test_a_file_of_this_mac_is_refused_with_what_to_do_instead(tmp_path: Path, m
     assert "scheme 'file' is not allowed" in made
     assert "A file of this Mac is read with read_file." in made
     # The page itself, drawn, rather than its text in the panel (item 598).
-    assert "give its path to show_page (use_tools with the group pages turns it on)" in made
+    assert "give its path to show_page: it is drawn in the conversation" in made
     assert "it opens full screen there" in made
     # The files beside it are written in (item 600); a script's own loads are not, but for the libraries.
     assert "with the files beside it that it names written in" in made

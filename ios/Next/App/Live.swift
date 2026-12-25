@@ -1550,7 +1550,7 @@ struct LiveAgentsSheet: View {
             // The helper's chat keeps its Chats entry: choosing a chat there closes this sheet and opens it on the owner's
             // screen (item 3596).
             ChatScreen(thread: helperThread, initialPanel: nil, editsFirstQueued: false, find: nil)
-                .environment(\.chatSwitch, chatSwitch?.leaving(close))
+                .environment(\.chatSwitch, chatSwitch?.presenting(close))
                 .environment(\.helperChat, helperThread)
         }
         .inspectorSheet(title: String(localized: "Helpers", comment: "Title of the sheet of a chat's helpers"), close: close)

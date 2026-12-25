@@ -93,7 +93,8 @@ async def test_the_holding_phone_gets_a_hand_and_its_messages_reach_it_in_order(
         hold_id = _live_hold(client, env)
         with client.websocket_connect(PATH, headers=env.owner) as ws:
             ws.send_json({"hold_id": hold_id})
-            assert ws.receive_json() == {"kind": "ready", "width": 1710.0, "height": 1112.0, "applied_seq": 7}
+            said = {"kind": "ready", "width": 1710.0, "height": 1112.0, "applied_seq": 7, "corrects": True}
+            assert ws.receive_json() == said
             for seq in (8, 9):
                 ws.send_json({**MOVE, "seq": seq})
             assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 204

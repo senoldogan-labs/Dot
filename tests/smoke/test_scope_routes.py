@@ -82,7 +82,7 @@ async def world(tmp_path_factory: pytest.TempPathFactory) -> AsyncIterator[_Worl
 
 
 async def _withheld(runtime: Runtime) -> frozenset[str]:
-    run: RunRecord = cast(RunRecord, SimpleNamespace(agent_id=None))
+    run: RunRecord = cast(RunRecord, SimpleNamespace(agent_id=None, source="ui"))
     offered: frozenset[str] = frozenset({SCOPE_ADD_TOOL, SCOPE_LIST_TOOL})
     return await withheld_tools(runtime, run, (), offered, True, True, ("helper",))
 
