@@ -329,6 +329,9 @@ about 0.19 s with OpenAI against 0.04 s with the local model, because every sear
 
 ## Schedules
 
+On iPhone, **Add** or **Save** sends the schedule shown in the form. While **Saving…** is on screen, you cannot
+edit or discard that draft. Confirmation closes the sheet; a failed write leaves the draft in place with the error.
+
 Dot also has its own timed maintenance: the plugin scout, repair look, program updates and health report.
 On its first start after a job’s time, Dot waits for the next firing. It remembers that first start across restarts:
 if Dot opens at 08:00 two mornings in a row, a never-run 03:00 job is caught up once on the second morning.

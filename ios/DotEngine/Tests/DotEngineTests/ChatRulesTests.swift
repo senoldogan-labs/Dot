@@ -325,6 +325,24 @@ final class ChatRulesTests: XCTestCase {
         XCTAssertEqual(confirm(edit, queue: queue), .empty)
     }
 
+    func testTakingBackANotSentMessageKeepsItUnderTheQueueEdit() throws {
+        var open = QueueEdit(message: queue.messages[0], liveDraft: "Already typed")
+        open.text = "Changed first message"
+        let taken = composerTaking(refused: "İkinci mesaj", box: "Already typed", edit: open)
+        let edit = try XCTUnwrap(taken.edit)
+        XCTAssertEqual(taken.draft, "Already typed\nİkinci mesaj", "kept before releasing the outbox entry")
+        XCTAssertEqual(taken.box, taken.draft)
+        XCTAssertEqual(edit.liveDraft, taken.draft, "Cancel puts both back")
+        XCTAssertEqual(confirm(edit, queue: queue), .save(message: "q1", text: "Changed first message"), "✓ edits the first row alone")
+        let started = QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil)
+        XCTAssertEqual(confirm(edit, queue: started), .gone(text: "Already typed\nİkinci mesaj\n\nChanged first message"))
+        let another = taken.beginningEdit(of: queue.messages[1])
+        XCTAssertEqual(confirm(another, queue: started), .gone(text: "Already typed\nİkinci mesaj\n\nSecond"))
+        let empty = composerTaking(refused: "", box: taken.box, edit: edit)
+        XCTAssertEqual(empty, taken, "an attachment alone adds no newline")
+        XCTAssertEqual(composerTaking(refused: "Second", box: "", edit: nil).draft, "Second")
+    }
+
     func testReorderMovesOneMessageAndKeepsTheRest() {
         XCTAssertEqual(reordered(["a", "b", "c"], moving: "c", to: 0), ["c", "a", "b"])
         XCTAssertEqual(reordered(["a", "b", "c"], moving: "a", to: 9), ["b", "c", "a"])

@@ -440,14 +440,14 @@ private struct GalleryShare: Identifiable {
     var id: URL { url }
 }
 
-/// Only the chat identity and its toast destination travel down the transcript.
+/// The files' source is the row's; the toast is the open chat's.
 struct GalleryBubbleSave {
     let model: AppModel
-    let thread: String
+    let origin: TranscriptFileSource
     let toast: Binding<ToastMessage?>
 
-    @MainActor func callAsFunction(_ source: GalleryItem.Source, _ refs: [String], _ run: String?) {
-        Task { toast.wrappedValue = await saveGalleryBubble(model, thread: thread, source: source, refs: refs, run: run) }
+    @MainActor func callAsFunction(_ source: GalleryItem.Source, _ refs: [String]) {
+        Task { toast.wrappedValue = await saveGalleryBubble(model, origin: origin, source: source, refs: refs) }
     }
 }
 
@@ -459,14 +459,13 @@ extension EnvironmentValues {
 struct GalleryBubbleMenu: ViewModifier {
     let source: GalleryItem.Source
     let refs: [String]
-    var run: String? = nil
     @Environment(\.galleryBubbleSave) private var save
 
     func body(content: Content) -> some View {
         if let save {
             content.contextMenu {
                 Button {
-                    save(source, refs, run)
+                    save(source, refs)
                 } label: {
                     AppMenuLabel(
                         refs.count == 1
@@ -481,10 +480,10 @@ struct GalleryBubbleMenu: ViewModifier {
 
 /// Saves each of `refs` in turn and says how it went: the first one that fails ends it with its reason. The Mac keeps
 /// a file saved twice once, so another try saves what is left.
-@MainActor func saveGalleryBubble(_ model: AppModel, thread: String, source: GalleryItem.Source, refs: [String], run: String?) async -> ToastMessage {
+@MainActor func saveGalleryBubble(_ model: AppModel, origin: TranscriptFileSource, source: GalleryItem.Source, refs: [String]) async -> ToastMessage {
     for ref in refs {
         let result = await model.write { api throws(DaemonRequestError) in
-            try await api.saveGalleryReference(thread: thread, source: source, ref: ref, run: source == .attachment ? nil : run)
+            try await api.saveGalleryReference(thread: origin.thread, source: source, ref: ref, run: source == .attachment ? nil : origin.run)
         }
         if case .failure(let why) = result {
             return ToastMessage(id: UUID(), text: failureWords(why.failure), systemImage: "exclamationmark.triangle", actionTitle: nil)

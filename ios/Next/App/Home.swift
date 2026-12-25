@@ -893,16 +893,8 @@ struct HomeList: View {
             guard !Task.isCancelled else { return }
             files = found
         }
-        .confirmationDialog(
-            String(localized: "Delete \(deleting?.record.name ?? "")?", comment: "Confirmation of deleting a bot; the argument is its name"),
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible
-        ) {
-            Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) {
-                if let bot = deleting { Task { problem = await model.deleteBot(bot.id) } }
-                deleting = nil
-            }
-        } message: {
-            Text(String(localized: "Its chats stay, as Dot's. Its face, role and instructions go, and its schedules are switched off.", comment: "Confirmation of deleting a bot: what happens"))
+        .sheet(item: $deleting) { bot in
+            BotDeletionSheet(record: bot.record, deleted: {})
         }
         // A group chat's removal asks as a bot's deletion does (item 2326): only the team goes, so it is Remove, as on the
         // web's team page and sidebar menu.

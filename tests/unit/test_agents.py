@@ -195,6 +195,8 @@ async def test_the_store_keeps_agents_and_their_runs_and_a_deleted_agents_runs_b
         assert changed.tools == ("shell", "fetch")
         assert changed.updated_at >= agent.updated_at
         assert await store.get_agent(agent.id) == changed
+        await store.finish_run(first.id, "done", "Done.")
+        await store.finish_run(second.id, "done", "Done.")
         await store.delete_agent(agent.id)
         assert await store.list_agents() == []
         assert (await store.get_run(first.id)).agent_id is None

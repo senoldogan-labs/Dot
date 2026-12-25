@@ -13,7 +13,7 @@ struct VoicePage: View {
     @State private var order: [MicSlot] = MicSlot.read(.standard)
     @State private var macAbility: Loadable<VoiceAbility>?
 
-    private var on: TranscribeOn { TranscribeOn(rawValue: onRaw) ?? .device }
+    private var on: TranscribeOn { TranscribeOn.chosen(onRaw) }
 
     /// Who hears and speaks in a call, as the call screen's own settings pick it (item 3952).
     @AppStorage(TalkSettings.serviceKey) private var callRaw: String = TalkService.phone.rawValue
@@ -41,7 +41,7 @@ struct VoicePage: View {
             Section {
                 RadioRow(
                     title: String(localized: "This device", comment: "Settings › Voice: transcribe on this phone"),
-                    description: String(localized: "Audio stays on this device and is transcribed here.", comment: "Settings › Voice: what transcribing on the phone means"),
+                    description: nil,
                     isSelected: on == .device
                 ) { onRaw = TranscribeOn.device.rawValue }
                 .accessibilityIdentifier("voice.device")
@@ -54,7 +54,10 @@ struct VoicePage: View {
             } header: {
                 header(String(localized: "Transcribe on", comment: "Settings › Voice section: where a recording is written down"))
             } footer: {
-                if on == .mac, let why = macWhy { footer(why) }
+                VStack(alignment: .leading) {
+                    footer(on.dictationNotice)
+                    if on == .mac, let why = macWhy { footer(why) }
+                }
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Tone.card).listRowSeparator(.hidden)

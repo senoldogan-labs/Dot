@@ -26,6 +26,16 @@ public struct ComposerWords: Equatable, Sendable {
 
     /// What the chat's kept draft holds: under an edit, the words the box held before it.
     public var draft: String { edit?.liveDraft ?? box }
+
+    /// Opening a different queued row replaces the edit, not a refused send already kept under it.
+    public func beginningEdit(of message: QueuedMessageView) -> QueueEdit {
+        var next = QueueEdit(message: message, liveDraft: box)
+        if let edit, edit.holdsRefusedWords {
+            next.liveDraft = edit.liveDraft
+            next.holdsRefusedWords = true
+        }
+        return next
+    }
 }
 
 /// The composer's words once the side questions `unanswered`, oldest first, are back in them: in the box, and under an
@@ -38,6 +48,19 @@ public func composerTaking(_ unanswered: [UnansweredAside], box: String, edit: Q
         return next
     }
     return ComposerWords(box: words(box, taking: asked), edit: edited)
+}
+
+/// A refused send comes back after the owner's newer words, not into the message being edited. The caller keeps
+/// `draft` before letting the outbox entry go. An attachment-only send brings no new words.
+public func composerTaking(refused: String, box: String, edit: QueueEdit?) -> ComposerWords {
+    guard !refused.isEmpty else { return ComposerWords(box: box, edit: edit) }
+    func adding(to held: String) -> String { held.isEmpty ? refused : held + "\n" + refused }
+    var next = edit
+    if let open = edit {
+        next?.liveDraft = adding(to: open.liveDraft)
+        next?.holdsRefusedWords = true
+    }
+    return ComposerWords(box: adding(to: box), edit: next)
 }
 
 /// `held` with the questions `asked` in it, in their order. Behind a side question that stands there already, else ahead

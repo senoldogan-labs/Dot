@@ -408,6 +408,21 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertGreaterThan(search.frame.midY, rows.map { $0.frame.midY }.max() ?? 0)
     }
 
+    func testGeneralDictationFooterFollowsTheChosenDestination() {
+        for (destination, expected, other) in [
+            ("mac", "With Mac dictation, audio goes to your paired Mac for transcription.", "Dictation writes your words on this iPhone; no audio leaves it."),
+            ("device", "Dictation writes your words on this iPhone; no audio leaves it.", "With Mac dictation, audio goes to your paired Mac for transcription."),
+        ] {
+            let app = launch("settings-general", defaults: ["-voice.transcribeOn", destination])
+            XCTAssertTrue(app.navigationBars["General"].waitForExistence(timeout: 10))
+            let note = app.staticTexts[expected]
+            for _ in 0..<7 where !note.isHittable { app.swipeUp() }
+            XCTAssertTrue(note.isHittable, destination)
+            XCTAssertFalse(app.staticTexts[other].exists, destination)
+            app.terminate()
+        }
+    }
+
     func testTheVoicePageOffersWhereToTranscribeAndTheMicrophonesInOrder() {
         let app: XCUIApplication = launch("settings-voice")
         XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 10))

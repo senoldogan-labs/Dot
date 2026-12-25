@@ -529,6 +529,20 @@ RUN_SOURCE: str = "run"
 AGENT_SOURCE_PATTERN: str = r"^(?:https?://\S+|template:[a-z0-9-]+|import:text|import:file)?$"
 
 
+class AgentDeletionMessage(FrozenModel):
+    id: str
+    text: str
+    attachments: int
+
+
+class AgentDeletionReceipt(FrozenModel):
+    revision: str
+
+
+class AgentDeletionReview(AgentDeletionReceipt):
+    messages: tuple[AgentDeletionMessage, ...]
+
+
 class AgentRecord(FrozenModel):
     """An agent the owner made (item 86): a name, a role in one line, the instructions that join the system prompt of
     its runs, and the bounds of its runs: ``effort`` and ``approvals`` (``None`` for the configured ones) and ``tools``,

@@ -5,10 +5,10 @@ import XCTest
 /// A chat's tasks as rows of the chat they were asked in (item 4045).
 final class ChatTaskRowsTests: XCTestCase {
     private func run(
-        _ id: String, in thread: String = "thr_1", _ goal: String, at: Double, ended: Double?, status: String = "done", says: String = "", source: String = "ui"
+        _ id: String, in thread: String = "thr_1", _ goal: String, at: Double, ended: Double?, status: String? = nil, says: String = "", source: String = "ui"
     ) -> RunRecord {
         RunRecord(
-            id: id, threadId: thread, goal: goal, mode: "task", model: "m", status: ended == nil ? "running" : status, createdAt: at, finishedAt: ended,
+            id: id, threadId: thread, goal: goal, mode: "task", model: "m", status: status ?? (ended == nil ? "running" : "done"), createdAt: at, finishedAt: ended,
             result: says, parentRunId: nil, source: source, effort: nil, inputTokens: nil, outputTokens: nil, approvals: nil, followsReaction: nil)
     }
 
@@ -20,8 +20,10 @@ final class ChatTaskRowsTests: XCTestCase {
         event(id, run.id, at: run.finishedAt ?? 0, "run_finished", ["status": .string(run.status), "result": .string(run.result)])
     }
 
-    private func task(_ thread: String, _ title: String, run: String, state: String = "ended", unread: Bool = false, own: Bool = false) -> ChatTaskView {
-        ChatTaskView(threadId: thread, title: title, runId: run, status: "done", state: state, own: own, unread: unread, agentId: nil, agentName: nil)
+    private func task(
+        _ thread: String, _ title: String, run: String, state: String = "ended", status: String = "done", unread: Bool = false, own: Bool = false
+    ) -> ChatTaskView {
+        ChatTaskView(threadId: thread, title: title, runId: run, status: status, state: state, own: own, unread: unread, agentId: nil, agentName: nil)
     }
 
     private func view(
@@ -49,6 +51,40 @@ final class ChatTaskRowsTests: XCTestCase {
         let row: TranscriptItem? = conversation(of: chat, pending: [], streaming: false, context: .none).first { $0.id == "task:\(run)" }
         guard case .task(_, let line) = try XCTUnwrap(row, "no line for \(run)") else { throw CocoaError(.coderInvalidValue) }
         return line
+    }
+
+    func testSameNamedFilesInParentAndTaskRowsKeepTheirOwningRuns() throws {
+        let own = run("run_a", "Draw the card", at: 1, ended: 3, says: "See notes.md")
+        let lane = run("run_t", in: "thr_t", "Draw the other card", at: 2, ended: 5, says: "See notes.md")
+        func picture(_ id: Int, _ run: RunRecord) -> EventRecord {
+            event(id, run.id, at: run.createdAt, "tool_result", [
+                "call_id": .string("c"), "tool": .string("generate_image"), "ok": .bool(true), "images": .array([.string("card.png")]),
+            ])
+        }
+        func call(_ id: Int, _ run: RunRecord) -> EventRecord {
+            event(id, run.id, at: run.createdAt, "tool_call", ["tool": .string("generate_image"), "call_id": .string("c"), "args": .object([:])])
+        }
+        let steer = event(11, lane.id, at: 4, "steer", ["text": .string("Read notes.md")])
+        let made = ChatProjection.drawn(
+            view: view([own], lanes: [lane], shown: [picture(10, lane), steer, ended(12, lane)]),
+            events: [call(1, own), picture(2, own), ended(3, own)], freshness: .live)
+        let memo = TranscriptMemo()
+        let rows = conversation(of: made, pending: [], streaming: true, context: .none, memo: memo)
+        for run in [own, lane] {
+            for id in ["u:", "r:", "img:"].map({ $0 + run.id }) {
+                XCTAssertTrue(rows.contains { $0.id == id })
+                let source = try XCTUnwrap(memo.fileSources[id])
+                XCTAssertEqual(source.thread, run.threadId, id)
+                XCTAssertEqual(source.run, run.id, id)
+            }
+        }
+        XCTAssertEqual(memo.fileSources["s:11"]?.thread, lane.threadId, "an event-keyed row also keeps the task")
+        let steps = transcript(of: made, pending: [], mode: .showAll, streaming: false, context: .none, memo: memo)
+        XCTAssertEqual(memo.fileSources["img:run_t"]?.run, lane.id, "Show steps keeps the same task origin")
+        let parentFold = try XCTUnwrap(steps.first { if case .work = $0 { true } else { false } })
+        XCTAssertEqual(memo.fileSources[parentFold.id]?.run, own.id)
+        _ = conversation(of: chat(view([own], lanes: nil)), pending: [], streaming: true, context: .none, memo: memo)
+        XCTAssertNil(memo.fileSources["img:run_t"], "the next build retains no old source")
     }
 
     func testATaskStandsWhereItWasAskedAndItsAnswerWhenItCame() throws {
@@ -126,7 +162,7 @@ final class ChatTaskRowsTests: XCTestCase {
     func testARunOfTheChatStaysWholeAboveATaskAskedWhileItWorks() {
         let working: RunRecord = run("run_a", "A long job", at: 1, ended: nil)
         let lane: RunRecord = run("run_t", in: "thr_t", "Something else", at: 5, ended: nil)
-        var made: ChatProjection = chat(view([working], lanes: [lane], tasks: [task("thr_t", "Something else", run: "run_t", state: "working")]))
+        var made: ChatProjection = chat(view([working], lanes: [lane], tasks: [task("thr_t", "Something else", run: "run_t", state: "working", status: "running")]))
         made.runs["run_a"] = [event(3, "run_a", at: 9, "assistant", ["text": .string("Half way."), "step": .int(1)])]
             .reduce(RunTimeline()) { $0.adding($1) ?? $0 }
         XCTAssertEqual(rows(made), ["u:run_a", "a:3", "u:run_t", "task:run_t"])
@@ -137,8 +173,8 @@ final class ChatTaskRowsTests: XCTestCase {
         let first: RunRecord = run("run_t", in: "thr_t", "Book a table", at: 5, ended: 8, says: "For how many?")
         let second: RunRecord = run("run_u", in: "thr_t", "For four", at: 20, ended: nil)
         let steer: EventRecord = event(70, "run_u", at: 22, "steer", ["text": .string("By the window"), "sent_as": .string("key_2")])
-        let made: ChatProjection = chat(
-            view([], lanes: [first, second], shown: [ended(60, first), steer], tasks: [task("thr_t", "Book a table", run: "run_u", state: "waits")]))
+        let lane = task("thr_t", "Book a table", run: "run_u", state: "waits", status: "running")
+        let made: ChatProjection = chat(view([], lanes: [first, second], shown: [ended(60, first), steer], tasks: [lane]))
         XCTAssertEqual(rows(made), ["u:run_t", "task:run_t", "r:run_t", "u:run_u", "task:run_u", "s:70"])
         XCTAssertEqual(try line("run_u", in: made), ChatTaskLine(run: "run_u", thread: "thr_t", title: "Book a table", phase: .waits))
         XCTAssertEqual(try line("run_t", in: made).phase, .done)
@@ -221,6 +257,39 @@ final class ChatTaskRowsTests: XCTestCase {
         // The owner went back in the chat: the window is all that is left of it.
         made = ChatReducer.viewLoaded(made, view: view([second], lanes: [], older: false), connection: made.marks.connection).0
         XCTAssertEqual(rows(made), ["u:run_b"])
+    }
+
+    func testAWaitingTasksArrivalOpensItsQuestionButWorkAndFinishedTasksStayInTheChat() throws {
+        let cases: [(String, String, Double?, TaskPhase, Bool)] = [
+            ("blocked", "working", nil, .waits, true),
+            ("running", "working", nil, .working, false),
+            ("done", "waits", 10, .waits, false), // A question in the final answer is answered in the chat.
+            ("done", "ended", 10, .done, false),
+            ("cancelled", "ended", 10, .stopped, false),
+            ("failed", "ended", 10, .failed, false),
+        ]
+        for (status, state, ended, phase, opens) in cases {
+            let lane = run("run_t", in: "thr_t", "Write the invitation", at: 5, ended: ended, status: status)
+            let summary = task("thr_t", "Write the invitation", run: "run_t", state: state, status: status)
+            let other = run("run_s", in: "thr_s", "Pick the date", at: 7, ended: nil, status: "blocked")
+            let sibling = task("thr_s", "Pick the date", run: "run_s", state: "working", status: "blocked")
+            let made = chat(view([], lanes: [lane, other], tasks: [summary, sibling]))
+            let items = conversation(of: made, pending: [], streaming: false, context: .none)
+            let active = Set(made.taskRuns.filter(\.isActive).map(\.id))
+            XCTAssertEqual(try line(lane.id, in: made).phase, phase, "\(status)/\(state)")
+            XCTAssertEqual(
+                arrivalPlace(TaskArrival(thread: lane.threadId, run: lane.id), in: items, atWork: active),
+                ArrivalPlace(row: "task:run_t", opensSheet: opens), "\(status)/\(state)")
+        }
+    }
+
+    func testAStaleWaitDoesNotChangeThePhaseOfAFinishedRunOrItsSuccessor() {
+        let waiting = task("thr_t", "Write the invitation", run: "run_old", state: "working", status: "blocked")
+        let tasks = TasksView(chatId: "thr_1", chatTitle: "Chat", cap: 3, tasks: [waiting])
+        let finished = run("run_old", in: "thr_t", "Write the invitation", at: 5, ended: 10)
+        let next = run("run_next", in: "thr_t", "Send me a copy", at: 12, ended: nil)
+        XCTAssertEqual(taskPhase(of: finished, in: tasks), .done)
+        XCTAssertEqual(taskPhase(of: next, in: tasks), .working)
     }
 
     func testAnArrivalStandsAtTheTasksLineWithItsSheetOnlyWhileItWaits() {

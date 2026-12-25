@@ -740,14 +740,13 @@ struct ScheduleEditSheet: View {
     @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
     @State private var scheduleStatus: Loadable<StatusView> = .loading
     @State private var rhythmDraft = ScheduleRhythmDraft()
-    @State private var saving: Bool = false
-    @State private var problem: SettingsFailure?
+    @State private var write: ScheduleDraftWrite = .editing
     @State private var discardAsked: Bool = false
 
     var body: some View {
         NavigationStack {
             SettingsScroll(title: String(localized: "Edit scheduled task", comment: "Title of the schedule edit sheet")) {
-                if let problem { FailureBanner(failure: problem, retry: nil) }
+                if case .failed(let problem) = write { FailureBanner(failure: problem, retry: nil) }
                 if case .failed(let failure) = scheduleStatus {
                     FailureBanner(
                         failure: failure,
@@ -758,12 +757,14 @@ struct ScheduleEditSheet: View {
                 }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
                     TextField(String(localized: "Name", comment: "Schedule edit: the name"), text: $name).textRole(.body).padding(Space.groupedGutter)
+                        .accessibilityIdentifier("scheduleEdit.name")
                 }
                 if let command = schedule.record.options.command {
                     commandSections(command)
                 } else {
                     GroupedSection(header: String(localized: "What Dot does", comment: "Schedule edit: the goal"), footer: showsRhythm ? nil : rhythm) {
                         TextField(String(localized: "What Dot does", comment: "Schedule edit: the goal"), text: $goal, axis: .vertical).lineLimit(3...10).textRole(.body).padding(Space.groupedGutter)
+                            .accessibilityIdentifier("scheduleEdit.goal")
                     }
                 }
                 if showsRhythm {
@@ -806,21 +807,23 @@ struct ScheduleEditSheet: View {
                     }
                 }
             }
+            .disabled(!write.canChange)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "checkmark", textStyle: .body) }
-                        .disabled(!dirty || saving || !editable || !timingComplete || name.trimmingCharacters(in: .whitespaces).isEmpty || goal.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+                ScheduleSheetToolbar(
+                    write: write, ready: canSave,
+                    title: String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"),
+                    submitID: "scheduleEdit.save", cancel: {
+                        guard write.canChange else { return }
+                        if dirty { discardAsked = true } else { dismiss() }
+                    }, submit: commit)
             }
             .confirmationDialog(String(localized: "Discard your changes?", comment: "Edit sheet: cancel with unsaved changes"), isPresented: $discardAsked, titleVisibility: .visible) {
-                Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { dismiss() }
+                Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { if write.canChange { dismiss() } }
+                    .disabled(!write.canChange)
             }
         }
         .presentationDetents([.large])
-        .interactiveDismissDisabled(dirty || saving)
+        .interactiveDismissDisabled(dirty || !write.canChange)
         .onAppear {
             guard !didLoadDraft else { return }
             didLoadDraft = true
@@ -947,7 +950,12 @@ struct ScheduleEditSheet: View {
             || runChoices != schedule.record.options.runChoices || rhythmChanged
     }
 
-    private func commit() async {
+    private var canSave: Bool {
+        dirty && editable && timingComplete && !name.trimmingCharacters(in: .whitespaces).isEmpty && !goal.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func commit() {
+        guard canSave, !discardAsked, write.begin() else { return }
         let record: ScheduleRecord = schedule.record
         let selection: ScheduleRhythm? = showsRhythm ? rhythmDraft.selection : nil
         let shownZone: TimeZone = onceZone ?? .current
@@ -965,10 +973,11 @@ struct ScheduleEditSheet: View {
             // The edit itself sends the check only when it changed, an explicit null clearing it (item 3516).
             precheck: editedPrecheck, originalPrecheck: record.options.precheck,
             revision: schedule.revision)
-        saving = true
-        problem = await save(edit)
-        saving = false
-        if problem == nil { dismiss() }
+        Task {
+            let failure = await save(edit)
+            write.finish(failure)
+            if write == .saved { dismiss() }
+        }
     }
 }
 

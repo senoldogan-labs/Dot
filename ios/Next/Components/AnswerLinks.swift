@@ -9,7 +9,7 @@ let answersLogger: Logger = Logger(subsystem: "dev.dotagent.phone.next", categor
 
 extension EnvironmentValues {
     /// The chat whose words and file sheets these are, so that a bare name is found where its runs made the file (items
-    /// 3307 and 4037). Set once by the chat's screen, never handed to a row.
+    /// 3307 and 4037). A task row sets its own chat even in its parent's screen.
     @Entry var fileThread: String? = nil
     /// The chat's newest ended run: once it changes, the Mac is asked again about the names drawn.
     @Entry var filesAsOf: String? = nil

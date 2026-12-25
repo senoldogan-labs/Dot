@@ -38,12 +38,16 @@ public func capsuleTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits || ($0.unread == true && !$0.own) }.count
 }
 
-/// A sibling listed in the menu waits for the owner or has an unseen end. A blocked run still has the task state
-/// "working" on the Mac; ordinary work alone does not mark the menu.
+/// A blocked run still has the task state "working" on the Mac; a question in the final answer can have state "waits".
+func taskWaitsForOwner(_ task: ChatTaskView) -> Bool {
+    task.state == "waits" || (task.state == "working" && task.status == "blocked")
+}
+
+/// A sibling listed in the menu waits for the owner or has an unseen end. Ordinary work alone does not mark the menu.
 public func tasksMarkMenu(_ tasks: TasksView?, open: String) -> Bool {
     (tasks?.tasks ?? []).contains { task in
         !task.own && task.threadId != open
-            && (task.unread == true || task.state == "waits" || (task.state == "working" && task.status == "blocked"))
+            && (task.unread == true || taskWaitsForOwner(task))
     }
 }
 

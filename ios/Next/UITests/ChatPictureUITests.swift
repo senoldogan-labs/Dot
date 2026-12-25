@@ -12,6 +12,26 @@ extension ChatUITests {
     }
 
     @MainActor
+    func testInlineTaskOpensItsOwnNamedFileAndSavesItsOwnPicture() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DotNextScene", "n2-task-files", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-DotFastUITests"]
+        app.launch()
+        let files = app.links.matching(identifier: "row-note.md")
+        for (index, thread) in ["thr_fixture", "thr_lane_file"].enumerated() {
+            let file = files.element(boundBy: index)
+            XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription)
+            file.tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Copy from " + thread)).firstMatch.waitForExistence(timeout: 5))
+            app.buttons["Close"].tap()
+        }
+        let picture = app.buttons["A picture Dot made"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        picture.press(forDuration: 1)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5), "the fixture accepted the task chat, run and source reference")
+    }
+
+    @MainActor
     func testOnePhotoKeepsItsTileAndTwoOrMoreStandAsAStack() {
         let app: XCUIApplication = launchPhotos()
         let single: XCUIElement = app.buttons["owner.file.photo"]

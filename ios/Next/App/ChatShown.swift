@@ -28,7 +28,12 @@ struct ChatDrawn {
     /// Who said what each sent quote holds, by its message's id (item 3863).
     let quotes: [String: QuoteSide]
 
-    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [], places: [:], quotes: [:])
+    /// The file origin of a transcript block's rows, independent of which chat is open.
+    let fileSources: [String: TranscriptFileSource]
+    /// The last ended run in each chat, to refresh its named-file cache.
+    let filesAsOf: [String: String]
+
+    static let empty: ChatDrawn = ChatDrawn(items: [], blocks: [], places: [:], quotes: [:], fileSources: [:], filesAsOf: [:])
 }
 
 /// What the chat screen built of one chat (item 2633: the Engineering team's chat froze while the owner typed, each key
@@ -57,8 +62,13 @@ final class ChatShown {
     func drawn(of chat: ChatProjection, key next: ShownKey) -> ChatDrawn {
         if key == next { return drawn }
         let items: [TranscriptItem] = placingOrders(transcript(of: chat, key: next), in: chat)
-        let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items))
-        drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks), quotes: quoteSides(items))
+        let blocks: [TranscriptBlock] = TranscriptBlock.of(streamItems(items), sources: memo.fileSources)
+        var ended: [String: String] = [:]
+        for run in (chat.view.map(DotEngine.ownRuns(of:)) ?? []) + chat.taskRuns where !run.isActive {
+            ended[run.threadId] = run.id
+        }
+        drawn = ChatDrawn(items: items, blocks: blocks, places: bubblePlaces(blocks), quotes: quoteSides(items),
+                          fileSources: memo.fileSources, filesAsOf: ended)
         key = next
         return drawn
     }

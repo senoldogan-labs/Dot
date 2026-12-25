@@ -424,6 +424,7 @@ struct RunLiveScreen: View {
     var asks: LiveAsks?
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass: UserInterfaceSizeClass?
     @State private var fitToken: Int = 0
     @State private var openedAsk: Bool = false
@@ -485,7 +486,7 @@ struct RunLiveScreen: View {
 
     private var watched: some View {
         LiveViewer(
-            title: title, state: state, status: status, connecting: connecting, retry: retry, picture: follow.picture,
+            title: title, state: state, voiceOver: voiceOver, status: status, connecting: connecting, retry: retry, picture: follow.picture,
             pictureSize: follow.pictureSize, control: follow.control.controlling ? follow.control : nil, fitToken: fitToken, menu: menu,
             menuLabel: runsLabel, notice: follow.blackReason.map(blackWords), close: close
         ) {
@@ -523,6 +524,7 @@ struct RunLiveScreen: View {
                     LiveCanvasView(
                         picture: follow.picture, pictureSize: follow.pictureSize, control: follow.control,
                         spokenValue: "\(title), \(heldStatus)", onWatchTap: {}, fitToken: fitToken)
+                        .id(ObjectIdentifier(follow.picture))
                         .opacity(state == .live || state == .idle ? 1 : 0.35)
                     FeedPlaceholder(state: state, connecting: connecting, retry: retry)
                 }
@@ -607,6 +609,7 @@ struct RunLiveScreen: View {
     /// A run's live picture with no daemon behind it (`-DotNextScene run-live`, `run-control`, `run-control-ask`): a
     /// drawn page, watched or held; the last with a question waiting and a step of the run still ending.
     enum RunSample: String, CaseIterable {
+        case switching = "run-switch"
         case watched = "run-live"
         case held = "run-control"
         case waiting = "run-control-ask"
@@ -617,6 +620,10 @@ struct RunLiveScreen: View {
         @State private var follow: LiveFollow = LiveFollow(run: "run_sample", surface: .browser)
 
         var body: some View {
+            if sample == .switching { RunSwitchSample() } else { single }
+        }
+
+        private var single: some View {
             RunLiveScreen(follow: follow, facts: facts, menu: [], asks: sample == .waiting ? asks : nil, close: {})
                 .onAppear {
                     follow.cast?.showSample(Self.page, address: "https://shop.example.com/checkout")

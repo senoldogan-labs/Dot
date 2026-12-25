@@ -180,8 +180,7 @@ struct ScheduleCreateSheet: View {
     @State private var goalMode: Bool = false
     @State private var runChoices: ScheduleRunChoices = ScheduleRunChoices()
     @State private var scheduleStatus: Loadable<StatusView> = .loading
-    @State private var saving: Bool = false
-    @State private var problem: SettingsFailure?
+    @State private var write: ScheduleDraftWrite = .editing
     @State private var discardAsked: Bool = false
 
     init(agentId: String?, opensAtRunChoices: Bool = false, save: @escaping (ScheduleCreate) async -> SettingsFailure?) {
@@ -196,7 +195,7 @@ struct ScheduleCreateSheet: View {
             SettingsScroll(
                 title: String(localized: "New scheduled task", comment: "Title of the new schedule sheet"), opensAtEnd: opensAtRunChoices
             ) {
-                if let problem { FailureBanner(failure: problem, retry: nil) }
+                if case .failed(let problem) = write { FailureBanner(failure: problem, retry: nil) }
                 GroupedSection(header: String(localized: "Name", comment: "Schedule edit: the name"), footer: nil) {
                     TextField(String(localized: "Weekly report", comment: "New schedule: the name's placeholder"), text: $name).textRole(.body).padding(Space.groupedGutter)
                         .accessibilityIdentifier("scheduleNew.name")
@@ -221,22 +220,23 @@ struct ScheduleCreateSheet: View {
                 }
                 ScheduleRunChoicesSection(choices: $runChoices, status: scheduleStatus, saved: ScheduleRunChoices(), idPrefix: "scheduleNew")
             }
+            .disabled(!write.canChange)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { if dirty { discardAsked = true } else { dismiss() } } label: { AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { Task { await commit() } } label: { AppLabel(String(localized: "Add", comment: "New schedule toolbar: makes it"), systemImage: "checkmark", textStyle: .body) }
-                        .disabled(saving || !complete)
-                        .accessibilityIdentifier("scheduleNew.add")
-                }
+                ScheduleSheetToolbar(
+                    write: write, ready: complete,
+                    title: String(localized: "Add", comment: "New schedule toolbar: makes it"),
+                    submitID: "scheduleNew.add", cancel: {
+                        guard write.canChange else { return }
+                        if dirty { discardAsked = true } else { dismiss() }
+                    }, submit: commit)
             }
             .confirmationDialog(String(localized: "Discard your changes?", comment: "Edit sheet: cancel with unsaved changes"), isPresented: $discardAsked, titleVisibility: .visible) {
-                Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { dismiss() }
+                Button(String(localized: "Discard", comment: "Edit sheet: throws the changes away"), role: .destructive) { if write.canChange { dismiss() } }
+                    .disabled(!write.canChange)
             }
         }
         .presentationDetents([.large])
-        .interactiveDismissDisabled(dirty || saving)
+        .interactiveDismissDisabled(dirty || !write.canChange)
         .task {
             scheduleStatus = await model.read { api throws(DaemonRequestError) in try await api.fullStatus() }
         }
@@ -255,7 +255,8 @@ struct ScheduleCreateSheet: View {
             || runChoices != ScheduleRunChoices() || !precheck.isEmpty || !watch.isEmpty
     }
 
-    private func commit() async {
+    private func commit() {
+        guard complete, !discardAsked, write.begin() else { return }
         // A repeating schedule only, as the web form sends them; none picked sends neither key (item 3516).
         let repeating: Bool = rhythmDraft.kind != .once
         let trimmedPrecheck: String = precheck.trimmingCharacters(in: .whitespaces)
@@ -265,10 +266,11 @@ struct ScheduleCreateSheet: View {
             approvals: approvals, goalMode: goalMode ? true : nil, agentId: runner.agentId, runChoices: runChoices,
             precheck: repeating && !trimmedPrecheck.isEmpty ? trimmedPrecheck : nil,
             watch: repeating && !sources.isEmpty ? sources : nil)
-        saving = true
-        problem = await save(body)
-        saving = false
-        if problem == nil { dismiss() }
+        Task {
+            let failure = await save(body)
+            write.finish(failure)
+            if write == .saved { dismiss() }
+        }
     }
 }
 
@@ -351,5 +353,35 @@ struct ScheduleHistoryPage: View {
             await model.read { api throws(DaemonRequestError) in try await api.scheduleFirings(id, limit: 20) }
         }) else { return }
         state = fresh
+    }
+}
+
+/// Shared by the new and edit forms so that both show the same receipt state.
+struct ScheduleSheetToolbar: ToolbarContent {
+    let write: ScheduleDraftWrite
+    let ready: Bool
+    let title: String
+    let submitID: String
+    let cancel: () -> Void
+    let submit: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(action: cancel) {
+                AppLabel(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), systemImage: "xmark", textStyle: .body)
+            }
+            .disabled(!write.canChange)
+            .accessibilityIdentifier("schedule.cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if write == .saving {
+                Text(String(localized: "Saving…", comment: "A sheet's change is on its way to the Mac"))
+                    .accessibilityIdentifier("schedule.saving")
+            } else {
+                Button(action: submit) { AppLabel(title, systemImage: "checkmark", textStyle: .body) }
+                    .disabled(!ready || !write.canChange)
+                    .accessibilityIdentifier(submitID)
+            }
+        }
     }
 }

@@ -15,7 +15,18 @@ enum TranscribeOn: String, CaseIterable, Sendable {
     static let key: String = "voice.transcribeOn"
 
     static func current(_ defaults: UserDefaults) -> TranscribeOn {
-        TranscribeOn(rawValue: defaults.string(forKey: key) ?? "") ?? .device
+        chosen(defaults.string(forKey: key))
+    }
+
+    static func chosen(_ raw: String?) -> TranscribeOn {
+        raw.flatMap(TranscribeOn.init(rawValue:)) ?? .device
+    }
+
+    var dictationNotice: String {
+        switch self {
+        case .device: String(localized: "Dictation writes your words on this iPhone; no audio leaves it.", comment: "Settings: where the audio for message dictation goes with this phone selected")
+        case .mac: String(localized: "With Mac dictation, audio goes to your paired Mac for transcription.", comment: "Settings: where the audio for message dictation goes with the paired Mac selected")
+        }
     }
 }
 

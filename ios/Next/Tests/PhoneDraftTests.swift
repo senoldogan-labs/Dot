@@ -70,6 +70,153 @@ final class PhoneDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testATakenBackMessageIsKeptWholeOrTheOldDraftStays() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = URL.temporaryDirectory.appending(path: suite)
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: folder)
+        defer { shelf.erase() }
+        shelf.write(PhoneDraft(words: "before", quote: "quoted"), to: "chat")
+        let good = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "one.txt", mediaType: "text/plain", data: Data([1]))))
+        let bad = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "empty.txt", mediaType: "text/plain", data: Data())))
+        XCTAssertFalse(shelf.keepTakenBack(words: "before\nrefused", quote: "quoted", files: [good, bad], to: "chat"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: good.id.uuidString).path), "no loose copy on retry")
+        let reopened = PhoneDraftShelf(defaults: defaults, folder: folder)
+        XCTAssertEqual(reopened.read("chat"), PhoneDraft(words: "before", quote: "quoted"), "no half-message on a failed stage")
+        XCTAssertTrue(shelf.keepTakenBack(words: "before\nrefused", quote: "quoted", files: [good], to: "chat"))
+        let (draft, files) = reopened.recover("chat")
+        XCTAssertEqual(draft.words, "before\nrefused")
+        XCTAssertEqual(draft.quote, "quoted")
+        XCTAssertEqual(files.first?.outgoing, good.outgoing)
+    }
+
+    #if DEBUG
+        @MainActor
+        func testAManifestWriteFailureLeavesTheDraftAndRefusedOutboxEntry() async throws {
+            let model = AppModel()
+            var shot = ChatFixture.refusedEdit.snapshot(now: 1)
+            shot.transport = .offline
+            shot.online = false
+            model.showFixture(shot, mac: "Fixture", teams: [])
+            let fixture = RefusedEditFixture(shot.outbox)
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let folder = URL.temporaryDirectory.appending(path: suite)
+            var attempted = false
+            let shelf = PhoneDraftShelf(defaults: defaults, folder: folder, writeManifest: { data, _ in
+                attempted = true
+                XCTAssertFalse(data.isEmpty)
+                throw CocoaError(.fileWriteOutOfSpace)
+            })
+            model.refusedFixture = RefusedEditFixture(outbox: fixture.outbox, shelf: shelf)
+            let thread = ChatFixture.thread
+            defer { shelf.erase(); defaults.removePersistentDomain(forName: suite); fixture.shelf.erase() }
+            shelf.write(PhoneDraft(words: "before", quote: "quoted"), to: thread)
+            let key = try XCTUnwrap(shot.outbox.first?.id)
+            let result = await model.takeBack(key, into: { words, files in
+                model.keepTakenBack(words: "before\n" + words, quote: "quoted", files: files, of: thread)
+            })
+            guard case .notKept = result else { return XCTFail("The outbox was released without a writable draft") }
+            XCTAssertTrue(attempted, "the manifest write itself was refused")
+            let reopened = PhoneDraftShelf(defaults: defaults, folder: folder)
+            XCTAssertEqual(reopened.read(thread), PhoneDraft(words: "before", quote: "quoted"))
+            let held = await fixture.outbox.current
+            XCTAssertEqual(held, shot.outbox)
+            let disk = fixture.shelf.folder.deletingLastPathComponent().appending(path: "outbox.json")
+            XCTAssertEqual(try Outbox.read(disk), shot.outbox)
+            let again = await fixture.outbox.claim(key)
+            XCTAssertNotNil(again, "the failed keep returned the claim for another Edit")
+            await fixture.outbox.unclaim(key)
+        }
+    #endif
+
+    @MainActor
+    func testARecoveredDraftSurvivesColdReadMoveClearAndTheOrphanSweep() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let coldDefaults = try XCTUnwrap(UserDefaults(suiteName: suite + "-cold"))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            coldDefaults.removePersistentDomain(forName: suite + "-cold")
+        }
+        let folder = URL.temporaryDirectory.appending(path: suite)
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: folder)
+        defer { shelf.erase() }
+        let other = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "other.txt", mediaType: "text/plain", data: Data([2]))))
+        shelf.write(PhoneDraft(words: "unrelated", files: shelf.stage([other])), to: "other")
+        let attachment = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "refused.txt", mediaType: "text/plain", data: Data([3, 5]))))
+        shelf.write(PhoneDraft(words: "before", quote: "quoted", mode: "task"), to: "chat")
+        XCTAssertTrue(shelf.keepTakenBack(words: "before\nrefused", quote: "quoted", files: [attachment], to: "chat"))
+
+        // A separate, empty preferences suite cannot possibly read the first shelf's cached preferences.
+        let cold = PhoneDraftShelf(defaults: coldDefaults, folder: folder)
+        let (draft, files) = cold.recover("chat")
+        XCTAssertEqual(draft.words, "before\nrefused")
+        XCTAssertEqual(draft.quote, "quoted")
+        XCTAssertEqual(draft.mode, "task")
+        XCTAssertEqual(files.first?.outgoing, attachment.outgoing)
+        XCTAssertEqual(files.first?.id, attachment.id)
+
+        var edited = draft
+        edited.words += " again"
+        XCTAssertTrue(shelf.write(edited, to: "chat"))
+        shelf.removeOrphans()
+        XCTAssertEqual(cold.recover("chat").1.first?.outgoing, attachment.outgoing)
+        XCTAssertEqual(cold.read("chat").words, "before\nrefused again")
+        XCTAssertEqual(shelf.recover("other").1.first?.outgoing, other.outgoing)
+        XCTAssertNotNil(defaults.data(forKey: "draft.other"), "ordinary drafts still use preference storage")
+
+        let another = try XCTUnwrap(ComposerAttachment.restored(OutgoingAttachment(name: "second.txt", mediaType: "text/plain", data: Data([8]))))
+        let full = PhoneDraftShelf(defaults: defaults, folder: folder, writeManifest: { _, _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        XCTAssertFalse(full.keepTakenBack(words: "before\nrefused again\nsecond", quote: "quoted", files: [attachment, another], to: "chat"))
+        XCTAssertEqual(cold.read("chat"), edited)
+        XCTAssertEqual(cold.recover("chat").1.first?.outgoing, attachment.outgoing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: another.id.uuidString).path))
+
+        // A stale preference left by an interrupted promotion cannot override the file's record.
+        defaults.set("stale", forKey: "draft.chat")
+        shelf.move("chat", to: "named")
+        XCTAssertEqual(cold.read("chat"), PhoneDraft())
+        XCTAssertEqual(cold.recover("named").1.first?.outgoing, attachment.outgoing)
+        defaults.set("stale too", forKey: "draft.named")
+        XCTAssertTrue(shelf.write(PhoneDraft(), to: "named"))
+        XCTAssertEqual(cold.read("named"), PhoneDraft())
+        XCTAssertEqual(shelf.read("named"), PhoneDraft())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: attachment.id.uuidString).path))
+        XCTAssertEqual(shelf.drafts()?["other"]?.words, "unrelated")
+        XCTAssertEqual(shelf.recover("other").1.first?.outgoing, other.outgoing)
+        shelf.erase()
+        XCTAssertEqual(cold.read("named"), PhoneDraft())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @MainActor
+    func testResetMovesARecoveredDraftIntoTheNewChatBeforeClearingItsOldRecord() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = URL.temporaryDirectory.appending(path: suite)
+        let shelf = PhoneDraftShelf(defaults: defaults, folder: folder)
+        defer { shelf.erase() }
+        shelf.write(PhoneDraft(words: "new chat draft"), to: "new")
+        XCTAssertTrue(shelf.keepTakenBack(words: "recovered", quote: nil, files: [], to: "old"))
+        let old = ["old": shelf.read("old")]
+        let full = PhoneDraftShelf(defaults: defaults, folder: folder, writeManifest: { _, _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        XCTAssertFalse(full.rescueWords(["unsent"], into: "new", from: old))
+        XCTAssertEqual(shelf.read("old").words, "recovered")
+        XCTAssertEqual(shelf.read("new").words, "new chat draft")
+        XCTAssertTrue(shelf.rescueWords(["unsent"], into: "new", from: old))
+        XCTAssertEqual(shelf.read("old"), PhoneDraft())
+        XCTAssertEqual(shelf.read("new").words, "new chat draft\n\nunsent\n\nrecovered")
+        XCTAssertNil(defaults.object(forKey: "draft.new"), "the destination is now on disk, not only in preferences")
+    }
+
+    @MainActor
     func testTheFilesOfAnEarlierVersionAreTakenOverOnce() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

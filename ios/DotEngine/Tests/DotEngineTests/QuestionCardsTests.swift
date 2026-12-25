@@ -71,21 +71,73 @@ final class QuestionCardsTests: XCTestCase {
             AskOption(label: "Jobs", detail: "", recommended: false),
             AskOption(label: "Gistsmith", detail: "", recommended: true),
         ]
-        XCTAssertEqual(choiceCardAnswer(note: "Gistsmith", decidedBy: nil, choices: choices, picked: nil), .option(1))
+        XCTAssertEqual(choiceCardAnswer(note: "Gistsmith", decidedBy: nil, choices: choices), .option(1))
         XCTAssertEqual(
-            choiceCardAnswer(note: "Gistsmith", decidedBy: QuestionCardDeciders.chat, choices: choices, picked: nil), .option(1),
+            choiceCardAnswer(note: "Gistsmith", decidedBy: QuestionCardDeciders.chat, choices: choices), .option(1),
             "a message that is exactly an option's label is that option")
         XCTAssertEqual(
-            choiceCardAnswer(note: " Gistsmith\n", decidedBy: QuestionCardDeciders.chat, choices: choices, picked: nil), .option(1),
+            choiceCardAnswer(note: " Gistsmith\n", decidedBy: QuestionCardDeciders.chat, choices: choices), .option(1),
             "the spaces around a message are not part of it, as on the web")
         XCTAssertEqual(
-            choiceCardAnswer(note: "Research agent projects like Dot", decidedBy: QuestionCardDeciders.chat, choices: choices, picked: nil),
+            choiceCardAnswer(note: "Research agent projects like Dot", decidedBy: QuestionCardDeciders.chat, choices: choices),
             .inChat)
         XCTAssertEqual(
-            choiceCardAnswer(note: "Research agent projects like Dot", decidedBy: nil, choices: choices, picked: nil),
+            choiceCardAnswer(note: "Research agent projects like Dot", decidedBy: nil, choices: choices),
             .words("Research agent projects like Dot"))
-        XCTAssertEqual(choiceCardAnswer(note: "", decidedBy: nil, choices: choices, picked: "Jobs"), .option(0), "the option just tapped")
-        XCTAssertEqual(choiceCardAnswer(note: "", decidedBy: nil, choices: choices, picked: nil), .words(""))
+        XCTAssertEqual(choiceCardAnswer(note: "Jobs", decidedBy: nil, choices: choices), .option(0), "the option the Mac recorded")
+        XCTAssertEqual(choiceCardAnswer(note: "", decidedBy: nil, choices: choices), .words(""))
+    }
+
+    func testAnOfflineChoiceWaitsForItsReceiptAndUsesOnlyTheMacsEnding() {
+        let item = OutboxItem(id: "send", action: .decision(approval: "card", run: "r", thread: "t", approve: true, note: "A", remember: false), createdAt: 0)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .queuedOffline, reply: nil), .waiting)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .submitting, reply: .attempted), .waiting)
+        let received = choiceReceipt(.answered(item, status: "approved"))
+        XCTAssertEqual(received?.id, "card")
+        XCTAssertEqual(received?.reply, .received)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .pending, reply: received?.reply), .received)
+        XCTAssertEqual(choiceCardDisplay(state: .answered, phase: nil, reply: received?.reply), .ended(.answered, late: false))
+
+        let late = choiceReceipt(.expired(item, status: "approved"))
+        XCTAssertEqual(late?.reply, .tooLate, "even an identical choice elsewhere is not this phone's receipt")
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .queuedOffline, reply: late?.reply), .tooLate)
+        for end in [QuestionCardState.answered, .skipped, .expired, .replaced, .closed] {
+            XCTAssertEqual(choiceCardDisplay(state: end, phase: .queuedOffline, reply: late?.reply), .ended(end, late: true))
+            XCTAssertEqual(choiceCardDisplay(state: end, phase: .submitting, reply: nil), .ended(end, late: false))
+        }
+        let openAgain = choiceReceipt(.expired(item, status: "left"))
+        XCTAssertEqual(openAgain?.reply, .retry, "a conflict whose read-back is still open is not too late")
+        XCTAssertEqual(choiceReceipt(.refused(item, failure: .noAnswer))?.reply, .retry)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .pending, reply: openAgain?.reply), .retry)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .queuedOffline, reply: .attempted), .waiting)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .pending, reply: nil), .options)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: nil, reply: .attempted), .waiting)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: nil, reply: .retry), .unconfirmed)
+        XCTAssertEqual(choiceCardDisplay(state: .open, phase: .pending, reply: choiceReceipt(.expired(item, status: "new"))?.reply), .unconfirmed)
+        XCTAssertNil(choiceReceipt(.done(item)))
+    }
+
+    func testChoiceAdmissionAndReceiptsArePerCard() throws {
+        let first = OutboxItem(id: "first", action: .decision(approval: "card", run: "r", thread: "t", approve: true, note: "A", remember: false), createdAt: 0)
+        let duplicate = OutboxItem(id: "duplicate", action: .decision(approval: "card", run: "r", thread: "t", approve: false, note: "", remember: false), createdAt: 0)
+        XCTAssertTrue(canBeginChoice("card", phase: .pending, reply: nil, outbox: []))
+        XCTAssertFalse(canBeginChoice("card", phase: .submitting, reply: .attempted, outbox: []), "the callback before an outbox snapshot")
+        XCTAssertFalse(canBeginChoice("card", phase: .queuedOffline, reply: .attempted, outbox: [first]))
+        XCTAssertFalse(canBeginChoice("card", phase: .pending, reply: .attempted, outbox: [first]), "a stale phase after reopening")
+        XCTAssertTrue(canBeginChoice("other", phase: .pending, reply: nil, outbox: [first]))
+        XCTAssertEqual(pendingChoice("card", in: [first]), "A", "the card shows what was picked while it is on its way")
+        XCTAssertEqual(pendingChoice("card", in: [duplicate]), "", "a dismissal")
+        XCTAssertNil(pendingChoice("other", in: [first]))
+        XCTAssertTrue(canBeginChoice("card", phase: .pending, reply: .retry, outbox: []), "a definitive refusal removed the attempt")
+        XCTAssertFalse(canBeginChoice("card", phase: .pending, reply: .received, outbox: []))
+        XCTAssertFalse(canBeginChoice("card", phase: .pending, reply: .tooLate, outbox: []))
+        let accepted = try XCTUnwrap(choiceReceipt(.answered(first, status: "approved"))).reply
+        let conflict = try XCTUnwrap(choiceReceipt(.expired(duplicate, status: "approved"))).reply
+        XCTAssertEqual(choiceReplyAfterReceipt(accepted, conflict), .received, "a late duplicate cannot negate an actual receipt")
+        XCTAssertEqual(choiceReplyAfterReceipt(.attempted, conflict), .tooLate, "the only attempt really came too late")
+        XCTAssertEqual(choiceReplyAfterReceipt(.attempted, .retry), .retry)
+        XCTAssertEqual(choiceReplyAfterReceipt(.tooLate, .retry), .tooLate)
+        XCTAssertEqual(choiceReplyAfterReceipt(.tooLate, accepted), .received, "actual receipt from the preceding attempt")
     }
 
     /// The approval record carries `decided_by` as the API sends it (item 2683's end), `nil` from a daemon before it.

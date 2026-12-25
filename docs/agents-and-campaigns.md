@@ -79,8 +79,9 @@ step on trust alone. A routine can run as one of your bots (its **Bot** in Setti
 [Memory and schedules](memory-and-schedules.md)). Deleting a bot leaves its chats, its notes and its
 learned skills to Dot, and switches its routines off ("switched off: its agent was deleted"), as Dot's with no bot
 named, so that none goes on firing with every tool; one you switch on again runs as Dot, or as the bot you then pick
-in its form. The confirmation says that its chats stay, as Dot's, and that its schedules are switched off. A message you
-queued for it goes with it (item 899): it would start as Dot. A bot with a run at work is not deleted (409: stop its run
+in its form. The confirmation also counts the unsent messages addressed to that bot across all chats. Read or copy their words
+before choosing Delete; Cancel changes nothing. Deleting the bot discards only its addressed messages rather than
+sending them to Dot or another bot (items 899 and 4196). A changed queue must be reviewed again. A bot with a run at work is not deleted (409: stop its run
 first, or it would go on as Dot's own), and its open work orders are cancelled when it is ("cancelled: its agent was
 deleted"), not left working for a bot that is gone. No bot takes Dot's name, nor the name of another bot (read without
 regard to case, to the spaces around it or to a page's escapes), made by you, renamed, imported or made by a run (item
@@ -487,7 +488,9 @@ changed nor deleted, a bot with a run at work is not deleted (409), a name Dot o
 `tools` names the tools the bot may use, or is empty with `every_tool: true` for all of them, and
 a request with neither is refused, so a tool list that did not load never lifts a bot's bounds), `GET /api/tools` (the
 names a bot may be given, read at each request: a tool of an app connected after Dot started is among them, item 689),
-and `POST /api/runs` with `agent_id`.
+and `POST /api/runs` with `agent_id`. For deletion review, `GET /api/agents/{id}/deletion` returns the addressed
+messages and a queue revision. An explicit `POST` to that path with `{"revision":"…"}` deletes only against the reviewed
+snapshot; the old `DELETE` refuses (409) when any addressed messages remain.
 
 ### Work orders
 

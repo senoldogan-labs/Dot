@@ -2,7 +2,7 @@ import DotEngine
 import Foundation
 import os
 
-/// Only this manifest, never file contents or source URLs, belongs in preferences.
+/// A draft manifest, never file contents or source URLs.
 struct PhoneDraft: Codable, Equatable {
     struct File: Codable, Equatable {
         let id: UUID
@@ -61,27 +61,170 @@ struct PhoneDraftShelf {
     private var log: Logger { Logger(subsystem: "dev.dotagent.phone.next", category: "draft") }
     private func url(_ id: UUID) -> URL { folder.appending(path: id.uuidString) }
 
-    func read(_ thread: String) -> PhoneDraft {
-        do { return try PhoneDraft.decode(defaults.object(forKey: "draft." + thread)) }
-        catch { log.error("Unreadable composer draft"); return PhoneDraft() }
+    private let writeManifest: (Data, URL) throws -> Void
+
+    init(defaults: UserDefaults, folder: URL) {
+        self.init(defaults: defaults, folder: folder, writeManifest: { data, url in
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        })
     }
 
-    func write(_ value: PhoneDraft, to thread: String) {
-        let previous = read(thread)
-        guard previous != value else { return }
+    /// The tests make the disk refuse the manifest after all files have staged.
+    init(defaults: UserDefaults, folder: URL, writeManifest: @escaping (Data, URL) throws -> Void) {
+        self.defaults = defaults
+        self.folder = folder
+        self.writeManifest = writeManifest
+    }
+
+    /// Drafts that have received a refused send need a throwable disk receipt before its outbox copy can go.
+    /// They stay in this atomic manifest afterwards, including empty records so stale preferences cannot revive them.
+    /// All other drafts keep their existing preference storage.
+    private var recoveredManifest: URL { folder.appending(path: "recovered-drafts.plist") }
+
+    private func recoveredDrafts() throws -> [String: PhoneDraft] {
         do {
-            let key = "draft." + thread
-            if let data = try value.encoded() { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
-            let keep = Set(value.files.map(\.id))
-            for file in previous.files where !keep.contains(file.id) { remove(url(file.id)) }
-        } catch { log.error("Cannot save the composer draft") }
+            return try PropertyListDecoder().decode([String: PhoneDraft].self, from: Data(contentsOf: recoveredManifest))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return [:]
+        }
+    }
+
+    private func persistRecoveredDrafts(_ drafts: [String: PhoneDraft]) throws {
+        try fs.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try writeManifest(PropertyListEncoder().encode(drafts), recoveredManifest)
+    }
+
+    private func legacy(_ thread: String) throws -> PhoneDraft {
+        try PhoneDraft.decode(defaults.object(forKey: "draft." + thread))
+    }
+
+    func read(_ thread: String) -> PhoneDraft {
+        do {
+            if let recovered = try recoveredDrafts()[thread] { return recovered }
+            return try legacy(thread)
+        } catch {
+            log.error("Unreadable composer draft")
+            return PhoneDraft()
+        }
+    }
+
+    /// The records used by the draft marks, reset recovery and orphan sweep. A bad manifest prevents a sweep.
+    func drafts() -> [String: PhoneDraft]? {
+        do {
+            var gathered: [String: PhoneDraft] = [:]
+            for (key, stored) in defaults.dictionaryRepresentation() where key.hasPrefix("draft.") {
+                gathered[String(key.dropFirst("draft.".count))] = try PhoneDraft.decode(stored)
+            }
+            return try gathered.merging(recoveredDrafts()) { _, recovered in recovered }
+        } catch {
+            log.error("Cannot read the composer draft manifests")
+            return nil
+        }
+    }
+
+    @discardableResult
+    func write(_ value: PhoneDraft, to thread: String) -> Bool {
+        do {
+            var recovered = try recoveredDrafts()
+            let previous = try recovered[thread] ?? legacy(thread)
+            guard previous != value else { return true }
+            if recovered[thread] != nil {
+                recovered[thread] = value
+                try persistRecoveredDrafts(recovered)
+                defaults.removeObject(forKey: "draft." + thread)
+            } else {
+                let key = "draft." + thread
+                if let data = try value.encoded() { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            removeFiles(previous, except: value)
+            return true
+        } catch {
+            log.error("Cannot save the composer draft")
+            return false
+        }
+    }
+
+    private func removeFiles(_ previous: PhoneDraft, except value: PhoneDraft) {
+        let keep = Set(value.files.map(\.id))
+        for file in previous.files where !keep.contains(file.id) { remove(url(file.id)) }
+    }
+
+    /// Keep a refused send and the existing draft in one atomic, protected file manifest. The successful write,
+    /// not a preference readback, is the handoff receipt. On failure only newly staged files are discarded.
+    func keepTakenBack(words: String, quote: String?, files: [ComposerAttachment], to thread: String) -> Bool {
+        guard files.count <= OutgoingAttachment.maximumCount else { return false }
+        let alreadyHere = Set(files.map(\.id).filter { fs.fileExists(atPath: url($0).path) })
+        let staged = stage(files)
+        var kept = false
+        defer { if !kept { for file in staged where !alreadyHere.contains(file.id) { remove(url(file.id)) } } }
+        guard staged.count == files.lazy.compactMap(\.outgoing).count else { return false }
+        do {
+            var recovered = try recoveredDrafts()
+            let previous = try recovered[thread] ?? legacy(thread)
+            var saved = previous
+            saved.words = words
+            saved.quote = quote
+            saved.files = staged
+            recovered[thread] = saved
+            try persistRecoveredDrafts(recovered)
+            kept = true
+            defaults.removeObject(forKey: "draft." + thread)
+            removeFiles(previous, except: saved)
+            return true
+        } catch {
+            log.error("Cannot keep the restored message's draft")
+            return false
+        }
     }
 
     func move(_ old: String, to new: String) {
-        guard old != new, defaults.object(forKey: "draft." + new) == nil,
-              let record = defaults.object(forKey: "draft." + old) else { return }
-        defaults.set(record, forKey: "draft." + new)
-        defaults.removeObject(forKey: "draft." + old)
+        guard old != new else { return }
+        do {
+            var recovered = try recoveredDrafts()
+            if recovered[old] != nil || recovered[new] != nil {
+                let destination = try recovered[new] ?? legacy(new)
+                let source = try recovered[old] ?? legacy(old)
+                guard destination == PhoneDraft(), source != PhoneDraft() else { return }
+                recovered[new] = source
+                recovered[old] = PhoneDraft()
+                try persistRecoveredDrafts(recovered)
+                defaults.removeObject(forKey: "draft." + old)
+                defaults.removeObject(forKey: "draft." + new)
+            } else if defaults.object(forKey: "draft." + new) == nil,
+                      let record = defaults.object(forKey: "draft." + old) {
+                defaults.set(record, forKey: "draft." + new)
+                defaults.removeObject(forKey: "draft." + old)
+            }
+        } catch {
+            log.error("Cannot move the composer draft")
+        }
+    }
+
+    /// If a reset gathers a recovered draft, move its words to the new chat in the same disk write that
+    /// clears the old records. A successful preference write alone must not replace a recovered draft on disk.
+    func rescueWords(_ words: [String], into target: String, from old: [String: PhoneDraft]) -> Bool {
+        do {
+            var recovered = try recoveredDrafts()
+            var next = try recovered[target] ?? legacy(target)
+            next.words = DaemonRules.draft(keeping: next.words, adding: words + old.keys.sorted().compactMap { old[$0]?.words })
+            if recovered[target] != nil || old.keys.contains(where: { recovered[$0] != nil }) {
+                recovered[target] = next
+                for key in old.keys { recovered[key] = PhoneDraft() }
+                try persistRecoveredDrafts(recovered)
+                defaults.removeObject(forKey: "draft." + target)
+                for (key, previous) in old {
+                    defaults.removeObject(forKey: "draft." + key)
+                    removeFiles(previous, except: PhoneDraft())
+                }
+            } else {
+                guard write(next, to: target) else { return false }
+                for key in old.keys { guard write(PhoneDraft(), to: key) else { return false } }
+            }
+            return true
+        } catch {
+            log.error("Cannot move the recovered drafts after a reset")
+            return false
+        }
     }
 
     /// Takes over the files an earlier version kept in `old`, unless this one has kept some already, and says where the
@@ -106,11 +249,8 @@ struct PhoneDraftShelf {
     /// A process may have closed between staging a file and recording it, or between clearing the record and unlinking.
     func removeOrphans() {
         guard let paths = try? fs.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        var keep = Set<UUID>()
-        for (key, stored) in defaults.dictionaryRepresentation() where key.hasPrefix("draft.") {
-            guard let manifest = try? PhoneDraft.decode(stored) else { return }
-            keep.formUnion(manifest.files.map(\.id))
-        }
+        guard let drafts = drafts() else { return }
+        let keep = Set(drafts.values.flatMap { $0.files.map(\.id) })
         for path in paths {
             if let id = UUID(uuidString: path.lastPathComponent), !keep.contains(id) { remove(path) }
         }

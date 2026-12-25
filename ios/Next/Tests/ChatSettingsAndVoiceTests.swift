@@ -279,6 +279,20 @@ final class ChatSettingsAndVoiceTests: XCTestCase {
         XCTAssertEqual(TranscribeOn.current(defaults), .device, "this phone until the owner picks the Mac")
     }
 
+    func testDictationNoticeUsesTheSameStoredChoiceAsRecording() throws {
+        let name = "dictation-route-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertEqual(TranscribeOn.current(defaults), .device)
+        for (raw, expected) in [("device", TranscribeOn.device), ("mac", .mac), ("unknown", .device)] {
+            defaults.set(raw, forKey: TranscribeOn.key)
+            XCTAssertEqual(TranscribeOn.current(defaults), expected)
+            XCTAssertEqual(TranscribeOn.chosen(raw), expected)
+        }
+        XCTAssertEqual(TranscribeOn.device.dictationNotice, String(localized: "Dictation writes your words on this iPhone; no audio leaves it."))
+        XCTAssertEqual(TranscribeOn.mac.dictationNotice, String(localized: "With Mac dictation, audio goes to your paired Mac for transcription."))
+    }
+
     func testARecognizerErrorIsNotAPause() {
         let silence: RecognizerError = RecognizerError(domain: "kAFAssistantErrorDomain", code: 1110, detail: "No speech detected")
         let broken: RecognizerError = RecognizerError(domain: "kAFAssistantErrorDomain", code: 1101, detail: "Local speech recognition failed")

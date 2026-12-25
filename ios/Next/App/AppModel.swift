@@ -228,7 +228,7 @@ final class AppModel {
     @ObservationIgnored private let keys: PhoneKeyStore = PhoneKeyStore()
     @ObservationIgnored private let hosts: HostStore = HostStore()
     /// The Mac's name a model drawn without an engine shows in place of a paired host's (a debug fixture, the chat screen's
-    /// warm-up); such a model keeps no draft.
+    /// warm-up); such a model keeps no personal draft.
     private(set) var fixtureMac: String?
     /// The paired Mac's name, for a chat's subtitle ("Dot · <Mac>").
     var macName: String? { host?.name ?? fixtureMac }
@@ -250,6 +250,7 @@ final class AppModel {
     var fixtureFirstSteps: FirstStepsView?
 
     #if DEBUG
+        var refusedFixture: RefusedEditFixture?
         /// Draws Settings on a fixture daemon (`SettingsFixture`): the pages read it through the real `DaemonAPI`.
         func showSettingsFixture(_ fixture: SettingsFixture) {
             var drawn: EngineSnapshot = .empty
@@ -471,15 +472,13 @@ final class AppModel {
     /// A reset left words unsent: they go into the new chat's draft, with the drafts of the old chats (whose chats are
     /// gone), so that nothing the owner wrote is lost in silence; then the engine is told they were taken.
     private func rescue(_ fresh: DaemonReset) {
-        guard let engine else { return }
+        guard let engine, let shelf = draftShelf, let records = shelf.drafts() else { return }
         let defaults: UserDefaults = UserDefaults.standard
-        let newChatKey: String = "draft.\(Self.newChatDraft)"
-        let oldKeys: [String] = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("draft.") && !$0.hasPrefix(newChatKey) }.sorted()
-        let oldDrafts: [String] = oldKeys.map { draft(of: String($0.dropFirst("draft.".count))) }
-        keep(draft: DaemonRules.draft(keeping: draft(of: Self.newChatDraft), adding: fresh.words + oldDrafts), of: Self.newChatDraft)
-        for key in oldKeys { draftShelf?.write(PhoneDraft(), to: String(key.dropFirst("draft.".count))) }
+        let old = records.filter { !$0.key.hasPrefix(Self.newChatDraft) && $0.value != PhoneDraft() }
+        guard shelf.rescueWords(fresh.words, into: Self.newChatDraft, from: old) else { return }
+        refreshDraftWords()
         defaults.set(fresh.at, forKey: Self.rescuedKey)
-        logger.notice("a reset's words went to the new chat's draft words=\(fresh.words.count) drafts=\(oldDrafts.count)")
+        logger.notice("a reset's words went to the new chat's draft words=\(fresh.words.count) drafts=\(old.count)")
         Task { await engine.store.resetTaken() }
     }
 
@@ -606,8 +605,46 @@ final class AppModel {
         didSet { UserDefaults.standard.set(answeredAsks, forKey: "answeredHere") }
     }
     static let answeredKept: Int = 300
+    /// Recent ordinary choice attempts survive a closed chat or app. Only the id and receipt state are kept, not the answer.
+    private var choiceReplies: [[String]] = UserDefaults.standard.array(forKey: "choiceReplies") as? [[String]] ?? [] {
+        didSet { UserDefaults.standard.set(choiceReplies, forKey: "choiceReplies") }
+    }
+
+    func choiceReply(_ id: String) -> ChoiceReply? {
+        guard let raw = choiceReplies.last(where: { $0.first == id })?.last else { return nil }
+        return ChoiceReply(rawValue: raw)
+    }
+
+    private func keepChoice(_ id: String, _ reply: ChoiceReply) {
+        choiceReplies = Array((choiceReplies.filter { $0.first != id } + [[id, reply.rawValue]]).suffix(Self.answeredKept))
+    }
+
     /// The asks this phone answered, so the transcript can say "by you on this phone".
     var answeredHere: Set<String> { Set(answeredAsks) }
+
+    /// Admit before the asynchronous enqueue, not after the next SwiftUI drawing.
+    func beginChoice(_ id: String) -> Bool {
+        guard canBeginChoice(id, phase: askPhases[id] ?? .pending, reply: choiceReply(id), outbox: outbox) else { return false }
+        keepChoice(id, .attempted)
+        askPhases[id] = .submitting
+        return true
+    }
+
+    func recordChoiceOutcome(_ outcome: OutboxOutcome) {
+        guard let (id, reply) = choiceReceipt(outcome), let current = choiceReply(id) else { return }
+        let next = choiceReplyAfterReceipt(current, reply)
+        guard next != current else { return }
+        keepChoice(id, next)
+        askPhases[id] = nil
+        if reply == .received { noteAnswered(id) }
+    }
+
+    /// A choice the phone could not keep never reached the outbox to get an outcome.
+    private func choiceNotKept(_ action: OutboxItem.Action) {
+        guard case .decision(let id, _, _, _, _, _) = action, choiceReply(id) == .attempted else { return }
+        keepChoice(id, .retry)
+        askPhases[id] = nil
+    }
 
     func noteAnswered(_ ask: String) {
         answeredAsks = Array((answeredAsks.filter { $0 != ask } + [ask]).suffix(Self.answeredKept))
@@ -795,6 +832,7 @@ final class AppModel {
         Task { [weak self] in
             for await outcome in await engine.outbox.outcomes() {
                 guard let self else { return }
+                if self.engine?.outbox === engine.outbox { self.recordChoiceOutcome(outcome) }
                 self.stopTiming(outcome)
                 if case .delivered(let item, let queue) = outcome, let thread = item.thread, let routed = queue.routed {
                     await self.heard(routed, from: thread)
@@ -995,6 +1033,7 @@ final class AppModel {
         mutedBots = []
         stepsOverrides = [:]
         answeredAsks = []
+        choiceReplies = []
         developerMode = false
         UserDefaults.standard.removeObject(forKey: PrefKey.firstStepsHidden)
         UserDefaults.standard.removeObject(forKey: PrefKey.welcomeStreamed)
@@ -1351,11 +1390,23 @@ final class AppModel {
     }
 
     func perform(_ action: OutboxItem.Action) {
-        guard let engine else { return }
+        guard let engine else {
+            choiceNotKept(action)
+            return
+        }
+        let choice: String? =
+            if case .decision(let id, _, _, _, _, _) = action, choiceReply(id) == .attempted { id } else { nil }
         Task { [logger] in
+            if let choice {
+                // In particular, a launch can have drawn the cached question before the outbox observer read its file.
+                let current = await engine.outbox.current
+                guard self.engine?.outbox === engine.outbox, choiceReply(choice) == .attempted,
+                    !hasPendingChoice(choice, in: current) else { return }
+            }
             do {
                 try await engine.perform(action)
             } catch {
+                if self.engine?.outbox === engine.outbox { self.choiceNotKept(action) }
                 logger.error("a doing could not be kept error=\(String(describing: error), privacy: .public)")
             }
         }
@@ -1391,30 +1442,38 @@ final class AppModel {
         Task { await engine.outbox.sendAsMessage(key) }
     }
 
-    /// Takes a refused message for the composer (Edit): its words and every file it holds, the typed attachments and the
-    /// photos of an older build alike. The outbox claims it in one step, so a second tap on Edit gets nothing, and
-    /// nothing leaves the outbox here: the message stays, whole, until the composer holds what this gave it and
-    /// ``release(_:)`` says so (item 3075).
-    ///
-    /// All or nothing, so that the owner never has half a message in the composer and the whole of it under "Not sent"
-    /// (which sends both): when a file cannot be read, or cannot be copied for the composer, the composer gets nothing,
-    /// the message stays as it was, and the answer is `.kept`, for the screen to say so.
-    func takeBack(_ key: String) async -> TakenBack {
-        guard let engine, let back: RecoveredMessage = await engine.outbox.claim(key) else { return .nothing }
+    private var editOutbox: Outbox? {
+        #if DEBUG
+            if fixtureMac != nil, let refusedFixture { return refusedFixture.outbox }
+        #endif
+        return engine?.outbox
+    }
+
+    /// Keep the claim on this outbox until the destination draft has accepted the whole message (items 3075, 4189).
+    func takeBack(_ key: String, into keep: (String, [ComposerAttachment]) -> Bool) async -> TakenBack {
+        guard let box = editOutbox, let back = await box.claim(key) else { return .nothing }
         guard back.isComplete else {
             logger.warning("Edit left a message in the outbox: files could not be read id=\(key, privacy: .public) skipped=\(back.skipped.count)")
-            return .kept
+            return .unreadable
         }
         let files: [ComposerAttachment] = back.attachments.compactMap(ComposerAttachment.restored)
         guard files.count == back.attachments.count else {
-            await engine.outbox.unclaim(key)
+            await box.unclaim(key)
             logger.warning("Edit left a message in the outbox: files could not be copied id=\(key, privacy: .public) failed=\(back.attachments.count - files.count)")
-            return .kept
+            return .unreadable
         }
-        return .ready(words: back.item.text ?? "", files: files)
+        guard box === editOutbox, keep(back.item.text ?? "", files) else {
+            await box.unclaim(key)
+            return .notKept
+        }
+        await box.release(key)
+        #if DEBUG
+            if refusedFixture?.outbox === box { outbox = await box.current }
+        #endif
+        return .restored
     }
 
-    /// Lets a refused message go from the outbox, once the composer holds its words and files.
+    /// Lets a new chat that was not sent go from the outbox: its row's ✕ on the home and in the list.
     func release(_ key: String) async {
         guard let engine else { return }
         await engine.outbox.release(key)
@@ -1431,7 +1490,11 @@ extension AppModel {
             approvePayment(ask)
             return
         }
-        noteAnswered(ask.id)
+        if ask.choiceCard {
+            guard beginChoice(ask.id) else { return }
+        } else {
+            noteAnswered(ask.id)
+        }
         if fixtureMac == nil { Task { await DeliveredNotices.remove(approval: ask.id) } }
         perform(.decision(approval: ask.id, run: ask.runId, thread: thread, approve: approve, note: note, remember: remember))
     }
@@ -1820,6 +1883,9 @@ extension AppModel {
 
     /// Fixtures neither read nor write personal drafts. A screen being dismissed after unpair cannot restore one.
     var draftShelf: PhoneDraftShelf? {
+        #if DEBUG
+            if fixtureMac != nil, !forgetting, phase != .unpaired, let refusedFixture { return refusedFixture.shelf }
+        #endif
         guard fixtureMac == nil, !forgetting, phase != .unpaired else { return nil }
         if !movedDrafts {
             movedDrafts = true
@@ -1849,12 +1915,11 @@ extension AppModel {
 
     /// Reads every kept draft's mark once (item 3578): at the front, and after a whole-phone recovery writes.
     func refreshDraftWords() {
-        guard draftShelf != nil else { return }
+        guard let records = draftShelf?.drafts() else { return }
         var marks: [String: String] = [:]
-        for (key, stored) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("draft.") {
-            guard let draft = try? PhoneDraft.decode(stored) else { continue }
+        for (thread, draft) in records {
             let mark: String = draft.words.isEmpty ? (draft.files.first?.name ?? "") : draft.words
-            if !mark.isEmpty { marks[String(key.dropFirst("draft.".count))] = mark }
+            if !mark.isEmpty { marks[thread] = mark }
         }
         if marks != draftWords { draftWords = marks }
     }
@@ -1865,9 +1930,19 @@ extension AppModel {
         guard let shelf = draftShelf, list.deleted[thread] == nil else { return false }
         var saved = shelf.read(thread)
         saved.words = draft
-        shelf.write(saved, to: thread)
+        guard shelf.write(saved, to: thread) else { return false }
         let mark: String = draft.isEmpty ? (saved.files.first?.name ?? "") : draft
         if draftWords[thread] != (mark.isEmpty ? nil : mark) { draftWords[thread] = mark.isEmpty ? nil : mark }
+        return true
+    }
+
+    func keepTakenBack(words: String, quote: String?, files: [ComposerAttachment], of thread: String) -> Bool {
+        guard list.deleted[thread] == nil, let shelf = draftShelf,
+              // The old Caches directory may still be in use after a failed migration, but iOS can purge it.
+              shelf.folder != URL.cachesDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory),
+              shelf.keepTakenBack(words: words, quote: quote, files: files, to: thread) else { return false }
+        let mark = words.isEmpty ? shelf.read(thread).files.first?.name : words
+        if draftWords[thread] != mark { draftWords[thread] = mark }
         return true
     }
 
@@ -1876,7 +1951,7 @@ extension AppModel {
         var saved = shelf.read(thread)
         saved.quote = quote
         saved.files = shelf.stage(files)
-        shelf.write(saved, to: thread)
+        guard shelf.write(saved, to: thread) else { return false }
         return saved.files.count == files.lazy.compactMap(\.outgoing).count
     }
 
@@ -1904,20 +1979,15 @@ extension AppModel {
     func sentDraft(_ words: String, quote: String?, files: [ComposerAttachment], in thread: String) {
         guard let shelf = draftShelf else { return }
         let rest = shelf.read(thread).afterSending(words: words, quote: quote, files: Set(files.map(\.id)))
-        shelf.write(rest, to: thread)
+        guard shelf.write(rest, to: thread) else { return }
         let mark: String = rest.words.isEmpty ? (rest.files.first?.name ?? "") : rest.words
         draftWords[thread] = mark.isEmpty ? nil : mark
     }
 }
 
-/// What Edit made of a refused message (``AppModel/takeBack(_:)``).
+/// What Edit made of a refused message. Only a restored message leaves the outbox.
 enum TakenBack {
-    /// There was nothing to take: the message is gone, or another tap on Edit has it.
-    case nothing
-    /// The composer may hold all of it; then ``AppModel/release(_:)`` lets the outbox's copy go.
-    case ready(words: String, files: [ComposerAttachment])
-    /// A file could not be brought back, so nothing was moved: the message is still in the outbox, whole, with Try again.
-    case kept
+    case nothing, restored, unreadable, notKept
 }
 
 /// Why pairing did not work.

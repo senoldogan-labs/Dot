@@ -28,6 +28,8 @@
         case scheduleEdit = "settings-schedule-edit"
         /// New scheduled task, scrolled to the run choices at the sheet's end (item 3563).
         case scheduleNew = "settings-schedule-new"
+        case scheduleWritePending = "settings-schedule-write-pending"
+        case scheduleWriteRefused = "settings-schedule-write-refused"
         case scheduleDefaultsReadFailure = "settings-schedule-defaults-read-failure"
         case rules = "settings-rules"
         /// Saved rules of each kind a phone may change one way, the other, or not at all (item 3856).
@@ -105,6 +107,8 @@
             case .plugins, .pluginsInstalled, .pluginsPage: .pluginGallery
             case .activityPartial: .activityPartial
             case .connectionDoctor: .doctorFailures
+            case .scheduleWritePending: .scheduleWritePending
+            case .scheduleWriteRefused: .scheduleWriteRefused
             case .scheduleDefaultsReadFailure: .scheduleDefaultsReadFailure
             case .agentsOrdersReadFailure: .ordersReadFailure
             case .agentsOrdersWriteFailure: .ordersWriteFailure
@@ -124,7 +128,7 @@
             case .appearance: .appearance
             case .chat, .chatReactions: .chat
             case .voice: .voice
-            case .schedules, .scheduleEdit, .scheduleNew, .scheduleDefaultsReadFailure: .schedules
+            case .schedules, .scheduleEdit, .scheduleNew, .scheduleDefaultsReadFailure, .scheduleWritePending, .scheduleWriteRefused: .schedules
             case .rules, .rulesSaved: .rules
             case .memory, .memoryWaiting: .memory
             case .memoryYes: .memoryWaiting
@@ -212,6 +216,8 @@
         case stopped
         case doctorFailures
         case scheduleDefaultsReadFailure
+        case scheduleWritePending
+        case scheduleWriteRefused
         case activityPartial
         case ordersReadFailure
         case ordersWriteFailure
@@ -295,7 +301,12 @@
                 client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
                 return
             }
-            if behaviour == .silent, path != "/api/health", path != "/api/proof" {
+            let scheduleWrite = (method == "POST" && path == "/api/schedules") || (method == "PATCH" && path == "/api/schedules/sch_brief")
+            if scheduleWrite && behaviour == .scheduleWriteRefused {
+                send(code: 422, body: #"{"message":"The schedule was not saved.","context":{}}"#)
+                return
+            }
+            if (behaviour == .silent && path != "/api/health" && path != "/api/proof") || (scheduleWrite && behaviour == .scheduleWritePending) {
                 let response: HTTPURLResponse = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 let timer: DispatchSourceTimer = DispatchSource.makeTimerSource(queue: .global())
@@ -532,6 +543,8 @@
                 Self.aboutChecked = true
                 return (200, #"{"id":"mem_about","content":"Şenol studies software engineering at the University of Oulu.","tags":["owner"],"created_at":\#(now - 86400),"updated_at":\#(now),"source_run":"run_about","agent_id":null,"used_count":0,"last_used_at":null,"expires_at":null,"replaced_by":null,"tainted":false,"merged_into":null,"merged_from":[],"pinned_at":null,"rested_at":null,"edited_by":"owner","proposed":null,"kind":"profile"}"#)
             case ("GET", "/api/memories/trash"): return (200, trash(now: now))
+            case ("GET", "/api/agents/ag_scout/deletion"):
+                return (200, #"{"revision":"fixture","messages":[{"id":"q1","text":"Keep the first draft.","attachments":0},{"id":"q2","text":"Read the revised draft.","attachments":0}]}"#)
             case ("GET", "/api/agents"): return (200, agents(now: now))
             // The home search's finds for the `n2-search-finds` scene (item 3577): one message and one file of the fixture chat.
             case ("GET", "/api/threads/search"):
@@ -539,6 +552,13 @@
             // The Library (items 4118 and 4149): media, a shown page and files over three days.
             case ("GET", "/api/library"):
                 return (200, libraryJSON(now: now))
+            // In-memory receipt for n2-task-files, only for the picture's own reference.
+            case ("POST", "/api/threads/thr_lane_file/gallery/save"):
+                guard let body = sentBody(),
+                    let fields = try? JSONDecoder().decode([String: String].self, from: body),
+                    fields == ["run_id": "run_lane_file", "source": "path", "source_ref": "made-a.png"]
+                else { return (404, #"{"detail":"No matching fixture picture"}"#) }
+                return (200, #"{"id":"saved_lane","thread_id":"thr_lane_file","title":"made-a.png","kind":"file","revision":1,"page_id":"","created_at":1,"updated_at":1}"#)
             // A chat's gallery (item 3781): one file the fixture chat's first run made.
             case ("GET", _) where path.hasPrefix("/api/threads/") && path.hasSuffix("/gallery"):
                 return (
@@ -715,7 +735,14 @@
             case ("POST", "/api/phone/metrics"): return (204, "")
             // A file an answer names (backlog LF1): its facts and text, and its open on the Mac.
             case ("GET", "/api/files/preview"):
-                let named: String = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let named = query.first { $0.name == "path" }?.value ?? ""
+                if named == "row-note.md" {
+                    guard let thread = query.first(where: { $0.name == "thread" })?.value, ["thr_fixture", "thr_lane_file"].contains(thread)
+                    else { return (404, #"{"detail":"No matching fixture file"}"#) }
+                    let words = "Copy from " + thread
+                    return (200, #"{"path":"/fixture/\#(thread)/row-note.md","name":"row-note.md","size":\#(words.utf8.count),"modified":1,"opens":false,"preview":{"kind":"text","text":"\#(words)","cut":false}}"#)
+                }
                 return (200, FileFixture.preview(path: named.isEmpty ? "/Users/owner/Desktop/ci-notes.md" : named, now: now))
             case ("POST", "/api/files/open"): return (204, "")
             // What a chat's runs changed (item 2017): a new Python file, a file changed in two hunks, a new Markdown

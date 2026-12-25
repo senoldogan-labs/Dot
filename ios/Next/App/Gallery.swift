@@ -10,6 +10,7 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
     case controls
     case feedback
     case transcript
+    case choiceDelivery
     case helpers
     case chrome
     case symbols
@@ -23,6 +24,7 @@ enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
         case .controls: String(localized: "Buttons, chips, status", comment: "Component gallery (debug builds): a heading or sample text")
         case .feedback: String(localized: "Empty, loading, notices, toast", comment: "Component gallery (debug builds): a heading or sample text")
         case .transcript: String(localized: "Transcript", comment: "Component gallery (debug builds): a heading or sample text")
+        case .choiceDelivery: String(localized: "What should I research?", comment: "Component gallery (debug builds): a heading or sample text")
         case .helpers: String(localized: "Helpers and background work", comment: "Component gallery (debug builds): a heading or sample text")
         case .chrome: String(localized: "Composer and floating control", comment: "Component gallery (debug builds): a heading or sample text")
         case .symbols: String(localized: "Symbols", comment: "Component gallery (debug builds): a heading or sample text")
@@ -61,6 +63,7 @@ struct GalleryPageView: View {
                         case .controls: ControlsGallery()
                         case .feedback: FeedbackGallery()
                         case .transcript: TranscriptGallery()
+                        case .choiceDelivery: ChoiceGallery(deliveryWalk: true)
                         case .helpers: HelpersGallery()
                         case .chrome, .symbols: EmptyView()
                         }
@@ -261,13 +264,17 @@ private struct TranscriptGallery: View {
         HelperGroup(helpers: Samples.helpers, open: { _ in })
         AnswerText(text: Samples.answer())
         CodeBlock(language: "python", code: Samples.code)
-        ChoiceGallery()
+        ChoiceGallery(deliveryWalk: false)
     }
 }
 
 /// The choice card (item 2457): open, with its options lettered, and folded to each of its ends (item 2689): the option
 /// chosen, an answer written in the chat, asked again, closed by the run with its reason, and ended another way.
 private struct ChoiceGallery: View {
+    let deliveryWalk: Bool
+    init(deliveryWalk: Bool) { self.deliveryWalk = deliveryWalk }
+    @State private var tapped = false
+    @State private var endedOnMac = false
     private let question: String = String(localized: "What should I research?", comment: "Component gallery (debug builds): a heading or sample text")
     private let choices: [AskOption] = [
         AskOption(label: String(localized: "New jobs in Oulu and remote", comment: "Component gallery (debug builds): a heading or sample text"), detail: "", recommended: false),
@@ -275,26 +282,45 @@ private struct ChoiceGallery: View {
         AskOption(label: String(localized: "Agent projects like Dot", comment: "Component gallery (debug builds): a heading or sample text"), detail: "", recommended: false),
     ]
 
-    private var entry: DockEntry? {
+    private func entry(phase: AskPhase) -> DockEntry? {
         let record: ApprovalRecord = ApprovalRecord(
             id: "apr_gallery", runId: "run_gallery", createdAt: 0, status: "left", tool: "ask_user", summary: question, severity: "question",
             args: ["question": .string(question), "mid_run": .bool(true), "options": .array(choices.map { .object(["label": .string($0.label)]) })],
             note: nil, keptUntil: nil, decidedBy: nil)
         return choiceEntries(
-            dockEntries(asks: [record], chatRuns: ["run_gallery"], outbox: [], online: true, local: [:], shown: [], decided: [:], answeredHere: [])
+            dockEntries(asks: [record], chatRuns: ["run_gallery"], outbox: [], online: true, local: [record.id: phase], shown: [], decided: [:], answeredHere: [])
         )["apr_gallery"]
     }
 
     var body: some View {
+        if deliveryWalk {
+            ChoiceCard(
+                anchor: AskAnchor(id: "ask:apr_gallery", approvalId: "apr_gallery", severity: "question", summary: question,
+                    status: endedOnMac ? "approved" : "left", decider: endedOnMac ? .elsewhere : nil,
+                    note: endedOnMac ? choices[1].label : "", choices: choices, decidedBy: nil),
+                entry: endedOnMac ? nil : entry(phase: tapped ? .queuedOffline : .pending),
+                reply: endedOnMac ? .tooLate : tapped ? .attempted : nil, waiting: nil,
+                decide: { _, _, _ in tapped = true })
+            if tapped && !endedOnMac {
+                Button(action: { endedOnMac = true }) { Image(systemName: "arrow.forward") }
+                    .accessibilityLabel(String(localized: "Next", comment: "Moves to the next step"))
+                    .accessibilityIdentifier("choiceGallery.macEnded")
+            }
+        } else {
+            examples
+        }
+    }
+
+    @ViewBuilder private var examples: some View {
         ChoiceCard(
             anchor: AskAnchor(id: "ask:apr_gallery", approvalId: "apr_gallery", severity: "question", summary: question, status: "left", decider: nil, note: "", choices: choices,
                 decidedBy: nil),
-            entry: entry, decide: { _, _, _ in })
+            entry: entry(phase: .pending), reply: nil, waiting: nil, decide: { _, _, _ in })
         ChoiceCard(
             anchor: AskAnchor(
                 id: "ask:apr_gallery_done", approvalId: "apr_gallery_done", severity: "question", summary: question, status: "approved", decider: .thisPhone,
                 note: choices[1].label, choices: choices, decidedBy: nil),
-            entry: nil, decide: { _, _, _ in })
+            entry: nil, reply: nil, waiting: nil, decide: { _, _, _ in })
         ended("chat", status: "approved", decidedBy: QuestionCardDeciders.chat, note: String(localized: "Look at agent projects first", comment: "Component gallery (debug builds): a heading or sample text"))
         ended("replaced", status: "expired", decidedBy: QuestionCardDeciders.replaced, note: "")
         ended("closed", status: "expired", decidedBy: QuestionCardDeciders.agent, note: String(localized: "I found it in your notes", comment: "Component gallery (debug builds): a heading or sample text"))
@@ -307,7 +333,7 @@ private struct ChoiceGallery: View {
             anchor: AskAnchor(
                 id: "ask:apr_gallery_\(id)", approvalId: "apr_gallery_\(id)", severity: "question", summary: question, status: status, decider: nil,
                 note: note, choices: choices, decidedBy: decidedBy),
-            entry: nil, decide: { _, _, _ in })
+            entry: nil, reply: nil, waiting: nil, decide: { _, _, _ in })
     }
 }
 

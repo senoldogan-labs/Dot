@@ -433,3 +433,18 @@ public struct ChatHit: Codable, Sendable, Hashable {
         self.snippet = snippet
     }
 }
+
+/// The exact addressed, unsent rows that deleting this bot would discard (item 4196).
+public struct BotDeletionReview: Decodable, Sendable {
+    public struct Message: Decodable, Sendable, Identifiable {
+        public let id: String
+        public let text: String
+        public let attachments: Int
+
+        /// An attachment-only row counts, but has no words to copy. Never trim or combine distinct messages.
+        public var copyText: String? { text.isEmpty ? nil : text }
+    }
+
+    public let revision: String
+    public let messages: [Message]
+}

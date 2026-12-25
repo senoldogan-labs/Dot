@@ -632,7 +632,7 @@ struct ChatScreen: View {
         let placeholder = emptyChat(items)
         let work = activeWork(blocks: drawn.blocks, transcriptShown: placeholder == nil)
         if OpenMeter.shared.measuring { OpenMeter.shared.rendered(rows: (finding == nil ? window : .all).drawn(drawn.blocks).count) }
-        // The chat of every name and file sheet under this screen, its sheets and covers too (item 4037).
+        // The screen's sheets use its own chat; a transcript block sets its files' origin below.
         return moments(of: face(drawn, placeholder: placeholder, work: work, drawings: drawings), items: items)
             .environment(\.fileThread, thread)
             .environment(\.filesAsOf, ownRuns.last { !$0.isActive }?.id)
@@ -686,7 +686,6 @@ struct ChatScreen: View {
                     watchesMac = watchesMac || macAfterLive
                     macAfterLive = false
                 })
-            .environment(\.galleryBubbleSave, GalleryBubbleSave(model: model, thread: thread, toast: $toast))
             .sheet(item: $panel) { panel in sheet(panel) }
             .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
     }
@@ -1174,6 +1173,13 @@ struct ChatScreen: View {
         // A message that waited under the outbox's key stands in its place already (item 4176).
         let stood: Bool =
             if case .item(let item) = block, !arrivedBlockIds.contains(block.id) { standsForWaiting(item, waited: waitedWords) } else { false }
+        let firstRow: String? = switch block {
+        case .item(let item): item.id
+        case .steps(let rows): rows.first?.id
+        }
+        let source = firstRow.flatMap { drawn.fileSources[$0] }
+        // A row of no run (waiting words, a work order) belongs to the open chat.
+        let fileThread = source?.thread ?? thread
         Group {
             switch block {
             case .item(let item): row(item)
@@ -1181,6 +1187,9 @@ struct ChatScreen: View {
                 if flows { FlowStepRun(rows: rows, live: line == .stretch(block.id)) } else { StepRun(rows: rows) }
             }
         }
+        .environment(\.fileThread, fileThread)
+        .environment(\.filesAsOf, drawn.filesAsOf[fileThread])
+        .environment(\.galleryBubbleSave, source.map { GalleryBubbleSave(model: model, origin: $0, toast: $toast) })
         // A message wears its time and ticks inside its bubble, and the last of a side's run its tail (item 3801).
         .environment(\.messageStamp, stamp(of: block))
         .environment(\.bubbleTail, drawn.places[block.id]?.tail ?? true)
@@ -1442,8 +1451,8 @@ struct ChatScreen: View {
             ShownChartCard(chart: chart)
         case .scopeAdded(_, let scope):
             ScopeAddedRow(scope: scope)
-        case .images(let id, let names):
-            MadeImagesStrip(names: names, run: String(id.dropFirst("img:".count)))
+        case .images(_, let names):
+            MadeImagesStrip(names: names)
         case .products(_, let products):
             VStack(alignment: .leading, spacing: Space.xs) {
                 ExperimentalBadge()
@@ -1478,7 +1487,7 @@ struct ChatScreen: View {
                 AskAnchorRow(anchor: anchor)
             } else {
                 // A question asked while the run works (item 2457): its choice card, answered where it was asked.
-                ChoiceCard(anchor: anchor, entry: choiceEntries(dockWithChoices)[anchor.approvalId]) { ask, approve, note in
+                ChoiceCard(anchor: anchor, entry: choiceEntries(dockWithChoices)[anchor.approvalId], reply: model.choiceReply(anchor.approvalId), waiting: pendingChoice(anchor.approvalId, in: model.outbox)) { ask, approve, note in
                     model.decide(ask, approve: approve, note: note, remember: false, thread: thread)
                 }
             }
@@ -1554,17 +1563,17 @@ struct ChatScreen: View {
                             // that cannot be brought back whole stays whole in the outbox, with nothing of it in the composer:
                             // half in each would be sent twice (item 3075).
                             Task {
-                                switch await model.takeBack(key) {
-                                case .nothing:
+                                switch await model.takeBack(key, into: restoreToComposer) {
+                                case .nothing, .restored:
                                     break
-                                case .kept:
+                                case .unreadable:
                                     toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
-                                case .ready(let words, let files):
-                                    restoreToComposer(words: words, files: files)
-                                    await model.release(key)
+                                case .notKept:
+                                    toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                                 }
                             }
                         } label: { words }
+                        .accessibilityIdentifier("owner.takeBack")
                     }
                     // "Edit" is narrower than the 44 pt it answers to: the room beside it keeps a tap on its edge from
                     // sending the message again (item 3919).
@@ -1949,7 +1958,7 @@ struct ChatScreen: View {
         }
     }
 
-    /// Words a message action hands back (a shown post's draft, a refused message's Edit): after the newer draft,
+    /// Words a message action hands back (a shown post's draft, a rewind): after the newer draft,
     /// never over it (plan §13 B3). Whether the words were kept in the chat's draft for good: while a queue edit
     /// stands in the composer's place they are only in the hidden text, which the edit's end overwrites, so a
     /// rewind's note must stay (item 3531).
@@ -2013,17 +2022,23 @@ struct ChatScreen: View {
         return (kept: inForGood, leftOut: left.map(\.name) + overflow)
     }
 
-    /// A refused message's words and files (Edit): the words as ``wordsToComposer(_:)`` puts them, the files joining
-    /// those already attached.
-    private func restoreToComposer(words: String, files: [ComposerAttachment]) {
-        if !words.isEmpty { wordsToComposer(words) }
-        attachments += files
+    /// Change the visible composer only after the destination has kept the entire refused message.
+    private func restoreToComposer(words: String, files: [ComposerAttachment]) -> Bool {
+        if let sheetHost { return sheetHost.takeBack(words, files) }
+        guard loadedDraft == thread else { return false }
+        let next = composerTaking(refused: words, box: composer.text, edit: composer.edit)
+        let allFiles = attachments + files
+        guard model.keepTakenBack(words: next.draft, quote: quoted, files: allFiles, of: thread) else { return false }
+        composer.text = next.box
+        composer.edit = next.edit
+        attachments = allFiles
+        return true
     }
 
     // MARK: The queue's edit (§20)
 
     func beginEdit(_ message: QueuedMessageView) {
-        composer.edit = QueueEdit(message: message, liveDraft: composer.text)
+        composer.edit = ComposerWords(box: composer.text, edit: composer.edit).beginningEdit(of: message)
         panel = nil
     }
 
@@ -2043,8 +2058,7 @@ struct ChatScreen: View {
         case .unchanged, .empty:
             composer.text = edit.liveDraft
         case .gone(let text):
-            // The message started meanwhile: the words stay in the composer as a new message.
-            composer.text = boxOfGoneEdit(text, liveDraft: edit.liveDraft)
+            composer.text = text
             toast = ToastMessage(
                 id: UUID(), text: String(localized: "That message already started; your words stay here", comment: "Toast: a queued message being edited left the queue"),
                 systemImage: "info.circle", actionTitle: nil)
@@ -2280,6 +2294,11 @@ struct ChatScreen: View {
             say: { words in
                 panel = nil
                 wordsToComposer(words)
+            },
+            takeBack: { words, files in
+                guard restoreToComposer(words: words, files: files) else { return false }
+                panel = nil
+                return true
             },
             quote: { words in
                 panel = nil
