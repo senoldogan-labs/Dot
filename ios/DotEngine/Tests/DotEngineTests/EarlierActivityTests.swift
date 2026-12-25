@@ -28,6 +28,49 @@ final class EarlierActivityTests: XCTestCase {
         ChatReducer.viewLoaded(chat, view: view, connection: chat.marks.connection).0
     }
 
+    /// The chat once the stream told `run`'s start, as the daemon stores it: with a `parent_run_id`, null or not.
+    private func told(_ run: String, at: Double, id: Int, parent: String?, into chat: ChatProjection) -> ChatProjection {
+        let data: [String: JSONValue] = ["goal": .string("goal of \(run)"), "parent_run_id": parent.map(JSONValue.string) ?? .null]
+        let event: EventRecord = EventRecord(id: id, runId: run, ts: at, kind: "run_queued", data: data)
+        return ChatReducer.frame(chat, .event(event), connection: chat.marks.connection).0
+    }
+
+    func testOnlyTheNewestRunsThatLeftTheWindowStayInThePhonesCopy() {
+        // Item 4261: the phone held every run it had watched, wrote them all at each view, and drew them again.
+        let kept: Int = ChatReducer.watchedKept
+        func name(_ n: Int) -> String { String(format: "r%03d", n) }
+        var chat: ChatProjection = loaded(
+            view(revision: 1, runs: [record(name(1), at: 1)], older: false), into: ChatProjection(threadId: "thr_1"))
+        for n in 1...(kept + 3) { chat = told(name(n), at: Double(n), id: n, parent: nil, into: chat) }
+        chat = told("helper of the first", at: 1.5, id: 900, parent: name(1), into: chat)
+        chat = told("helper of the last", at: Double(kept) + 0.5, id: 901, parent: name(kept), into: chat)
+        let old: ChatProjection = chat
+        chat = loaded(view(revision: 2, runs: [record(name(kept + 3), at: Double(kept + 3))], older: true), into: chat)
+        // The window's own, the newest that left it, and the helper of one that stays: r001 and r002 went.
+        XCTAssertEqual(chat.runs.keys.sorted(), ["helper of the last"] + (3...(kept + 3)).map(name))
+        // A copy written before this, large already, loses them as it is read.
+        var copy: ChatProjection = old
+        copy.view = chat.view
+        XCTAssertEqual(ChatReducer.restored(copy).runs.keys.sorted(), chat.runs.keys.sorted())
+    }
+
+    func testWhatTheChatStillDrawsKeepsItsEvents() {
+        var chat: ChatProjection = loaded(
+            view(revision: 1, runs: [record("r2", at: 2), record("r3", at: 3)], older: true), into: ChatProjection(threadId: "thr_1"))
+        // A page is held, so r2 joins it as it leaves the window.
+        chat = ChatReducer.earlierLoaded(chat, runs: [record("r1", at: 1)], left: false, before: "r2", connection: chat.marks.connection)
+        chat = told("r2", at: 2, id: 1, parent: nil, into: chat)
+        chat = told("helper", at: 3.5, id: 2, parent: "r3", into: chat)
+        // The stream told of r5 before a view listed it.
+        chat = told("r5", at: 5, id: 3, parent: nil, into: chat)
+        chat = loaded(view(revision: 2, runs: [record("r3", at: 3), record("r4", at: 4)], older: true), into: chat)
+        XCTAssertEqual(chat.runs.keys.sorted(), ["helper", "r2", "r5"])
+        // A chat opened again from its copy still has the helper's steps and the run no view listed yet.
+        let reopened: ChatProjection = ChatReducer.restored(chat)
+        XCTAssertNotNil(reopened.runs["helper"])
+        XCTAssertNotNil(reopened.runs["r5"])
+    }
+
     func testAPageGoesBeforeTheWindowOnceAndSaysWhetherMoreAreLeft() {
         let window: [RunRecord] = [record("r5", at: 5), record("r6", at: 6)]
         var chat: ChatProjection = loaded(view(revision: 1, runs: window, older: true), into: ChatProjection(threadId: "thr_1"))

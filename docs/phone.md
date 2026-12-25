@@ -715,6 +715,9 @@ while a finger is on it. While the chat follows its end, the end also stays put 
 (item 4129): that height is an estimate, which moved by some 20,000 pt seconds after a long chat opened. A long chat
 draws its newest messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds,
 then reads older turns from the Mac, and Find in chat looks through all of them.
+The phone holds the steps of a chat's newest 20 tasks and of the 40 before them that it has shown (item 4261): an
+older one leaves it as newer ones come, and Load earlier activity reads it from the Mac again, as your message and its
+answer, without its steps.
 Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
 2637).
