@@ -735,6 +735,8 @@ struct ChatScreen: View {
     /// What happens to the chat while it stands: it comes and goes, its thread, its files and its runs change.
     private func moments(of face: some View, items: [TranscriptItem]) -> some View {
         reactions(of: face)
+            // The chat's stream asks for no more of the words being written than the screen draws (item 4254).
+            .onChange(of: streaming, initial: true) { _, draws in Task { await model.engine?.supervisor.drawWords(draws) } }
             .onAppear {
                 PhaseMeter.enter("chat")
                 #if DEBUG

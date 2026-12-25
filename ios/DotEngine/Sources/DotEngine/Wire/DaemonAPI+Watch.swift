@@ -36,17 +36,17 @@ extension DaemonAPI {
     /// configuration (so a test's stand-in daemon answers it too). Cancelling the reader ends the request. A status other
     /// than 2xx is thrown as `DaemonRequestError.status` with the start of its body.
     func chunks(path: String, query: [URLQueryItem], accept: String) -> AsyncThrowingStream<Data, any Error> {
-        receiveChunks(path: path, query: query, accept: accept, opened: { _ in nil }, chunk: { $0 })
+        receiveChunks(path: path, query: query, accept: accept, headers: [:], opened: { _ in nil }, chunk: { $0 })
     }
 
     func receiveChunks<Part: Sendable>(
-        path: String, query: [URLQueryItem], accept: String, heartbeat: String? = nil,
+        path: String, query: [URLQueryItem], accept: String, headers: [String: String],
         buffering: AsyncThrowingStream<Part, any Error>.Continuation.BufferingPolicy = .unbounded,
         opened: @escaping @Sendable (HTTPURLResponse) -> Part?, chunk: @escaping @Sendable (Data) -> Part
     ) -> AsyncThrowingStream<Part, any Error> {
         var built: URLRequest = request(method: "GET", path: path, query: query, body: nil)
         built.setValue(accept, forHTTPHeaderField: "Accept")
-        if let heartbeat { built.setValue(heartbeat, forHTTPHeaderField: "X-Dot-Heartbeat") }
+        for (name, value) in headers { built.setValue(value, forHTTPHeaderField: name) }
         built.timeoutInterval = 3600
         let configuration: URLSessionConfiguration = streamSession.configuration
         return AsyncThrowingStream(Part.self, bufferingPolicy: buffering) { continuation in

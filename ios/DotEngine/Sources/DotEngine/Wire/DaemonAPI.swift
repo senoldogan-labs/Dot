@@ -162,9 +162,9 @@ public struct DaemonAPI: Sendable {
     // MARK: Streams
 
     /// The chat and list streams negotiate with the response rather than assuming an older daemon accepted the query.
-    func openStream(path: String, query: [URLQueryItem]) -> AsyncThrowingStream<ThreadWireChunk, any Error> {
+    func openStream(path: String, query: [URLQueryItem], headers: [String: String]) -> AsyncThrowingStream<ThreadWireChunk, any Error> {
         receiveChunks(
-            path: path, query: query, accept: "text/event-stream", heartbeat: "30",
+            path: path, query: query, accept: "text/event-stream", headers: headers.merging(["X-Dot-Heartbeat": "30"]) { _, beat in beat },
             buffering: .bufferingOldest(128), opened: { .opened(quiet: $0.value(forHTTPHeaderField: "X-Dot-Heartbeat") == "30") },
             chunk: { .data($0) }
         )

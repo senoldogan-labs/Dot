@@ -56,7 +56,7 @@ async def _ended_ago(store: Store, run_id: str, seconds: float) -> None:
 async def _opening(
     store: Store, bus: EventBus, thread_id: str, cursors: dict[str, int], working: frozenset[str] = frozenset()
 ) -> bytes:
-    async with aclosing(follow_thread(_context(store, bus, working), thread_id, cursors)) as stream:
+    async with aclosing(follow_thread(_context(store, bus, working), thread_id, cursors, None)) as stream:
         async with asyncio.timeout(10):
             return await anext(stream)
 

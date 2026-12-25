@@ -385,6 +385,20 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(reopened?.freshness, .syncing, "the reopened chat is still catching up, not deleted")
     }
 
+    /// Item 4254: with live words off a chat's stream says so; the owner's switch opens the open one again with the new
+    /// choice, and the list's stream, which carries no words, stays.
+    func testAChatsStreamSaysWhatIsDrawnAndASwitchOpensItAgain() async throws {
+        await rig.supervisor.drawWords(false)
+        _ = try await openLive()
+        let chat: String = "/api/threads/thr_1/stream"
+        XCTAssertEqual(daemon.requests.filter { $0.path == chat }.map(\.liveWords), ["off"])
+        await rig.supervisor.drawWords(true)
+        try await daemonState(daemon, "the chat's stream is opened again") {
+            $0.requests.filter { $0.path == chat }.map(\.liveWords) == ["off", nil] && $0.openStreams(of: chat) == 1
+        }
+        XCTAssertEqual(daemon.count("GET", "/api/threads/stream"), 1, "the list's stream stays")
+    }
+
     /// Item 3709: a chat left, or the app put away, while the chat is being opened leaves no stream running.
     func testAChatLeftWhileItIsOpeningLeavesNoStream() async throws {
         _ = try await openLive()

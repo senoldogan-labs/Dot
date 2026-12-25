@@ -22,6 +22,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server.context import ServerContext
 from dotagent.server.diagnostics import shown_path
 from dotagent.server.guard import PHONE_STATE
+from dotagent.server.live_words import LIVE_WORDS_HEADER, WordSigns, signs_for
 from dotagent.server.stop_events import stop_channel
 from dotagent.server.stream import event_stream
 from dotagent.server.thread_sync import (
@@ -123,8 +124,9 @@ async def _one_thread_stream(
     cursors: dict[str, int] = parse_cursors(query.cursors)
     await check_cursors(store, thread_id, cursors)
     quiet: bool = _quiet_phone(http) is not None
+    signs: WordSigns | None = signs_for(http.headers.get(LIVE_WORDS_HEADER))
     return _thread_stream(
-        follow_thread(ctx, thread_id, cursors, heartbeat_s=QUIET_HEARTBEAT_S if quiet else HEARTBEAT_S),
+        follow_thread(ctx, thread_id, cursors, signs, heartbeat_s=QUIET_HEARTBEAT_S if quiet else HEARTBEAT_S),
         quiet,
     )
 
