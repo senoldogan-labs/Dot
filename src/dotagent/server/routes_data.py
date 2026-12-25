@@ -258,6 +258,7 @@ async def _draft_rule(ctx: ServerContext, request: RuleDraftRequest) -> DraftedR
         ctx.runtime.config.agent.model_call_timeout_s,
         f"rules:{int(time.time())}",
     )
+    await ctx.runtime.mcp.ready()  # a rule may name a connected app's action (item 4260)
     tools: tuple[ToolBrief, ...] = tuple(
         ToolBrief(name=name, description=entry.spec.description)
         for name, entry in sorted(ctx.runtime.registry.tools.items())

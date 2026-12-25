@@ -225,6 +225,7 @@ async def _remove_key(ctx: ServerContext, writing: asyncio.Lock, engine: SearchE
 async def _try_engine(ctx: ServerContext, engine: SearchEngine) -> SearchTryView:
     if engine == "browser":
         raise InvalidValueError("the browser rung is tried by a search in a chat, as it opens Dot's window", {})
+    await ctx.runtime.mcp.ready()  # as above, for web-research's rung
     lacking: str | None = _needs(ctx, engine)
     if lacking is not None:
         return SearchTryView(engine=engine, ok=False, seconds=0.0, titles=(), error=f"It needs {lacking}.")
@@ -281,6 +282,7 @@ def websearch_router(ctx: ServerContext) -> APIRouter:
     @router.get("/web/search")
     async def web_search_settings() -> WebSearchView:
         """The engines of web_search, in their order, and the off ones after them."""
+        await ctx.runtime.mcp.ready()  # whether web-research runs is known once it stands (item 4260)
         return await asyncio.to_thread(_view_now, ctx)
 
     @router.put("/web/search/order")

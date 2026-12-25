@@ -437,6 +437,15 @@ def _daemon_exit_code(restart_wanted: bool) -> int:
     return RESTART_CODE if restart_wanted else 0
 
 
+def _restart_without_mcp(stop: _DaemonStop, start: asyncio.Task[None]) -> None:
+    """The daemon serves before its MCP servers stand (item 4260). A start of them that fails as a whole, past what one
+    server's failure is, is still a failed start: Dot starts again, as no run could work."""
+    if start.cancelled() or start.exception() is None:
+        return
+    log.error("mcp_start_ended_daemon", error=repr(start.exception()))
+    stop.restart()
+
+
 def _hold_stop_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event, cleanup: AsyncExitStack) -> None:
     """Set ``stop`` on SIGINT or SIGTERM for as long as ``cleanup`` stays open."""
     for number in _STOP_SIGNALS:
@@ -635,6 +644,9 @@ async def run_daemon(config: AppConfig) -> int:
             port: int = listener.getsockname()[1]
             runtime: Runtime = await build_runtime(config, shell_startup="daemon")
             cleanup.push_async_callback(close_runtime, runtime)
+            mcp_start: asyncio.Task[None] = asyncio.create_task(runtime.mcp.ready(), name="mcp-ready")
+            mcp_start.add_done_callback(functools.partial(_restart_without_mcp, stop))
+            cleanup.push_async_callback(_cancelled, mcp_start)
             # A phone reaches the Mac away from home while it is kept awake on power (item 271).
             if config.server.keep_awake:
                 await runtime.awake.start()
