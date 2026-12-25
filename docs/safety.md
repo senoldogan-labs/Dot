@@ -697,10 +697,11 @@ them, and a step whose element no longer has the role and name the card showed, 
 there, saying what the element was approved as and what it reads now, so a page that swapped "Cancel" for "Delete
 account" while the card waited takes no click. The element a drag drops onto is checked the same; a step at a pixel
 (`click_at`, `drag_at`) names no element and is not, nor a key that goes where the focus is. This holds in `supervised`,
-`ask` and `auto`. A batch the policy let through without a card, every batch of a `yolo` run and every batch while free
-mode is on (a payment you said yes to there too) act as before, on whatever the element says by then, so a page whose
-label changes by itself ("Add to cart" to "Added") drops no step there. A page too heavy to be read again within the
-browser's action time stops such a step the same way.
+`ask` and `auto`, and for a payment you said yes to in every mode. A batch the policy let through without a card, every
+other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by
+then, so a page whose label changes by itself ("Add to cart" to "Added") drops no step there. A page too heavy to be
+read again within the browser's action time stops such a step the same way. Beside a frame that keeps reloading the
+page is read in a second, and one too heavy for that may take twice the action time (item 4273).
 
 A process ended is destructive (item 2193), so no preset but the aggressive one lets a `kill` of one pid go unasked;
 `killall` and `pkill` name their targets and reach every process of that name, no work of the run's among them (Dot's

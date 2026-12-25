@@ -4760,7 +4760,7 @@ class BrowserSession:
             if ref is None or ref not in approved:
                 continue
             was: Element = approved[ref]
-            now: Element | None = await element_now(tab.page, ref, _ms(self._config.action_timeout_s))
+            now: Element | None = await element_now(tab.page, ref, _ms(self._config.action_timeout_s), tab.frame_navs)
             if now == was:
                 continue
             reads: str = "is gone from the page" if now is None else f"reads {now.role} {now.name!r} now"
