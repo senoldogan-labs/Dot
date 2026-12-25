@@ -31,7 +31,8 @@ def _old_read(command: str) -> shell._Reading:
     while index < len(command):
         char: str = command[index]
         if quote == "'":
-            literal: bool = char == "$" and command[index + 1 : index + 2] in ("{", "(")
+            following: str = command[index + 1 : index + 2]
+            literal: bool = char == "$" and (following in ("{", "(") or following.isalpha() or following == "_")
             shown: str = shell._LITERAL_DOLLAR if literal else char
             out.append(shown if literal or char == "'" else char.translate(shell._HIDE_OPERATORS))
             quote = None if char == "'" else quote
@@ -41,7 +42,8 @@ def _old_read(command: str) -> shell._Reading:
             index += 2
         elif char == "\\":
             escaped: str = command[index + 1 : index + 2]
-            if escaped == "$" and command[index + 2 : index + 3] in ("{", "("):
+            following: str = command[index + 2 : index + 3]
+            if escaped == "$" and (following in ("{", "(") or following.isalpha() or following == "_"):
                 shell._end_variable(out)
                 out.append(shell._LITERAL_DOLLAR)
             elif quote == '"' and escaped in ("$", "`"):
@@ -99,7 +101,7 @@ def _old_read(command: str) -> shell._Reading:
                 end += 2 if command[end] == "\\" else 1
             decoded: str = shell._ANSI_C.sub(shell._ansi_escape, command[index + 2 : end])
             out.append(
-                shlex.quote(shell.re.sub(r"\$(?=[{(])", shell._LITERAL_DOLLAR, decoded)).translate(
+                shlex.quote(shell.re.sub(r"\$(?=[{(\w])", shell._LITERAL_DOLLAR, decoded)).translate(
                     shell._HIDE_OPERATORS
                 )
             )
