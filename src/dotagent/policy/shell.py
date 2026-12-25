@@ -26,6 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from dotagent.core.errors import NulCharacterError
 from dotagent.core.types import FrozenModel
+from dotagent.policy.elements import label_asks_to_pay
 from dotagent.policy.paths import (
     CHANGES_DOT,
     CHANGES_LAUNCH_JOB,
@@ -148,6 +149,11 @@ _DEEPEST: int = 12
 _MOST_INPUTS: int = 4
 _READ_TIMES: int = 4
 _READ_EACH: int = 20
+_PAYS: str = "presses a control that pays"
+# Where a label may begin and end in a part that was not read (:func:`_unread_payment`): at a double quotation mark, or
+# at a single one, each by itself, as an apostrophe stands in a label too. A longer text is no control's label.
+_LABEL_ENDS: tuple[re.Pattern[str], ...] = (re.compile(r'["“”\n]'), re.compile(r"['\n]"))
+_LABEL_CHARS: int = 200
 _QUIET_TARGETS: frozenset[str] = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 # The reason of a part that only carries the files it changes (:func:`_changing`).
 _CHANGES: str = "changes files"
@@ -1373,7 +1379,8 @@ class Finding(FrozenModel):
     """What one part of a line does. ``fetches``: it may bring in what other people wrote (it reads from the network,
     talks to a remote machine, or is code the guard cannot read), so its output is untrusted. ``changes``: the files it
     changes or removes, as far as the line shows them (item 305, :func:`_changing`). ``carried``: what the line's
-    command was handed that makes it do this (:func:`_handed`), empty for what the command itself does."""
+    command was handed that makes it do this (:func:`_handed`), empty for what the command itself does. ``unread``: it
+    is code the guard did not read, so what that code would have raised is missing (item 4227)."""
 
     risk: Risk
     flags: tuple[Flag, ...]
@@ -1381,6 +1388,7 @@ class Finding(FrozenModel):
     fetches: bool
     changes: tuple[str, ...]
     carried: tuple[str, ...]
+    unread: bool = False
 
 
 class ShellAssessment(FrozenModel):
@@ -1892,7 +1900,11 @@ def _handed_risky(given: str, findings: list[Finding]) -> list[Finding]:
 def _unknown(reason: str) -> Finding:
     """Code the guard cannot read, judged as the worst it could be: a destructive step outside the workspace, which
     every preset asks about, that may fetch anything."""
-    return _fetching("high", ("destructive", "outside_workspace"), reason)
+    return _unread("destructive", "outside_workspace", reason=reason)
+
+
+def _unread(*flags: Flag, reason: str) -> Finding:
+    return _fetching("high", flags, reason).model_copy(update={"unread": True})
 
 
 def _document_text(document: tuple[str, bool]) -> tuple[str, _Filled]:
@@ -4898,8 +4910,11 @@ def _assess_interpreter(command: str, args: list[str], scope: ShellScope, given:
     # Code in an argument stands with its quoted dollars marked, and is read as written there, so a braced name
     # for a Dot folder counts as a body's does; a body itself stands as written already (item 4182).
     code: str = "\n".join([*(_as_code(part) for part in line.code), *inline[len(line.code) :]])
+    runs: Finding = _finding(
+        "medium" if inline else "low", (), f"{command} runs {'inline code' if inline else 'a script'}"
+    )
     findings: list[Finding] = [
-        _finding("medium" if inline else "low", (), f"{command} runs {'inline code' if inline else 'a script'}"),
+        runs.model_copy(update={"unread": bool(inline)}),
         *(_runs_download(line.operands[0], scope) if not inline and line.operands else []),
     ]
     if _NETWORK_CODE.search(code) or _NETWORK_COMMAND_CODE.search(code):
@@ -5934,7 +5949,7 @@ def _hides_a_send(script: str, text: str) -> str | None:
 
 
 def _payment_findings(script: str, language: PressLanguage) -> list[Finding]:
-    return [_finding("high", ("financial",), "presses a control that pays")] if presses_to_pay(script, language) else []
+    return [_finding("high", ("financial",), _PAYS)] if presses_to_pay(script, language) else []
 
 
 def _login_item_findings(script: str, unescaped: str) -> list[Finding]:
@@ -6047,7 +6062,7 @@ def _osascript_language(args: list[str]) -> PressLanguage:
 def _unreadable_script(why: str) -> list[Finding]:
     """A script the guard cannot read says nothing of what it sends, so it may send a message: judged as a script that
     does (item 561). What it brings in is unknown too (item 3896)."""
-    return [_fetching("high", ("external_send", "message_send"), f"{why}, so it may send a message")]
+    return [_unread("external_send", "message_send", reason=f"{why}, so it may send a message")]
 
 
 def _in_javascript(args: list[str]) -> bool:
@@ -6835,11 +6850,8 @@ def _name_findings(head: str, named: list[Finding], scope: ShellScope) -> list[F
     as does a program named in a system folder (``/usr/bin``, ``/opt/homebrew/bin``, ``/usr/local/bin``)."""
     builtin: bool = "/" not in head and head in _BUILTINS and not scope.builtins_off
     if "/" not in head and scope.remapped and not builtin:
-        return (
-            []
-            if any(finding.risk == "high" for finding in named)
-            else [_unknown(f"runs {head}, whose program the line remapped")]
-        )
+        why: str = f"runs {head}, whose program the line remapped"
+        return [_unread(reason=why) if any(finding.risk == "high" for finding in named) else _unknown(why)]
     if any(finding.risk != "safe" for finding in named) or builtin:
         return []
     if "/" not in head:
@@ -7477,6 +7489,21 @@ def _past_reading(command: str, scope: ShellScope) -> list[Finding]:
     return [_unknown("hands its shells more text than can be judged")] if scope.left[0] < 0 else []
 
 
+def _unread_payment(text: str, findings: Sequence[Finding]) -> list[Finding]:
+    """The payment that ``text``, a whole line, shows in its plain words when a part of it was not read (item 4227,
+    :class:`Finding`). Every mode asks about a payment by its flag alone, yolo and free mode too, and a part that is not
+    read raises none. So the whole text is looked through once, nothing in it expanded: it names ``osascript``, a
+    control is pressed, and a text beside a quotation mark asks to pay. A name put together as the line runs is not
+    seen, as in a script that is read."""
+    if not any(finding.unread for finding in findings):
+        return []
+    plain: str = _without_js_escapes(text).replace("\\", "")
+    if _OSASCRIPT.search(plain) is None or _AS_UI_PRESS.search(plain) is None:
+        return []
+    labels: set[str] = {piece for ends in _LABEL_ENDS for piece in ends.split(plain) if len(piece) <= _LABEL_CHARS}
+    return [_finding("high", ("financial",), _PAYS)] if any(label_asks_to_pay(label) for label in labels) else []
+
+
 def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     """Judge a whole line: what it says anywhere (:func:`_universal_findings`), each simple command in order with the
     scope the commands before it leave and the input the pipe gives it, then the commands substituted into it, with
@@ -7535,14 +7562,15 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     return findings
 
 
-def _read_twice(judge: Callable[[ShellScope], list[Finding]], scope: ShellScope) -> list[Finding]:
-    """What ``judge`` finds in a whole line: with what each ``eval`` in it leaves as its line is written, and, where the
-    variables of one make another line of it (``x='cd ~'; eval $x``), once more with what that line leaves too. The
-    second reading only adds findings, so nothing the line as written shows is lost to a value put in (item 4073)."""
+def _read_twice(text: str, judge: Callable[[ShellScope], list[Finding]], scope: ShellScope) -> list[Finding]:
+    """What ``judge`` finds in a whole line, ``text``: with what each ``eval`` in it leaves as its line is written, and,
+    where the variables of one make another line of it (``x='cd ~'; eval $x``), once more with what that line leaves
+    too. The second reading only adds findings, so nothing the line as written shows is lost to a value put in (item
+    4073), nor is a payment to a part that was not read (:func:`_unread_payment`)."""
     findings: list[Finding] = judge(scope)
     if scope.respelled:
         findings = [*findings, *judge(replace(scope, filled=True, left=[]))]
-    return findings
+    return [*findings, *_unread_payment(text, findings)]
 
 
 def _merge(findings: list[Finding]) -> ShellAssessment:
@@ -7602,7 +7630,7 @@ def assess_shell(
     what it gave (item 727): no shell runs it, and no word of it is judged."""
     if "\0" in command:
         raise NulCharacterError("a command line cannot hold a NUL character", {})
-    return _merge(_read_twice(partial(_assess_all, command), _scope(cwd, workspace, protected, dot_paths)))
+    return _merge(_read_twice(command, partial(_assess_all, command), _scope(cwd, workspace, protected, dot_paths)))
 
 
 def typed_lines(pending: str | None, text: str) -> tuple[tuple[str | None, ...], str | None]:
@@ -7640,12 +7668,13 @@ def assess_typed(
     """``lines`` submitted at a terminal (as :func:`typed_lines` gives them), judged as one script run in ``cwd``; a
     line that cannot be told runs code that cannot be judged."""
     script: str = "\n".join(line for line in lines if line is not None)
-    findings: list[Finding] = _read_twice(partial(_assess_all, script), _scope(cwd, workspace, protected, dot_paths))
-    if None in lines:
-        findings.append(
-            _unknown("the terminal line holds text Dot did not type or keys that edit it, so what it runs is unknown")
-        )
-    return _merge(findings)
+    scope: ShellScope = _scope(cwd, workspace, protected, dot_paths)
+    untold: list[Finding] = (
+        [_unknown("the terminal line holds text Dot did not type or keys that edit it, so what it runs is unknown")]
+        if None in lines
+        else []
+    )
+    return _merge(_read_twice(script, lambda read: [*_assess_all(script, read), *untold], scope))
 
 
 def assess_applescript(
@@ -7658,7 +7687,7 @@ def assess_applescript(
 ) -> ShellAssessment:
     """Classify an AppleScript or JXA ``script``; the shell commands it spells out are judged like shell lines."""
     judge: Callable[[ShellScope], list[Finding]] = partial(_applescript_findings, script, language=language)
-    return _merge(_read_twice(judge, _scope(cwd, workspace, protected, dot_paths)))
+    return _merge(_read_twice(script, judge, _scope(cwd, workspace, protected, dot_paths)))
 
 
 def script_reaches_shell(script: str) -> bool:

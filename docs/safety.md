@@ -412,7 +412,9 @@ yolo and free mode are what keep runs off those files.
    (`click button 1`, `click at {400, 300}`, `keystroke return`) or a script file, and the tools of an outside coding
    agent Dot hands work to are not read as one; so a `browser_eval` script's press on a control that pays is stopped
    in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls a page's
-   payment API is still not read as a payment.
+   payment API is still not read as a payment. A command line or a script with a part the guard knows
+   it cannot read is looked through once more for such a press in its plain words, and is a payment when it shows one
+   (item 4227).
    A payment under the caps of its site (above) is a question to you instead of a hand-off, unless one of your rules hands that
    step to you (item 385); over them it is a hand-off. A
    click is about money when its control's label asks for it: at the start of the label or of a sentence in it, after a
