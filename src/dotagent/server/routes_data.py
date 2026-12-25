@@ -112,6 +112,7 @@ from dotagent.server.views import (
 )
 from dotagent.store.db import Store, command_unreadable
 from dotagent.store.models import (
+    DOT_AGENT_ID,
     AgentRecord,
     Behavior,
     MemoryRecord,
@@ -626,8 +627,27 @@ async def _view_of(store: Store, zone: ZoneInfo, record: ScheduleRecord) -> Sche
     )
 
 
-async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
-    """Every schedule as the panel shows it, switched-on ones first and soonest first."""
+async def _schedules_of(
+    store: Store, agents: dict[str, AgentRecord], agent: str | None, team: str | None
+) -> list[ScheduleRecord]:
+    """The stored schedules, narrowed as the phone's pages count them (item 4259): ``agent`` keeps a bot's own, Dot's
+    being those of no bot, and ``team`` those that go on in one of the team's chats. ``None`` narrows nothing."""
+    records: list[ScheduleRecord] = await store.list_schedules()
+    if agent is not None:
+        records = [
+            record
+            for record in records
+            if (record.options.agent_id if record.options.agent_id in agents else DOT_AGENT_ID) == agent
+        ]
+    if team is not None:
+        chats: set[str] = set(await store.team_chat_ids(team))
+        records = [record for record in records if record.thread_id in chats]
+    return records
+
+
+async def _list_schedules(store: Store, zone: ZoneInfo, agent: str | None, team: str | None) -> list[ScheduleView]:
+    """The schedules as the panel shows them, all of them or the ones of ``agent`` or ``team`` (:func:`_schedules_of`),
+    switched-on ones first and soonest first."""
     agents: dict[str, AgentRecord] = await _agents_by_id(store)
     brief_id: str | None = (await read_state(store)).schedule_id
     notes: ScheduleNotes = await notes_stored(store)
@@ -640,7 +660,7 @@ async def _list_schedules(store: Store, zone: ZoneInfo) -> list[ScheduleView]:
             await last_command_result(store, record),
             notes.schedules.get(record.id, ()),
         )
-        for record in sorted(await store.list_schedules(), key=schedule_order)
+        for record in sorted(await _schedules_of(store, agents, agent, team), key=schedule_order)
     ]
 
 
@@ -801,9 +821,10 @@ def _register_schedule_read_and_offer_routes(
 ) -> None:
     # The zone is read at each request: it follows the Mac while Dot runs (item 3689).
     @router.get("/schedules")
-    async def list_schedules() -> list[ScheduleView]:
-        """Every schedule, switched-on ones first and soonest first."""
-        return await _list_schedules(store, ctx.runtime.schedule_zone)
+    async def list_schedules(agent: str | None = None, team: str | None = None) -> list[ScheduleView]:
+        """Every schedule, switched-on ones first and soonest first; ``agent`` (``dot`` for Dot's) or ``team`` asks
+        for one bot's or one team's chats' alone."""
+        return await _list_schedules(store, ctx.runtime.schedule_zone, agent, team)
 
     @router.get("/schedules/results")
     async def schedules_results(query: Annotated[UsageQuery, Query()]) -> tuple[RoutineResults, ...]:

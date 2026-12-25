@@ -31,7 +31,12 @@ struct AgentsHome: View {
 
     var body: some View {
         SettingsScroll(title: String(localized: "Agents", comment: "Title of the agents list")) {
-            LoadedPage(state: state, retry: { Task { await load() } }) { _ in
+            // The bots the phone holds stand at once (item 4259), under a read that failed; the spinner is for a phone
+            // with none.
+            if !model.agents.isEmpty, case .failed(let failure) = state {
+                FailureBanner(failure: failure, retry: { Task { await load() } })
+            }
+            LoadedPage(state: model.agents.isEmpty ? state : .loaded(model.agents), retry: { Task { await load() } }) { _ in
                 GroupedSection(
                     header: nil,
                     footer: String(
@@ -155,7 +160,9 @@ struct AgentsHome: View {
         } message: { order in
             Text(verbatim: order.order.title)
         }
-        .task { await load() }
+        // In a task of their own: a row is there to tap while the reads are on the way, and a read cancelled by the page
+        // it opens would say the Mac cannot be reached (item 4259).
+        .task { await Task { await load() }.value }
         .pullsToRefresh {
             orderRefused = nil
             await load()
