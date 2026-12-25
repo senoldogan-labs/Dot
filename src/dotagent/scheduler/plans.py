@@ -7,12 +7,12 @@ from zoneinfo import ZoneInfo
 
 from dotagent.browser.job_replay_store import forget_recordings, job_replays_dir
 from dotagent.config import SchedulerConfig
+from dotagent.core.cron_fields import reject_random_cron
 from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolExecutionError, ToolInputError
 from dotagent.core.types import FrozenModel
 from dotagent.llm.router import parse_model_ref
 from dotagent.scheduler import DAEMON_NOTE
 from dotagent.scheduler.command import command_goal
-from dotagent.scheduler.cron_fields import reject_random_cron
 from dotagent.scheduler.idle import forget_idle
 from dotagent.scheduler.precheck import ready_check
 from dotagent.scheduler.records import drop_gone_entries

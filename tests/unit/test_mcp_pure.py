@@ -33,10 +33,11 @@ from dotagent.agent.prompt import build_system_prompt, collect_prompt_inputs
 from dotagent.config import McpServerConfig, load_config
 from dotagent.core.errors import ConfigError, McpError, McpRejected
 from dotagent.core.types import JsonObject
+from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.connection import ELICITATIONS_FIELD, _to_tool
 from dotagent.mcp.hub import McpHub, _failure, select_tools
 from dotagent.mcp.naming import MAX_NAME_CHARS, exposed_name, require_distinct_names
-from dotagent.mcp.types import McpAnswer, McpTool, ToolHints
+from dotagent.mcp.types import McpTool, ToolHints
 from dotagent.policy.engine import checked_when_tainted, decide
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Sandbox, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, Decision, Flag, Preset, Verdict

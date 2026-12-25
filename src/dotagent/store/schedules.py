@@ -13,12 +13,12 @@ from typing import TYPE_CHECKING
 import aiosqlite
 from pydantic import TypeAdapter
 
+from dotagent.core.cron_fields import reject_random_cron
 from dotagent.core.errors import NotFoundError, RunConflict, StoreError, UnreadableRowError
 from dotagent.core.ids import new_id
 from dotagent.core.jsonutil import dumps_compact, parse_json_value
 from dotagent.core.logs import get_logger
 from dotagent.llm.types import Effort
-from dotagent.scheduler.cron_fields import reject_random_cron
 from dotagent.store.models import (
     RunMade,
     RunMode,

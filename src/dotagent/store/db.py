@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import aiosqlite
 from pydantic import AliasChoices, BaseModel, TypeAdapter, ValidationError
 
+from dotagent.core.cron_fields import reject_random_cron as reject_random_cron
 from dotagent.core.errors import (
     InvalidValueError,
     JsonParseError,
@@ -51,9 +52,7 @@ from dotagent.llm.images import recent_image_drops, with_omitted_note, without_o
 from dotagent.llm.pricing import TokenUse
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY, Effort, ImageData, Message, OneMessage, Speed
 from dotagent.policy.types import ApprovalMode, PaceClass
-from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE
 from dotagent.restart_flag import FENCE_KEY, FENCE_LEASE_S, fence_active
-from dotagent.scheduler.cron_fields import reject_random_cron as reject_random_cron
 from dotagent.store import schedules, steer_sources
 from dotagent.store.backup import PARTIAL_DIR, Backup, list_backups, make_backup
 from dotagent.store.branching import KEY_PREFIX, ORIGIN_PREFIX, branch
@@ -167,7 +166,15 @@ from dotagent.store.models import (
 )
 from dotagent.store.models import ScheduleCommand as ScheduleCommand
 from dotagent.store.perf import PerfTable, PerfWindow, read_perf
-from dotagent.store.provenance import MAIN_CHAT_RUNS, REVIEW_RUN, UNLISTED_CHAT_SOURCES, note_origin
+from dotagent.store.provenance import (
+    INITIATIVE_LOOK_GOAL,
+    INITIATIVE_RUN,
+    MAIN_CHAT_RUNS,
+    REVIEW_RUN,
+    TEAM_RUN,
+    UNLISTED_CHAT_SOURCES,
+    note_origin,
+)
 from dotagent.store.results import ResultCount, ended_since, routines_since
 from dotagent.store.revisions import COUNTER_KEY as REVISION_COUNTER_KEY
 from dotagent.store.revisions import DELETED_END, DELETED_PREFIX, bump_statements, revision_statements
@@ -193,7 +200,6 @@ from dotagent.store.stats import (
     read_run_counts,
 )
 from dotagent.store.summary_heads import OWN_RUN, install_summary_heads
-from dotagent.tools.team import TEAM_SOURCE
 
 if TYPE_CHECKING:
     from dotagent.agent.attachments import AttachedFile, UserInput
@@ -1031,7 +1037,7 @@ def _admission_refusal(parent_run_id: str | None, source: str, working: int) -> 
     cannot pass each other, then the occupied-chat refusal of the run's kind. A helper and an agent's fresh job
     work in a chat of their own; a return of an agent's work order goes on in the chat of the attempt it sends
     back (item 2718), where another process's run at work refuses it too (the pre-push review)."""
-    shared: bool = parent_run_id is not None and source == TEAM_SOURCE
+    shared: bool = parent_run_id is not None and source == TEAM_RUN
     marks: str = ",".join("?" * working)
     refusal: str = (
         " WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = ? AND CAST(value AS REAL) > ? AND CAST(value AS REAL) <= ?)"
@@ -4427,7 +4433,7 @@ class Store:
         later_work: aiosqlite.Row | None = await self._one(
             "SELECT COUNT(*) AS n FROM runs WHERE thread_id = ? AND parent_run_id IS NOT NULL AND source = ?"
             " AND created_at >= ?",
-            (run.thread_id, TEAM_SOURCE, run.created_at),
+            (run.thread_id, TEAM_RUN, run.created_at),
         )
         if later_work is not None and int(later_work["n"]) > 0:
             raise InvalidValueError(
@@ -4763,7 +4769,7 @@ class Store:
             " SELECT 1 FROM todos WHERE status <> 'dropped' AND (source_run_id = runs.id"
             " OR (source = ? AND created_at >= runs.created_at"
             " AND NOT EXISTS (SELECT 1 FROM runs AS origin WHERE origin.id = todos.source_run_id))))",
-            (run_id, INITIATIVE_SOURCE, INITIATIVE_LOOK_GOAL, RUN_SOURCE),
+            (run_id, INITIATIVE_RUN, INITIATIVE_LOOK_GOAL, RUN_SOURCE),
         )
         return row is not None
 
@@ -10008,7 +10014,7 @@ class Store:
     async def team_runs(self, since: float) -> list[RunRecord]:
         """The runs behind the messages between agents (item 87) started at or after ``since``, oldest first."""
         rows = await self._all(
-            "SELECT * FROM runs WHERE source = ? AND created_at >= ? ORDER BY created_at", (TEAM_SOURCE, since)
+            "SELECT * FROM runs WHERE source = ? AND created_at >= ? ORDER BY created_at", (TEAM_RUN, since)
         )
         return [_run(row) for row in rows]
 
@@ -10018,7 +10024,7 @@ class Store:
             "SELECT runs.* FROM runs LEFT JOIN runs AS sender ON sender.id = runs.parent_run_id"
             " WHERE runs.source = ? AND (runs.agent_id = ? OR sender.agent_id = ?)"
             " ORDER BY runs.created_at DESC LIMIT ?",
-            (TEAM_SOURCE, agent_id, agent_id, limit),
+            (TEAM_RUN, agent_id, agent_id, limit),
         )
         return [_run(row) for row in rows]
 

@@ -3,33 +3,44 @@
 This module builds the parser and validates a command (:mod:`dotagent.cli_commands`); what carries a command out lives
 in one module per family (``cli_run``, ``cli_daemon``, ...), loaded by name once the command is known, so that
 ``dotx --help`` and the light commands start without the server, the desktop, the MCP client or the eval runner.
+Item 4184: the parser's own imports are stdlib alone; validation, logging and dispatch load after parsing, and the
+few choice lists the parser prints are written out here, held to their sources by a test.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import importlib
 import sys
 import time
 from datetime import date
-from typing import Protocol, cast, get_args
+from typing import TYPE_CHECKING, Protocol, cast
 
-from pydantic import ValidationError
-
-from dotagent.cli_commands import COMMAND_ADAPTER, Command
-from dotagent.core.errors import DotError
 from dotagent.core.heap import ensure_space_efficient_heap
-from dotagent.core.logs import configure_logging, get_logger
 from dotagent.core.paths import ensure_layout, log_dir
-from dotagent.llm.types import KNOWN_PROVIDERS, Effort
-from dotagent.policy.types import ApprovalMode
-from dotagent.secrets import mask_filled
-from dotagent.store.models import (
-    DEFAULT_PROOF_TIMEOUT_S,
-    MAX_PROOF_CHECKS,
-    MemoryOrder,
+
+if TYPE_CHECKING:
+    from dotagent.cli_commands import Command
+
+# Written out for the parser (item 4184); ``tests/unit/test_import_weight.py`` holds each to its source:
+# ``llm.types.Effort``, ``policy.types.ApprovalMode``, ``store.models.MemoryOrder``, ``llm.types.KNOWN_PROVIDERS``,
+# ``store.models.MAX_PROOF_CHECKS`` and ``DEFAULT_PROOF_TIMEOUT_S``.
+_EFFORTS: list[str] = ["off", "on", "minimal", "low", "medium", "high", "xhigh", "max"]
+_APPROVAL_MODES: list[str] = ["supervised", "ask", "auto", "yolo"]
+_MEMORY_ORDERS: list[str] = ["changed", "used", "most_used", "least_used"]
+_KNOWN_PROVIDERS: tuple[str, ...] = (
+    "ollama",
+    "openai",
+    "google",
+    "opencode_go",
+    "anthropic",
+    "openrouter",
+    "antigravity",
+    "opencode",
+    "claude_code",
 )
+_MAX_PROOF_CHECKS: int = 5
+_DEFAULT_PROOF_TIMEOUT_S: int = 300
 
 _EFFORT_HELP: str = "reasoning level; the levels a model offers are listed by 'dotx models'"
 _APPROVALS_HELP: str = (
@@ -140,8 +151,6 @@ _FAMILIES: dict[str, str] = {
     "service-restart": "dotagent.cli_daemon",
 }
 
-log = get_logger(__name__)
-
 
 class _Family(Protocol):
     async def dispatch(self, command: Command) -> int: ...
@@ -166,8 +175,8 @@ def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentPars
     run.add_argument("goal", nargs="+", help="the goal in plain words; '-' reads it from standard input")
     run.add_argument("--mode", choices=["task", "research"], default="task", help="research is read-only")
     run.add_argument("--model", default=None, help="provider:model, e.g. ollama:gpt-oss:20b-cloud")
-    run.add_argument("--effort", default=None, choices=list(get_args(Effort)), help=_EFFORT_HELP)
-    run.add_argument("--approvals", default=None, choices=list(get_args(ApprovalMode)), help=_APPROVALS_HELP)
+    run.add_argument("--effort", default=None, choices=_EFFORTS, help=_EFFORT_HELP)
+    run.add_argument("--approvals", default=None, choices=_APPROVAL_MODES, help=_APPROVALS_HELP)
     run.add_argument("--yolo", dest="approvals", action="store_const", const="yolo", help="same as --approvals yolo")
     run.add_argument(
         "--auto-approve", dest="approvals", action="store_const", const="auto", help="same as --approvals auto"
@@ -182,16 +191,18 @@ def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentPars
         help=(
             "a command that must exit 0 before the run is done, such as a test run; "
             f"Dot runs it at the finish and sends the run back with its output while it fails (repeat, at most "
-            f"{MAX_PROOF_CHECKS})"
+            f"{_MAX_PROOF_CHECKS})"
         ),
     )
     run.add_argument(
         "--proof-timeout",
         dest="proof_timeout_s",
         type=int,
-        default=DEFAULT_PROOF_TIMEOUT_S,
+        default=_DEFAULT_PROOF_TIMEOUT_S,
         metavar="SECONDS",
-        help=f"seconds each --proof command may run, at most [shell] max_timeout_s (default {DEFAULT_PROOF_TIMEOUT_S})",
+        help=(
+            f"seconds each --proof command may run, at most [shell] max_timeout_s (default {_DEFAULT_PROOF_TIMEOUT_S})"
+        ),
     )
     run.add_argument(
         "--review",
@@ -227,8 +238,8 @@ def _add_run_commands(commands: argparse._SubParsersAction[argparse.ArgumentPars
 
     chat = commands.add_parser("chat", help="talk with Dot interactively")
     chat.add_argument("--model", default=None, help="provider:model")
-    chat.add_argument("--effort", default=None, choices=list(get_args(Effort)), help=_EFFORT_HELP)
-    chat.add_argument("--approvals", default=None, choices=list(get_args(ApprovalMode)), help=_APPROVALS_HELP)
+    chat.add_argument("--effort", default=None, choices=_EFFORTS, help=_EFFORT_HELP)
+    chat.add_argument("--approvals", default=None, choices=_APPROVAL_MODES, help=_APPROVALS_HELP)
     chat.add_argument("--yolo", dest="approvals", action="store_const", const="yolo", help="same as --approvals yolo")
     chat.add_argument(
         "--auto-approve", dest="approvals", action="store_const", const="auto", help="same as --approvals auto"
@@ -242,7 +253,7 @@ def _add_model_commands(commands: argparse._SubParsersAction[argparse.ArgumentPa
     """``models`` and ``auth``: list or profile the models, and manage the API keys."""
     models = commands.add_parser("models", help="list the models the providers offer, or profile one of them")
     models_commands = models.add_subparsers(dest="models_action", required=False)
-    for provider_name in KNOWN_PROVIDERS:
+    for provider_name in _KNOWN_PROVIDERS:
         models_commands.add_parser(provider_name, help=f"list the models {provider_name} offers")
     models_profile = models_commands.add_parser(
         "profile", help="how reliably a model worked in its newest runs, and the help its next run gets"
@@ -340,7 +351,7 @@ def _add_memory_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
     memory_list.add_argument("--limit", type=int, default=50, help="how many notes to show")
     memory_list.add_argument(
         "--order",
-        choices=list(get_args(MemoryOrder.__value__)),
+        choices=_MEMORY_ORDERS,
         default="changed",
         help="changed: the last changed first; used: the last used first; most_used; least_used: never used first",
     )
@@ -1005,6 +1016,10 @@ def parse_command(parser: argparse.ArgumentParser, arguments: list[str]) -> Comm
     raw = _models_arguments(raw)
     raw = _action_arguments(raw)
     raw = _stats_arguments(parser, raw, raw.pop("view", None))
+    from pydantic import ValidationError
+
+    from dotagent.cli_commands import COMMAND_ADAPTER
+
     try:
         return COMMAND_ADAPTER.validate_python(raw)
     except ValidationError as exc:
@@ -1032,6 +1047,13 @@ def main() -> None:
         # Before anything is opened: the daemon starts itself again with malloc's space-efficient mode (item 730).
         ensure_space_efficient_heap()
     ensure_layout()
+    import asyncio
+
+    from dotagent.core.errors import DotError
+    from dotagent.core.logs import configure_logging, get_logger
+    from dotagent.secrets import mask_filled
+
+    log = get_logger(__name__)
     configure_logging("info", False, log_dir() / "dotx.log", mask_filled)
     started: float = time.perf_counter()
     error: BaseException | None = None

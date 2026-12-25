@@ -37,6 +37,10 @@ def splits_work(once: OneMessage | None) -> bool:
 
 INVALID_ARGUMENTS_KEY: str = "__invalid_arguments__"
 
+# The whole-run agent providers (item 4184: named here so a reader of the names imports no provider module).
+CLAUDE_CODE_PROVIDER: str = "claude_code"
+OPENCODE_PROVIDER: str = "opencode"
+
 # The providers a model reference ("<provider>:<model>") can name.
 KNOWN_PROVIDERS: tuple[str, ...] = (
     "ollama",

@@ -5,11 +5,10 @@ one goes to that agent whole (:func:`dotagent.opencode.run.run_in_opencode`) and
 (:mod:`dotagent.opencode.bridge`, item 284)."""
 
 from dotagent.core.errors import ConfigError, ProviderRefusedError
+from dotagent.llm.types import OPENCODE_PROVIDER as OPENCODE_PROVIDER
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.opencode.bridge import ToolBridge
 from dotagent.opencode.server import FreeModel, OpenCodeServer
-
-OPENCODE_PROVIDER: str = "opencode"
 
 
 def _info(model: FreeModel) -> ModelInfo:

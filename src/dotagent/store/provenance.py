@@ -17,6 +17,10 @@ SCHEDULE_RUN: str = "schedule"
 WATCHER_RUNS: frozenset[str] = frozenset({"watcher", "reply", "notice"})
 # ``dotagent.proactive.INITIATIVE_SOURCE``.
 INITIATIVE_RUN: str = "initiative"
+# ``dotagent.proactive.INITIATIVE_LOOK_GOAL``: the fixed goal of the daemon's routine look (item 4184).
+INITIATIVE_LOOK_GOAL: str = "On my own initiative: look for work that helps the owner"
+# ``dotagent.tools.team.TEAM_SOURCE`` (item 4184).
+TEAM_RUN: str = "team"
 # ``dotagent.tools.delegate.DELEGATE_SOURCE`` and ``dotagent.tools.team.TEAM_SOURCE``: a run another run gave work to.
 HELPER_RUNS: frozenset[str] = frozenset({"delegate", "team"})
 # ``dotagent.server.REVIEW_SOURCE``, ``dotagent.tools.delegate.DELEGATE_SOURCE`` and

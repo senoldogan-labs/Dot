@@ -22,7 +22,7 @@ type Dispatch = Callable[[Command], Coroutine[None, None, int]]
 def _prepare_cli(monkeypatch: pytest.MonkeyPatch, argv: list[str], dispatch: Dispatch) -> None:
     monkeypatch.setattr(cli.sys, "argv", argv)
     monkeypatch.setattr(cli, "ensure_layout", lambda: None)
-    monkeypatch.setattr(cli, "configure_logging", lambda *_: None)
+    monkeypatch.setattr("dotagent.core.logs.configure_logging", lambda *_: None)
     monkeypatch.setattr(cli, "dispatch", dispatch)
 
 

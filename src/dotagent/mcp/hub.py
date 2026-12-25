@@ -17,6 +17,7 @@ from dotagent.core.logs import get_logger
 from dotagent.core.paths import dot_home, log_dir, workspace_dir
 from dotagent.core.text import redact_known
 from dotagent.core.types import FrozenModel, JsonObject
+from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.catalogue import on_this_install
 from dotagent.mcp.connection import McpConnection
 from dotagent.mcp.launch import resolve_server_secrets, server_environment, server_headers
@@ -24,7 +25,7 @@ from dotagent.mcp.masking import masked_error
 from dotagent.mcp.naming import PREFIX, require_distinct_names
 from dotagent.mcp.purpose import READ_CHARS, purpose_of
 from dotagent.mcp.signin import kept_sign_in
-from dotagent.mcp.types import LeftOutTool, McpAnswer, McpCatalogue, McpFailure, McpPrompt, McpPurpose, McpTool
+from dotagent.mcp.types import LeftOutTool, McpCatalogue, McpFailure, McpPrompt, McpPurpose, McpTool
 from dotagent.policy.sandbox import UNSANDBOXED, Sandbox
 from dotagent.secrets import known_secrets
 from dotagent.tools.schema import flatten_json_schema
