@@ -318,6 +318,11 @@ final class RunControl: HandControl {
                 self?.pageWidth = Double(max(taken.width, 1))
                 self?.pageHeight = Double(max(taken.height, 1))
                 self?.macCorrects = taken.corrects == true
+                if taken.leftOut == true {
+                    // Tapped and typed while Back waited, on the page being left (item 4205).
+                    self?.queue.removeAll()
+                    self?.keys?.forget()
+                }
                 // A batch the page took ends what was said of the last one: the page is the owner's again.
                 if self?.noteTask == nil { self?.note = nil }
             } catch {

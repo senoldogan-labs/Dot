@@ -118,13 +118,22 @@ public struct RemoteInputResult: Codable, Sendable, Equatable {
     public let height: Int
     /// Whether the Mac takes `correct` events; a Mac from before item 4175 does not say.
     public let corrects: Bool?
+    /// Whether what stood behind a step back was left out, as the page gone back to had not come (item 4205). A Mac from
+    /// before does not say.
+    public let leftOut: Bool?
 
-    public init(accepted: Int, url: String, width: Int, height: Int, corrects: Bool?) {
+    enum CodingKeys: String, CodingKey {
+        case accepted, url, width, height, corrects
+        case leftOut = "left_out"
+    }
+
+    public init(accepted: Int, url: String, width: Int, height: Int, corrects: Bool?, leftOut: Bool?) {
         self.accepted = accepted
         self.url = url
         self.width = width
         self.height = height
         self.corrects = corrects
+        self.leftOut = leftOut
     }
 }
 

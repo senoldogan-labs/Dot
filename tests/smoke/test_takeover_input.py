@@ -474,6 +474,11 @@ async def test_the_owner_goes_back_and_forward_and_reloads_and_nowhere_to_go_is_
     await page.wait_for_url(f"{site.base}/play")
     await go("forward")
     await page.wait_for_url(f"{site.base}/next")
+    # A tap right behind Back lands on the page gone back to, not on the one being left (item 4205).
+    await session.send_input("go", [*_batch({"kind": "go", "to": "back"}), *_tap(_BUTTON)], hold)
+    assert page.url == f"{site.base}/play" and await page.locator("#count").inner_text() == "1"
+    await go("forward")
+    await page.wait_for_url(f"{site.base}/next")
     await _read(session, "go", "(window.stamp = 1)")
     async with page.expect_navigation():
         await go("reload")

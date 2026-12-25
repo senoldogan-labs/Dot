@@ -2031,7 +2031,9 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   its release and let go at once if a batch fails, else at the hold's end. A link pressed with one opens in a tab of its
   own, which is the chat's as any tab its pages open is. ⋯ has Back, Forward and Reload (`go` events:
   where there is nowhere to go nothing happens, and the answer of a form is reloaded by its address, never sent again),
-  turning the screen and the chat's other runs. All of it goes as `POST /input` batches. Hand back is `POST /handback`; a
+  turning the screen and the chat's other runs. Back is one step from where the tab stands, and what is typed or
+  tapped behind it waits until the page gone back to has begun. When that has not come in 3 seconds it is left out: the
+  answer says `"left_out": true`, and the phone drops what it still has waiting (item 4205). All of it goes as `POST /input` batches. Hand back is `POST /handback`; a
   Mac older than the phone refuses a `go` or a modifier with its 422. A
   correction of words is one `{"kind": "correct", "erased", "text"}` event, sent once the Mac's answers say
   `"corrects": true` (to a Mac before item 4175, Backspaces and text as before): the page takes it only in the field
