@@ -466,10 +466,12 @@ verify_answer_paths = false
 # unless a call that reaches beyond the Mac (pays, sends, posts, uploads, releases), or one whose kind cannot be
 # told (a click on the screen or in the browser), was cut while it ran (item
 # 1854); a run of a dotx command never. A run the owner stopped (Ctrl-C too), a run another run started, a run that
-# was itself resumed and a run after which the thread went on are never resumed on their own. "safe" also tries
+# was itself resumed and a run after which the thread went on are not resumed by this restart rule. "safe" also tries
 # once more, at once, a run of the owner's that a passing error of the model service ended (a provider error, a
 # timeout) when it had made no tool call with a side effect and left no call without a result, so nothing it did is
-# done twice; the try is a resumed run and is not tried again, and every other end waits for the owner (item 3251).
+# done twice; that retry is not tried again (item 3251). When the Claude plan's limit ends a task the owner started
+# in the app and names a reset, "safe" can continue it a minute after the reset. The owner can cancel it. A further
+# automatic continuation needs a tool step; at most five go in a row (item 4066).
 # "safe" by default since item 248, on the owner's word; "off" leaves every such run to the owner.
 resume = "safe"
 resume_within_s = 1800
@@ -1310,7 +1312,7 @@ max_minutes = 15
 
 [updates]
 # Dot keeps the programs it runs up to date (docs/daemon.md "Programs kept up to date", item 2488): Claude Code (to npm's
-# stable tag), OpenCode (below 2.0.0, as OpenCode 2 drops the API Dot speaks) and Firecrawl Local (crates.io), each with
+# stable tag), OpenCode (below 3.0.0; Dot speaks to the 2.x server) and Firecrawl Local (crates.io), each with
 # the way it was installed (npm, Claude Code's own installer, cargo), as you and never with sudo. Once a day at time
 # (HH:MM in [scheduler] timezone, or "off": no check either) it reads each one's installed and newest version; with auto
 # it installs a newer one once no task works, the plugin scout is idle, and the emergency stop is off, checks it and puts the

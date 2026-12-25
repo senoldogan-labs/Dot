@@ -1103,6 +1103,20 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(row.exists, "the list gave way to the helper's chat")
     }
 
+    @MainActor
+    func testSplitAndHoldHistoryOpensTheChildChat() {
+        let app = launch("n2-task-history", defaults: ["-showSteps", "NO", "-stepsOverrides", "{}"])
+        let split = app.buttons["taskHistory.beside"]
+        XCTAssertTrue(split.waitForExistence(timeout: 10))
+        XCTAssertEqual(split.label, "Started in a chat of its own")
+        XCTAssertTrue(app.staticTexts["You held this task"].exists)
+        XCTAssertTrue(app.staticTexts["The task goes on"].exists)
+        let child = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You: Compare hotels near the station")).firstMatch
+        XCTAssertFalse(child.exists)
+        split.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5), "the existing child chat, not the run that emitted the split")
+    }
+
     /// Item 2760 (the owner's shot of 2026-12-07): a work order's hand-back is one line laid out as the chat's other
     /// cards, the bot's face, the line on one line, the chevron beside it; opened, the bot's words are drawn with the
     /// chat's Markdown (bold and a list), no "**" left.

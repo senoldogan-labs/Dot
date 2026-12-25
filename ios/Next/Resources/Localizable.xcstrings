@@ -24145,6 +24145,17 @@
         }
       }
     },
+    "Started in a chat of its own": {
+      "comment": "Chat: opens the separate chat that started beside this task",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrı bir sohbette başladı"
+          }
+        }
+      }
+    },
     "Starting": {
       "comment": "Status word: a run is starting",
       "localizations": {
@@ -27138,6 +27149,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Görev başarısız oldu."
+          }
+        }
+      }
+    },
+    "The task goes on": {
+      "comment": "Chat: a message or taking back the hold let this task continue",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev devam ediyor"
           }
         }
       }
@@ -30947,6 +30969,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarayıcısı sende"
+          }
+        }
+      }
+    },
+    "You held this task": {
+      "comment": "Chat: the owner paused this task with a reaction",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu görevi beklettin"
           }
         }
       }

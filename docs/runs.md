@@ -760,7 +760,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   is it a request of its own (another task, question or topic), or part of the work under way (a correction, an
   addition, a detail, an answer, a change of plan, a stop or a thanks)? One of its own starts at once in a chat of its
   own, with the choices it was sent with, and the chat at work shows a line, *Started in a chat of its own*, that leads
-  to it, as the toast that says so does; the request never waits for the work under way. The question holds your two
+  to it. The line remains when you reopen this part of the chat, even with steps hidden. A task already
+  shown inline keeps its own link instead. The request never waits for the work under way. The question holds your two
   messages and nothing the run read. When it is part of the work, when it cannot be told, when the main model fails or
   does not answer in 5 seconds, and for a message to an agent's chat, a team's (it works as the team),
   one held by a ✋, one for a single
@@ -1035,12 +1036,15 @@ draws no line for it, in that run or in the turns before a later one: the chips 
   before the note is told is never told; one taken back after tells the run "go on as you were". A 📌 tells the run
   nothing.
 - A ✋ is told at once. The run holds before its next step (a tool at work finishes first, as for any message): the
-  conversation says so ("You held the task (✋): it waits for your next message."), and the composer sends
+  conversation keeps the line *You held this task*, and the composer sends
   what you write to the run at once, not into the queue behind a run that waits for it. The hold ends when you
   write to the run (a message of yours, the answer to a question it left, a queued reaction you send on into it
   from the queue sheet, a message sent to the chat from another device: it waits in the queue as any does,
   and the run goes on), when you take the ✋ back, or when you stop the run; the queued reaction's **Send now** stops
-  the held run and starts the reaction as the chat's next run (item 2106). A run held and forgotten stops after `[reactions]
+  the held run and starts the reaction as the chat's next run (item 2106). *The task goes on* follows a hold when
+  your message or taking back the reaction releases it, not when the run stops. Both lines remain with steps hidden
+  and when you reopen that part of the chat. A standalone note about the reaction need not repeat the line; a
+  note about several reactions is kept, since it also tells other feedback. A run held and forgotten stops after `[reactions]
   hold_minutes` (60): it ends cancelled, as one you stop does, with a result that says why and what it did kept in
   the chat, so that held runs never keep the places the daemon has for runs (`[agent] max_concurrent_runs`). The
   time it waits counts toward the run's limits as the wait for an answer does. A run on one of OpenCode's models

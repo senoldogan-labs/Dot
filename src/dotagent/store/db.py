@@ -5932,6 +5932,27 @@ class Store:
         )
         return [_event(row) for row in rows]
 
+    async def task_transitions_for_runs(self, run_ids: Sequence[str], limit: int) -> list[EventRecord]:
+        """At most ``limit`` side starts and hold changes on this page, newest first in selection, oldest first
+        in the result. A release and its own hold take two slots at the release's place; neither is split off at
+        the cut. The budget is separate from the page's files, cards and owner messages (item 4183)."""
+        if not run_ids:
+            return []
+        marks = ", ".join("?" for _ in run_ids)
+        # Rank the two ids of a pair together, counting both before the cut; read payloads only for kept ids.
+        rows = await self._all(
+            f"WITH recent AS MATERIALIZED (SELECT id, run_id, kind FROM events WHERE run_id IN ({marks})"
+            " AND kind IN ('started_beside', 'reaction_hold', 'reaction_hold_ended') ORDER BY id DESC LIMIT ?),"
+            " wanted(id, priority) AS (SELECT id, id FROM recent UNION ALL SELECT (SELECT MAX(h.id) FROM events h"
+            " WHERE h.run_id = r.run_id AND h.kind = 'reaction_hold' AND h.id < r.id), r.id"
+            " FROM recent r WHERE r.kind = 'reaction_hold_ended'),"
+            " ranked AS (SELECT id, COUNT(*) OVER (ORDER BY MAX(priority) DESC RANGE BETWEEN UNBOUNDED PRECEDING"
+            " AND CURRENT ROW) AS slots FROM wanted WHERE id IS NOT NULL GROUP BY id)"
+            " SELECT e.* FROM ranked JOIN events e ON e.id = ranked.id WHERE slots <= ? ORDER BY e.id",
+            (*run_ids, limit, limit),
+        )
+        return [_event(row) for row in rows]
+
     async def lane_events_for_runs(self, run_ids: Sequence[str]) -> list[EventRecord]:
         """What a chat draws of its tasks' runs beside their pages and cards (item 4043), in stored order: the files a
         run's message carried, the owner's own words steered into it (one that vouches for nothing is a note), the

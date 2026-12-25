@@ -134,6 +134,8 @@
         /// work, with words sent on to it and words waiting for it; one that waits for the owner; one that failed. No run
         /// of the chat's own works, so the composer's Stop is the tasks'.
         case taskLines = "n2-task-lines"
+        /// A reopened chat with a split, a hold and its release; the split opens the other fixture chat (item 4183).
+        case taskHistory = "n2-task-history"
         /// The same chat, arrived at as by the waiting task's notification: its line in the chat and its sheet open, with
         /// the question, no message box and the sheet's own Stop.
         case taskSheet = "n2-task-sheet"
@@ -295,6 +297,16 @@
                 )?.timeIntervalSince1970
             }
             let freshness: Freshness = self == .deleted ? .deleted : self == .offline || self == .loadingChat ? .empty : self == .offlineSaved ? .cached : .live
+            if self == .taskHistory {
+                let shown: String = """
+                    [{"id":10,"run_id":"run_trip","ts":\(now - 50),"kind":"started_beside","data":{"thread_id":"thr_hotel","run_id":"run_hotel"}},
+                     {"id":11,"run_id":"run_trip","ts":\(now - 40),"kind":"reaction_hold","data":{"step":2}},
+                     {"id":12,"run_id":"run_trip","ts":\(now - 20),"kind":"reaction_hold_ended","data":{"reason":"released","held_s":20}}]
+                    """
+                snapshot.chats[Self.thread] = historyChat(Self.thread, run: "run_trip", goal: "Find a train to Oulu", shown: shown, now: now)
+                snapshot.chats["thr_hotel"] = historyChat("thr_hotel", run: "run_hotel", goal: "Compare hotels near the station", shown: "[]", now: now)
+                return snapshot
+            }
             if self == .team {
                 snapshot.chats[Self.thread] = TeamChat.chat(now: now)
                 snapshot.list = ListProjection.drawn(rows: decode(rowsJSON(now: now)))
@@ -548,6 +560,17 @@
                     #"{"id":7,"run_id":"run_a","ts":\#(at + 240),"kind":"steer","data":{"text":"And a window seat"}}"#,
                     #"{"id":8,"run_id":"run_a","ts":\#(at + 250),"kind":"steer","data":{"text":"In the quiet carriage if there is one left, please"}}"#,
                 ].joined(separator: ",") + "]"
+        }
+
+        private func historyChat(_ thread: String, run: String, goal: String, shown: String, now: Double) -> ChatProjection {
+            let record = taskRunJSON(run, thread, goal, now: now, started: 60, ended: 10, status: "done")
+            let json = """
+                {"revision":1,"thread":{"id":"\(thread)","title":"\(goal)","source":"phone","created_at":\(now - 60),"updated_at":\(now),"agent_id":null},
+                 "summary":null,"runs":[\(record)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},
+                 "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],"shown_events":\(shown)}
+                """
+            return ChatProjection.drawn(view: decode(json), events: [], freshness: .live)
         }
 
         /// The view of `runs` as a chat with nothing waiting.

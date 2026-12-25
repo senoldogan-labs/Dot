@@ -174,13 +174,20 @@ func placing(_ rows: [TaskRow], among blocks: [(at: Double, items: [TranscriptIt
     return out + rows[next...].map(\.item)
 }
 
-/// `items`, a run's rows, without the note that a task of this chat ended: the chat draws the task itself.
+/// Hide a result notice for this chat's tasks, and a start link only when its destination already has an inline task line.
 func withoutOwnTaskNotes(_ items: [TranscriptItem], in chat: ChatProjection) -> [TranscriptItem] {
     guard chat.drawsTasks else { return items }
     let lanes: Set<String> = Set((chat.view?.tasks?.tasks ?? []).filter { !$0.own }.map(\.threadId)).union(chat.taskRuns.map(\.threadId))
+    let drawn: Set<String> = Set(items.compactMap { item in
+        guard case .task(_, let line) = item else { return nil }
+        return line.thread
+    })
     return items.filter { item in
-        guard case .taskResult(_, _, let thread) = item else { return true }
-        return !lanes.contains(thread)
+        switch item {
+        case .taskResult(_, _, let thread): !lanes.contains(thread)
+        case .startedBeside(_, let thread): !drawn.contains(thread)
+        default: true
+        }
     }
 }
 
