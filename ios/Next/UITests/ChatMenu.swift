@@ -5,9 +5,13 @@ import XCTest
 func chatMenuLine(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
     let menus: XCUIElementQuery = app.buttons.matching(identifier: "botChat.menu")
     XCTAssertTrue(menus.firstMatch.waitForExistence(timeout: 20), "the chat's ⋯ menu")
-    // A chat in a sheet stands over another one, whose menu cannot be tapped.
-    (menus.allElementsBoundByIndex.first { $0.isHittable } ?? menus.firstMatch).tap()
     let line: XCUIElement = app.buttons[identifier]
-    XCTAssertTrue(line.waitForExistence(timeout: 5), "\(identifier) in the ⋯ menu")
+    // A sheet that stands over the chat, or is still closing, takes the first tap: it closes and no menu opens.
+    for _ in 0..<2 {
+        // A chat in a sheet stands over another one, whose menu cannot be tapped.
+        (menus.allElementsBoundByIndex.first { $0.isHittable } ?? menus.firstMatch).tap()
+        if line.waitForExistence(timeout: 5) { break }
+    }
+    XCTAssertTrue(line.exists, "\(identifier) in the ⋯ menu")
     return line
 }

@@ -31,7 +31,7 @@ final class VaultUITests: XCTestCase {
     }
 
     func testALoginIsAddedChangedAndDeletedAfterAConfirmation() {
-        let app: XCUIApplication = launch("settings-vault", extra: [])
+        let app: XCUIApplication = launch("settings-vault", extra: ["-DotFastUITests"])
         XCTAssertTrue(app.staticTexts["Logins · 1"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["github.com, senol"].exists, "a login by its site over its username")
         shot(app, "vault-list")
@@ -71,7 +71,7 @@ final class VaultUITests: XCTestCase {
     }
 
     func testACardIsCheckedAsItIsTyped() {
-        let app: XCUIApplication = launch("settings-vault", extra: [])
+        let app: XCUIApplication = launch("settings-vault", extra: ["-DotFastUITests"])
         XCTAssertTrue(app.buttons["vault.new"].waitForExistence(timeout: 10))
         app.buttons["vault.new"].tap()
         app.buttons["Card"].tap()
@@ -90,7 +90,7 @@ final class VaultUITests: XCTestCase {
     }
 
     func testTheSearchFindsByAnyWordAndSaysWhenNothingMatches() {
-        let app: XCUIApplication = launch("settings-vault", extra: [])
+        let app: XCUIApplication = launch("settings-vault", extra: ["-DotFastUITests"])
         let search: XCUIElement = app.searchFields["Search the vault"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
@@ -103,7 +103,7 @@ final class VaultUITests: XCTestCase {
 
     /// The empty page at the largest accessibility text size: its words are whole and inside the window.
     func testTheEmptyVaultSaysHowToAddAtTheLargestTextSize() {
-        let app: XCUIApplication = launch("settings-vault-empty", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app: XCUIApplication = launch("settings-vault-empty", extra: ["-DotFastUITests", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let title: XCUIElement = app.staticTexts["Nothing saved yet"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         let detail: XCUIElement = app.staticTexts["Add a login, a card or contact details with New item."]

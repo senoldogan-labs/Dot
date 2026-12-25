@@ -11,8 +11,8 @@
 #
 # Native pull requests compile only. A push checks the engine and build, but not again what the pull request it merged
 # already passed over exactly the same files (scripts/built_tree.py, item 4173). After ten merges a repository
-# dispatch runs chat1 and settings with two focused navigation checks. Only scheduled and manual runs
-# cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix when enabled on main, on
+# dispatch runs chat1 (including ChatSettingsUITests) and settings with two focused navigation checks. Only scheduled
+# and manual runs cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix when enabled on main, on
 # Dot's Macs while DOT_MACS is `true`. The runner hook accepts scheduled and manual events, never repository dispatch.
 # A pull request starts this workflow whatever it changes (the selector reads the files). A
 # push starts it for the paths below: ios/, this file, the daemon's sync contract the engine's tests read
@@ -394,8 +394,9 @@ jobs:
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
           case "$PART" in
-            chat1|chat2|chat3) ONLY=$(python3 scripts/ios_chat_shards.py only "$PART") ;;
-            settings) ONLY="-only-testing:DotNextTests -only-testing:DotNextUITests/ChatSettingsUITests -only-testing:DotNextUITests/SettingsUITests -only-testing:DotNextUITests/VaultUITests" ;;
+            chat1) ONLY="$(python3 scripts/ios_chat_shards.py only "$PART") -only-testing:DotNextUITests/ChatSettingsUITests" ;;
+            chat2|chat3) ONLY=$(python3 scripts/ios_chat_shards.py only "$PART") ;;
+            settings) ONLY="-only-testing:DotNextTests -only-testing:DotNextUITests/SettingsUITests -only-testing:DotNextUITests/VaultUITests" ;;
             chat-detail) ONLY="-only-testing:DotNextUITests/AccessibilityAuditUITests -only-testing:DotNextUITests/ChoiceCardUITests -only-testing:DotNextUITests/InspectorSheetUITests" ;;
             settings-detail) ONLY="-only-testing:DotNextUITests/GlobalSettingsUITests -only-testing:DotNextUITests/ReachSettingsUITests -only-testing:DotNextUITests/SettingsDesignUITests -only-testing:DotNextUITests/ThemeUITests -only-testing:DotNextUITests/ToolsSettingsUITests" ;;
             controls) ONLY="-only-testing:DotNextUITests/SettingsControlsUITests/testEveryControlOfTheNativePagesDoesSomething" ;;

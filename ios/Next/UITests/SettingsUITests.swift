@@ -96,10 +96,16 @@ final class SettingsUITests: XCTestCase {
 
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
         let chat: XCUIElement = app.buttons["settings.chat"]
-        for _ in 0..<6 where !chat.isHittable { app.swipeUp() }
+        for _ in 0..<6 {
+            if chat.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(chat.isHittable)
         chat.tap()
-        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            if choice.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         XCTAssertEqual(choice.value as? String, "Start a follow-up", "the choice from a fresh read, not the optimistic tap")
         let followUps: XCUIElement = app.switches["reactions.followUps"]
@@ -180,7 +186,10 @@ final class SettingsUITests: XCTestCase {
         let app: XCUIApplication = launch("settings-connect-apps")
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
         let phone: XCUIElement = app.buttons["iPhone apps"].firstMatch
-        for _ in 0..<4 where !phone.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        for _ in 0..<4 {
+            if phone.isHittable { break }
+            app.scrollViews.firstMatch.swipeLeft()
+        }
         XCTAssertTrue(phone.exists)
         phone.tap()
         XCTAssertTrue(app.buttons["access.contacts"].waitForExistence(timeout: 5))
@@ -189,7 +198,10 @@ final class SettingsUITests: XCTestCase {
 
         app.buttons["All"].firstMatch.tap()
         let plugins: XCUIElement = app.buttons["connect.managePlugins"]
-        for _ in 0..<10 where !plugins.isHittable { app.swipeUp() }
+        for _ in 0..<10 {
+            if plugins.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(plugins.isHittable)
         plugins.tap()
         XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
@@ -235,10 +247,17 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(access.label.contains("1 to check"), access.label)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scheduled tasks")).firstMatch.exists)
         var seen: Set<String> = []
-        for _ in 0..<6 {
-            seen.formUnion(app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map { $0.label })
-            app.scrollViews.firstMatch.swipeUp()
+        let list = app.scrollViews.firstMatch
+        // Every fixture build has the debug Gallery row after the last Settings section. Keep reading the
+        // intervening rows as before, but stop scrolling once that positive end-of-list marker is visible.
+        let end = app.buttons["settings.gallery"]
+        for _ in 0..<8 {
+            seen.formUnion(list.buttons.allElementsBoundByIndex.map { $0.label })
+            if end.isHittable { break }
+            list.swipeUp()
         }
+        seen.formUnion(list.buttons.allElementsBoundByIndex.map { $0.label })
+        XCTAssertTrue(end.isHittable, "the whole Settings list was reached")
         for gone in ["Permissions", "Dot's computer", "Memory", "Vault", "Installed plugins"] {
             XCTAssertFalse(seen.contains { $0 == gone || $0.hasPrefix(gone + ",") }, "\(gone) has a row of its own: \(seen.sorted())")
         }
@@ -336,7 +355,10 @@ final class SettingsUITests: XCTestCase {
         let app = launch("settings-system")
         let rows = app.descendants(matching: .any)
         let first = rows["system.service.managed"].firstMatch
-        for _ in 0..<4 where !first.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<4 {
+            if first.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         for id in ["system.service.managed", "system.service.job", "system.service.watchdog", "system.service.noRestart"] {
             XCTAssertTrue(rows[id].firstMatch.waitForExistence(timeout: 10), id)
         }
@@ -368,15 +390,31 @@ final class SettingsUITests: XCTestCase {
     /// and the licences but not Diagnostics or Speed. Switched on in General, through the Mac, they are listed.
     func testDeveloperModeListsTheTechnicalPagesOnlyWhileOn() {
         let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = ["-developerMode", "NO", "-DotNextScene", "settings-home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-developerMode", "NO", "-DotNextScene", "settings-home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-DotFastUITests"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 15))
         func row(_ label: String) -> XCUIElement {
             app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
         }
-        func open(_ label: String) {
+        // Returning from a pushed page can leave the root scrolled past General. Reveal the actual row in either
+        // direction and stop as soon as it can be used; do not make a fixed trip to the bottom on every return.
+        func reveal(_ target: XCUIElement, towardStart: Bool = false) {
+            let list = app.scrollViews.firstMatch
+            for _ in 0..<8 {
+                if target.isHittable { break }
+                let location = target.exists ? target.frame : .zero
+                let above = location.isEmpty ? towardStart : location.midY < list.frame.midY
+                if above {
+                    list.swipeDown()
+                } else {
+                    list.swipeUp()
+                }
+            }
+            XCTAssertTrue(target.isHittable, "the Settings row is reachable")
+        }
+        func open(_ label: String, towardStart: Bool = false) {
             let target: XCUIElement = row(label)
-            for _ in 0..<8 where !(target.exists && target.isHittable) { app.scrollViews.firstMatch.swipeUp() }
+            reveal(target, towardStart: towardStart)
             target.tap()
             XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 5), label)
         }
@@ -391,22 +429,26 @@ final class SettingsUITests: XCTestCase {
         for hidden in ["Diagnostics", "Speed"] { XCTAssertFalse(app.buttons[hidden].exists, "\(hidden) is developer mode's") }
         XCTAssertFalse(app.staticTexts["This phone's performance"].exists)
         back()
-        for _ in 0..<8 { app.scrollViews.firstMatch.swipeUp() }
+        // The DEBUG Gallery is after the System rows, whether developer mode is on or off. Reach it before
+        // checking the two absent rows so a still-unseen section cannot make the negative assertions pass.
+        reveal(app.buttons["settings.gallery"])
         XCTAssertTrue(row("Maintenance").exists)
         XCTAssertFalse(row("Health and version").exists, "Health and version is developer mode's")
         XCTAssertFalse(app.buttons["settings.problems"].exists, "Problems is developer mode's")
 
-        open("General")
+        open("General", towardStart: true)
         let developer: XCUIElement = app.switches["general.developerMode"]
-        for _ in 0..<8 where !(developer.exists && developer.isHittable) { app.scrollViews.firstMatch.swipeUp() }
+        reveal(developer)
         XCTAssertEqual(developer.value as? String, "0", "off at first")
         developer.tap()
-        let on: XCTestExpectation = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: developer)
+        // The switch's optimistic value alone is not the Mac's receipt. Wait until it is usable again before
+        // returning to the root, rather than relying on eight slow swipes to cover that write.
+        let on: XCTestExpectation = expectation(for: NSPredicate(format: "value == '1' AND isEnabled == true"), evaluatedWith: developer)
         XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "the switch turned and the Mac took it")
         back()
-        for _ in 0..<8 { app.scrollViews.firstMatch.swipeUp() }
+        reveal(row("Health and version"))
         XCTAssertTrue(row("Health and version").waitForExistence(timeout: 5), "listed once developer mode is on")
-        open("Maintenance")
+        open("Maintenance", towardStart: true)
         XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 10), "Maintenance lists Diagnostics")
     }
 
@@ -414,7 +456,10 @@ final class SettingsUITests: XCTestCase {
         let app = launch("settings-home")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let backups = app.buttons["settings.backups"]
-        for _ in 0..<8 where !backups.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<8 {
+            if backups.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(backups.isHittable)
         backups.tap()
         let rows = app.descendants(matching: .any)
@@ -483,11 +528,17 @@ final class SettingsUITests: XCTestCase {
         let app: XCUIApplication = launch("settings-access")
         let plugins: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Plugins,")).firstMatch
         XCTAssertTrue(plugins.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !plugins.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<4 {
+            if plugins.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         plugins.tap()
         XCTAssertTrue(app.navigationBars["Connect apps"].waitForExistence(timeout: 10))
         let manage: XCUIElement = app.buttons["connect.managePlugins"]
-        for _ in 0..<10 where !manage.isHittable { app.swipeUp() }
+        for _ in 0..<10 {
+            if manage.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(manage.isHittable)
         manage.tap()
         XCTAssertTrue(app.navigationBars["Plugins"].waitForExistence(timeout: 5))
@@ -512,7 +563,10 @@ final class SettingsUITests: XCTestCase {
     func testProblemsShowsTheBookAndLooksOnlyOnRequest() {
         let app = launch("settings-home")
         let page = app.buttons["settings.problems"]
-        for _ in 0..<8 where !page.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<8 {
+            if page.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         page.tap()
         let problem = app.buttons["settings.problems.problem.prb_open"]
         XCTAssertTrue(problem.waitForExistence(timeout: 5))
@@ -856,7 +910,10 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(failed.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Try again"].exists)
         let history: XCUIElement = app.descendants(matching: .any)["schedule.historyRuns"].firstMatch
-        for _ in 0..<4 where !history.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<4 {
+            if history.isHittable { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(history.exists)
         let unknown = "Use Mac setting (value unavailable)"
         XCTAssertTrue(history.label.contains(unknown) || (history.value as? String) == unknown, history.debugDescription)

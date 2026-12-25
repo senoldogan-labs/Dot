@@ -7,7 +7,9 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
@@ -29,21 +31,34 @@ def _load(name: str) -> ModuleType:
 ui_ci = _load("ui_ci")
 
 
-def _workflow_parts() -> dict[str, set[str]]:
-    """The UI test classes each part of ios.yml names with `-only-testing:DotNextUITests/<Class>`."""
+def _workflow_selectors() -> dict[str, list[str]]:
+    """Run exactly the shared shell selector, stopping before xctestrun discovery or any native command."""
     run = next(
         step["run"]
         for step in yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]["tests"]["steps"]
         if step.get("name") == "Test"
     )
-    held: dict[str, set[str]] = {}
-    for line in run.splitlines():
-        found = re.match(r"\s*([\w|-]+)\) ONLY=", line)
-        if found is None:
-            continue
-        for part in found.group(1).split("|"):
-            held[part] = set(re.findall(r"-only-testing:DotNextUITests/(\w+)", line))
+    selection, marker, _ = run.partition('run=$(ls "$RUNNER_TEMP"')
+    assert marker, "selector boundary moved: no native command should be run by this test"
+    held: dict[str, list[str]] = {}
+    for part in ui_ci.IOS_PARTS:
+        output = subprocess.check_output(
+            ["bash", "-ec", selection + '\nprintf "%s\\n" "$ONLY"'],
+            cwd=_ROOT,
+            env={**os.environ, "PART": part},
+            text=True,
+        )
+        flags = shlex.split(output)
+        assert flags and all(flag.startswith("-only-testing:") for flag in flags), part
+        held[part] = [flag.removeprefix("-only-testing:") for flag in flags]
     return held
+
+
+def _workflow_parts() -> dict[str, set[str]]:
+    return {
+        part: {selector.split("/")[1] for selector in selectors if selector.startswith("DotNextUITests/")}
+        for part, selectors in _workflow_selectors().items()
+    }
 
 
 def test_the_classes_the_script_maps_are_the_ones_the_workflow_runs_in_each_part() -> None:
@@ -53,11 +68,55 @@ def test_the_classes_the_script_maps_are_the_ones_the_workflow_runs_in_each_part
         for part in parts:
             mapped.setdefault(part, set()).add(name)
     for part, classes in held.items():
-        if part in {"chat1", "chat2", "chat3"}:
-            assert mapped[part] == {"ChatUITests"}
-            continue
         assert mapped[part] == classes, part
     assert set(mapped) == set(held)
+
+
+def test_rebalanced_batch_and_whole_routes_keep_every_previous_selector_once() -> None:
+    """Whole classes and independently declared ChatUITests still run once, including the two appended controls."""
+    shards = _load("ios_chat_shards")
+    held = _workflow_selectors()
+    ui = "DotNextUITests/"
+    controls = ui + "SettingsControlsUITests/"
+    settings = [
+        "DotNextTests",
+        ui + "SettingsUITests",
+        ui + "VaultUITests",
+        controls + "testProfileAndGeneralOpenDifferentPages",
+        controls + "testOpeningThisMacLoadsThePaymentPasskeys",
+    ]
+    # The balanced part keeps every ChatUITests test already assigned to chat1, plus the complete moved class.
+    first_chat = [ui + f"ChatUITests/{test}" for test in shards.SHARDS["chat1"]]
+    assert Counter(held["chat1"]) == Counter([*first_chat, ui + "ChatSettingsUITests"])
+    assert Counter(held["settings"]) == Counter(settings)
+    jobs = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]
+    batch = jobs["batch"]["strategy"]
+    assert batch["max-parallel"] == 2 and batch["fail-fast"] is False
+    assert Counter(test for part in batch["matrix"]["part"] for test in held[part]) == Counter(
+        [*first_chat, ui + "ChatSettingsUITests", *settings]
+    )
+    whole = [
+        *settings,
+        ui + "ChatSettingsUITests",
+        *(ui + f"ChatUITests/{test}" for test in shards.chat_tests(_ROOT)),
+        controls + "testEveryControlOfTheNativePagesDoesSomething",
+        controls + "testEveryRowOfSettingsOpensItsPage",
+        *(
+            ui + name
+            for name in (
+                "AccessibilityAuditUITests",
+                "ChoiceCardUITests",
+                "InspectorSheetUITests",
+                "GlobalSettingsUITests",
+                "ReachSettingsUITests",
+                "SettingsDesignUITests",
+                "ThemeUITests",
+                "ToolsSettingsUITests",
+                "HomeUITests",
+            )
+        ),
+    ]
+    assert Counter(test for selectors in held.values() for test in selectors) == Counter(whole)
 
 
 def test_every_ui_test_class_of_the_app_is_run_by_a_part_or_by_none_on_purpose() -> None:
@@ -102,9 +161,13 @@ def test_home_runs_in_the_rows_part_of_the_night() -> None:
 def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:
     # #2244 moved Devices in Settings and broke SettingsControlsUITests, which only the night ran.
     settings = ui_ci.ios_parts(["ios/Next/Settings/SettingsRoot.swift", "ios/Next/UITests/SettingsUITests.swift"])
-    assert {"controls", "rows", "settings", "settings-detail"} == set(settings)
+    assert {"controls", "rows", "settings", "settings-detail", "chat1"} == set(settings)
     assert ui_ci.ios_parts(["ios/Next/UITests/ChatUITests+Open.swift"]) == ["chat3", "chat2", "chat1"]
+    assert ui_ci.ios_parts(["ios/Next/UITests/ChatPictureUITests.swift"]) == ["chat3", "chat2", "chat1"]
     assert ui_ci.ios_parts(["ios/Next/UITests/ChoiceCardUITests.swift"]) == ["chat-detail"]
+    assert ui_ci.ios_parts(["ios/Next/UITests/ChatSettingsUITests.swift"]) == ["chat1"]
+    assert ui_ci.ios_parts(["ios/Next/UITests/SettingsControlsUITests.swift"]) == ["controls", "settings", "rows"]
+    assert ui_ci.ios_parts(["ios/Next/Resources/Localizable.xcstrings"]) == ["settings", "chat1"]
     assert ui_ci.ios_parts(["ios/Next/Tests/SettingsWordsTests.swift"]) == ["settings"]
     assert ui_ci.ios_parts(["ios/DotEngine/Sources/DotEngine/Wire/DaemonAPI.swift"]) == ["settings", "chat1"]
     assert ui_ci.ios_parts(["ios/Next/scripts/translations_tr.py", "ios/Next/UITests/WatchLiveUITests.swift"]) == []
@@ -114,19 +177,20 @@ def test_an_iphone_change_runs_the_parts_that_hold_what_it_changes() -> None:
     assert ui_ci.ios_parts(["docs/phone.md", "roadmap/3039.md"]) == []
 
 
-def test_a_settings_page_runs_the_parts_that_reach_it_and_not_all_four() -> None:
-    four = ["controls", "settings", "settings-detail", "rows"]
-    # The list's own files, the fixture, what pages share and a file added since build or feed every page: all four.
+def test_a_settings_page_runs_the_parts_that_reach_it_and_not_all_five() -> None:
+    shared = ["controls", "settings", "settings-detail", "chat1", "rows"]
+    # The list's own files, the fixture, what pages share and a file added since build or feed every page: all five.
     for path in ("SettingsRoot", "SettingsKit", "SettingsPrefs", "SettingsFixture", "ModelPicker", "AFileAddedSince"):
-        assert ui_ci.ios_parts([f"ios/Next/Settings/{path}.swift"]) == four, path
+        assert ui_ci.ios_parts([f"ios/Next/Settings/{path}.swift"]) == shared, path
     assert ui_ci.ios_parts(["ios/Next/Settings/VaultPages.swift"]) == ["settings", "rows"]
+    assert ui_ci.ios_parts(["ios/Next/Settings/VoicePage.swift"]) == ["settings", "chat1", "rows"]
     assert ui_ci.ios_parts(["ios/Next/Settings/KeysPages.swift"]) == ["controls", "settings", "rows"]
     assert ui_ci.ios_parts(["ios/Next/Settings/ChannelsPage.swift"]) == ["settings", "settings-detail", "rows"]
     # Two files run the parts of both.
     both = ["ios/Next/Settings/VaultPages.swift", "ios/Next/Settings/ChannelsPage.swift"]
     assert ui_ci.ios_parts(both) == ["settings", "settings-detail", "rows"]
     # A page file of the narrowed table that was moved or renamed is no longer narrowed: the table names files.
-    assert ui_ci.ios_parts(["ios/Next/Settings/Vault/VaultPages.swift"]) == four
+    assert ui_ci.ios_parts(["ios/Next/Settings/Vault/VaultPages.swift"]) == shared
 
 
 def _read(path: str) -> str:
@@ -210,10 +274,10 @@ def test_every_part_costs_the_minutes_the_night_measured() -> None:
     assert set(ui_ci.IOS_PART_MINUTES) == set(ui_ci.IOS_PARTS)
     assert ui_ci.ios_minutes(["rows"], True) == ui_ci.IOS_BUILD_MINUTES + ui_ci.IOS_PART_MINUTES["rows"]
     assert ui_ci.ios_minutes([], False) == 0.0
-    # A page of Settings that no walker or detail class opens costs the compile, `settings` and `rows`, not all four.
-    four = ui_ci.ios_minutes(ui_ci.ios_parts(["ios/Next/Settings/SettingsRoot.swift"]), True)
+    # A page of Settings that no walker or detail class opens costs the compile, `settings` and `rows`, not all five.
+    shared = ui_ci.ios_minutes(ui_ci.ios_parts(["ios/Next/Settings/SettingsRoot.swift"]), True)
     page = ui_ci.ios_minutes(ui_ci.ios_parts(["ios/Next/Settings/VaultPages.swift"]), True)
-    assert (four, page) == (95.5, 45.5)
+    assert (shared, page) == (117.5, 45.5)
 
 
 def test_the_smoke_tests_run_on_macos_for_the_macos_only_files_the_gate_selected() -> None:

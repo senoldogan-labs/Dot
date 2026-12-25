@@ -223,17 +223,19 @@ Next/scripts/check_strings.sh /tmp/dotnext-dd
 `.github/workflows/ios.yml` runs the above on GitHub's macOS runners, so the Mac does not have to: `engine`
 (`swift test`), `build` (XcodeGen, one `build-for-testing`, the String Catalog check, and the check that every
 `ChatUITests` test is in one of the chat's shards, `scripts/ios_chat_shards.py`), `tests (chat1)`, `tests (chat2)`,
-`tests (chat3)` (`ChatUITests`' 55 tests dealt three ways, about 12 1/2 minutes of tests each, item 2680),
-`tests (settings)`, `tests (controls)` and `tests (rows)` (the unit and UI tests from that build: each test of
-`SettingsControlsUITests` 16-27 minutes on the runner, so each has a part of its own, and `settings` holds the unit tests
-with `ChatSettingsUITests`, `SettingsUITests` and `VaultUITests`), `tests (chat-detail)` and
+`tests (chat3)` (`ChatUITests` dealt three ways, item 2680; `chat1` also holds all of `ChatSettingsUITests`, item 4206),
+`tests (settings)`, `tests (controls)` and `tests (rows)` (the unit and UI tests from that build: the two long walks of
+`SettingsControlsUITests` each have a part of their own, and `settings` holds the unit tests with
+`SettingsUITests`, `VaultUITests` and the two focused navigation checks), `tests (chat-detail)` and
 `tests (settings-detail)` (the additional fixture UI suites), `e2e` (`scripts/e2e_settings.sh` against a
 throwaway daemon of the same commit), and `ios`, which passes only when all of them did.
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
   checker gets the `DotNextCI` build without a product upload. The merge script waits for that build.
   For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
-  The latter includes the profile and device navigation checks. Read the batch verdict separately from the night.
+  The latter includes the profile and device navigation checks. The two jobs share the same selectors as the night.
+  A manual `part=settings` now omits the moved class; `part=chat1` runs it. Read the complete batch verdict
+  separately from the night; timing just one of these parts does not time the batch.
   The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
   shards' list runs `engine` and `build` alone (item 2714), and skips the one the merged pull request's run already
   passed over exactly the same files (`scripts/built_tree.py`, item 4173; the `select` job's log says which run, or why
