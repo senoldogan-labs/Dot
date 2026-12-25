@@ -119,7 +119,7 @@ _CHAT_EXTENSIONS: frozenset[str] = frozenset(
 IOS_CANARY: tuple[str, ...] = ("settings", "chat1")
 _IOS_NOT_NATIVE: frozenset[str] = frozenset({"ios/README.md", "ios/Next/README.md"})
 _IOS_NATIVE_FILES: frozenset[str] = frozenset(
-    {".github/workflows/ios.yml", "scripts/ios_chat_shards.py", "scripts/ui_ci.py"}
+    {".github/workflows/ios.yml", "scripts/ios_chat_shards.py", "scripts/settled_times.py", "scripts/ui_ci.py"}
 )
 _IOS_CHAT_FOLDERS: tuple[str, ...] = ("ios/Next/App/", "ios/Next/Components/")
 

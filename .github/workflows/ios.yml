@@ -272,15 +272,41 @@ jobs:
             PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           fi
           cd ios && xcodegen generate
+      # The app is one large module, and compiling all of it took this job ten minutes for a change of one file (item
+      # 4276). Main's last build is put back and Xcode goes on from it, as it does on a developer's Mac: it compiles
+      # what changed since and what depends on that. Xcode knows a source by its time, so the sources first get times
+      # made of what they hold (scripts/settled_times.py), and it is told not to mind that a file lies elsewhere on this
+      # disk. The night builds from nothing, so nothing a kept build hides lives longer than a day. Only main's runs
+      # keep one, which a pull request's cannot change. Not on Dot's own Mac, which has another Xcode.
+      - name: The sources' times
+        if: runner.environment == 'github-hosted'
+        run: |
+          python3 scripts/settled_times.py ios
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+      # At most one an hour, as each takes 330 MB of the 10 GB a repository has; GitHub drops the longest unused first.
+      - name: Name the kept build
+        id: kept
+        run: echo "hour=$(date -u +%F-%H)" >> "$GITHUB_OUTPUT"
+      - name: Main's last build
+        id: last
+        if: ${{ runner.environment == 'github-hosted' && env.FULL != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dd
+          key: app-build-${{ runner.arch }}-${{ env.XCODE }}-${{ steps.kept.outputs.hour }}
+          restore-keys: |
+            app-build-${{ runner.arch }}-${{ env.XCODE }}-
       # Signed ad hoc (`-`): the simulator then gives the app its app group and Keychain group, as on the owner's Mac.
       # arm64 only, with no index store (item 3482): a generic simulator destination has no active architecture, so
       # the build also compiled x86_64, which no runner of these tests uses (every one is Apple silicon); the index is
       # only the editor's. One cold build on a Mac: 73 s before, 42 s.
+      # The SDK's stat cache is off (item 4276): Xcode names it one way on some Macs and another way on others, the name
+      # is an argument of every compile, and Swift's driver compiles everything again when the arguments differ.
       - name: Build DotNext and its tests
         run: |
           xcodebuild build-for-testing -project ios/Dot.xcodeproj -scheme DotNextCI \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
-            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO -showBuildTimingSummary \
             CODE_SIGN_IDENTITY=- -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || {
             grep -E "error:|warning: .*(fatal|failed)" "$RUNNER_TEMP/build.log" | sort -u | head -60
             # A compiler that crashed prints no `error:` line: its numbered notes name the pass and the function.
@@ -290,6 +316,14 @@ jobs:
           sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log" | grep -E "seconds" | head -8
       - name: String Catalog
         run: ios/Next/scripts/check_strings.sh "$RUNNER_TEMP/dd"
+      - name: Keep the build for the next ones
+        if: >-
+          ${{ runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+          && github.ref == 'refs/heads/main' && steps.last.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dd
+          key: app-build-${{ runner.arch }}-${{ env.XCODE }}-${{ steps.kept.outputs.hour }}
       # ChatUITests spans its class and three extensions, so a test added to any of them must be dealt to a shard here:
       # the check reads every one of them and fails on a test no shard holds, one two hold, or a name no test declares.
       - name: The chat shards cover every test
