@@ -54,7 +54,7 @@ struct VoicePage: View {
             } header: {
                 header(String(localized: "Transcribe on", comment: "Settings › Voice section: where a recording is written down"))
             } footer: {
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 0) {
                     footer(on.dictationNotice)
                     if on == .mac, let why = macWhy { footer(why) }
                 }
@@ -123,7 +123,11 @@ struct VoicePage: View {
     }
 
     private func footer(_ text: String) -> some View {
+        // The sections' rows take no inset of the list's, so a note brings the card's inner margin itself (item 4207).
         Text(text).textRole(.footnote).foregroundStyle(Tone.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.groupedGutter)
+            .padding(.top, Space.xs)
     }
 
     private func micRow(_ slot: MicSlot) -> some View {

@@ -19,6 +19,7 @@ struct BotDeletionSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.groupedGutter) {
                     Text(String(localized: "Its chats stay, as Dot's. Its face, role and instructions go, and its schedules are switched off.", comment: "Confirmation of deleting a bot: what happens"))
+                        .textRole(.body).foregroundStyle(Tone.secondary)
                     switch review {
                     case .loading:
                         LoadingState(message: String(localized: "Checking unsent messages…", comment: "Delete bot: queue review in progress"))
@@ -30,32 +31,33 @@ struct BotDeletionSheet: View {
                             Text(count == 1
                                 ? String(localized: "1 unsent message will be deleted. It won’t be sent to another bot.", comment: "Delete bot: one addressed message will be discarded")
                                 : String(localized: "\(count) unsent messages will be deleted. They won’t be sent to another bot.", comment: "Delete bot: count of addressed messages to discard"))
-                                .fontWeight(.semibold)
+                                .textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text)
                                 .accessibilityIdentifier("botDeletion.warning")
                             ForEach(snapshot.messages) { message in
-                                VStack(alignment: .leading, spacing: Space.s) {
+                                VStack(alignment: .leading, spacing: Space.xs) {
                                     if let text = message.copyText {
-                                        Text(verbatim: text).textSelection(.enabled)
+                                        Text(verbatim: text).textRole(.body).foregroundStyle(Tone.text).textSelection(.enabled)
                                         Button(String(localized: "Copy", comment: "Change sheet: copies the change's text")) {
                                             UIPasteboard.general.string = text
                                         }
-                                        .buttonStyle(SecondaryButtonStyle())
+                                        .buttonStyle(ChipButtonStyle())
                                         .accessibilityIdentifier("botDeletion.copy.\(message.id)")
                                     }
                                     if message.attachments > 0 {
                                         Text(String(localized: "Attachments: \(message.attachments)", comment: "Delete bot: number of attachments in one queued message"))
+                                            .textRole(.footnote).foregroundStyle(Tone.secondary)
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, Space.groupedGutter)
+                                .padding(.top, Space.s)
+                                .padding(.bottom, message.copyText == nil ? Space.s : Space.xxs)
+                                .background(Tone.card, in: rounded(Radius.section))
                             }
                         } else {
                             Text(String(localized: "No unsent messages for this bot.", comment: "Delete bot: queue was read and contains no addressed messages"))
+                                .textRole(.body).foregroundStyle(Tone.secondary)
                         }
-                        Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) {
-                            confirm(snapshot)
-                        }
-                        .buttonStyle(DestructiveButtonStyle())
-                        .disabled(removing || readFrom != model.pairedEpoch)
-                        .accessibilityIdentifier("botDeletion.confirm")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -63,6 +65,20 @@ struct BotDeletionSheet: View {
                 .readableColumn()
             }
             .background(Tone.ground)
+            // At the foot, apart from the messages: beside their Copy buttons it read as one more of them (item 4207).
+            .safeAreaInset(edge: .bottom) {
+                if let snapshot: BotDeletionReview = review.value {
+                    Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) {
+                        confirm(snapshot)
+                    }
+                    .buttonStyle(DestructiveButtonStyle())
+                    .disabled(removing || readFrom != model.pairedEpoch)
+                    .accessibilityIdentifier("botDeletion.confirm")
+                    .padding(.vertical, Space.s)
+                    .frame(maxWidth: .infinity)
+                    .modifier(FloatingFootGround(ground: Tone.ground))
+                }
+            }
             .navigationTitle(String(localized: "Delete \(record.name)?", comment: "Confirmation of deleting a bot; the argument is its name"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
