@@ -5,7 +5,7 @@ import contextlib
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
@@ -648,10 +648,94 @@ _PARTIAL_ROOT_SCRIPT: str = """(budget) => {
 
 class PageLines(NamedTuple):
     """What :func:`capture_page` read: the lines of the snapshot and, when the page was too heavy for a snapshot of the
-    whole and only a part of it was read, a sentence that says which (empty for a whole one)."""
+    whole and only a part was read, a sentence that says which, and lines naming drawn frames left unread (4265)."""
 
     lines: tuple[SnapshotLine, ...]
     partial: str = ""
+    unread: tuple[str, ...] = ()
+
+
+# A child frame that replaced its document this many times in two seconds never rests (item 4265): beside a drawn
+# one the snapshot waits at most _RESTLESS_CAP_MS, and the frames a read left unread are named when it spent most of
+# the limit it had, whichever read it was.
+_RESTLESS_NAVS: int = 3
+_RESTLESS_CAP_MS: int = 1000
+_NAMING_SHARE: float = 0.9
+_UNDRAWN_PX: float = 4.0  # a frame of no size is laid out 4 by 4, so that is not drawn either
+# What a host may look like in a note of Dot's: anything else a page wrote is not said (item 4265).
+_HOST_SHAPE: re.Pattern[str] = re.compile(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){0,8}")
+
+
+def _host_of(address: str) -> str:
+    """The host of ``address`` when it looks like one, else ``""``: an address a page wrote may not parse at all
+    (``http://[``) or carry words of its own where the host stands, and neither reaches a note of Dot's."""
+    try:
+        host: str = urlsplit(address).hostname or ""
+    except ValueError:
+        return ""
+    return host if _HOST_SHAPE.fullmatch(host) else ""
+
+
+async def _restless_drawn(page: Page, frame_navs: Mapping[int, Sequence[float]]) -> set[int]:
+    now: float = time.monotonic()
+    restless: set[int] = set()
+    for frame in page.frames:
+        if frame is page.main_frame or sum(at > now - 2.0 for at in frame_navs.get(id(frame), ())) < _RESTLESS_NAVS:
+            continue
+        try:  # a frame that cannot be asked counts as drawn: the snapshot waits the cap, not the whole limit
+            element: ElementHandle = await asyncio.wait_for(frame.frame_element(), _RESTLESS_CAP_MS / 1000)
+            box = await asyncio.wait_for(element.bounding_box(), _RESTLESS_CAP_MS / 1000)
+            drawn: bool = box is not None and (box["width"] > _UNDRAWN_PX or box["height"] > _UNDRAWN_PX)
+        except (PlaywrightError, TimeoutError):
+            drawn = True
+        if drawn:
+            restless.add(id(frame))
+    return restless
+
+
+async def _unread_frames(page: Page, lines: tuple[SnapshotLine, ...], restless: set[int]) -> tuple[str, ...]:
+    """A line for each drawn frame left without content (item 4265), named from its own ref."""
+    notes: list[str] = []
+    for index, line in enumerate(lines):
+        if line.role != "iframe" or line.ref is None or line.box is None:
+            continue
+        if line.box.width <= _UNDRAWN_PX and line.box.height <= _UNDRAWN_PX:
+            continue
+        end: int = next((j for j in range(index + 1, len(lines)) if lines[j].depth <= line.depth), len(lines))
+        children: tuple[SnapshotLine, ...] = lines[index + 1 : end]
+        if (line.nests and children) or any(c.name or c.inline or c.role not in ("", "generic") for c in children):
+            continue  # an empty frame, or one whose content the snapshot holds
+        try:
+            handle: ElementHandle | None = await page.locator(f"aria-ref={line.ref}").element_handle(
+                timeout=_RESTLESS_CAP_MS
+            )
+            frame: Frame | None = await handle.content_frame() if handle is not None else None
+            src: str | None = None
+            if handle is not None:
+                src = await handle.get_attribute("src") or await handle.get_attribute("srcdoc")
+        except PlaywrightError:
+            continue
+        if frame is None or (frame.url in ("", "about:blank", "about:srcdoc") and not src):
+            continue  # gone, or an empty frame with neither address nor source
+        note: str | None = await _frame_note(frame, src, id(frame) in restless)
+        if note is not None and note not in notes:
+            notes.append(note)
+    return tuple(notes)
+
+
+async def _frame_note(frame: Frame, src: str | None, restless: bool) -> str | None:
+    """The line naming one drawn frame left without content, or ``None`` when its document is there and holds no
+    words (a canvas, empty boxes): that frame was read. A frame still on its way has no address yet; its ``src``
+    names where it is going."""
+    if not restless:
+        try:
+            await frame.wait_for_load_state("domcontentloaded", timeout=50)
+            return None
+        except PlaywrightError:
+            pass  # still on its way: named below
+    host: str = _host_of(frame.url) or _host_of(src or "")
+    where: str = f"a frame at {host}" if host else "a frame here"
+    return f"{where} keeps reloading: not read" if restless else f"{where} was not ready yet: look again"
 
 
 async def _partial_snapshot(page: Page, timeout_ms: int) -> tuple[str, str] | None:
@@ -684,34 +768,65 @@ async def _partial_snapshot(page: Page, timeout_ms: int) -> tuple[str, str] | No
 
 
 async def capture_page(
-    page: Page, timeout_ms: int, hide_secrets: bool, vault_filled: bool = False, held: Collection[HeldValue] = ()
+    page: Page,
+    timeout_ms: int,
+    hide_secrets: bool,
+    vault_filled: bool,
+    held: Collection[HeldValue],
+    frame_navs: Mapping[int, Sequence[float]],
 ) -> PageLines:
     """One AI snapshot with boxes, the options of collapsed dropdowns folded onto their lines. Taking it replaces the
     ref table of every frame, so refs always mean the latest. A page too heavy to be read within ``timeout_ms`` gives
-    a snapshot of a part of it instead (item 743), and says so. With ``hide_secrets`` (every mode but yolo, item 467)
+    a snapshot of a part of it instead (item 743), and says so. Beside a drawn frame that never rests (item 4265)
+    the snapshot waits at most a second and names the frames it left unread; otherwise a slow frame is waited for
+    and read. With ``hide_secrets`` (every mode but yolo, item 467)
     the value of a field the page marks secret shows as ``[hidden]``; once a login was filled into the tab
     (``vault_filled``, item 621) so does the value of a field Dot filled it into, in every mode, and so does a field
     of a later document of the same origin that holds one of the values ``held`` (:func:`remark_held`)."""
     partial: str = ""
-    try:
-        raw: str = await _again_after_navigation(
-            page,
-            "taking the page snapshot failed",
-            lambda: page.aria_snapshot(mode="ai", boxes=True, timeout=timeout_ms),
-        )
-    except BrowserError as failed:
-        part: tuple[str, str] | None = (
-            await _partial_snapshot(page, timeout_ms) if "Timeout" in str(failed.context.get("error", "")) else None
-        )
-        if part is None:
-            raise
-        raw, partial = part
+    unread: tuple[str, ...] = ()
+    raw: str | None = None
+    restless = await _restless_drawn(page, frame_navs) if frame_navs and timeout_ms > _RESTLESS_CAP_MS else set()
+    # How long the read that answered took, and from when on its unread frames are named (item 4265): once it spent most
+    # of its limit, and whatever it took after a capped read that failed beside a frame that never rests.
+    named_from_s: float = _NAMING_SHARE * timeout_ms / 1000
+    waited_s: float = 0.0
+    if restless:
+        started: float = time.monotonic()
+        try:
+            raw = await page.aria_snapshot(mode="ai", boxes=True, timeout=_RESTLESS_CAP_MS)
+            named_from_s, waited_s = _NAMING_SHARE * _RESTLESS_CAP_MS / 1000, time.monotonic() - started
+        except PlaywrightError as error:  # a capped read that fails falls to today's whole read, once, and says so
+            named_from_s = 0.0
+            _log.warning(
+                "browser_capped_snapshot_failed",
+                url=page.url,
+                error=truncate_middle(str(error).splitlines()[0] if str(error) else "timeout", _ERROR_CHARS),
+            )
+    if raw is None:
+        started = time.monotonic()
+        try:
+            raw = await _again_after_navigation(
+                page,
+                "taking the page snapshot failed",
+                lambda: page.aria_snapshot(mode="ai", boxes=True, timeout=timeout_ms),
+            )
+            waited_s = time.monotonic() - started
+        except BrowserError as failed:
+            part: tuple[str, str] | None = (
+                await _partial_snapshot(page, timeout_ms) if "Timeout" in str(failed.context.get("error", "")) else None
+            )
+            if part is None:
+                raise
+            raw, partial = part
+    if not partial and waited_s >= named_from_s:
+        unread = await _unread_frames(page, parse_snapshot(raw), restless)
     lines: tuple[SnapshotLine, ...] = parse_snapshot(raw)
     if vault_filled and held:
         await remark_held(page, held)
     if hide_secrets or vault_filled:
         lines = hide_values(lines, await secret_refs(page, filled_fields(lines), hide_secrets))
-    return PageLines(fold_options(lines), partial)
+    return PageLines(fold_options(lines), partial, unread)
 
 
 async def _count(locator: Locator) -> int:

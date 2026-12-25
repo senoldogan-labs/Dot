@@ -46,7 +46,7 @@ async def test_a_page_whose_whole_snapshot_times_out_gives_a_part_with_refs_that
 
     page.aria_snapshot = heavy  # type: ignore[method-assign,assignment]
     try:
-        read = await capture_page(page, 8000, True)
+        read = await capture_page(page, 8000, True, False, (), {})
     finally:
         page.aria_snapshot = whole  # type: ignore[method-assign]
     assert wholes == [1]
@@ -57,7 +57,7 @@ async def test_a_page_whose_whole_snapshot_times_out_gives_a_part_with_refs_that
     ref: str = next(line.ref for line in read.lines if line.ref is not None and "Item" in line.text)
     assert await page.locator(f"aria-ref={ref}").count() == 1
     # A page the snapshot can read is read whole, with no note.
-    assert (await capture_page(page, 60_000, True)).partial == ""
+    assert (await capture_page(page, 60_000, True, False, (), {})).partial == ""
 
 
 # How long the page's main thread is held: a whole snapshot that timed out is not stopped in the page but runs on to
@@ -91,7 +91,7 @@ async def test_a_whole_snapshot_that_really_times_out_still_gives_a_part(page: P
     held = asyncio.create_task(page.evaluate(_HELD_SCRIPT, _HELD_MS))
     try:
         await asyncio.wait_for(held_at.wait(), _HELD_MS / 1000)
-        read = await capture_page(page, timeout_ms, True)
+        read = await capture_page(page, timeout_ms, True, False, (), {})
     finally:
         # A read that gave up holds nothing: the page is left to finish the hold before the next test asks for it.
         page.remove_listener("console", note)

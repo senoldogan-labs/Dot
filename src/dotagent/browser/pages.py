@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import CDPSession, Dialog, Download, FileChooser, Page, Request, Response, WebSocket
+from playwright.async_api import CDPSession, Dialog, Download, FileChooser, Frame, Page, Request, Response, WebSocket
 from playwright.async_api import Error as PlaywrightError
 
 from dotagent.browser.challenge import challenge_answer
@@ -83,6 +83,13 @@ class Tab:
     rendered_url: str = ""
     # Whether the last view was of a part of the page (item 743): the next one is not compared with it.
     rendered_partial: bool = False
+    # Frames named not read in the last view, and when each child frame replaced its document (item 4265).
+    rendered_unread: tuple[str, ...] = ()
+    frame_navs: dict[int, deque[float]] = field(default_factory=dict)
+    frame_urls: dict[int, str] = field(default_factory=dict)
+    # Child frames a navigation request was seen for since their last counted replacement (item 4265): a route a
+    # frame's own script writes (pushState) makes no request and is no new document.
+    frame_nav_seen: set[int] = field(default_factory=set)
     # When Dot last looked at the page (``time.monotonic()``; item 1744): a view read, or the end of any step it ran. A
     # page that changed after it and before the next step changes by itself. Zero: not looked at yet.
     looked_at: float = 0.0
@@ -641,6 +648,8 @@ def _on_request(tab: Tab, request: Request) -> None:
     tab.sends += sent_to_its_site(tab.page.url, request)
     if request.resource_type in _FETCHES:
         tab.fetches += 1
+    if request.is_navigation_request() and request.frame != tab.page.main_frame:
+        tab.frame_nav_seen.add(id(request.frame))
     if _is_main_navigation(tab, request):
         tab.nav_inflight += 1
         tab.nav_idle.clear()
@@ -835,9 +844,37 @@ async def save_held(tab: Tab, directory: Path, limits: DownloadLimits, download:
     await _on_download(tab, directory, limits, download)
 
 
+def _on_frame_navigated(tab: Tab, frame: Frame) -> None:
+    """Note a child frame's document replacement (item 4265); a fragment change alone is the same document, and so
+    is a route an http(s) frame's own script writes: that makes no navigation request, a new document does. An
+    address with no such request (``about:srcdoc``, ``data:`` and the like) counts as it comes."""
+    if frame is tab.page.main_frame:
+        return
+    url: str = frame.url
+    before: str | None = tab.frame_urls.get(id(frame))
+    tab.frame_urls[id(frame)] = url
+    if before is not None and before != url and before.split("#", 1)[0] == url.split("#", 1)[0]:
+        return
+    # Never parsed: a page wrote the address, and one that does not parse (``data://[,hi``) would raise in a listener.
+    if url.startswith(("http://", "https://")) and id(frame) not in tab.frame_nav_seen:
+        return
+    tab.frame_nav_seen.discard(id(frame))
+    now: float = time.monotonic()
+    navs: deque[float] = tab.frame_navs.setdefault(id(frame), deque())
+    navs.append(now)
+    while navs and navs[0] < now - 2.0:
+        navs.popleft()
+    if len(tab.frame_navs) > 64:  # frames that left the page long ago are not kept for the tab's whole life
+        for gone in [k for k, t in tab.frame_navs.items() if not t or t[-1] < now - 2.0]:
+            del tab.frame_navs[gone]
+            tab.frame_urls.pop(gone, None)
+            tab.frame_nav_seen.discard(gone)
+
+
 def attach_handlers(tab: Tab, downloads: Path, limits: DownloadLimits) -> None:
     """Wire the page events of ``tab``. Async handlers are scheduled by Playwright; the sync ones only count."""
     page: Page = tab.page
+    page.on("framenavigated", partial(_on_frame_navigated, tab))
     page.on("dialog", partial(_on_dialog, tab))
     page.on("download", partial(_on_download, tab, downloads, limits))
     page.on("filechooser", partial(_on_file_chooser, tab))

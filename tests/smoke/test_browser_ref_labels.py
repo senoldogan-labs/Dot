@@ -172,7 +172,7 @@ def _line(lines: tuple[SnapshotLine, ...], role: str, name: str) -> SnapshotLine
 
 async def _shot(page: Page) -> tuple[bytes, tuple[SnapshotLine, ...]]:
     """The raw viewport JPEG and the snapshot lines a tab keeps, at the production quality."""
-    lines: tuple[SnapshotLine, ...] = (await capture_page(page, 8000, True)).lines
+    lines: tuple[SnapshotLine, ...] = (await capture_page(page, 8000, True, False, (), {})).lines
     raw: bytes = await screenshot_jpeg(page, _QUALITY, 8000, True)
     fitted: bytes = jpeg_of_size(raw, _VIEWPORT[0], _VIEWPORT[1], _QUALITY)
     return fitted, lines
