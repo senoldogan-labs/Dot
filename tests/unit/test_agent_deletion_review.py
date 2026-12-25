@@ -47,11 +47,12 @@ async def test_review_is_read_only_scoped_and_fences_same_count_edits_and_claims
         empty = await store.agent_deletion_review(bot.id)
         first = await _put(store, chat.id, bot.id, "  Hi!\n  İyi günler")
         sibling = await _put(store, chat.id, other.id, "Keep mine")
-        dots = await _put(store, chat.id, None, "Keep this too")
+        dots = await _put(store, chat.id, None, "In its own chat")
         last = await _put(store, second.id, bot.id, "", ("file_a",))
         seen = await store.agent_deletion_review(bot.id)
         assert [(row.id, row.text, row.attachments) for row in seen.messages] == [
             (first.id, first.text, 0),
+            (dots.id, dots.text, 0),
             (last.id, "", 1),
         ]
         # Leaving without confirming has performed only reads.
@@ -80,7 +81,7 @@ async def test_review_is_read_only_scoped_and_fences_same_count_edits_and_claims
         await store.delete_reviewed_agent(bot.id, final.revision)
         with pytest.raises(NotFoundError):
             await store.get_agent(bot.id)
-        assert await store.list_queued(chat.id) == [sibling, dots]
+        assert await store.list_queued(chat.id) == [sibling]
         assert await store.list_queued(second.id) == []
         assert (await store.get_thread(chat.id)).agent_id is None
         assert await store.working_runs() == []

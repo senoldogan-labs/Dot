@@ -1363,3 +1363,29 @@ async def test_a_dead_commands_queue_the_store_refuses_to_move_does_not_keep_the
             assert await runtime.store.queue_held(left.thread_id)
         finally:
             await other.shutdown()
+
+
+async def test_a_message_queued_without_naming_the_bot_of_its_chat_is_in_its_deletion_review(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4234: a channel, Talk and a phone queue with no agent named; in the bot's own chat that message
+    would start as the bot, so deleting the bot shows it and takes it, as one that names the bot."""
+    model: _GatedModel = _GatedModel()
+    async with _session(login_env, model) as (runtime, manager):
+        store: Store = runtime.store
+        bot = await store.create_agent("Scout", "Reads", "", None, None, (), None, None)
+        chat = await store.create_thread("Scout", UI_SOURCE)
+        await store.bind_thread_agent(chat.id, bot.id)
+        run: RunRecord = await manager.start_for_agent(
+            bot, GOAL, "task", SCRIPTED_MODEL, chat.id, UI_SOURCE, None, "standard", None, "ask", False, (), NO_PICKS
+        )
+        waiting: QueuedMessage = await _queue(manager, run, SUMMARY, "ask")
+        assert waiting.agent_id is None
+        review = await store.agent_deletion_review(bot.id)
+        assert [(row.id, row.text) for row in review.messages] == [(waiting.id, SUMMARY)]
+        await store.hold_queue(chat.id)
+        await model.release()
+        assert (await _ended(manager, run.id)).status == "done"
+        assert await _queued(runtime, run) == [(waiting.id, SUMMARY)]
+        await store.delete_reviewed_agent(bot.id, review.revision)
+        assert await _queued(runtime, run) == []

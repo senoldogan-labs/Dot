@@ -79,9 +79,10 @@ step on trust alone. A routine can run as one of your bots (its **Bot** in Setti
 [Memory and schedules](memory-and-schedules.md)). Deleting a bot leaves its chats, its notes and its
 learned skills to Dot, and switches its routines off ("switched off: its agent was deleted"), as Dot's with no bot
 named, so that none goes on firing with every tool; one you switch on again runs as Dot, or as the bot you then pick
-in its form. The confirmation also counts the unsent messages addressed to that bot across all chats. Read or copy their words
-before choosing Delete; Cancel changes nothing. Deleting the bot discards only its addressed messages rather than
-sending them to Dot or another bot (items 899 and 4196). A changed queue must be reviewed again. A bot with a run at work is not deleted (409: stop its run
+in its form. The confirmation also counts the unsent messages that bot would answer: those addressed to it in any chat,
+and those that name no bot in a chat of its own, as a channel or Talk sends them (item 4234). Read or copy their words
+before choosing Delete; Cancel changes nothing. Deleting the bot discards those messages rather than sending them to Dot
+or another bot (items 899 and 4196). A changed queue must be reviewed again. A bot with a run at work is not deleted (409: stop its run
 first, or it would go on as Dot's own), and its open work orders are cancelled when it is ("cancelled: its agent was
 deleted"), not left working for a bot that is gone. No bot takes Dot's name, nor the name of another bot (read without
 regard to case, to the spaces around it or to a page's escapes), made by you, renamed, imported or made by a run (item
