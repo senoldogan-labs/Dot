@@ -104,6 +104,19 @@ final class ActivityTests: XCTestCase {
         XCTAssertNil(checkin.scheduleId)
     }
 
+    /// Item 4202: a History says what the schedule says now, not what it said when the page was opened.
+    func testAScheduleHistoryReadsTheScheduleWithItsRuns() async throws {
+        let line: String = "GET /api/schedules/sch_mwvofvpd_52ba77"
+        ActivityDaemon.answer(line, 200, Answers.schedule.replacingOccurrences(of: #""last_status":"""#, with: #""last_status":"failed: no model""#))
+        ActivityDaemon.answer("\(line)/firings", 200, "[]")
+        let first: ScheduleHistory = try await api().scheduleHistory("sch_mwvofvpd_52ba77", limit: 20)
+        XCTAssertEqual(first.schedule.record.lastStatus, "failed: no model")
+        ActivityDaemon.answer(line, 200, Answers.schedule)
+        let pulled: ScheduleHistory = try await api().scheduleHistory("sch_mwvofvpd_52ba77", limit: 20)
+        XCTAssertEqual(pulled.schedule.record.lastStatus, "")
+        XCTAssertEqual(pulled.firings, [])
+    }
+
     /// Item 3662: a switch says nothing of the time, the days or the lines, which may have changed on the Mac since.
     func testTheBriefAndTheCheckinAreSwitchedAlone() async throws {
         ActivityDaemon.answer("POST /api/schedules/sch_mwvofvpd_52ba77/disable", 200, Answers.schedule)

@@ -236,6 +236,17 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(searchSettings("chrome", in: index.map(\.0)).first?.id, "browser")
     }
 
+    /// Item 4202: the root's Saved row is found by its own name, in the app's language and in English.
+    func testSavedIsFoundByItsName() {
+        let index: [(SettingsEntry, SettingsPage)] = settingsIndex(developerMode: false)
+        let name: String = String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat")
+        for query in ["saved", name] {
+            XCTAssertEqual(searchSettings(query, in: index.map(\.0)).first?.id, "saved", query)
+        }
+        XCTAssertEqual(index.first { $0.0.id == "saved" }?.1, .saved)
+        XCTAssertEqual(settingsTrail(.saved), [.saved])
+    }
+
     func testSearchResultsNameTheirRootSection() {
         let sections: [String: Set<String>] = [
             sectionWord("General"): ["notifications", "appearance", "chat", "voice", "general"],

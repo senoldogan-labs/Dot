@@ -71,6 +71,7 @@ A connected app's page in Connect apps has **Choose its actions** (item 3858, `G
 On iPhone and iPad, **Settings › Scheduled tasks** leads to **Unscheduled**, which Settings search finds too; Back from
 that result takes you to Scheduled tasks. A bot's own routines still show only its tasks. The row of a schedule whose last attempt failed, could not start or was cut off says so,
 and its **History** says above the list why one that could not start did not, or that one was cut off (item 3720).
+Opening or pulling down **History** reads the schedule itself with its runs, so what it says is current (item 4202).
 The list follows a change made on another device or by Dot at once. A form that was opened before such a change is not
 saved over it: it says so, and shows the newer state once opened again (item 3662).
 

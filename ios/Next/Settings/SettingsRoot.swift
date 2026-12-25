@@ -408,6 +408,9 @@ func settingsIndex(developerMode: Bool) -> [(SettingsEntry, SettingsPage)] {
             "usage", String(localized: "Usage", comment: "Settings row: the tokens of the last days"), nil, "usage tokens days stats",
             String(localized: "usage word pieces tokens days", comment: "Settings search synonyms of Usage (space separated)"), .usage),
         entry(
+            "saved", String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat"), nil, "saved bookmarks pages",
+            String(localized: "saved bookmarks pages", comment: "Settings search synonyms of Saved (space separated)"), .saved),
+        entry(
             "backups", BackupsPage.title, .system, "backup copies restore recovery",
             String(localized: "backup copies restore recovery", comment: "Settings search synonyms of Backups (space separated)"), .backups),
         entry(
