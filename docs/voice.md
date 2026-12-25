@@ -50,9 +50,9 @@ no sound leaves the phone. The answer comes from the model the chat uses, as for
 
 ### A call through Google Gemini Live
 
-- Switch it on in Dot Pair on the Mac (**Set up on this Mac** › **Talk to Dot**), or in
-  **Settings › Voice**, under **Calls with Dot**. It needs a Mac with Apple's
-  own chip (M1 or later) and a Google AI Studio key in **Settings › AI services**.
+- Switch it on in Dot Pair on the Mac (**Set up on this Mac** › **Talk to Dot**), then pick **Google Gemini Live** in
+  **Settings › Voice**, under **Calls with Dot**. It needs a Mac with Apple's own chip (M1 or later) and a Google AI
+  Studio key in **Settings › AI services**.
 - **While you talk, what the microphone hears goes to Google**, and short lines about the work go there to be
   spoken. On Google's free tier, Google may use them to improve its products.
 - What you say and what Dot says appear in the chat as you talk, as typed messages do, and stay there afterwards.

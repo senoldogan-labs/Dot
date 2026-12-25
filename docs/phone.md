@@ -7,8 +7,8 @@ In the iPhone chat queue, **Add to task** steers the active task; **Run separate
 
 Without Tailscale, Dot can also be reached from the phone's own Messages, in the conversation you have with yourself:
 see [Channels](channels.md). By voice: **Dictate** in the composer writes down what you say (below), and **Read aloud**
-in an answer's sheet (hold the answer, item 1064) reads it in the language chosen in Settings › General › Voice (item
-574).
+in an answer's sheet (hold the answer, item 1064) reads it in the language chosen under **Reading aloud** in Settings ›
+Voice (item 574).
 
 A message shows no buttons under it on the phone (item 1064; since 2026-12-24 a video's card is the one exception,
 item 4057), only the reactions that stand on it: hold a message (about
@@ -75,25 +75,24 @@ The list follows a change made on another device or by Dot at once. A form that 
 saved over it: it says so, and shows the newer state once opened again (item 3662).
 
 **Connect apps** (items 1861, 1862 and 2998) is the place to find and manage connections. It is available from Settings,
-the home and the composer. It brings the service catalogue and custom connections together with a **Manage plugins**
-link and an **iPhone apps** section. Calendar, Contacts and Location still use iOS permissions, which only Dot Next or
-iPhone Settings can change. For a service, tap its
-row for the connection details or to disconnect where Dot can take the access back. Custom connection addresses or
-commands appear only in **Details**. Device pairing is still separate. There a Mac application's step is started from the phone and answered
-on the Mac, and a connected app, 1Password's token or an official sign-in is taken back with Disconnect, after which
-Connect is there again. A service of the list reached at its address that moves no money (payment and banking services
-are added on the Mac, item 2483) is connected on the phone (items 2459 and 4010). One that signs in with Dot's own
-client signs in in the system's sign-in sheet, whose code comes back to the Mac's daemon, which keeps the sign-in, and
-is authorized again there once its sign-in ran out. One that takes a key (GitHub) or a client of your own (Gmail,
-Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google one
-page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them all,
-as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest away.
-When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the
-row says **Needs setup** (item 4147), and the service's page shows the address to copy, opens the clients you made and
-has **Try again**. When Dot cannot tell,
-Google's page opens, and the same stands under **Google shows an error?** while the sign-in waits (item 4135).
-The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are told of each app a phone
-adds. A new key that is refused does not take the place of one the Mac had
+from Access, from home's **First steps** card and from an action card in a chat. It brings the service catalogue and
+custom connections together with a **Manage plugins** link and an **iPhone apps** section. Calendar, Contacts and
+Location still use iOS permissions, which only Dot Next or iPhone Settings can change. For a service, tap its row for
+the connection details or to disconnect where Dot can take the access back. Custom connection addresses or commands
+appear only in **Details**. Device pairing is still separate. There a Mac application's step is started from the phone
+and answered on the Mac, and a connected app, 1Password's token or an official sign-in is taken back with Disconnect,
+after which Connect is there again. A service of the list reached at its address that moves no money (payment and
+banking services are added on the Mac, item 2483) is connected on the phone (items 2459 and 4010). One that signs in
+with Dot's own client signs in in the system's sign-in sheet, whose code comes back to the Mac's daemon, which keeps the
+sign-in, and is authorized again there once its sign-in ran out. One that takes a key (GitHub) or a client of your own
+(Gmail, Google Drive, Google Calendar) asks for it in a sheet of one thing per step: the page that makes it (for Google
+one page, where the address the sheet shows is pasted), a secure field per value, and Connect. When the Mac holds them
+all, as it does Google's client after you gave it once (item 4041), the sheet shows Connect alone and folds the rest
+away. When Google says that client lacks the address this phone's sign-in comes back to, its page does not open: the row
+says **Needs setup** (item 4147), and the service's page shows the address to copy, opens the clients you made and has
+**Try again**. When Dot cannot tell, Google's page opens, and the same stands under **Google shows an error?** while the
+sign-in waits (item 4135). The values go to the Mac, which keeps them in Dot's `.env`; the phone keeps none, and you are
+told of each app a phone adds. A new key that is refused does not take the place of one the Mac had
 ([what a phone may add](extending.md#connect-from-the-phone)). A service that runs on the Mac, moves money or signs in
 only there gives the steps for Dot Pair under **How to set up on the Mac**, with **Copy steps**. A row's pill says what
 its tap comes to (item 4136): **Connect** where the phone finishes it, **Start setup** where the phone starts a step
@@ -714,16 +713,16 @@ answer, Copy and Close, half height first and the whole screen on a drag. Until 
 the chat, a line over the composer (**Side answer** and its first words) opens the latest one again. The Mac keeps each
 question and answer in the run's events.
 
-Nothing stands over the composer at rest (item 4163): only a link to the Mac lost for longer than a moment, whose words
-open the run inspector, and the round way down while you read further up. What went on around the chat stands in the
-first lines of its ⋯ menu, each only while it leads somewhere: **Chats** for a bot with another chat (the number of its
-other chats that work, wait for you or are unread), **Watch live** while the run drives a screen, **Queued** with the
-number of waiting messages, and **This chat's tasks** (item 2013, only on a Mac from before item 4043). The ⋯ wears a
-small dot while another chat, or on a Mac from before item 4043 another task of this one, waits for you or ended
-unseen, not while one only works. The note under a queued message
-opens the queue too. That the run waits for you is said by its card, the header and the chat's live line. The run's Stop
-is the composer's send while its box is empty (item 2982). What Dot asks, and the Continue of a task that was cut off,
-are cards of their own directly over the box.
+Nothing stands over the composer at rest (item 4163). Over it come only a **Side answer** line, dictation's or Talk's
+notice, a link to the Mac lost for longer than a moment, whose words open the run inspector, and the round way down
+while you read further up. What went on around the chat stands in the first lines of its ⋯ menu, each only while it
+leads somewhere: **Chats** for a bot with another chat (the number of its other chats that work, wait for you or are
+unread), **Watch live** while the run drives a screen, **Queued** with the number of waiting messages, and **This
+chat's tasks** (item 2013, only on a Mac from before item 4043). The ⋯ wears a small dot while another chat, or on a
+Mac from before item 4043 another task of this one, waits for you or ended unseen, not while one only works. The note
+under a queued message opens the queue too. That the run waits for you is said by its card, the header and the chat's
+live line. The run's Stop is the composer's send while its box is empty (item 2982). What Dot asks, and the Continue
+of a task that was cut off, are cards of their own directly over the box.
 
 A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
 one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
@@ -769,26 +768,24 @@ first; the draft stays in the box.
 The rest of this paragraph is the chat without developer mode, whose own telling comes below. Hide successful keeps
 failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572): the task keeps what it
 showed while it worked, its words and its answer; Show all and Hide successful fold its steps under that line, drawn
-open when one failed. Settings › Chat › Messages has two switches, each off until
-turned on and kept on the phone (item 3541): **Show working time** keeps the "Worked for" line, as a closed fold of
-the hidden steps, on a finished task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide
-successful fold keeps its header either way), and **Show what ran without asking** draws a line for each action the
-reviewer approved, in every way of showing the steps, as a refusal already shows; a step let through without asking
-draws none. Beside **Show steps** stands **Fold steps** (item 3575), on until turned off
-and kept on the phone: a finished task's steps start folded under their "Worked for …" line; off, they start open. A
-stretch with a failed step starts open either way in Show all and Hide successful, the chat's own Show steps still says
-whether steps show at all, and the owner's own tap on a fold or group stays until the row is made again. A group of
-steps that went through starts folded whatever Fold steps says, while the task works and after, and the rows it opens
-stand at its own line's left edge (item 4075); a call at work, one that failed and a helper's stand alone, so none of
-them needs the group opened. After **Show working time** stands **Show the day in a new
-chat** (item 3553), off until turned on and kept on the phone: in a new chat with Dot
-alone, where the mascot greeting stands, one line of now over the composer and, under it in their own scroll, While
-you were away over the Today strip (what waits, works, is due and ended today, two rows a section until Show
-more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read
-or marked.
-With **Developer mode** on (item 4096) the chat tells a task's work as a coding agent's app does, and off it nothing
-changes. The steps between two other rows are one folded line, whatever they are: one call says its row's words, one
-thought its newest heading or first sentence, several say what was done, at most two kinds with the changes first
+open when one failed. Settings › Chat has two switches, each off until turned on and kept on the phone (item 3541):
+under **Steps**, **Show working time** keeps the "Worked for" line, as a closed fold of the hidden steps, on a finished
+task in Hide all (Zen and Show steps off never draw it, and the Show all and Hide successful fold keeps its header
+either way), and under **Messages**, **Show what ran without asking** draws a line for each action the reviewer
+approved, in every way of showing the steps, as a refusal already shows; a step let through without asking draws none.
+Beside **Show steps** stands **Fold steps** (item 3575), on until turned off and kept on the phone: a finished task's
+steps start folded under their "Worked for …" line; off, they start open. A stretch with a failed step starts open
+either way in Show all and Hide successful, the chat's own Show steps still says whether steps show at all, and the
+owner's own tap on a fold or group stays until the row is made again. A group of steps that went through starts folded
+whatever Fold steps says, while the task works and after, and the rows it opens stand at its own line's left edge (item
+4075); a call at work, one that failed and a helper's stand alone, so none of them needs the group opened. Under
+**Today** stands **Show the day in a new chat** (item 3553), off until turned on and kept on the phone: in a new chat
+with Dot alone, where the mascot greeting stands, one line of now over the composer and, under it in their own scroll,
+While you were away over the Today strip (what waits, works, is due and ended today, two rows a section until Show
+more), read as Activity already reads them, the away card whole with its Mark as read. Off, nothing is built, read or
+marked. With **Developer mode** on (item 4096) the chat tells a task's work as a coding agent's app does, and off it
+nothing changes. The steps between two other rows are one folded line, whatever they are: one call says its row's words,
+one thought its newest heading or first sentence, several say what was done, at most two kinds with the changes first
 ("Ran 5 commands, edited 2 files and 4 other steps"), with a ✕ when one failed. A call that hands work to a helper
 keeps its own row and ends the stretch before it, as does one that waits for your yes, and a message the task has not
 read yet stands below the line without cutting it. While the task works, the stretch with a call at work is the one
@@ -839,9 +836,8 @@ and dark alike; only the back button, the ⋯ menu and the name's capsule sit in
 and the mascot stands on the chat itself. Dot's own chat draws no scroll-edge band over it either — no lighter bar and no hairline
 (item 3605): nothing is painted there. The transcript itself fades out under the clock, the mascot, its name and its
 status word, so no words or pictures run through them, and stays in sight beside them (items 3904, 4039 and 4074). The
-room the transcript keeps under the header keeps the row of chat chips clear of the head. The head stays in the middle
-whatever the chat does: the bar holds only Back, the call and ⋯ beside it, and the name and status word are at most
-150 pt wide (item 4039). A chat without that head
+head stays in the middle whatever the chat does: the bar holds only Back, the call and ⋯ beside it, and the name and
+status word are at most 150 pt wide (item 4039). A chat without that head
 keeps the band: a task's chat opened
 from another chat and a helper's, the chats of other bots and of groups, and
 Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band

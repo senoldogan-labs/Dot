@@ -557,7 +557,7 @@ Both modes share what follows.
 - A conversation thread keeps at most `max_tabs` tabs open, and closes the tabs it is done with (items 696 and 2152):
   a tab that is not its current one once unused for `background_tab_idle_s` (300 s; 0 keeps it), while its run works
   as well; and, when a run ends (done, failed, stopped or not verified), every tab of its chat: those it opened and
-  those a page opened from them, but a tab you are showing a task in (item 423). A run that ends needing something of you (a sign-in or a code to type in its page)
+  those a page opened from them. A run that ends needing something of you (a sign-in or a code to type in its page)
   keeps its current tab for your answer, which goes on from it, until `tab_idle_s` (600 s); the next run of the chat
   closes it as it ends. `keep_tabs_after_run_s` (0 by default) keeps the current tab of any other run's chat that many
   seconds for you to look at it, a helper's chat aside. Each chat, and each task of a chat (`[agent] chat_tasks`, item
@@ -620,10 +620,9 @@ Both modes share what follows.
   read in it for the web tools or watched under "Dot's computer", and its window is not
   the one in front. The next call that needs it starts it again on the same profile, signed in as before (a profile
   keeps its session cookies, item 453; Incognito keeps nothing); the chats' tabs go with it, and so does a page you
-  opened in it yourself and left behind its window. Dot's Chrome is the Google
-  Chrome application, so while it runs macOS takes it for yours: a click on Chrome in the Dock brings Dot's forward
-  instead of opening yours. Once Dot's has closed, the Dock opens yours again; while a run works in its browser, the
-  mode `attach` lets Dot work in your own Chrome instead.
+  opened in it yourself and left behind its window. Dot's Chrome is a copy of Google Chrome that runs from Dot's own
+  home (below), so a click on Chrome in the Dock still opens yours while it runs; the mode `attach` lets Dot work in
+  your own Chrome instead.
 - Only one Chrome can hold a profile, and a `dotx` command (`dotx chat`, `dotx resume`, and `dotx run` with no daemon
   of its home; with one, `dotx run` hands its run to the daemon, which works in its own Chrome, item 1203) works in a
   process of its own beside the daemon, each with its own Chrome (item 1198). When one of them must start Dot's own Chrome and the other's
@@ -851,48 +850,8 @@ does not.
 
 ## Teaching a task
 
-The composer's "+" offers **Teach a task** (item 423). The owner shows the task once in the chat's tab: the tab comes to
-the front on the Mac, and the panel shows it as Chrome paints it and lists the steps as they come: a page of the web
-opened, a click on a named control, a field filled, a choice made, Enter pressed. A tab still blank goes to Google first
-(item 510), and a blank tab or a page of Chrome's own is no step. The script that reports them goes into the page and
-runs again in every document the tab loads, so a task that moves from page to page is one recording. It reports no value
-of any field, and for a password, one-time-code or card field (a `password` input, or an `autocomplete` of
-`one-time-code`, `cc-number`, `cc-exp` or `cc-csc`) not the field's name either: the step says a secret field was
-filled.
-
-**Stop** ends it, and **Write the skill** has the main model write what the owner showed: the kind of work, one line
-of what it does, when it fits, the steps and their parameters, and the lines the owner's own steps made. The owner reads
-it and saves it or throws it away; a saved one is a skill under the playbooks with the header of a taught skill, offered
-by the `skill` tool to later runs like a learned one and listed by `dotx skills list`, and **Run it now** starts the run it is for
-in the chat, with the skill picked. No run stands behind it, so no failure retires it: whether it still fits is the
-owner's to say.
-
-A saved task can do itself from then on (item 666): **Repeat it by itself**, under the skill, takes how often (every
-day, on weekdays, or every week on a day the owner picks) and a time, and **Repeat it** makes a task schedule in the
-chat it was taught in (`POST /api/teach/<chat>/repeat` with the skill's `name` and the `cron`). Its goal is the skill's
-line of what it does, it starts as a schedule a run of that chat makes (the chat's model, reasoning level, speed,
-approvals and goal mode, item 291), and every run of it starts with the taught skill picked, as Run it now's does and as
-a message with the skill picked in the composer does: the skill's instructions are in its first request. The panel then
-says when it repeats ("It repeats on Mondays at 08:30, in this chat") and leads to it in Settings › Scheduled tasks, where its
-row says **Taught task**, and the chat shows each run as any schedule's. The schedule keeps its skill (the `skills` of
-its options) when it is edited there, whose form has no field for it; a name that is no task the owner taught, a chat
-that is not there (404) and a rhythm the scheduler refuses (422) make nothing.
-
-A main model that is not one of the strong ones may give the steps or the parameters as one text instead of a list
-(a JSON array in a string, or a line to each step, numbered or with a bullet), or leave the parameters out (a skill with
-none): Dot reads them as the list they mean (item 543). All the steps run together in one line are no list of them. An
-answer that is still no skill (no steps, one line of them, more than twenty, a kind too short) is asked for once more,
-and when it fails again the panel says which field was wrong and how (`kind: Field required; steps: Input should be a
-valid list`), not only that the answer was no verdict.
-
-A browser without a window refuses to record (there is nothing for the owner to work in: turn `[browser] headless` off),
-a second recording is refused while the first goes on, as is one started while a run works in that chat (a run's own
-clicks are real ones, and a step of them would read as the owner's; while a run is at work in the chat mid-recording, its
-steps are not taken). A recording is only ever of the tab it was started on and only while it goes on: closing the panel,
-or the tab, throws it away. The recorder reports through a binding in the page's own world, so a script of the page
-can call it too and add steps the owner never took, as the labels of the page's own buttons already are the page's words
-(item 554): a recording keeps at most 400 steps, and when it is full the skill writer is told the rest was not kept. The
-owner reads the steps, and the skill drafted from them, before saving it, as above.
+You teach a task in words: tell Dot in a chat how that kind of work is done, and the run saves it as a skill
+([Skills and plugins](extending.md#skills-and-plugins)).
 
 ## Site actions
 

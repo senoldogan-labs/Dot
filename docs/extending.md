@@ -189,7 +189,7 @@ installed without you.
 
 ## Settings › Connect apps
 
-**Connect apps** lists 156 services with a search (which also finds skills and installed plugins, item 2473) and the
+**Connect apps** lists 159 services with a search (which also finds skills and installed plugins, item 2473) and the
 sections as chips (item 545): Featured, Password managers (item 493), Code, Design, Data, Research, Communication,
 Productivity, Business, Support and This Mac (item 492), beside the iPhone's own permissions. With no chip chosen it
 shows the featured services, Dot's built-in web research switch and then every section. Each row has the service's mark,
@@ -726,12 +726,12 @@ as they cannot change the other files Dot loads and runs, and with `PYTHON_DOTEN
 `.env` into its environment: neither Dot's own key file nor one that a program left in the workspace, its working folder
 (the browser it starts for a page that needs JavaScript runs with that environment, and a `NODE_OPTIONS` in it is a file
 run outside the sandbox). While you have a list of sites set (`[browser] allowed_hosts`, or `blocked_hosts` beyond the
-defaults), it starts with `WEB_TOOLS_SEARCH_RESOLVE_DATES=off` and `WEB_TOOLS_SCRAPE_RECOVER=off`: the lists bind the
-addresses a call holds, and these two would have the server read pages of its own accord, the heads of a search's
-results and another copy of a walled page (item 623). The seven tools a run is offered (item 655) are judged by what
-the server declares of them, which is taken as Dot's own word for this server alone (item 3736): the five that declare
-themselves read-only run as reads, the other two by their flags (`web_crawl_start` may reach out, `web_crawl_cancel`
-stops something), and what they return is untrusted content in its fence.
+defaults), it starts with `WEB_TOOLS_SEARCH_RESOLVE_DATES`, `WEB_TOOLS_SCRAPE_RECOVER`, `WEB_TOOLS_SOFT_404_CHECK` and
+`WEB_TOOLS_BROWSER_STEALTH_FETCH` all `off`: the lists bind the addresses a call holds, and these would have the server
+reach hosts of its own accord (item 623). The seven tools a run is offered (item 655) are judged by what the server
+declares of them, which is taken as Dot's own word for this server alone (item 3736): the five that declare themselves
+read-only run as reads, the other two by their flags (`web_crawl_start` may reach out, `web_crawl_cancel` stops
+something), and what they return is untrusted content in its fence.
 
 **Dot's own rules judge its calls.** A call of the server's tools is judged by the rules of the tool of Dot's own that
 does the same, in the same functions, so that a rule added to `web_search` or `web_fetch` (its `crawl` mode keeps the rules written for `web_crawl`) binds
