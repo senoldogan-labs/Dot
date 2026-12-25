@@ -10006,11 +10006,16 @@ class Store:
         return [_agent(row) for row in rows]
 
     async def agent_deletion_review(self, agent_id: str) -> AgentDeletionReview:
-        """Only queued messages explicitly addressed to this bot, across all chats. No queue is claimed or held."""
+        """Queued messages that would start as this bot (item 4234): ones that name it, and ones that name no bot
+        in a chat that is its own, as a channel, Talk or a phone queues them. No queue is claimed or held."""
         await self.get_agent(agent_id)
         rows = await self._all(
-            "SELECT id, text, attachments FROM queued_messages WHERE agent_id = ? ORDER BY created_at, id",
-            (agent_id,),
+            "SELECT queued_messages.id, queued_messages.text, queued_messages.attachments FROM queued_messages"
+            " LEFT JOIN threads ON threads.id = queued_messages.thread_id"
+            " WHERE queued_messages.agent_id = ?"
+            " OR (queued_messages.agent_id IS NULL AND threads.agent_id = ?)"
+            " ORDER BY queued_messages.created_at, queued_messages.id",
+            (agent_id, agent_id),
         )
         stamp = hashlib.sha256(dumps_compact(agent_id).encode())
         messages: list[AgentDeletionMessage] = []
@@ -10046,8 +10051,10 @@ class Store:
             raise RunConflict("review the unsent messages again before deleting this bot", {"agent_id": agent_id})
         claimed = await self._one(
             "SELECT 1 FROM queue_claims JOIN queued_messages ON queued_messages.id = queue_claims.message_id"
-            " WHERE queued_messages.agent_id = ? LIMIT 1",
-            (agent_id,),
+            " LEFT JOIN threads ON threads.id = queued_messages.thread_id"
+            " WHERE queued_messages.agent_id = ?"
+            " OR (queued_messages.agent_id IS NULL AND threads.agent_id = ?) LIMIT 1",
+            (agent_id, agent_id),
         )
         if claimed is not None:
             raise RunConflict(
@@ -10060,15 +10067,19 @@ class Store:
         )
         await self._db.execute("UPDATE runs SET agent_id = NULL WHERE agent_id = ?", (agent_id,))
         await self._db.execute("UPDATE memories SET agent_id = NULL WHERE agent_id = ?", (agent_id,))
+        # A message that would start as it would start as Dot, with every tool, or fail the queue at its turn (the
+        # review of 2026-11-01): it goes with the agent, before its chats are unbound below (item 4234).
+        await self._db.execute(
+            "DELETE FROM queued_messages WHERE agent_id = ?"
+            " OR (agent_id IS NULL AND thread_id IN (SELECT id FROM threads WHERE agent_id = ?))",
+            (agent_id, agent_id),
+        )
         # Its chats stay, as plain chats that answer as Dot: a message there must not look for an agent that is gone.
         await self._db.execute("UPDATE threads SET agent_id = NULL WHERE agent_id = ?", (agent_id,))
         await self._db.execute(
             "UPDATE schedules SET enabled = 0, next_run_at = NULL, agent_id = NULL, last_status = ? WHERE agent_id = ?",
             (AGENT_DELETED_STATUS, agent_id),
         )
-        # A message queued for it would start as Dot, with every tool, or fail the queue at its turn (the review of
-        # 2026-11-01): it goes with the agent.
-        await self._db.execute("DELETE FROM queued_messages WHERE agent_id = ?", (agent_id,))
         await self._forget_removed_queue_modes()
         for team in await self.list_teams():
             if agent_id in team.agents:
