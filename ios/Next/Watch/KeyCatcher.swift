@@ -99,11 +99,12 @@ final class KeyCatcherView: UITextView {
 
     override func insertText(_ added: String) {
         let composing: Bool = markedTextRange != nil
-        let plain: Bool = !composing && !waits
-        if plain, added == "\n" {
+        if !composing, added == "\n" {
+            // Return: what still waits goes first, then the key, once (item 4176).
+            settle()
             taker?.enter()
             forget()
-        } else if plain, added.count == 1 {
+        } else if !composing, !waits, added.count == 1 {
             moveCaretToEnd()
             changing = true
             super.insertText(added)

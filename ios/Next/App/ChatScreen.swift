@@ -341,6 +341,9 @@ struct ChatScreen: View {
     /// The transcript rows already on screen (item 4127): a later last message rises; opening and Load earlier do not.
     @State private var arrivedBlockIds: Set<String> = []
     @State private var arrivalsSeeded: Bool = false
+    /// The words of the messages drawn while they waited (item 4176): the row one turns into once the Mac takes it does
+    /// not rise again.
+    @State private var waitedWords: Set<String> = []
     /// Counts the taps of the way down, whose scroll the follow finishes (item 4038).
     @State private var jumps: Int = 0
     /// The chat whose screen pushed this one: opening it again goes back to it.
@@ -771,6 +774,7 @@ struct ChatScreen: View {
                         systemImage: "arrow.uturn.backward", actionTitle: nil)
                 }
             }
+            .onChange(of: model.unansweredAsides[thread], initial: true) { _, _ in takeUnanswered() }
             // A notification or a link of a task's run stands the chat at its line, once the Mac's own picture of the chat
             // is here: a kept one may not hold the run yet, and one with nothing in it opens the task's own screen.
             .onChange(of: chat?.freshness == .live, initial: true) { _, read in
@@ -1144,6 +1148,7 @@ struct ChatScreen: View {
         .onChange(of: drawn.blocks.map(\.id), initial: true) { _, ids in
             seedArrivals(ids)
         }
+        .onChange(of: items.compactMap(waitingWords), initial: true) { _, words in waitedWords.formUnion(words) }
     }
 
     /// Opening seeds the rows already there; an empty chat is seeded at once so its first message can rise (item 4127).
@@ -1164,6 +1169,9 @@ struct ChatScreen: View {
     @ViewBuilder private func blockRow(_ block: TranscriptBlock, in drawn: ChatDrawn, first: String?, line: ChatWorkLine?) -> some View {
         // The open check counts the row views the transcript makes (debug builds, item 2633).
         let _ = OpenMeter.shared.rowMade()
+        // A message that waited under the outbox's key stands in its place already (item 4176).
+        let stood: Bool =
+            if case .item(let item) = block, !arrivedBlockIds.contains(block.id) { standsForWaiting(item, waited: waitedWords) } else { false }
         Group {
             switch block {
             case .item(let item): row(item)
@@ -1190,8 +1198,8 @@ struct ChatScreen: View {
         // The bubbles of one side's run stand close together.
         .padding(.top, block.id != first && drawn.places[block.id]?.joined == true ? Space.xxs - Space.m : 0)
         .messageEntrance(
-            play: messageRises(
-                id: block.id, lastId: drawn.blocks.last?.id, arrived: arrivedBlockIds, seeded: arrivalsSeeded))
+            play: !stood
+                && messageRises(id: block.id, lastId: drawn.blocks.last?.id, arrived: arrivedBlockIds, seeded: arrivalsSeeded))
         // Each message row keeps a geometry observer, which writes nothing (item 2748). Without it the lazy stack
         // made every drawn block again on each drawing of the screen: the big chat's later opens made 240 to
         // 540 row views against main's 184 to 261, over `testTheBigChatOpensWithItsNewestBlocks`'s bound of
@@ -1203,11 +1211,15 @@ struct ChatScreen: View {
         .id(block.id)
         // A whole message arrives as a bubble (item 4117): it rises a little and fades in, and stands still under Reduce Motion.
         .transition(
-            reduceMotion
-                ? .opacity
-                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            stood
+                ? .asymmetric(insertion: .identity, removal: .opacity)
+                : reduceMotion
+                    ? .opacity
+                    : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
         // A message's answer is timed by its first row drawn in front of the owner (item 3890).
         .onAppear {
+            // The words leave once their row stands: the same words later, never waiting here, rise as any message.
+            if stood, case .item(.owner(_, let text, _, _)) = block { waitedWords.remove(text) }
             arrivedBlockIds.insert(block.id)
             guard case .item(let item) = block else { return }
             if pinned && !ownerScrolls && !isCovered { model.drew(item, in: thread) } else { model.missed(item, in: thread) }
@@ -1687,6 +1699,23 @@ struct ChatScreen: View {
             id: UUID(), text: rewoundWords(first.cut) + leftOutWords(leftOut), systemImage: "arrow.uturn.backward", actionTitle: nil)
     }
 
+    /// The side questions of this chat that got no answer stand in its box again, or in what an open edit of a queued
+    /// message puts back, are kept with its draft and are said (item 4176). A task's sheet has no box: they wait.
+    private func takeUnanswered() {
+        guard sheetHost == nil, model.unansweredAsides[thread] != nil else { return }
+        // The kept draft first: loaded after, it would be written over the question.
+        if loadedDraft != thread { recoverDraft(thread) }
+        let unanswered: [UnansweredAside] = model.takeUnansweredAsides(of: thread)
+        guard let newest = unanswered.last else { return }
+        let words: ComposerWords = composerTaking(unanswered, box: composer.text, edit: composer.edit)
+        composer.text = words.box
+        composer.edit = words.edit
+        model.keep(draft: words.draft, of: thread)
+        toast = ToastMessage(
+            id: UUID(), text: String(localized: "The side question could not be asked: \(newest.why)", comment: "Composer: /btw failed; the argument is why"),
+            systemImage: "exclamationmark.triangle", actionTitle: nil)
+    }
+
     private func keepExtras() {
         guard loadedDraft == thread else { return }
         if !model.keepExtras(quote: quoted, files: attachments, of: thread) {
@@ -1751,7 +1780,9 @@ struct ChatScreen: View {
                 guard let run = ownRuns.last else { break }
                 composer.text = ""
                 Task {
-                    let answered: SideAnswer = SideAnswer(question: question, answer: await model.aside(run: run.id, question: question))
+                    // A question with no answer waits in the model for the screen that shows this chat (`takeUnanswered`).
+                    guard let answer = await model.aside(run: run.id, question: question, typed: typed, of: thread) else { return }
+                    let answered: SideAnswer = SideAnswer(question: question, answer: answer)
                     aside = answered
                     openedAside = answered
                 }
@@ -2001,7 +2032,7 @@ struct ChatScreen: View {
             composer.text = edit.liveDraft
         case .gone(let text):
             // The message started meanwhile: the words stay in the composer as a new message.
-            composer.text = text
+            composer.text = boxOfGoneEdit(text, liveDraft: edit.liveDraft)
             toast = ToastMessage(
                 id: UUID(), text: String(localized: "That message already started; your words stay here", comment: "Toast: a queued message being edited left the queue"),
                 systemImage: "info.circle", actionTitle: nil)

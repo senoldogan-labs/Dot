@@ -708,7 +708,8 @@ Typing in a chat redraws the composer alone, never the conversation (item 2633).
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
 2637).
 
-A side question (`/btw` or `/side`) is answered in a sheet (item 4068): the question, the answer as the chat draws an
+A side question (`/btw` or `/side`) that cannot be asked says why and stands in the box again (item 4176), also when you left the chat or began editing a queued message meanwhile.
+An answered one opens a sheet (item 4068): the question, the answer as the chat draws an
 answer, Copy and Close, half height first and the whole screen on a drag. Until your next message, or until you leave
 the chat, a line over the composer (**Side answer** and its first words) opens the latest one again. The Mac keeps each
 question and answer in the run's events.
@@ -904,7 +905,8 @@ run only read and its screenshots. A tool's screenshots stay one tile each.
 Two or more photos of one owner message stand as the same stack; one photo keeps its own tile. Videos, sounds and
 documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
 picture: fitted pictures swipe, a zoomed picture pans, a lazy filmstrip follows the swipe, and the × or a pull down
-closes it.
+closes it. A tap on a picture of a stack opens that one, the front one where they overlap. Holding a stack, a made one
+too, offers **Save all**, which saves every picture of it (item 4176).
 
 In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink
 circle if no look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
@@ -987,8 +989,8 @@ one the picture shows.
 
 What the phone's keyboard types goes out key by key. What it dictates, composes with an input method or pastes goes as
 one text once it is final or has stood still for 0.7 seconds, and is written as it is: a modifier of the row makes no
-shortcut of it, and a line break in it is a space, so that only Return presses Return. What the phone corrects
-afterwards is corrected on the Mac too, with Delete. A key of the row, a click, tap, drag or scroll, and hiding the
+shortcut of it, and a line break in it is a space. Return presses Return, after the words that still waited, and so
+does a line break that arrives alone while they wait, as a spoken "new line" may. What the phone corrects afterwards is corrected on the Mac too, with Delete. A key of the row, a click, tap, drag or scroll, and hiding the
 keyboard send what waits and start anew; what has not gone when the Mac is given back, the screen is closed or the link
 is lost is dropped. A run's page and the sign-in window take the keyboard the same way (item 4123).
 

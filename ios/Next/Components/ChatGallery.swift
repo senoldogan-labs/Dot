@@ -446,8 +446,8 @@ struct GalleryBubbleSave {
     let thread: String
     let toast: Binding<ToastMessage?>
 
-    @MainActor func callAsFunction(_ source: GalleryItem.Source, _ ref: String, _ run: String?) {
-        Task { toast.wrappedValue = await saveGalleryBubble(model, thread: thread, source: source, ref: ref, run: run) }
+    @MainActor func callAsFunction(_ source: GalleryItem.Source, _ refs: [String], _ run: String?) {
+        Task { toast.wrappedValue = await saveGalleryBubble(model, thread: thread, source: source, refs: refs, run: run) }
     }
 }
 
@@ -455,10 +455,10 @@ extension EnvironmentValues {
     @Entry var galleryBubbleSave: GalleryBubbleSave? = nil
 }
 
-/// Save a file directly from an attachment tile or a generated image in the transcript.
+/// Save the file of an attachment tile or a generated image in the transcript, or every picture of a stack.
 struct GalleryBubbleMenu: ViewModifier {
     let source: GalleryItem.Source
-    let ref: String
+    let refs: [String]
     var run: String? = nil
     @Environment(\.galleryBubbleSave) private var save
 
@@ -466,26 +466,31 @@ struct GalleryBubbleMenu: ViewModifier {
         if let save {
             content.contextMenu {
                 Button {
-                    save(source, ref, run)
-                } label: { AppMenuLabel(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits"), systemImage: "bookmark") }
+                    save(source, refs, run)
+                } label: {
+                    AppMenuLabel(
+                        refs.count == 1
+                            ? String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits")
+                            : String(localized: "Save all", comment: "Chat: the menu of a stack of pictures; saves every one of them"),
+                        systemImage: "bookmark")
+                }
             }
         } else { content }
     }
 }
 
-@MainActor func saveGalleryBubble(_ model: AppModel, thread: String, source: GalleryItem.Source, ref: String, run: String?) async -> ToastMessage {
-    let result = await model.write { api throws(DaemonRequestError) in
-        try await api.saveGalleryReference(thread: thread, source: source, ref: ref, run: source == .attachment ? nil : run)
+/// Saves each of `refs` in turn and says how it went: the first one that fails ends it with its reason. The Mac keeps
+/// a file saved twice once, so another try saves what is left.
+@MainActor func saveGalleryBubble(_ model: AppModel, thread: String, source: GalleryItem.Source, refs: [String], run: String?) async -> ToastMessage {
+    for ref in refs {
+        let result = await model.write { api throws(DaemonRequestError) in
+            try await api.saveGalleryReference(thread: thread, source: source, ref: ref, run: source == .attachment ? nil : run)
+        }
+        if case .failure(let why) = result {
+            return ToastMessage(id: UUID(), text: failureWords(why.failure), systemImage: "exclamationmark.triangle", actionTitle: nil)
+        }
     }
-    let text: String
-    let systemImage: String
-    switch result {
-    case .success:
-        text = String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat")
-        systemImage = "checkmark"
-    case .failure(let why):
-        text = failureWords(why.failure)
-        systemImage = "exclamationmark.triangle"
-    }
-    return ToastMessage(id: UUID(), text: text, systemImage: systemImage, actionTitle: nil)
+    return ToastMessage(
+        id: UUID(), text: String(localized: "Saved", comment: "Settings row and page: the pages the owner saved from a chat"),
+        systemImage: "checkmark", actionTitle: nil)
 }

@@ -139,6 +139,8 @@ final class AppModel {
     /// The files of the messages this phone sent, by outbox key, drawn in the message's bubble at once while it goes (item
     /// 2109); let go once the key is neither in the outbox nor waiting for the stream to show it.
     private(set) var sentFiles: [String: SentFiles] = [:]
+    /// The side questions that got no answer, under their chat, until a screen of it takes them into its box (item 4176).
+    private(set) var unansweredAsides: [String: [UnansweredAside]] = [:]
 
     /// The `/loop` command of a chat whose loop was made while its first message could not be kept (item 3075). The
     /// composer still holds the command, and the retry must send the message and not make a second loop. It lives here,
@@ -986,6 +988,7 @@ final class AppModel {
         routedSends = []
         steeringQueued = []
         madeLoops = [:]
+        unansweredAsides = [:]
         helperParents = [:]
         homeFilter = .all
         pinnedBots = []
@@ -1611,14 +1614,30 @@ extension AppModel {
     /// title, so an older chat is reached by its words.
     static let mentionChatsRead: Int = 200
 
-    /// A side question (`/btw`): the run's answer, or why there is none.
-    func aside(run: String, question: String) async -> String {
-        guard let engine else { return String(localized: "Not paired with a Mac", comment: "A call that needs the Mac when this phone is not paired") }
+    /// A side question (`/btw`), typed as `typed`: the run's answer. `nil` when none came: the question and why then
+    /// wait under its chat for a screen that shows it (`unansweredAsides`, item 4176).
+    func aside(run: String, question: String, typed: String, of thread: String) async -> String? {
+        guard let engine else {
+            keepUnanswered(typed, why: String(localized: "Not paired with a Mac", comment: "A call that needs the Mac when this phone is not paired"), of: thread)
+            return nil
+        }
+        let paired: UUID = pairedEpoch
         do {
             return try await engine.api.aside(run: run, question: question).answer
         } catch {
-            return String(localized: "The side question could not be asked: \(String(describing: error))", comment: "Composer: /btw failed; the argument is why")
+            // A question of a Mac the phone has let go of since is not the next one's.
+            if paired == pairedEpoch { keepUnanswered(typed, why: failureWords(settingsFailure(error)), of: thread) }
+            return nil
         }
+    }
+
+    private func keepUnanswered(_ typed: String, why: String, of thread: String) {
+        unansweredAsides[thread, default: []].append(UnansweredAside(asked: typed, why: why))
+    }
+
+    /// The chat's unanswered side questions, oldest first, for the screen that puts them in its box; none wait then.
+    func takeUnansweredAsides(of thread: String) -> [UnansweredAside] {
+        unansweredAsides.removeValue(forKey: thread) ?? []
     }
 
     /// A loop of the chat (`/loop`); `nil` when it was made, else why not.
