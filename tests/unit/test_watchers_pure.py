@@ -23,9 +23,11 @@ from dotagent.proactive.looks import Item, _wanted_by_default
 from dotagent.proactive.watchers import (
     MOST_WATCHERS,
     SEEN_KEPT,
+    WatcherEdit,
     WatcherRecord,
     WatcherRequest,
     WatcherState,
+    WatcherSwitch,
     add_watcher,
     change_watcher,
     checked,
@@ -33,6 +35,7 @@ from dotagent.proactive.watchers import (
     list_watchers,
     remove_watcher,
     update_state,
+    watcher_revision,
 )
 from dotagent.proactive.watching import (
     _deciding,
@@ -103,7 +106,9 @@ async def test_a_watcher_is_added_listed_changed_and_removed(store: Store) -> No
     made: WatcherRecord = await add_watcher(store, _request(), _NOW)
     assert made.state == WatcherState() and made.created_at == _NOW and made.id.startswith("wch_")
     assert await list_watchers(store) == (made,)
-    changed: WatcherRecord = await change_watcher(store, made.id, _request(words="the visa", minutes=10))
+    changed: WatcherRecord = await change_watcher(
+        store, made.id, WatcherEdit(revision=watcher_revision(made), choices=_request(words="the visa", minutes=10))
+    )
     assert (changed.words, changed.minutes, changed.id, changed.created_at) == ("the visa", 10, made.id, _NOW)
     assert await get_watcher(store, made.id) == changed
     assert await remove_watcher(store, made.id) == changed
@@ -112,6 +117,8 @@ async def test_a_watcher_is_added_listed_changed_and_removed(store: Store) -> No
         get_watcher(store, made.id),
         remove_watcher(store, made.id),
         change_watcher(store, made.id, _request()),
+        change_watcher(store, made.id, WatcherSwitch(enabled=False)),
+        change_watcher(store, made.id, WatcherEdit(revision=watcher_revision(changed), choices=_request())),
     ):
         with pytest.raises(NotFoundError):
             await call
@@ -120,30 +127,61 @@ async def test_a_watcher_is_added_listed_changed_and_removed(store: Store) -> No
 async def test_a_change_keeps_what_the_watcher_handled_unless_its_place_changed(store: Store) -> None:
     made: WatcherRecord = await add_watcher(store, _request(), _NOW)
     await update_state(store, made.id, lambda state: state.model_copy(update={"primed": True, "seen": ("m-1",)}))
-    kept: WatcherRecord = await change_watcher(store, made.id, _request(words="something else", name="Bank"))
+    kept: WatcherRecord = await change_watcher(
+        store,
+        made.id,
+        WatcherEdit(revision=watcher_revision(made), choices=_request(words="something else", name="Bank")),
+    )
     assert kept.state.primed and kept.state.seen == ("m-1",)
-    same_account: WatcherRecord = await change_watcher(store, made.id, _request(account="ADA@gmail.com"))
+    same_account: WatcherRecord = await change_watcher(
+        store, made.id, WatcherEdit(revision=watcher_revision(kept), choices=_request(account="ADA@gmail.com"))
+    )
     assert same_account.state.seen == ("m-1",)
-    elsewhere: WatcherRecord = await change_watcher(store, made.id, _request(account="ada@outlook.com"))
+    elsewhere: WatcherRecord = await change_watcher(
+        store,
+        made.id,
+        WatcherEdit(revision=watcher_revision(same_account), choices=_request(account="ada@outlook.com")),
+    )
     assert elsewhere.state == WatcherState()
     # Another kind is another place too.
     await update_state(store, made.id, lambda state: state.model_copy(update={"primed": True}))
-    assert (await change_watcher(store, made.id, _request(kind="calendar", account="ada@outlook.com"))).state == (
-        WatcherState()
-    )
+    assert (
+        await change_watcher(
+            store,
+            made.id,
+            WatcherEdit(
+                revision=watcher_revision(elsewhere), choices=_request(kind="calendar", account="ada@outlook.com")
+            ),
+        )
+    ).state == (WatcherState())
 
 
 async def test_a_watcher_switched_on_again_looks_at_once_and_one_still_on_keeps_its_time(store: Store) -> None:
     made: WatcherRecord = await add_watcher(store, _request(), _NOW)
     await update_state(store, made.id, lambda state: state.model_copy(update={"primed": True, "next_look_at": 9e9}))
-    off: WatcherRecord = await change_watcher(store, made.id, _request(enabled=False))
+    off: WatcherRecord = await change_watcher(store, made.id, WatcherSwitch(enabled=False))
     assert off.state.next_look_at == 9e9
-    on: WatcherRecord = await change_watcher(store, made.id, _request(enabled=True))
+    on: WatcherRecord = await change_watcher(store, made.id, WatcherSwitch(enabled=True))
     assert on.state.next_look_at == 0.0 and on.state.primed
     still: WatcherRecord = await update_state(
         store, made.id, lambda state: state.model_copy(update={"next_look_at": 5.0})
     )  # type: ignore[assignment]
-    assert (await change_watcher(store, made.id, _request(enabled=True))).state.next_look_at == still.state.next_look_at
+    assert (
+        await change_watcher(store, made.id, WatcherSwitch(enabled=True))
+    ).state.next_look_at == still.state.next_look_at
+
+
+async def test_a_form_that_switches_a_watcher_on_again_looks_at_once_too(store: Store) -> None:
+    # The form's own switch goes with its revision; a phone from before item 4195 sends the choices alone.
+    made: WatcherRecord = await add_watcher(store, _request(), _NOW)
+    for revised in (True, False):
+        await update_state(store, made.id, lambda state: state.model_copy(update={"primed": True, "next_look_at": 9e9}))
+        for enabled, due in ((False, 9e9), (True, 0.0)):
+            wanted = _request(enabled=enabled)
+            current = await get_watcher(store, made.id)
+            sent = WatcherEdit(revision=watcher_revision(current), choices=wanted) if revised else wanted
+            changed = await change_watcher(store, made.id, sent)
+            assert (changed.enabled, changed.state.next_look_at, changed.state.primed) == (enabled, due, True)
 
 
 async def test_the_owners_change_and_the_loops_write_do_not_undo_each_other(store: Store) -> None:
@@ -154,14 +192,21 @@ async def test_the_owners_change_and_the_loops_write_do_not_undo_each_other(stor
             store, made.id, lambda state: state.model_copy(update={"seen": (*state.seen, f"m-{number}")})
         )
 
-    async def edit(number: int) -> None:
-        await change_watcher(store, made.id, _request(words=f"words {number}"))
+    async def fresh_edits() -> None:
+        current = made
+        for number in range(15):
+            wanted = _request(words=f"words {number}")
+            current = await change_watcher(
+                store, made.id, WatcherEdit(revision=watcher_revision(current), choices=wanted)
+            )
+            assert current.words == wanted.words
 
-    await asyncio.gather(*(look(number) for number in range(15)), *(edit(number) for number in range(15)))
+    await asyncio.gather(fresh_edits(), *(look(number) for number in range(15)))
     final: WatcherRecord = await get_watcher(store, made.id)
     # Every look's write landed, whatever the order of the edits, and the last edit's words are one of the edits'.
     assert sorted(final.state.seen) == sorted(f"m-{number}" for number in range(15))
     assert final.words.startswith("words ")
+    assert final.words == "words 14"
 
 
 async def test_a_state_written_for_a_watcher_that_was_deleted_meanwhile_writes_nothing(store: Store) -> None:

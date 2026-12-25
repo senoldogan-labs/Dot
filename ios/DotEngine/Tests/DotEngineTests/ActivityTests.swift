@@ -195,18 +195,33 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(body, ["title": "Renew the domain", "why": ""])
     }
 
-    func testAWatcherIsSwitchedWithTheRestOfItsChoicesAsTheyAre() async throws {
+    func testAWatcherSwitchSendsOnlyEnabledAndTheFormSendsItsOpenedRevision() async throws {
         ActivityDaemon.answer("GET /api/watchers", 200, Answers.watchers)
         let watchers: [WatcherView] = try await api().watchers()
         XCTAssertEqual(watchers.map(\.kind), ["github", "mail"])
         XCTAssertNil(watchers[0].lookedAt)
         let landlord: WatcherView = watchers[1]
-        // The first watcher of the list alone, as a row's route answers it.
-        let watcher: String = String(Answers.watchers.dropFirst().dropLast()).components(separatedBy: "},{")[0] + "}"
-        ActivityDaemon.answer("PATCH /api/watchers/\(landlord.id)", 200, watcher)
-        _ = try await api().changeWatcher(landlord.id, landlord.request(enabled: false))
-        let sent: WatcherRequest = try JSONDecoder().decode(WatcherRequest.self, from: XCTUnwrap(ActivityDaemon.seen.last?.body))
-        XCTAssertEqual(sent, WatcherRequest(name: "Landlord", kind: "mail", enabled: false, account: "me@example.com", words: "my landlord", minutes: 5, action: "tell", goal: "", check: ""))
+        let reply = #"{"id":"wch_mwvofvol_a4cc58","revision":"after","name":"New name","kind":"mail","enabled":false,"account":"new@example.com","words":"new","minutes":15,"action":"tell","goal":"","last":"","told":0}"#
+        ActivityDaemon.answer("PATCH /api/watchers/\(landlord.id)", 200, reply)
+        let off = try await api().setWatcherEnabled(landlord.id, enabled: false)
+        XCTAssertEqual(off.id, landlord.id)
+        XCTAssertEqual(off.name, "New name")
+        XCTAssertEqual(off.account, "new@example.com")
+        XCTAssertEqual(off.minutes, 15)
+        XCTAssertFalse(off.enabled)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)), ["enabled": false])
+
+        let revision = try XCTUnwrap(landlord.revision)
+        _ = try await api().changeWatcher(landlord.id, revision: revision, choices: landlord.choices)
+        let body = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(ActivityDaemon.seen.last?.body))
+        XCTAssertEqual(Set(body.keys), ["revision", "choices"])
+        XCTAssertEqual(body["revision"], .string("before"))
+        XCTAssertEqual(body["choices"], .object([
+            "name": .string("Landlord"), "kind": .string("mail"), "enabled": .bool(true),
+            "account": .string("me@example.com"), "words": .string("my landlord"), "minutes": .int(5),
+            "action": .string("tell"), "goal": .string(""), "check": .string(""),
+        ]), "the edit sends every original form field, never the switch receipt's choices")
+        XCTAssertEqual(landlord.choices, WatcherRequest(name: "Landlord", kind: "mail", enabled: true, account: "me@example.com", words: "my landlord", minutes: 5, action: "tell", goal: "", check: ""))
     }
 
     func testAWatcherIsMadeFromItsOptionsAndDeleted() async throws {
@@ -235,13 +250,20 @@ final class ActivityTests: XCTestCase {
         XCTAssertEqual(ActivityDaemon.seen.last?.line, "DELETE /api/watchers/\(made.id)")
     }
 
-    func testACheckWatcherKeepsItsCheckWhenItIsSwitched() throws {
-        let json: String = #"{"id":"w_c","name":"Disk","kind":"check","enabled":true,"account":"","words":"","minutes":15,"action":"tell","goal":"","check":"disk.sh","looked_at":null,"next_look_at":null,"error":null,"last":"","told":0}"#
+    func testACheckWatcherFormKeepsItsCheckAndAnOldMacHasNoRevision() async throws {
+        let json: String = #"{"id":"w_c","revision":"before","name":"Disk","kind":"check","enabled":true,"account":"","words":"","minutes":15,"action":"tell","goal":"","check":"disk.sh","looked_at":null,"next_look_at":null,"error":null,"last":"","told":0}"#
         let watcher: WatcherView = try JSONDecoder().decode(WatcherView.self, from: Data(json.utf8))
-        XCTAssertEqual(watcher.request(enabled: false).check, "disk.sh", "the route refuses a check watcher without its check")
+        XCTAssertEqual(watcher.choices.check, "disk.sh", "the route refuses a check edit without its check")
+        let switched = #"{"id":"w_c","revision":"after","name":"Disk","kind":"check","enabled":false,"account":"","words":"","minutes":15,"action":"tell","goal":"","check":"new.sh","last":"","told":0}"#
+        ActivityDaemon.answer("PATCH /api/watchers/w_c", 200, switched)
+        let off = try await api().setWatcherEnabled(watcher.id, enabled: false)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: XCTUnwrap(ActivityDaemon.seen.last?.body)), ["enabled": false])
+        XCTAssertEqual(off.check, "new.sh", "the switch displays the Mac's current check, never the older form's")
+        XCTAssertFalse(off.enabled)
         let older: String = #"{"id":"w_m","name":"Mail","kind":"mail","enabled":true,"account":"a@b.c","words":"x","minutes":5,"action":"tell","goal":"","looked_at":null,"next_look_at":null,"error":null,"last":"","told":0}"#
         let mail: WatcherView = try JSONDecoder().decode(WatcherView.self, from: Data(older.utf8))
-        XCTAssertEqual(mail.request(enabled: true).check, "", "a view without the field (an older daemon) sends none")
+        XCTAssertNil(mail.revision)
+        XCTAssertEqual(mail.choices.check, "", "a view without the field (an older daemon) sends none")
     }
 
     func testTheDraftsThatWaitAndASendWithTheCardsWords() async throws {
@@ -347,7 +369,7 @@ private enum Answers {
 {"enabled":false,"looked_at":null,"todos":[{"id":"todo_mwvofpdc_4a2052","title":"Tidy the Downloads folder","why":"It holds 2,000 files from the last year.","source":"run","status":"open","attempts":0,"run_id":null,"note":"","updated_at":1795584139.8244},{"id":"todo_mwvofvme_f9b319","title":"Renew the domain before December","why":"","source":"owner","status":"open","attempts":0,"run_id":null,"note":"","updated_at":1795584147.926933},{"id":"todo_mwvofvmp_68e79e","title":"Sort the photo library","why":"","source":"owner","status":"dropped","attempts":0,"run_id":null,"note":"You took it off the list.","updated_at":1795584147.986083}],"idle_readable":true,"approvals":"yolo","peak_hours_utc":[],"costly_tokens":5000000}
 """#
     static let watchers: String = #"""
-[{"id":"wch_mwvofvob_dd0d32","name":"Reviews asked of me","kind":"github","enabled":true,"account":"","words":"","minutes":10,"action":"tell","goal":"","created_at":1795584147.9958038,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0},{"id":"wch_mwvofvol_a4cc58","name":"Landlord","kind":"mail","enabled":true,"account":"me@example.com","words":"my landlord","minutes":5,"action":"tell","goal":"","created_at":1795584148.005696,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0}]
+[{"id":"wch_mwvofvob_dd0d32","name":"Reviews asked of me","kind":"github","enabled":true,"account":"","words":"","minutes":10,"action":"tell","goal":"","created_at":1795584147.9958038,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0},{"id":"wch_mwvofvol_a4cc58","revision":"before","name":"Landlord","kind":"mail","enabled":true,"account":"me@example.com","words":"my landlord","minutes":5,"action":"tell","goal":"","created_at":1795584148.005696,"primed":false,"looked_at":null,"next_look_at":0.0,"error":null,"error_at":null,"last":"","told":0}]
 """#
     static let watcherOptions: String = #"""
 {"accounts":[{"provider":"google","address":"me@example.com"}],"github":true,"minutes":{"mail":5,"github":5,"calendar":15,"check":15},"tells_per_hour":6,"runs_per_hour":2,"looking":true}

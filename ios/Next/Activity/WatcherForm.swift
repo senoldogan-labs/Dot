@@ -69,7 +69,7 @@ struct WatcherFormSheet: View {
         self.watcher = watcher
         self.save = save
         let first: WatcherRequest =
-            watcher?.request(enabled: watcher?.enabled ?? true)
+            watcher?.choices
             ?? WatcherRequest(name: "", kind: "mail", enabled: true, account: "", words: "", minutes: 5, action: "tell", goal: "", check: "")
         _name = State(initialValue: first.name)
         _kind = State(initialValue: first.kind)
@@ -241,6 +241,7 @@ struct WatcherFormSheet: View {
     }
 
     private func commit() async {
+        guard !saving else { return }
         saving = true
         problem = await save(request)
         saving = false

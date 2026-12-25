@@ -175,6 +175,34 @@ struct InitiativePage: View {
     }
 }
 
+/// Keep the list and write receipts in order without comparing opaque choice digests.
+struct WatcherPageReads {
+    private var reads = PageReads()
+    private var writing: Set<String?> = []  // nil is a new watcher's form.
+
+    func busy(_ id: String) -> Bool { writing.contains(id) }
+
+    mutating func beginRead() -> Int? {
+        guard writing.isEmpty else { return nil }
+        return reads.begin()
+    }
+
+    func accepts(_ read: Int) -> Bool { writing.isEmpty && reads.accepts(read) }
+
+    mutating func beginWrite(_ id: String?) -> Bool {
+        guard writing.insert(id).inserted else { return false }
+        _ = reads.begin()
+        return true
+    }
+
+    /// The last receipt, success or failure, must be followed by a fresh read of the list.
+    mutating func finishWrite(_ id: String?) -> Bool {
+        _ = reads.begin()
+        writing.remove(id)
+        return writing.isEmpty
+    }
+}
+
 /// The watchers (item 571, the web's `watcherspanel.js`): what Dot keeps an eye on for the owner (new mail, an event
 /// about to start, GitHub notifications), how each one's looks go, and its switch. One is added, changed (item 3443,
 /// `WatcherFormSheet`) and deleted after a confirmation here; its name opens the form, as a schedule's does, and its
@@ -184,9 +212,8 @@ struct WatchersPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @State private var state: Loadable<[WatcherView]> = .loading
-    @State private var reads = PageReads()
+    @State private var reads = WatcherPageReads()
     @State private var problem: SettingsFailure?
-    @State private var busy: Set<String> = []
     @State private var creating: Bool = false
     @State private var editing: WatcherView?
     @State private var deleting: WatcherView?
@@ -225,32 +252,45 @@ struct WatchersPage: View {
         }
         .sheet(isPresented: $creating) {
             WatcherFormSheet(watcher: nil) { request in
-                switch await model.write({ api throws(DaemonRequestError) in try await api.createWatcher(request) }) {
+                guard reads.beginWrite(nil) else { return watcherBusyFailure() }
+                let result = await model.write { api throws(DaemonRequestError) in try await api.createWatcher(request) }
+                let refresh = reads.finishWrite(nil)
+                switch result {
                 case .success(let made):
-                    // A list never read (still loading, or failed) is read again rather than shown as the new one alone.
-                    if let all = state.value {
-                        // The made watcher is the newest word on the list: a read asked before it must not land over it.
-                        _ = reads.begin()
-                        state = .loaded(all + [made])
-                    } else { await load() }
+                    // If the list was not loaded, wait for a fresh read rather than show just the created watcher.
+                    if let all = state.value { state = .loaded(all + [made]) }
                     problem = nil
                     actions.say(made.enabled ? String(localized: "\(made.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(made.name) is off.", comment: "Watchers: one was switched off"), "eye")
+                    if refresh { Task { await load(keepingProblem: true) } }
                     return nil
-                case .failure(let box): return box.failure
+                case .failure(let box):
+                    if refresh { Task { await load(keepingProblem: true) } }
+                    return box.failure
                 }
             }
         }
         .sheet(item: $editing) { watcher in
             WatcherFormSheet(watcher: watcher) { request in
-                switch await model.write({ api throws(DaemonRequestError) in try await api.changeWatcher(watcher.id, request) }) {
+                guard let revision = watcher.revision else { return .daemonTooOld }
+                guard reads.beginWrite(watcher.id) else { return watcherBusyFailure() }
+                let result = await model.write { api throws(DaemonRequestError) in
+                    try await api.changeWatcher(watcher.id, revision: revision, choices: request)
+                }
+                let refresh = reads.finishWrite(watcher.id)
+                switch result {
                 case .success(let saved):
-                    // The saved watcher is the newest word on the list: a read asked before it must not land over it.
-                    _ = reads.begin()
                     replace(saved)
                     problem = nil
                     actions.say(saved.enabled ? String(localized: "\(saved.name) is on.", comment: "Watchers: one was switched on") : String(localized: "\(saved.name) is off.", comment: "Watchers: one was switched off"), "eye")
+                    if refresh { Task { await load(keepingProblem: true) } }
                     return nil
-                case .failure(let box): return box.failure
+                case .failure(let box):
+                    let failure = watcherEditFailure(box.failure)
+                    if refresh {
+                        if failure != box.failure { await load(keepingProblem: true) }
+                        else { Task { await load(keepingProblem: true) } }
+                    }
+                    return failure
                 }
             }
         }
@@ -276,12 +316,13 @@ struct WatchersPage: View {
                 .buttonStyle(.plain)
                 .accessibilityHint(String(localized: "Opens the edit", comment: "VoiceOver: a schedule's name opens its edit sheet"))
                 .accessibilityIdentifier("watchers.row")
+                .disabled(reads.busy(watcher.id))
                 // The ink switch draws its label, so the label is empty and VoiceOver hears the name.
                 Toggle(isOn: Binding(get: { watcher.enabled }, set: { on in Task { await setEnabled(watcher, on) } })) { EmptyView() }
                     .toggleStyle(InkSwitchStyle())
                     .fixedSize()
                     .accessibilityLabel(String(localized: "\(watcher.name) on", comment: "VoiceOver: a schedule's switch; the argument is its name"))
-                    .disabled(busy.contains(watcher.id))
+                    .disabled(reads.busy(watcher.id))
                 Menu {
                     Button(String(localized: "Edit", comment: "Schedule menu: edit"), systemImage: "pencil") { editing = watcher }
                     Button(String(localized: "Delete", comment: "Schedule menu: delete"), systemImage: "trash", role: .destructive) { deleting = watcher }
@@ -291,7 +332,7 @@ struct WatchersPage: View {
                 }
                 .accessibilityLabel(String(localized: "Actions", comment: "VoiceOver: a row's menu of actions"))
                 .accessibilityIdentifier("watchers.actions")
-                .disabled(busy.contains(watcher.id))
+                .disabled(reads.busy(watcher.id))
             }
             .padding(.leading, Space.groupedGutter).padding(.trailing, Space.xs).padding(.top, Space.s)
             .frame(minHeight: Metric.rowWithDescription)
@@ -313,12 +354,17 @@ struct WatchersPage: View {
         .padding(.bottom, Space.xs)
     }
 
-    private func load() async {
-        guard let fresh: Loadable<[WatcherView]> = await $reads.newest({
-            await model.read { api throws(DaemonRequestError) in try await api.watchers() }
-        }) else { return }
+    private func load() async { await load(keepingProblem: false) }
+
+    private func load(keepingProblem: Bool) async {
+        guard let mine = reads.beginRead() else { return }
+        let fresh: Loadable<[WatcherView]> = await model.read { api throws(DaemonRequestError) in try await api.watchers() }
+        guard reads.accepts(mine) else { return }
         state = state.keeping(fresh)
-        problem = fresh.failure.flatMap { state.value == nil ? nil : $0 }
+        // An automatic read after a failed switch/delete must not hide that write's error.
+        if !keepingProblem || problem == nil {
+            problem = fresh.failure.flatMap { state.value == nil ? nil : $0 }
+        }
     }
 
     private func replace(_ saved: WatcherView) {
@@ -329,36 +375,48 @@ struct WatchersPage: View {
     }
 
     private func delete(_ watcher: WatcherView) async {
-        busy.insert(watcher.id)
-        defer { busy.remove(watcher.id) }
+        guard reads.beginWrite(watcher.id) else { return }
         let result: Result<WatcherView, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in try await api.deleteWatcher(watcher.id) }
-        // The delete's answer is the newest word on the list: a read asked before it must not land over it.
-        _ = reads.begin()
+        let refresh = reads.finishWrite(watcher.id)
         switch result {
         case .success:
             state = .loaded((state.value ?? []).filter { $0.id != watcher.id })
             problem = nil
         case .failure(let box): problem = box.failure
         }
+        if refresh { Task { await load(keepingProblem: true) } }
     }
 
     private func setEnabled(_ watcher: WatcherView, _ on: Bool) async {
-        busy.insert(watcher.id)
-        defer { busy.remove(watcher.id) }
-        let result: Result<WatcherView, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in
-            try await api.changeWatcher(watcher.id, watcher.request(enabled: on))
+        guard watcher.revision != nil else {
+            problem = .daemonTooOld
+            return
         }
-        // The switch's answer is the newest word on the list: a read asked before it must not land over it.
-        _ = reads.begin()
+        guard reads.beginWrite(watcher.id) else { return }
+        let result: Result<WatcherView, SettingsFailureBox> = await model.write { api throws(DaemonRequestError) in
+            try await api.setWatcherEnabled(watcher.id, enabled: on)
+        }
+        let refresh = reads.finishWrite(watcher.id)
         switch result {
         case .success(let saved):
             replace(saved)
             problem = nil
             actions.say(
-                on
-                    ? String(localized: "\(watcher.name) is on.", comment: "Watchers: one was switched on")
-                    : String(localized: "\(watcher.name) is off.", comment: "Watchers: one was switched off"), "eye")
+                saved.enabled
+                    ? String(localized: "\(saved.name) is on.", comment: "Watchers: one was switched on")
+                    : String(localized: "\(saved.name) is off.", comment: "Watchers: one was switched off"), "eye")
         case .failure(let box): problem = box.failure
         }
+        if refresh { Task { await load(keepingProblem: true) } }
     }
+}
+
+/// A conflicting edit remains a failed save, with its draft intact, while the list behind it is refreshed.
+func watcherEditFailure(_ failure: SettingsFailure) -> SettingsFailure {
+    guard failure == .other("this watcher changed; refresh the list and reopen the form") else { return failure }
+    return .other(String(localized: "the watcher changed. Close this form, refresh the list and reopen it.", comment: "Watcher edit: conflict; follows “That did not work: ”"))
+}
+
+private func watcherBusyFailure() -> SettingsFailure {
+    .other(String(localized: "a watcher change is already in progress. Try again.", comment: "Watcher edit: another save is pending; follows “That did not work: ”"))
 }

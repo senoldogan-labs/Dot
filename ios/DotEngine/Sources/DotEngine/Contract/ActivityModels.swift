@@ -413,6 +413,8 @@ public struct InitiativeView: Codable, Sendable, Hashable {
 /// view, as `check` is.
 public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     public let id: String
+    /// A digest of the owner choices. An older Mac has no guarded edit or enabled-only switch.
+    public let revision: String?
     public let name: String
     public let kind: String
     public let enabled: Bool
@@ -433,10 +435,11 @@ public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     public let told: Int
 
     public init(
-        id: String, name: String, kind: String, enabled: Bool, account: String, words: String, minutes: Int, action: String, goal: String, check: String?,
+        id: String, revision: String? = nil, name: String, kind: String, enabled: Bool, account: String, words: String, minutes: Int, action: String, goal: String, check: String?,
         createdAt: Double? = nil, primed: Bool? = nil, lookedAt: Double?, nextLookAt: Double?, error: String?, errorAt: Double? = nil, last: String, told: Int
     ) {
         self.id = id
+        self.revision = revision
         self.name = name
         self.kind = kind
         self.enabled = enabled
@@ -457,21 +460,21 @@ public struct WatcherView: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, kind, enabled, account, words, minutes, action, goal, check, primed, error, last, told
+        case id, revision, name, kind, enabled, account, words, minutes, action, goal, check, primed, error, last, told
         case createdAt = "created_at"
         case lookedAt = "looked_at"
         case nextLookAt = "next_look_at"
         case errorAt = "error_at"
     }
 
-    /// The whole of its choices, as `PATCH /api/watchers/{id}` takes them, with `enabled` as given.
-    public func request(enabled: Bool) -> WatcherRequest {
+    /// The choices the form opens on, never the body of a row switch.
+    public var choices: WatcherRequest {
         WatcherRequest(
             name: name, kind: kind, enabled: enabled, account: account, words: words, minutes: minutes, action: action, goal: goal, check: check ?? "")
     }
 }
 
-/// The body of `POST /api/watchers` and `PATCH /api/watchers/{id}`: the whole of a watcher's choices.
+/// The choices used to create a watcher or save a revision-checked edit.
 public struct WatcherRequest: Codable, Sendable, Hashable {
     public let name: String
     public let kind: String

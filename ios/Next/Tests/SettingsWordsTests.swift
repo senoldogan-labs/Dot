@@ -73,6 +73,14 @@ final class SettingsWordsTests: XCTestCase {
         XCTAssertEqual(scheduleEditFailure(.other("no room")), .other("no room"))
     }
 
+    func testWatcherConflictRemainsAFailedSaveAndSaysHowToReopen() {
+        let refused = settingsFailure(
+            .status(path: "/api/watchers/w", code: 409, body: #"{"message":"this watcher changed; refresh the list and reopen the form","context":{"reason":"watcher_changed"}}"#))
+        XCTAssertNotEqual(watcherEditFailure(refused), refused, "a conflict has its own instructions in the owner's language")
+        XCTAssertEqual(watcherEditFailure(.daemonTooOld), .daemonTooOld)
+        XCTAssertEqual(watcherEditFailure(.other("no room")), .other("no room"))
+    }
+
     /// Item 4147: a part of Waiting for your yes that the Mac is too old for holds nothing; an unread one is not known.
     func testAPartTheMacIsTooOldForHoldsNothing() {
         XCTAssertTrue(holdsNothing(Loadable<[Int]>.failed(.daemonTooOld), \.isEmpty))
