@@ -216,7 +216,7 @@ struct RootView: View {
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,
                                         editsFirstQueued: fixture == .editing || fixture == .refusedEdit, find: nil,
                                         // `n2-task-sheet` arrives as the waiting task's notification does (item 4046).
-                                        arrivesAt: fixture == .taskSheet ? ChatFixture.waitingTask : nil,
+                                        arrivesAt: fixture == .taskSheet || fixture == .taskPendingSheet ? ChatFixture.waitingTask : nil,
                                         showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered,
                                         showsQuote: fixture == .quote,
                                         // `n2-waiting` shows its opened detail at launch (item 3569); `-DotNextWaitingOpen NO`

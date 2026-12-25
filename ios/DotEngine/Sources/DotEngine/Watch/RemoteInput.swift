@@ -45,6 +45,18 @@ public enum RemoteInputEvent: Sendable, Equatable, Encodable {
     case correct(erased: Int, text: String)
     case go(PageStep)
 
+    public var isKeyboard: Bool {
+        switch self {
+        case .key, .text, .correct: true
+        default: false
+        }
+    }
+
+    public var isPointerPress: Bool {
+        if case .down = self { return true }
+        return false
+    }
+
     enum CodingKeys: String, CodingKey {
         case kind, x, y, button, clicks, modifiers, dx, dy, key, text, to, erased
     }

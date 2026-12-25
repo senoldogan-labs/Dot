@@ -196,8 +196,27 @@ public struct ChatProjection: Codable, Sendable, Equatable {
         return (earlierLanes.filter { !ids.contains($0.id) } + newest).sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// The occupied sibling tasks of this chat. Older Macs send the task summaries but no inline lane runs.
+    public var taskRunIdsAtWork: [String] {
+        guard let view, view.thread.laneOf == nil else { return [] }
+        // The newest task summaries also cover lanes outside the loaded window. An earlier inline run's old
+        // working state cannot override its task's newer summary.
+        let summaries = (view.tasks?.tasks ?? []).filter { !$0.own }
+        let named = Set(summaries.map(\.threadId))
+        let active = summaries.filter(taskIsActive).map(\.runId)
+        return active + taskRuns.filter { $0.isActive && !named.contains($0.threadId) }.map(\.id)
+    }
+
+    /// Whether going back to before the message of `run` waits for work: a run of the chat's own, or a task begun since,
+    /// which would go out of the chat while it works (item 4213). The Mac refuses it then; an older task stays.
+    public func rewindWaits(for run: RunRecord) -> Bool {
+        let atWork = Set(taskRunIdsAtWork)
+        return view?.runs.contains(where: \.isActive) ?? false
+            || taskRuns.contains { atWork.contains($0.id) && $0.createdAt >= run.createdAt }
+    }
+
     /// Whether a task of the chat works: Stop then has something to stop, though no run of the chat's own works.
-    public var taskWorks: Bool { taskRuns.contains(where: \.isActive) }
+    public var taskWorks: Bool { !taskRunIdsAtWork.isEmpty }
 
     /// The run `id` of the chat or of a task of it, as far as it is held.
     public func heldRun(_ id: String) -> RunRecord? { heldRuns.first { $0.id == id } ?? taskRuns.first { $0.id == id } }

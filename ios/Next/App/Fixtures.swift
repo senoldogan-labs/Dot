@@ -166,6 +166,8 @@
         /// The same chat, arrived at as by the waiting task's notification: its line in the chat and its sheet open, with
         /// the question, no message box and the sheet's own Stop.
         case taskSheet = "n2-task-sheet"
+        /// The same arrival while the task is still running but its card has already been committed (item 4213).
+        case taskPendingSheet = "n2-task-pending-sheet"
         /// The same chat after its Stop, its queue sheet open: a message of its own and one for a task, both held.
         case taskQueue = "n2-task-queue"
         /// The working chat of `n2-chat`, with its two helpers, as a team's group chat with another chat of the team
@@ -1001,10 +1003,14 @@
         }
 
         /// The chat's tasks as `n2-task-lines` and the waiting task's own view both tell them.
-        private static let taskLinesTasksJSON: String =
-            #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"blocked","state":"working","own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
+        private var waitingTaskStatus: String { self == .taskPendingSheet ? "running" : "blocked" }
+        private var waitingTaskFlag: String { self == .taskPendingSheet ? #","waiting_for_owner":true"# : "" }
 
-        private var drawsTasks: Bool { self == .taskLines || self == .taskSheet || self == .taskQueue }
+        private var taskLinesTasksJSON: String {
+            #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"\#(waitingTaskStatus)","state":"working"\#(waitingTaskFlag),"own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
+        }
+
+        private var drawsTasks: Bool { self == .taskLines || self == .taskSheet || self == .taskPendingSheet || self == .taskQueue }
 
         private func taskLinesViewJSON(now: Double) -> String {
             let held: Bool = self == .taskQueue
@@ -1014,7 +1020,7 @@
             let lanes: String = [
                 taskRunJSON("run_table", "thr_table", "Can you get us a table for four on Friday evening?", now: now, started: 900, ended: 120, status: "done"),
                 taskRunJSON("run_work", "thr_work", "Improve my x.com account", now: now, started: 600, ended: nil, status: "running"),
-                taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "blocked"),
+                taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: waitingTaskStatus),
                 taskRunJSON("run_garage", "thr_garage", "Book the garage for Monday", now: now, started: 400, ended: 350, status: "failed"),
             ].joined(separator: ",")
             return """
@@ -1023,7 +1029,7 @@
                  "summary":null,"runs":[\(own)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
                  "queue":{"held":\(held),"messages":[\(waiting)],"beside_run_id":null,"beside_thread_id":null},
                  "asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[],
-                 "tasks":\(Self.taskLinesTasksJSON),
+                 "tasks":\(taskLinesTasksJSON),
                  "lane_runs":[\(lanes)],"lane_queue_held":[\(held ? "\"thr_work\"" : "")],
                  "lane_queue":[{"id":"q_work","thread_id":"thr_work","position":1,"text":"And pin the best post of the month","created_at":\(now - 200),"source":"phone"}],
                  "shown_events":[
@@ -1035,7 +1041,7 @@
         }
 
         private func waitingTaskViewJSON(now: Double) -> String {
-            let run: String = taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "blocked")
+            let run: String = taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: waitingTaskStatus)
             return """
                 {"revision":3,
                  "thread":{"id":"thr_ask","title":"Fill in the Gistsmith form","source":"agent","created_at":\(now - 500),"updated_at":\(now - 60),"agent_id":null,"lane_of":"thr_fixture"},
@@ -1044,7 +1050,7 @@
                  "asks":[{"id":"apr_form","run_id":"run_ask","created_at":1,"status":"pending","tool":"ask_user","severity":"question","summary":"Which plan shall the form name?",
                    "args":{"question":"Which plan shall the form name?","multiple":false,"mid_run":true,"options":[{"label":"Basic","recommended":true},{"label":"Pro"}]}}],
                  "helpers":[],"background":[],"reactions":[],"drafts":[],"schedules":[],
-                 "tasks":\(Self.taskLinesTasksJSON)}
+                 "tasks":\(taskLinesTasksJSON)}
                 """
         }
 

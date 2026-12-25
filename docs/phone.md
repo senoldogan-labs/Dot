@@ -745,11 +745,13 @@ go into the chat, which sends them to the waiting task. **Stop the task** stands
 page's or a post's card hands back, close the sheet and stand in the chat's box. While only a task works, the chat's own
 Stop is there, the composer's over an empty box and the ⋯ menu's, and stops everything. No toast says where a message
 went; only a stop is said (**Stopped every task**, **Stopped** and the task's title). A notification, a link or a row of
-Activity of a task's run opens the chat at the task's line. A task blocked on a card says **Waits for you** and opens
-its sheet at arrival, where the card is. A question in a task's final answer stays in the chat. The sheet also opens
-when the chat holds no line of that run. A chat that follows its end also goes to its end as its run at work writes above a
+Activity of a task's run opens the chat at the task's line. A task with a card that waits, its own or a
+helper's, says **Waits for you** and opens its sheet at arrival, where the card is; the chat's head says the wait too
+(item 4213). A question in a task's final answer stays in the chat. The sheet also opens when the chat holds no line of
+that run. A chat that follows its end also goes to its end as its run at work writes above a
 task's rows. A Mac from before item 4043 tells no rows of tasks: the chat has them behind **This chat's tasks** in
-its ⋯ menu.
+its ⋯ menu. A row of `tasks` says such a wait as `waiting_for_owner` and keeps `state: "working"`, by which an older
+phone says that Send now stops the task.
 
 Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
 **Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;
@@ -1902,7 +1904,8 @@ open is this one call, made beside the stream's.
 **A chat's tasks in its view (item 4043).** `lane_runs` are the top-level runs of the chat's tasks (its lanes) that
 were at work within the page's time: made before the run `before` names, and not ended before the oldest run of
 `runs` when `older` says more are left, oldest first. A long one is on two pages, so keep one per run id; one made
-between a rewound message and its rewind is left out. A page holds 200 of them at most: one that would hold more
+between a rewound message and its rewind is left out, so a chat goes back to before a message only once the tasks begun
+since have ended (409, item 4213); an older one works on and stays. A page holds 200 of them at most: one that would hold more
 starts at a later run of the chat's own and says `older`, so the rest is a page back (a page with a single run of
 the chat holds them all). Their `shown_events` also hold the files their message carried (`attachments`), the owner's
 words steered into them (`steer`, never a note of Dot's), their pictures (`generate_image`'s `tool_result`) and
@@ -2032,9 +2035,10 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   Mac older than the phone refuses a `go` or a modifier with its 422. A
   correction of words is one `{"kind": "correct", "erased", "text"}` event, sent once the Mac's answers say
   `"corrects": true` (to a Mac before item 4175, Backspaces and text as before): the page takes it only in the field
-  that took the words and for no more characters than went there, else the batch's other events are done and it is
-  answered 409 "nothing was corrected". A field is the element with the keyboard, through frames and open shadow
-  roots; the fields inside a closed shadow root are one to it. The sign-in window still sends Backspaces and text. A
+  that took the words and for no more characters than went there, else it is answered 409 "nothing was corrected" and
+  what is typed after it is left out until a press in a later batch (item 4210); moves, scrolls and releases go on. A
+  field is the element with the keyboard, through frames and open shadow roots; the fields inside a closed shadow root
+  are one to it. The sign-in window still sends Backspaces and text. A
   409 is said as the daemon means it: `remote_input` off (with where to switch it on), a step still going ("Dot is
   finishing a step; try again in a moment."), or a hold that ended elsewhere (the controls go back to Take over). While
   the Mac is held from a phone, this one too, `POST /takeover/screen` answers 422 with "Desktop input paused" and leaves
@@ -2085,10 +2089,16 @@ it is typed and it is answered `words_elsewhere`. A click, a key other than Dele
 Mac refused, and an application that names no window or does not say in time where its keyboard is all make the Mac
 forget what it typed.
 The first piece of a long text carries `erased`, the further ones `erased: 0`, so that none of them is typed where the
-first was refused. Plain `text` is not judged by this. An application that names no focused field (Chrome and an
+first was refused. Plain `text` goes wherever the keyboard is. An application that names no focused field (Chrome and an
 Electron app named none when this was measured) is told apart by its windows only, so there a correction can still land
 in another field of the same window. The phone sends `correct` only to a Mac whose `ready` says `corrects`, else
-Delete keys and text; an older phone's Delete keys and text are typed as before, wherever the keyboard is.
+Delete keys and text.
+
+**After refused words nothing is typed until a press** (item 4210). Once the Mac refuses a correction or a text, or the
+keyboard moves while it types, it leaves out every key, text and correction of that hold, on a new connection too, until
+it does a press from a later message: one already on its way in the same message was no answer to the refusal. The phone
+lets go of what waited to be typed and says where to click; what is typed behind that click goes after it. An older
+phone's typing stops the same way. An older Mac may have typed the rest of a message it already had.
 
 **What is refused is what the event would reach**, not what stands somewhere on the screen: a click or a scroll goes
 by the window under it, a key by the application that has the keyboard. A password manager, Dot's own windows and the

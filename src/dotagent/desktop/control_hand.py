@@ -133,6 +133,7 @@ class ControlHand(threading.Thread):
         self._fling: _Fling | None = None
         # What a correction may take back, until anything else moves the caret or some of what was typed is lost.
         self._words: _Words | None = None
+        self._refused_typing_in_round = False
         # What is left of a scroll below one point, which macOS does not take.
         self._rest: tuple[float, float] = (0.0, 0.0)
 
@@ -226,6 +227,7 @@ class ControlHand(threading.Thread):
             self._send(lease, "pointer", False, self._let_go)
 
     def _do_all(self, lease: Lease, seq: int, runs: Sequence[Sequence[ControlEvent]]) -> None:
+        self._refused_typing_in_round = False
         for index, run in enumerate(runs):
             if index:
                 self._words = None
@@ -249,12 +251,18 @@ class ControlHand(threading.Thread):
             return
         refused: Refusal | None = self._judge.refusal(event, dragging=self._held is not None)
         if refused is None:
-            self._act(lease, seq, event)
+            if kind == "keyboard" and lease.typing_blocked:
+                self._refuse_typing(lease)
+                self._told(ControlRefused(seq=seq, reason="words_elsewhere"))
+            else:
+                self._act(lease, seq, event)
         elif refused.ends is not None:
             self._hold.end_lease(lease, refused.ends)
         else:
             if kind == "keyboard":
                 self._words = None
+                if lease.typing_blocked or isinstance(event, ControlText | ControlCorrect):
+                    self._refuse_typing(lease)
             self._told(ControlRefused(seq=seq, reason=refused.reason))
             if self._held is not None and isinstance(event, ControlMove | ControlUp):
                 self._drop_the_drag(lease)
@@ -306,6 +314,9 @@ class ControlHand(threading.Thread):
         def send() -> None:
             self._post(events.pressed(self._source, to, held))
             self._held = held
+            # A press already waiting in the same round is not an answer to a refusal in that round.
+            if not self._refused_typing_in_round:
+                lease.typing_blocked = False
 
         if self._send(lease, "pointer", True, send):
             time.sleep(_PRESS_S)
@@ -383,9 +394,14 @@ class ControlHand(threading.Thread):
             before: int = words.count if words is not None and words.place == place else 0
             self._remember(place, before, len(typed_units(text)))
 
+    def _refuse_typing(self, lease: Lease) -> None:
+        lease.typing_blocked = True
+        self._refused_typing_in_round = True
+
     def _correct(self, lease: Lease, seq: int, erased: int, text: str) -> None:
         words, self._words = self._words, None
         if words is None or erased > words.count or self._judge.place() != words.place:
+            self._refuse_typing(lease)
             self._told(ControlRefused(seq=seq, reason="words_elsewhere"))
             return
         back = (events.chord_events(self._source, "delete", self._codes) for _ in range(erased))
@@ -402,6 +418,7 @@ class ControlHand(threading.Thread):
         """Press one key after the other while the keyboard stays with its application; whether all were pressed."""
         for press in presses:
             if not self._judge.keeps_the_keyboard():
+                self._refuse_typing(lease)
                 self._told(ControlRefused(seq=seq, reason="keyboard_moved"))
                 return False
             if self._stopped():

@@ -170,6 +170,7 @@ class ScreenHold:
         self.under_way: int = 0
         # What a correction may take back, until anything else moves the caret.
         self.words: FieldWords | None = None
+        self.typing_blocked: bool = False
         self.over: bool = False
         self._released: bool = False
 
@@ -337,10 +338,24 @@ async def _key(page: Page, hold: ScreenHold, key: str) -> None:
     await page.keyboard.press(key)
 
 
+async def _keyboard(page: Page, hold: ScreenHold, event: KeyPress | TextInput | Correction) -> bool:
+    if hold.typing_blocked:
+        return False
+    match event:
+        case KeyPress(key=key):
+            await _key(page, hold, key)
+        case TextInput(text=text):
+            await _type(page, hold, text)
+        case Correction():
+            hold.typing_blocked = not await _correct(page, hold, event)
+            return not hold.typing_blocked
+    return True
+
+
 async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent], hold: ScreenHold) -> bool:
     """Do ``events`` on ``page``, in order, as Playwright's mouse and keyboard do them (Chrome's own input events):
-    each pointer event moves to its point first. Whether every correction among them was typed; one that was not is left
-    out, and what comes after it is done."""
+    each pointer event moves to its point first. Whether every keyboard event was taken. Once a correction is refused,
+    leave later keyboard events out until a pointer press in a later batch is accepted."""
     corrected: bool = True
     for event in events:
         match event:
@@ -349,17 +364,16 @@ async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent], 
             case PointerDown():
                 hold.words = None  # a press puts the caret elsewhere
                 await _press(page, viewport, event)
+                # A press already in the refused batch does not resume typing.
+                if corrected:
+                    hold.typing_blocked = False
             case PointerUp():
                 await _release(page, viewport, event)
             case Wheel(x=x, y=y, dx=dx, dy=dy):
                 await page.mouse.move(*viewport_point(x, y, viewport))
                 await page.mouse.wheel(dx, dy)
-            case KeyPress(key=key):
-                await _key(page, hold, key)
-            case TextInput(text=text):
-                await _type(page, hold, text)
-            case Correction():
-                corrected = await _correct(page, hold, event) and corrected
+            case KeyPress() | TextInput() | Correction():
+                corrected = await _keyboard(page, hold, event) and corrected
             case Go(to=to):
                 hold.words = None
                 await _go(page, to)

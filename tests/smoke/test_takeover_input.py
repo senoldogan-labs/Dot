@@ -353,29 +353,36 @@ async def test_a_correction_is_typed_only_into_the_field_that_took_the_words(
         await send(_words("teh cat"))
         await send(_correct(6, "he "), _correct(0, "cat"))
         await holds(**{name: "the cat"})
-    # The focus moved: nothing of the correction reaches the other field, and what comes after it is typed there.
+    # A refused correction leaves later text and Return out until a new intentional press.
     await focus("b")
-    await refused(_correct(6, "he dog"), _words("!"))
-    await holds(a="the cat", b="!")
+    await refused(_correct(6, "he dog"), _words("!"), {"kind": "key", "key": "Enter"})
+    await holds(a="the cat", b="")
+    await refused(_words("?"))
     # Nor does a correction reach back over more than this field took.
     await refused(_correct(2, "xx"))
-    await holds(b="!")
+    await holds(b="")
+
+    async def press_then_focus(name: str) -> None:
+        await send({"kind": "down", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
+        await send({"kind": "up", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
+        await focus(name)
+
     for typed, moved in (("a", "frame"), ("a", "shadow"), ("frame", "a"), ("shadow", "a")):
-        await focus(typed)
+        await press_then_focus(typed)
         await send(_words("."))
         await focus(moved)
         await refused(_correct(1, ","))
     await holds(a="the cat..", frame="the cat.", shadow="the cat.")
     # Delete takes one back; a tap puts the caret anywhere.
-    await focus("b")
+    await press_then_focus("b")
     await send(_words("yz"), {"kind": "key", "key": "Backspace"})
     await send(_correct(1, "Y"))
-    await holds(b="!Y")
+    await holds(b="Y")
     await send({"kind": "down", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
     await send({"kind": "up", "x": 0.9, "y": 0.9, "button": "left", "clicks": 1})
     await focus("b")
     await refused(_correct(1, "y"))
-    await holds(b="!Y")
+    await holds(b="Y")
 
 
 @pytest.mark.browser

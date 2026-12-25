@@ -41,6 +41,12 @@ final class ChatTasksTests: XCTestCase {
                     .utf8))
         XCTAssertEqual(view.tasks.first?.own, true)
         XCTAssertEqual(view.tasks.first?.runId, "run_1")
+        XCTAssertNil(view.tasks.first?.waitingForOwner)
+        let pending: ChatTaskView = try JSONDecoder().decode(
+            ChatTaskView.self, from: Data(#"{"thread_id":"thr_lane","title":"Form","run_id":"run_2","status":"running","state":"working","own":false,"waiting_for_owner":true}"#.utf8))
+        XCTAssertEqual(pending.waitingForOwner, true)
+        XCTAssertEqual(pending.state, "working", "an older phone still sees an occupied task")
+        XCTAssertEqual(taskPhase(pending), .waits)
     }
 
     func testARowSaysWorkingWaitsOrHowItsRunEnded() {
@@ -49,6 +55,23 @@ final class ChatTasksTests: XCTestCase {
         XCTAssertEqual(taskPhase(task("a", "A", state: "ended", status: "done", own: false)), .done)
         XCTAssertEqual(taskPhase(task("a", "A", state: "ended", status: "cancelled", own: false)), .stopped)
         XCTAssertEqual(taskPhase(task("a", "A", state: "ended", status: "failed", own: false)), .failed)
+    }
+
+    func testAnOwnerWaitStillHasAnOccupiedRunAndCountsOnce() {
+        let cases: [(String, Bool?)] = [("blocked", nil), ("running", true)]
+        for (status, flag) in cases {
+            var waiting = task("thr_lane", "Pick a colour", state: "working", status: status, own: false)
+            waiting.waitingForOwner = flag
+            let summary = TasksView(chatId: "thr_chat", chatTitle: "Chat", cap: 5, tasks: [waiting])
+            XCTAssertEqual(taskPhase(waiting), .waits)
+            XCTAssertTrue(taskIsActive(waiting), "Stop and send still stops an occupied run")
+            XCTAssertEqual(openTaskCount(summary), 1)
+            XCTAssertEqual(capsuleTaskCount(summary), 1)
+            XCTAssertTrue(tasksMarkMenu(summary, open: "thr_chat"))
+        }
+        let ended = task("thr_lane", "Pick a colour", state: "waits", status: "done", own: false)
+        XCTAssertEqual(taskPhase(ended), .waits)
+        XCTAssertFalse(taskIsActive(ended), "a question in a finished answer has no run to stop")
     }
 
     func testTheCapsuleCountsTheTasksThatWorkOrWait() {

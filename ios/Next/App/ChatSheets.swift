@@ -190,7 +190,7 @@ struct QueueSheet: View {
 
     /// Whether what the message waits for is at work, which **Send now** stops.
     private func atWork(_ message: QueuedMessageView) -> Bool {
-        if let task = task(of: message) { return taskPhase(task) == .working }
+        if let task = task(of: message) { return taskIsActive(task) }
         return message.threadId == thread && view?.newest?.active == true
     }
 

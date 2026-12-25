@@ -83,7 +83,9 @@ struct RunEndCard: View {
 
     private var runOffer: EndOffer {
         guard let run else { return EndOffer(resume: false, retry: false, cutOff: nil) }
-        let offer: EndOffer = endOffer(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
+        let ended: EndOffer = endOffer(run: run, newest: view?.newest, chatWorking: view?.runs.contains { $0.isActive } ?? false)
+        // Retry goes back to before the message, so it waits for a task begun since, as Edit from here does (item 4213).
+        let offer: EndOffer = EndOffer(resume: ended.resume, retry: ended.retry && !(model.chat(thread)?.rewindWaits(for: run) ?? false), cutOff: ended.cutOff)
         guard case .ended(let status, _) = ending else { return offer }
         return endOffer(offer, status: status)
     }

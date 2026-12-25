@@ -535,6 +535,16 @@ async def requested_thread_view(ctx: ServerContext, thread_id: str, query: Threa
     return await store.read_committed(lambda: _thread_view(ctx, thread_id, query.tail, query.before))
 
 
+async def _task_waits_for_owner(store: Store, task: ChatTask) -> bool:
+    """Whether the task waits for the owner, as the chat shows it: a card of its run or of a helper's may be there while
+    the run still says that it works (item 4213)."""
+    if task.at_work:
+        return task.status == "blocked" or any(
+            card.status == "pending" for card in await store.thread_asks(task.thread_id)
+        )
+    return task.asked is not None
+
+
 async def tasks_view(ctx: ServerContext, thread_id: str) -> TasksView:
     """The tasks of the chat of ``thread_id`` (item 2013): the chat's own and its lanes', each working, waiting for
     the owner or ended; none while the chat has no lane. ``NotFoundError`` for no thread."""
@@ -558,6 +568,7 @@ async def tasks_view(ctx: ServerContext, thread_id: str) -> TasksView:
                 run_id=task.newest_run_id,
                 status=task.status,
                 state=state,
+                waiting_for_owner=await _task_waits_for_owner(store, task),
                 own=task.thread_id == chat.id,
                 agent_id=actor,
                 agent_name=names.get(actor),

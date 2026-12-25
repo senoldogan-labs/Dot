@@ -420,6 +420,26 @@ def test_a_correction_of_words_that_went_elsewhere_is_not_typed_at_all(
         assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
 
 
+def test_refused_words_leave_later_keyboard_events_out_but_the_button_is_released(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.send(_pointer("down", 0.1))
+        desk.send(_text("abc"))
+        desk.at[0] = ("window", "other")
+        desk.posted.clear()
+        desk.send(_correct(1, "z"), _text("x"), _key("return"), _pointer("up", 0.1))
+        assert desk.names() == ["up"]
+        assert desk.refusals() == ["words_elsewhere"] * 3
+        desk.posted.clear()
+        desk.send(_move(0.2), _text("y"), _key("return"), _pointer("down", 0.2), _pointer("up", 0.2), _text("z"))
+        assert desk.names() == ["move", "down", "up"]
+        desk.send(_pointer("down", 0.2), _pointer("up", 0.2))
+        desk.posted.clear()
+        desk.send(_text("new"))
+        assert "".join(_written(desk)) == "new"
+
+
 def test_words_of_an_application_that_names_no_window_are_not_corrected(monkeypatch: pytest.MonkeyPatch) -> None:
     """Its dialog could not be told from the window the words went to."""
     with _desk(monkeypatch) as desk:
@@ -449,7 +469,11 @@ def test_a_correction_never_reaches_back_into_words_of_another_place(monkeypatch
         desk.posted.clear()
         desk.send(_correct(7, "Hello x"))  # one of the seven is in the field that has the keyboard
         assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
-        desk.send(_text("yz"))  # the next words are typed fresh, and can be corrected
+        desk.send(_text("yz"), _key("return"))
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"] * 3
+        desk.send(_pointer("down", 0.1), _pointer("up", 0.1))
+        desk.posted.clear()
+        desk.send(_text("yz"))  # a fresh press put the keyboard there
         desk.send(_correct(2, "Yz"))
         assert "".join(_written(desk)) == "yz<<Yz"
         desk.at[0] = ("window", "note")

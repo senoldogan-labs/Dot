@@ -33,7 +33,7 @@
   "That is Dot's own window. Use this app instead.": "Orası Dot'un kendi penceresi. Bunun yerine bu uygulamayı kullan.",
   "macOS is asking for a password. Answer it on the Mac.": "macOS şifre soruyor. Mac'te yanıtla.",
   "Click where the text should go first.": "Önce yazının gideceği yere tıkla.",
-  "Another window took the keyboard, so typing stopped.": "Başka bir pencere öne geçti, yazma durdu.",
+  "Another window took the keyboard. Click where the text should go.": "Başka bir pencere öne geçti. Yazının gideceği yere tıkla.",
   "That key does not work with ⌘, ⌥ or ⌃.": "Bu tuş ⌘, ⌥ veya ⌃ ile çalışmaz.",
   "The Mac did not take that. Try again.": "Mac bunu almadı. Yeniden dene.",
   "Someone used the Mac's own mouse or keyboard, so it has control again.": "Mac'in kendi faresi veya klavyesi kullanıldı, kontrol Mac'e döndü.",
@@ -52,5 +52,5 @@
   "Another phone is using the Mac.": "Mac'i başka bir telefon kullanıyor.",
   "Dot on your Mac is too old for this. Update it first.": "Mac'indeki Dot bunun için eski. Önce onu güncelle.",
   "Slide: pointer · Tap: click · Hold: drag\nTwo fingers: slide to scroll, tap for right click": "Kaydır: imleç · Dokun: tıkla · Basılı tut: sürükle\nİki parmak: kaydırınca sayfa kayar, dokununca sağ tık",
-  "The keyboard is not where those words went, so nothing was corrected.": "Klavye artık o sözlerin yazıldığı yerde değil, bu yüzden hiçbir şey düzeltilmedi."
+  "The keyboard is somewhere else now. Click where the text should go.": "Klavye artık başka bir yerde. Yazının gideceği yere tıkla."
 }

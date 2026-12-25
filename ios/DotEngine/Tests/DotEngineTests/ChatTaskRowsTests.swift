@@ -260,27 +260,67 @@ final class ChatTaskRowsTests: XCTestCase {
     }
 
     func testAWaitingTasksArrivalOpensItsQuestionButWorkAndFinishedTasksStayInTheChat() throws {
-        let cases: [(String, String, Double?, TaskPhase, Bool)] = [
-            ("blocked", "working", nil, .waits, true),
-            ("running", "working", nil, .working, false),
-            ("done", "waits", 10, .waits, false), // A question in the final answer is answered in the chat.
-            ("done", "ended", 10, .done, false),
-            ("cancelled", "ended", 10, .stopped, false),
-            ("failed", "ended", 10, .failed, false),
+        let cases: [(String, String, Bool?, Double?, TaskPhase, Bool)] = [
+            ("blocked", "working", nil, nil, .waits, true), // Older Mac.
+            ("running", "working", true, nil, .waits, true), // Newer Mac, card committed first.
+            ("running", "working", false, nil, .working, false),
+            ("done", "waits", nil, 10, .waits, false), // A question in the final answer is answered in the chat.
+            ("done", "ended", nil, 10, .done, false),
+            ("cancelled", "ended", nil, 10, .stopped, false),
+            ("failed", "ended", nil, 10, .failed, false),
         ]
-        for (status, state, ended, phase, opens) in cases {
+        for (status, state, flag, ended, phase, opens) in cases {
             let lane = run("run_t", in: "thr_t", "Write the invitation", at: 5, ended: ended, status: status)
-            let summary = task("thr_t", "Write the invitation", run: "run_t", state: state, status: status)
+            var summary = task("thr_t", "Write the invitation", run: "run_t", state: state, status: status)
+            summary.waitingForOwner = flag
             let other = run("run_s", in: "thr_s", "Pick the date", at: 7, ended: nil, status: "blocked")
             let sibling = task("thr_s", "Pick the date", run: "run_s", state: "working", status: "blocked")
             let made = chat(view([], lanes: [lane, other], tasks: [summary, sibling]))
             let items = conversation(of: made, pending: [], streaming: false, context: .none)
-            let active = Set(made.taskRuns.filter(\.isActive).map(\.id))
+            let active = Set(made.taskRunIdsAtWork)
             XCTAssertEqual(try line(lane.id, in: made).phase, phase, "\(status)/\(state)")
             XCTAssertEqual(
                 arrivalPlace(TaskArrival(thread: lane.threadId, run: lane.id), in: items, atWork: active),
                 ArrivalPlace(row: "task:run_t", opensSheet: opens), "\(status)/\(state)")
         }
+    }
+
+    func testAWorkingSiblingWaitingForTheOwnerMarksTheParentWithoutAddingAnAskToItsDock() {
+        let own = run("run_own", "Read notes", at: 1, ended: 2)
+        let cases: [(String, Bool?)] = [("blocked", nil), ("running", true)]
+        for (status, flag) in cases {
+            let lane = run("run_t", in: "thr_t", "Pick a colour", at: 5, ended: nil, status: status)
+            var summary = task(lane.threadId, lane.goal, run: lane.id, state: "working", status: status)
+            summary.waitingForOwner = flag
+            for lanes: [RunRecord]? in [nil, [], [lane]] {
+                let held = view([own], lanes: lanes, tasks: [summary])
+                XCTAssertEqual(chatPhase(of: held), .waitingOnYou, "the parent's header tells the task's wait")
+                XCTAssertEqual(held.asks.count, 0, "the actual card belongs to the task sheet")
+                XCTAssertEqual(chat(held).taskRunIdsAtWork, [lane.id], "Stop remains available even when the current window has no lane line")
+                XCTAssertEqual(capsuleTaskCount(held.tasks), 1)
+                XCTAssertTrue(tasksMarkMenu(held.tasks, open: "thr_1"))
+            }
+        }
+        let ordinary = task("thr_t", "Count pages", run: "run_t", state: "working", status: "running")
+        XCTAssertEqual(chatPhase(of: view([own], lanes: nil, tasks: [ordinary])), .done, "plain sibling work is not an owner wait")
+        let finished = task("thr_t", "Pick a colour", run: "run_t", state: "waits", status: "done")
+        XCTAssertEqual(chatPhase(of: view([own], lanes: [], tasks: [finished])), .done, "the finished answer stands in the chat")
+        let stale = run("run_old", in: "thr_t", "Earlier work", at: 3, ended: nil, status: "running")
+        XCTAssertTrue(chat(view([own], lanes: [stale], tasks: [finished])).taskRunIdsAtWork.isEmpty,
+                      "an older working line must not override its task's current finished summary")
+    }
+
+    func testAMessageIsGoneBackToOnlyWhereNoWorkingTaskGoesOutWithIt() {
+        let asked = run("run_own", "Read notes", at: 10, ended: 12)
+        let cases: [(Double, Double?, Bool)] = [(5, nil, false), (11, nil, true), (11, 13, false)]
+        for (began, ended, waits) in cases {
+            let status = ended == nil ? "running" : "done"
+            let lane = run("run_t", in: "thr_t", "Count pages", at: began, ended: ended, status: status)
+            let summary = task("thr_t", "Count pages", run: "run_t", state: ended == nil ? "working" : "ended", status: status)
+            XCTAssertEqual(chat(view([asked], lanes: [lane], tasks: [summary])).rewindWaits(for: asked), waits, "\(began) \(status)")
+        }
+        let working = run("run_two", "Go on", at: 14, ended: nil)
+        XCTAssertTrue(chat(view([asked, working], lanes: [], tasks: [])).rewindWaits(for: asked))
     }
 
     func testAStaleWaitDoesNotChangeThePhaseOfAFinishedRunOrItsSuccessor() {

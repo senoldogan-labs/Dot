@@ -1867,9 +1867,17 @@ final class ChatUITests: XCTestCase {
     }
 
     func testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap() {
-        let app = launch("n2-task-sheet")
-        XCTAssertTrue(app.staticTexts["Which plan shall the form name?"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["choiceCard.option.0"].isEnabled, "the question is in the task's own sheet")
+        for scene in ["n2-task-sheet", "n2-task-pending-sheet"] {
+            let app = launch(scene, defaults: ["-DotNextBotChat", "YES", "-showMascot", "NO"])
+            XCTAssertTrue(app.staticTexts["Which plan shall the form name?"].waitForExistence(timeout: 10), scene)
+            XCTAssertTrue(app.buttons["choiceCard.option.0"].isEnabled, "the question is in the task's own sheet")
+            // No decision is sent; closing its sheet leaves the owner wait in the ordinary chat's header.
+            app.buttons["Close"].firstMatch.tap()
+            let pill = app.buttons["botChat.pill"]
+            XCTAssertTrue(holds(within: 5) { (pill.value as? String ?? "").contains("Waiting for you") }, scene)
+            XCTAssertFalse(app.staticTexts["Which plan shall the form name?"].exists, "no duplicate card in the parent")
+            app.terminate()
+        }
     }
 
     /// Item 2001: at AX3, in Turkish and dark, the card's options grow with their words (nothing cut) and the count

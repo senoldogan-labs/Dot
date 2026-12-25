@@ -475,6 +475,9 @@ public struct ChatTaskView: Codable, Sendable, Hashable, Identifiable {
     public let status: String
     public let state: String
     public let own: Bool
+    /// The task has a card that waits for the owner, even while its run still says running (item 4213).
+    /// Older Macs omit it; their blocked status still tells the wait.
+    public var waitingForOwner: Bool? = nil
     /// Its newest run ended after the owner last saw it (item 2756); `nil` from an older daemon.
     public var unread: Bool? = nil
     /// Who works on it (item 2760): the bot its newest run is of (`dot` for Dot's own), whose face its row wears; `nil`
@@ -502,6 +505,7 @@ public struct ChatTaskView: Codable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case title, status, state, own, unread
+        case waitingForOwner = "waiting_for_owner"
         case threadId = "thread_id"
         case runId = "run_id"
         case agentId = "agent_id"
