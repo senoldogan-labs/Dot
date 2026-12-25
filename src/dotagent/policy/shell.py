@@ -1435,6 +1435,7 @@ class ShellAssessment(FrozenModel):
 # names it filled in; or a here-document's body as it is written, whose names and backticks it fills in. In a word a
 # backtick that still stands is one the line quoted: what the outer shell runs is a stand-in there already.
 type _Filled = Literal["", "word", "body"]
+type _Documents = tuple[tuple[str, bool], ...]
 
 
 @dataclass(frozen=True)
@@ -1448,7 +1449,8 @@ class _Input:
     and only some reach it (``3<<<``): each is judged on its own, so that none hides another. ``outer_filled``:
     the shell that wrote the text filled its names in before handing it over (an unquoted here-document's body, a
     here-string or an ``echo`` word, whose quoted dollars stand marked), so a shell reading it is handed the
-    values, not the names (item 4182); each of ``others`` carries its own, beside its text."""
+    values, not the names (item 4182); each of ``others`` carries its own, beside its text. ``supplied``: the line
+    gives it. Its provenance (4249): ``scripts`` named files carried, ``unread`` unshown, ``passed`` passed on."""
 
     text: str | None
     paths: tuple[str, ...]
@@ -1456,6 +1458,10 @@ class _Input:
     rewritten: bool = False
     others: tuple[tuple[str, _Filled], ...] = ()
     outer_filled: _Filled = ""
+    supplied: bool = False
+    scripts: tuple[str, ...] = ()
+    unread: bool = False
+    passed: bool = False
 
     def texts(self) -> tuple[tuple[str, _Filled], ...]:
         """Every text the line shows for it, with whether the outer shell filled it in, each once."""
@@ -2009,7 +2015,7 @@ def _all_filled(texts: list[tuple[str, _Filled]]) -> _Filled:
 
 
 def _given_text(text: str, outer_filled: _Filled) -> _Input:
-    return _Input(text=text, paths=tuple(text.split()) or (_SUBSTITUTED,), outer_filled=outer_filled)
+    return _Input(text=text, paths=tuple(text.split()) or (_SUBSTITUTED,), outer_filled=outer_filled, supplied=True)
 
 
 # ---------- reading the line ----------
@@ -3621,12 +3627,204 @@ def _filter_reads_input(command: str, args: list[str], operands: list[str]) -> b
 
 
 def _may_read_a_file(stage: list[str]) -> bool:
-    """Whether ``stage`` may have a file as its standard input (``cat < notes.txt``), on that descriptor; only
-    ever a reason to judge more, as a redirect may lead back to the pipe (``<&0``)."""
-    return bool(_stdin_files(stage)) or "<&" in stage
+    """Whether ``stage`` may have a file as its standard input; naming that input itself (``< /dev/stdin``,
+    ``<&0``) reads the pipe, so it is no file beside it (item 4249)."""
+    return any(_STDIN_FILE.fullmatch(name) is None for name in _stdin_files(stage)) or any(
+        token == "<&" and stage[index + 1 : index + 2] not in (["0"], ["-"]) for index, token in enumerate(stage)
+    )
 
 
-def _piped(given: _Input, stage: list[str], documents: tuple[tuple[str, bool], ...]) -> _Input:
+# Item 4249: what a stage writes into the pipe, by provenance: a shown text, a named script whole or with lines
+# taken from it, or a part supplied unshown, which is unread. Only the plain forms below are read.
+
+
+def _printed_text(command: str, args: list[str]) -> str | None:
+    """What ``echo``/``printf`` prints (4249): echo as zsh reads it, ``\\n``/``\\t`` always and ``-E`` as written
+    (another shell's echo is read the way that shows more); printf's plain text, ``\\n``, ``\\t``, ``%%``, ``%s``
+    reused, ``-v`` none. Other escapes are unread."""
+    if command == "echo":
+        escapes, newline, index = True, True, 0
+        while index < len(args) and re.fullmatch(r"-[neE]+", args[index]):
+            for letter in args[index][1:]:
+                escapes = letter == "e" or (escapes and letter != "E")
+                newline = newline and letter != "n"
+            index += 1
+        text: str = " ".join(args[index + 1 :] if args[index : index + 1] == ["--"] else args[index:])
+        if escapes:
+            # A dollar or backtick beside an escape that is read may land where the outer shell's marking of it
+            # no longer tells what the reading shell does with it; with no escape read, the text stands as written.
+            if re.search(r"\\(?![nt])", text) or (("$" in text or "`" in text) and re.search(r"\\[nt]", text)):
+                return None
+            text = text.replace("\\n", "\n").replace("\\t", "\t")
+        return text + ("\n" if newline else "")
+    options, rest = _options(args, frozenset({"-v"}))
+    if any(name == "-v" for name, _value in options):
+        return ""
+    if options or not rest:
+        return None if options else ""
+    form: str = rest[0]
+    if "$" in form or "`" in form or re.search(r"%(?![s%])|\\(?![nt])", form):
+        return None
+    pieces, operands = re.split(r"(%s|%%|\\n|\\t)", form), rest[1:]
+    count: int = pieces.count("%s")
+    cycles: int = max(1, -(-len(operands) // count)) if count else 1
+    if cycles * sum(len(piece) for piece in pieces if piece != "%s") + sum(map(len, operands)) > 64 * 1024:
+        return None
+    given, marks = iter([*operands, *([""] * count)]), {"%%": "%", "\\n": "\n", "\\t": "\t"}
+    return "".join(next(given) if piece == "%s" else marks.get(piece, piece) for piece in pieces * cycles)
+
+
+# A process substitution's stand-in and its body, by stand-in.
+type _Process = tuple[tuple[str, str], ...]
+
+
+def _combined(inputs: list[_Input], paths: tuple[str, ...], walked: tuple[str, ...]) -> _Input:
+    """``inputs`` read as one: their shown texts in order, scripts, and unread/passed/supplied facts (4249). Each
+    shown text is also an ``other``, judged on its own beside the joined one, which may not parse (4249)."""
+    texts: list[tuple[str, _Filled]] = [(given.text, given.outer_filled) for given in inputs if given.text is not None]
+    others: tuple[tuple[str, _Filled], ...] = tuple(
+        dict.fromkeys([*(other for given in inputs for other in given.others), *(texts if len(texts) > 1 else ())])
+    )
+    return _Input(
+        "\n".join(text for text, _filled in texts) if texts else None,
+        paths,
+        walked,
+        any(given.rewritten for given in inputs),
+        others,
+        _all_filled(texts) if texts else "",
+        any(given.supplied for given in inputs),
+        tuple(dict.fromkeys(script for given in inputs for script in given.scripts)),
+        any(given.unread for given in inputs),
+        any(given.passed for given in inputs),
+    )
+
+
+def _stage_source(
+    given: _Input,
+    stage: list[str],
+    documents: _Documents,
+    scope: ShellScope,
+    process: _Process,
+    cache: dict[str, _Source],
+) -> _Input:
+    """What ``stage`` reads: the pipe and its redirects as one; the terminal's when given nothing (4249)."""
+    inputs = [given] if any((given.supplied, given.text is not None, given.scripts, given.unread, given.passed)) else []
+    for name, source in _redirect_sources(stage, documents, process, scope, cache):
+        if name == "0" and source.operands[:1] not in (("/dev/stdin",), ("/dev/fd/0",)):
+            inputs.append(source.given)
+    targets: list[str] = [
+        stage[index + 1]
+        for index, token in enumerate(stage)
+        if token == "<&" and index + 1 < len(stage) and not (index and _descriptor(stage[index - 1]) not in (None, "0"))
+    ]
+    if "-" in targets:
+        inputs.append(_Input(text="", paths=(_SUBSTITUTED,), supplied=True))
+    if any(target not in ("0", "-") for target in targets):
+        # A descriptor the line did not open here may be the terminal's (item 4249).
+        inputs.append(_Input(text=None, paths=(_SUBSTITUTED,), supplied=True, passed=True))
+    return _combined(inputs, given.paths, given.walked) if inputs else _Input(text=None, paths=(_SUBSTITUTED,))
+
+
+# The switches of the commands whose output keeps the provenance of what they read (4249); ``head``/``tail`` also
+# take a count, ``grep`` one pattern. Any other option, ``rg``, a walked folder, named files in front: unread.
+_KEPT_SWITCHES: dict[str, str] = {"cat": "", "tee": "a", "head": "", "tail": "", "sort": "urn", "uniq": "",
+                                  "grep": "viEFh", "egrep": "viEFh", "fgrep": "viEFh", "tr": "d"}  # fmt: skip
+
+
+def _named_inputs(
+    names: list[str], source: _Input, scope: ShellScope, process: _Process, cache: dict[str, _Source]
+) -> list[_Input]:
+    """What reading each of ``names`` gives: a file as a script, the input, a process or a descriptor (4249)."""
+    inputs: list[_Input] = []
+    for name in names:
+        body: str | None = dict(process).get(name)
+        fd: str | None = _descriptor_file(name)
+        if name in ("-", "/dev/stdin", "/dev/fd/0"):
+            inputs.append(source)
+        elif body is not None:
+            inputs.append(replace(_process_source(body, scope, cache).given, supplied=True))
+        elif fd is not None:
+            held: list[_Source] = _held_by(fd, dict(scope.descriptors), scope)
+            combined: _Input = _combined([held_source.given for held_source in held], (_SUBSTITUTED,), source.walked)
+            inputs.append(combined if held else _Input(text=None, paths=(_SUBSTITUTED,), supplied=True, passed=True))
+        else:
+            inputs.append(_Input(text=None, paths=(name,), supplied=True, scripts=(name,)))
+    return inputs
+
+
+def _kept_provenance(
+    command: str, args: list[str], source: _Input, scope: ShellScope, process: _Process, cache: dict[str, _Source]
+) -> _Input | None:
+    """What a pass-through, a selection or a ``tr`` prints, by the provenance of what it read (4249)."""
+    if command not in _KEPT_SWITCHES:
+        return None
+    options, operands = _options(args, frozenset({"-n", "--lines"}) if command in ("head", "tail") else frozenset())
+    names: set[str] = {name for name, _value in options}
+    counted: bool = command in ("head", "tail")
+    known: set[str] = {f"-{letter}" for letter in _KEPT_SWITCHES[command]} | ({"-n", "--lines"} if counted else set())
+    unknown: bool = any(name not in known and not (counted and name[1:].isdigit()) for name in names)
+    empty: bool = counted and any(
+        (name == "-0" and len(options) == 1) or (name in ("-n", "--lines") and value.isdigit() and not int(value))
+        for name, value in options
+    )
+    terminal: bool = not source.supplied and source.text is None and not source.scripts and not source.unread
+    if command == "tr":
+        if unknown or operands not in ([r"\r"], [r"\n"], ["\r"], ["\n"]):
+            return replace(source, supplied=True, unread=True, passed=source.passed or terminal)
+        gone: str = "\n" if operands[0] in (r"\n", "\n") else "\r"
+        text: str | None = None if source.text is None else source.text.replace(gone, "")
+        others = tuple((other.replace(gone, ""), filled) for other, filled in source.others)
+        given: _Input = replace(source, text=text, others=others, rewritten=True)
+        return replace(given, supplied=True, passed=source.passed or terminal)
+    if empty and not unknown:
+        return _Input(text="", paths=(_SUBSTITUTED,), walked=source.walked, supplied=True)
+    files: list[str] | None = operands
+    if command in ("grep", "egrep", "fgrep"):
+        files = operands[1:]
+        named: list[str] = [name for name in files if name not in ("-", "/dev/stdin", "/dev/fd/0")]
+        folder: bool = any(
+            name == ".." or name.endswith("/") or ("." not in Path(name).name and not name.startswith("$"))
+            for name in named
+        )
+        if not operands or folder:
+            files, unknown = None, True
+        elif len(files) > 1 and "-h" not in names:
+            unknown = True
+    unknown = unknown or (counted and len(operands) > 1)  # each file's name is printed in front of its lines
+    files = operands[:1] if command == "uniq" else files
+    inputs = [source] if command == "tee" or not files else _named_inputs(files, source, scope, process, cache)
+    kept: _Input = _combined(inputs, (_SUBSTITUTED,), source.walked)
+    terminal = not kept.supplied and kept.text is None and not kept.scripts and not kept.unread
+    kept = replace(kept, supplied=True, unread=kept.unread or unknown)
+    if command in ("cat", "tee"):
+        return replace(kept, passed=True)
+    # Lines taken from two texts at once are no text the line shows to a reader that is no shell.
+    return replace(kept, passed=kept.passed or terminal, rewritten=kept.rewritten or len(kept.others) > 1)
+
+
+def _provenance_run(words: list[str], scope: ShellScope) -> list[str] | None:
+    """The command ``words`` come to through the wrappers already read through (:func:`_run_by_wrappers`), a
+    bare privilege wrapper aside; None where a wrapper's output is not its command's (item 4249)."""
+    run, _where = _run_by_wrappers(words, scope)
+    if len(run) > 1 and _program(run[0]) in ("sudo", "doas", "pkexec") and not run[1].startswith("-"):
+        run, _where = _run_by_wrappers(run[1:], scope)
+    prefix: list[str] = words[: len(words) - len(run)]
+    unseen: bool = any(_program(word) == "script" for word in prefix)
+    unseen = unseen or (
+        "command" in prefix and any(word.startswith("-") and ("v" in word or "V" in word) for word in prefix)
+    )
+    unseen = unseen or ("xcrun" in prefix and any(word in ("-f", "--find") for word in prefix))
+    unseen = unseen or (
+        not run
+        and any(
+            not _ENV_ASSIGNMENT.fullmatch(word) and word not in _BUILTIN_MODIFIERS and not word.startswith("-")
+            for word in words
+        )
+    )
+    return None if unseen else run
+
+
+def _piped_names(given: _Input, stage: list[str], documents: tuple[tuple[str, bool], ...]) -> _Input:
     """What ``stage``, a command of a pipeline that is handed ``given`` (what the stages before it write into the pipe,
     :data:`_NO_INPUT` for the first), writes into the pipe, as far as the line shows it: the text an ``echo`` or
     ``printf`` prints, the paths a listing names (``find``, ``ls``, ``grep -l``), and what a line filter (``sort``,
@@ -3664,6 +3862,80 @@ def _piped(given: _Input, stage: list[str], documents: tuple[tuple[str, bool], .
     # A stage it does not know (``cat``, ``awk``, ``tr``) passes on names it cannot read, still those of the listing it
     # follows; a count or a digest passes none (item 531).
     return _NO_INPUT if command in _COUNTERS else _Input(text=None, paths=(_SUBSTITUTED,), walked=given.walked)
+
+
+def _piped(
+    given: _Input,
+    stage: list[str],
+    documents: _Documents,
+    scope: ShellScope,
+    process: _Process,
+    cache: dict[str, _Source],
+) -> _Input:
+    """What ``stage`` writes into the pipe (item 4249): its provenance for a shell that reads it -- a shown
+    text, a named script whole or with lines taken from it, or unread where the line does not show it -- with
+    the paths and walked folders a stage that reads names rather than code (``xargs``) has always been given
+    (:func:`_piped_names`)."""
+    plain, targets, _emptied, texts, _aside = _split_redirects(stage, documents)
+    words: list[str] = _plain(plain)
+    # What an unread printer was given to print is read on as its words, as a filter's text is (item 3986).
+    seen: _Input = given
+    if given.text is None and given.others:
+        seen = replace(given, text=given.others[0][0], outer_filled=given.others[0][1])
+    source: _Input = _stage_source(given, stage, documents, scope, process, cache)
+    run: list[str] | None = _provenance_run(words, scope) if words else []
+    command: str = _GNU_NAMES.get(_program(run[0]), _program(run[0])) if run else ""
+    if not words:
+        written = replace(source, supplied=True, passed=True)
+    elif run is not None and not run:
+        written = _Input(text="", paths=(_SUBSTITUTED,), walked=given.walked, supplied=True)
+    elif run and (command in _PRINTERS or command in ("true", "false", ":")):
+        printed: str | None = _printed_text(command, run[1:]) if command in _PRINTERS else None
+        if command not in _PRINTERS and not any(arg in ("--help", "--version") for arg in run[1:]):
+            printed = ""
+        if printed is None:
+            # Unread, with the printer's words kept beside it as a filter keeps its text, so another reader
+            # (an interpreter) keeps the verdict the shown words had (item 4249).
+            literal: str = " ".join(_positional(run[1:]))
+            written = _Input(
+                text=None,
+                paths=(_SUBSTITUTED,),
+                walked=given.walked,
+                supplied=True,
+                unread=True,
+                others=((literal, "word"),) if literal else (),
+            )
+        else:
+            written = replace(_given_text(printed, "word"), walked=given.walked)
+    elif (kept := _kept_provenance(command, run[1:], source, scope, process, cache) if run else None) is not None:
+        written = kept if not targets or command in _FILTERS else replace(kept, unread=True)
+    else:
+        # A stage it does not know (``awk``, ``sed``, another program) prints what the line does not show; a searcher
+        # or a text filter keeps the text it was given beside that, as it always has (items 3986, 4249).
+        told: list[tuple[str, _Filled]] = [*(() if seen.text is None else ((seen.text, seen.outer_filled),)), *texts]
+        head: str = _GNU_NAMES.get(_program(words[0]), _program(words[0]))
+        operands: list[str] = _positional(words[1:])
+        if (
+            head in _SEARCHERS
+            or (head in _TEXT_FILTERS and not targets and _filter_reads_input(head, words[1:], operands))
+        ) and told:
+            written = _Input(
+                "\n".join(text for text, _filled in told),
+                (_SUBSTITUTED,),
+                walked=given.walked,
+                rewritten=True,
+                others=(*(given.others or told[:1]), *texts),
+                outer_filled=_all_filled(told),
+                supplied=True,
+                unread=True,
+            )
+        else:
+            written = _Input(text=None, paths=(_SUBSTITUTED,), walked=given.walked, supplied=True, unread=True)
+    names: _Input = _piped_names(seen, stage, documents)
+    paths: tuple[str, ...] = written.paths if command in _PRINTERS and written.text is not None else names.paths
+    if command not in _KEPT_SWITCHES and command not in _PRINTERS:
+        written = replace(written, rewritten=names.rewritten, others=names.others)
+    return replace(written, paths=paths, walked=names.walked, supplied=True)
 
 
 # ---------- judging commands ----------
@@ -5390,13 +5662,26 @@ def _shell_arguments(args: list[str]) -> tuple[bool, list[str], bool]:
 
 
 def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
-    """A shell given ``-c`` is judged by its command string; one given no script, or its standard input by name
-    (``bash /dev/stdin``), by the text it reads when the line shows it (a here-document, ``echo ... |``)."""
+    """A shell given ``-c`` is judged by its command string; one given no script, or its standard input by name,
+    by the provenance of what it reads (item 4249): a shown text, a named script, an unread part, a pass-through.
+    A shell given nothing reads what a person types; one supplied unaccountably is unread, as a safety net."""
     inline, operands, reads_input = _shell_arguments(args)
     if inline:
         return _assess_handed_line(operands[0], scope, "word") if operands else []
-    if (reads_input or not operands or _STDIN_FILE.fullmatch(operands[0])) and given.text is not None:
-        return _assess_handed_line(given.text, scope, given.outer_filled)
+    if reads_input or not operands or _STDIN_FILE.fullmatch(operands[0]):
+        findings = _assess_handed_line(given.text, scope, given.outer_filled) if given.text is not None else []
+        for script in given.scripts:
+            findings.append(_finding("low", (), f"runs {command}"))
+            findings.extend(_runs_download(script, scope))
+        findings.extend(
+            [_unknown("runs what its standard input brings, which the line does not show")] if given.unread else []
+        )
+        findings.extend([_finding("low", (), f"runs {command}")] if given.passed else [])
+        if findings or given.text is not None:
+            return list(dict.fromkeys(findings))
+        if given.supplied:
+            return [_unknown("runs what its standard input brings, which the line does not show")]
+        return [_finding("low", (), f"runs {command}")]
     return [_finding("low", (), f"runs {command}"), *(_runs_download(operands[0], scope) if operands else [])]
 
 
@@ -5410,9 +5695,17 @@ def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Fi
         return [_finding("low", (), "source names no file")]
     files: list[str] = _expansions(operands[0], scope) or [operands[0]]
     if any(_STDIN_FILE.fullmatch(name) for name in files):
+        # It runs in place: a named file or an unread part is code the guard did not read (item 4249).
         if given.text is None:
             return [_unknown("sources what its standard input brings, which the line does not show")]
-        return _assess_handed_line(given.text, scope, given.outer_filled)
+        findings: list[Finding] = _assess_handed_line(given.text, scope, given.outer_filled)
+        findings.extend(
+            [_unknown("sources what its standard input brings, which the line does not show")]
+            if given.scripts or given.unread
+            else []
+        )
+        findings.extend([_finding("low", (), "source runs a script file")] if given.passed else [])
+        return findings
     if any(name.startswith(_SUBSTITUTED) for name in files):
         # Also where the line shows that output: it runs in place, so what it moves or sets holds for the line's rest.
         return [_unknown("sources the output of a command, which only the running line knows")]
@@ -5617,11 +5910,8 @@ def _substituted_listing(inner: str, scope: ShellScope) -> list[Finding]:
         return []
     written: _Input = _NO_INPUT
     for operator, segment in _commands(_without_patterns(tokens)):
-        written = _piped(
-            written if operator.startswith("|") and not operator.startswith("||") else _NO_INPUT,
-            segment,
-            reading.documents,
-        )
+        fed: _Input = written if operator.startswith("|") and not operator.startswith("||") else _NO_INPUT
+        written = _piped(fed, segment, reading.documents, scope, reading.process, {})
     if _holds_protected(written.walked, scope):
         return [_maybe_protected("hands the files a search lists under a folder that holds a protected location on")]
     return []
@@ -7194,10 +7484,14 @@ def _assess_named(command: str, plain: list[str], scope: ShellScope, given: _Inp
 def _assess_given(words: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
     """The command ``words`` with ``given`` on its standard input. A text that may not be what it reads is judged as it
     was written, and as one nobody can read as well, and each of several texts on its own, with its own words for what
-    reads words (``xargs``): none hides another (item 3986)."""
+    reads words (``xargs``): none hides another (item 3986). The provenance marks are read here, once, for every
+    reader (item 4249): an input with an unread part, a named script, a pass-through or a rewritten text beside a
+    shown text is one nobody can read for anything that is not a shell or a source, which read the marks themselves."""
     whole: _Input = replace(given, rewritten=False, others=())
     readings: list[_Input] = [replace(whole, text=text, outer_filled=filled) for text, filled in given.texts()]
-    if given.rewritten or not readings:
+    run: list[str] | None = _provenance_run(_plain(words), scope) if words else []
+    shell: bool = run is not None and bool(run) and (_program(run[0]) in _SHELLS or run[0] in ("source", "."))
+    if not readings or (not shell and (given.rewritten or given.unread or given.scripts or given.passed)):
         readings.append(replace(whole, text=None))
     readings.extend(
         replace(whole, text=text, outer_filled=filled, paths=_given_text(text, filled).paths)
@@ -7227,11 +7521,12 @@ def _null_command(
                 paths=tuple(text for text, _filled in texts),
                 outer_filled=_all_filled(texts),
                 others=tuple(texts),
+                supplied=True,
             )
             if texts
             else None,
         ),
-        ("READNULLCMD", _Input(text=None, paths=tuple(files)) if files else None),
+        ("READNULLCMD", _Input(text=None, paths=tuple(files), supplied=True, scripts=tuple(files)) if files else None),
     ):
         if given is None:
             continue
@@ -7296,7 +7591,7 @@ def _process_source(body: str, scope: ShellScope, cache: dict[str, _Source]) -> 
     for operator, segment in _commands(_without_patterns(tokens)) if tokens is not None else []:
         if not (operator.startswith("|") and not operator.startswith("||")):
             written, operands, decoded = _NO_INPUT, [], False
-        written = _piped(written, segment, reading.documents)
+        written = _piped(written, segment, reading.documents, scope, reading.process, cache)
         operands.extend(_positional(_plain(segment)[1:]))
         decoded = decoded or _decodes(_run_by_wrappers(_plain(segment), scope)[0])
     source: _Source = _Source(given=written, decoded=decoded, operands=tuple(operands))
@@ -7343,7 +7638,8 @@ def _redirect_sources(
                 elif fd is not None:
                     opened = _held_by(fd, held, scope)
                 else:
-                    opened = [_Source(given=_Input(text=None, paths=(operand,)), operands=(operand,))]
+                    script: _Input = _Input(text=None, paths=(operand,), supplied=True, scripts=(operand,))
+                    opened = [_Source(given=script, operands=(operand,))]
             elif token == "<&" and operand:
                 opened = _held_by(operand, held, scope)
             sources.extend((name, source) for source in opened)
@@ -7626,19 +7922,18 @@ def _assess_segment(
     is what feeds it from around it -- a compound's close or pipe, a descriptor, a process substitution -- which
     its commands read (item 4073)."""
     words, targets, emptied, texts, aside = _split_redirects(segment, documents)
-    given: _Input = (
-        replace(
-            _given_text("\n".join(text for text, _filled in texts), _all_filled(texts)),
-            others=tuple([*texts, *aside]),
-        )
-        if texts
-        else replace(piped, others=(*piped.others, *aside))
+    # What the segment reads is read as one (item 4249): the pipe, a here-document beside it (zsh reads both,
+    # item 3986), and a named file or descriptor its redirect gives it.
+    source: _Input = _stage_source(piped, segment, documents, scope, process, cache if cache is not None else {})
+    paths: tuple[str, ...] = (
+        _given_text("\n".join(text for text, _filled in texts), _all_filled(texts)).paths if texts else piped.paths
     )
-    if not texts and _may_read_a_file(segment):
-        given = replace(given, rewritten=True)
-    # Beside a here-document zsh reads what the pipe gives too: a text the line shows there is judged as well (item
-    # 3986).
-    also_piped: bool = bool(texts) and piped.text is not None
+    given: _Input = replace(
+        source,
+        paths=paths,
+        others=tuple(dict.fromkeys((*source.others, *piped.others, *texts, *aside))),
+        rewritten=source.rewritten or piped.rewritten,
+    )
     plain: list[str] = _plain(words)
     moves: bool = bool(plain) and plain[0] in _MOVES
     findings: list[Finding] = [
@@ -7648,7 +7943,6 @@ def _assess_segment(
             climbs=not moves,
         ),
         *_assess_given(words, scope, given),
-        *(_assess_given(words, scope, replace(piped, rewritten=False)) if also_piped else ()),
         *(found for extra in inherited for found in _assess_given(words, scope, extra.given)),
         *_null_command(words, scope, texts, _stdin_files(segment)),
         *_assess_redirects(targets, scope),
@@ -7817,7 +8111,11 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
             _fed_a_download(segment, [*piped, *(operand for source in inherited for operand in source.operands)], state)
         )
         findings.extend(_fed_a_decode(segment, decoded or any(source.decoded for source in inherited), state))
-        written = _piped(written, segment, reading.documents)
+        # The stage reads with the descriptors the compounds around it opened at their close (item 4249).
+        held: dict[str, tuple[_Source, ...]] = {**dict(state.descriptors), **{name: sources
+            for frame in within.frames for name, sources in frame.descriptors}}  # fmt: skip
+        around: ShellScope = replace(state, descriptors=tuple(held.items())) if within.frames else state
+        written = _piped(written, segment, reading.documents, around, reading.process, cache)
         piped.extend(_positional(_plain(segment)[1:]))
         # The command the wrappers come to does not depend on where the line is, only the scope it runs in does.
         decoded = decoded or _decodes(_run_by_wrappers(_plain(segment), state)[0])
