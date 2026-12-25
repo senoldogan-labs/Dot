@@ -33,13 +33,15 @@ public enum RowState: Sendable, Hashable {
 let workingRunStates: Set<String> = ["queued", "running", "ending"]
 
 /// Where a chat stands, from its row as the list holds it (pure): its asks and latest run's status, the helpers its
-/// run waits on and its background work, all of which move the chat's revision, so the list's refresh keeps it true.
+/// run waits on, its tasks at work (item 4244) and its background work, all of which move the chat's revision, so
+/// the list's refresh keeps it true. A task that waits for the owner is in the asks, so it stands under Needs you.
 public func rowState(_ row: ThreadRow) -> RowState {
     if row.asks > 0 || row.summary.latestStatus == "blocked" { return .needsYou }
     if workingRunStates.contains(row.summary.latestStatus) {
         let helpers: Int = row.helpers ?? 0
         return helpers > 0 ? .waitingOnHelpers(helpers) : .working
     }
+    if (row.summary.workingTasks ?? 0) > 0 { return .working }
     if let work = row.background?.first { return .waiting(work.title) }
     return .rest
 }
