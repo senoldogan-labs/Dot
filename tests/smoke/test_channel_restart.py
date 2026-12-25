@@ -27,7 +27,8 @@ from dotagent.desktop.script import ScriptLanguage
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.notify.owner import tell_owner
 from dotagent.runtime import Runtime, build_runtime, close_runtime
-from dotagent.store.models import NO_PICKS, RunRecord, ThreadRecord
+from dotagent.store.endings import RESULT_SHUTDOWN, Ending
+from dotagent.store.models import NO_PICKS, RunRecord, RunStatus, ThreadRecord
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -218,7 +219,8 @@ async def test_an_answer_is_sent_again_only_when_it_surely_did_not_go(
     assert (osascript.tries, daemon.said) == (tries, ["Sunny."] * arrived)
 
 
-async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, tmp_path: Path) -> None:
+@pytest.mark.parametrize("cut", [False, True], ids=["completed", "cut-off"])
+async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, tmp_path: Path, cut: bool) -> None:
     messages = MessagesDb(tmp_path / "chat.db")
     messages.chat(PHONE)
     thread: ThreadRecord = await runtime.store.create_thread("Channel chat", "imessage")
@@ -254,16 +256,19 @@ async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, 
         None,
         "imessage",
     )
-    answer = "Already completed."
+    answer = RESULT_SHUTDOWN if cut else "Already completed."
+    status: RunStatus = "cancelled" if cut else "done"
+    reason: Ending = "daemon_shutdown" if cut else "finished"
+    expected = _CUT if cut else answer
     await asyncio.to_thread(
         keep_end,
         run_ends_dir(),
         KeptEnd(
             run_id=run.id,
-            status="done",
+            status=status,
             result=answer,
-            data={"status": "done", "result": answer, "needs": "", "end_reason": "finished"},
-            reason="finished",
+            data={"status": status, "result": answer, "needs": "", "end_reason": reason},
+            reason=reason,
             finished_at=time.time(),
         ),
     )
@@ -271,10 +276,15 @@ async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, 
     try:
         await second.start()
         assert (await runtime.store.get_run(run.id)).result == answer
+        # The marker follows the recovered ends in the watcher; also wait for the independent cut notice, if any.
+        await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
         async with asyncio.timeout(3):
-            await _until(lambda: bool(second.said), "the recovered answer")
-        assert second.said == [answer]
-        assert [handle for handle, _ in second.osascript.sent] == [PHONE]
+            await _until(
+                lambda: expected in second.said and any("Marker." in text for text in second.said),
+                "the answer and watcher barrier",
+            )
+        assert [text for text in second.said if "Marker." not in text] == [expected]
+        assert {handle for handle, _ in second.osascript.sent} == {PHONE}
         assert await runtime.store.queue_held(thread.id)
         assert len(await runtime.store.events_of_kind(run.id, "run_finished", 5)) == 1
     finally:

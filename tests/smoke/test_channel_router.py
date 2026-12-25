@@ -196,7 +196,7 @@ async def _following(
     # As the service starts it: the router reads which chat is whose.
     await wiring.router.load()
     async with runtime.bus.subscribe_kinds(WATCHED_KINDS) as feed:
-        watching: asyncio.Task[None] = asyncio.create_task(wiring.router.watch(feed))
+        watching: asyncio.Task[None] = asyncio.create_task(wiring.router.watch(feed, None))
         try:
             yield wiring
         finally:

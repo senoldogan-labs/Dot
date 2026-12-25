@@ -202,7 +202,8 @@ class Channels:
         for channel_id, on in self._on.items():
             if on:
                 self._launch(channel_id)
-        self._watcher = asyncio.create_task(_kept_up("watch", partial(self._router.watch, feed)), name="channels-watch")
+        watch = partial(self._router.watch, feed, None if notice is None else notice.run_id)
+        self._watcher = asyncio.create_task(_kept_up("watch", watch), name="channels-watch")
         if notice is not None:
             self._teller = asyncio.create_task(self._tell_cut_off("imessage", notice, lost), name="channels-restart")
 
