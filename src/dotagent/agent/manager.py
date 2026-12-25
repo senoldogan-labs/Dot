@@ -2805,9 +2805,21 @@ class RunManager:
         (its ``run_finished`` error is of the kind ``plan_limit``) and the plan's window has reset. A window that resets
         later wakes the chat at that time (:meth:`_wake_at`); a reset the plan did not name is taken as passed. A run
         that was left to the owner after the reset (:meth:`_hold_plan_resume`, item 4209) or after the restart
-        (:meth:`_resume_on_start`, item 4233) is theirs to go on with."""
+        (:meth:`_resume_on_start`, item 4233) is theirs to go on with. With no hold written (the start found
+        nothing sent, or never looked: Dot was down past the resume window, or resuming is off), a report judges the
+        cut calls here and writes the hold (item 4247), so that later reports read that one event."""
         if cut_by_restart(newest):
-            return await self._runtime.store.last_event(newest.id, RESTART_RESUME_HELD_EVENT) is None
+            if await self._runtime.store.last_event(newest.id, RESTART_RESUME_HELD_EVENT) is not None:
+                return False
+            with _decoding(newest.id):
+                calls, held = await read_interrupted_calls(self._runtime, newest)
+            if held:
+                return False
+            if not any(held_back(call) for call in calls):
+                return True
+            if newest.parent_run_id is None:
+                await self._runtime.store.keep_restart_resume_held(newest.id)
+            return False
         resets_at: float | None
         limited, resets_at = plan_limit_of(await self._runtime.store.last_event(newest.id, "run_finished"))
         if not limited:

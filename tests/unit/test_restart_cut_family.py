@@ -22,7 +22,7 @@ from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
 from dotagent.server.stream import UNREAD_BY_PAGES
 from dotagent.store.db import Store
-from dotagent.store.endings import RESULT_RESTARTED
+from dotagent.store.endings import RESULT_RESTARTED, RESULT_STOPPED
 from dotagent.store.models import TAINT_EVENTS, RunRecord
 from dotagent.tools.delegate import build_delegate_tools
 from dotagent.tools.registry import build_registry
@@ -124,6 +124,57 @@ async def test_a_helper_report_cannot_wake_a_parent_with_its_own_interrupted_sen
     parent = await _cut(store, parent)
     assert await manager._resume_on_start(parent.id) is None
     assert await manager._wake_held(parent), "a late helper report must wait for the owner"
+
+
+async def test_a_report_holds_a_cut_send_the_start_never_looked_at(
+    stopped_chat: tuple[Store, RunManager, RunRecord],
+) -> None:
+    """Dot down past the resume window, or resuming off: the start wrote no hold, so the first report judges the
+    cut send itself and writes the hold then; later reports read that one event."""
+    store, manager, parent = stopped_chat
+    await _start_call(store, parent, "shell", {"command": "git push"})
+    parent = await _cut(store, parent)
+    assert await store.last_event(parent.id, "restart_resume_held") is None
+    first: list[str] = []
+    await store._db.set_trace_callback(first.append)
+    try:
+        assert not await manager._wakes_after(parent), "a helper report must not wake a chat cut in a send"
+    finally:
+        await store._db.set_trace_callback(None)
+    assert sum(sql.lstrip().upper().startswith(("SELECT", "WITH")) for sql in first) == 4
+    assert await manager._wake_held(parent)
+    assert await store.last_event(parent.id, "restart_resume_held") is not None
+    reads: list[str] = []
+    await store._db.set_trace_callback(reads.append)
+    try:
+        assert not await manager._wakes_after(parent)
+    finally:
+        await store._db.set_trace_callback(None)
+    assert sum(sql.lstrip().upper().startswith(("SELECT", "WITH")) for sql in reads) == 1
+
+
+@pytest.mark.parametrize("stopped", [True, False], ids=["stopped by the owner", "at work now"])
+async def test_a_helper_no_restart_cut_does_not_hold_the_chat(
+    stopped_chat: tuple[Store, RunManager, RunRecord], stopped: bool
+) -> None:
+    """The owner stopped the helper in the middle of a send, or it was resumed and is sending now: the restart that
+    cut the parent did not cut that send, so the parent goes on as it did before item 4233."""
+    store, manager, parent = stopped_chat
+    helper_thread = await store.create_thread("Helper", UI_SOURCE)
+    helper = await _run(store, helper_thread.id, UI_SOURCE, parent.id)
+    await _start_call(store, parent, "delegate", {"goal": "Carry out the check"})
+    await _start_call(store, helper, "shell", {"command": "git push"})
+    if stopped:
+        await store.end_run(
+            helper.id, "cancelled", RESULT_STOPPED, {"status": "cancelled", "result": RESULT_STOPPED, "needs": ""}
+        )
+    else:
+        await store.set_run_status(helper.id, "running")
+    await _cut(store, parent)
+    cut = await manager._read_cut_run(parent.id)
+    assert cut is not None
+    assert resumes_on_start(cut.run, cut.newest_run_id, cut.calls), "that helper holds nothing back"
+    assert not await manager._wake_held(cut.run)
 
 
 @pytest.mark.parametrize("first_steps", [0, 1])
