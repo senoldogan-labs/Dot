@@ -5,10 +5,13 @@ change in a frame is not a new document, and the naming line shows in a full vie
 when it is new.
 """
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dotagent.browser.driver import capture_page
+from playwright.async_api import Error as PlaywrightError
+
+from dotagent.browser.driver import capture_page, element_now
 from dotagent.browser.pages import DownloadLimits, Tab, attach_handlers
 from dotagent.browser.session import _unread_notes
 
@@ -87,3 +90,51 @@ def test_a_route_an_http_frame_writes_itself_is_not_a_new_document(tmp_path: Pat
     frame.url = "data://[,hi"  # an address that does not parse, which a page may write, is counted and raises nothing
     navigated(frame)  # type: ignore[operator]
     assert len(tab.frame_navs[id(frame)]) == 2
+
+
+@dataclass
+class _Handle:
+    async def bounding_box(self) -> dict[str, float]:
+        return {"x": 0, "y": 0, "width": 300, "height": 100}
+
+
+@dataclass
+class _RestlessFrame(_Frame):
+    async def frame_element(self) -> _Handle:
+        return _Handle()
+
+
+@dataclass
+class _ApprovedPage(_Page):
+    heavy: bool = False
+
+    async def aria_snapshot(self, mode: str, boxes: bool, **options: float) -> str:
+        self.asked.append(options["timeout"])
+        if self.heavy and options["timeout"] == 1000:
+            raise PlaywrightError("Timeout 1000ms exceeded")
+        return (
+            '- button "target" [ref=e1] [box=0,0,80,20]\n'
+            "- iframe [ref=e2] [box=0,30,300,100]:\n"
+            '  - button "ad" [ref=f1e3] [box=0,30,50,20]\n'
+        )
+
+
+async def test_an_approved_element_does_not_wait_for_a_restless_frame_and_one_inside_is_read_as_before() -> None:
+    restless: _RestlessFrame = _RestlessFrame("about:srcdoc")
+    page: _ApprovedPage = _ApprovedPage(frames=[_Frame("https://heavy.example/"), restless])
+    navs: dict[int, list[float]] = {id(restless): [time.monotonic()] * 5}
+    now = await element_now(page, "e1", 8000, navs)  # type: ignore[arg-type]
+    assert now is not None and (now.role, now.name) == ("button", "target")
+    # A payment the owner said yes to may stand in that very frame: it is read at the whole limit, never refused for it.
+    inside = await element_now(page, "f1e3", 8000, navs)  # type: ignore[arg-type]
+    assert inside is not None and (inside.role, inside.name) == ("button", "ad")
+    assert page.asked == [1000, 8000]
+
+
+async def test_a_page_too_heavy_for_the_second_is_read_whole_rather_than_the_approved_step_refused() -> None:
+    restless: _RestlessFrame = _RestlessFrame("about:srcdoc")
+    page: _ApprovedPage = _ApprovedPage(frames=[_Frame("https://heavy.example/"), restless], heavy=True)
+    navs: dict[int, list[float]] = {id(restless): [time.monotonic()] * 5}
+    now = await element_now(page, "e1", 8000, navs)  # type: ignore[arg-type]
+    assert now is not None and (now.role, now.name) == ("button", "target")
+    assert page.asked == [1000, 16000]

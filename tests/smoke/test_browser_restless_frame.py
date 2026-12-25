@@ -17,9 +17,10 @@ import pytest_asyncio
 from playwright.async_api import Browser, Page, Route, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
-from dotagent.browser.driver import capture_page
+from dotagent.browser.driver import capture_page, element_now
 from dotagent.browser.pages import DownloadLimits, Tab, attach_handlers
 from dotagent.browser.snapshot import render_lines
+from dotagent.policy.elements import Element
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
 
@@ -170,3 +171,29 @@ async def test_a_frame_writing_its_own_route_is_no_restless_frame(page: Page, tm
     read = await capture_page(page, 8000, True, False, (), tab.frame_navs)
     assert "slowpay" in render_lines(read.lines)
     assert read.unread == ()
+
+
+async def test_an_approved_element_beside_a_restless_frame_is_read_at_once(page: Page, tmp_path: Path) -> None:
+    tab: Tab = await _tab(page, tmp_path)
+    buttons: str = "".join(f"<button>button {n}</button>" for n in range(400))
+    await page.set_content(
+        f"""<button id=target>target</button>{buttons}
+<iframe name=restless width=300 height=100 srcdoc="<button>ad</button>"></iframe>
+<script>
+window.startRestless = () => {{ const frame = document.querySelector('[name=restless]');
+  setInterval(() => {{ frame.srcdoc = '<button>ad</button>'; }}, 15); }};
+</script>""",
+        wait_until="domcontentloaded",
+    )
+    read = await capture_page(page, 8000, True, False, (), tab.frame_navs)
+    refs: dict[str, str] = {line.name: line.ref for line in read.lines if line.ref is not None}
+    await page.evaluate("window.startRestless()")
+    await _wait_restless(page, tab)
+    started: float = time.monotonic()
+    now: Element | None = await element_now(page, refs["target"], 8000, tab.frame_navs)
+    elapsed: float = time.monotonic() - started
+    assert now == Element(role="button", name="target")
+    assert elapsed < 3, f"the approved element waited {elapsed:.1f} s beside a frame that never rests"
+    # An element that changed after the yes is still refused.
+    await page.evaluate("document.querySelector('#target').textContent = 'changed'")
+    assert await element_now(page, refs["target"], 8000, tab.frame_navs) is None

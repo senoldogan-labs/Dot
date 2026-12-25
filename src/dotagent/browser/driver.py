@@ -2376,13 +2376,42 @@ async def _through_own_label(page: Page, locator: Locator, step: Step, ref: str,
     raise _failure(f"{step.action} failed", page, {"ref": ref}, last) from last
 
 
-async def element_now(page: Page, ref: str, timeout_ms: int) -> Element | None:
+# A ref of an element inside a frame (``f1e2``); one of the page itself has none before its ``e``.
+_IN_FRAME: re.Pattern[str] = re.compile(r"f\d+e")
+
+
+async def _snapshot_beside(page: Page, timeout_ms: int) -> str:
+    """An AI snapshot of ``page`` beside a frame that never rests: it waits a second. A page too heavy to be read in
+    that is read again rather than refused, for up to twice the limit, as the first read runs on in the page and holds
+    the second (:func:`_partial_snapshot`): what one read within ``timeout_ms`` reached is still reached."""
+    try:
+        return await page.aria_snapshot(mode="ai", boxes=True, timeout=_RESTLESS_CAP_MS)
+    except PlaywrightError as error:
+        _log.warning("browser_capped_snapshot_failed", url=page.url, error=truncate_middle(str(error), _ERROR_CHARS))
+        return await page.aria_snapshot(mode="ai", boxes=True, timeout=2 * timeout_ms)
+
+
+async def element_now(
+    page: Page, ref: str, timeout_ms: int, frame_navs: Mapping[int, Sequence[float]]
+) -> Element | None:
     """The element ``ref`` names as a new AI snapshot of ``page`` reads it (item 2647: :func:`element_in`), ``None``
     when it is gone or its name changed. Taking it replaces the ref table, as every snapshot does; an element whose
     role and name did not change keeps its ref, so the batch's other steps still reach theirs. A page that cannot be
-    read in ``timeout_ms`` refuses the step before anything is sent (:class:`StepNotSent`)."""
+    read in ``timeout_ms`` refuses the step before anything is sent (:class:`StepNotSent`). An element of the page
+    itself does not wait for a drawn frame that never rests (item 4273, :func:`_snapshot_beside`); one inside a frame
+    is read at the whole limit, as that frame may be the one the snapshot waits for."""
+    beside: bool = bool(
+        not _IN_FRAME.match(ref)
+        and frame_navs
+        and timeout_ms > _RESTLESS_CAP_MS
+        and await _restless_drawn(page, frame_navs)
+    )
     try:
-        raw: str = await page.aria_snapshot(mode="ai", boxes=True, timeout=timeout_ms)
+        raw: str = (
+            await _snapshot_beside(page, timeout_ms)
+            if beside
+            else await page.aria_snapshot(mode="ai", boxes=True, timeout=timeout_ms)
+        )
     except PlaywrightError as error:
         raise StepNotSent(
             "the element the approval named could not be read again before the step, so the step was not sent",

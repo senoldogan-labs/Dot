@@ -199,7 +199,9 @@ Both modes share what follows.
   whole limit), and the view's notes name each drawn frame it left unread
   ("a frame at <host> keeps reloading: not read"); a slow frame alone is still waited for and read, and one that
   never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
-  no line, and a route a frame's own script writes is no new document (item 4265).
+  no line, and a route a frame's own script writes is no new document (item 4265). The re-read of an element the
+  owner approved, before its step is sent, waits a second beside such a frame too, and a page too heavy for that
+  is read again for up to twice the limit; an element inside a frame is read at the whole limit (item 4273).
 - `browser_screenshot` is the viewport, one CSS pixel a pixel, so a point in the picture is a point for `click_at`.
   The picture a model is sent has a small box at the top-left of each interactive element in the viewport, holding
   that element's ref from the latest snapshot (`e12`, and `f1e2` for one in a frame), at most 40, in the order the
