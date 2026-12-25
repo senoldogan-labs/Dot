@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "Ending": {
+      "enum": [
+        "active",
+        "finished",
+        "owner_wait",
+        "handed_back",
+        "failed",
+        "goal_check_refused",
+        "goal_check_unavailable",
+        "unmet_evidence",
+        "provider_refusal",
+        "malformed_verdict",
+        "unavailable",
+        "unverified",
+        "partial",
+        "stalled",
+        "limit",
+        "empty_replies",
+        "cut_short",
+        "model_refused",
+        "internal_error",
+        "daemon_restarted",
+        "stopped",
+        "daemon_shutdown",
+        "process_ended",
+        "process_died",
+        "emergency_stop"
+      ],
+      "type": "string"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "description": "What :meth:`~dotagent.store.db.Store.end_run_as_at` is given for the run ``run_id``.",
+  "properties": {
+    "data": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Data",
+      "type": "object"
+    },
+    "finished_at": {
+      "title": "Finished At",
+      "type": "number"
+    },
+    "reason": {
+      "$ref": "#/$defs/Ending"
+    },
+    "result": {
+      "title": "Result",
+      "type": "string"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "running",
+        "done",
+        "blocked",
+        "failed",
+        "cancelled",
+        "ending"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "status",
+    "result",
+    "data",
+    "reason",
+    "finished_at"
+  ],
+  "title": "KeptEnd",
+  "type": "object"
+}

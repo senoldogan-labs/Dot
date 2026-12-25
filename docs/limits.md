@@ -88,8 +88,8 @@ skill or plugin folder (discovery, `dotx skills list` and the `skill` tool ran o
   the results of the ones that had ended, item 552, and so do the skill reads and proof checks Dot makes itself,
   item 3787); the first message of the resumed run says which finished. A run that `dotx run` works in its own
   process (no daemon of its home ran when it started; with one, the daemon drives it, item 1203): a daemon that
-  starts while it works leaves it, and the approvals it waits on, to that process, and marks it as cut off only once
-  the process has ended (the daemon never resumes such a run on its own).
+  starts while it works leaves it, and the approvals it waits on, to that process, and marks it as cut off only if
+  the process has ended without a restorable end (item 4086; the daemon never resumes such a run on its own).
 - Undo: only `write_file`, `edit_file` and `write_notes` are in the journal, not shell commands, the browser or the
   desktop. A run's line of what it changed, at the head of the Changes section, says how many of its steps (and its helpers')
   ran with a command, the browser, the screen, a message or a connected app, and that Undo cannot take them back
