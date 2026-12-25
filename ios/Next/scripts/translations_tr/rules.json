@@ -1,7 +1,7 @@
 {
   "%@ that contains %@": "%1$@ aracında %2$@ harfleri olan işler",
   "%@ that mentions %@": "%1$@ aracında %2$@ geçen işler",
-  "%@, run alone": "Tek başına çalışan %@",
+  "%@, run alone, with other options too": "Tek başına çalışan %@, başka seçeneklerle de",
   "Anything that contains %@": "İçinde %@ harfleri olan her iş",
   "Anything that mentions %@": "İçinde %@ geçen her iş",
   "Cannot be put in words: %@": "Sözle anlatılamıyor: %@",

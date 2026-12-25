@@ -343,3 +343,29 @@ async def test_an_unreadable_list_leaves_a_call_as_it_was(monkeypatch: pytest.Mo
     assert url.endswith("/chat/completions")
     assert "reasoning_effort" not in body
     assert body["temperature"] == 0.5
+
+
+@pytest.mark.parametrize("output", [0, -5])
+def test_an_output_limit_that_is_not_positive_is_none_given(output: int) -> None:
+    """Item 4219: ``limit.output`` -5 went to the model as ``max_tokens``."""
+    model = listed_go_model(_entry(limit={"output": output}))
+    assert model is not None and model.traits.max_output_tokens == 32_768
+
+
+async def test_a_list_with_nothing_dot_can_use_does_not_take_a_good_ones_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4219: a list of embedding models alone emptied the picker of every listed model until the next read."""
+    answers: list[JsonObject] = [_LIST, {"data": [_entry(type="embedding")]}]
+    provider, _sent = _provider(monkeypatch, _LIST)
+
+    async def one_after_another(*_args: object, **_kwargs: object) -> JsonObject:
+        return answers.pop(0)
+
+    monkeypatch.setattr(opencode_go, "get_json", one_after_another)
+    try:
+        good = await provider.list_models()
+        assert await provider._read_list() == provider._listed
+        assert not answers and await provider.list_models() == good
+    finally:
+        await provider.aclose()

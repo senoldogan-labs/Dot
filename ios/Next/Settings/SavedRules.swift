@@ -26,7 +26,7 @@ func ruleScopeWords(tool: String, pattern: String, reads: RuleReading?) -> Strin
         default: String(localized: "Every use of \(tool)", comment: "Rules: a rule that fits every use of the tool named")
         }
     case .runs:
-        return String(localized: "\(words), run alone", comment: "Rules: the commands named, run alone with plain arguments")
+        return String(localized: "\(words), run alone, with other options too", comment: "Rules: the commands named, run alone, whatever other options stand beside them")
     case .mentions:
         return switch tool {
         case "shell": String(localized: "Commands that mention \(words)", comment: "Rules: shell commands that mention the words named, whole")

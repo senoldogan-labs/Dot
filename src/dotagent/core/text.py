@@ -11,7 +11,7 @@ from operator import itemgetter
 from pydantic import JsonValue
 
 from dotagent.core.secret_fields import FOLDER_NAME, SECRET_NAME, SHORT_NAMES, secret_field
-from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END, mask_values, mask_words
+from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END, cut_piece, mask_values, mask_words
 
 # What a pattern matches is masked; one with two groups keeps them (a URL up to the colon before its password, the
 # name of a secret and what stands between it and its value, or a header up to its credentials) and masks the rest.
@@ -492,17 +492,12 @@ def mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> st
     """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
     (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
     value the cap's cut divided, so the piece that was kept would be written and shown as it stands (item 4112).
+    It is looked for however the whole would be found (:func:`dotagent.core.secret_forms.cut_piece`, item 4219).
     The shortest fragment masked for is what a held value is masked from (:data:`HELD_SECRET_MIN_CHARS`): a shorter
-    piece at an edge is not told from ordinary text. What is left of a letter the cut went through stands beside
-    it, and goes."""
+    piece at an edge is not told from ordinary text. What is left of a letter the cut went through stands beside it,
+    and goes."""
     text = text.lstrip(_CUT_LETTER) if at_start else text.rstrip(_CUT_LETTER)
-    longest: int = 0
-    for secret in secrets:
-        for length in range(min(len(secret) - 1, len(text)), HELD_SECRET_MIN_CHARS - 1, -1):
-            fragment: str = secret[-length:] if at_start else secret[:length]
-            if text.startswith(fragment) if at_start else text.endswith(fragment):
-                longest = max(longest, length)
-                break
+    longest: int = cut_piece(text, secrets, HELD_SECRET_MIN_CHARS, at_start)
     if not longest:
         return text
     return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
