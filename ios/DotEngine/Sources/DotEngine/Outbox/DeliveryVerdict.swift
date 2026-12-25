@@ -43,6 +43,14 @@ public func deliveryVerdict(_ failure: DaemonRequestError, failures: Int) -> Del
     }
 }
 
+/// Whether the card's `record` holds the answer a phone sent (pure): the same yes or no, with the same words where it
+/// had any.
+public func holdsDecision(_ record: ApprovalRecord, approve: Bool, note: String) -> Bool {
+    let words: String = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard record.status == (approve ? "approved" : "denied") else { return false }
+    return words.isEmpty || record.note?.trimmingCharacters(in: .whitespacesAndNewlines) == words
+}
+
 /// Whether a message whose `attempt`-th try ended with `failure` may be at the Mac all the same (pure): no answer, one
 /// that could not be read, a server error, or a refusal of a later try, whose first may have been taken (item 3708). A
 /// full disk (507) is a refusal: the Mac says it before it takes anything.

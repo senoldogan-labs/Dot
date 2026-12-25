@@ -1569,6 +1569,8 @@ struct ChatScreen: View {
                                     break
                                 case .unreadable:
                                     toast = ToastMessage(id: UUID(), text: String(localized: "Edit could not read or copy every attachment. The message is still under Not sent.", comment: "Under a refused message: Edit could not put all its files in the composer, so the message stays whole where it is"), systemImage: "exclamationmark.triangle", actionTitle: nil)
+                                case .tooManyFiles:
+                                    toast = ToastMessage(id: UUID(), text: ComposerMediaError.tooMany.localizedDescription, systemImage: "exclamationmark.triangle", actionTitle: nil)
                                 case .notKept:
                                     toast = ToastMessage(id: UUID(), text: messageStorageFailure(), systemImage: "exclamationmark.triangle", actionTitle: nil)
                                 }
@@ -2032,16 +2034,17 @@ struct ChatScreen: View {
     }
 
     /// Change the visible composer only after the destination has kept the entire refused message.
-    private func restoreToComposer(words: String, files: [ComposerAttachment]) -> Bool {
+    private func restoreToComposer(words: String, files: [ComposerAttachment]) -> DraftKeep {
         if let sheetHost { return sheetHost.takeBack(words, files) }
-        guard loadedDraft == thread else { return false }
+        guard loadedDraft == thread else { return .notKept }
         let next = composerTaking(refused: words, box: composer.text, edit: composer.edit)
         let allFiles = attachments + files
-        guard model.keepTakenBack(words: next.draft, quote: quoted, files: allFiles, of: thread) else { return false }
+        let kept: DraftKeep = model.keepTakenBack(words: next.draft, quote: quoted, files: allFiles, of: thread)
+        guard kept == .kept else { return kept }
         composer.text = next.box
         composer.edit = next.edit
         attachments = allFiles
-        return true
+        return .kept
     }
 
     // MARK: The queue's edit (§20)
@@ -2305,9 +2308,9 @@ struct ChatScreen: View {
                 wordsToComposer(words)
             },
             takeBack: { words, files in
-                guard restoreToComposer(words: words, files: files) else { return false }
-                panel = nil
-                return true
+                let kept: DraftKeep = restoreToComposer(words: words, files: files)
+                if kept == .kept { panel = nil }
+                return kept
             },
             quote: { words in
                 panel = nil

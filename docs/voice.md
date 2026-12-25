@@ -5,9 +5,9 @@ spoken conversation with Talk to Dot.
 
 ## Dictation
 
-Speaking into the message box writes down what you say, on the iPhone or on your Mac, as
-**Settings › Voice › Transcribe on** says. **This device** keeps dictation audio on the iPhone. With **Your Mac**,
-the phone sends dictation audio to the paired Mac to write it down. **Settings › General › Voice** shows the same choice.
+Speaking into the message box writes down what you say, on the iPhone or on your Mac, as **Transcribe on** in
+**Settings › Voice** says. **This device** keeps dictation audio on the iPhone. With **Your Mac**,
+the phone sends dictation audio to the paired Mac to write it down. **Settings › General** shows the same choice.
 
 ## Read aloud
 
