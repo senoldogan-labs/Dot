@@ -5,9 +5,12 @@ scripted model plays the runs; no model is called and nothing leaves the Mac."""
 
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from datetime import datetime, tzinfo
+from typing import Self
 
 import pytest
 
+from dotagent.agent import prompt
 from dotagent.agent.loop import FREE_MODE_LINE
 from dotagent.agent.manager import RunManager
 from dotagent.agent.prompt_pin import CHANGES_LEAD, PIN_EVENT
@@ -89,7 +92,17 @@ def _notes(messages: Sequence[Message]) -> list[str]:
     return [message.content for message in messages if message.role == "user" and CHANGES_LEAD in message.content]
 
 
-async def test_a_bot_made_between_two_messages_leaves_the_system_message_as_it_was_and_is_told_in_a_note() -> None:
+async def test_a_bot_made_between_two_messages_leaves_the_system_message_as_it_was_and_is_told_in_a_note(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # This test changes only the team. A wall-clock midnight also changes the listed environment, which is covered
+    # separately by test_prompt_pin.py. Freeze only the instruction date, not the turn clock or other run timing.
+    class InstructionDate(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls(2026, 12, 24, 12, tzinfo=tz)
+
+    monkeypatch.setattr(prompt, "datetime", InstructionDate)
     model: _Recording = _Recording([_FINISH] * 4)
     async with _chatting(model) as (runtime, manager):
         await runtime.store.create_agent("Scout", "Finds leads", "", None, None, (), None, None)

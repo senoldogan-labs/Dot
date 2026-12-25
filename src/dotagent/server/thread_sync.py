@@ -468,6 +468,30 @@ async def chat_orders(store: Store, thread_id: str) -> list[OrderRow]:
     ]
 
 
+# A file inside an ask's arguments, as a mail tool carries an attachment: this much base64 and nothing else.
+_FILE: re.Pattern[str] = re.compile(r"[A-Za-z0-9+/_-]{8000,}={0,2}")
+
+
+def _files_named(value: JsonValue) -> JsonValue:
+    """``value`` with the size of each file it holds in the file's place (item 4216). Every other text stays whole, as
+    the owner decides by it."""
+    if isinstance(value, str):
+        return f"<{len(value.rstrip('=')) * 3 // 4} bytes>" if _FILE.fullmatch(value) else value
+    if isinstance(value, list):
+        return [_files_named(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _files_named(item) for key, item in value.items()}
+    return value
+
+
+def _for_view(asks: Sequence[ApprovalRecord]) -> list[ApprovalRecord]:
+    """``asks`` as a chat's view carries them, a file in their arguments by its size (item 4216). The record keeps the
+    call whole: a kept step sends from there, and ``GET /api/approvals/{id}`` gives it."""
+    return [
+        ask.model_copy(update={"args": {key: _files_named(item) for key, item in ask.args.items()}}) for ask in asks
+    ]
+
+
 async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: str | None) -> ThreadView:
     """The chat's view (module docstring); ``NotFoundError`` for no chat."""
     store: Store = ctx.runtime.store
@@ -501,7 +525,7 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         summary=None if summary is None else manager.as_shown_thread(summary),
         runs=[manager.as_shown(run) for run in runs],
         older=older,
-        newest=newest,
+        newest=None if newest is None else newest.model_copy(update={"questions": _for_view(newest.questions)}),
         newest_events=events[-NEWEST_EVENTS:],
         newest_events_cut=len(events) > NEWEST_EVENTS,
         shown_events=sorted(
@@ -514,7 +538,7 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         ),
         branched_from=await store.branch_origin(thread_id),
         queue=await queue_view(ctx, thread_id),
-        asks=await store.thread_asks(thread_id),
+        asks=_for_view(await store.thread_asks(thread_id)),
         helpers=helpers,
         background=background,
         schedules=automations,

@@ -1876,14 +1876,14 @@ a run and fails for one that neither has the triggers nor says why it is not a c
 **`GET /api/threads/{id}/view`** answers the chat's small state (`ThreadView`): `revision` (read first, so a change made
 while the rest is read moves the chat past it and is told), `thread`, `summary` (the list's row, `null` for a helper's
 chat), `runs` (its newest `tail` runs, 20 by default and 50 at most, oldest first; `older` says more are left, read with
-`before=<run id>`), `newest` (the newest run's page, as `GET /api/runs/{id}`, its `account` among it, item 1746: a step moves no revision,
+`before=<run id>`), `newest` (the newest run's page, as `GET /api/runs/{id}` but for a file in the arguments of its `questions`, which stands as in `asks` below, its `account` among it, item 1746: a step moves no revision,
 so a view kept by revision holds the account of its last move until the run ends; `null` with no events for a page read
 with `before`) and
 `newest_events` (the tail of its
 events, 200 at most, `newest_events_cut` when older ones were left out), `shown_events` (the page references
 and the `cards_shown` events that hold a chart, products or a social post (item 2188), of the returned runs, with their original event ids for placement in
 the transcript), `queue` (as `GET /api/threads/{id}/queue`),
-`asks` (the approvals and questions waiting, its helpers' among them, and the questions, secrets' cards and kept steps a run left and went on without, item 2223), `helpers` (the runs its runs started in chats of
+`asks` (the approvals and questions waiting, its helpers' among them, and the questions, secrets' cards and kept steps a run left and went on without, item 2223; a file in an ask's arguments stands there as its size, `<5000000 bytes>`, and `GET /api/approvals/{id}` gives it whole, item 4216), `helpers` (the runs its runs started in chats of
 their own, newest first, the newest 50 at most (`background` is drawn from them), each with `run_id`, `thread_id` (the helper's own chat, which a row opens), `title` (the first
 sentence of its goal with no ids in it, 80 characters at most), `status`, `started_at`, `finished_at`, `provider`,
 `model`, `effort`, `step` while it works (`tool`, a short `target` from its arguments, the plain `line` such as "Running

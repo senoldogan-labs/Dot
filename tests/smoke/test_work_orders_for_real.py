@@ -266,8 +266,17 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
             await runtime.router.register(_PROVIDER, staff)
 
             started: RunRecord = await _started(manager)
+
             # 1. The order is recorded and its agent works, while the lead goes on: assign_work did not wait for it.
-            await _until(lambda: runtime.store.list_work_orders(("working",), 10), "a working order")
+            # The order becomes working before the lead's assign_work result is stored. Wait for both, leaving
+            # worker-1.txt absent so the result must arrive while the attempt is still held by its fixture.
+            async def assignment_returned() -> bool:
+                return bool(await runtime.store.list_work_orders(("working",), 10)) and any(
+                    event.kind == "tool_result" and event.data.get("tool") == ASSIGN_WORK_TOOL
+                    for event in await _events(runtime, started.id)
+                )
+
+            await _until(assignment_returned, "a working order and the lead's assign_work result")
             order: WorkOrderRecord = await _the_order(runtime)
             first_run: RunRecord = await runtime.store.get_run(order.run_ids[0])
             assert (order.status, order.attempts, order.agent_id, order.run_id) == ("working", 1, agent.id, started.id)

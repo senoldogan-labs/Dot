@@ -6,6 +6,7 @@ in the chat and the helper it starts, an event told late with an id lower than o
 from the client's cursors with nothing lost. No model is called."""
 
 import asyncio
+import base64
 import json
 import re
 import sqlite3
@@ -581,6 +582,33 @@ async def test_a_chats_view_holds_the_questions_its_runs_left_until_they_are_ans
     await served.runtime.approvals.resolve(question.id, False, "ui", "", None)
     view = (await served.http.get(f"/api/threads/{chat.id}/view")).json()
     assert [one["id"] for one in view["asks"]] == [secret.id]  # type: ignore[attr-defined, index]
+
+
+async def test_a_chats_view_holds_no_attachment_of_a_mail_that_waits_and_every_word_of_it(served: Served) -> None:
+    """Item 4216: a mail kept for the owner's yes went to the phone with its file at every look at its chat, among the
+    asks and among the questions its run left."""
+    store: Store = served.runtime.store
+    chat: ThreadRecord = await store.create_thread("Mail", "ui")
+    run: RunRecord = await _run(store, chat.id, None)
+    file: str = base64.b64encode(b"x" * 60_000).decode("ascii")
+    letter: str = "A long letter. " * 2_000
+    small: JsonValue = {"name": "b.txt", "content": "aGk="}
+    args: dict[str, JsonValue] = {"body": letter, "attachments": [{"name": "a.pdf", "content": file}, small]}
+    kept = await store.create_left_approval(run.id, "mail", "send it", "high", args)
+    await store.finish_run(run.id, "done", "It waits.")
+
+    answer: httpx.Response = await served.http.get(f"/api/threads/{chat.id}/view")
+
+    assert file[:1_000] not in answer.text
+    view: ThreadView = ThreadView.model_validate_json(answer.text)
+    assert view.newest is not None
+    shown: dict[str, JsonValue] = {
+        "body": letter,
+        "attachments": [{"name": "a.pdf", "content": "<60000 bytes>"}, small],
+    }
+    assert [one.args for one in (*view.asks, *view.newest.questions)] == [shown, shown]
+    # What a kept step sends after the owner's yes.
+    assert (await store.get_approval(kept.id)).args == args
 
 
 async def _until_synchronized(frames: AsyncIterator[Frame], got: list[EventRecord]) -> dict[str, object]:

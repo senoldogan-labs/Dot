@@ -203,7 +203,8 @@ final class ScreenFeedSharpTests: XCTestCase {
         let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScreenStandIn.self]
         let session: URLSession = URLSession(configuration: configuration)
-        let host: DaemonHost = DaemonHost(name: "screen.ts.net", origin: try XCTUnwrap(URL(string: "https://screen.ts.net")))
+        let name: String = ScreenStandIn.host
+        let host: DaemonHost = DaemonHost(name: name, origin: try XCTUnwrap(URL(string: "https://\(name)")))
         feed.start(api: DaemonAPI(host: host, key: ScreenStandIn.key, session: session, streamSession: session))
         try await until("HD is live") { self.feed.state == .live }
     }
@@ -259,6 +260,8 @@ private final class ScreenStandIn: URLProtocol, @unchecked Sendable {
     static let key: String = "phone.0123456789ab." + String(repeating: "A", count: 43)
 
     private struct State {
+        // Cancellation of a prior test's URL session can finish after this state was reset.
+        let host: String = "screen-\(UUID().uuidString.lowercased()).ts.net"
         var first: [String: Data] = [:]
         var refused: [String: Int] = [:]
         var asked: [String: Int] = [:]
@@ -270,6 +273,7 @@ private final class ScreenStandIn: URLProtocol, @unchecked Sendable {
     private var loop: CFRunLoop?
     private var quality: String?
 
+    static var host: String { state.withLock { $0.host } }
     static func reset() { state.withLock { $0 = State() } }
     static func stream(_ quality: String, _ first: Data) { state.withLock { $0.first[quality] = first } }
     static func refuse(_ quality: String, status: Int) { state.withLock { $0.refused[quality] = status } }
@@ -283,7 +287,10 @@ private final class ScreenStandIn: URLProtocol, @unchecked Sendable {
         CFRunLoopWakeUp(loop)
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "screen.ts.net" }
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard let host = request.url?.host else { return false }
+        return host.hasPrefix("screen-") && host.hasSuffix(".ts.net")
+    }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
@@ -299,10 +306,15 @@ private final class ScreenStandIn: URLProtocol, @unchecked Sendable {
         let quality: String = items.first { $0.name == "quality" }?.value ?? ""
         self.quality = quality
         loop = CFRunLoopGetCurrent()
-        let (refused, first): (Int?, Data?) = Self.state.withLock { state in
+        let fixture: (Int?, Data?)? = Self.state.withLock { state in
+            guard url.host == state.host else { return nil }
             state.asked[quality, default: 0] += 1
             state.open[quality] = self
             return (state.refused[quality], state.first[quality])
+        }
+        guard let (refused, first) = fixture else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
         }
         answer(url, status: refused ?? 200)
         if refused != nil {
@@ -322,6 +334,9 @@ private final class ScreenStandIn: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {
         guard let quality else { return }
-        Self.state.withLock { $0.ended[quality, default: 0] += 1 }
+        Self.state.withLock {
+            guard request.url?.host == $0.host else { return }
+            $0.ended[quality, default: 0] += 1
+        }
     }
 }

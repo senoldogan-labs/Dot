@@ -782,28 +782,64 @@ final class ChatUITests: XCTestCase {
     /// The owner, 2026-11-26: a table's wrapped cells drew over the next row. Each row is as tall as its tallest
     /// cell, the long column wraps so the table fits the reading column, and it does so at the largest text size too.
     func testATablesLongCellsWrapInsideTheirRows() {
+        struct Frames: Equatable {
+            let table, long, first, next, window: CGRect
+        }
         for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
             let app: XCUIApplication = launch("n2-chat", defaults: ["-UIPreferredContentSizeCategoryName", size])
-            // Found by its kind (the table is a horizontal scroll view), never by a search of the whole tree
-            // (`descendants(matching: .any)`): that query reads every element's identifier on the app's main thread, and
-            // over the chat at AccessibilityXXXL it held that thread past XCUITest's 30 s limit on the runner (run
-            // 46912065506); the loop below reads it twice for each of its swipes.
-            let table: XCUIElement = app.scrollViews["answer.table"].firstMatch
-            for _ in 0..<12 where !(table.exists && table.isHittable) {
-                app.swipeDown()
+            guard let transcript = renderedFixtureTranscript(app) else {
+                XCTFail("\(size): the chat's newest words did not stand in its transcript")
+                app.terminate()
+                continue
             }
-            XCTAssertTrue(table.waitForExistence(timeout: 5), size)
-            let long: XCUIElement = table.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Checks a lost invention")).firstMatch
-            let next: XCUIElement = table.staticTexts["Story Scripter"]
-            let first: XCUIElement = table.staticTexts["Invention Scout"]
-            XCTAssertTrue(long.exists && next.exists && first.exists, size)
-            let measured: String = "\(size): table \(table.frame) long \(long.frame) first \(first.frame) next \(next.frame) window \(app.windows.firstMatch.frame)"
+            // Found by its kind (a horizontal scroll view), never a whole accessibility-tree search (run 46912065506).
+            // At AX3 the table is tall: its middle need not be hittable for its visible part to be drawn.
+            func visibleTable() -> XCUIElement? {
+                let table: XCUIElement = app.scrollViews["answer.table"].firstMatch
+                guard table.exists, transcript.frame.intersects(table.frame) else { return nil }
+                return table
+            }
+            // Scroll the named vertical transcript, not the app or the nested table, without a fling past the row.
+            for _ in 0..<12 {
+                if visibleTable() != nil { break }
+                transcript.swipeDown(velocity: .slow)
+            }
+            // Re-resolve the lazy row and its cells after scrolling. Read geometry only once it has stood still;
+            // none of the assertions below is used as a readiness condition.
+            var readiness = "table not visible"
+            func sample() -> Frames? {
+                guard let table = visibleTable() else { readiness = "table not visible"; return nil }
+                let long: XCUIElement = table.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Checks a lost invention")).firstMatch
+                let next: XCUIElement = table.staticTexts["Story Scripter"]
+                let first: XCUIElement = table.staticTexts["Invention Scout"]
+                let cells = [long.exists, first.exists, next.exists]
+                guard cells.allSatisfy({ $0 }) else {
+                    readiness = "cells present (long, first, next): \(cells)"
+                    return nil
+                }
+                readiness = "table geometry still changing"
+                return Frames(table: table.frame, long: long.frame, first: first.frame, next: next.frame, window: app.windows.firstMatch.frame)
+            }
+            var previous: Frames?
+            var settled: Frames?
+            let ready = holds(within: 10) {
+                guard let frames = sample() else { previous = nil; return false }
+                if previous == frames { settled = frames; return true }
+                previous = frames
+                return false
+            }
+            guard ready, let frames = settled else {
+                XCTFail("\(size): the table did not settle after scrolling the transcript: \(readiness)")
+                app.terminate()
+                continue
+            }
+            let measured: String = "\(size): table \(frames.table) long \(frames.long) first \(frames.first) next \(frames.next) window \(frames.window)"
             add(XCTAttachment(string: measured))
-            XCTAssertGreaterThan(long.frame.height, first.frame.height * 1.5, "the long cell wraps: \(measured)")
-            XCTAssertLessThanOrEqual(long.frame.maxY, next.frame.minY + 1, "no cell draws over the next row: \(measured)")
-            XCTAssertEqual(long.frame.minY, first.frame.minY, accuracy: 1, "a row's cells share its top: \(measured)")
+            XCTAssertGreaterThan(frames.long.height, frames.first.height * 1.5, "the long cell wraps: \(measured)")
+            XCTAssertLessThanOrEqual(frames.long.maxY, frames.next.minY + 1, "no cell draws over the next row: \(measured)")
+            XCTAssertEqual(frames.long.minY, frames.first.minY, accuracy: 1, "a row's cells share its top: \(measured)")
             if size == "UICTContentSizeCategoryL" {
-                XCTAssertLessThanOrEqual(table.frame.maxX, app.windows.firstMatch.frame.maxX - 15, "the table fits the column: \(measured)")
+                XCTAssertLessThanOrEqual(frames.table.maxX, frames.window.maxX - 15, "the table fits the column: \(measured)")
             }
             let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
             shot.name = "answer-table-\(size)"
@@ -2070,21 +2106,74 @@ final class ChatUITests: XCTestCase {
     @MainActor
     func testALongChatHasTheLoadEarlierPillAboveItsFirstMessage() {
         let app: XCUIApplication = launch("n2-earlier")
-        let pill: XCUIElement = app.buttons["chat.loadEarlier"]
-        let transcript: XCUIElement = app.scrollViews.firstMatch
-        for _ in 0..<6 where !pill.isHittable { transcript.swipeDown() }
-        XCTAssertTrue(pill.waitForExistence(timeout: 5))
-        // The owner's own scroll that reaches it reads the page too, so it may already say so.
-        XCTAssertTrue(pill.label.contains("arlier activity"), pill.label)
-        XCTAssertGreaterThanOrEqual(pill.frame.height, leastTarget, "a tap target of 44 pt")
-        pill.tap()
-        let failed: NSPredicate = NSPredicate(format: "label CONTAINS 'could not be loaded'")
-        expectation(for: failed, evaluatedWith: pill)
-        waitForExpectations(timeout: 5)
+        guard let transcript = renderedFixtureTranscript(app) else {
+            XCTFail("the chat's newest words did not stand in its transcript")
+            return
+        }
+        func visiblePill() -> XCUIElement? {
+            let pill: XCUIElement = app.buttons["chat.loadEarlier"]
+            guard pill.exists, transcript.frame.intersects(pill.frame) else { return nil }
+            return pill
+        }
+        for _ in 0..<6 {
+            if visiblePill()?.isHittable == true { break }
+            transcript.swipeDown(velocity: .slow)
+        }
+        // Reaching the pill can start the read as the owner scrolls. Do not tap while it is disabled or still moving.
+        var previous: (frame: CGRect, label: String)?
+        let ready = holds(within: 10) {
+            guard let pill = visiblePill(), pill.isEnabled, pill.isHittable else { previous = nil; return false }
+            let shown = (frame: pill.frame, label: pill.label)
+            let still: Bool = previous?.frame == shown.frame && previous?.label == shown.label
+            previous = shown
+            return still
+        }
+        guard ready, let shown = previous else {
+            XCTFail("the Load earlier activity pill did not become visible, enabled and still at the top of the transcript")
+            return
+        }
+        let before: String = shown.label
+        XCTAssertTrue(before.contains("arlier activity"), before)
+        XCTAssertGreaterThanOrEqual(shown.frame.height, leastTarget, "a tap target of 44 pt")
+        let autoFailed: Bool = before.contains("could not be loaded")
+        if autoFailed {
+            // The first read has already failed during this fresh scene's scroll. The pill offers a retry; the fixture
+            // returns false immediately, so an unchanged failed label after tapping is not proof of a second read.
+            XCTAssertTrue(before.contains("Try again"), before)
+        } else {
+            XCTAssertTrue(before.contains("Load earlier activity"), before)
+        }
+        app.buttons["chat.loadEarlier"].tap()
+        XCTAssertTrue(holds(within: 5) {
+            let current: XCUIElement = app.buttons["chat.loadEarlier"]
+            return current.exists && current.isEnabled && current.label.contains("could not be loaded")
+        }, autoFailed ? "the auto-read failed, and its retry affordance remains" : "the newly tapped load failed and offers to try again")
         app.terminate()
         let plain: XCUIApplication = launch("n2-chat")
-        XCTAssertTrue(plain.scrollViews.firstMatch.waitForExistence(timeout: 5))
+        guard renderedFixtureTranscript(plain) != nil else {
+            XCTFail("the chat with no earlier activity did not draw its transcript")
+            return
+        }
         XCTAssertFalse(plain.buttons["chat.loadEarlier"].exists)
+    }
+
+    /// Both fixtures hold the same newest words. A scroll view can exist before its lazy rows are drawn; wait for
+    /// actual content at the opening end before scrolling back or proving that there is no earlier page.
+    private func renderedFixtureTranscript(_ app: XCUIApplication) -> XCUIElement? {
+        let transcript: XCUIElement = app.scrollViews["chat.transcript"]
+        guard transcript.waitForExistence(timeout: 10) else { return nil }
+        let newest: XCUIElement = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "the dentist shows two slots")).firstMatch
+        guard newest.waitForExistence(timeout: 10) else { return nil }
+        var previous: CGRect?
+        let settled = holds(within: 5) {
+            guard newest.exists else { previous = nil; return false }
+            let frame: CGRect = newest.frame
+            guard transcript.frame.intersects(frame) else { previous = nil; return false }
+            let still: Bool = previous == frame
+            previous = frame
+            return still
+        }
+        return settled ? transcript : nil
     }
 
     /// Item 4117: a task's words stay out of the chat until they are whole. The working fixture writes
