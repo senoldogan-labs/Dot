@@ -232,9 +232,9 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
 
 - A review-ready pull request to main from this repository that changes native files, the workflow or the chat shard
   checker gets the `DotNextCI` build without a product upload. The merge script waits for that build.
-  It goes on from the last build main kept in the Actions cache, so Xcode compiles what the change reaches and no more
-  (item 4276): `scripts/settled_times.py` first gives the sources times made of what they hold, as a checkout makes
-  every file look new. The night builds from nothing. A build that fails only from a kept one is told apart by
+  On GitHub's Macs it goes on from the last build main kept in the Actions cache, so Xcode compiles what the change
+  reaches and no more (item 4276): `scripts/settled_times.py` first gives the sources times made of what they hold, as
+  a checkout makes every file look new. The night builds from nothing. A build that fails only from a kept one is told apart by
   `gh workflow run ios.yml --ref <branch> -f part=rows`, which starts from nothing too.
   For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
   The latter includes the profile and device navigation checks. The two jobs share the same selectors as the night.

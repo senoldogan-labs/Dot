@@ -23,8 +23,21 @@ def extracted_files(derived: Path) -> list[Path]:
     )
 
 
+def source_of(record: Path) -> Path:
+    """The Swift file a ``.stringsdata`` was read from, by the compiler's own word in it."""
+    held: object = json.loads(record.read_text(encoding="utf-8"))
+    source: object = held.get("source") if isinstance(held, dict) else None
+    if not isinstance(source, str) or not source:
+        raise ValueError(f"{record} names no source file, so its strings cannot be told from a deleted file's")
+    return Path(source)
+
+
 def main(derived: Path, catalog: Path) -> int:
-    inputs = extracted_files(derived)
+    # A build that went on from a kept one (item 4276) may still hold the strings of a file that was deleted since.
+    records: list[Path] = extracted_files(derived)
+    inputs: list[Path] = [record for record in records if source_of(record).is_file()]
+    if len(inputs) < len(records):
+        print(f"left out {len(records) - len(inputs)} .stringsdata of deleted files", file=sys.stderr)
     if not inputs:
         print(f"no .stringsdata under {derived}: build DotNext first", file=sys.stderr)
         return 2
