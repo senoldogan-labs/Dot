@@ -12,6 +12,7 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.llm.types import ToolSpec
+from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.builtin import (
     ARCHIVE_URL,
     address_arguments,
@@ -25,7 +26,7 @@ from dotagent.mcp.elicitation import ElicitationRecord, elicitation_note
 from dotagent.mcp.hub import McpHub, tool_parameters
 from dotagent.mcp.masking import masked_error, masked_mcp_text
 from dotagent.mcp.naming import PREFIX
-from dotagent.mcp.types import McpAnswer, McpTool
+from dotagent.mcp.types import McpTool
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.tools.base import (
     ACTING_MODES,

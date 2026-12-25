@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.memory.service import REFLECTION_SOURCE
-from dotagent.proactive import INITIATIVE_SOURCE, NOTICE_SOURCE, REPLY_SOURCE, WATCHER_SOURCE
+from dotagent.proactive import INITIATIVE_LOOK_GOAL, INITIATIVE_SOURCE, NOTICE_SOURCE, REPLY_SOURCE, WATCHER_SOURCE
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE
 from dotagent.store.db import Store
@@ -18,11 +18,13 @@ from dotagent.store.provenance import (
     REFLECTION_RUN,
     REVIEW_RUN,
     SCHEDULE_RUN,
+    TEAM_RUN,
     UNLISTED_CHAT_SOURCES,
     WATCHER_RUNS,
     note_origin,
     run_origin,
 )
+from dotagent.store.provenance import INITIATIVE_LOOK_GOAL as WRITTEN_LOOK_GOAL
 from dotagent.tools.delegate import DELEGATE_SOURCE
 from dotagent.tools.team import TEAM_SOURCE
 
@@ -31,6 +33,8 @@ def test_the_run_sources_written_out_are_the_constants_of_the_modules_that_start
     assert SCHEDULE_RUN == SCHEDULE_SOURCE
     assert {WATCHER_SOURCE, REPLY_SOURCE, NOTICE_SOURCE} == WATCHER_RUNS
     assert INITIATIVE_RUN == INITIATIVE_SOURCE
+    assert WRITTEN_LOOK_GOAL == INITIATIVE_LOOK_GOAL
+    assert TEAM_RUN == TEAM_SOURCE
     assert {DELEGATE_SOURCE, TEAM_SOURCE} == HELPER_RUNS
     assert REFLECTION_RUN == REFLECTION_SOURCE
     assert UNLISTED_CHAT_SOURCES == (REVIEW_SOURCE, DELEGATE_SOURCE, TEAM_SOURCE)

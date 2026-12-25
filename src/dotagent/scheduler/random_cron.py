@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 
 from croniter import CroniterError, croniter
 
+from dotagent.core.cron_fields import has_random_field
 from dotagent.core.errors import ToolInputError
-from dotagent.scheduler.cron_fields import has_random_field
 from dotagent.scheduler.timing import named_zone, plan_cron
 from dotagent.store.db import Store, command_unreadable
 from dotagent.store.models import ScheduleRecord

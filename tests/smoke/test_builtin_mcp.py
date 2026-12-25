@@ -39,11 +39,12 @@ from dotagent.core.errors import ToolInputError
 from dotagent.core.paths import connected_servers_path, ensure_layout, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.mcp import builtin
+from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.builtin import OFFERED_TOOLS, address_arguments, builtin_servers, search_arguments
 from dotagent.mcp.connected import keep_connected
 from dotagent.mcp.hub import open_hub
 from dotagent.mcp.launch import server_environment
-from dotagent.mcp.types import McpAnswer, McpTool
+from dotagent.mcp.types import McpTool
 from dotagent.policy.engine import auto_review
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag

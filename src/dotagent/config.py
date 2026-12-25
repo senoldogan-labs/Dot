@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-import httpx
 from pydantic import AfterValidator, Field, JsonValue, ValidationError, field_validator, model_validator
 
 from dotagent.core.errors import ConfigError
@@ -35,6 +34,8 @@ log = get_logger("dotagent.config")
 
 def _service_address(value: str) -> str:
     """An address Dot sends requests to, as its HTTP client reads it: ``http://`` or ``https://`` with a host."""
+    import httpx  # item 4184: only address validation needs the HTTP client
+
     try:
         url: httpx.URL = httpx.URL(value)
     except httpx.InvalidURL as exc:
@@ -339,6 +340,8 @@ CUSTOM_MODELS_MAX: int = 200
 def _custom_base_url(value: str) -> str:
     """The address of a custom provider: https, or http to this Mac's own server (a local Ollama, LM Studio or vLLM),
     so that its key and the conversations never cross a network in plain text."""
+    import httpx  # item 4184: only address validation needs the HTTP client
+
     url: httpx.URL = httpx.URL(value)
     if url.scheme == "https" or (url.scheme == "http" and url.host in _LOOPBACK_HOSTS):
         if url.query or url.fragment:

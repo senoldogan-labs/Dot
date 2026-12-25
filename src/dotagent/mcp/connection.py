@@ -46,6 +46,7 @@ from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.text import redact_secrets, truncate_middle
 from dotagent.core.types import JsonObject
+from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.builtin import BuiltinServerConfig
 from dotagent.mcp.catalogue import reads_are_believed
 from dotagent.mcp.confinement import confine_stdio, own_defines
@@ -60,7 +61,6 @@ from dotagent.mcp.github import read_only_of
 from dotagent.mcp.masking import masked_mcp_text
 from dotagent.mcp.naming import exposed_name
 from dotagent.mcp.types import (
-    McpAnswer,
     McpCatalogue,
     McpPrompt,
     McpPromptArgument,

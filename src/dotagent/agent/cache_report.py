@@ -14,9 +14,7 @@ from typing import Literal
 
 from dotagent.agent.context_parts import ContextParts
 from dotagent.core.types import FrozenModel
-from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER
-from dotagent.llm.opencode import OPENCODE_PROVIDER
-from dotagent.llm.types import CacheTtl
+from dotagent.llm.types import CLAUDE_CODE_PROVIDER, OPENCODE_PROVIDER, CacheTtl
 from dotagent.store.provenance import SCHEDULE_RUN, WATCHER_RUNS
 
 # A call that read less than this share of its input from the cache did not find its prompt there.

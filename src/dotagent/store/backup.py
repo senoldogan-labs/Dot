@@ -17,13 +17,16 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from dotagent.config import StoreConfig
 from dotagent.core.errors import DiskSpaceError, StoreError
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import dot_home
 from dotagent.core.types import FrozenModel
 from dotagent.store.space import ensure_space, floor_bytes
+
+if TYPE_CHECKING:
+    from dotagent.config import StoreConfig
 
 log = get_logger(__name__)
 
@@ -79,7 +82,7 @@ def partial_folder() -> Path:
     return dot_home() / PARTIAL_DIR
 
 
-def backup_folder(config: StoreConfig) -> Path:
+def backup_folder(config: "StoreConfig") -> Path:
     """Where the copies are kept: ``[store] backup_dir``, or ``<home>/backups`` when it is empty."""
     return Path(config.backup_dir).expanduser() if config.backup_dir else dot_home() / "backups"
 
@@ -252,7 +255,7 @@ def thin_backups(folder: Path, keep_hourly: int, keep_days: int, now: float) -> 
     return gone
 
 
-async def keep_backups(config: StoreConfig, database: Path) -> None:
+async def keep_backups(config: "StoreConfig", database: Path) -> None:
     """Make a copy every ``backup_every_hours`` hours while the daemon runs, at once when none is younger, whenever
     the database changed since the last one, and thin the folder after each (item 526). A copy that fails is logged
     with what failed and tried again after ``_RETRY_S``, as is one that would leave the disk below ``[store]
@@ -291,7 +294,7 @@ async def keep_backups(config: StoreConfig, database: Path) -> None:
         log.info("backup_made", path=made.path, size=made.size, thinned=len(gone))
 
 
-def backup_state(config: StoreConfig, database: Path, now: float) -> tuple[bool, str]:
+def backup_state(config: "StoreConfig", database: Path, now: float) -> tuple[bool, str]:
     """Whether the copies are as fresh as ``[store]`` asks, and what to say of them, for ``dotx doctor``: a copy is due
     every ``backup_every_hours`` hours, and late past twice that only when ``database`` changed since the newest, as
     a database that did not change is not copied."""

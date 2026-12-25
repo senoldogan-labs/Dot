@@ -30,13 +30,13 @@ from dotagent.core.errors import ClaudeCodeBrokenVersion, ClaudeCodeMissing
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_command
 from dotagent.llm.traits import effective_effort
+from dotagent.llm.types import CLAUDE_CODE_PROVIDER as CLAUDE_CODE_PROVIDER
 from dotagent.llm.types import ChatRequest, DeltaSink, Effort, ModelInfo, ModelReply
 from dotagent.opencode.bridge import ToolBridge
 from dotagent.opencode.server import find_program
 
 log = get_logger(__name__)
 
-CLAUDE_CODE_PROVIDER: str = "claude_code"
 # How hard a run thinks, as Claude Code's `--effort` takes it (item 1014), lowest first.
 EFFORTS: tuple[Effort, ...] = ("low", "medium", "high", "xhigh", "max")
 # The settings that turn fast mode on, given to a run's program with `--settings`.

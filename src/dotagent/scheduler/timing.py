@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import CroniterBadDateError, CroniterError, croniter
 
+from dotagent.core.cron_fields import reject_random_cron
 from dotagent.core.errors import ConfigError, ToolInputError
 from dotagent.core.types import FrozenModel
-from dotagent.scheduler.cron_fields import reject_random_cron
 
 _CRON_FIELDS: int = 5
 # Firings that the shortest-gap check looks at: more than a whole day of a five-minute schedule, and every sparse
