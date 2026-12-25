@@ -16,12 +16,18 @@ from tests.unit.test_desktop_remote_hold import READY, SCOPE, _enabled, _hold
 from dotagent.browser.session import BrowserSession
 from dotagent.config import load_default_config
 from dotagent.core.errors import ToolExecutionError
+from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import DesktopInputPaused, HoldRefused, Lease, RemoteHold
+from dotagent.llm.types import ToolSpec
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, SwitchedSandbox
+from dotagent.policy.types import ActionInfo
+from dotagent.store.models import CountedStep
 from dotagent.tools import owned_shell
+from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult, ok
 from dotagent.tools.browser import build_browser_tools
 from dotagent.tools.browser_actions import build_browser_action_tools
 from dotagent.tools.context import ToolContext
+from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.wait_ends import WaitEnds
 from dotagent.tools.waits import build_wait_tools
 
@@ -251,3 +257,122 @@ async def test_a_wait_whose_command_cannot_be_confirmed_gone_starts_no_other(
     with pytest.raises(ToolExecutionError, match="not confirmed gone"):
         await call.run(ctx)
     assert len(started) == 1
+
+
+class _CountingStore:
+    """The store's one door this file watches: what a refused call takes back of what the gate counted."""
+
+    def __init__(self) -> None:
+        self.taken_back: list[CountedStep] = []
+
+    async def uncount_step(self, counted: CountedStep) -> None:
+        self.taken_back.append(counted)
+
+
+async def _prepared(
+    hold: RemoteHold,
+    counted: CountedStep | None,
+    inner: Callable[[ToolContext], object],
+) -> tuple[PreparedCall, ToolContext, list[CountedStep]]:
+    """A desktop call prepared under ``hold``, with what the gate counted for it, ready to run."""
+    store = _CountingStore()
+    ctx = cast(
+        ToolContext,
+        SimpleNamespace(
+            runtime=SimpleNamespace(desktop=SimpleNamespace(remote_hold=hold), store=store),
+            counted=counted,
+        ),
+    )
+
+    async def prepare(raw: JsonObject, context: ToolContext) -> PreparedCall:
+        async def run(run_context: ToolContext) -> ToolResult:
+            result = inner(run_context)
+            assert isinstance(result, ToolResult)
+            return result
+
+        return PreparedCall(
+            action=ActionInfo(tool="desktop_act", kind="read", risk="safe", summary="act", target="", flags=()),
+            run=run,
+        )
+
+    tool = RegisteredTool(
+        spec=ToolSpec(name="desktop_act", description="Act.", parameters={"type": "object", "properties": {}}),
+        modes=frozenset({"task"}),
+        parallel_safe=False,
+        timeout_s=5.0,
+        prepare=prepare,
+    )
+    return await planned_input(tool).prepare({}, ctx), ctx, store.taken_back
+
+
+def _pace(spend_row: int | None, pace_row: int | None) -> CountedStep:
+    return CountedStep(run_id="run", ts=10.25, spend_row=spend_row, pace_row=pace_row)
+
+
+async def test_a_call_refused_at_the_hold_takes_its_pace_back() -> None:
+    # Item 4142: prepared before the owner took the Mac and gave it back, the call never starts, so the pace the
+    # gate counted for it must not stay counted against the run.
+    hold = _hold()
+    ran: list[str] = []
+    counted = _pace(spend_row=None, pace_row=7)
+    call, ctx, taken_back = await _prepared(hold, counted, lambda context: ran.append("ran") or ok("ran"))
+    take = _phone(hold)
+    take()
+    _drop(hold)
+    with pytest.raises(DesktopInputPaused):
+        await call.run(ctx)
+    assert ran == []
+    assert taken_back == [counted]
+
+
+async def test_the_same_refused_call_takes_its_pace_back_only_once() -> None:
+    hold = _hold()
+    counted = _pace(spend_row=None, pace_row=7)
+    call, ctx, taken_back = await _prepared(hold, counted, lambda context: ok("ran"))
+    take = _phone(hold)
+    take()
+    _drop(hold)
+    for _ in range(2):
+        with pytest.raises(DesktopInputPaused):
+            await call.run(ctx)
+    assert taken_back == [counted]
+
+
+async def test_a_pause_inside_the_call_keeps_its_pace_counted() -> None:
+    # Once the call has started, something may have gone out: a pause from inside takes nothing back.
+    hold = _hold()
+    counted = _pace(spend_row=None, pace_row=7)
+
+    def refuse(context: ToolContext) -> ToolResult:
+        raise DesktopInputPaused()
+
+    call, ctx, taken_back = await _prepared(hold, counted, refuse)
+    with pytest.raises(DesktopInputPaused):
+        await call.run(ctx)
+    assert taken_back == []
+
+
+async def test_a_refused_call_never_takes_a_payment_back() -> None:
+    # The pace goes back; the spend the gate counted stays counted, so this path can never uncount a payment.
+    hold = _hold()
+    counted = _pace(spend_row=3, pace_row=7)
+    call, ctx, taken_back = await _prepared(hold, counted, lambda context: ok("ran"))
+    take = _phone(hold)
+    take()
+    _drop(hold)
+    with pytest.raises(DesktopInputPaused):
+        await call.run(ctx)
+    assert taken_back == [counted.model_copy(update={"spend_row": None})]
+    assert taken_back[0].spend_row is None and taken_back[0].pace_row == 7
+
+
+@pytest.mark.parametrize("counted", [_pace(spend_row=3, pace_row=None), None], ids=["spend-only", "uncounted"])
+async def test_a_refused_call_with_no_pace_counted_takes_nothing_back(counted: CountedStep | None) -> None:
+    hold = _hold()
+    call, ctx, taken_back = await _prepared(hold, counted, lambda context: ok("ran"))
+    take = _phone(hold)
+    take()
+    _drop(hold)
+    with pytest.raises(DesktopInputPaused):
+        await call.run(ctx)
+    assert taken_back == []

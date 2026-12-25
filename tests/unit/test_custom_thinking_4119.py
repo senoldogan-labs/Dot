@@ -160,7 +160,8 @@ async def test_a_messages_model_with_labels_at_off_is_sent_disabled_without_its_
     assert "earlier thought" not in json.dumps(seen.bodies[0]["messages"])
 
 
-async def test_a_messages_model_with_one_label_still_thinks(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_messages_model_with_one_label_thinks_at_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One label offers no choice, and it is still what the owner wrote that the model takes (item 4185)."""
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
     provider: CustomProvider = _provider(
@@ -171,7 +172,7 @@ async def test_a_messages_model_with_one_label_still_thinks(monkeypatch: pytest.
     finally:
         await provider.aclose()
     assert seen.bodies[0]["thinking"] == {"type": "adaptive"}
-    assert "output_config" not in seen.bodies[0]
+    assert seen.bodies[0]["output_config"] == {"effort": "high"}
 
 
 async def test_a_messages_model_with_a_plain_switch_is_sent_no_level(monkeypatch: pytest.MonkeyPatch) -> None:

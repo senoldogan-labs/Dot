@@ -926,8 +926,8 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   authorization is refused, as are the ones Dot sets itself: a secret has no place in the config file. It is a check of
   the name: a secret under another name is still written into the file as typed.
 - **Models**: what a model can do is what its entry says, as such an API does not say it: `tools` (true by default),
-  `vision`, `thinking` with its reasoning labels in `efforts` (on Messages the thinking switch, with the chosen
-  label beside it when the labels offer a choice),
+  `vision`, `thinking` with its reasoning labels in `efforts` (on Messages the thinking switch, as **Thinking fields**
+  below says),
   and `max_output` (8,192); a `context` that an older Dot wrote is ignored, as every model has the one context. With
   `list_models = true` the models its `GET /models` lists join them, each taken to call tools and read no images; a
   model it neither lists nor names is refused before any call. At least one model, or `list_models`, is required.
@@ -938,9 +938,12 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   reasoning. On Messages the thinking switch is the plain format's (`enabled` with a budget by the level, at least
   1,024 and below `max_tokens` and with no `temperature` beside it, or `disabled` at `off` and for an answer of fewer
   than 2,048 tokens, such as a chat's title) unless `adaptive_thinking = true` says the server takes
-  `thinking: {type: adaptive}` with the level as `output_config.effort`. A server that needs one of these fields
-  and has no setting yet shows its own refusal in the chat (or, for `reasoning_content`, answers without the
-  reasoning it asked to see again); turning the setting on in its table is the fix, and the next run sends it.
+  `thinking: {type: adaptive}` with the level as `output_config.effort`, and with no `temperature` beside thinking
+  that is on either. On Messages a model with one label in `efforts` offers no choice, and that label is used as
+  written: its budget or `disabled`, or `output_config.effort` with `adaptive_thinking`; Chat Completions and
+  Responses send no level for such a model. A server that needs one of these fields and has no setting yet shows its own refusal in the chat (or, for
+  `reasoning_content`, answers without the reasoning it asked to see again); turning the setting on in its table
+  is the fix, and the next run sends it.
 
 What is supported is the protocol and nothing beyond it: Dot sends what a run sends (the conversation, its tools, its
 images to a model marked `vision`, the reasoning level as `reasoning_effort` on Chat Completions, `reasoning` on

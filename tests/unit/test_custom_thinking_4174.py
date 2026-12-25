@@ -1,4 +1,4 @@
-"""Item 4174: an added (custom) server is sent only the thinking fields it is known to take.
+"""Items 4174 and 4185: an added (custom) server is sent only the thinking fields it is known to take.
 
 A strict Chat Completions server refuses the ``reasoning_content`` item 4119 sent back on every thinking
 model, and a strict Messages server refuses ``thinking: {type: adaptive}`` and ``output_config``. Both are
@@ -201,6 +201,8 @@ def _strict_messages(body: JsonObject) -> str | None:
 def _messages_wanting_adaptive(body: JsonObject) -> str | None:
     if body.get("thinking") != {"type": "adaptive"} or body.get("output_config") != {"effort": "high"}:
         return "thinking adaptive with output_config.effort is required"
+    if body.get("temperature", 1) != 1:
+        return "temperature may only be set to 1 when thinking is on"
     return None
 
 
@@ -351,6 +353,85 @@ async def test_a_messages_server_that_takes_adaptive_gets_it_with_the_setting(
     assert len(seen.bodies) == 2
 
 
+@pytest.mark.parametrize(
+    ("label", "thinking"),
+    [
+        ("off", {"type": "disabled"}),
+        ("low", {"type": "enabled", "budget_tokens": 2_048}),
+        ("max", {"type": "enabled", "budget_tokens": 6_144}),
+    ],
+)
+async def test_a_single_label_is_sent_as_the_owner_wrote_it_on_the_plain_switch(
+    monkeypatch: pytest.MonkeyPatch, label: str, thinking: JsonObject
+) -> None:
+    """Item 4185: a model with one label offers no choice, and that label is still what it takes: one that knows
+    only ``off`` is not sent ``enabled``, and one that knows only ``max`` gets the budget of ``max``."""
+    seen: _Seen = _Seen()
+    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, _strict_messages)
+    provider: CustomProvider = _provider("messages", {"id": "m-2", "thinking": True, "efforts": [label]}, {})
+    try:
+        await provider.complete(_request(_plain(), "medium"), _discard)
+    finally:
+        await provider.aclose()
+    assert seen.bodies[0]["thinking"] == thinking
+    assert "output_config" not in seen.bodies[0]
+
+
+@pytest.mark.parametrize(
+    ("label", "thinking", "output_config"),
+    [
+        ("off", {"type": "disabled"}, None),
+        ("max", {"type": "adaptive"}, {"effort": "max"}),
+    ],
+)
+async def test_a_single_label_is_sent_as_the_owner_wrote_it_with_adaptive_thinking(
+    monkeypatch: pytest.MonkeyPatch, label: str, thinking: JsonObject, output_config: JsonObject | None
+) -> None:
+    seen: _Seen = _Seen()
+    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, lambda body: None)
+    provider: CustomProvider = _provider(
+        "messages", {"id": "m-2", "thinking": True, "efforts": [label]}, {"adaptive_thinking": True}
+    )
+    try:
+        await provider.complete(_request(_plain(), "medium"), _discard)
+    finally:
+        await provider.aclose()
+    assert seen.bodies[0]["thinking"] == thinking
+    assert seen.bodies[0].get("output_config") == output_config
+
+
+async def test_no_temperature_goes_beside_adaptive_thinking_that_is_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4185: a chat's title asks at a temperature of its own; beside thinking that is on the format takes
+    only 1, so it is left out as on the plain switch, and the level and the stream stay. At ``off`` it goes."""
+    seen: _Seen = _Seen()
+    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, _messages_wanting_adaptive)
+    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS, {"adaptive_thinking": True})
+    asked: ChatRequest = _request(_plain(), "high").model_copy(update={"temperature": 0.2})
+    try:
+        await provider.complete(asked, _discard)
+    finally:
+        await provider.aclose()
+    [body] = seen.bodies
+    assert "temperature" not in body
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"] == {"effort": "high"}
+    assert body["stream"] is True
+
+    seen = _Seen()
+    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, _strict_messages)
+    provider = _provider("messages", _THINKING_WITH_LABELS, {"adaptive_thinking": True})
+    asked = _request(_plain(), "off").model_copy(update={"temperature": 0.2})
+    try:
+        await provider.complete(asked, _discard)
+    finally:
+        await provider.aclose()
+    [body] = seen.bodies
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["temperature"] == 0.2
+
+
 def _known_request(model: str, messages: tuple[Message, ...], effort: Effort) -> ChatRequest:
     return ChatRequest(
         model=model,
@@ -461,4 +542,18 @@ def test_known_providers_send_the_bodies_they_sent_before() -> None:
         '"tools":[{"name":"look","description":"Look.",'
         '"input_schema":{"type":"object","properties":{},"additionalProperties":false}}],'
         '"thinking":{"type":"disabled"},"stream":true}'
+    )
+    # The gateway's switch keeps its temperature beside thinking that is on (item 4185 touches added servers).
+    gateway_temperature: JsonObject = build_messages_body(
+        _known_request("minimax-m3", plain, "on").model_copy(update={"temperature": 0.2}),
+        go_module.CATALOG["minimax-m3"].traits,
+        "opencode_go:minimax-m3",
+        go_module._MESSAGES_OPTIONS,
+    )
+    assert dumps_compact(gateway_temperature) == (
+        '{"model":"minimax-m3","max_tokens":32768,"cache_control":{"type":"ephemeral"},'
+        '"system":"Be brief.","messages":[{"role":"user","content":[{"type":"text","text":"Look."}]}],'
+        '"tools":[{"name":"look","description":"Look.",'
+        '"input_schema":{"type":"object","properties":{},"additionalProperties":false}}],'
+        '"thinking":{"type":"adaptive"},"temperature":0.2,"stream":true}'
     )

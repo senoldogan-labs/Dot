@@ -71,7 +71,7 @@ def messages_options(max_output: int, adaptive_thinking: bool) -> MessagesOption
     the server takes ``adaptive`` with ``output_config`` (item 4174), and the model's own output limit when a
     request names none."""
     return MessagesOptions(
-        thinking_form="switch" if adaptive_thinking else "plain",
+        thinking_form="added_switch" if adaptive_thinking else "plain",
         prompt_cache=True,
         settled_mark=False,
         default_max_tokens=max_output,
