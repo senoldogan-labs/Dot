@@ -149,14 +149,9 @@ def test_outward_steps_are_read_from_the_flags_hand_offs_and_unfinished_calls() 
         _cut("desktop_act", None, ()),
         _cut("browser_click", "browser_click", ("external_send",)),
     ]
-    open_calls: list[str] = ["read_file", "desktop_act", "browser_click"]
-    assert outward_tools(steps, cut, open_calls, 0) == ("shell", "work_order", "desktop_act", "browser_click")
-    assert outward_tools([], [], [], 2) == ("a helper's unfinished call",)
-    assert outward_tools([_step("read_file", "read", ())], [_cut("read_file", "read", ())], ["read_file"], 0) == ()
-    # A run on the Claude plan keeps no calls in its chat: an unfinished call there is not told apart, so it counts.
-    assert outward_tools([], [], ["read_file"], 0) == ("read_file",)
-    # One inward cut call answers for one unfinished call of its tool, not two.
-    assert outward_tools([], [_cut("read_file", "read", ())], ["read_file", "read_file"], 0) == ("read_file",)
+    assert outward_tools(steps, cut, 0) == ("shell", "work_order", "desktop_act", "browser_click")
+    assert outward_tools([], [], 2) == ("a helper's unfinished call",)
+    assert outward_tools([_step("read_file", "read", ())], [_cut("read_file", "read", ())], 0) == ()
 
 
 def test_a_try_is_told_apart_by_its_mark_or_its_claim_and_claimed_once() -> None:

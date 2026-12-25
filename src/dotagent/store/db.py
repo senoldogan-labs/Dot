@@ -830,6 +830,19 @@ def _family_of(seed: str) -> str:
     )
 
 
+def _open_starts(told: Sequence[tuple[int, str, tuple[str, str]]]) -> list[int]:
+    """The ids of the ``tool_call`` events among ``told`` (id, kind, the call's identity; oldest first) that no result
+    ended. A result ends the newest open call of its identity: an id is unique only within its step. Steps are not
+    looked at, since a run on the Claude plan stores its step between a call and its result (item 4209)."""
+    opened: dict[tuple[str, str], list[int]] = {}
+    for event_id, kind, call in told:
+        if kind == "tool_call":
+            opened.setdefault(call, []).append(event_id)
+        elif opened.get(call):
+            opened[call].pop()
+    return sorted(event_id for left in opened.values() for event_id in left)
+
+
 def _check_rewind_run(run_id: str, run: RunRecord, rewound_at: object) -> JsonObject:
     """Refuse a run that cannot start a rewind and return the error context for the rest of the unit."""
     context: JsonObject = {"run_id": run_id, "thread_id": run.thread_id}
@@ -6090,40 +6103,26 @@ class Store:
             for row in rows
         ]
 
-    async def resume_call_events(self, run_id: str) -> list[EventRecord]:
-        """The ``tool_call`` and ``tool_result`` events of a run and of those it delegated, in stored order: what may
-        have been cut off as the Claude plan's limit ended it (item 4209)."""
+    async def open_calls(self, run_id: str) -> list[EventRecord]:
+        """The ``tool_call`` events of ``run_id`` and of the runs it delegated (its family) whose call began and has no
+        result, oldest first: every call that ends gets a ``tool_result`` (item 1206), so a stop, a crash or a limit cut
+        these. On the Claude plan and OpenCode only these events tell so: the chat gives each call a result at once.
+        A result ends the newest open call of its run with its call id, tool and origin (:func:`_open_starts`)."""
         rows = await self._all(
-            _family_of("SELECT ?") + " SELECT e.* FROM events AS e WHERE e.run_id IN (SELECT id FROM family)"
+            _family_of("SELECT ?") + " SELECT e.id, e.run_id, e.kind, json_extract(e.data, '$.call_id', '$.tool',"
+            " '$.via', '$.parent_call_id') AS call FROM events AS e WHERE e.run_id IN (SELECT id FROM family)"
             " AND e.kind IN ('tool_call', 'tool_result') ORDER BY e.id",
             (run_id,),
         )
-        return [_event(row) for row in rows]
-
-    async def helper_calls_without_result(self, run_id: str) -> int:
-        """How many calls of the runs ``run_id`` delegated (its family but itself) started and have no result: a
-        ``tool_call`` event each, without the ``tool_result`` every call that ends gets (item 1206: a call a stop or a
-        crash cut while it ran)."""
-        row = await self._one(
-            _family_of("SELECT ?") + " SELECT COALESCE(SUM(open), 0) AS open FROM (SELECT"
-            " MAX(SUM(e.kind = 'tool_call') - SUM(e.kind = 'tool_result'), 0) AS open FROM events AS e"
-            " WHERE e.run_id IN (SELECT id FROM family) AND e.run_id != ? AND e.kind IN ('tool_call', 'tool_result')"
-            " GROUP BY e.run_id)",
-            (run_id, run_id),
+        left: list[int] = _open_starts(
+            [(int(row["id"]), str(row["kind"]), (str(row["run_id"]), str(row["call"]))) for row in rows]
         )
-        return 0 if row is None else int(row["open"])
-
-    async def calls_without_result(self, run_id: str) -> list[str]:
-        """The tools of the calls of ``run_id`` itself that started and have no result, oldest first: a ``tool_call``
-        event without a later ``tool_result`` of the same call id in the run (item 1206). A run on the Claude plan or
-        OpenCode keeps its calls in these events alone, not in its chat's messages."""
-        rows = await self._all(
-            "SELECT json_extract(c.data, '$.tool') AS tool FROM events AS c WHERE c.run_id = ? AND c.kind = 'tool_call'"
-            " AND NOT EXISTS (SELECT 1 FROM events AS r WHERE r.run_id = c.run_id AND r.kind = 'tool_result'"
-            " AND r.id > c.id AND json_extract(r.data, '$.call_id') = json_extract(c.data, '$.call_id')) ORDER BY c.id",
-            (run_id,),
-        )
-        return [str(row["tool"] or "") for row in rows]
+        return [
+            _event(row)
+            for row in await self._all(
+                f"SELECT * FROM events WHERE id IN ({','.join('?' for _ in left)}) ORDER BY id", tuple(left)
+            )
+        ]
 
     async def read_outside(self, run_id: str, kinds: Sequence[str], channels: Sequence[str]) -> bool:
         """Whether a run read content third parties can author, from every one of its ``tool_result`` events: one of

@@ -674,9 +674,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   on once, also after Dot restarts or the Mac sleeps through the reset. A start that fails is tried again at most
   three times, five minutes apart; then you are told once and the run waits for you. So it does, and you are told,
   when its last step was cut while it may have paid, sent or posted, as after a restart, and when a row of its chat
-  cannot be read, which holds up no other chat (item 4155). A step may have done so when one of its calls, or of the
-  helpers' it started, began and has no result, unless it only read a file on the Mac (item 4209); a helper's late
-  report does not wake that chat, and your next message there starts as ever. Your Resume tap, a starting message,
+  cannot be read, which holds up no other chat (item 4155). The calls of the helpers it started count too (item 4209),
+  and all are judged by one rule, also those of a run on your Claude plan (item 4221); a
+  helper's late report does not wake that chat, and your next message there starts as ever. Your Resume tap, a starting message,
   Stop, the emergency stop, or moving it to a picked model (item 4048) drops it; a tap that is refused, as while the
   plan's window is still used up, leaves it waiting, and you are told when a run you did not start (a schedule's in the same chat)
   takes its place. A waiting message goes on after it. A run that goes on, by itself or by your tap, takes the

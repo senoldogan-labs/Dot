@@ -4,8 +4,8 @@ continue.
 
 A resumed run is a new run on the same thread, of source :data:`RESUME_SOURCE`, with the goal, mode, model, reasoning
 effort, approval mode and goal mode of the run it resumes. Its first message to the model is a note
-(:func:`resume_note`): how that run stopped, its goal, the calls of the step it was in, and its plan, which the
-resumed run takes over. The note is that message, not a change to the system prompt. Each call of that step is told
+(:func:`resume_note`): how that run stopped, its goal, the calls it was in, and its plan, which the
+resumed run takes over. The note is that message, not a change to the system prompt. Each of those calls is told
 apart by how it ended, from the run's events (it finished, it was cut off while it ran, or it had not started), and by
 its policy kind, from its tool's ``prepare``, which classifies a call and runs nothing: a call whose tool only reads
 may run again, any other may have changed something.
@@ -20,11 +20,12 @@ which takes the chat back to before its message: every step it had taken was don
 
 By hand, any run that :func:`can_resume` allows can be resumed. With ``[agent] resume = "safe"`` the daemon also resumes
 on its own, when it starts, the runs that :func:`resumes_on_start` allows: a cut call that may have paid, sent or posted
-holds a run back, any other is told in the note (item 1854). Every function here is pure except
-:func:`interrupted_calls`, which reads the store and classifies the calls.
+holds a run back, any other is told in the note (item 1854). The calls are read from the store and classified by
+:func:`interrupted_calls` and :func:`helpers_cut_calls`.
 """
 
 import asyncio
+import re
 import time
 from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
@@ -33,7 +34,6 @@ from pydantic import JsonValue
 
 from dotagent.agent.compact import pending_calls
 from dotagent.agent.continuity import named_ids
-from dotagent.agent.executor import HOLD_FREE_TOOLS
 from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.owner_words import said_text
 from dotagent.agent.plan import PlanPayload, plan_lines
@@ -53,6 +53,7 @@ from dotagent.runtime import Runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.skills.types import SKILL_TOOL
+from dotagent.store.db import Store
 from dotagent.store.endings import NOT_CONFIRMED, Ending, classify_ending
 from dotagent.store.models import RESUME_SOURCE as RESUME_SOURCE
 from dotagent.store.models import EventRecord, OwnerWord, ProofCheck, ResultStep, RunRecord
@@ -158,6 +159,9 @@ _GROUP_NAMES: dict[GroupKind, str] = {
     "codemode": "a code-mode script",
     "opencode": "OpenCode's server",
 }
+# What a stored event shows in place of what it does not hold whole: a masked secret, a long text cut in its middle, a
+# blob told by its size.
+_NOT_WHOLE: re.Pattern[str] = re.compile(r"\*\*\*|\[\d+ chars omitted\]|<\d+ chars>")
 _ARGUMENTS_CHARS: int = 200
 _RESULT_CHARS: int = 300
 
@@ -238,7 +242,7 @@ class InterruptedCall(FrozenModel):
 
 class Resumption(FrozenModel):
     """What a resumed run takes over from the run it resumes: how that run stopped (a cut-off, or blocked, failed or
-    continued), the calls of the step it was in and its plan with its targets. ``automatic`` is true when the daemon
+    continued), the calls it was in and its plan with its targets. ``automatic`` is true when the daemon
     resumed it on its own. ``identities`` are the ids of Dot's records that run named, empty when none are known."""
 
     from_run_id: str
@@ -388,51 +392,6 @@ def held_back(call: InterruptedCall) -> bool:
     return call.end == "cut_off" and (call.kind is None or bool(SENT_OUT_FLAGS & set(call.flags)))
 
 
-# What a call's start and its result have in common in their events.
-_CALL_IDENTITY: tuple[str, ...] = ("call_id", "tool", "via", "parent_call_id")
-
-
-def _local_file_read(event: EventRecord, tools: Mapping[str, RegisteredTool]) -> bool:
-    """Whether the started call ``event`` can only have read a file of the Mac, whatever its arguments were: they may be
-    masked in an event, so they are not judged again. Dot's executor alone writes ``timeout_s``, with the name a tool is
-    registered under; a tool of an MCP server or of another program has a prefix in its name. ``web_search`` is no such
-    tool: its query can send something out (item 4209)."""
-    tool: JsonValue = event.data.get("tool")
-    return (
-        isinstance(tool, str)
-        and tool in HOLD_FREE_TOOLS
-        and tool in tools
-        and "timeout_s" in event.data
-        and "via" not in event.data
-        and "parent_call_id" not in event.data
-    )
-
-
-def plan_limit_held_tools(
-    calls: Sequence[InterruptedCall], events: Sequence[EventRecord], tools: Mapping[str, RegisteredTool]
-) -> list[str]:
-    """The tools that hold back a run the plan's reset would go on with (item 4209): of ``calls``, the calls of its
-    last step, each that may have sent something out (:func:`held_back`), and of ``events``, the calls of the run and of
-    those it delegated as stored in order, each that started, has no result and did not only read a file. A run on the
-    Claude plan, which alone meets its limit, tells of a cut call in its events and nowhere else. A result belongs to
-    the newest start of its run with its call id, tool and origin; steps are not looked at, since such a run's step is
-    stored between a call and its result."""
-    opened: dict[int, EventRecord] = {}
-    for event in events:
-        if event.kind == "tool_call":
-            opened[event.id] = event
-            continue
-        for started in reversed(opened.values()):
-            if started.run_id == event.run_id and all(
-                started.data.get(field) == event.data.get(field) for field in _CALL_IDENTITY
-            ):
-                del opened[started.id]
-                break
-    held: list[str] = [call.tool for call in calls if held_back(call)]
-    held.extend(str(event.data.get("tool")) for event in opened.values() if not _local_file_read(event, tools))
-    return list(dict.fromkeys(held))
-
-
 def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[InterruptedCall]) -> bool:
     """Whether the daemon resumes ``run`` on its own when it starts: a run the owner started that may be resumed and
     that no cut call holds back (:func:`held_back`, item 1854). A call that finished is reported with its result and one
@@ -511,7 +470,7 @@ def _call_line(call: InterruptedCall) -> str:
 
 
 def resume_note(goal: str, resumption: Resumption) -> str:
-    """The first message of a resumed run: how the run it resumes stopped, its goal, the calls of the step it was in
+    """The first message of a resumed run: how the run it resumes stopped, its goal, the calls it was in
     and its plan, the ids of Dot's records it named, and to go on from where it stopped. A cut-off uses the words it
     always has. The note is the opening message, not part of the system prompt."""
     if resumption.automatic and resumption.cut_off in _CUT_OFF_TEXT:
@@ -535,7 +494,7 @@ def resume_note(goal: str, resumption: Resumption) -> str:
     parts: list[str] = [lead]
     if resumption.calls:
         parts.append(
-            "The calls of the step it was in, which the conversation shows as interrupted:\n"
+            "The calls it was in, which the conversation may show as interrupted:\n"
             + "\n".join(_call_line(call) for call in resumption.calls)
         )
     if resumption.plan.steps:
@@ -568,7 +527,7 @@ def after_stop_note(steps: int, calls: Sequence[InterruptedCall]) -> str:
     """What stands in front of the owner's next message in a chat whose newest run they stopped (item 2278): that the
     run was stopped and after how many steps, that its steps stand above, and what to do by what the message asks: go
     on from where it stopped (never from the start), answer a question without taking the work up again, or do
-    something else. Then how the calls of the step it was in ended, as counts. The message decides; the note takes
+    something else. Then how the calls it was in ended, as counts. The message decides; the note takes
     over neither the plan nor the ledger, so that a question is not held to the stopped work.
 
     The note is Dot's own words and numbers, nothing of the stopped run's: not its goal (a channel's run was started
@@ -641,7 +600,7 @@ def _interrupted_line(calls: Sequence[InterruptedCall]) -> list[str]:
         *([f"{waiting} not started"] if waiting else []),
     ]
     return [
-        f"Of the calls of the step it was in, which the conversation shows as interrupted: {', '.join(ended)}. A call "
+        f"Of the calls it was in, which the conversation may show as interrupted: {', '.join(ended)}. A call "
         "that was cut off may have changed something unless it only reads: check the state before you run it again."
     ]
 
@@ -690,7 +649,7 @@ def identities_of(messages: Sequence[str]) -> tuple[str, ...]:
 
 def resumed_event_data(resumption: Resumption) -> JsonObject:
     """The data of the ``resumed`` event: the run it resumes, how that run was cut off, whether the daemon resumed it
-    on its own, and the calls of the step it was in."""
+    on its own, and the calls it was in."""
     return {
         "from_run_id": resumption.from_run_id,
         "cut_off": resumption.cut_off,
@@ -771,31 +730,71 @@ def _interrupted(
 
 
 async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[InterruptedCall, ...]:
-    """The calls of the step ``run`` was in when it was cut off, with how each ended and its policy kind; empty when the
-    run was not in a step's calls. They are the ones without a result at the end of the thread: those that had not ended
-    when a stop cut the step, every call of the step after a crash (:func:`~dotagent.agent.compact.pending_calls`). Its
-    events tell which of them started and which finished: every event after the step's ``assistant`` event, since a
-    call's id is unique only within its step, the events of its calls that ended among them (item 351: read as many as
-    the calls left, the newest were those of a call that ended after a cut one started, which then read as not
-    started). When that event is missing, the step's message was stored and nothing of the step ran. Reads the store."""
-    if run.steps == 0:
-        return ()
-    calls: tuple[ToolCall, ...] = pending_calls(await runtime.store.load_messages(run.thread_id, 0))
-    if not calls:
-        return ()
-    step: EventRecord | None = await runtime.store.last_event(run.id, _STEP_EVENT)
+    """The calls ``run`` was in when it was cut off, with how each ended and its policy kind; empty when it was in none.
+    First the calls of its last step without a result at the end of the thread: those that had not ended when a stop
+    cut the step, every call of the step after a crash (:func:`~dotagent.agent.compact.pending_calls`). Its events tell
+    which of them started and which finished: every event after the step's ``assistant`` event, since a call's id is
+    unique only within its step, the events of its calls that ended among them (item 351: read as many as the calls
+    left, the newest were those of a call that ended after a cut one started, which then read as not started). When
+    that event is missing, the step's message was stored and nothing of the step ran.
+
+    Then the calls its events alone tell of (item 4221): each that began, never ended and is none of those. A run on the
+    Claude plan or OpenCode puts each call into its thread with a result at once, and a call a code made stands in no
+    thread. Reads the store."""
+    store: Store = runtime.store
+    calls: tuple[ToolCall, ...] = pending_calls(await store.load_messages(run.thread_id, 0)) if run.steps else ()
+    step: EventRecord | None = await store.last_event(run.id, _STEP_EVENT) if calls else None
     started: set[str] = set()
     results: dict[str, EventRecord] = {}
     if step is not None and step.data.get("step") == run.steps:
         started = {
-            _field(event, "call_id", str)
-            for event in await runtime.store.events_of_kind_after(run.id, "tool_call", step.id)
+            _field(event, "call_id", str) for event in await store.events_of_kind_after(run.id, "tool_call", step.id)
         }
         results = {
             _field(event, "call_id", str): event
-            for event in await runtime.store.events_of_kind_after(run.id, "tool_result", step.id)
+            for event in await store.events_of_kind_after(run.id, "tool_result", step.id)
         }
-    context: ToolContext = ToolContext(
+    in_step: set[str] = {call.id for call in calls} & started
+    context: ToolContext = _judging(runtime, run)
+    return (
+        *[_interrupted(call, await _action_of(call, context), started, results) for call in calls],
+        *[
+            await _cut_in_events(runtime, run, event)
+            for event in await store.open_calls(run.id)
+            if event.run_id == run.id
+            and not (event.data.get("call_id") in in_step and "parent_call_id" not in event.data)
+        ],
+    )
+
+
+async def helpers_cut_calls(runtime: Runtime, run: RunRecord) -> tuple[InterruptedCall, ...]:
+    """The calls the helpers of ``run``, and theirs, began and never ended, from their events (item 4209)."""
+    return tuple(
+        [
+            await _cut_in_events(runtime, await runtime.store.get_run(event.run_id), event)
+            for event in await runtime.store.open_calls(run.id)
+            if event.run_id != run.id
+        ]
+    )
+
+
+async def _cut_in_events(runtime: Runtime, run: RunRecord, begun: EventRecord) -> InterruptedCall:
+    """The call of ``run`` that its ``tool_call`` event ``begun`` tells of and no result ended, judged from the
+    arguments the event keeps. Its kind cannot be told where the event does not hold them whole (:data:`_NOT_WHOLE`),
+    nor for a tool that is not Dot's (OpenCode's own)."""
+    kept: JsonValue = begun.data.get("args")
+    call: ToolCall = ToolCall(
+        id=_field(begun, "call_id", str),
+        name=_field(begun, "tool", str),
+        arguments=kept if isinstance(kept, dict) else {},
+    )
+    whole: bool = isinstance(kept, dict) and _NOT_WHOLE.search(dumps_compact(kept)) is None
+    return _interrupted(call, await _action_of(call, _judging(runtime, run)) if whole else None, (call.id,), {})
+
+
+def _judging(runtime: Runtime, run: RunRecord) -> ToolContext:
+    """What a call of ``run`` is judged in once the run is over: nothing runs and nobody answers in it."""
+    return ToolContext(
         runtime=runtime,
         browser=runtime.browser,
         run_id=run.id,
@@ -820,4 +819,3 @@ async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[Interrupt
         facts=new_facts,
         spawner=None,
     )
-    return tuple([_interrupted(call, await _action_of(call, context), started, results) for call in calls])

@@ -503,7 +503,7 @@ how that run ended and after how many steps, in Dot's own words and counts, and 
 run ended so. It resumes nothing: it takes neither the ledger, the proof checks nor the outcomes that run owed. A photo you show Dot by voice and a message a channel
 starts a run with at once are told nothing.
 After a run you stopped, your next message in its chat is told so in front of your words, whichever way it is sent:
-that the run was stopped and after how many steps, how many calls of the step it was in were cut, and what
+that the run was stopped and after how many steps, how many calls it was in were cut, and what
 your message means. The note is Dot's own words and counts; nothing the stopped run read or wrote is repeated in it
 (its goal, its calls and its plan stand in the chat above), since your message's run starts as trusted as any message
 of yours. A follow-up of a reaction (a 👍 with "more on that") keeps the context it has and is told nothing of the
@@ -516,7 +516,7 @@ starts in the same chat, with the goal, model, reasoning level, approval mode an
 the same agent when it was one of yours (item 462), and the conversation so far, where a shutdown or a restart of the
 daemon, or a closed terminal, keeps the results of the calls of the step it was in that had ended (a crash keeps none),
 also when it came as their images were being described for a model that cannot see (item 879).
-Its first message tells the model how that run stopped and how each call of that step without a result ended:
+Its first message tells the model how that run stopped and how each call it was in ended:
 finished (with the start of its result), cut off while it ran, or not started, and the goal and the plan. A call that was cut off may have changed
 something unless it only reads, and the model is told to check before it runs it again. The plan of that run is the plan
 of the new one. After a compaction, the note also keeps the open plan and the ids of Dot's records the ledger named,
@@ -541,7 +541,8 @@ words OpenClaw's runs follow, that Dot restarted while it worked and to check th
 run cut in a call that reaches beyond the Mac (a payment, a message or mail, a post, an upload or data sent out, a
 release: the set a schedule's task is never tried again for; done or not, a second try could do it twice), or in a
 call whose kind Dot cannot tell (a click the screen classifies, a browser click, whose element only the tab's snapshot
-of the daemon that ended knew, an unknown tool); a run of `dotx run`, of a
+of the daemon that ended knew, an unknown tool, OpenCode's own tools, and in a run on your Claude plan or OpenCode, whose
+cut calls are read from the run's events, a call the event shows with a masked secret or a shortened text: item 4221); a run of `dotx run`, of a
 channel, of an eval or a code review; a schedule's run, which the scheduler starts once more instead (item 1206); and a
 run that itself resumed another, so a run that brings the daemon down is not resumed again and again. A run whose
 record or chat history holds a row that does not decode (text that is not UTF-8, or broken JSON) is not resumed: a cut-off one is
