@@ -3,9 +3,14 @@ attachments and writes, and per-chat root attribution, deduplication and limit."
 
 import sqlite3
 from collections.abc import Sequence
+from pathlib import Path
 
-from dotagent.store.db import _chat_file_hits, _completed_writes, _matching_chat_files
-from dotagent.store.models import FileHit
+import pytest
+
+from dotagent.core.errors import StoreError
+from dotagent.store import db
+from dotagent.store.db import Store, _chat_file_hits, _completed_writes, _matching_chat_files
+from dotagent.store.models import FileHit, RunRecord
 
 
 def _rows(sql: str, params: Sequence[tuple[object, ...]]) -> list[sqlite3.Row]:
@@ -95,3 +100,106 @@ def test_chat_file_hits_deduplicates_per_root_chat_kind_and_path_and_stops_at_li
         ),
     ]
     assert _chat_file_hits(matching, roots, 2) == hits[:2]
+
+
+async def _file_run(store: Store) -> RunRecord:
+    chat = await store.create_thread("Files", "test")
+    return await store.create_run(
+        chat.id, "files", "task", "ollama:x", None, "test", "low", "standard", None, "ask", False, None, None
+    )
+
+
+async def _file_call(store: Store, run: RunRecord, call: str, tool: str, path: str) -> None:
+    await store.add_event(run.id, "tool_call", {"tool": tool, "call_id": call, "args": {"path": path}})
+    await store.add_event(run.id, "tool_result", {"tool": tool, "call_id": call, "ok": True})
+
+
+async def test_file_search_uses_write_and_success_partial_indexes_on_fresh_and_analyzed_store(tmp_path: Path) -> None:
+    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
+    try:
+        run = await _file_run(store)
+        await _file_call(store, run, "w", "write_file", "written.txt")
+        for i in range(50):
+            await _file_call(store, run, f"r{i}", "read_file", "read.txt")
+        for phase in ("fresh", "analyzed"):
+            if phase == "analyzed":
+                await store._db.execute("ANALYZE")
+            for sql, args, index in (
+                (db._WRITE_CALLS, (5_000,), "events_file_calls"),
+                (db._WRITES_DONE, (0,), "events_file_results"),
+            ):
+                rows = await store._all("EXPLAIN QUERY PLAN " + sql, args)
+                assert any(index in str(row["detail"]) for row in rows), (phase, [row["detail"] for row in rows])
+                assert not any("TEMP B-TREE" in str(row["detail"]) for row in rows), "the timestamp index orders rows"
+        assert [x.path for x in await store.search_chat_files(("txt",), 30)] == ["written.txt"]
+    finally:
+        await store.close()
+
+
+async def test_file_search_window_counts_write_attempts_not_reads_and_keeps_timestamp_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Same 2-entry bound, but now applied to write/edit attempts rather than all calls.
+    monkeypatch.setattr(db, "_FILE_CALLS_READ", 2)
+    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
+    try:
+        run = await _file_run(store)
+        monkeypatch.setattr(db.time, "time", lambda: 10.0)
+        await store.add_event(run.id, "attachments", {"files": [{"id": "a", "name": "attached.txt"}]})
+        await _file_call(store, run, "a", "write_file", "old.txt")
+        await _file_call(store, run, "b", "edit_file", "new.txt")
+        await _file_call(store, run, "r", "read_file", "read.txt")
+        assert [x.path for x in await store.search_chat_files(("txt",), 30)] == ["attached.txt", "new.txt", "old.txt"]
+        monkeypatch.setattr(db.time, "time", lambda: 20.0)
+        await store.add_event(run.id, "tool_result", {"tool": "write_file", "call_id": "a", "ok": True})
+        hits = await store.search_chat_files(("txt",), 30)
+        assert [x.path for x in hits] == ["old.txt", "attached.txt", "new.txt"]
+        assert hits[0].at == 20.0
+        # A newer pending/failed write displaces an older success but is not itself a file.
+        await store.add_event(
+            run.id, "tool_call", {"tool": "write_file", "call_id": "wait", "args": {"path": "pending.txt"}}
+        )
+        await store.add_event(run.id, "tool_result", {"tool": "write_file", "call_id": "wait", "ok": False})
+        assert [x.path for x in await store.search_chat_files(("txt",), 30)] == ["attached.txt", "new.txt"]
+        await store.add_event(run.id, "tool_result", {"tool": "write_file", "call_id": "wait", "ok": True})
+        assert [x.path for x in await store.search_chat_files(("txt",), 30)] == [
+            "pending.txt",
+            "attached.txt",
+            "new.txt",
+        ]
+    finally:
+        await store.close()
+
+
+async def test_file_indexes_recover_after_a_rolled_back_start_even_with_malformed_historical_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "store.db"
+    store = await Store.open(path, tmp_path / "images")
+    run = await _file_run(store)
+    await _file_call(store, run, "w", "write_file", "kept.txt")
+    await store.close()
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP INDEX IF EXISTS events_file_calls")
+        connection.execute("DROP INDEX IF EXISTS events_file_results")
+        connection.execute("INSERT INTO events(run_id,ts,kind,data) VALUES(?,0,'tool_call','not json')", (run.id,))
+    # Inject a failure just after the first real index statement, while Store.open owns the migration transaction.
+    statements = db._SCHEMA_STATEMENTS
+    first = next(i for i, sql in enumerate(statements) if "CREATE INDEX IF NOT EXISTS events_file_calls" in sql)
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(
+            db, "_SCHEMA_STATEMENTS", (*statements[: first + 1], "SELECT no_such_column", *statements[first + 1 :])
+        )
+        with pytest.raises(StoreError, match="no such column"):
+            await Store.open(path, tmp_path / "images")
+    with sqlite3.connect(path) as connection:
+        assert not connection.execute("SELECT name FROM sqlite_master WHERE name LIKE 'events_file_%'").fetchall()
+    reopened = await Store.open(path, tmp_path / "images")
+    try:
+        assert len(await reopened._all("SELECT name FROM sqlite_master WHERE name LIKE 'events_file_%'", ())) == 2
+        assert [x.path for x in await reopened.search_chat_files(("kept",), 30)] == ["kept.txt"]
+        await _file_call(reopened, run, "w2", "edit_file", "new.txt")
+        assert [x.path for x in await reopened.search_chat_files(("txt",), 30)] == ["new.txt", "kept.txt"]
+    finally:
+        await reopened.close()
