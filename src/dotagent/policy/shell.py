@@ -120,7 +120,7 @@ _BRACES: re.Pattern[str] = re.compile(
     r"\{([^{},]*(?:,[^{},]*)+|-?\d+\.\.-?\d+(?:\.\.-?0*[1-9]\d*)?|[^{},]\.\.[^{},])\}"
 )
 # A descriptor number right before a redirect (``3<<<``), which the reader marks so it is not taken for a word.
-_FD_DIGITS: re.Pattern[str] = re.compile(r"\d+(?=[<>])")
+_FD_DIGITS: re.Pattern[str] = re.compile(r"[0-9]+(?=[<>])")
 _FD_MARK: str = "\x01"
 # A descriptor named by a variable (``<&$fd``, ``/dev/fd/${fd}``): the name ``exec {fd}<<<...`` opened it under, or
 # the number a variable of that name was given.
@@ -143,6 +143,18 @@ _OPAQUE: str = "\x00"
 _MOST_UNKNOWN: int = 8
 _MOST_PLACES: int = 16
 _DEEPEST: int = 12
+
+
+def _number(text: str) -> int | None:
+    """The number ``text`` spells, as a shell or a program reads one; None for anything else. ``isdigit`` alone
+    takes what ``int`` refuses (``²``) and what no shell reads as a number (``٢``), and ``int`` refuses a number
+    of more digits than a line can usefully hold, so a word of either kind is no number here (item 4212)."""
+    if not (text.isascii() and text.isdigit()):
+        return None
+    spelled: str = text.lstrip("0")
+    return 0 if not spelled else int(spelled) if len(spelled) <= 20 else None
+
+
 # How many inputs one command is judged with where a line may give it one of several, and how much of a line is read in
 # all, in times its length: every text handed to a shell counts, with a little for the judging of it (item 4073). Nested
 # groups multiply both (``{ sh; sh; } <<<'{ sh; sh; } <<<...'``): past either, the line is asked about instead of read.
@@ -2485,8 +2497,8 @@ def _is_redirect(token: str) -> bool:
 def _descriptor(token: str) -> str | None:
     """The descriptor ``token`` names before a redirect, by number (``3<<<``) or by the variable the shell
     opens it into (``{fd}<<<``, read back as ``<&$fd``); None for a word."""
-    if token.endswith(_FD_MARK) and token[:-1].isdigit():
-        return str(int(token[:-1]))
+    if token.endswith(_FD_MARK) and (number := _number(token[:-1])) is not None:
+        return str(number)
     named: re.Match[str] | None = re.fullmatch(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", token)
     return named.group(1) if named is not None else None
 
@@ -2520,7 +2532,7 @@ def _split_redirects(
                 given.append(_document_text(documents[int(document.group(1))]))
             elif token == "<<<":
                 given.append((operand, "word"))
-            elif ">" in token and not operand.isdigit() and operand not in ("-", ""):
+            elif ">" in token and _number(operand) is None and operand not in ("-", ""):
                 targets.append(operand)
                 if token in _REPLACING_REDIRECTS:
                     emptied.append(operand)
@@ -4764,7 +4776,7 @@ def _patch_targets(text: str, args: list[str]) -> list[str]:
     ``+++ /.zshrc``), as patch itself reads them. A strip the line does not show leaves every suffix it may
     leave, so none of them hides the file."""
     strips: list[str] = _option_values(args, "-p", "--strip")
-    strip: int | None = int(strips[-1]) if strips and strips[-1].isdigit() else None if strips else 0
+    strip: int | None = _number(strips[-1]) if strips else 0
     targets: list[str] = []
     before: str = ""
     for line in text.splitlines():
@@ -6306,7 +6318,9 @@ def _assess_process_killer(command: str, args: list[str]) -> list[Finding]:
     # first, the deep review of 2026-12-01).
     signal, pids = _kill_operands(args) if command == "kill" else ("", args)
     # Only pids may follow the 0: a shell reads every signal word in turn and sends the last (``kill -0 -KILL 1``).
-    checks: bool = signal == "0" and bool(pids) and all(pid.isdigit() and int(pid) > 0 for pid in pids)
+    checks: bool = (
+        signal == "0" and bool(pids) and all((number := _number(pid)) is not None and number > 0 for pid in pids)
+    )
     if _lists_signals(command, args) or checks:
         return [_finding("safe", (), f"{command} lists signals or checks a process")]
     # A pid the line takes from a command's output (``kill $(pgrep Dot)``, ``pgrep Dot | xargs kill``) is chosen by
@@ -7007,7 +7021,7 @@ def _held_by(reference: str, descriptors: Mapping[str, tuple[_Source, ...]], sco
     variable: re.Match[str] | None = _DESCRIPTOR_VARIABLE.fullmatch(reference)
     name: str = (variable.group(1) or variable.group(2)) if variable is not None else reference
     given: tuple[str, ...] = tuple(scope.variables.get(name, ())) if variable is not None else (reference,)
-    known: list[str] = [str(int(number)) for number in given if number.isdigit()]
+    known: list[str] = [str(number) for text in given if (number := _number(text)) is not None]
     if variable is not None and name in descriptors:
         known.append(name)
     elif reference != "-" and (len(known) < len(given) or not given):
@@ -7223,8 +7237,10 @@ def _compound_frames(
             at_start: ShellScope = replace(
                 scope, descriptors=descriptor_scopes[min(frame.start, len(descriptor_scopes) - 1)]
             )
+            # The close redirects come from the token stream, where a quoted operator still stands hidden; the
+            # text a group hands its shell (``{ sh; } <<<'true; rm -rf ~'``) is judged with it given back.
             opened: list[tuple[str, _Source]] = _redirect_sources(
-                _close_redirects(tokens, index), documents, process, at_start, cache
+                [_shown(token) for token in _close_redirects(tokens, index)], documents, process, at_start, cache
             )
             frame.sources = tuple(source for name, source in opened if name == "0")
             frame.descriptors = tuple(
