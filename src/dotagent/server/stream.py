@@ -36,7 +36,7 @@ from dotagent.scheduler import SCHEDULE_MISSED_EVENT, SCHEDULE_RUN_ENDED_EVENT, 
 from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server.context import ServerContext
 from dotagent.server.routes_data import RULES_CHANGED_EVENT
-from dotagent.store.db import Store
+from dotagent.store.db import RESTART_RESUME_HELD_EVENT, Store
 from dotagent.store.models import EventRecord, RunRecord
 
 SSE_TYPE: str = "text/event-stream"
@@ -176,8 +176,8 @@ async def follow_screencast(ctx: ServerContext, run_id: str) -> AsyncIterator[by
 
 # The events no page draws, kept out of what a page reads of a run (item 1170): the loop's snapshot, the whole context
 # of a step (100 to 330 KB a run on the owner's Dot), which only the loop reads back, from the store, and a rewind's
-# receipt (item 3073), which only a repeated rewind reads back.
-UNREAD_BY_PAGES: tuple[str, ...] = (LOOP_STATE_EVENT, REWIND_RECEIPT_EVENT)
+# receipt (item 3073), which only a repeated rewind reads back, and a restart hold (item 4233).
+UNREAD_BY_PAGES: tuple[str, ...] = (LOOP_STATE_EVENT, REWIND_RECEIPT_EVENT, RESTART_RESUME_HELD_EVENT)
 
 
 async def stored_events(

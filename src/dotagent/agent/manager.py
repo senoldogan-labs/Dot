@@ -162,6 +162,7 @@ from dotagent.agent.resume import (
     interrupted_calls,
     origin_short_of_the_owner,
     origin_source,
+    read_interrupted_calls,
     resume_note,
     resumes_on_start,
     retries_on_transient_end,
@@ -256,7 +257,7 @@ from dotagent.secrets import known_secrets
 from dotagent.server import APP_MESSAGE_SOURCES, CLI_SOURCE, REVIEW_SOURCE, UI_SOURCE, VOICE_SOURCE
 from dotagent.skills.catalog import load_skills
 from dotagent.skills.types import Skill, SkillCatalog
-from dotagent.store.db import Store, unreadable_reason
+from dotagent.store.db import RESTART_RESUME_HELD_EVENT, Store, unreadable_reason
 from dotagent.store.endings import (
     PREFIX_EMERGENCY_STOP,
     PREFIX_INTERNAL_ERROR,
@@ -922,6 +923,7 @@ class _CutRun:
     run: RunRecord
     calls: tuple[InterruptedCall, ...]
     newest_run_id: str | None
+    restart_held: bool
 
 
 @contextmanager
@@ -2690,7 +2692,8 @@ class RunManager:
         run reads the reports instead, at its first step), or under the emergency stop; ``None`` then. A newest run
         that nothing of the owner's ended is no reason to wait for them (item 1669): one the daemon's end cut off, and
         one the Claude plan's usage limit ended, once the plan's window has reset (:meth:`_wake_at` wakes the chat
-        then). The owner's Stop and every other end still leave the reports to the owner's next run. The reports
+        then), unless it was held for the owner. The owner's Stop and every other end still leave the reports to the
+        owner's next run. The reports
         are Dot's note (:data:`HELPER_SOURCE`, none of the owner's words), which the run reads first; it starts
         untrusted when a helper read content third parties can author, or the chat's newest run ended so."""
         if self._stopping or self._leaves_queues or not self._untold.get(thread_id):
@@ -2801,9 +2804,10 @@ class RunManager:
         own end cut it off (:func:`~dotagent.agent.resume.cut_by_restart`), or the Claude plan's usage limit ended it
         (its ``run_finished`` error is of the kind ``plan_limit``) and the plan's window has reset. A window that resets
         later wakes the chat at that time (:meth:`_wake_at`); a reset the plan did not name is taken as passed. A run
-        that was left to the owner after the reset (:meth:`_hold_plan_resume`, item 4209) is theirs to go on with."""
+        that was left to the owner after the reset (:meth:`_hold_plan_resume`, item 4209) or after the restart
+        (:meth:`_resume_on_start`, item 4233) is theirs to go on with."""
         if cut_by_restart(newest):
-            return True
+            return await self._runtime.store.last_event(newest.id, RESTART_RESUME_HELD_EVENT) is None
         resets_at: float | None
         limited, resets_at = plan_limit_of(await self._runtime.store.last_event(newest.id, "run_finished"))
         if not limited:
@@ -5099,7 +5103,15 @@ class RunManager:
         or :func:`dotagent.agent.resume.resumes_on_start` leaves it for the owner. ``UnreadableRowError`` comes only
         from the reads before anything starts."""
         cut: _CutRun | None = await self._read_cut_run(run_id)
-        if cut is None or not resumes_on_start(cut.run, cut.newest_run_id, cut.calls):
+        if cut is None or cut.run.id != cut.newest_run_id or cut.restart_held:
+            return None
+        if any(held_back(call) for call in cut.calls):
+            # Whoever started it, the run may have sent something: a report that comes later leaves its chat alone too.
+            # A helper's run is judged with the run that waits on it.
+            if cut.run.parent_run_id is None and cut_by_restart(cut.run):
+                await self._runtime.store.keep_restart_resume_held(cut.run.id)
+            return None
+        if not resumes_on_start(cut.run, cut.newest_run_id, cut.calls):
             return None
         return await self._resume(cut.run, cut.calls, True)
 
@@ -5111,8 +5123,8 @@ class RunManager:
             old: RunRecord = await self._runtime.store.get_run(run_id)
             if cut_off_by(old) is None:
                 return None
-            calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
-            return _CutRun(old, calls, await self._newest_run_id(old.thread_id))
+            calls, held = await read_interrupted_calls(self._runtime, old)
+            return _CutRun(old, calls, await self._newest_run_id(old.thread_id), held)
 
     async def _newest_readable_run(self, thread_id: str) -> RunRecord | None:
         """The newest run of the chat ``thread_id`` for its queue at the daemon's start: ``None`` when there is none, or

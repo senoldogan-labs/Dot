@@ -2363,6 +2363,9 @@ async def _refresh_memory_index(connection: aiosqlite.Connection) -> None:
 
 log = get_logger(__name__)
 
+# A cut send held for the owner stays held for the lifetime of that run's events.
+RESTART_RESUME_HELD_EVENT: str = "restart_resume_held"
+
 # A write that finds the database locked (another process writes: dotx prune, a tool of the owner's) is tried again
 # after these pauses, each try logged; then the error is raised as a StoreError, as any other refusal of a write is at
 # once. The daemon's own writes never lock each other out: they all go through one connection, one at a time
@@ -4835,6 +4838,36 @@ class Store:
         if row is None:
             raise NotFoundError("run not found", {"run_id": run_id})
         return _run(row)
+
+    async def restart_cut_context(self, run_id: str, helpers: Collection[str]) -> tuple[bool, dict[str, RunRecord]]:
+        """The root's saved restart hold and the contexts of unresolved helpers, in one read."""
+        rows = await self._all(
+            "SELECT r.*, CASE WHEN r.id = ? THEN EXISTS(SELECT 1 FROM events"
+            " WHERE run_id = r.id AND kind = ?) ELSE 0 END AS restart_held"
+            " FROM runs AS r WHERE r.id IN (SELECT value FROM json_each(?))",
+            (run_id, RESTART_RESUME_HELD_EVENT, dumps_compact([run_id, *helpers])),
+        )
+        held: bool | None = None
+        found: dict[str, RunRecord] = {}
+        for row in rows:
+            if row["id"] == run_id:
+                held = bool(row["restart_held"])
+            else:
+                found[str(row["id"])] = _run(row)
+        if held is None:
+            raise NotFoundError("run not found", {"run_id": run_id})
+        return held, found
+
+    @_writing
+    async def keep_restart_resume_held(self, run_id: str) -> None:
+        """Keep the hold on this run, not on later runs of its chat; repeating the decision adds nothing."""
+        await self._db.execute(
+            "INSERT INTO events(run_id, ts, kind, data)"
+            " SELECT id, ?, ?, '{}' FROM runs WHERE id = ?"
+            " AND NOT EXISTS(SELECT 1 FROM events WHERE run_id = runs.id AND kind = ?)",
+            (time.time(), RESTART_RESUME_HELD_EVENT, run_id, RESTART_RESUME_HELD_EVENT),
+        )
+        await self._db.commit()
 
     async def report_run_source(self, run_id: str) -> str | None:
         """For the brief's display filter: read just the source, with the run's ordinary string validation. One that
