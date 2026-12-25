@@ -1,12 +1,13 @@
-"""gzip on what the daemon serves (item 381): what the API says, while the event streams stay as they
-are written and what is compressed already (fonts) goes as it is. The real application on a real runtime,
-asked through ASGI."""
+"""gzip on what the daemon serves (item 381): what the API says and the stream a phone follows (item 4255), while a
+browser's event streams stay as they are written and what is compressed already (fonts) goes as it is. The real
+application on a real runtime, asked through ASGI."""
 
 import asyncio
 import contextlib
 import gzip
 import json
 import time
+import zlib
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -169,6 +170,67 @@ async def test_a_font_goes_as_it_is(served: tuple[FastAPI, ServerContext]) -> No
     assert status == 200
     assert "content-encoding" not in headers
     assert body == (ASSET_DIR / "fonts" / "InterVariable.woff2").read_bytes()
+
+
+async def test_a_phones_stream_is_compressed_and_each_write_can_be_read_as_it_comes(
+    served: tuple[FastAPI, ServerContext],
+) -> None:
+    """The list's stream as Dot Next asks for it (item 4255): one gzip stream, in which what the daemon has written is
+    whole at once, though nothing follows it for seconds."""
+    app, _ = served
+    sent: asyncio.Queue[Message] = asyncio.Queue()
+    gone: asyncio.Event = asyncio.Event()
+
+    async def receive() -> Message:
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        await sent.put(message)
+
+    asked: dict[str, str] = {
+        **_headers_of_stream_request(),
+        "x-dot-heartbeat": "30",
+        "x-dot-stream-encoding": "gzip",
+    }
+    serving: asyncio.Task[None] = asyncio.create_task(app(_scope("GET", "/api/threads/stream", asked), receive, send))
+    try:
+        start: Message = await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S)
+        assert Headers(raw=start["headers"])["content-encoding"] == "gzip"
+        reader = zlib.decompressobj(wbits=zlib.MAX_WBITS + 16)
+        opening: Message = await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S)
+        assert reader.decompress(opening["body"]) == b": open\n\n"
+        synced: bytes = reader.decompress((await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S))["body"])
+        assert synced.startswith(b"event: synchronized\n") and synced.endswith(b"\n\n")
+    finally:
+        gone.set()
+        await asyncio.wait_for(serving, timeout=_STREAM_START_S)
+
+
+async def test_a_phone_build_from_before_has_its_stream_as_it_is_written(
+    served: tuple[FastAPI, ServerContext],
+) -> None:
+    """A build that does not ask for a compressed stream (item 4255), though URLSession takes gzip, gets a plain one."""
+    app, _ = served
+    sent: asyncio.Queue[Message] = asyncio.Queue()
+    gone: asyncio.Event = asyncio.Event()
+
+    async def receive() -> Message:
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        await sent.put(message)
+
+    asked: dict[str, str] = {**_headers_of_stream_request(), "x-dot-heartbeat": "30"}
+    serving: asyncio.Task[None] = asyncio.create_task(app(_scope("GET", "/api/threads/stream", asked), receive, send))
+    try:
+        start: Message = await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S)
+        assert "content-encoding" not in Headers(raw=start["headers"])
+        assert (await asyncio.wait_for(sent.get(), timeout=_STREAM_START_S))["body"] == b": open\n\n"
+    finally:
+        gone.set()
+        await asyncio.wait_for(serving, timeout=_STREAM_START_S)
 
 
 async def test_the_lifecycle_stream_of_the_server_is_not_compressed(served: tuple[FastAPI, ServerContext]) -> None:
