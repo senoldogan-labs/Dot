@@ -48,7 +48,7 @@ public func inlineLinkLabel(_ url: URL) -> InlineLinkLabel? {
 
 /// Whether a code span names a file the way the web shows one (`~/Desktop/report.pdf`, `notes/plan.md`) (pure).
 public func codeNamesFile(_ span: String) -> Bool {
-    span.count <= filePathCharacters && (wholeMatch(homeFilePath, span) || wholeMatch(namedFile, span) || wholeMatch(spacedFile, span))
+    span.count <= filePathCharacters && (wholeMatch(homeFilePath, span) || wholeMatch(namedFile, span) || spacedFileName(span))
 }
 
 /// Where the words `text` name a document (`summary.docx`, `~/Desktop/brief.md`), by the web's rule for words (pure).
@@ -319,10 +319,20 @@ private let spacedFolder: String = #"[\w-][\w.-]*(?: [A-Z][\w.-]*)*/"#
 private let webAddress: NSRegularExpression = regex(#"https?://[^\s<>()\[\]{}"'`|]+"#, caseless: true)
 private let homeFilePath: NSRegularExpression = regex(#"^(~|/Users/[^/\s]+)/[^\n*?\[\]{}$<>|]*[^/\s*?\[\]{}$<>|]\.[A-Za-z0-9]{1,8}$"#, caseless: false)
 private let namedFile: NSRegularExpression = regex(#"^(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.(?:"# + codeSuffixes + ")$", caseless: true)
-/// A name with spaces in it in a code span (`Q3 report.pdf`): a folder before it says it is a path, else its first word is a
-/// capital or a digit, as a title's is, so that a command (`python main.py`) stays code.
+/// A name with spaces in it in a code span (`Q3 report.pdf`): a folder before it says it is a path, else it begins with a
+/// capital letter or a digit, as a title does, so that a command (`python main.py`) and a sentence stay code. Any
+/// capital counts, a Turkish one too (`Özet raporu.docx`, item 4246), which no letter list in the pattern says.
 private let spacedFile: NSRegularExpression = regex(
-    #"^(?:(?:[\w-][\w.-]*/)+[\w-][\w.-]*|[A-Z0-9][\w.-]*)(?: [\w.-]+)+\.(?:"# + codeSuffixes + "|" + codeSuffixes.uppercased() + ")$", caseless: false)
+    #"^(?:(?:[\w-][\w.-]*/)+[\w-][\w.-]*|[\w-][\w.-]*)(?: [\w.-]+)+\.(?:"# + codeSuffixes + "|" + codeSuffixes.uppercased() + ")$", caseless: false)
+
+/// Whether `span` is a spaced file name (`spacedFile`): the pattern's shape, and a folder before the first space or a
+/// first character that is a capital letter or a digit (pure).
+private func spacedFileName(_ span: String) -> Bool {
+    guard wholeMatch(spacedFile, span), let first: Character = span.first else { return false }
+    if span.prefix(while: { $0 != " " }).contains("/") { return true }
+    return first.isUppercase || ("0"..."9").contains(first)
+}
+
 /// A file tagged with `#` (the owner's picker): any suffix, the folder part as a document word's.
 private let taggedFile: NSRegularExpression = regex(
     #"(?<![\w/&])#((?:~?/(?:"# + spacedFolder + #")*|(?:[\w-][\w.-]*/)*)[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,7})(?![\w/-])"#, caseless: false)

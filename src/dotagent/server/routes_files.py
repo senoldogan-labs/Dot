@@ -26,12 +26,14 @@ from dotagent.policy.paths import expand_path
 from dotagent.previews.delivery import download_name, serve_asset, serve_thumbnail
 from dotagent.previews.paths import (
     HEAD_BYTES,
+    ShownKind,
     command_paths,
     image_type,
     in_folders,
     located_file,
     opens_on_mac,
     playable_type,
+    shown_kind,
 )
 from dotagent.previews.pdfpages import page_png
 from dotagent.previews.shown import ShownFile, shown_file
@@ -93,6 +95,7 @@ def _playable_type(name: str, kind: str) -> str:
 class GalleryFiles:
     gallery: Gallery
     image_at_path: Callable[[str, str | None], Awaitable[FileResponse]]
+    drawn_at_path: Callable[[str, str | None], Awaitable[FileResponse]]
 
     async def image(
         self,
@@ -117,8 +120,20 @@ class GalleryFiles:
         asset, _, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
         return await serve_thumbnail(asset, self.gallery.workspace, self.gallery.store.image_dir)
 
-    async def download(self, thread_id: str, item_id: str) -> Response:
-        """Download a file or page this chat produced or received."""
+    async def download(
+        self,
+        path: str | None = None,
+        thread_id: str | None = None,
+        item_id: str | None = None,
+        thread: str | None = None,
+    ) -> Response:
+        """Download a document, workbook or presentation at a file path (``thread`` the chat that named it, item
+        4246: the phone opens it in Quick Look), or a file or page this chat produced or received, with its
+        chat-scoped Gallery reference (``thread_id`` and ``item_id``)."""
+        if path is not None and thread_id is None and item_id is None:
+            return await self.drawn_at_path(path, thread)
+        if path is not None or thread is not None or thread_id is None or item_id is None:
+            raise InvalidValueError("Choose one file or one item in this chat.", {})
         record = await self.gallery.find(thread_id, item_id)
         if record.source == "page":
             page = await self.gallery.store.get_shown_page(record.ref)
@@ -234,6 +249,20 @@ async def _file_media(store: Store, home: Path, workspace: Path, path: str, thre
     if played is None:
         raise InvalidValueError("the file is no video or sound the panel plays", {"path": path})
     return FileResponse(found, media_type=played)
+
+
+async def _drawn_at_path(
+    home: Path, workspace: Path, path: str, store: Store | None = None, thread: str | None = None
+) -> FileResponse:
+    """A document, workbook or presentation at ``path`` as it is kept (item 4246): the phone copies it bounded and
+    opens the copy in Quick Look, as the Gallery's files open. Any other kind is refused, as the image and media
+    routes refuse theirs; an Office file that cannot be read is refused with why (``shown_kind``)."""
+    found: Path = await _located_named(store, home, workspace, thread, path)
+    kind: ShownKind = shown_kind(found, await asyncio.to_thread(_head, found))
+    if kind not in ("document", "workbook", "presentation"):
+        raise InvalidValueError("the file is no document the phone opens", {"path": path})
+    # Served as a download, never inline under its own type: the phone takes the type from the name's ending.
+    return FileResponse(found, media_type="application/octet-stream", headers=download_name(found.name))
 
 
 async def _attachment_image(home: Path, workspace: Path, attachment_id: str) -> FileResponse:
@@ -361,7 +390,12 @@ def files_router(ctx: ServerContext) -> APIRouter:
     store: Store = ctx.runtime.store
     _register_preview_routes(router, store, home, workspace)
     _register_gallery_routes(
-        router, GalleryFiles(gallery, lambda path, thread: _image_at_path(home, workspace, path, store, thread))
+        router,
+        GalleryFiles(
+            gallery,
+            lambda path, thread: _image_at_path(home, workspace, path, store, thread),
+            lambda path, thread: _drawn_at_path(home, workspace, path, store, thread),
+        ),
     )
     _register_media_routes(router, store, home, workspace)
     return router

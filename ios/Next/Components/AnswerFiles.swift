@@ -80,12 +80,15 @@ enum FileContent {
     /// A CSV or TSV file's rows: no file kept, as the rows read are not the file (cut at the cells the Mac reads, its
     /// delimiter and empty rows not kept), so Share and Save to Files are not offered.
     case table(FileTable)
+    /// A document, workbook or presentation Quick Look reads (item 4246): the bounded copy it opens, kept as a file
+    /// on the phone, so Share and Save to Files take it and its removal follows the other copies'.
+    case quickLook(URL)
     /// The facts alone, and why nothing more shows.
     case facts(String, original: URL? = nil)
 
     var exportURL: URL? {
         switch self {
-        case .image(_, let url), .pdf(_, let url), .text(_, _, _, _, let url): url
+        case .image(_, let url), .pdf(_, let url), .text(_, _, _, _, let url), .quickLook(let url): url
         case .facts(_, let original): original
         case .table, .media: nil
         }
@@ -269,6 +272,8 @@ struct FilePreviewSheet: View {
                 }
             }
             .contentMargins(.bottom, Space.xl, for: .scrollContent)
+        case .ready(_, .quickLook(let url)):
+            GalleryQuickLook(file: url).ignoresSafeArea(edges: .bottom)
         case .ready(_, .table(let table)):
             FileTableView(table: table)
                 .contentMargins(.bottom, Space.xl, for: .scrollContent)
@@ -368,7 +373,7 @@ struct FilePreviewSheet: View {
         switch shown {
         case .text(let text, _, _, _, _): text
         case .table(let table): table.rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
-        case .image, .pdf, .media, .facts: nil
+        case .image, .pdf, .media, .quickLook, .facts: nil
         }
     }
 
@@ -524,7 +529,7 @@ extension AppModel {
             case .other:
                 return .ready(file, .facts(String(localized: "Files of this kind are not shown here.", comment: "File preview: a file of a kind neither the Mac nor the phone shows")))
             case .drawn:
-                return .ready(file, .facts(String(localized: "The phone shows this kind of file by its facts; open it on the Mac to read it.", comment: "File preview: an Office file")))
+                return await drawnPreview(api, file, thread: thread)
             case .unshown(let reason):
                 return .ready(file, .facts(reason))
             }
@@ -614,6 +619,37 @@ extension AppModel {
             case .request(let request):
                 answersLogger.warning("a file could not be kept path=\(file.path, privacy: .public) error=\(String(describing: request), privacy: .public)")
                 return .failure(FileFailure(words: fileFailureWords(request)))
+            }
+        }
+    }
+
+    /// What the sheet shows of a document, workbook or presentation (item 4246): Quick Look over the same bounded
+    /// copy a Gallery file opens in, kept where the other copies stand, so Share and Save to Files take it and
+    /// `removeCopy` removes it when the sheet closes or the load is let go. A name Quick Look does not read, and a
+    /// file too large for the copy, keep the facts page and say why; a copy that fails or is cancelled leaves no
+    /// file behind, as `keptMedia`'s does.
+    private func drawnPreview(_ api: DaemonAPI, _ file: ShownFile, thread: String?) async -> PreviewState {
+        guard opensInQuickLook(file.name) else {
+            return .ready(file, .facts(String(localized: "The phone shows this kind of file by its facts; open it on the Mac to read it.", comment: "File preview: an Office file")))
+        }
+        guard file.size <= phoneMediaSaveBytes else { return .ready(file, .facts(tooLargeWords)) }
+        let destination: URL = keptFileDestination(named: file.name)
+        do throws(MediaSaveFailure) {
+            try await api.saveDrawnFile(path: file.path, thread: thread, to: destination, limit: phoneMediaSaveBytes)
+            return .ready(file, .quickLook(destination))
+        } catch {
+            // The file is gone already; its folder of its own goes too.
+            try? FileManager.default.removeItem(at: destination.deletingLastPathComponent())
+            switch error {
+            case .cancelled:
+                return .ready(file, .facts(""))
+            case .tooLarge:
+                return .ready(file, .facts(tooLargeWords))
+            case .request(let request):
+                answersLogger.warning("a file could not be kept path=\(file.path, privacy: .public) error=\(String(describing: request), privacy: .public)")
+                // Refused, by a Dot older than this route too: the facts stay with the Mac's words, and Open on Mac.
+                let words: String = fileFailureWords(request)
+                return request.statusCode == 422 ? .ready(file, .facts(words)) : .failed(words)
             }
         }
     }
