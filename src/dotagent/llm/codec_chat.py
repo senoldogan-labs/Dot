@@ -479,22 +479,23 @@ def chat_reply(state: ChatState) -> ModelReply:
     calls: tuple[ToolCall, ...] = _tool_calls_of(state.calls)
     text: str = joined(state.text)
     filtered: bool = state.finish == "content_filter"
-    # A refusal wins beside a call, and a filter that stopped the reply with no words declined it: no call of
-    # either runs, and the reply ends as the Messages codec ends a refusal (items 552 and 4139), so a wordless
-    # one goes the way item 4048 made. A filter that stopped a reply holding words and calls drops the calls and
-    # the run goes on with the words.
-    declined: bool = state.refused or (filtered and not text.strip())
+    # A refusal wins beside a call (items 552 and 4139), and the reply ends as the Messages codec ends one. A
+    # filter's stop keeps the service's word (item 4217): no call of either runs, and one that stopped a reply
+    # holding words and calls drops the calls and the run goes on with the words.
+    declined: bool = state.refused
+    silent: bool = filtered and not text.strip() and not declined
     dropped: bool = filtered and bool(calls) and bool(text.strip()) and not declined
     return ModelReply(
         model=state.model,
         text=text,
         thinking=joined(state.thinking),
-        tool_calls=() if declined or dropped else calls,
+        tool_calls=() if declined or filtered else calls,
         usage=bounded_usage(state.usage),
-        finish="other" if declined or dropped else _finish_of(state, bool(calls)),
+        finish="other" if declined or filtered else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.finish,
         raw=merge_details((), state.details.pieces()),
         filtered_calls_dropped=dropped,
+        filtered_in_silence=silent,
     )
 
 

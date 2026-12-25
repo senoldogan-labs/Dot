@@ -395,21 +395,21 @@ def finish_reason(state: StreamState) -> FinishReason:
 
 
 def to_reply(state: StreamState) -> ModelReply:
-    # A filter that stopped the reply with no words declined it (item 4139); one that stopped a reply holding
-    # words and calls drops the calls and the run goes on with the words.
+    # No call of a reply a filter stopped runs (item 4139), and one that held words and calls goes on with the words.
     filtered: bool = state.done_reason == "content_filter"
-    declined: bool = filtered and not state.text.strip()
-    dropped: bool = filtered and bool(state.tool_calls) and bool(state.text.strip())
+    silent: bool = filtered and not state.text.strip()
+    dropped: bool = filtered and bool(state.tool_calls) and not silent
     return ModelReply(
         model=state.model,
-        text="" if declined else state.text,
-        thinking="" if declined else state.thinking,
-        tool_calls=() if declined or dropped else state.tool_calls,
+        text="" if silent else state.text,
+        thinking="" if silent else state.thinking,
+        tool_calls=() if filtered else state.tool_calls,
         usage=state.usage,
-        finish="other" if declined or dropped else finish_reason(state),
-        raw_finish="refusal" if declined else state.done_reason or "",
+        finish="other" if filtered else finish_reason(state),
+        raw_finish=state.done_reason or "",
         raw=(),
         filtered_calls_dropped=dropped,
+        filtered_in_silence=silent,
     )
 
 

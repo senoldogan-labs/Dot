@@ -526,7 +526,7 @@ reminder, a resumed run) and, in goal mode, to the goal check.
 - A reply the service's content filter stopped (it ends with `content_filter`) while it held words and calls loses the
   calls, and the run goes on with the words; a second such stop in a row moves the run to its first standby model
   that can take it over, as below, instead of ending cut short (items 4139 and 4148). One with no words is a
-  refusal, above. One with words and no
+  refusal, above, to a task with grounds. One with no words of a task without them (item 4217), one with words and no
   call, and any on Antigravity, is no nudge: asked again with the same conversation the model is stopped again (item
   437). The run then moves to
   its first standby model that can take it over, as for spent credits (item 1889), and replies that stay empty after the nudges do the same; with none left it fails

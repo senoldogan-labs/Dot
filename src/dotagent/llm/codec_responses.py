@@ -667,29 +667,26 @@ def responses_reply(state: ResponsesState) -> ModelReply:
     thoughts: list[str] = [_reasoning_text(item) for item in kept if get_str(item, "type") == "reasoning"]
     text: str = "\n\n".join(text for text in texts if text) or joined(state.text)
     filtered: bool = state.stop_reason == "content_filter"
-    # A refusal wins beside a call, and a filter that stopped the reply with no words declined it: no call of
-    # either runs, and the reply ends as the Messages codec ends a refusal (items 552 and 4139), so a wordless
-    # one goes the way item 4048 made. A filter that stopped a reply holding words and calls drops the calls and
-    # the run goes on with the words. An empty refusal part is read in the merged output, as the kept list leaves
-    # a wordless message out.
-    declined: bool = (
-        state.refused
-        or any(_refusal_of(item) for item in merged if get_str(item, "type") == "message")
-        or (filtered and not text.strip())
-    )
+    # A refusal wins beside a call (items 552 and 4139), and the reply ends as the Messages codec ends one. A
+    # filter's stop keeps the service's word (item 4217): no call of either runs, and one that stopped a reply
+    # holding words and calls drops the calls and the run goes on with the words. An empty refusal part is read in
+    # the merged output, as the kept list leaves a wordless message out.
+    declined: bool = state.refused or any(_refusal_of(item) for item in merged if get_str(item, "type") == "message")
+    silent: bool = filtered and not text.strip() and not declined
     dropped: bool = filtered and bool(calls) and bool(text.strip()) and not declined
-    if declined or dropped:
+    if declined or filtered:
         kept = tuple(item for item in kept if get_str(item, "type") != "function_call")
     return ModelReply(
         model=state.model,
         text=text,
         thinking="\n\n".join(text for text in thoughts if text) or joined(state.thinking),
-        tool_calls=() if declined or dropped else calls,
+        tool_calls=() if declined or filtered else calls,
         usage=bounded_usage(state.usage),
-        finish="other" if declined or dropped else _finish_of(state, bool(calls)),
+        finish="other" if declined or filtered else _finish_of(state, bool(calls)),
         raw_finish="refusal" if declined else state.stop_reason or state.status,
         raw=kept,
         filtered_calls_dropped=dropped,
+        filtered_in_silence=silent,
     )
 
 

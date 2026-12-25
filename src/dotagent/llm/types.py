@@ -225,6 +225,9 @@ class ModelReply(FrozenModel):
     # and the run goes on with the words once, so the loop does not raise the filter's stop for the first such
     # stop in a row; the second moves the run to a standby model (items 4139 and 4148).
     filtered_calls_dropped: bool = False
+    # A content filter stopped the reply before any word, on a wire where a run with grounds reads such a stop as the
+    # model declining the task (item 4217). Antigravity does not set it: its filter's stop is one whoever began it.
+    filtered_in_silence: bool = False
 
 
 class StreamDelta(FrozenModel):

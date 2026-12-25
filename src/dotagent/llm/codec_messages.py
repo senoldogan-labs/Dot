@@ -574,8 +574,8 @@ def messages_reply(state: MessagesState) -> ModelReply:
             raw.append(entry)
     texts: list[str] = [text for block in ordered if block.kind == "text" and (text := joined(block.text))]
     thoughts: list[str] = [text for block in ordered if block.kind == "thinking" and (text := joined(block.text))]
-    # A filter that stopped the reply with no words declined it, as a refusal stop does (item 4139); one that
-    # stopped a reply holding words and calls drops the calls and the run goes on with the words.
+    # A filter that stopped the reply before any word keeps nothing of it, and keeps the service's word (item 4217);
+    # one that stopped a reply holding words and calls drops the calls and the run goes on with the words.
     filtered: bool = state.stop_reason == "content_filter"
     if filtered and not "\n\n".join(texts).strip():
         return ModelReply(
@@ -585,8 +585,9 @@ def messages_reply(state: MessagesState) -> ModelReply:
             tool_calls=(),
             usage=state.usage,
             finish="other",
-            raw_finish="refusal",
+            raw_finish=state.stop_reason,
             raw=(),
+            filtered_in_silence=True,
         )
     dropped: bool = filtered and bool(calls)
     return ModelReply(
