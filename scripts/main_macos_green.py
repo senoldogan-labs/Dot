@@ -30,12 +30,14 @@ The commands:
   own fix item.
 
 The run ``check`` reads of the gate is its newest for the commit (the push's own or a run by hand's). A commit with no
-gate run yet is pending: a newer push to main cancels main's run of the gate, or of ios.yml's push runs, still going or
-waiting (gate.yml, ios.yml), so the newest commit's run is the one that comes. A run of either so cancelled, each of
-its jobs that did not pass cancelled (its summary job aside, :func:`only_cancelled`) and a newer run of its group on
-main (a push or a run by hand, never a pull request's) made after it and by the time its jobs were cancelled
-(:func:`replaced`), says nothing of its commit (:func:`says_nothing`): it is passed over as if it had not run, by
-``check``, by ``report`` (its own run's report included, which then leaves the issue as it is) and by :func:`red_now`.
+gate run yet is pending. A gate's run of main goes to its end (item 4224), and a newer push takes the place of the one
+that waits behind it, so the newest commit's run is the one that comes; a newer push cancels ios.yml's push run, still
+going or waiting. A run so replaced says nothing of its commit (:func:`says_nothing`): it is passed over as if it had
+not run, by ``check``, by ``report`` (its own run's report included, which then leaves the issue as it is) and by
+:func:`red_now`. Replaced is a run cancelled before a job began, and one of ios.yml's push runs, each of its jobs that
+did not pass cancelled (its summary job aside, :func:`only_cancelled`), with a newer push run on main made after it and
+by the time its jobs were cancelled (:func:`replaced`). A gate's run cancelled once its jobs had begun timed out or was
+stopped by hand, whatever push waits behind it, and is red.
 So is a run of the gate, or a push's run of ios.yml, that GitHub had no machine for (:func:`no_machine`); nothing starts
 such a run again by itself, so the gate's commit stays pending until the next push or a rerun, and the iPhone app's fix
 item is left as it is.
@@ -208,14 +210,11 @@ def no_machine(workflow: str, run: dict[str, object], jobs: list[dict[str, objec
     return read and only_cancelled(workflow, jobs) and all(job.get("runner_id") == 0 for job in waited)
 
 
-# The events of a run of main in the group a newer run cancels an older one in (gate.yml, ios.yml). A pull request's
-# run is never one: a fork's pull request from a branch named main is listed under `branch=main` too, and any GitHub
-# user can make one (dependabot-merge.yml filters it out for the same reason). ios.yml's whole runs (the night's, by
-# hand) have a group of their own, never cancelled for a newer run.
-GROUP_EVENTS: dict[str, frozenset[str]] = {
-    GATE: frozenset({"push", "workflow_dispatch"}),
-    IOS: frozenset({"push"}),
-}
+# The events of a run of main in the group a newer run cancels a going one in (ios.yml). The gate's runs of main go to
+# their end (item 4224). A pull request's run is never one: a fork's pull request from a branch named main is listed
+# under `branch=main` too, and any GitHub user can make one (dependabot-merge.yml filters it out for the same reason).
+# ios.yml's whole runs (the night's, by hand) have a group of their own, never cancelled for a newer run.
+GROUP_EVENTS: dict[str, frozenset[str]] = {IOS: frozenset({"push"})}
 
 
 def cancelled_at(jobs: list[dict[str, object]]) -> str:
@@ -275,8 +274,8 @@ def _group_runs(workflow: str, made: str, when_cancelled: str) -> list[dict[str,
 
 def _replaced(workflow: str, run: dict[str, object], jobs: list[dict[str, object]]) -> bool:
     """Whether ``run`` of ``workflow`` on main, with its ``jobs``, was cancelled for a newer run of its group
-    (:func:`replaced`). Only the gate and ios.yml's push runs cancel a run of main for a newer one; a cancelled run of
-    the browser suite, or of ios.yml's whole runs, is a stop."""
+    (:func:`replaced`). Only ios.yml's push runs cancel a going run of main for a newer one; a cancelled run of the
+    gate, of the browser suite, or of ios.yml's whole runs, is a stop."""
     if run.get("event") not in GROUP_EVENTS.get(workflow, frozenset()):
         return False
     when_cancelled: str = cancelled_at(jobs)
@@ -288,9 +287,9 @@ def _replaced(workflow: str, run: dict[str, object], jobs: list[dict[str, object
 def says_nothing(workflow: str, run: dict[str, object], jobs: list[dict[str, object]]) -> bool:
     """Whether ``run`` of ``workflow`` on main, with its ``jobs``, says nothing of its commit: cancelled before any of
     its jobs began, as a newer waiting run replaces one (item 1011), or only cancelled (:func:`only_cancelled`, no job
-    failed) for a newer run of its group (:func:`_replaced`), as a newer push to main cancels the gate's run, or
-    ios.yml's push run, still going, or only cancelled for want of a machine (:func:`no_machine`). A run with a failed
-    job, or cancelled with no newer run made (a job that timed out, a stop), is red (item 2500)."""
+    failed) for a newer run of its group (:func:`_replaced`), as a newer push to main cancels ios.yml's push run still
+    going, or only cancelled for want of a machine (:func:`no_machine`). A run with a failed job, one cancelled with no
+    newer run made (a job that timed out, a stop; item 2500), and a gate's run cancelled once it had begun, are red."""
     if run.get("conclusion") == "cancelled" and not any(job.get("started_at") for job in jobs):
         return True
     return no_machine(workflow, run, jobs) or (only_cancelled(workflow, jobs) and _replaced(workflow, run, jobs))
