@@ -151,6 +151,12 @@ owner's no to one approval is not a refusal: the run is told so and goes on with
 A refusal is not a question, and it stands in yolo and in free mode. This is today's whole list; a change that makes a yolo
 or free run deny something it allowed is a regression too.
 
+- A line the shell guard cannot finish reading in five seconds of the reading thread's own processor time is
+  refused, in yolo and in free mode too (item 4251, `TANGLED_LINE_REASON` in `policy/shell.py`): it is never
+  judged high and unread, which those modes would run with a payment behind it, and nothing of it runs. The run
+  reads one plain sentence — the line is too tangled for the guard to check, write it as several simple ones
+  instead. No ordinary line comes near the limit (the guard's ordinary commands took 3.4 ms at most, measured
+  2026-12-25), and a line read within it keeps its verdict and flags exactly.
 - A `research` run changes nothing but its notes and memory (`mode_gate`).
 - The pace of a site holds for the public and social actions of the browser, in every mode (`[pace]`, `RunGate._keep_pace`).
 - A run that read outside content has the main model check the steps an instruction planted there is after, and its

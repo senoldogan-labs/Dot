@@ -21,10 +21,11 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import takewhile
 from pathlib import Path
+from time import thread_time
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-from dotagent.core.errors import NulCharacterError
+from dotagent.core.errors import NulCharacterError, PolicyDenied
 from dotagent.core.types import FrozenModel
 from dotagent.policy.elements import label_asks_to_pay
 from dotagent.policy.paths import (
@@ -144,6 +145,14 @@ _OPAQUE: str = "\x00"
 _MOST_UNKNOWN: int = 8
 _MOST_PLACES: int = 16
 _DEEPEST: int = 12
+# How long one line may be read, in seconds of the reading thread's own processor time: waiting does not count, but a
+# slower processor takes longer, so a line near the limit may be refused once and judged once (item 4251). A short
+# line can nest its reading past any count of characters (an ``eval`` of a variable that evals twice, level on level),
+# and past this the line is refused in every mode (:data:`TANGLED_LINE_REASON`), never judged high and unread, which
+# yolo and free mode would run with a payment behind it. No ordinary line comes near it: the guard's ordinary commands
+# took 3.4 ms at most and 1,500 lines made at random 15 ms at most, measured 2026-12-25; a line read within it is
+# judged exactly as before.
+_MOST_READ_S: float = 5.0
 
 
 def _number(text: str) -> int | None:
@@ -1485,7 +1494,9 @@ class ShellScope:
     every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first.
     ``filled``: this is the second reading of the line (:func:`_read_twice`), where what it may also do is read too
     (item 4152); ``respelled``, one list for every scope too, is not empty once such a may-also-be was met in the
-    first reading, which itself is read exactly as before."""
+    first reading, which itself is read exactly as before. ``deadline``, one list for every scope of the line too, is
+    when its reading has had :data:`_MOST_READ_S` of the reading thread's time (item 4251), the second reading
+    included."""
 
     cwds: tuple[Path, ...]
     workspace: Path
@@ -1503,6 +1514,7 @@ class ShellScope:
     left: list[int] = field(default_factory=list, compare=False)
     filled: bool = False
     respelled: list[bool] = field(default_factory=list, compare=False)
+    deadline: list[float] = field(default_factory=list, compare=False)
     # The second reading's memo, one dict for every scope of the line like ``left``: what a handed line was found
     # to do, and the scope an ``eval`` left, each under the scope it was judged in (:func:`_scope_key`). A line
     # that hands the same text to a shell again and again (``a='eval $b; eval $b'`` nested) is judged once, as a
@@ -1539,6 +1551,15 @@ def _respell(scope: ShellScope) -> None:
     """Note that the first reading met a may-also-be, so the line is read a second time (:func:`_read_twice`)."""
     if not scope.filled and not scope.respelled:
         scope.respelled.append(True)
+
+
+def _check_reading_time(scope: ShellScope) -> None:
+    """Refuse the line when its reading has had its time (item 4251), looked at where every long reading passes: a
+    line handed to a shell, each command judged under a name or a wrapper, and as each whole reading returns, so a
+    line whose last part alone ran past the limit is refused instead of judged. The refusal is the policy's, raised
+    before anything runs and in every mode: no mode is consulted here, so yolo and free mode refuse it too."""
+    if thread_time() > scope.deadline[0]:
+        raise PolicyDenied(TANGLED_LINE_REASON, {"most_read_s": _MOST_READ_S})
 
 
 @dataclass(frozen=True)
@@ -7101,6 +7122,7 @@ def _assess_simple(words: list[str], scope: ShellScope, given: _Input) -> list[F
     """Judge one simple command (words without operators or redirects). Its reserved words, assignments and wrappers
     are looked through to the command they run, and a command named by a variable is judged under each name the line
     gave the variable; one named by what only the running line knows cannot be judged."""
+    _check_reading_time(scope)
     plain: list[str] = _plain(words)
     if not plain:
         return []
@@ -7751,6 +7773,7 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     """Judge a whole line: what it says anywhere (:func:`_universal_findings`), each simple command in order with the
     scope the commands before it leave and the input the pipe gives it, then the commands substituted into it, with
     the scope the line ends in (which holds every directory, value and link the line may have had)."""
+    _check_reading_time(scope)
     if past := _past_reading(command, scope):
         return past
     command = _as_code(command)  # a word handed over as code: its literal dollars expand there
@@ -7811,8 +7834,10 @@ def _read_twice(text: str, judge: Callable[[ShellScope], list[Finding]], scope: 
     the line as written shows is lost to a value put in, nor is a payment to a part that was not read
     (:func:`_unread_payment`)."""
     findings: list[Finding] = judge(scope)
+    _check_reading_time(scope)
     if scope.respelled:
         findings = [*findings, *judge(replace(scope, filled=True, left=[]))]
+        _check_reading_time(scope)
     return [*findings, *_unread_payment(text, findings)]
 
 
@@ -7852,6 +7877,7 @@ def _scope(cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: t
         remapped=False,
         path_set=False,
         builtins_off=False,
+        deadline=[thread_time() + _MOST_READ_S],
     )
 
 
@@ -7864,13 +7890,19 @@ LONG_LINE_REASON: str = (
     "free mode; write what it holds to a file with write_file (a script, or the data it passes) and run that file "
     "with a short line instead"
 )
+# What a line past its reading limit is refused with (item 4251), in every mode: one plain sentence, naming the way
+# forward. It is a refusal, not a question and not a verdict of high and unread, so nothing of the line runs.
+TANGLED_LINE_REASON: str = (
+    "this line is too tangled for Dot's shell guard to check; write it as several simple ones instead"
+)
 
 
 def assess_shell(
     command: str, cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
 ) -> ShellAssessment:
     """Classify ``command`` (a full shell line) as it would run in ``cwd``. A line with a NUL character is refused for
-    what it gave (item 727): no shell runs it, and no word of it is judged."""
+    what it gave (item 727): no shell runs it, and no word of it is judged. A line whose reading runs past its limit
+    is refused too, in every mode (item 4251)."""
     if "\0" in command:
         raise NulCharacterError("a command line cannot hold a NUL character", {})
     return _merge(_read_twice(command, partial(_assess_all, command), _scope(cwd, workspace, protected, dot_paths)))
@@ -7909,7 +7941,8 @@ def assess_typed(
     lines: Sequence[str | None], cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
 ) -> ShellAssessment:
     """``lines`` submitted at a terminal (as :func:`typed_lines` gives them), judged as one script run in ``cwd``; a
-    line that cannot be told runs code that cannot be judged."""
+    line that cannot be told runs code that cannot be judged, and one whose reading runs past its limit is refused
+    in every mode (item 4251)."""
     script: str = "\n".join(line for line in lines if line is not None)
     scope: ShellScope = _scope(cwd, workspace, protected, dot_paths)
     untold: list[Finding] = (
@@ -7928,7 +7961,8 @@ def assess_applescript(
     protected: tuple[Path, ...],
     dot_paths: tuple[Path, ...],
 ) -> ShellAssessment:
-    """Classify an AppleScript or JXA ``script``; the shell commands it spells out are judged like shell lines."""
+    """Classify an AppleScript or JXA ``script``; the shell commands it spells out are judged like shell lines, and a
+    script whose reading runs past its limit is refused in every mode (item 4251)."""
     judge: Callable[[ShellScope], list[Finding]] = partial(_applescript_findings, script, language=language)
     return _merge(_read_twice(script, judge, _scope(cwd, workspace, protected, dot_paths)))
 

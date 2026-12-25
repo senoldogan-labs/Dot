@@ -146,7 +146,11 @@ _LONG_LINE_CPU_S: float = 20.0 if _INTEL_MAC else 8.0
 
 
 @pytest.mark.parametrize("shape", list(_LONG_LINES))
-def test_a_long_line_is_judged_in_time_that_grows_with_its_length(shape: str, home: Path) -> None:
+def test_a_long_line_is_judged_in_time_that_grows_with_its_length(
+    shape: str, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A busy Intel Mac may need longer than the guard's own limit, past which a line is refused (item 4251).
+    monkeypatch.setattr(shell, "_MOST_READ_S", _LONG_LINE_CPU_S)
     workspace: Path = home / "workspace"
     started: float = time.process_time()
     assess_shell(_LONG_LINES[shape], workspace, workspace, (home / ".ssh",), ())
