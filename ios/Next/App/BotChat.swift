@@ -447,15 +447,17 @@ struct BotHeader: ToolbarContent {
     /// turned the composer's one button into Send) need not be deleted to reach Stop; `nil` with no task at work.
     var stopTask: (() -> Void)? = nil
 
+    let pillPlacement: ChatPillPlacement
+
     /// The bot's face and name in a pill, or a group chat's faces and name; a tap opens the profile or the team's sheet.
-    private var pill: some View {
+    var pill: some View {
         HeaderPill(
             name: chat.team?.record.name ?? chat.record.name,
             line: headerLine(atWork: atWork, team: groupNames(chat.team), role: shownRole(chat.record)),
             hint: chat.team == nil
                 ? String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header")
                 : String(localized: "Opens the group chat's bots and chats", comment: "VoiceOver hint of the pill in a group chat's header"),
-            open: chat.openProfile
+            open: chat.openProfile, placement: pillPlacement
         ) {
             if let team = chat.team {
                 TeamFaces(members: team.members ?? [], size: 30, most: 2)
@@ -468,18 +470,20 @@ struct BotHeader: ToolbarContent {
     var body: some ToolbarContent {
         // No system platter behind the header's own controls (item 3504): the mascot (or pill) and the ⋯ menu
         // draw only what they draw themselves.
-        ToolbarItem(placement: .principal) {
-            if let mascot {
-                Button(action: chat.openProfile) { mascot }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(chat.record.name)
-                    .accessibilityHint(String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header"))
-                    .accessibilityIdentifier("botChat.pill")
-            } else {
-                pill
+        if pillPlacement == .navigation {
+            ToolbarItem(placement: .principal) {
+                if let mascot {
+                    Button(action: chat.openProfile) { mascot }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(chat.record.name)
+                        .accessibilityHint(String(localized: "Opens the bot's profile", comment: "VoiceOver hint of the pill in a bot's chat header"))
+                        .accessibilityIdentifier("botChat.pill")
+                } else {
+                    pill
+                }
             }
+            .sharedBackgroundVisibility(.hidden)
         }
-        .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
             HeaderControls(
                 call: call,
@@ -546,17 +550,23 @@ struct TaskHeader: ToolbarContent {
     let sendResult: (() -> Void)?
     let stopTask: (() -> Void)?
 
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            HeaderPill(
-                name: title, line: line,
-                hint: String(localized: "Opens what this chat changed", comment: "VoiceOver hint of the pill in a task chat's header"),
-                open: panels.openFiles
-            ) {
-                LivingBotFace(id: faceId, look: look, size: 32, alive: alive)
-            }
+    let pillPlacement: ChatPillPlacement
+
+    var pill: some View {
+        HeaderPill(
+            name: title, line: line,
+            hint: String(localized: "Opens what this chat changed", comment: "VoiceOver hint of the pill in a task chat's header"),
+            open: panels.openFiles, placement: pillPlacement
+        ) {
+            LivingBotFace(id: faceId, look: look, size: 32, alive: alive)
         }
-        .sharedBackgroundVisibility(.hidden)
+    }
+
+    var body: some ToolbarContent {
+        if pillPlacement == .navigation {
+            ToolbarItem(placement: .principal) { pill }
+                .sharedBackgroundVisibility(.hidden)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             HeaderControls(
                 call: call, callLabel: String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"),
@@ -602,12 +612,54 @@ struct AroundChat {
     let watchLive: (() -> Void)?
 }
 
+enum ChatPillPlacement {
+    case navigation, belowBar
+
+    static func ordinary(at size: DynamicTypeSize) -> Self {
+        size.isAccessibilitySize ? .belowBar : .navigation
+    }
+}
+
+/// Place only the pill below the native controls; the scroll edge and the live mini-player keep their own space.
+struct ChatHeaderBar<Pill: View>: ViewModifier {
+    let placement: ChatPillPlacement
+    @ViewBuilder let pill: () -> Pill
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(removing: placement == .belowBar ? .title : nil)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if placement == .belowBar { pill().padding(.horizontal, Space.gutter) }
+            }
+    }
+}
+
+/// A bot or team before its first open chat, including while its team is loading or could not be read.
+struct EmptyBotHeader: ViewModifier {
+    let chat: BotChat?
+    let mascot: MascotHead?
+    @Environment(\.dynamicTypeSize) private var size
+
+    func body(content: Content) -> some View {
+        let placement: ChatPillPlacement = chat != nil && mascot == nil ? .ordinary(at: size) : .navigation
+        let header = chat.map {
+            BotHeader(chat: $0, alive: false, find: nil, panels: nil, call: nil, sendResult: nil,
+                      mascot: mascot, atWork: nil, pillPlacement: placement)
+        }
+        content
+            .toolbar { if let header { header } }
+            .modifier(ChatHeaderBar(placement: placement) { if let header { header.pill } })
+    }
+}
+
 /// A face, a name and one line under it on glass: the middle of every chat's header but Dot's own with its mascot.
 private struct HeaderPill<Face: View>: View {
     let name: String
     let line: String?
     let hint: String
     let open: () -> Void
+    let placement: ChatPillPlacement
+    @Environment(\.textFace) private var textFace: TextFace
     @ViewBuilder let face: () -> Face
 
     var body: some View {
@@ -615,14 +667,19 @@ private struct HeaderPill<Face: View>: View {
             HStack(spacing: Space.xs) {
                 face()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(name).dotRole(.namePill).foregroundStyle(Tone.text).lineLimit(1)
+                    Text(name)
+                        .font(.system(.subheadline, design: textFace.design, weight: .semibold))
+                        .foregroundStyle(Tone.text).lineLimit(placement == .navigation ? 1 : 2)
                     if let line {
-                        Text(line).textRole(.micro).foregroundStyle(Tone.secondary).lineLimit(1)
+                        Text(line)
+                            .font(.system(.caption2, design: textFace.design))
+                            .foregroundStyle(Tone.secondary).lineLimit(placement == .navigation ? 1 : 2)
                     }
                 }
             }
             .padding(.leading, Space.xs)
             .padding(.trailing, Space.m)
+            .padding(.vertical, placement == .belowBar ? Space.xs : 0)
             .frame(minHeight: Metric.hit)
             .interactiveGlass(in: Capsule())
         }

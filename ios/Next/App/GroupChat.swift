@@ -161,7 +161,7 @@ struct TeamNewChat: View {
                 SettingsScroll(title: botChat?.team?.record.name ?? String(localized: "Group chat", comment: "Group chat: the title before its team is read")) {
                     LoadedPage(state: state, retry: { Task { await load() } }) { _ in EmptyView() }
                 }
-                .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, panels: nil, call: nil, sendResult: nil, mascot: nil, atWork: nil) } }
+                .modifier(EmptyBotHeader(chat: botChat, mascot: nil))
                 .toolbarBackground(.hidden, for: .navigationBar)
             }
         }
