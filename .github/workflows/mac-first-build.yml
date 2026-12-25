@@ -1,27 +1,27 @@
-# A trial, never to be merged: the first build on a GitHub Mac takes 540 seconds and the next ones on it 200. Who else
-# uses the processors of a Mac that has just started, and is it over by itself or can it be told to rest?
-name: mac first minutes
+# A trial, never to be merged: the first build on a GitHub Mac takes 540 to 600 seconds and the next ones on it 180 to
+# 350, however long the Mac rests before. What does the first leave behind, and can it be had without a build?
+name: mac first build
 on:
   push:
-    branches: [chore/mac-first-minutes]
+    branches: [chore/mac-first-build]
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-first-minutes
+  group: mac-first-build
   cancel-in-progress: true
 
 jobs:
   build:
     name: ${{ matrix.way }}
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        way: [as it comes, quiet, after a wait]
+        way: [leaves, read]
     env:
       WAY: ${{ matrix.way }}
       XCODE: "26.6"
@@ -40,5 +40,5 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: The build, watched
-        run: bash measure/watch.sh "$WAY"
+      - name: The builds
+        run: bash measure/first.sh "$WAY"
