@@ -164,7 +164,7 @@ the database changed since, and says so when the folder cannot be read. A second
 first, and a copy named after now (a clock that was ahead, another Mac's) is left out of when the next is due. A copy
 that fails is logged (`backup_failed`) and tried again ten minutes later. To go back to a copy, stop the daemon (`dotx
 service uninstall`), move `dot.sqlite3` and its `dot.sqlite3-wal` and `dot.sqlite3-shm` aside (an old write-ahead log
-left beside the copy would be applied to it), then run `dotx backup unpack "<copy>" "<home>/dot.sqlite3"`.
+left beside the copy would be applied to it, so the command refuses to write beside one, item 4289), then run `dotx backup unpack "<copy>" "<home>/dot.sqlite3"`.
 It reads new Zstandard copies and earlier gzip copies, checks the end of the compressed data and writes a new file;
 choose a destination on the Mac that supports hard links. It never replaces an existing file.
 Once it succeeds, the daemon can be started again (`dotx service install`).
