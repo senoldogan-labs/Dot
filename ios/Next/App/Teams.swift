@@ -38,7 +38,7 @@ struct GroupProfile: View {
     @State private var editing: Bool = false
     @State private var problem: SettingsFailure?
 
-    private var chatIds: Set<String> { Set(team.chats.map(\.id)) }
+    private var chatIds: Set<String> { team.everyChatId }
 
     var body: some View {
         SettingsScroll(title: "") {
@@ -244,7 +244,9 @@ struct TeamEditPage: View {
             switch await model.write({ api throws(DaemonRequestError) in try await api.updateTeam(team.record.id, edit) }) {
             case .success:
                 problem = nil
+                // Who is a bot of a team changes which bots have a row of their own (item 4201).
                 await model.loadTeams()
+                await model.loadAgents()
                 await saved()
                 dismiss()
             case .failure(let box): problem = box.failure

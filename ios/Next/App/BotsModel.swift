@@ -311,6 +311,7 @@ extension AppModel {
             pinnedBots.removeAll { $0 == id }
             mutedBots.remove(id)
             await loadAgents()
+            await loadTeams()
             return nil
         case .failure(let box): return box.failure
         }
@@ -367,6 +368,8 @@ extension AppModel {
             pinnedBots.removeAll { $0 == id }
             mutedBots.remove(id)
             await loadTeams()
+            // A bot it leaves in no team has a row of its own again (item 4201).
+            await loadAgents()
             return nil
         case .failure(let box): return box.failure
         }

@@ -3264,6 +3264,12 @@ class Store:
         )
         return [_summary(row) for row in rows]
 
+    async def team_chat_ids(self, team_id: str) -> list[str]:
+        """Every thread of a chat with the team (item 610), its tasks' too, however old: a team's page lists only the
+        newest chats, while what is counted for the team is counted over all of them (item 4201)."""
+        rows: list[aiosqlite.Row] = await self._all("SELECT id FROM threads WHERE team_id = ?", (team_id,))
+        return [str(row["id"]) for row in rows]
+
     async def list_mention_chats(self, limit: int) -> list[MentionChat]:
         """The chats the composer's `@` panel offers (item 2755), the newest activity first, at most ``limit``: every
         thread with a run a person started (not a rewound one, item 282), a chat's lanes (its tasks, item 1984) and the

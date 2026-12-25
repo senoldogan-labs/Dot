@@ -85,6 +85,7 @@ def teams_router(ctx: ServerContext) -> APIRouter:
             record=team,
             members=members_of(team, await agents_by_id(store)),
             chats=list(await chats(team, _PAGE_CHATS)),
+            chat_ids=await store.team_chat_ids(team_id),
             home=(await homes()).get(team.id),
         )
 

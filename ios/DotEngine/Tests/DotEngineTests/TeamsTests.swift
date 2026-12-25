@@ -65,6 +65,21 @@ final class TeamsTests: XCTestCase {
         XCTAssertEqual(team.members.first?.name, "Scout")
     }
 
+    /// Item 4201: a page lists a team's newest chats, and names all of them for its Routines.
+    func testATeamsChatsAreAllTheMacNames() throws {
+        func page(_ extra: String) throws -> TeamDetail {
+            let data: Data = Data(
+                #"""
+                {"record":{"id":"t1","name":"Launch","purpose":"Ship it","agents":["a1"],"created_at":1,"ready_team":null},
+                 "members":[],"chats":[{"id":"thr_new","title":"New","source":"ui","created_at":1,"updated_at":2,"run_count":1,
+                  "latest_run_id":"r1","latest_status":"done","latest_created_at":2,"unread":false,"actor_id":null,"last_message":"","last_role":""}]\#(extra)}
+                """#.utf8)
+            return try JSONDecoder().decode(TeamDetail.self, from: data)
+        }
+        XCTAssertEqual(try page(#","chat_ids":["thr_new","thr_old"]"#).everyChatId, ["thr_new", "thr_old"])
+        XCTAssertEqual(try page("").everyChatId, ["thr_new"], "a Mac from before names the listed ones alone")
+    }
+
     /// Item 2286: the gallery shows Dot's own first, then the catalogue by category in its order; a search keeps the
     /// templates whose name, role, category or source holds it, and leaves out a group with none.
     func testTheGalleryGroupsTheCatalogueAndASearchNarrowsIt() throws {
