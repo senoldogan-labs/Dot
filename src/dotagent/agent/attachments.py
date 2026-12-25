@@ -285,8 +285,9 @@ class RunInbox(asyncio.Queue[UserInput]):
         return any(item.interrupts_step() or (at_end and item.of_peer) for item in self._order)
 
     async def arrival(self) -> None:
-        """Return once the inbox holds a message that asks the step to give way (:meth:`asks`)."""
-        while not self.asks():
+        """Return once the inbox holds a message that asks the step to give way (:meth:`asks`); while held,
+        any message does, so a quiet reaction is kept under the hold (4288)."""
+        while not self.asks() and not (self.holding and self._order):
             self._arrived.clear()
             await self._arrived.wait()
 

@@ -272,6 +272,30 @@ async def test_an_ordinary_restart_can_still_go_on(
     assert not await manager._wake_held(cut.run)
 
 
+async def test_a_run_the_owner_held_is_not_resumed_or_woken_after_a_restart(
+    stopped_chat: tuple[Store, RunManager, RunRecord],
+) -> None:
+    """Item 4288: the ✋ stands in the run's events, so a restart leaves the work to the owner alone: no resume
+    by itself, and a helper's report does not wake the chat either."""
+    store, manager, parent = stopped_chat
+    await store.add_event(parent.id, "reaction_hold", {"step": 1})
+    parent = await _cut(store, parent)
+    assert await manager._resume_on_start(parent.id) is None
+    assert await manager._wake_held(parent), "a helper report must wait for the owner who held the work"
+
+
+async def test_a_hold_the_owner_ended_resumes_as_before(
+    stopped_chat: tuple[Store, RunManager, RunRecord],
+) -> None:
+    store, manager, parent = stopped_chat
+    await store.add_event(parent.id, "reaction_hold", {"step": 1})
+    await store.add_event(parent.id, "reaction_hold_ended", {"reason": "message", "held_s": 3.0})
+    await _cut(store, parent)
+    cut = await manager._read_cut_run(parent.id)
+    assert cut is not None and resumes_on_start(cut.run, cut.newest_run_id, cut.calls)
+    assert not await manager._wake_held(cut.run)
+
+
 async def test_cut_family_reads_are_batched(stopped_chat: tuple[Store, RunManager, RunRecord]) -> None:
     store, manager, parent = stopped_chat
 

@@ -11,7 +11,7 @@ from dotagent.agent.chat_title import thread_title
 from dotagent.agent.helpers import SCHEDULE_EFFORT_EVENT
 from dotagent.agent.manager import THREAD_INSTRUCTION_RUNS, RunManager, agent_bounds
 from dotagent.agent.owner_words import typed_words
-from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, origin_run
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, held_by_owner, origin_run
 from dotagent.agent.team_review import review_due
 from dotagent.config import PrReviewConfig, SchedulerConfig, UpdatesConfig
 from dotagent.core.errors import (
@@ -1525,7 +1525,11 @@ class Scheduler:
         the owner is told at its time; one switched off or changed in what it runs since the firing is not."""
         store: Store = self._runtime.store
         now: float = time.time()
-        verdict: Retry | NoRetry | None = decide(await end_facts(self._runtime, run, schedule_id, now), now)
+        facts = await end_facts(self._runtime, run, schedule_id, now)
+        if facts.why is not None and await held_by_owner(store, run.id):
+            # Held by the owner's hold (item 4288): a try does not take it up again.
+            return NoRetry(why=facts.why, reason="the owner held it, so it waits for them alone")
+        verdict: Retry | NoRetry | None = decide(facts, now)
         if not isinstance(verdict, Retry):
             return verdict
         record: ScheduleRecord | None = await self._found(schedule_id)
@@ -1679,7 +1683,9 @@ class Scheduler:
             )
             await drop_stored(store, schedule_id, pending.from_run_id)
             return
+        held: bool = await held_by_owner(store, pending.from_run_id)
         refused: str | None = edited_since(pending.fired, record) or await self._refused_retry(pending, now)
+        refused = refused or ("the owner held it, so it waits for them alone" if held else None)
         if refused is not None:
             await drop_stored(store, schedule_id, pending.from_run_id)
             unstarted: NoRetry = NoRetry(why=pending.why, reason=refused)

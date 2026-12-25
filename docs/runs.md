@@ -670,7 +670,10 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   can be resumed, and
   so can a run that a shutdown of the daemon cut off; a run of your chat that the daemon's restart, shutdown or crash
   cut off goes on by itself when it starts again, unless what was cut may have paid, sent or posted (item 1854, see
-  [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
+  [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)), and unless it was holding for your ✋
+  when it was cut: nothing Dot does by itself takes held work up, what you do does: Continue, a message, or once the run has
+  ended a 👎, 🔁 or ❓ (item 4288; Dot's own loop takes a ✋ in before its next step, so one given while a step runs is not
+  yet a hold). A schedule's run that either cut off is not resumed on its own:
   the scheduler starts it once more as a new run of the schedule, unless it sent something out (item 1206, see
   [Schedules](memory-and-schedules.md)); that run's page shows a line saying it is a try, with the way to the run it
   tries again. A run of yours that a passing error of the model service ended (a provider error, a timeout) is
@@ -1063,9 +1066,10 @@ draws no line for it, in that run or in the turns before a later one: the chips 
   and the run goes on), when you take the ✋ back, or when you stop the run; the queued reaction's **Send now** stops
   the held run and starts the reaction as the chat's next run (item 2106). *The task goes on* follows a hold when
   your message or taking back the reaction releases it, not when the run stops. Your word and the ✋ itself
-  reach a program that has its context at once: only a note of Dot's that comes meanwhile — a helper's report,
+  reach a program that has its context at once: a note of Dot's that comes meanwhile — a helper's report,
   a work order's end — waits in the chat and is read once you let the task go on, on a run on the plan as on
-  Dot's own loop (item 4188). A program cut, refused its session or moved to a new one meanwhile is sent
+  Dot's own loop (item 4188), and so does a note about any other reaction of yours, a 👍 or a 👎: it is kept
+  and read then, and starts no step by itself (item 4288). A program cut, refused its session or moved to a new one meanwhile is sent
   nothing past the hold either: its first message waits, and a second ✋ or a 👍 waits behind it, never out
   alone; if the hold lapses or you stop the run, what waited stays unread for the chat's next run. Both lines
   remain with steps hidden and when you reopen that part of the chat. A standalone note about the reaction need not
