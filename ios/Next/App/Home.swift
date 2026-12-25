@@ -792,6 +792,8 @@ struct HomeList: View {
     @State private var undoHides: [UUID: String] = [:]
     /// When a bot's row last moved under a swipe (`swipedJustNow`).
     @State private var swipedAt: Date?
+    /// The height the page shows of its list: a shorter list fills it, with Hidden at its foot (item 4166).
+    @State private var pageRoom: CGFloat = 0
     @FocusState private var searchFocused: Bool
     private var bots: [Bot] { model.bots }
 
@@ -815,8 +817,11 @@ struct HomeList: View {
                     chats
                 }
             }
+            .frame(minHeight: pageRoom, alignment: .top)
             .readableColumn()
         }
+        // The container's size is what the bars leave of the page: taking its insets off again left Hidden in mid-page.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, room in pageRoom = room }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
         // Read again when what works changes or the Mac tells of a change, and on each return from Settings, where
@@ -958,16 +963,32 @@ struct HomeList: View {
             everyRow
             HomeFilterEmptyState(filter: .all).padding(.top, Space.xl)
         } else if let filter = emptyFilter {
-            // Centred between the filter chips and the bottom bar, as a whole page's empty state is (item 3562).
+            // It takes the room the page has left, so its words stand in the middle, as a whole page's do (item 3562).
             HomeFilterEmptyState(filter: filter)
-                .containerRelativeFrame(.vertical) { length, _ in
-                    max(length - Metric.hit, 0)
-                }
         } else if let chats = homeFilteredChats(model.homeFilter, bots: bots, groups: model.groups, muted: model.mutedBots) {
             filteredChats(chats, filter: model.homeFilter)
             if model.homeFilter == .working { stopEverything }
+            Spacer(minLength: 0)
         } else {
             everyRow
+            Spacer(minLength: 0)
+        }
+        hiddenRow
+    }
+
+    /// Hidden, which stands at the very foot of the page, whatever the filter and however few rows are over it (item 4166):
+    /// what stands over it, the words of an empty filter among them, takes the room that is left.
+    @ViewBuilder private var hiddenRow: some View {
+        let hidden: Int = bots.filter(standsHidden).count + model.groups.filter(standsHidden).count
+        if hidden > 0 {
+            // A swipe that hid the row above moves this one under the finger: its release opens nothing.
+            Button { if !swipedJustNow(swipedAt, now: .now) { ownerNavigated(); showsHidden = true } } label: {
+                HiddenRowLabel(count: hidden, face: 44, spacing: Space.m).padding(.horizontal, Space.gutter)
+            }
+            .buttonStyle(RowPressStyle())
+            // Clear of the fade over the floating bar, which took the foot of large letters.
+            .padding(.bottom, FootFade.rise)
+            .accessibilityIdentifier("home.hidden")
         }
     }
 
@@ -1143,13 +1164,6 @@ struct HomeList: View {
                 section: "home.rest", items: sections.rest, id: \.id, kept: { homeRowKept($0) },
                 current: { selection?.bot == $0.id }
             ) { item in homeRow(item) }
-        }
-        let hidden: Int = bots.filter(standsHidden).count + model.groups.filter(standsHidden).count
-        if hidden > 0 {
-            // A swipe that hid the row above moves this one under the finger: its release opens nothing.
-            Button { if !swipedJustNow(swipedAt, now: .now) { ownerNavigated(); showsHidden = true } } label: { HiddenRowLabel(count: hidden).padding(.horizontal, Space.gutter) }
-                .buttonStyle(RowPressStyle())
-                .accessibilityIdentifier("home.hidden")
         }
         if bots.count == 1, model.groups.isEmpty, model.list.freshness == .live {
             Text(homeNoBotHint(button: newChatWords))

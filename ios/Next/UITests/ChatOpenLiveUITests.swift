@@ -99,11 +99,9 @@ final class ChatOpenLiveUITests: XCTestCase {
         XCTAssertFalse(app.buttons["chat.scrollToBottom"].exists, "\(name): no jump button, the chat stands at its end")
     }
 
-    /// The chat named by its words, from the Chats button on the composer.
+    /// The chat named by its words, from Chats in the open chat's ⋯ menu.
     private func switchTo(_ app: XCUIApplication, chat words: String) {
-        let chats: XCUIElement = app.buttons["capsule.chats"]
-        XCTAssertTrue(chats.waitForExistence(timeout: 20), "the Chats button")
-        chats.tap()
+        chatMenuLine(app, "chat.chats").tap()
         let row: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND label CONTAINS %@", words)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the chat \(words) in the Chats sheet")
         row.tap()

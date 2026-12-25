@@ -57,9 +57,9 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.match(chat, /var wearsMascotHead: Bool \{ showsMascot && withDot && botChat != nil \}/);
   assert.match(source("App/Live"), /\.scrollEdgeEffectHidden\(true, for: \.top\)/, "the new chat's day strip too");
   // Nothing beside Back, the call and the ⋯ may join the bar: a third button moved the whole head aside (item 4039). The
-  // way to the live picture stands in the capsule over the composer.
+  // way to the live picture stands in the ⋯ menu (item 4163).
   assert.doesNotMatch(source("Watch/RunLive"), /ToolbarItem\(placement: \.topBarTrailing\)[\s\S]{0,400}chat\.watchLive/);
-  assert.match(source("Components/Composer"), /\.accessibilityIdentifier\("chat\.watchLive"\)/);
+  assert.match(source("App/BotChat"), /identifier: "chat\.watchLive"/);
   assert.match(head, /\.frame\(maxWidth: Metric\.headerHeadWidth\)/, "the name and status word fit the bar's middle");
   // Under the head the transcript fades itself out, at every text size, and nothing is painted over it: the chat's
   // ground drawn there read as a bar (item 4074, which replaces item 4039's drawing over it).

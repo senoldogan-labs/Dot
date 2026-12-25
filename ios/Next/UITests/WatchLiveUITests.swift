@@ -57,7 +57,10 @@ final class WatchLiveUITests: XCTestCase {
         let head: XCUIElement = app.buttons["botChat.pill"].firstMatch
         XCTAssertTrue(head.exists)
         XCTAssertEqual(head.frame.midX, app.frame.midX, accuracy: 1)
-        XCTAssertTrue(app.buttons["chat.watchLive"].exists, "the capsule over the composer opens the picture too")
+        XCTAssertTrue(chatMenuLine(app, "chat.watchLive").exists, "the chat's menu opens the picture too")
+        // A tap beside the menu closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.7)).tap()
+        XCTAssertTrue(app.buttons["chat.watchLive"].waitForNonExistence(timeout: 5))
         mini.tap()
         let takeOver: XCUIElement = app.buttons["live.takeOver"]
         XCTAssertTrue(takeOver.waitForExistence(timeout: 10))

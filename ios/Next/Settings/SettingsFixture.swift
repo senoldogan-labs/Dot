@@ -557,7 +557,7 @@
             case ("GET", "/api/teams"):
                 return (
                     200,
-                    #"[{"record":{"id":"team_desk","name":"Desk","purpose":""},"members":[{"id":"ag_scout","name":"Scout","look":null},{"id":"ag_writer","name":"Writer","look":null}],"home":\#(Self.deskFresh ? "null" : deskChat("thr_desk1", "Leads in Oulu", "Twelve leads, three checked.", now - 1800))}]"#
+                    #"[{"record":{"id":"team_desk","name":"Desk","purpose":"","hidden_at":\#(Self.hiddenAt(now: now))},"members":[{"id":"ag_scout","name":"Scout","look":null},{"id":"ag_writer","name":"Writer","look":null}],"home":\#(Self.deskFresh ? "null" : deskChat("thr_desk1", "Leads in Oulu", "Twelve leads, three checked.", now - 1800))}]"#
                 )
             // The group chat's profile (item 2289): Desk's bots, two of its chats, the work of its bots and one routine;
             // its main chat the newer one until Start fresh (item 2650).
@@ -939,9 +939,13 @@
             let effortJSON: String = effort.map { "\"\($0)\"" } ?? "null"
             let approvalsJSON: String = approvals.map { "\"\($0)\"" } ?? "null"
             let toolsJSON: String = "[" + tools.map { "\"\($0)\"" }.joined(separator: ",") + "]"
-            return #"{"id":"\#(id)","name":"\#(name)","role":"\#(role)","instructions":"Work carefully and say what you checked.","effort":\#(effortJSON),"approvals":\#(approvalsJSON),"tools":\#(toolsJSON),"created_at":\#(now - 864000),"updated_at":\#(now - 86400),"made_by":null,"look":null,"paused_at":null,"refuses":""}"#
+            return #"{"id":"\#(id)","name":"\#(name)","role":"\#(role)","instructions":"Work carefully and say what you checked.","effort":\#(effortJSON),"approvals":\#(approvalsJSON),"tools":\#(toolsJSON),"created_at":\#(now - 864000),"updated_at":\#(now - 86400),"made_by":null,"look":null,"paused_at":null,"refuses":"","hidden_at":\#(id == "dot" ? "null" : Self.hiddenAt(now: now))}"#
         }
 
+        /// When the owner hid the fixture's bots and team: only in `n2-home-hidden`, the home with nothing but Dot in it (item 4166).
+        private static func hiddenAt(now: Double) -> String {
+            UserDefaults.standard.string(forKey: "DotNextScene") == ChatFixture.homeHidden.rawValue ? "\(now - 86400)" : "null"
+        }
 
         private func agents(now: Double) -> String {
             let one: (String, String, String) -> String = { id, name, role in

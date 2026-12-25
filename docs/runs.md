@@ -862,8 +862,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   screen, whose Stop stops that task alone. The run's Stop, the composer's send over an empty box (item 2982), stops
   every task of the chat. The queue sheet lists the chat's waiting messages and then its tasks', and **Resume queue**
   lets each held queue among them go on. Only a stop is told in a toast (*Stopped every task*): where any other message
-  went, the chat shows. With a Mac from before item 4043 the composer's capsule says *2 tasks* and opens the list of
-  them in a sheet, **Tasks**. With
+  went, the chat shows. With a Mac from before item 4043 the chat's ⋯ menu has **This chat's tasks** with their
+  number, which opens the list of them in a sheet. With
   `chat_tasks` above 1 Dot Next sends every message of a chat of Dot's own or an agent's through its queue, which
   routes it. `GET /api/threads/{id}/tasks` and the chat's view (`tasks`) say the tasks; a thread's revision is the
   newest of its family's (the chat's and every lane's of it), since the chat's view and each lane's show the chat's
@@ -919,8 +919,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   /api/queue/{id}/steer`). A message starts once, and only after the run at work on the chat has ended, in whichever
   process that run worked: the daemon moves the queue of a chat whose run a `dotx` command drove once it sees that run
   end, and holds it when it starts after such an end. While a message's run is starting, editing it, taking it out or
-  steering it is refused (409). The capsule over the composer says **3 queued** (**3 paused** while a stop holds it),
-  and a tap on it opens the queue sheet (item 1383): a message there is moved a place up or down (`PUT
+  steering it is refused (409). **Queued** in the chat's ⋯ menu, and a tap on the note under a queued message, open the
+  queue sheet (items 1383 and 4163): a message there is moved a place up or down (`PUT
   /threads/{id}/queue`, item 1348), edited, removed or sent now, and **Resume** lets a held queue go.
 - `/btw <question>` (or `/side <question>`) in the composer of a run (the `/` panel offers both)
   asks on the side: the run's model answers from what

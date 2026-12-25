@@ -169,6 +169,7 @@ struct RootView: View {
                             }
                         } else if fixture == .homeFilters || fixture == .homeCompact || fixture == .homeFilterEmpty || fixture == .searchFinds
                             || fixture == .homeWrite || fixture == .homeWaiting || fixture == .homeFirstSteps || fixture == .homeOffline || fixture == .homeAtWork
+                            || fixture == .homeHidden
                         {
                             // The home itself, unwrapped as every home scene stands, so its filter words and their
                             // counts show as the owner sees them (item 3519); `n2-home-write` is the same home over
@@ -179,6 +180,7 @@ struct RootView: View {
                             // the owner over the list as waiting rows at the top (items 3590 and 3624); `n2-home-offline`
                             // is the same home with no link, so the quiet line stands over the waiting rows (item 3593); `n2-home-tasks` has a row
                             // with two unseen lanes, whose tap opens the chat with its Tasks sheet (item 3602); `n2-home-at-work` is a home with chats at work under the Working filter, with Stop everything under them (items 3905 and 4131).
+                            // `n2-home-hidden` has every bot but Dot hidden, so Hidden stands at the foot of an empty page (item 4166).
                             HomeShell(
                                 opensFirstChat: false, restoresLastChat: false, settings: nil,
                                 startsSearch: fixture == .searchFinds ? "afternoons" : nil,

@@ -995,6 +995,17 @@
         }
       }
     },
+    "%lld at work or unread": {
+      "comment": "Chat menu, under Chats: how many of the other chats work, wait on the owner or are unread",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld çalışıyor ya da okunmamış"
+          }
+        }
+      }
+    },
     "%lld by the reviewer": {
       "comment": "Away card: decisions the review model made",
       "localizations": {
@@ -1494,17 +1505,6 @@
         }
       }
     },
-    "%lld queued": {
-      "comment": "VoiceOver: the capsule segment of queued messages; the argument is their count",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld sırada"
-          }
-        }
-      }
-    },
     "%lld reported · %@ s": {
       "comment": "Maintenance › Performance: hang reports and their total time",
       "localizations": {
@@ -1643,35 +1643,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld durduruldu"
-          }
-        }
-      }
-    },
-    "%lld tasks": {
-      "comment": "The capsule segment of the chat's tasks at work or waiting on the owner; the argument is their count",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld task"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld tasks"
-                }
-              }
-            }
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld görev"
           }
         }
       }
@@ -5355,17 +5326,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çalışan görevi olan ya da seni bekleyen sohbetler silinmez; önce durdur ya da yanıtla."
-          }
-        }
-      }
-    },
-    "Chats, %lld at work or unread": {
-      "comment": "VoiceOver: the capsule's button of the bot's chats; the argument is how many of its other chats work, wait on the owner or are unread",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sohbetler, %lld çalışıyor ya da okunmamış"
           }
         }
       }
@@ -18353,6 +18313,17 @@
         }
       }
     },
+    "Opens the queue": {
+      "comment": "VoiceOver hint of the note under a queued message",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuyruğu açar"
+          }
+        }
+      }
+    },
     "Opens what this chat changed": {
       "comment": "VoiceOver hint of the pill in a task chat's header",
       "localizations": {
@@ -23916,6 +23887,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'inin adresinde bir şey yanıt verdi ama Dot gibi değil: araya bir proxy ya da giriş sayfası girmiş olabilir."
+          }
+        }
+      }
+    },
+    "Something in it waits for you or is unread": {
+      "comment": "VoiceOver: the dot on a chat's ⋯ menu",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İçinde seni bekleyen ya da okunmamış bir şey var"
           }
         }
       }
@@ -29605,7 +29587,7 @@
       }
     },
     "Watch live": {
-      "comment": "The capsule over the composer: opens the live picture of what the run does",
+      "comment": "Chat menu: opens the live picture of what the run does",
       "localizations": {
         "tr": {
           "stringUnit": {

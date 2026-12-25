@@ -163,6 +163,8 @@
         /// The home with no chats at all, narrowed to Working (item 3562): the one empty state every filter shares, centred
         /// below the filter words; the All word shows the same state for every chat.
         case homeFilterEmpty = "n2-home-filters-empty"
+        /// The home with nothing in it but Dot, every other bot hidden (item 4166): Hidden stands at the page's foot.
+        case homeHidden = "n2-home-hidden"
         /// The chats list with eight chats in one section (item 3572): one working and one unread counted first, six at
         /// rest, so folded it shows three rows behind "Show more (5)".
         case chatsFold = "n2-chats-fold"
@@ -1030,7 +1032,7 @@
 
         private func rowsJSON(now: Double) -> String {
             if self == .rows || self == .rowsBot || self == .homeFilters || self == .homeCompact { return Self.chatRowsJSON(now: now) }
-            if self == .homeFilterEmpty { return "[]" }
+            if self == .homeFilterEmpty || self == .homeHidden { return "[]" }
             if self == .chatsFold { return Self.chatFoldRowsJSON(now: now) }
             if self == .recoveredAll { return Self.recoveredAllRowsJSON(now: now) }
             if self == .chatsEnd { return Self.chatEndRowsJSON(now: now) }

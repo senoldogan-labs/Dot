@@ -1,6 +1,6 @@
 import Foundation
 
-// A chat's tasks as DotNext shows them (item 2013, slice 3 of item 1982): the count in the capsule, each task's state
+// A chat's tasks as DotNext shows them (item 2013, slice 3 of item 1982): the count in the chat's menu, each task's state
 // word, and the toast of a message that stopped tasks. Pure.
 
 /// What a task's row says of it: at work, waiting on the owner, or how its newest run ended.
@@ -27,18 +27,18 @@ public func taskPhase(_ task: ChatTaskView) -> TaskPhase {
     }
 }
 
-/// How many tasks of the chat work or wait on the owner: the capsule's "N tasks"; 0 while the chat has no lane.
+/// How many tasks of the chat work or wait on the owner: **This chat's tasks** in the chat's menu; 0 while the chat has no lane.
 public func openTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits }.count
 }
 
-/// How many tasks of the chat the capsule's "N tasks" counts: those that work or wait on the owner, and the others whose
-/// end the owner has not seen (item 2756: a task that ended unseen had no way to it); 0 hides the segment.
+/// How many tasks of the chat **This chat's tasks** in the chat's menu counts: those that work or wait on the owner, and the others whose
+/// end the owner has not seen (item 2756: a task that ended unseen had no way to it); 0 hides the line.
 public func capsuleTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits || ($0.unread == true && !$0.own) }.count
 }
 
-/// How many tasks of the chat hold an end the owner has not seen (item 2756): the capsule's segment marks them, and the
+/// How many tasks of the chat hold an end the owner has not seen (item 2756): the chat's ⋯ wears a dot for them, and the
 /// sheet each such row.
 public func unreadTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { $0.unread == true && !$0.own }.count

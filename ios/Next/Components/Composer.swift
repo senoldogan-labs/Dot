@@ -97,8 +97,7 @@ struct ComposerSuggestions: Sendable {
 }
 
 /// What the composer has to say (item 3809): why dictation cannot start or why the last recording ended early, and why
-/// Talk could not start or why it ended. The screen places it over everything that floats above the box (the capsule,
-/// the asks): between the capsule and the box it pushed the capsule up and read as part of neither. Reads the two
+/// Talk could not start or why it ended. The screen places it over everything that floats above the box. Reads the two
 /// sessions itself, so a change of theirs draws this and not the screen.
 struct ComposerNotices: View {
     let voice: VoiceInput
@@ -938,69 +937,32 @@ struct LinkLine: Equatable, Sendable {
     }
 }
 
-/// What the floating capsule says about the chat's work; a segment exists only while it has something to say. A run
-/// that simply works has no segment and the capsule no Stop (item 2105, the owner's word of 2026-11-28): the
-/// transcript's live line says it works, and the composer's button, with the field empty, is its Stop.
-struct WorkingSummary: Equatable, Sendable {
-    /// The chat's state while it is more than work: it waits on the owner (item 1769: never what the run does, which
-    /// the transcript's live line says); `nil` while the run simply works.
-    let status: ChatStatus?
-    /// Since when the run works, which the clock beside "Waiting on you" counts every second, whether events come or
-    /// not.
-    let since: Date?
-    let queued: Int
-    /// How the link to the Mac stands while it is not live, in the status's place (item 1931); `nil` while the chat is
-    /// live.
-    let link: LinkLine?
-    /// The chat's tasks that work or wait on the owner (item 2013), or ended unseen (`capsuleTaskCount`, item 2756); 0
-    /// hides the segment.
-    let tasks: Int
-    /// The chat's tasks whose end the owner has not seen (item 2756): the segment wears the unread dot.
-    let unreadTasks: Int
-    /// The Chats button (item 2722): how many of the bot's other chats work, wait on the owner or are unread; `nil` hides
-    /// the segment (a chat with no other chat to go to, or one that is not a bot's).
-    let chats: Int?
-    /// The chat's run drives a browser or the Mac, which the owner can watch (item 4039).
-    let live: Bool
-
-    /// The pill opens with the link's words or the status.
-    var leads: Bool { status != nil || link != nil }
-
-    var isEmpty: Bool { !leads && !live && queued == 0 && tasks == 0 && chats == nil }
-}
-
-/// The working capsule and the scroll-to-bottom circle in one glass container, so the two merge (plan §4.1, R-a §3).
-/// The capsule is one pill for everything about the chat's work, thin dividers between its segments (item 1880, the
-/// owner's reference app): "Waiting on you, 1m 50s" | watch live | queued | tasks | Chats. The plan and the helpers are lines of the ⋯
-/// menu (item 3999).
-/// A run that simply works has no segment and the pill no Stop (item 2105): the live line says it, the composer's
-/// button stops it. Each segment is its own button, at least 44 pt each way. It stays one line at the default text
-/// size: in words where they fit, else as their glyphs with the numbers (the smallest iPhone with every segment shown). No segment spins. At the accessibility sizes the segments stack, as glyphs.
+/// What may float over the composer (item 4163, the owner's word of 2026-12-25: as little as can be): how the link to the
+/// Mac stands while it is not live, and the way back to the newest message while the owner reads further up. What else
+/// stood there, the other chats, the queue, the tasks and the live picture, is in the chat's ⋯ menu; that a run waits on
+/// the owner is said by its card, the live line and the header.
 struct FloatingWorkingControl: View {
-    let summary: WorkingSummary
+    /// How the link to the Mac stands while it is not live (item 1931); `nil` while the chat is live.
+    let link: LinkLine?
     let showsScrollToBottom: Bool
     let openStatus: () -> Void
-    let openLive: () -> Void
-    let openQueue: () -> Void
-    let openTasks: () -> Void
-    let openChats: () -> Void
     let scrollToBottom: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: Space.xs) {
-                if !summary.isEmpty {
-                    if compact {
-                        capsule(glyphs: true)
-                    } else {
-                        // One line always: in words where they fit, else as glyphs (the smallest iPhone with every
-                        // segment shown).
-                        ViewThatFits(in: .horizontal) {
-                            capsule(glyphs: false)
-                            capsule(glyphs: true)
-                        }
+                if let link {
+                    Button(action: openStatus) {
+                        Text(link.words).textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, Space.s + Space.xxs)
+                            .frame(minWidth: Metric.hit, minHeight: Metric.hit)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .interactiveGlass(in: dynamicTypeSize.isAccessibilitySize ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule()))
+                    .accessibilityIdentifier("capsule.link")
                 }
                 if showsScrollToBottom {
                     Button(action: scrollToBottom) {
@@ -1016,122 +978,6 @@ struct FloatingWorkingControl: View {
                 }
             }
         }
-    }
-
-    private var compact: Bool { dynamicTypeSize.isAccessibilitySize }
-
-    /// The pill; with `glyphs`, the segments are their glyphs with the numbers, and the segments sit closer.
-    private func capsule(glyphs: Bool) -> some View {
-        let inset: CGFloat = glyphs ? Space.xs : Space.s
-        let layout: AnyLayout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        return layout {
-            if let link = summary.link {
-                segment(action: openStatus, label: link.words, inset: inset) {
-                    Text(link.words).textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityIdentifier("capsule.link")
-            } else if let status = summary.status {
-                // The status and its clock are drawn every second, whether events come or not: a clock drawn with
-                // the screen froze between events and jumped when they came (the owner's report of 2026-11-25). The
-                // ticks are counted from the run's start, never from `.now`: a schedule from `.now` began again at
-                // every drawing of the screen, so words streaming faster than once a second held the clock still.
-                TimelineView(.periodic(from: summary.since ?? .distantPast, by: 1)) { context in
-                    let clock: String? = summary.since.map { elapsedWords(from: $0, to: context.date) }
-                    segment(action: openStatus, label: [status.word, clock].compactMap { $0 }.joined(separator: ", "), inset: inset) {
-                        // A status that is not work (asks, failed) keeps its mark. The clock stands under it at the
-                        // accessibility sizes, where both do not fit beside each other.
-                        let line: AnyLayout =
-                            compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xxs + 1))
-                        line {
-                            StatusWord(status: status)
-                            if let clock {
-                                Text(clock).textRole(.label).foregroundStyle(Tone.tertiary).tabularNumbers().lineLimit(1).fixedSize()
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("capsule.status")
-                }
-            }
-            if summary.live {
-                if summary.leads { divider }
-                let words: String = String(localized: "Watch live", comment: "The capsule over the composer: opens the live picture of what the run does")
-                segment(action: openLive, label: words, inset: inset) {
-                    HStack(spacing: Space.xxs) {
-                        Image(systemName: "display")
-                        if !glyphs { Text(verbatim: words).lineLimit(1).fixedSize() }
-                    }
-                    .textRole(.label).fontWeight(.medium).foregroundStyle(Tone.secondary)
-                }
-                .accessibilityIdentifier("chat.watchLive")
-            }
-            if summary.queued > 0 {
-                if summary.leads || summary.live { divider }
-                segment(action: openQueue, label: String(localized: "\(summary.queued) queued", comment: "VoiceOver: the capsule segment of queued messages; the argument is their count"), inset: inset) {
-                    Label { Text(verbatim: "\(summary.queued)").lineLimit(1).fixedSize() } icon: { Image(systemName: "list.number") }.textRole(.label).fontWeight(.medium)
-                        .tabularNumbers().foregroundStyle(Tone.secondary)
-                }
-                .accessibilityIdentifier("capsule.queue")
-            }
-            if summary.tasks > 0 {
-                if summary.leads || summary.live || summary.queued > 0 { divider }
-                let words: String = String(localized: "\(summary.tasks) tasks", comment: "The capsule segment of the chat's tasks at work or waiting on the owner; the argument is their count")
-                let unread: String = String(localized: "task.unread", defaultValue: "Unread", comment: "Tasks sheet and capsule: a task whose end the owner has not seen")
-                segment(action: openTasks, label: summary.unreadTasks > 0 ? "\(words), \(unread)" : words, inset: inset) {
-                    HStack(spacing: Space.xxs) {
-                        Label {
-                            Text(verbatim: glyphs ? "\(summary.tasks)" : words).lineLimit(1).fixedSize()
-                        } icon: {
-                            Image(systemName: "square.stack")
-                        }
-                        .textRole(.label).fontWeight(.medium).tabularNumbers().foregroundStyle(Tone.secondary)
-                        // A task that ended unseen (item 2756): its chat's row is unread for it, and this is the way to it.
-                        if summary.unreadTasks > 0 { Circle().fill(Tone.action).frame(width: 8, height: 8) }
-                    }
-                }
-                .accessibilityIdentifier("capsule.tasks")
-            }
-            if let chats = summary.chats {
-                if summary.leads || summary.live || summary.queued > 0 || summary.tasks > 0 { divider }
-                let words: String = String(localized: "Chats", comment: "Title of the chat list")
-                let label: String =
-                    chats > 0
-                    ? String(localized: "Chats, \(chats) at work or unread", comment: "VoiceOver: the capsule's button of the bot's chats; the argument is how many of its other chats work, wait on the owner or are unread")
-                    : words
-                segment(action: openChats, label: label, inset: inset) {
-                    HStack(spacing: Space.xxs) {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                        if !glyphs { Text(verbatim: words).lineLimit(1).fixedSize() }
-                        if chats > 0 { Text(verbatim: "\(chats)").lineLimit(1).fixedSize().foregroundStyle(Tone.live) }
-                    }
-                    .textRole(.label).fontWeight(.medium).tabularNumbers().foregroundStyle(Tone.secondary)
-                }
-                .accessibilityIdentifier("capsule.chats")
-            }
-        }
-        .padding(.horizontal, Space.xxs)
-        .interactiveGlass(in: compact ? AnyShape(rounded(Radius.bubble)) : AnyShape(Capsule()))
-    }
-
-    @ViewBuilder private var divider: some View {
-        if !compact {
-            Rectangle().fill(Tone.separator).frame(width: 1, height: 14).accessibilityHidden(true)
-        }
-    }
-
-    private func segment<Label: View>(action: @escaping () -> Void, label: String, inset: CGFloat, @ViewBuilder content: () -> Label)
-        -> some View
-    {
-        Button(action: action) {
-            content()
-                .padding(.horizontal, inset)
-                .frame(minWidth: Metric.hit, minHeight: Metric.hit)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(.isButton)
     }
 }
 

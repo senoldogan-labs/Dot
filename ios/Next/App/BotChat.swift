@@ -435,7 +435,7 @@ private struct BotChatContent: View {
 }
 
 /// The header of a bot's chat: the pill and "⋯" beside the system's back button. The pill is always the bot's face and name: how the link stands
-/// is the capsule's, and only a lasting problem (the owner's report of 2026-11-27). Under the name one line says what the
+/// is told over the composer, and only a lasting problem (the owner's report of 2026-11-27). Under the name one line says what the
 /// bot is at, else what it is for (`headerLine`, item 3802), and the call stands beside "⋯", as in a messenger. `find`
 /// and `panels` are the chat's own (none on a bot with no chat). A group chat's pill is its team's faces and name, and opens its bots and chats
 /// (item 2277).
@@ -495,8 +495,10 @@ struct BotHeader: ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             HeaderControls(
                 call: call,
-                callLabel: String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name")
+                callLabel: String(localized: "Call \(chat.team?.record.name ?? chat.record.name)", comment: "Bot chat menu: starts a spoken conversation on a call screen; the argument is the bot's or group chat's name"),
+                marked: panels?.around.wearsDot ?? false
             ) {
+                if let panels { AroundMenuLines(around: panels.around) }
                 TaskMenuLines(stopTask: stopTask, sendResult: sendResult)
                 if chat.team == nil {
                     Button(action: chat.openProfile) { AppMenuLabel(String(localized: "View profile", comment: "Bot chat menu: opens the bot's profile"), systemImage: "person.crop.circle") }
@@ -568,7 +570,11 @@ struct TaskHeader: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
-            HeaderControls(call: call, callLabel: String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen")) {
+            HeaderControls(
+                call: call, callLabel: String(localized: "Call Dot", comment: "Chat menu: starts a spoken conversation with Dot on a call screen"),
+                marked: panels.around.wearsDot
+            ) {
+                AroundMenuLines(around: panels.around)
                 TaskMenuLines(stopTask: stopTask, sendResult: sendResult)
                 FindMenuLine(find: find)
                 PanelMenuLines(panels: panels)
@@ -588,6 +594,28 @@ struct HeaderPanels {
     let openHelpers: () -> Void
     let openGallery: () -> Void
     let openFiles: () -> Void
+    let around: AroundChat
+}
+
+/// What goes on around the chat, the first lines of its ⋯ menu (item 4163): it stood in a pill over the message box, which
+/// the owner wants clear.
+struct AroundChat {
+    /// How many of the owner's other chats work, wait on them or are unread; `nil` with no other chat to go to.
+    let chats: Int?
+    /// One of them waits on the owner or ended unseen: the ⋯ wears a dot.
+    let marked: Bool
+    let queued: Int
+    /// The chat's tasks that work, wait or ended unseen (item 2013), on a Mac that tells no rows of them.
+    let tasks: Int
+    let unreadTasks: Int
+    let openChats: () -> Void
+    let openQueue: () -> Void
+    let openTasks: () -> Void
+    /// The live picture of what the run drives (item 4039); `nil` while there is none.
+    let watchLive: (() -> Void)?
+
+    /// Whether the ⋯ wears its dot.
+    var wearsDot: Bool { marked || unreadTasks > 0 }
 }
 
 /// A face, a name and one line under it on glass: the middle of every chat's header but Dot's own with its mascot.
@@ -626,6 +654,8 @@ private struct HeaderPill<Face: View>: View {
 private struct HeaderControls<Lines: View>: View {
     let call: (() -> Void)?
     let callLabel: String
+    /// Something in the menu asks for the owner (`AroundChat.wearsDot`).
+    let marked: Bool
     @ViewBuilder let lines: () -> Lines
 
     var body: some View {
@@ -636,9 +666,17 @@ private struct HeaderControls<Lines: View>: View {
                     .accessibilityLabel(callLabel)
                     .accessibilityIdentifier("botChat.call")
             }
-            Menu(content: lines) { glyph("ellipsis") }
+            Menu(content: lines) {
+                glyph("ellipsis").overlay(alignment: .topTrailing) {
+                    // Clear of the three dots, whose fourth it looked like.
+                    if marked {
+                        Circle().fill(Tone.action).frame(width: 8, height: 8).padding(.top, Space.xs).padding(.trailing, Space.xxs)
+                    }
+                }
+            }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "More", comment: "VoiceOver: the ⋯ menu of a bot's chat"))
+                .accessibilityValue(marked ? String(localized: "Something in it waits for you or is unread", comment: "VoiceOver: the dot on a chat's ⋯ menu") : "")
                 .accessibilityIdentifier("botChat.menu")
         }
         .interactiveGlass(in: Capsule())
@@ -676,6 +714,45 @@ private struct FindMenuLine: View {
 
     var body: some View {
         Button(action: find) { AppMenuLabel(String(localized: "Find in chat", comment: "Bot chat menu: searches the open chat"), systemImage: "magnifyingglass") }
+    }
+}
+
+/// The first lines of the ⋯ menu: the other chats, the live picture, what waits in the queue and, from an older Mac, the
+/// tasks (item 4163). A line stands only while it leads somewhere.
+private struct AroundMenuLines: View {
+    let around: AroundChat
+
+    var body: some View {
+        if let chats = around.chats {
+            let title: String = String(localized: "Chats", comment: "Title of the chat list")
+            let detail: String? = chats > 0
+                ? String(localized: "\(chats) at work or unread", comment: "Chat menu, under Chats: how many of the other chats work, wait on the owner or are unread") : nil
+            line(title, detail: detail, systemImage: "bubble.left.and.bubble.right", identifier: "chat.chats", action: around.openChats)
+        }
+        if let watchLive = around.watchLive {
+            line(
+                String(localized: "Watch live", comment: "Chat menu: opens the live picture of what the run does"), detail: nil,
+                systemImage: "display", identifier: "chat.watchLive", action: watchLive)
+        }
+        if around.queued > 0 {
+            line(
+                String(localized: "Queued", comment: "Title of the queue sheet"), detail: around.queued.formatted(), systemImage: "list.number",
+                identifier: "chat.queue", action: around.openQueue)
+        }
+        if around.tasks > 0 {
+            line(
+                String(localized: "This chat's tasks", comment: "Title of the sheet of a chat's tasks"), detail: around.tasks.formatted(),
+                systemImage: "square.stack", identifier: "chat.tasks", action: around.openTasks)
+        }
+        if around.chats != nil || around.watchLive != nil || around.queued > 0 || around.tasks > 0 { Divider() }
+    }
+
+    private func line(_ title: String, detail: String?, systemImage: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if let detail { AppMenuDetailLabel(title, detail: detail, systemImage: systemImage) } else { AppMenuLabel(title, systemImage: systemImage) }
+        }
+        .accessibilityLabel(detail.map { menuLineWords(title, detail: $0) } ?? title)
+        .accessibilityIdentifier(identifier)
     }
 }
 
