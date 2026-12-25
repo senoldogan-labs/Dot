@@ -6054,6 +6054,12 @@ class BrowserSession:
             if step.moved == "frame":
                 # The page itself stayed, status and all; the run is told what the step moved (item 4141).
                 add_note(tab, "went back in a frame in the page; the page itself stayed where it was")
+            elif step.moved == "stayed":
+                add_note(
+                    tab,
+                    f"the page stayed where it was ({step.why or 'nothing moved'}); the step back was "
+                    "not taken, so going back again tries the same earlier page",
+                )
             else:
                 tab.status = step.status
             # The step went through: a page that does not settle after it is said, not failed, as a run told only
@@ -6068,8 +6074,11 @@ class BrowserSession:
             except BrowserError as error:
                 # So is a page that cannot be read (item 4222). A connection that broke is no such: its tab is gone.
                 raise BrowserError(
-                    f"went back one step, but reading the page failed: {error.message}; "
-                    "do not go back again, read the page again",
+                    f"{'the page stayed where it was' if step.moved == 'stayed' else 'went back one step'}, but "
+                    f"reading the page failed: {error.message}; "
+                    + (
+                        "read the page again" if step.moved == "stayed" else "do not go back again, read the page again"
+                    ),
                     error.context,
                 ) from error
             return view if unsettled is None else view.model_copy(update={"notes": (*view.notes, unsettled)})

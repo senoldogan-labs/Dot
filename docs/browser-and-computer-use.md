@@ -272,7 +272,9 @@ Both modes share what follows.
   that went through, the error names the steps that did and says not to repeat them (item 800); so does the error of
   a page that landed on a forbidden address after them (item 2525). When `browser_back` has moved one step but reading
   the page fails, it says the step was taken, gives the read error and says to read the page again instead of going back
-  again; a landing refusal is still raised as it was (item 4222). What `browser_act` looks at once the steps' results
+  again; a landing refusal is still raised as it was (item 4222). When the earlier page answers with no content or starts a
+  download, the tab stays where it is: the run is told so at once, and that going back again tries the same page
+  (item 4230). What `browser_act` looks at once the steps' results
   are in (the second try of an unchanged click and the read after it, and the typed check of `expect`) cannot replace
   them: a failure there is a warning above the results that says not to repeat the steps (item 3705); a forbidden
   address is still refused, with the steps named. A step that went out and whose page cannot be
