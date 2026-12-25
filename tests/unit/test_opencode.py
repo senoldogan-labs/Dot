@@ -697,9 +697,9 @@ def test_a_call_asked_about_twice_keeps_only_what_its_last_ask_was_let_through_f
         tainted=False,
     )
     call: _Call = _Call(announced=True)
-    call.asked(folder)
+    call.asked(folder, ("/tmp/x",), Path("/tmp"))
     call.decision = let_through
-    call.asked(edit)
+    call.asked(edit, ("/tmp/x/a.md",), Path("/tmp"))
     refused: ToolSeen = ToolSeen(
         call_id="call-2",
         message_id="message-1",
@@ -727,3 +727,147 @@ def test_a_link_the_confined_agent_put_in_place_of_its_folder_is_replaced_not_fo
     asyncio.run(_prepared_home(home))
     assert (home / "data").is_dir() and not (home / "data").is_symlink()
     assert token.read_text(encoding="utf-8") == "secret"
+
+
+def test_a_completed_patch_excludes_only_proven_removed_paths() -> None:
+    workspace = Path("/work")
+    old, new = "/work/old.txt", "/work/new.txt"
+    from_inside, moved_out = "/work/from-inside.txt", "/outside/moved-out.txt"
+    from_outside, moved_in = "/outside/from-outside.txt", "/work/moved-in.txt"
+    kept, deleted, gone = "/work/kept.txt", "/work/deleted.txt", "/work/gone-after-add.txt"
+    same_a, same_b, added = "/work/a/same.txt", "/work/b/same.txt", "/work/added.txt"
+    recreated = "/work/recreated.txt"
+    paths = (
+        old,
+        new,
+        from_inside,
+        moved_out,
+        from_outside,
+        moved_in,
+        kept,
+        deleted,
+        gone,
+        same_a,
+        same_b,
+        added,
+        recreated,
+    )
+    targets = "\n".join(paths)
+
+    def resource(path: str) -> str:
+        location = Path(path)
+        return str(location.relative_to(workspace)) if location.is_relative_to(workspace) else path
+
+    action = ActionInfo(
+        tool="opencode_edit", kind="write", risk="medium", summary="Edit files", target=targets, flags=()
+    )
+    decision = StepDecision(
+        verdict="ask",
+        source="preset",
+        reason="test",
+        rule_id=None,
+        answered_by="user",
+        preset="balanced",
+        tainted=False,
+    )
+    operations = (
+        (old, old, "modified"),
+        (old, new, "modified"),
+        (from_inside, moved_out, "modified"),
+        (from_outside, moved_in, "modified"),
+        (kept, kept, "modified"),
+        (deleted, deleted, "modified"),
+        (deleted, deleted, "deleted"),
+        (gone, gone, "added"),
+        (gone, gone, "deleted"),
+        (same_a, same_a, "deleted"),
+        (same_b, same_b, "modified"),
+        (added, added, "added"),
+        (recreated, recreated, "deleted"),
+        (recreated, recreated, "added"),
+    )
+    files = [
+        {"file": resource(dest), "status": status, "patch": f"Index: {source}\n"} for source, dest, status in operations
+    ]
+    seen = read_event(
+        {
+            "type": "session.tool.success",
+            "data": {
+                "sessionID": _SESSION,
+                "assistantMessageID": "message",
+                "id": "call",
+                "metadata": {"files": files},
+            },
+        },
+        _SESSION,
+    )
+    assert isinstance(seen, ToolSeen)
+    call = _Call()
+    call.asked(action, tuple(resource(path) for path in paths), workspace)
+    call.decision = decision
+    result = step_result(seen, "opencode_patch", call, "", 0.0, False, ())
+    assert result["target"] == targets
+    assert result.get("written_target") == "\n".join((new, moved_out, moved_in, kept, same_b, added, recreated))
+    unmapped = seen.model_copy(
+        update={
+            "patch_paths": (*seen.patch_paths, ("/work/unasked.txt", "unasked.txt", "added")),
+        }
+    )
+    assert "written_target" not in step_result(unmapped, "opencode_patch", call, "", 0.0, False, ())
+    unseen = read_event(
+        {
+            "type": "session.tool.success",
+            "data": {"sessionID": _SESSION, "assistantMessageID": "message", "id": "call"},
+        },
+        _SESSION,
+    )
+    assert isinstance(unseen, ToolSeen)
+    assert "written_target" not in step_result(unseen, "opencode_patch", call, "", 0.0, False, ())
+    delete_only = read_event(
+        {
+            "type": "session.tool.success",
+            "data": {
+                "sessionID": _SESSION,
+                "assistantMessageID": "message",
+                "id": "call",
+                "metadata": {
+                    "files": [{"file": resource(deleted), "status": "deleted", "patch": f"Index: {deleted}\n"}]
+                },
+            },
+        },
+        _SESSION,
+    )
+    assert isinstance(delete_only, ToolSeen)
+    call.asked(action.model_copy(update={"target": deleted}), (resource(deleted),), workspace)
+    call.decision = decision
+    result = step_result(delete_only, "opencode_patch", call, "", 0.0, False, ())
+    assert result["target"] == deleted and result.get("written_target") == ""
+    call.asked(action, ("wrong",), workspace)
+    call.decision = decision
+    assert "written_target" not in step_result(seen, "opencode_patch", call, "", 0.0, False, ())
+    # Synthetic pre-action resolution: two distinct resource spellings point at the same target.
+    alias = "/work/kept-link.txt"
+    aliased = read_event(
+        {
+            "type": "session.tool.success",
+            "data": {
+                "sessionID": _SESSION,
+                "assistantMessageID": "message",
+                "id": "call",
+                "metadata": {
+                    "files": [
+                        {"file": resource(kept), "status": "modified", "patch": f"Index: {kept}\n"},
+                        {"file": resource(alias), "status": "deleted", "patch": f"Index: {alias}\n"},
+                    ]
+                },
+            },
+        },
+        _SESSION,
+    )
+    assert isinstance(aliased, ToolSeen)
+    duplicate_target = f"{kept}\n{kept}"
+    call.asked(action.model_copy(update={"target": duplicate_target}), (resource(kept), resource(alias)), workspace)
+    call.decision = decision
+    aliased_result = step_result(aliased, "opencode_patch", call, "", 0.0, False, ())
+    assert aliased_result["target"] == duplicate_target
+    assert "written_target" not in aliased_result

@@ -54,6 +54,7 @@ class ToolSeen(FrozenModel):
     error: str
     started_ms: int | None
     ended_ms: int | None
+    patch_paths: tuple[tuple[str, str, str], ...] = ()  # source absolute, resource, status
 
 
 class StepStarted(FrozenModel):
@@ -158,6 +159,26 @@ def _piece(data: JsonObject, kind: PieceKind) -> Piece | None:
     return Piece(part_id=f"{kind}:{get_int(data, 'ordinal')}", message_id=message_id, text=get_str(data, "delta"))
 
 
+def _patch_paths(data: JsonObject) -> tuple[tuple[str, str, str], ...]:
+    paths: list[tuple[str, str, str]] = []
+    for entry in get_list(get_obj(data, "metadata"), "files"):
+        if not isinstance(entry, dict):
+            return ()
+        resource, status = get_str(entry, "file"), get_str(entry, "status")
+        header, sep, _ = get_str(entry, "patch")[:4096].partition("\n")
+        if (
+            not resource
+            or resource.splitlines() != [resource]
+            or "\0" in resource
+            or status not in ("added", "modified", "deleted")
+        ):
+            return ()
+        if not sep or not header.startswith("Index: /") or "\0" in header:
+            return ()
+        paths.append((header.removeprefix("Index: "), resource, status))
+    return tuple(paths)
+
+
 def _tool(data: JsonObject, status: ToolStatus, created: int | None) -> ToolSeen | None:
     call_id: str = get_str(data, "id")
     message_id: str = get_str(data, "assistantMessageID")
@@ -176,6 +197,7 @@ def _tool(data: JsonObject, status: ToolStatus, created: int | None) -> ToolSeen
         error=get_str(get_obj(data, "error"), "message") if status == "error" else "",
         started_ms=created if status == "running" else None,
         ended_ms=created if status in ("completed", "error") else None,
+        patch_paths=_patch_paths(data) if status == "completed" else (),
     )
 
 

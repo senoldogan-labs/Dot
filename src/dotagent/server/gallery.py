@@ -139,7 +139,9 @@ def _tool_records(event: EventRecord, run: str) -> Iterator[_Record]:
     elif receipt.kind == "write":
         # One record a path: a call that wrote several files (a patch of two) holds them all in its
         # target, a line each (``written_paths``, as the files search reads them).
-        for path in written_paths(receipt.target):
+        written = event.data.get("written_target")
+        target = written if receipt.tool == "opencode_patch" and isinstance(written, str) else receipt.target
+        for path in written_paths(target):
             # A redacted action target ("***") is not a path the tool wrote.
             if "\0" not in path and "***" not in path and Path(path).is_absolute():
                 yield _Record("path", path, run, message, event.ts, path=path)
