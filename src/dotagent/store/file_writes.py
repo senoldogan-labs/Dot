@@ -24,6 +24,10 @@ FILE_WRITE_TOOLS: tuple[str, ...] = (
 LEGACY_FILE_WRITE_TOOLS: tuple[str, ...] = ("opencode_multiedit",)
 # The list as SQL words for an ``IN (...)``: this module's own names, never a caller's.
 FILE_WRITE_TOOLS_SQL: str = ", ".join(f"'{tool}'" for tool in FILE_WRITE_TOOLS)
+FILE_RESULT_TARGET_SQL: str = (
+    "CASE WHEN json_extract(data, '$.tool') = 'opencode_patch' AND json_type(data, '$.written_target') = 'text'"
+    " THEN json_extract(data, '$.written_target') ELSE json_extract(data, '$.target') END"
+)
 
 
 def written_paths(target: str) -> tuple[str, ...]:

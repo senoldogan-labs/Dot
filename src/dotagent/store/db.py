@@ -62,7 +62,7 @@ from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.embedding_identity import MODEL_KEY, EmbeddingEpoch, MemoryEmbedding, StoreVector
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
 from dotagent.store.failed import failed_result_sql
-from dotagent.store.file_writes import FILE_WRITE_TOOLS_SQL, written_paths
+from dotagent.store.file_writes import FILE_RESULT_TARGET_SQL, FILE_WRITE_TOOLS_SQL, written_paths
 from dotagent.store.kinds import KindBy, MemoryKind, rule_kind
 from dotagent.store.memory_vectors import VectorRows, compact_vector, compact_vectors
 from dotagent.store.models import (
@@ -494,14 +494,14 @@ _ATTACHED_FILES: str = (
     " ORDER BY ts DESC LIMIT ?) AS events, json_each(events.data, '$.files') AS file ORDER BY events.ts DESC"
 )
 # A call that names no path (a ``patch``, whose input is its ``patchText``) is kept too: the paths it
-# wrote stand in its result's target, which ``_WRITES_DONE`` reads and ``written_paths`` splits.
+# wrote stand in its result's target, less positively confirmed removals (``FILE_RESULT_TARGET_SQL``).
 _WRITE_CALLS: str = (
     "SELECT run_id, ts, json_extract(data, '$.call_id') AS call_id,"
     " json_extract(data, '$.args.path') AS path FROM events"
     f" WHERE {_FILE_WRITES} ORDER BY ts DESC, id DESC LIMIT ?"
 )
 _WRITES_DONE: str = (
-    "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts, json_extract(data, '$.target') AS target"
+    f"SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts, {FILE_RESULT_TARGET_SQL} AS target"
     f" FROM events WHERE {_FILE_SUCCESSES} AND ts >= ? ORDER BY ts, id"
 )
 
@@ -7250,7 +7250,7 @@ class Store:
             " UNION SELECT helper.id FROM runs AS helper JOIN family"
             " ON helper.parent_run_id = family.id WHERE helper.thread_id != ? AND helper.rewound_at IS NULL)"
             " SELECT e.run_id AS run_id, e.kind AS kind, json_extract(e.data, '$.call_id') AS call_id,"
-            " json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target,"
+            f" json_extract(e.data, '$.tool') AS tool, {FILE_RESULT_TARGET_SQL} AS target,"
             " json_extract(e.data, '$.args.cwd') AS cwd"
             " FROM family CROSS JOIN events AS e ON e.run_id = family.id"
             f" WHERE json_extract(e.data, '$.tool') IN ('read_file', {FILE_WRITE_TOOLS_SQL}, 'generate_image',"
@@ -7261,7 +7261,7 @@ class Store:
             " AND COALESCE(json_extract(e.data, '$.ran'), 1) = 1"
             " AND COALESCE(json_extract(e.data, '$.refused'), 0) = 0"
             " AND COALESCE(json_extract(e.data, '$.steered'), 0) = 0"
-            " AND json_extract(e.data, '$.target') != '' END"
+            f" AND {FILE_RESULT_TARGET_SQL} != '' END"
             " ORDER BY e.id DESC",
             (thread_id, thread_id),
         )

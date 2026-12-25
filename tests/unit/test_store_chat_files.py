@@ -190,7 +190,7 @@ async def test_a_file_the_other_engines_write_tool_wrote_is_found_by_the_search(
 
 async def test_the_files_a_patch_of_two_files_wrote_are_found_by_the_search(tmp_path: Path) -> None:
     """Item 4250: a patch call names no path -- its input is its patchText -- so the search reads the
-    paths from its result's target, where they stand a line each, and finds both files."""
+    paths from its verified written_target, where they stand a line each, and finds both files."""
     store = await Store.open(tmp_path / "store.db", tmp_path / "images")
     try:
         run = await _file_run(store)
@@ -207,12 +207,53 @@ async def test_the_files_a_patch_of_two_files_wrote_are_found_by_the_search(tmp_
                 "call_id": "p",
                 "ok": True,
                 "kind": "write",
-                "target": "/work/patch-one.txt\n/work/patch-two.txt",
+                "target": (
+                    "/work/patch-one.txt\n/work/patch-two.txt\n/work/patch-deleted.txt\n/work/patch-moved-from.txt"
+                ),
+                "written_target": "/work/patch-one.txt\n/work/patch-two.txt",
+            },
+        )
+        await store.add_event(
+            run.id,
+            "tool_call",
+            {"tool": "opencode_patch", "call_id": "legacy", "args": {"patchText": "*** Begin Patch\n*** End Patch"}},
+        )
+        await store.add_event(
+            run.id,
+            "tool_result",
+            {
+                "tool": "opencode_patch",
+                "call_id": "legacy",
+                "ok": True,
+                "kind": "write",
+                "target": "/work/patch-legacy.txt",
+            },
+        )
+        await store.add_event(
+            run.id,
+            "tool_call",
+            {"tool": "opencode_patch", "call_id": "deletion", "args": {"patchText": "*** Begin Patch\n*** End Patch"}},
+        )
+        await store.add_event(
+            run.id,
+            "tool_result",
+            {
+                "tool": "opencode_patch",
+                "call_id": "deletion",
+                "ok": True,
+                "kind": "write",
+                "target": "/work/patch-deletion-only.txt",
+                "written_target": "",
             },
         )
         assert {x.path for x in await store.search_chat_files(("patch",), 30)} == {
             "/work/patch-one.txt",
             "/work/patch-two.txt",
+            "/work/patch-legacy.txt",
         }
+        assert [(call.tool, call.target) for call in await store.thread_file_targets(run.thread_id)] == [
+            ("opencode_patch", "/work/patch-legacy.txt"),
+            ("opencode_patch", "/work/patch-one.txt\n/work/patch-two.txt"),
+        ]
     finally:
         await store.close()

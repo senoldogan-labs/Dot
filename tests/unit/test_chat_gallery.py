@@ -453,7 +453,7 @@ async def test_a_file_the_other_engines_write_tool_wrote_stands_in_the_gallery(t
 
 
 async def test_both_files_of_a_patch_stand_in_the_gallery(tmp_path: Path) -> None:
-    """Item 4250: a patch of two files holds both paths in its result's target, a line each; the
+    """Item 4250: a patch of two files holds both confirmed paths in written_target, one a line; the
     gallery shows one record a path, and a chat whose only files came from the patch opens on them
     instead of answering that none of its files can be opened any more."""
     store = await Store.open(tmp_path / "db", tmp_path / "images")
@@ -470,14 +470,34 @@ async def test_both_files_of_a_patch_stand_in_the_gallery(tmp_path: Path) -> Non
             {
                 "tool": "opencode_patch",
                 "kind": "write",
-                "target": f"{one}\n{two}",
+                "target": f"{one}\n{two}\n{workspace / 'patch-deleted.txt'}\n{workspace / 'patch-moved-from.txt'}",
+                "written_target": f"{one}\n{two}",
+                "ok": True,
+                "ran": True,
+            },
+        )
+        legacy = workspace / "patch-legacy.txt"
+        legacy.write_text("Legacy")
+        await store.add_event(
+            ours.id,
+            "tool_result",
+            {"tool": "opencode_patch", "kind": "write", "target": str(legacy), "ok": True, "ran": True},
+        )
+        await store.add_event(
+            ours.id,
+            "tool_result",
+            {
+                "tool": "opencode_patch",
+                "kind": "write",
+                "target": str(workspace / "patch-deletion-only.txt"),
+                "written_target": "",
                 "ok": True,
                 "ran": True,
             },
         )
         records = await Gallery(store, workspace).records(ours.thread_id)
-        assert {Path(record.path).name for record in records} == {"patch-one.txt", "patch-two.txt"}
+        assert {Path(record.path).name for record in records} == {"patch-one.txt", "patch-two.txt", "patch-legacy.txt"}
         page = await Gallery(store, workspace).list_gallery(ours.thread_id)
-        assert {item.name for item in page.items} == {"patch-one.txt", "patch-two.txt"}
+        assert {item.name for item in page.items} == {"patch-one.txt", "patch-two.txt", "patch-legacy.txt"}
     finally:
         await store.close()
