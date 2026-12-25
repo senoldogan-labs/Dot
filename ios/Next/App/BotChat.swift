@@ -602,20 +602,16 @@ struct HeaderPanels {
 struct AroundChat {
     /// How many of the owner's other chats work, wait on them or are unread; `nil` with no other chat to go to.
     let chats: Int?
-    /// One of them waits on the owner or ended unseen: the ⋯ wears a dot.
-    let marked: Bool
+    /// Another chat or a listed sibling task waits on the owner or ended unseen.
+    let wearsDot: Bool
     let queued: Int
     /// The chat's tasks that work, wait or ended unseen (item 2013), on a Mac that tells no rows of them.
     let tasks: Int
-    let unreadTasks: Int
     let openChats: () -> Void
     let openQueue: () -> Void
     let openTasks: () -> Void
     /// The live picture of what the run drives (item 4039); `nil` while there is none.
     let watchLive: (() -> Void)?
-
-    /// Whether the ⋯ wears its dot.
-    var wearsDot: Bool { marked || unreadTasks > 0 }
 }
 
 /// A face, a name and one line under it on glass: the middle of every chat's header but Dot's own with its mascot.

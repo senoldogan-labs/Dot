@@ -38,10 +38,13 @@ public func capsuleTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits || ($0.unread == true && !$0.own) }.count
 }
 
-/// How many tasks of the chat hold an end the owner has not seen (item 2756): the chat's ⋯ wears a dot for them, and the
-/// sheet each such row.
-public func unreadTaskCount(_ tasks: TasksView?) -> Int {
-    (tasks?.tasks ?? []).filter { $0.unread == true && !$0.own }.count
+/// A sibling listed in the menu waits for the owner or has an unseen end. A blocked run still has the task state
+/// "working" on the Mac; ordinary work alone does not mark the menu.
+public func tasksMarkMenu(_ tasks: TasksView?, open: String) -> Bool {
+    (tasks?.tasks ?? []).contains { task in
+        !task.own && task.threadId != open
+            && (task.unread == true || task.state == "waits" || (task.state == "working" && task.status == "blocked"))
+    }
 }
 
 /// The tasks on screen whose end the owner has not seen (item 2756): the lane whose own screen it is, or every task of a
