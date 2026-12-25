@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import JsonValue
@@ -20,6 +20,17 @@ class DotError(Exception):
     def __str__(self) -> str:
         rendered: str = json.dumps(self.context, ensure_ascii=False, default=str)
         return f"{self.message} | context={rendered}"
+
+    def __reduce__(self) -> tuple[Callable[..., DotError], tuple[object, ...]]:
+        """An error a process of Dot's hands to another arrives as it was (item 4179). Python makes one again from its
+        ``args`` alone, which hold no context, and what several kinds are made from is not even a message."""
+        return _as_it_was, (type(self), self.args, self.__dict__)
+
+
+def _as_it_was(kind: type[DotError], args: tuple[object, ...], held: dict[str, object]) -> DotError:
+    error: DotError = kind.__new__(kind, *args)
+    error.__dict__.update(held)
+    return error
 
 
 class ConfigError(DotError):

@@ -9,7 +9,10 @@ import asyncio
 import json
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Iterator, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import aclosing
+from multiprocessing import get_context
 from pathlib import Path
 
 from dotagent.cli_commands import (
@@ -25,7 +28,8 @@ from dotagent.cli_commands import (
 )
 from dotagent.config import AppConfig, load_default_config, load_user_config
 from dotagent.core.errors import ConfigError, InvalidValueError
-from dotagent.core.paths import db_path, evals_dir, screenshots_dir
+from dotagent.core.logs import configure_logging
+from dotagent.core.paths import db_path, evals_dir, log_dir, screenshots_dir
 from dotagent.evals.audit import catalog_problems, gate_profile, task_problems
 from dotagent.evals.case_audit import case_problems, tool_texts
 from dotagent.evals.catalog import all_tasks, select_gate, select_tasks
@@ -77,6 +81,7 @@ from dotagent.evals.types import EvalTask
 from dotagent.evals.weekly import WeeklyBudget, WeeklyLimitReached
 from dotagent.llm.claude_code import CLAUDE_CODE_PROVIDER
 from dotagent.llm.router import parse_model_ref
+from dotagent.secrets import mask_filled
 from dotagent.store.db import Store
 from dotagent.tools.shell import child_env, read_login_env
 
@@ -169,6 +174,43 @@ def checked_tasks() -> tuple[EvalTask, ...]:
     return (*all_tasks(), *speed_tasks(), *state_tasks(), *gate_tasks())
 
 
+# How many tasks are proved at once (item 4179), each in a process of its own, since the home and the keys of an attempt
+# are its whole process's. They wait more than they work (three quarters of the time, one after the other).
+_PROVED_AT_ONCE: int = 4
+
+
+def _prover_starts() -> None:
+    configure_logging("info", False, log_dir() / "dotx.log", mask_filled)
+
+
+def _proved_here(task: EvalTask, login_env: dict[str, str], env: dict[str, str]) -> list[str]:
+    """:func:`_task_problems` in a process that proves one task at a time."""
+    return asyncio.run(_task_problems(task, eval_config(load_default_config()), login_env, env))
+
+
+async def _proofs(
+    tasks: Sequence[EvalTask], login_env: dict[str, str], env: dict[str, str]
+) -> AsyncGenerator[list[str]]:
+    """What is wrong with each of ``tasks``, in their order, proved side by side. A process gets a task only once it is
+    free to begin it, so that an error or a Ctrl+C ends with the tasks at work, which clean up after themselves."""
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    free: asyncio.Semaphore = asyncio.Semaphore(_PROVED_AT_ONCE)
+    with ProcessPoolExecutor(_PROVED_AT_ONCE, get_context("spawn"), _prover_starts) as pool:
+
+        async def proved(task: EvalTask) -> list[str]:
+            async with free:
+                return await loop.run_in_executor(pool, _proved_here, task, login_env, env)
+
+        proving: list[asyncio.Task[list[str]]] = [asyncio.create_task(proved(task)) for task in tasks]
+        try:
+            for proof in proving:
+                yield await proof
+        finally:
+            for proof in proving:
+                proof.cancel()
+            await asyncio.gather(*proving, return_exceptions=True)
+
+
 async def cmd_eval_check(command: EvalCheckCommand) -> int:
     config: AppConfig = eval_config(load_default_config())
     tasks: tuple[EvalTask, ...] = checked_tasks()
@@ -176,12 +218,14 @@ async def cmd_eval_check(command: EvalCheckCommand) -> int:
     env: dict[str, str] = child_env(login_env, config.shell.pass_env)
     broken: list[str] = list(catalog_problems(tasks))
     sys.stdout.write(f"Checking {len(tasks)} tasks against their reference solutions. No model is called.\n")
-    for task in tasks:
-        problems: list[str] = await _task_problems(task, config, login_env, env)
-        sys.stdout.write(f"  {'ok  ' if not problems else 'FAIL'} {task.id}\n")
-        for problem in problems:
-            sys.stdout.write(f"       {problem}\n")
-        broken.extend(f"{task.id}: {problem}" for problem in problems)
+    remaining: Iterator[EvalTask] = iter(tasks)
+    async with aclosing(_proofs(tasks, login_env, env)) as proofs:
+        async for problems in proofs:
+            task: EvalTask = next(remaining)
+            sys.stdout.write(f"  {'ok  ' if not problems else 'FAIL'} {task.id}\n")
+            for problem in problems:
+                sys.stdout.write(f"       {problem}\n")
+            broken.extend(f"{task.id}: {problem}" for problem in problems)
     broken.extend(_rule_case_problems())
     if broken:
         sys.stdout.write(f"{len(broken)} problems found.\n")
