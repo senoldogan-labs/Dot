@@ -5,6 +5,10 @@ import Foundation
 
 private struct AwayMarkBody: Encodable { let until: Double }
 private struct EnabledBody: Encodable { let enabled: Bool }
+private struct WatcherEditBody: Encodable {
+    let revision: String
+    let choices: WatcherRequest
+}
 private struct TodoBody: Encodable {
     let title: String
     let why: String
@@ -104,9 +108,14 @@ extension DaemonAPI {
         try await send("POST", "/api/watchers", body: Self.json(request))
     }
 
-    /// Changes a watcher: the whole of its choices.
-    public func changeWatcher(_ id: String, _ request: WatcherRequest) async throws(DaemonRequestError) -> WatcherView {
-        try await send("PATCH", "/api/watchers/\(id)", body: Self.json(request))
+    /// Only the switch, independent of the row's possibly stale choices.
+    public func setWatcherEnabled(_ id: String, enabled: Bool) async throws(DaemonRequestError) -> WatcherView {
+        try await send("PATCH", "/api/watchers/\(id)", body: Self.json(EnabledBody(enabled: enabled)))
+    }
+
+    /// The Mac compares the opened form's choices before replacing any of them.
+    public func changeWatcher(_ id: String, revision: String, choices: WatcherRequest) async throws(DaemonRequestError) -> WatcherView {
+        try await send("PATCH", "/api/watchers/\(id)", body: Self.json(WatcherEditBody(revision: revision, choices: choices)))
     }
 
     /// Deletes a watcher; answers what was deleted. The chats of the runs it started stay.

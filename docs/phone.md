@@ -1849,8 +1849,10 @@ Pull down to refresh all sections. Activity also refreshes on lifecycle events a
 - **Dot comes to you**: the morning brief and the evening check-in with their switches, **Time and days** (`PUT
   /api/brief`, `PUT /api/checkin`; the brief's own lines too, item 3857), the brief's Write one now (`POST
   /api/schedules/{id}/run`) and the last one's chat; **On its own** (`/api/initiative`: the switch, the list with Remove and Again, a thing added);
-  **Watchers** (`GET /api/watchers`, each with how its looks go and its switch, sent whole with `PATCH
-  /api/watchers/{id}`). The form of a watcher names under it what Add or Save still waits for. Without a signed-in
+  **Watchers** (`GET /api/watchers`, each with how its looks go and its switch). The switch sends only `enabled` to `PATCH /api/watchers/{id}`. An edit saves
+  against the choices the form opened on. If those choices changed elsewhere, the form stays open without saving;
+  reopen it from a refreshed list to edit the latest choices. A Mac from before item 4195 tells no
+  revision: the phone changes nothing there and asks for the Mac to be updated. The form of a watcher names under it what Add or Save still waits for. Without a signed-in
   account, or without GitHub, it offers **Connect apps**, which opens over it and leaves what was typed (item 3696).
 
 ### A chat kept in sync: views, revisions and streams (item 1686)

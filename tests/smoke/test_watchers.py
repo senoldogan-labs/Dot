@@ -1216,7 +1216,7 @@ async def test_the_routes_make_list_change_and_delete_a_watcher(
     made: JsonObject = await _make(client)
     assert set(made) == {
         "id", "name", "kind", "enabled", "account", "words", "minutes", "action", "goal", "check", "created_at",
-        "primed", "looked_at", "next_look_at", "error", "error_at", "last", "told",
+        "revision", "primed", "looked_at", "next_look_at", "error", "error_at", "last", "told",
     }  # fmt: skip
     assert (made["primed"], made["looked_at"], made["error"], made["told"]) == (False, None, None, 0)
     assert (await client.get("/api/watchers")).json() == [made]
@@ -1227,17 +1227,20 @@ async def test_the_routes_make_list_change_and_delete_a_watcher(
     assert looked["primed"] is True and looked["looked_at"] is not None
     # Changing the words keeps what it handled; changing the account starts it afresh.
     whole: JsonObject = {k: made[k] for k in ("name", "kind", "account", "words", "minutes", "action", "goal")}
-    words: httpx.Response = await client.patch(f"/api/watchers/{made['id']}", json={**whole, "words": "the visa"})
+    words: httpx.Response = await client.patch(
+        f"/api/watchers/{made['id']}", json={"revision": looked["revision"], "choices": {**whole, "words": "the visa"}}
+    )
     assert words.status_code == 200 and words.json()["words"] == "the visa" and words.json()["primed"] is True
     elsewhere: httpx.Response = await client.patch(
-        f"/api/watchers/{made['id']}", json={**whole, "account": "ada@outlook.com"}
+        f"/api/watchers/{made['id']}",
+        json={"revision": words.json()["revision"], "choices": {**whole, "account": "ada@outlook.com"}},
     )
     assert elsewhere.json()["primed"] is False and elsewhere.json()["account"] == "ada@outlook.com"
     # Switched off it does not look and shows no next time; switched on it looks at once.
-    off: httpx.Response = await client.patch(f"/api/watchers/{made['id']}", json={**whole, "enabled": False})
+    off: httpx.Response = await client.patch(f"/api/watchers/{made['id']}", json={"enabled": False})
     assert off.json()["enabled"] is False and off.json()["next_look_at"] is None
     assert await look_due(runtime, manager, NOW + 10_000) == 0
-    await client.patch(f"/api/watchers/{made['id']}", json={**whole, "enabled": True})
+    await client.patch(f"/api/watchers/{made['id']}", json={"enabled": True})
     assert await look_due(runtime, manager, NOW + 10_000) == 1
     # Deleted, it is gone, and the second delete and the unknown ones are 404.
     gone: httpx.Response = await client.delete(f"/api/watchers/{made['id']}")

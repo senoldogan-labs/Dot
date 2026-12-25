@@ -31753,6 +31753,17 @@
         }
       }
     },
+    "a watcher change is already in progress. Try again.": {
+      "comment": "Watcher edit: another save is pending; follows “That did not work: ”",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bir izleyici değişikliği devam ediyor. Tekrar dene."
+          }
+        }
+      }
+    },
     "a work order": {
       "comment": "Manager review: a work order whose title is not shown",
       "localizations": {
@@ -32833,6 +32844,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "sesin biçimi oluşturulamadı"
+          }
+        }
+      }
+    },
+    "the watcher changed. Close this form, refresh the list and reopen it.": {
+      "comment": "Watcher edit: conflict; follows “That did not work: ”",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "izleyici değişti. Bu formu kapat, listeyi yenile ve izleyiciyi yeniden aç."
           }
         }
       }

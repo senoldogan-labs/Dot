@@ -5,12 +5,13 @@ JSON book so that a restart neither repeats nor misses.
 The owner changes a watcher's choices (:func:`change_watcher`) and the loop changes its state
 (:func:`update_state`), each by an atomic read and write of the whole book, so neither undoes the other's change."""
 
+import hashlib
 from collections.abc import Callable
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, StrictBool, ValidationError
 
-from dotagent.core.errors import InvalidValueError, NotFoundError, StoreError
+from dotagent.core.errors import InvalidValueError, NotFoundError, RunConflict, StoreError
 from dotagent.core.ids import new_id
 from dotagent.core.types import FrozenModel
 from dotagent.scheduler.precheck import ready_check
@@ -100,11 +101,25 @@ class WatcherRequest(FrozenModel):
     check: str = Field(default="", max_length=CHECK_CHARS)
 
 
+class WatcherSwitch(FrozenModel):
+    enabled: StrictBool
+
+
+class WatcherEdit(FrozenModel):
+    revision: str = Field(strict=True, min_length=1, max_length=64)
+    choices: WatcherRequest
+
+
+# The whole of the choices with no revision is what a phone from before item 4195 sends: taken as it was then.
+type WatcherPatch = WatcherSwitch | WatcherEdit | WatcherRequest
+
+
 class WatcherView(FrozenModel):
     """A watcher as the page shows it: its choices and how its looks go, without the keys of what it handled.
     ``told`` is how many tells it made within the last hour, which its limit counts."""
 
     id: str
+    revision: str
     name: str
     kind: WatcherKind
     enabled: bool
@@ -130,11 +145,18 @@ class Book(FrozenModel):
     items: tuple[WatcherRecord, ...] = ()
 
 
+def watcher_revision(record: WatcherRecord) -> str:
+    """A digest of just the owner's choices. Looks and state-only updates do not change it."""
+    choices = record.model_dump_json(include=set(WatcherRequest.model_fields))
+    return hashlib.sha256(choices.encode()).hexdigest()
+
+
 def watcher_view(record: WatcherRecord, now: float) -> WatcherView:
     """``record`` as the page shows it at ``now``."""
     state: WatcherState = record.state
     return WatcherView(
         id=record.id,
+        revision=watcher_revision(record),
         name=record.name,
         kind=record.kind,
         enabled=record.enabled,
@@ -249,52 +271,44 @@ async def add_watcher(store: Store, request: WatcherRequest, now: float) -> Watc
     return made
 
 
-async def change_watcher(store: Store, watcher_id: str, request: WatcherRequest) -> WatcherRecord:
-    """The watcher with the choices of ``request``. Its state is kept, except that one whose kind or account changed
-    starts afresh (what it handled was of another place) and one that is switched on again looks at once."""
-    wanted: WatcherRequest = checked(request)
-    changed: list[WatcherRecord] = []
+def _patched(item: WatcherRecord, request: WatcherPatch) -> WatcherRecord:
+    if isinstance(request, WatcherSwitch):
+        # A missing check must never prevent the owner from switching it off.
+        if request.enabled and item.kind == "check":
+            ready_check(item.check)
+        state = (
+            item.state.model_copy(update={"next_look_at": 0.0}) if request.enabled and not item.enabled else item.state
+        )
+        return item.model_copy(update={"enabled": request.enabled, "state": state})
+    if isinstance(request, WatcherEdit) and request.revision != watcher_revision(item):
+        raise RunConflict(
+            "this watcher changed; refresh the list and reopen the form",
+            {"watcher_id": item.id, "reason": "watcher_changed"},
+        )
+    wanted = checked(request.choices if isinstance(request, WatcherEdit) else request)
+    elsewhere = (
+        item.kind != wanted.kind or item.account.casefold() != wanted.account.casefold() or item.check != wanted.check
+    )
+    state = item.state
+    if elsewhere:
+        state = WatcherState(primed=wanted.kind == "check")
+    elif wanted.enabled and not item.enabled:
+        state = state.model_copy(update={"next_look_at": 0.0})
+    return item.model_copy(update={**wanted.model_dump(), "state": state})
+
+
+async def change_watcher(store: Store, watcher_id: str, request: WatcherPatch) -> WatcherRecord:
+    """Set just the switch, or compare the opened form's choices before replacing them, in the same SQLite write."""
 
     def change(book: Book) -> Book:
-        items: list[WatcherRecord] = []
-        for item in book.items:
-            if item.id != watcher_id:
-                items.append(item)
-                continue
-            elsewhere: bool = (
-                item.kind != wanted.kind
-                or item.account.casefold() != wanted.account.casefold()
-                or item.check != wanted.check
-            )
-            state: WatcherState = (
-                WatcherState(primed=wanted.kind == "check")
-                if elsewhere
-                else item.state.model_copy(update={"next_look_at": 0.0})
-                if wanted.enabled and not item.enabled
-                else item.state
-            )
-            updated: WatcherRecord = item.model_copy(
-                update={
-                    "name": wanted.name,
-                    "kind": wanted.kind,
-                    "enabled": wanted.enabled,
-                    "account": wanted.account,
-                    "words": wanted.words,
-                    "minutes": wanted.minutes,
-                    "action": wanted.action,
-                    "goal": wanted.goal,
-                    "check": wanted.check,
-                    "state": state,
-                }
-            )
-            changed.append(updated)
-            items.append(updated)
-        if not changed:
-            raise NotFoundError("watcher not found", {"watcher_id": watcher_id})
-        return Book(items=tuple(items))
+        for index, item in enumerate(book.items):
+            if item.id == watcher_id:
+                updated = _patched(item, request)
+                return Book(items=(*book.items[:index], updated, *book.items[index + 1 :]))
+        raise NotFoundError("watcher not found", {"watcher_id": watcher_id})
 
-    await _change_book(store, change)
-    return changed[0]
+    written = await _change_book(store, change)
+    return next(item for item in written.items if item.id == watcher_id)
 
 
 async def remove_watcher(store: Store, watcher_id: str) -> WatcherRecord:

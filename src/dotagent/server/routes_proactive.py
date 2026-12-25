@@ -28,6 +28,7 @@ from dotagent.proactive.todos import (
 )
 from dotagent.proactive.watchers import (
     DEFAULT_MINUTES,
+    WatcherPatch,
     WatcherRequest,
     WatcherView,
     add_watcher,
@@ -173,9 +174,10 @@ def _register_watchers(router: APIRouter, ctx: ServerContext) -> None:
         return watcher_view(await add_watcher(ctx.runtime.store, request, now), now)
 
     @router.patch("/watchers/{watcher_id}")
-    async def change_a_watcher(watcher_id: str, request: WatcherRequest) -> WatcherView:
-        """Change a watcher: the whole of its choices, as for a new one. What it handled is kept unless its kind or its
-        account changed; one switched on again looks at once. 404 for none."""
+    async def change_a_watcher(watcher_id: str, request: WatcherPatch) -> WatcherView:
+        """Set just the switch or replace choices at the form's revision. 409 for a stale edit, 404 for none; the
+        choices alone, from a phone before item 4195, are taken as they come. State is kept unless the source changed;
+        switching on again makes the next look due."""
         return watcher_view(await change_watcher(ctx.runtime.store, watcher_id, request), time.time())
 
     @router.delete("/watchers/{watcher_id}")
