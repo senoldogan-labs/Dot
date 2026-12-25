@@ -166,6 +166,7 @@ class Words:
     cut_off: str
     cut_waits: str
     cut_continue: str
+    waiting_held: str
     lost_message: str
     run_failed: str
     run_stopped: str
@@ -314,6 +315,7 @@ ENGLISH: Words = Words(
     cut_off="Dot restarted and the work was cut off.",
     cut_waits="Messages waiting: {count}.",
     cut_continue="Open Dot to continue.",
+    waiting_held="Dot restarted and a message of yours is waiting, held until you resume it.",
     lost_message="A message of yours may not have started before Dot restarted. Send it again if you still want it.",
     run_failed="The run failed.",
     run_stopped="The run was stopped.",
@@ -424,6 +426,7 @@ TURKISH: Words = Words(
     cut_off="Dot yeniden başladı ve görev yarıda kaldı.",
     cut_waits="Bekleyen mesaj: {count}.",
     cut_continue="Sürdürmek için Dot'u aç.",
+    waiting_held="Dot yeniden başladı ve bir mesajın bekliyor; sürdürmen için bekletiliyor.",
     lost_message="Dot yeniden başlamadan önce bir mesajın işleme alınmamış olabilir. Hâlâ istiyorsan yeniden gönder.",
     run_failed="Görev başarısız oldu.",
     run_stopped="Görev durduruldu.",
