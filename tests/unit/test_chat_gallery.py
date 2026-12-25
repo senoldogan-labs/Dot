@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import io
+import json
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,8 @@ from dotagent.server.routes_files import files_router
 from dotagent.server.routes_saved import saved_router
 from dotagent.store.db import Store
 from dotagent.store.models import GalleryAsset, RunRecord
+
+GALLERY_PAGE = Path(__file__).resolve().parents[2] / "ios/DotEngine/Tests/Fixtures/chat-gallery-page.json"
 
 
 async def _run(store: Store, title: str) -> RunRecord:
@@ -184,6 +187,29 @@ def _plain_app(store: Store, workspace: Path, tmp_path: Path) -> FastAPI:
         return JSONResponse({"message": error.message}, status_code=404)
 
     return app
+
+
+async def test_gallery_serves_the_page_decoded_by_the_phone(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    now = 1_700_000_000.0
+    monkeypatch.setattr("dotagent.store.db.time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr("dotagent.store.db.new_id", lambda prefix: f"{prefix}_one_01")
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    try:
+        run = await _run(store, "Gallery")
+        await store.add_shown_page(run.id, "Earlier page", "<p>Earlier</p>")
+        now += 0.25
+        pixel = ImageData(media_type="image/gif", data_b64="R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+        (name,) = await store.save_images([pixel])
+        await store.add_event(
+            run.id, "tool_result", {"tool": "generate_image", "ok": True, "target": "pixel.gif", "images": [name]}
+        )
+        app = _plain_app(store, tmp_path, tmp_path)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+            response = await client.get(f"/api/threads/{run.thread_id}/gallery", params={"limit": 1})
+        assert response.status_code == 200
+        assert response.json() == json.loads(await asyncio.to_thread(GALLERY_PAGE.read_bytes))
+    finally:
+        await store.close()
 
 
 async def test_a_file_written_and_edited_many_times_is_one_row_its_newest(tmp_path: Path) -> None:

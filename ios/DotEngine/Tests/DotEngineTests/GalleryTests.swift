@@ -4,6 +4,26 @@ import XCTest
 @testable import DotEngine
 
 final class GalleryTests: XCTestCase {
+    func testGalleryDecodesThePageServedByTheDaemon() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/chat-gallery-page.json")
+        let page = try JSONDecoder().decode(ChatGalleryPage.self, from: Data(contentsOf: file))
+        XCTAssertEqual(page.items.count, 1)
+        let item = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(item.kind, "image")
+        XCTAssertEqual(item.name, "pixel.gif")
+        XCTAssertEqual(item.size, 34)
+        XCTAssertEqual(item.at, 1_700_000_000.25)
+        XCTAssertEqual(item.runId, "run_one_01")
+        XCTAssertEqual(item.messageId, "e:1")
+        XCTAssertEqual(item.source, .path)
+        XCTAssertEqual(item.sourceRef, "023a87515f37cdbe56282f3d.gif")
+        let query = "thread_id=thr_one_01&item_id=\(item.id)"
+        XCTAssertEqual(item.thumbnailURL, "/api/files/thumbnail?\(query)")
+        XCTAssertEqual(item.downloadURL, "/api/files/download?\(query)")
+        XCTAssertEqual(page.nextBefore, "1700000000.25:\(item.id)")
+    }
+
     func testGalleryGroupsWithoutChangingPageOrderAndSkipsRepeatedRows() throws {
         var listing = GalleryListing()
         listing.append(try page([item("photo-new", kind: "image"), item("video", kind: "video")], before: "next"))
