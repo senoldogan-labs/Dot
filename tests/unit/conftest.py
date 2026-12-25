@@ -7,6 +7,8 @@ stops the collection, so the list cannot leave a test out by a name it no longer
 """
 
 import importlib.util
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -103,7 +105,25 @@ def _frameworks_here() -> bool:
         return False
 
 
-collect_ignore: list[str] = [] if _frameworks_here() else list(MACOS_ONLY)
+# A measurement on a branch that never merges: which of them run on Linux with the paths read as Linux names them.
+_TRY: bool = os.environ.get("DOT_TRY_LINUX") == "1"
+collect_ignore: list[str] = [] if _frameworks_here() or _TRY else list(MACOS_ONLY)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _linux_paths() -> Iterator[None]:
+    if not _TRY:
+        yield
+        return
+    from linux_smoke import _linux_folder_path, _linux_opened_path
+
+    from dotagent.channels import pictures
+    from dotagent.policy import paths
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(paths, "_folder_path", _linux_folder_path)
+        patch.setattr(pictures, "_opened_path", _linux_opened_path)
+        yield
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -132,7 +152,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         config.hook.pytest_deselected(items=dropped)
         items[:] = [item for item in items if _needs_macos(item)]
         return
-    if _frameworks_here():
+    if _frameworks_here() or _TRY:
         return
     skip: pytest.MarkDecorator = pytest.mark.skip(reason="needs macOS (its kernel's paths, AppKit or Quartz)")
     for item in items:
