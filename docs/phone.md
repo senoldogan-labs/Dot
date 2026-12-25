@@ -512,10 +512,10 @@ the bot's header.
    and one of the same name in another folder has its own (item 4157). A file that cannot be read says why on the card, with Try again; a
    table's long cells wrap inside their rows and its columns fit the screen. Changing the chat's text size or typeface
    makes the table fit its columns again (item 3453). The chat shows what Dot needs from you
-   above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both centred, with no icon,
-   no fill and no warning colour, in quiet inks that stand back behind the messages (item 3854): a **notice** is a title
+   above the composer. What the chat says about itself has two shapes (items 3783, 3806 and 3807), both from the left edge
+   of the messages' words (item 4269), with no icon, no fill and no warning colour, in quiet inks that stand back behind the messages (item 3854): a **notice** is a title
    with the lines that say why and small text buttons under them, for a run that failed, was stopped, was cut off, met a
-   limit, waits on you, ended partly done or not verified, for a
+   limit, ended partly done or not verified, or that waits on you (what it needs alone, item 4269), for a
    refused card and for hosts a run added to a program's scope; an **event** is one quiet line, for a changed model (by its name in the model list), a bot that was
    stopped, a routine's replayed steps or a permission given. A scheduled command that worked shows what it printed; one that failed says
    "The command ended with exit code 1." with its output behind **Details**, never the raw `[exit 1 in 5.3s]`. The small marks that say
@@ -823,7 +823,7 @@ If the task itself fails, its end line still says so. The chat shows the plain l
 3806) — and keeps the raw record text behind one **Details** fold, closed by default (item 3594): a 44 pt button with a
 chevron that turns, VoiceOver reading Expanded or Collapsed and what it shows or hides, the record wrapped and
 selectable when open. An older Mac sends no reason: the chat shows "The task failed" alone and still folds its raw
-detail. A result nothing verified is one quiet centred line, never a success mark (item 4040): **Not verified ·
+detail. A result nothing verified is one quiet line, never a success mark (item 4040): **Not verified ·
 Continue · Details**, one under the other at the accessibility sizes. Behind **Details** stand which check it was
 ("Not verified: …"), the check's reason without the Mac's English openings, "Check what already exists before you try
 again." and Retry. The failed run's Activity row shows the
@@ -876,7 +876,7 @@ finishing a run, reaching a goal or getting blocked plays a reaction once. Openi
 history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
 name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
 "✍️ Writing"); while a question of its waits for you, no word there says so, as the question or the task's own line
-does in the chat (item 4236). When the live line says what the task is doing, Dot Next leaves out the typing bubble
+does in the chat (item 4236), and nor does the live line or a line where the question was asked (item 4269). When the live line says what the task is doing, Dot Next leaves out the typing bubble
 and the header's “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
 it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
@@ -891,13 +891,18 @@ A question card's whole life is on it in Dot Next too (item 2689): answered by w
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
 closed by Dot, to **No longer needed** and its reason; ended any other way, to **No longer open**; a folded card has no
 buttons, and the card leaves the asks dock the moment it ends. A stopped run waits for nobody (item 3580): its open
-cards fold to **No longer open** with no buttons and leave the dock, and the chat drops **Waiting for you** as soon
-as the run's stopped event arrives, also after a relaunch.
+cards fold to **No longer open** with no buttons and leave the dock as soon as the run's stopped event arrives, also
+after a relaunch.
 Tapping an option or dismissing the question does not mark it answered while the phone waits for the Mac
 (item 4190): the option picked stands alone with its letter unfilled, and offline a line says that the Mac's
 confirmation is awaited. If the Mac says the question already ended, the card keeps its actual ending and says
 **Your response came too late. The question had already ended.** If the Mac still has the question open
 after refusing the response, you can choose again.
+
+With several questions in the asks dock, a tap on an answer leads to the next question without one (item 4269); the
+arrows go back, and what was picked stays. Where several options may be picked or words are written, and with
+VoiceOver, **Next** goes on instead. Once each question has its answer the button is **Submit answers**, which sends
+them all.
 
 The asks dock of Dot Next offers a waiting step's three choices in the open (item 3620 slice C1): **Allow once**,
 **Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman

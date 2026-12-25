@@ -97,17 +97,19 @@ test("the composer's @ rows wear each agent's own coloured face (item 3508)", ()
   assert.match(composer, /\.accessibilityIdentifier\("picker\.row"\)/, "the row identifier is unchanged");
 });
 
-test("the chat's notices and events stand centred and plain, in the chat's own inks (items 3783 and 3806)", () => {
+test("the chat's notices and events begin at the left and stand plain, in the chat's own inks (items 3806 and 4269)", () => {
   const drawn = source("Components/ChatNotices");
   const notice = drawn.split("struct ChatNotice<")[1].split("struct ChatEvent")[0];
-  assert.match(notice, /VStack\(alignment: \.center/);
-  assert.match(notice, /multilineTextAlignment\(\.center\)/);
+  assert.match(notice, /VStack\(alignment: \.leading/);
   assert.match(notice, /text\(line\)[^\n]*\.textSelection\(\.enabled\)/, "the lines stay selectable");
   assert.match(notice, /\.fontWeight\(\.medium\)\.foregroundStyle\(Tone\.secondary\)/, "the title is the stronger line, behind the messages");
   assert.match(notice, /text\(line\)\.foregroundStyle\(Tone\.tertiary\)/);
   assert.match(notice, /\.accessibilityAddTraits\(titleTraits\)/);
   const event = drawn.split("struct ChatEvent")[1].split("struct NoticeButtonStyle")[0];
-  assert.match(event, /multilineTextAlignment\(\.center\)/);
+  for (const shape of [notice, event]) {
+    assert.match(shape, /\.frame\(maxWidth: \.infinity, alignment: \.leading\)/);
+    assert.doesNotMatch(shape, /multilineTextAlignment/);
+  }
   for (const shape of [notice, event]) assert.doesNotMatch(shape, /\.background\(|Symbol\(name:|Tone\.(warn|failure)/);
   const ends = source("Components/RunEndCards");
   assert.match(ends, /titleIdentifier: "end\.line", titleTraits: \.isHeader/, "every end keeps its end.line id and is a heading");

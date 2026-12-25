@@ -332,18 +332,18 @@ struct FlowLiveLine: View {
     }
 }
 
-/// A summary of the older part of the chat: one quiet line between two hairlines.
+/// A summary of the older part of the chat: one quiet line, a hairline after it.
 struct CompactionLine: View {
     let words: String
 
     var body: some View {
         HStack(spacing: Space.s) {
-            hairline
-            Text(verbatim: words).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center)
+            Text(verbatim: words).textRole(.footnote).foregroundStyle(Tone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             hairline
         }
+        .padding(.horizontal, Space.m)
         .padding(.vertical, Space.xxs)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words)

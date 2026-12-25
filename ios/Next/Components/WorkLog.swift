@@ -604,8 +604,8 @@ struct PlanProgress: Equatable, Sendable {
     }
 }
 
-/// An ask left where it was asked: what was decided and by whom. A refusal is a notice, anything else an event (items
-/// 3783 and 3806); neither is tappable.
+/// An ask that ended, where it was asked: what was decided and by whom. A refusal is a notice, anything else an event
+/// (items 3783 and 3806); neither is tappable.
 struct AskAnchorRow: View {
     let anchor: AskAnchor
 

@@ -68,8 +68,8 @@
         case handoff = "n2-handoff"
         /// A human check left on its card by a run that went on (item 4080).
         case check = "n2-check"
-        /// The asks a finished run left and went on without (item 2223: the phone once showed only "Dot asked and went
-        /// on"): a question with options, one of free text, a secret, a card of several secrets and a kept step.
+        /// The asks a finished run left and went on without (item 2223), which the box over the composer holds and no line
+        /// of the chat says again (item 4269): a question with options, one of free text, a secret, a card of several secrets and a kept step.
         case left = "n2-left"
         /// The queue sheet over a working chat.
         case queue = "n2-queue"
@@ -128,9 +128,8 @@
         /// delegate): the capsule's people segment counts 1/2 with no waiting words beside it (item 3780; the wait is in its
         /// VoiceOver label). In `n2-chat` the run works beside its helper.
         case helpersWait = "n2-helpers"
-        /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices stand centred
-        /// and plain, no filled bar and no icon, the question card still in the dock. The refusal and the needs are
-        /// short, one line each, so a notice's box is its text's own width and the UI test sees where it stands.
+        /// A refused secret card over a run that ended waiting on the owner (item 3783): both notices begin
+        /// where the messages' words do (item 4269), plain, no filled bar and no icon, the question card still in the dock.
         case notices = "n2-notices"
         /// How runs end badly, one under the other (item 3806): a scheduled command that failed, a run whose model was
         /// changed and that was then stopped, and one the account's limit ended.

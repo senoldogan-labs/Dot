@@ -49,7 +49,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testPostCardsShowTheirThreadAndUseADraft",
         "testShowStepsOffLeavesTheMessagesAndOneLiveLine",
         "testSlashOpensTheCommandsPanelFilteredAsTheOwnerTypes",
-        "testTheRefusalAndTheWaitingNoticeStandCentredAndPlain",
+        "testTheRefusalAndTheWaitingNoticeStandAtTheLeftAndPlain",
         "testTheDockShowsEachAskInTurnAndFoldsBackToTheComposer",
         "testTheFirstWordsStandUntilTheRunsOwnWordsTakeTheirPlace",
         "testAChatsHelpersAreReachedFromTheMenuAlone",

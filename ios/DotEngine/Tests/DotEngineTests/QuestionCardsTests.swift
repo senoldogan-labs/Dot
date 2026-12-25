@@ -237,7 +237,7 @@ final class QuestionCardsTests: XCTestCase {
         }
         XCTAssertEqual(chat.view?.runs.map(\.status), ["cancelled"], "the stopped end moves the run at once")
         XCTAssertEqual(chat.view?.asks, [], "the stopped run's ask leaves the dock")
-        XCTAssertEqual(chatPhase(of: chat.view), .stopped, "the capsule has no Waiting for you")
+        XCTAssertEqual(chatPhase(of: chat.view), .stopped, "the capsule does not wait on the owner")
         let anchors: [AskAnchor] = transcript(of: chat, pending: [], mode: .zen, streaming: true, context: .none)
             .compactMap { if case .decision(let anchor) = $0 { anchor } else { nil } }
         XCTAssertEqual(anchors.compactMap(\.cardState), [.expired], "the card folds to No longer open, with no buttons")

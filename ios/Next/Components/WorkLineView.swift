@@ -8,7 +8,8 @@ import SwiftUI
 private let detailCharacters: Int = 48
 
 /// The line's words for what the run does now; `nil` while words are being written in sight (the line steps aside).
-/// With those words hidden (`wordsInSight` false, item 4117) the line says Writing, so the chat is not left silent.
+/// With those words hidden (`wordsInSight` false, item 4117) the line says Writing, so the chat is not left silent. An ask
+/// that waits speaks for itself (item 4269).
 func workLineWords(_ now: WorkNow, wordsInSight: Bool) -> String? {
     switch now {
     case .queued: String(localized: "Waiting to start", comment: "Work line: a queued run has not started")
@@ -27,7 +28,7 @@ func workLineWords(_ now: WorkNow, wordsInSight: Bool) -> String? {
     case .told(let words): middleCut(words, 90)
     case .writing:
         wordsInSight ? nil : String(localized: "Writing", comment: "Work line: the run is writing its words, which stay hidden until they are whole")
-    case .waitingForYou: String(localized: "Waiting for you", comment: "Work line: an approval or a question waits for the owner")
+    case .waitingForYou: nil
     case .waitingAway: String(localized: "Waiting for you to step away from the Mac", comment: "Work line: a step needs the Mac's own pointer or keyboard and waits until the owner leaves the Mac")
     case .modelWait(let reason, let retryAt): modelWaitWords(reason, retryAt: retryAt)
     case .compacting: String(localized: "Summarising earlier messages", comment: "Work line: the chat grew long, and its older part is summarised before the next step (item 3762)")
@@ -144,12 +145,14 @@ enum ChatWorkLine: Equatable, Sendable {
     case none
 }
 
-/// An ask or Stop wins over a waiting command. Open steps can say the work themselves (item 2240); queued and typing
+/// Stop wins over a waiting command, and so does an ask, which says its wait itself: no line but the way to fold open
+/// steps (item 4269). Open steps can say the work themselves (item 2240); queued and typing
 /// always need the live line, even with steps visible (item 1919), as a summary under way (item 3762) and a call being
 /// written (item 4008) do, which have no row. The answer in sight speaks for itself.
 func chatWorkLine(_ now: WorkNow, activity: RunActivity?, linesTheWork: Bool, stepsOpen: Bool, wordsInSight: Bool) -> ChatWorkLine {
     if case .modelWait(let reason, let retryAt) = now { return .modelWait(words: modelWaitWords(reason, retryAt: retryAt)) }
-    if now != .stopping, now != .waitingForYou, case .tool(let step)? = activity, let words = waitingWords(step) {
+    if now == .waitingForYou { return linesTheWork && stepsOpen ? .fold : .none }
+    if now != .stopping, case .tool(let step)? = activity, let words = waitingWords(step) {
         return .waiting(words: words, canEnd: step.tool == "wait_until")
     }
     if linesTheWork, stepsOpen, streamDrawsTheWork(now) { return .fold }

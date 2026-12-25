@@ -40,7 +40,7 @@ enum AskDockPlacement: ViewModifier {
 /// while the run can be stopped. The composer's draft lives on beneath it, untouched.
 ///
 /// The dock stands on the screen's foot, so what must not move under the thumb is at its end (item 3967): the arrows, Skip
-/// and Submit. Above them the dock is as tall as the ask it shows, never as tall as the tallest one, and begins with the
+/// and Next or Submit. Above them the dock is as tall as the ask it shows, never as tall as the tallest one, and begins with the
 /// ask's own words: that Dot waits is plain from the question, and nothing says it (item 4236, the owner's report).
 struct AskDock: View {
     let entries: [DockEntry]
@@ -54,6 +54,8 @@ struct AskDock: View {
     @State private var current: String?
     /// What was picked and written for each question, kept while the owner pages between them (§21: one Submit).
     @State private var drafts: [String: QuestionDraft] = [:]
+    /// The way to the next question after a pick (item 4269), which waits until the mark was seen.
+    @State private var goingOn: Task<Void, Never>?
     /// The asks' scroll: back at the top whenever the shown ask changes (paging, or an answered ask leaving), so that a
     /// short ask never shows from where a tall one was scrolled to.
     @State private var scroll: ScrollPosition = ScrollPosition(edge: .top)
@@ -63,10 +65,16 @@ struct AskDock: View {
     @State private var askHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var speaks: Bool
 
     private var submittable: [(ask: Ask, answer: String)] { submittedAnswers(entries, drafts: drafts) }
     /// The questions still to answer: Submit sends them together once each has an answer (item 2001).
     private var openQuestions: Int { entries.filter { $0.ask.kind == .question && $0.phase.answerable }.count }
+    /// The question to go on to from the one shown, once that one has its answer; `nil` when none is left without one.
+    private var following: String? {
+        guard let question, submittable.contains(where: { $0.ask.id == question.id }) else { return nil }
+        return nextQuestion(after: question.id, entries: entries, drafts: drafts)
+    }
     /// The question the dock shows; `nil` while it shows another kind of ask.
     private var question: DockEntry? { entries.indices.contains(index) && entries[index].ask.kind == .question ? entries[index] : nil }
 
@@ -88,7 +96,7 @@ struct AskDock: View {
                                 let shown: Bool = entry.id == entries[index].id
                                 AskCard(
                                     entry: entry, actor: actor, allowAll: allowAllGroup(shown: entry, entries: entries), actions: actions,
-                                    draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { drafts[entry.id] = $0 })
+                                    draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { take($0, for: entry) })
                                 )
                                 .frame(height: shown ? nil : 0, alignment: .top)
                                 .opacity(shown ? 1 : 0)
@@ -124,7 +132,7 @@ struct AskDock: View {
         .onChange(of: entries.map(\.id)) { old, new in
             // A new ask unfolds the dock: something new to answer. The one being read stays the one shown.
             if unfoldsForNew, new.count > old.count, Set(new).subtracting(old).isEmpty == false { folded = false }
-            if let current, !new.contains(current) { self.current = new.first }
+            if let current, !new.contains(current) { self.current = askShown(afterLeaving: current, before: old, now: new) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Dot asked you", comment: "VoiceOver: the ask dock"))
@@ -244,8 +252,23 @@ struct AskDock: View {
             .accessibilityIdentifier("ask.skip")
     }
 
-    /// One Submit for every question answered (§21), ink when there is something to send.
-    private var submit: some View {
+    /// Of several questions, Next while one has no answer (item 4269); then, and for a question alone, one Submit (§21), ink
+    /// when there is something to go on with.
+    @ViewBuilder private var submit: some View {
+        if openQuestions > 1, submittable.count < openQuestions { nextButton } else { submitButton }
+    }
+
+    private var nextButton: some View {
+        Button { if let following { show(following) } } label: {
+            Text(String(localized: "Next", comment: "Ask dock: goes on to the next question without an answer")).lineLimit(1)
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(following == nil)
+        .accessibilityIdentifier("ask.next")
+    }
+
+    // Every question answered first (item 2001): one Submit sends them all, none is left behind unanswered.
+    private var submitButton: some View {
         Button {
             for (ask, answer) in submittable { actions.decide(ask, true, answer, false) }
         } label: {
@@ -257,8 +280,7 @@ struct AskDock: View {
             .lineLimit(1)
         }
         .buttonStyle(PrimaryButtonStyle())
-        // Every question answered first (item 2001): one Submit sends them all, none is left behind unanswered.
-        .disabled(submittable.isEmpty || submittable.count < openQuestions)
+        .disabled(submittable.isEmpty)
         .accessibilityIdentifier("ask.submit")
     }
 
@@ -278,9 +300,30 @@ struct AskDock: View {
     fileprivate static let foldCircle: CGFloat = 30
 
     private func move(_ step: Int) {
-        let next: Int = min(max(0, index + step), entries.count - 1)
-        current = entries[next].id
+        show(entries[min(max(0, index + step), entries.count - 1)].id)
     }
+
+    private func show(_ id: String) {
+        goingOn?.cancel()
+        current = id
+    }
+
+    /// Keeps the answer of `entry`; a pick that answers it whole leads to the next question (item 4269), the arrow back.
+    /// With several options to pick, or words to write, only the owner knows when it is whole: Next is theirs. VoiceOver
+    /// would lose its place on the card, so there Next is theirs too.
+    private func take(_ draft: QuestionDraft, for entry: DockEntry) {
+        let picked: Bool = !entry.ask.multiple && !draft.chosen.isEmpty && draft.chosen != drafts[entry.id]?.chosen
+        drafts[entry.id] = draft
+        goingOn?.cancel()
+        guard picked, !speaks, let next = nextQuestion(after: entry.id, entries: entries, drafts: drafts) else { return }
+        goingOn = Task {
+            try? await Task.sleep(for: AskDock.markSeen)
+            if !Task.isCancelled { current = next }
+        }
+    }
+
+    /// How long a picked option's mark stands before the next question comes.
+    private static let markSeen: Duration = .milliseconds(280)
 }
 
 /// One ask in the dock: its title, its words whole (never cut at a dash), why, what it acts on in a code box, and the

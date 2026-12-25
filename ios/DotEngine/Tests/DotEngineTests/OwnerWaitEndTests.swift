@@ -71,7 +71,7 @@ final class OwnerWaitEndTests: XCTestCase {
         ] {
             let answers: [String] = items.compactMap { if case .answer(_, let text, _, _) = $0 { text } else { nil } }
             XCTAssertEqual(answers, ["The site is ready to publish."])
-            XCTAssertTrue(items.contains { if case .ended(_, waitingEnd, _) = $0 { true } else { false } }, "it ends Waiting for you")
+            XCTAssertTrue(items.contains { if case .ended(_, waitingEnd, _) = $0 { true } else { false } }, "it ends as a wait on the owner")
         }
     }
 }

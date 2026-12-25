@@ -605,14 +605,19 @@ final class ChatWordsTests: XCTestCase {
     }
 
     /// Item 2689: the line a question leaves in the transcript says how its card ended, from the same state the card
-    /// folds with; an open one keeps the words it had.
+    /// folds with. While it waits the box over the composer holds it, and the chat has no line of it (item 4269).
     func testAQuestionLineInTheTranscriptSaysHowItEnded() {
         let anchor: (String, String?, String) -> AskAnchor = { status, decidedBy, note in
             AskAnchor(
                 id: "apr_1", approvalId: "apr_1", severity: "question", summary: "Which garage?", status: status,
                 decider: nil, note: note, choices: [], decidedBy: decidedBy)
         }
-        XCTAssertEqual(anchorWords(anchor("left", nil, "")), "Dot asked and went on: Which garage?")
+        for status in ["pending", "left"] {
+            XCTAssertTrue(streamItems([.decision(anchor(status, nil, ""))]).isEmpty, status)
+        }
+        XCTAssertEqual(streamItems([.decision(anchor("denied", nil, ""))]).count, 1)
+        XCTAssertTrue(streamItems([.ended(id: "e:1", status: waitingEnd, detail: "")]).isEmpty, "a wait that names no need")
+        XCTAssertEqual(streamItems([.ended(id: "e:1", status: waitingEnd, detail: "A day")]).count, 1)
         XCTAssertEqual(anchorWords(anchor("approved", "chat", "Research Dot")), "Answered in the chat: Which garage? → Research Dot")
         XCTAssertEqual(anchorWords(anchor("expired", "replaced", "")), "Replaced by the same question below: Which garage?")
         XCTAssertEqual(anchorWords(anchor("expired", "agent", "The run found it")), "No longer needed: Which garage? — The run found it")
