@@ -333,7 +333,7 @@ async def parts(
     patch: pytest.MonkeyPatch = pytest.MonkeyPatch()
     patch.setenv("DOT_HOME", str(home))
     patch.setenv("DOT_CHROME_DIR", str(tmp_path_factory.mktemp("chrome")))
-    patch.setattr(browser_session, "_LAUNCH_ARGS", [*browser_session._LAUNCH_ARGS, "--ignore-certificate-errors"])
+    patch.setattr(browser_session, "LAUNCH_ARGS", (*browser_session.LAUNCH_ARGS, "--ignore-certificate-errors"))
     configure_logging("debug", True, home / "dot.log", mask_filled)
     built: Runtime = await build_runtime(load_config(home / "config.toml"))
     keychain: MemorySecretStore = MemorySecretStore()
