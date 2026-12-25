@@ -1056,7 +1056,8 @@ async def _put_back_secrets(hub: McpHub, attempt: _Try) -> None:
         return
     path: Path = env_file_path()
     saved: dict[str, str] = parse_env_file(await asyncio.to_thread(path.read_text, encoding="utf-8"))
-    runs: bool = attempt.config.name in hub.connected()
+    # A server of the daemon's start that is still connecting counts as running (item 4260): a stop waits for none.
+    runs: bool = attempt.config.name in (*hub.connected(), *hub.starting())
     for name, value in put_back(attempt.written.typed, attempt.written.replaced, saved, runs).items():
         if value is None:
             await asyncio.to_thread(remove_env_value, path, name)
@@ -1258,6 +1259,8 @@ def _view(
         error = None if attempt is None else attempt.error
     elif not config.enabled:
         state = "disabled"
+    elif config.name in hub.starting():
+        state = "trying"  # of the daemon's start, not reached yet (item 4260)
     else:
         state = "left_out"
         fallback: str = _TAKEN_NAME if origin == "connected" else "Dot did not start it"

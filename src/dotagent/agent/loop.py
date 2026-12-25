@@ -4609,6 +4609,7 @@ async def _offered_specs(
 
 async def preview_prompt_inputs(runtime: Runtime, mode: RunMode) -> PromptInputs:
     """A fresh tool-capable owner run with no thread, recalls, provider requests or keychain checks."""
+    await runtime.mcp.ready()  # as a real run waits for its tools (item 4260)
     config = runtime.config
     model = runtime.main_model.current()
     run = _Preview(mode, config.policy.approvals, mode != "chat" and config.agent.goal_mode)
