@@ -362,6 +362,66 @@ async def _lane_run(store: Store, chat_id: str, goal: str) -> RunRecord:
     return await _run(store, lane.id, None, goal)
 
 
+async def test_reopening_a_chat_keeps_side_tasks_and_holds_from_its_earlier_runs(served: Served) -> None:
+    store = served.runtime.store
+    chat = await store.create_thread("Chat", "ui")
+    first = await _run(store, chat.id, None)
+    lane = await _lane_run(store, chat.id, "Check the report.")
+    beside = await store.add_event(
+        first.id, "started_beside", {"run_id": lane.id, "thread_id": lane.thread_id, "text": lane.goal}
+    )
+    held = await store.add_event(lane.id, "reaction_hold", {"step": 1})
+    released = await store.add_event(lane.id, "reaction_hold_ended", {"reason": "message", "held_s": 4.5})
+    await store.add_event(lane.id, "steer", {"vouches": False, "of_dot": True, "text": "A note for the run."})
+    await store.finish_run(lane.id, "done", "Checked.")
+    await store.finish_run(first.id, "done", "Done.")
+    latest = await _run(store, chat.id, None)
+    elsewhere = await store.create_thread("Elsewhere", "ui")
+    other = await _run(store, elsewhere.id, None)
+    await store.add_event(other.id, "reaction_hold", {"step": 2})
+
+    address = f"/api/threads/{chat.id}/view"
+    reopened = ThreadView.model_validate_json((await served.http.get(address)).content)
+    assert reopened.newest is not None and reopened.newest.run.id == latest.id and not reopened.newest_events
+    assert reopened.shown_events == [beside, held, released]
+    narrow = ThreadView.model_validate_json((await served.http.get(address, params={"tail": 1})).content)
+    assert not narrow.shown_events
+    earlier = ThreadView.model_validate_json((await served.http.get(address, params={"before": latest.id})).content)
+    assert earlier.newest is None and earlier.shown_events == [beside, held, released]
+
+
+async def test_a_burst_of_side_tasks_does_not_evict_a_page_or_split_a_hold_from_its_end(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = served.runtime.store
+    chat = await store.create_thread("Chat", "ui")
+    first = await _run(store, chat.id, None)
+    page = await store.add_shown_page(first.id, "The report", "<p>Ready</p>")
+    shown = await store.add_event(first.id, PAGE_EVENT, {"page_id": page.id, "title": page.title})
+    await store.add_event(first.id, "started_beside", {"run_id": "run_old", "thread_id": "thread_old", "text": "Old."})
+    held = await store.add_event(first.id, "reaction_hold", {"step": 1})
+    starts = [
+        await store.add_event(
+            first.id, "started_beside", {"run_id": f"run_{n}", "thread_id": f"thread_{n}", "text": "Side."}
+        )
+        for n in range(199)
+    ]
+    released = await store.add_event(first.id, "reaction_hold_ended", {"reason": "released", "held_s": 2.3})
+    await store.finish_run(first.id, "done", "Done.")
+    latest = await _run(store, chat.id, None)
+
+    address = f"/api/threads/{chat.id}/view"
+    reopened = ThreadView.model_validate_json((await served.http.get(address)).content)
+    # The latest release costs two of the 200 transition slots, not the page's slot or a 201st slot.
+    assert reopened.shown_events == [shown, held, *starts[1:], released]
+
+    # With one place left for that pair, neither half pushes out a newer start or appears on its own.
+    monkeypatch.setattr("dotagent.server.thread_sync.MOST_TASK_TRANSITIONS", 3)
+    newer = [await store.add_event(latest.id, event.kind, event.data) for event in starts[:2]]
+    cut = ThreadView.model_validate_json((await served.http.get(address)).content)
+    assert cut.shown_events == [shown, *newer]
+
+
 async def test_a_chats_view_and_row_hold_the_runs_and_waiting_words_of_its_tasks(
     served: Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:

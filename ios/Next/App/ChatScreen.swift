@@ -1388,10 +1388,21 @@ struct ChatScreen: View {
         case .workReport(_, let report):
             WorkReportRow(report: report, look: report.agentId.flatMap { lookOf($0, in: model.agents) })
         case .taskResult(_, let title, let task):
-            TaskResultRow(title: title) {
+            TaskHistoryRow(text: String(localized: "Task finished: \(title)", comment: "Chat: a task handled beside this chat ended and its result reached it; the argument is the task's title; a tap opens the task's chat")) {
                 resultTask = task
                 panel = .taskResult
             }
+            .accessibilityIdentifier("taskResult.head")
+        case .startedBeside(_, let child):
+            TaskHistoryRow(text: String(localized: "Started in a chat of its own", comment: "Chat: opens the separate chat that started beside this task")) {
+                openTask(child)
+            }
+            .accessibilityIdentifier("taskHistory.beside")
+        case .taskHold(_, let held):
+            TaskHistoryRow(
+                text: held ? String(localized: "You held this task", comment: "Chat: the owner paused this task with a reaction")
+                    : String(localized: "The task goes on", comment: "Chat: a message or taking back the hold let this task continue"),
+                open: nil)
         case .task(_, let line):
             TaskLineRow(line: line) {
                 resultTask = line.thread

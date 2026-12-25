@@ -252,6 +252,128 @@ final class ChatTaskRowsTests: XCTestCase {
             "a chat that draws no line of the task shows its own screen")
     }
 
+    func testSplitAndHoldHistoryIsTheSameLiveReopenedAndOverlapping() {
+        let own: RunRecord = run("run_a", "Find a table", at: 1, ended: nil)
+        let split: EventRecord = event(2, own.id, at: 2, "started_beside", [
+            "thread_id": .string("thr_child"), "run_id": .string("not_the_thread"), "text": .string("Do not show this payload")])
+        let held: EventRecord = event(3, own.id, at: 3, "reaction_hold", ["step": .int(1)])
+        let resumed: EventRecord = event(5, own.id, at: 5, "reaction_hold_ended", ["reason": .string("message")])
+        let events: [EventRecord] = [
+            split, held, event(4, own.id, at: 4, "reaction_hold", [:]), resumed,
+            event(6, own.id, at: 6, "reaction_hold_ended", ["reason": .string("released")]),
+            event(7, own.id, at: 7, "reaction_hold", [:]), event(8, own.id, at: 8, "reaction_hold_ended", ["reason": .string("released")]),
+            event(9, own.id, at: 9, "reaction_hold", [:]), event(10, own.id, at: 10, "reaction_hold_ended", ["reason": .string("lapsed")]),
+            event(11, own.id, at: 11, "started_beside", ["run_id": .string("not_a_chat")])]
+        let reopened: ThreadView = view([own], lanes: [], shown: events + [split])
+        var live: ChatProjection = chat(view([own], lanes: []))
+        for record in events.reversed() {
+            live = ChatReducer.frame(live, .event(record), connection: live.marks.connection).0
+        }
+        let overlap: ChatProjection = ChatReducer.viewLoaded(live, view: reopened, connection: live.marks.connection).0
+        for projection in [live, chat(reopened), overlap] {
+            let ids: [String] = ["u:run_a", "beside:2", "hold:3", "hold:5", "hold:7", "hold:8", "hold:9"]
+            XCTAssertEqual(rows(projection), ids)
+            for mode in ToolCallMode.allCases {
+                let items: [TranscriptItem] = transcript(of: projection, pending: [], mode: mode, streaming: false, context: .none)
+                XCTAssertEqual(items.map(\.id), ids, "\(mode)")
+                XCTAssertTrue(items.contains(.startedBeside(id: "beside:2", thread: "thr_child")))
+                XCTAssertTrue(items.contains(.taskHold(id: "hold:3", held: true)))
+                XCTAssertTrue(items.contains(.taskHold(id: "hold:5", held: false)))
+            }
+        }
+        XCTAssertEqual(chat(reopened).runs[own.id]?.cursor ?? 0, 0, "sparse history is not a replay cursor")
+    }
+
+    // The single-note forms of reaction_words.steer_note and RELEASE_NOTE, with the wire fields from steer_event.
+    private let holdNote: String = "[system note] The owner reacted ✋ to your message «Checking trains»: hold on. Do nothing more until they write to you. A reaction is no approval of a step: whatever needs their yes still asks."
+    private let releaseNote: String = "[system note] The owner took back their ✋ on your message «Checking trains»: go on with what you were doing. A reaction is no approval of a step: whatever needs their yes still asks."
+    private let queuedRelease: String = "[system note] The owner wrote in this chat; their message waits in its queue for after this run. Go on with what you were doing."
+    private let mixedNote: String = "[system note] The owner reacted to several of your messages:\n- 👎 on «The late train»: that is not right. Reconsider it and change course; ask them if you cannot tell what is wrong.\n- ✋ on «Checking trains»: hold on. Do nothing more until they write to you.\nA reaction is no approval of a step: whatever needs their yes still asks."
+
+    private func reactionSteer(_ id: Int, run: String, reaction: String, text: String) -> EventRecord {
+        event(id, run, at: Double(id), "steer", ["reaction": .string(reaction), "vouches": .bool(false), "tainted": .bool(false),
+            "text": .string(text), "files": .array([])])
+    }
+
+    func testTypedHoldHistoryReplacesOnlyItsStandaloneReactionNotesInEitherOrder() {
+        let own = run("run_a", "Find a table", at: 1, ended: nil)
+        for typedFirst in [false, true] {
+            for release in [releaseNote, queuedRelease] {
+                let held = event(typedFirst ? 2 : 4, own.id, at: 4, "reaction_hold", ["step": .int(1)])
+                let released = event(typedFirst ? 8 : 10, own.id, at: 10, "reaction_hold_ended", ["reason": .string("released")])
+                let history: [EventRecord] = [held, released]
+                let steers = [reactionSteer(typedFirst ? 4 : 2, run: own.id, reaction: "hold", text: holdNote),
+                              reactionSteer(typedFirst ? 10 : 8, run: own.id, reaction: "release", text: release)]
+                let extras = [event(3, own.id, at: 3, "reaction_added", [:]), event(9, own.id, at: 9, "reaction_removed", [:])]
+                let reopened = chat(view([own], lanes: [], shown: history))
+                let live = ChatProjection.drawn(view: view([own], lanes: []), events: history + steers + extras, freshness: .live)
+                XCTAssertEqual(rows(live), rows(reopened), "either producer ordering, with standalone notes")
+                XCTAssertEqual(rows(live), ["u:run_a", "hold:\(held.id)", "hold:\(released.id)"])
+                let overlap = ChatProjection.drawn(view: view([own], lanes: [], shown: history), events: steers + extras, freshness: .live)
+                for mode in ToolCallMode.allCases {
+                    XCTAssertEqual(transcript(of: overlap, pending: [], mode: mode, streaming: false, context: .none).map(\.id), rows(reopened))
+                }
+            }
+        }
+    }
+
+    func testAnUnmatchedOrMixedReactionNoteAndTheOwnersOwnWordsRemain() {
+        let own = run("run_a", "Find a table", at: 1, ended: nil)
+        let unmatched = reactionSteer(2, run: own.id, reaction: "hold", text: holdNote)
+        let quiet = reactionSteer(3, run: own.id, reaction: "quiet", text: "The owner liked this.")
+        let mixed = reactionSteer(4, run: own.id, reaction: "hold", text: mixedNote)
+        let held = event(5, own.id, at: 5, "reaction_hold", [:])
+        let message = event(6, own.id, at: 6, "steer", ["text": .string("Morning, please"), "files": .array([])])
+        let released = event(7, own.id, at: 7, "reaction_hold_ended", ["reason": .string("message")])
+        let noHold = ChatProjection.drawn(view: view([own], lanes: []), events: [unmatched], freshness: .live)
+        XCTAssertEqual(rows(noHold), ["u:run_a", "n:2"], "a model without an actual hold still keeps its original reaction note")
+        let live = ChatProjection.drawn(view: view([own], lanes: []), events: [unmatched, quiet, mixed, held, message, released], freshness: .live)
+        XCTAssertEqual(rows(live), ["u:run_a", "n:2", "n:3", "n:4", "hold:5", "s:6", "hold:7"])
+        let shown = conversation(of: live, pending: [], streaming: false, context: .none)
+        XCTAssertTrue(shown.contains(.note(id: "n:4", text: mixedNote)), "the other reaction's words are not the hold's to hide")
+
+        let queuedWords = event(4, own.id, at: 4, "steer", ["reaction": .string("hold"), "vouches": .bool(false),
+            "owner_text": .string("My own words"), "text": .string(holdNote), "files": .array([])])
+        let otherSource = event(4, own.id, at: 4, "steer", ["reaction": .string("hold"), "vouches": .bool(false),
+            "source": .string("other"), "text": .string(holdNote), "files": .array([])])
+        for record in [queuedWords, otherSource] {
+            let protected = ChatProjection.drawn(view: view([own], lanes: []), events: [record, held], freshness: .live)
+            XCTAssertEqual(rows(protected), ["u:run_a", "n:4", "hold:5"], "other text or another source is not a standalone companion")
+        }
+    }
+
+    func testSparseTaskHistoryRecoversARecordSkippedAsADefectiveFrame() {
+        let own = run("run_a", "Find a table", at: 1, ended: nil)
+        let held = event(11, own.id, at: 2, "reaction_hold", [:])
+        let released = event(12, own.id, at: 3, "reaction_hold_ended", ["reason": .string("message")])
+        var made = chat(view([own], lanes: []))
+        made = ChatReducer.frame(made, .defect(id: held.id, kind: held.kind), connection: made.marks.connection).0
+        made = ChatReducer.frame(made, .event(released), connection: made.marks.connection).0
+        XCTAssertTrue(made.runs[own.id]?.ids.contains(held.id) == true)
+        XCTAssertNil(made.runs[own.id]?.event(id: held.id))
+        XCTAssertEqual(rows(made), ["u:run_a"], "the release alone is not a pair")
+        let viewWithHistory = view([own], lanes: [], shown: [held, released])
+        made = ChatReducer.viewLoaded(made, view: viewWithHistory, connection: made.marks.connection).0
+        XCTAssertEqual(rows(made), ["u:run_a", "hold:11", "hold:12"])
+        XCTAssertNil(made.runs[own.id]?.event(id: held.id), "sparse recovery never edits the stream timeline")
+        XCTAssertEqual(made.runs[own.id]?.cursor, released.id)
+    }
+
+    func testHoldStateIsPerRunAndOnlyAnInlineLinkCanReplaceASplitLink() {
+        let first = run("run_a", "First", at: 1, ended: nil)
+        let lane = run("run_t", in: "thr_t", "Second", at: 5, ended: nil)
+        let events = [
+            event(10, first.id, at: 2, "reaction_hold", [:]),
+            event(11, first.id, at: 5, "started_beside", ["thread_id": .string("thr_t")]),
+            event(12, lane.id, at: 6, "reaction_hold_ended", ["reason": .string("released")]),
+            event(13, lane.id, at: 7, "reaction_hold", [:])]
+        let tasks = [task("thr_t", "Second", run: lane.id)]
+        XCTAssertEqual(rows(chat(view([first], lanes: [lane], shown: events, tasks: tasks))),
+                       ["u:run_a", "hold:10", "u:run_t", "task:run_t", "hold:13"])
+        XCTAssertEqual(rows(chat(view([first], lanes: [], shown: events, tasks: tasks))),
+                       ["u:run_a", "hold:10", "beside:11"], "a summary without a drawn task line is not a link in the chat")
+    }
+
     func testTheChatOnScreenMarksItsTasksSeenAndHidesTheNoteOfTheirEnd() {
         let lane: RunRecord = run("run_t", in: "thr_t", "Book a table", at: 5, ended: 8, says: "Booked.")
         let reader: RunRecord = run("run_a", "Next", at: 9, ended: 10, says: "Yes.")

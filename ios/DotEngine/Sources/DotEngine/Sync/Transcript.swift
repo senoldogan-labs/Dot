@@ -293,6 +293,10 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     /// The result of a task the owner handled beside this chat's run, handed to it (item 2759): one line with the task's
     /// `title` alone, a tap opens its chat `thread` (item 4042); never the result nor the note's words to the model.
     case taskResult(id: String, title: String, thread: String)
+    /// The chat started beside this run: the target is its thread, not its run or the run that emitted the event.
+    case startedBeside(id: String, thread: String)
+    /// The owner's hold on this run, or its release by a message or by taking the reaction back.
+    case taskHold(id: String, held: Bool)
     /// The run's model could not answer and Dot went on with another (a `model_switched` event, item 2317): the model
     /// chosen, the one that answers now and why, as the daemon says it ("quota exhausted"). The web says it in the
     /// steps; without it the chat named the model chosen while another did the work.
@@ -368,7 +372,7 @@ public indirect enum TranscriptItem: Sendable, Equatable, Identifiable {
     public var id: String {
         switch self {
         case .owner(let id, _, _, _), .note(let id, _), .helperReport(let id, _), .workReport(let id, _), .taskResult(let id, _, _), .answer(let id, _, _, _), .thought(let id, _, _), .plan(let id, _), .ended(let id, _, _),
-            .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
+            .startedBeside(let id, _), .taskHold(let id, _), .limit(let id, _), .modelSwitched(let id, _, _, _), .condensed(let id, _), .compacted(let id, _, _), .stopped(let id, _), .agentEnded(let id, _, _), .jobReplay(let id, _, _, _, _), .automation(let id, _, _), .page(let id, _), .chart(let id, _), .products(let id, _), .posts(let id, _), .action(let id, _), .firstWords(let id, _), .scopeAdded(let id, _),
             .images(let id, _), .seen(let id, _), .workOrders(let id, _), .task(let id, _):
             id
         case .tool(let entry): entry.id
@@ -893,8 +897,8 @@ private func hasEnded(_ timeline: RunTimeline?) -> Bool {
 /// The sources of the runs a routine started, not the owner: a schedule's firing (a hook's too) and a watcher's.
 let routineSources: Set<String> = ["schedule", "watcher"]
 
-/// The kinds the chat's view sends of runs whose events the phone has not read (`shown_events`): pages and cards.
-let shownKinds: Set<String> = ["page_shown", "cards_shown"]
+/// The kinds the chat's view sends of runs whose events the phone has not read (`shown_events`): pages, cards and the owner's task history.
+let shownKinds: Set<String> = ["page_shown", "cards_shown", "started_beside", "reaction_hold", "reaction_hold_ended"]
 
 /// The title of a routine's message: the name of the chat's schedule that sends these words, else of its one schedule,
 /// else the words' first sentence (`shortTitle`). Pure.
@@ -929,15 +933,70 @@ private func openingItems(of run: RunRecord, heard: HeardLine?, schedules: [Chat
         ]
 }
 
-/// The events `runItems` walks: the timeline's own events, plus any sparse `shown_events` (`page_shown`, `cards_shown`)
+/// The events `runItems` walks: the timeline's own events, plus any sparse `shown_events`
 /// not already in `timeline`, sorted by event id without treating their sparse ids as the run's cursor. Pure.
 private func runEvents(timeline: RunTimeline?, shownEvents: [EventRecord]) -> [EventRecord] {
     let held: [EventRecord] = timeline?.events ?? []
-    // The view fills in old pages and charts without treating their sparse ids as the run's event cursor.
+    // A defective frame can mark an id as read without holding its record. The sparse view may recover it.
+    var added: Set<Int> = []
     let extra: [EventRecord] = shownEvents.filter {
-        shownKinds.contains($0.kind) && timeline?.ids.contains($0.id) != true
+        $0.id > 0 && shownKinds.contains($0.kind) && timeline?.event(id: $0.id) == nil && added.insert($0.id).inserted
     }
     return extra.isEmpty ? held : (held + extra).sorted { $0.id < $1.id }
+}
+
+/// Only transitions of this run that the conversation can tell. A lapse closes the hold but does not resume the work.
+private func holdTransitions(_ events: [EventRecord]) -> [Int: Bool] {
+    var held: Bool = false
+    var rows: [Int: Bool] = [:]
+    for event in events {
+        if event.kind == "reaction_hold", !held {
+            held = true
+            rows[event.id] = true
+        } else if event.kind == "reaction_hold_ended", held {
+            held = false
+            if let reason = event.data["reason"]?.string, reason == "message" || reason == "released" {
+                rows[event.id] = false
+            }
+        }
+    }
+    return rows
+}
+
+/// A standalone reaction note as `steer_event` and `reaction_words.steer_note` write it (or the queue's RELEASE_NOTE).
+/// A burst may carry other reactions despite its hold/release act: retain its whole note, as well as an owner's words
+/// or any unrecognised format, instead of guessing at the parts of its text.
+private func holdReactionNote(_ event: EventRecord) -> String? {
+    guard event.kind == "steer", event.data["vouches"]?.bool == false,
+        event.data["owner_text"]?.string == nil, event.data["source"]?.string == nil,
+        event.data["of_dot"]?.bool != true, event.data["of_peer"]?.bool != true,
+        event.data["files"]?.array?.isEmpty == true, let text = event.data["text"]?.string
+    else { return nil }
+    switch event.data["reaction"]?.string {
+    case "hold" where text.hasPrefix("[system note] The owner reacted ✋ to your message «"): return "hold"
+    case "release" where text.hasPrefix("[system note] The owner took back their ✋ on your message «"): return "release"
+    case "release" where text == "[system note] The owner wrote in this chat; their message waits in its queue for after this run. Go on with what you were doing.": return "release"
+    default: return nil
+    }
+}
+
+/// Suppress a standalone note only beside the actual row that replaces it. The loop emits steer then hold; the
+/// Claude harness emits hold then steer. Reaction notifications and private loop snapshots may be between them;
+/// another message/step breaks the pair. Without a hold row (as on OpenCode) the note stays as it was.
+private func holdCompanionIDs(_ events: [EventRecord], transitions: [Int: Bool]) -> Set<Int> {
+    guard !transitions.isEmpty else { return [] }
+    let relevant = events.filter { !["reaction_added", "reaction_removed", "loop_state"].contains($0.kind) }
+    func matches(_ note: EventRecord, _ transition: EventRecord) -> Bool {
+        guard note.runId == transition.runId, let held = transitions[transition.id] else { return false }
+        let act = holdReactionNote(note)
+        return held ? act == "hold" : act == "release" && transition.data["reason"]?.string == "released"
+    }
+    var companions: Set<Int> = []
+    for (first, second) in zip(relevant, relevant.dropFirst()) {
+        if matches(first, second) { companions.insert(first.id) }
+        if matches(second, first) { companions.insert(second.id) }
+    }
+    return companions
 }
 
 /// The rows of one run before mode filtering and folding, built from its record and its stored events. Pure.
@@ -951,6 +1010,8 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
     // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
     var stepOf: [String: Int] = [:]
     let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: inputs.shown)
+    let holds = holdTransitions(events)
+    let holdCompanions = holdCompanionIDs(events, transitions: holds)
     for event in events {
         switch event.kind {
         case "first_words":
@@ -1072,7 +1133,15 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             if let first: Int = items.firstIndex(where: { $0.category == .owner }), case .owner(let id, let text, let delivery, _) = items[first].item, id.hasPrefix("u:") {
                 items[first].item = .owner(id: id, text: text, delivery: delivery, files: attachedFiles(event.data["files"]))
             }
+        case "started_beside":
+            guard let thread = event.data["thread_id"]?.string, !thread.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                thread != run.threadId else { continue }
+            items.append(Built(item: .startedBeside(id: "beside:\(event.id)", thread: thread), category: .note, start: event.ts, end: event.ts))
+        case "reaction_hold", "reaction_hold_ended":
+            guard let held = holds[event.id] else { continue }
+            items.append(Built(item: .taskHold(id: "hold:\(event.id)", held: held), category: .note, start: event.ts, end: event.ts))
         case "steer":
+            guard !holdCompanions.contains(event.id) else { continue }
             if let row: Built = steerRow(event, timeline: timeline) { items.append(row) }
         case "run_finished":
             items = finishedRunItems(items, event: event, run: run, stepOf: stepOf)

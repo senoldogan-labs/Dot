@@ -122,6 +122,8 @@ MOST_RUNS: int = 50
 # the chat's own, so that the rest is a page back (:func:`lane_page`).
 MOST_LANE_RUNS: int = 200
 NEWEST_EVENTS: int = 200
+# Side starts and hold changes have their own budget, including the holds kept with their releases (item 4183).
+MOST_TASK_TRANSITIONS: int = 200
 # The most helper runs a view lists, the newest first: a view is built again on every sync of the chat, reads each
 # working helper's newest step, and keeps one helper per helper's chat (:func:`one_per_chat`), so it needs the newest
 # runs alone.
@@ -492,6 +494,7 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
     loops = [item.schedule.record for item in automations if item.loop and item.schedule.record.enabled]
     background: list[BackgroundWork] = _background(ctx, thread_id, _released_work(helpers), loops)
     summary: ThreadSummary | None = await store.thread_summary(thread_id, ctx.runtime.config.scheduler.same_chat)
+    window = [run.id for run in (*runs, *lanes)]
     return ThreadView(
         revision=revision,
         thread=thread,
@@ -503,9 +506,8 @@ async def _thread_view(ctx: ServerContext, thread_id: str, tail: int, before: st
         newest_events_cut=len(events) > NEWEST_EVENTS,
         shown_events=sorted(
             [
-                *shown_in_conversation(
-                    await store.shown_events_for_runs([run.id for run in (*runs, *lanes)], PAGE_EVENT, CARDS_EVENT)
-                ),
+                *shown_in_conversation(await store.shown_events_for_runs(window, PAGE_EVENT, CARDS_EVENT)),
+                *await store.task_transitions_for_runs(window, MOST_TASK_TRANSITIONS),
                 *await store.lane_events_for_runs([run.id for run in lanes]),
             ],
             key=lambda event: event.id,

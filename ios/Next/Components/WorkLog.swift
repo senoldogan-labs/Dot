@@ -630,29 +630,35 @@ struct DotNoteRow: View {
     }
 }
 
-/// The result of a task handled beside this chat reached it (item 2759): one short line under Dot's face, "Task
-/// finished: <title>", cut at its end; a tap opens the task's chat, where the result is (item 4042).
-struct TaskResultRow: View {
-    let title: String
-    let open: () -> Void
+/// A short line in a task's history. A link to its chat keeps the result row's hit area and chevron;
+/// a recorded hold or release is just text, never an action.
+struct TaskHistoryRow: View {
+    let text: String
+    let open: (() -> Void)?
 
-    var body: some View {
-        let head: String = String(localized: "Task finished: \(title)", comment: "Chat: a task handled beside this chat ended and its result reached it; the argument is the task's title; a tap opens the task's chat")
-        Button(action: open) {
-            HStack(alignment: .center, spacing: Space.xs) {
-                DotFace(size: 18)
-                Text(head).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph)
+    @ViewBuilder var body: some View {
+        if let open {
+            Button(action: open) {
+                line.frame(minHeight: Metric.hit).contentShape(Rectangle())
             }
-            .frame(minHeight: Metric.hit)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isButton)
+        } else {
+            line.accessibilityElement(children: .ignore).accessibilityLabel(text).accessibilityAddTraits(.isStaticText)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(head)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("taskResult.head")
+    }
+
+    private var line: some View {
+        HStack(alignment: .center, spacing: Space.xs) {
+            DotFace(size: 18).accessibilityHidden(true)
+            Text(verbatim: text).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if open != nil {
+                Symbol(name: "chevron.right", context: .chevron).foregroundStyle(Tone.glyph).accessibilityHidden(true)
+            }
+        }
     }
 }
 
