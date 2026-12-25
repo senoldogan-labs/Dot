@@ -1,0 +1,139 @@
+# A measurement, on a branch of its own that never merges (ask of 2026-12-25): the offline suite after the purge of item
+# 4239, run the way the run before it was (chore/suite-ten-times), each test's outcome and seconds kept. The file
+# measure/reps names the repetitions of Linux and measure/macs those of the Mac.
+name: suite after
+on:
+  push:
+    branches: [chore/suite-after]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suite-after
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.deal.outputs.parts }}
+      reps: ${{ steps.deal.outputs.reps }}
+      macs: ${{ steps.deal.outputs.macs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/impact-map.json
+          key: impact-map-v2-restore
+          restore-keys: |
+            impact-map-v2-
+      - name: Every test file, dealt as the gate deals them
+        id: deal
+        run: |
+          plan="$(python3 scripts/test_impact.py plan --map .ci/impact-map.json --base "" --workers 4 --max-shards 8)"
+          echo "parts=$(jq -c .matrix.include <<<"$plan")" >> "$GITHUB_OUTPUT"
+          echo "reps=$(cat measure/reps)" >> "$GITHUB_OUTPUT"
+          echo "macs=$(cat measure/macs)" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: linux ${{ matrix.rep }} (${{ matrix.part.name }})
+    needs: plan
+    if: ${{ needs.plan.outputs.reps != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        rep: ${{ fromJSON(needs.plan.outputs.reps) }}
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      SUITE: ${{ matrix.part.suite }}
+      FILES: ${{ matrix.part.files }}
+      WORKERS: ${{ matrix.part.workers }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.ci/zsh
+          key: zsh-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: The test login shell
+        run: |
+          if [[ -x /bin/zsh ]]; then exit 0; fi
+          kept="$GITHUB_WORKSPACE/.ci/zsh"
+          if ! compgen -G "$kept/*.deb" > /dev/null; then
+            sudo apt-get update
+            mkdir -p "$kept"
+            (cd "$kept" && apt-get download zsh zsh-common)
+          fi
+          sudo dpkg -i "$kept"/*.deb
+      - name: Tests
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          if [[ "$SUITE" == "unit" ]]; then
+            args=(-m "not live and not internet and not hosted")
+          else
+            args=(--linux-smoke -m "not live and not browser and not internet and not desktop and not hosted")
+          fi
+          if ((WORKERS < 2)); then WORKERS=0; fi
+          tr ' ' '\n' <<<"$FILES" > "$RUNNER_TEMP/files.txt"
+          uv run --locked pytest "tests/$SUITE" --files-from "$RUNNER_TEMP/files.txt" -q -p no:cacheprovider \
+            --junitxml "$RUNNER_TEMP/out/junit.xml" -n "$WORKERS" --durations=15 "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-linux-${{ matrix.rep }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  mac:
+    name: mac ${{ matrix.rep }} (${{ matrix.half }})
+    needs: plan
+    if: ${{ needs.plan.outputs.macs != '[]' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # Four of the five Macs the account has at once: a pull request keeps the other.
+      max-parallel: 4
+      matrix:
+        rep: ${{ fromJSON(needs.plan.outputs.macs) }}
+        half: [gate, part 2]
+    env:
+      DOT_HOME: ${{ github.workspace }}/.ci/home
+      DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
+      DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      TZ: UTC
+      HALF: ${{ matrix.half }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - name: Throw-away home
+        run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR" "$RUNNER_TEMP/out"
+      - name: Unit tests that need macOS
+        if: ${{ matrix.half == 'gate' }}
+        run: |
+          uv run pytest tests/unit -q -n auto -p no:cacheprovider --macos-only --junitxml "$RUNNER_TEMP/out/unit.xml" \
+            --durations=15 -m "not live and not internet and not hosted"
+      - name: Offline smoke tests
+        # Also after a red unit test: the round keeps the outcome of every test.
+        if: ${{ !cancelled() }}
+        run: |
+          part="1,3/3"
+          if [[ "$HALF" == "gate" ]]; then part="2/3"; fi
+          uv run pytest tests/smoke -q -n auto -p no:cacheprovider --macos-smoke-only --part "$part" \
+            --junitxml "$RUNNER_TEMP/out/smoke.xml" --durations=15 \
+            -m "not live and not browser and not internet and not desktop and not hosted"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-mac-${{ matrix.rep }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
