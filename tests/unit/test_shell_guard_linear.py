@@ -134,6 +134,9 @@ _LONG_LINES: dict[str, str] = {
     "an input for each of 350 groups": "{ " * 350 + "sh;" * 1_400 + "".join(f"}} <<<{at};" for at in range(350)),
     "a group that hands its shells a group": "{ " + "sh;" * 2_500 + "} <<<'{ " + "sh;" * 2_500 + "} <<<1;'",
     "700 inputs of one descriptor": "".join(f"exec 3<<<{at};" for at in range(700)) + "sh /dev/fd/3;" * 500,
+    # Item 4152: a link made from a name with several values, and links pointing at each other, read twice.
+    "a link from a name with several values, 1,000 times": "d=a; d=b; " + "ln -s $d h; " * 1_000 + "rm -rf h/x",
+    "links pointing at each other, 500 times": "ln -s b a; ln -s a b; " * 500 + "cat a/x",
 }
 # The dearest of these takes 0.7 s of the processor on an Apple silicon Mac. GitHub's Intel Mac, which runs the unit
 # tests side by side on main, needed 8.5 s for the same work on a busy day (run 51724622654) and failed main for no
