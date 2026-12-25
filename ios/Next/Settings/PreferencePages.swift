@@ -93,6 +93,7 @@ struct GeneralPage: View {
     @AppStorage(PrefKey.timestampFormat) private var timestampRaw: String = TimestampFormat.system.rawValue
     @AppStorage(PrefKey.confirmDelete) private var confirmDelete: Bool = true
     @AppStorage(PrefKey.shakeToReport) private var shakeToReport: Bool = true
+    @AppStorage(TranscribeOn.key) private var transcribeOnRaw: String = TranscribeOn.device.rawValue
     @AppStorage(PrefKey.dictationLanguage) private var dictationRaw: String = DictationLanguage.app.rawValue
     @AppStorage(PrefKey.sendKey) private var sendKeyRaw: String = SendKey.modEnter.rawValue
     @AppStorage(PrefKey.startScreen) private var startScreenRaw: String = StartScreenChoice.chats.rawValue
@@ -164,7 +165,7 @@ struct GeneralPage: View {
             }
             GroupedSection(
                 header: String(localized: "Voice", comment: "General section: dictation"),
-                footer: String(localized: "Dictation writes your words on this iPhone; no audio leaves it.", comment: "General: footer under dictation")
+                footer: TranscribeOn.chosen(transcribeOnRaw).dictationNotice
             ) {
                 ForEach(DictationLanguage.allCases, id: \.self) { language in
                     RadioRow(title: language.title, description: nil, isSelected: dictationRaw == language.rawValue) { dictationRaw = language.rawValue }

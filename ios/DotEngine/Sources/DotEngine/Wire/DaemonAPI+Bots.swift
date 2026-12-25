@@ -40,9 +40,13 @@ extension DaemonAPI {
         return try await data(request(method: "GET", path: path, query: [], body: nil), path: path)
     }
 
-    /// Deletes an agent (`DELETE /api/agents/{id}`); its chats stay, worn by Dot from then on.
-    public func deleteAgent(_ id: String) async throws(DaemonRequestError) {
-        try await sendVoid("DELETE", "/api/agents/\(id)", body: nil)
+    public func agentDeletionReview(_ id: String) async throws(DaemonRequestError) -> BotDeletionReview {
+        try await get("/api/agents/\(id)/deletion", query: [])
+    }
+
+    /// The reviewed route does not exist on an older Mac: never fall back to its unconditional delete.
+    public func deleteAgent(_ id: String, revision: String) async throws(DaemonRequestError) {
+        try await sendVoid("POST", "/api/agents/\(id)/deletion", body: Self.json(["revision": revision]))
     }
 
     /// What the chats say that holds the words of `query` (`GET /api/threads/search`), best first.

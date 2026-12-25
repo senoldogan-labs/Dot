@@ -55,10 +55,11 @@ struct TaskRow: Equatable {
 /// How the task's run `run` stands for the owner: a run at work waits when the task says so (a card of it is open), and
 /// one that ended with a question to the owner waits too.
 func taskPhase(of run: RunRecord, in tasks: TasksView?) -> TaskPhase {
-    if run.isActive {
-        let waits: Bool = tasks?.tasks.contains { $0.runId == run.id && $0.state == "waits" } ?? false
-        return waits ? .waits : .working
-    }
+    // Only the matching snapshot can say this run has a card or ended with a question in its answer.
+    if run.isActive || run.status == "done",
+       let task = tasks?.tasks.first(where: { $0.runId == run.id && $0.status == run.status }),
+       taskWaitsForOwner(task) { return .waits }
+    if run.isActive { return .working }
     if endedWaitingOnOwner(status: run.status, endReason: run.endReason, parentRunId: run.parentRunId, finished: nil) { return .waits }
     switch run.status {
     case "cancelled": return .stopped
@@ -100,7 +101,9 @@ func taskRows(of chat: ChatProjection, context: TranscriptContext, memo: Transcr
     let lines: [String: ChatTaskLine] = taskLines(runs, tasks: chat.view?.tasks)
     let from: Double = chat.hasEarlier ? chat.oldestHeld ?? -.infinity : -.infinity
     let rows: [TaskRow] = runs.flatMap { run in
-        taskRows(of: run, line: lines[run.id], built: builtTask(run, events: shown[run.id] ?? [], schedules: chat.view?.schedules ?? [], context: context, memo: memo))
+        let rows = taskRows(of: run, line: lines[run.id], built: builtTask(run, events: shown[run.id] ?? [], schedules: chat.view?.schedules ?? [], context: context, memo: memo))
+        memo.recordFileSource(of: run, rows: rows.map(\.item))
+        return rows
     }
     // Rows of the same instant keep the order they were made in: the message, its line.
     return rows.enumerated().filter { $1.at >= from }.sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
@@ -160,12 +163,12 @@ private func asking(_ rows: [TaskRow], run: RunRecord, needs: String) -> [TaskRo
 
 /// The chat's runs, each a block of rows that stays whole under the time it began, with the tasks' `rows` between them: a
 /// row stands after every run of the chat that began before it came.
-func placing(_ rows: [TaskRow], among blocks: [(at: Double, items: [TranscriptItem])]) -> [TranscriptItem] {
+func placing(_ rows: [TaskRow], among blocks: [(run: RunRecord, items: [TranscriptItem])]) -> [TranscriptItem] {
     guard !rows.isEmpty else { return blocks.flatMap(\.items) }
     var out: [TranscriptItem] = []
     var next: Int = 0
     for block in blocks {
-        while next < rows.count, rows[next].at < block.at {
+        while next < rows.count, rows[next].at < block.run.createdAt {
             out.append(rows[next].item)
             next += 1
         }

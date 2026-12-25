@@ -75,6 +75,8 @@ from dotagent.store.models import (
     NO_PICKS,
     OPEN_WORK_ORDERS,
     TEMPLATE_SOURCE,
+    AgentDeletionReceipt,
+    AgentDeletionReview,
     AgentRecord,
     AgentToolUse,
     BotLoadRow,
@@ -830,26 +832,26 @@ def agents_router(ctx: ServerContext) -> APIRouter:
             await store.delete_threads([thread.id])
             raise
 
+    @router.get("/agents/{agent_id}/deletion")
+    async def review_agent_deletion(agent_id: str) -> AgentDeletionReview:
+        return await store.read_committed(lambda: store.agent_deletion_review(agent_id))
+
+    @router.post("/agents/{agent_id}/deletion", status_code=204)
+    async def delete_reviewed_agent(agent_id: str, reviewed: AgentDeletionReceipt) -> None:
+        await _delete_agent(ctx, agent_id, reviewed.revision)
+
     @router.delete("/agents/{agent_id}", status_code=204)
     async def delete_agent(agent_id: str) -> None:
-        if agent_id == DOT_AGENT_ID:
-            raise InvalidValueError("Dot is not an agent to delete", {"agent_id": agent_id})
-        # A run of the bot at work would go on as Dot's own once the delete cleared its agent (item 2717): the owner
-        # stops it first.
-        working: list[RunRecord] = [run for run in await store.working_runs() if run.agent_id == agent_id]
-        if working:
-            raise RunConflict(
-                "this agent has a run at work: stop it first, then delete the agent",
-                {"agent_id": agent_id, "run_id": working[0].id},
-            )
-        await _delete_agent(ctx, agent_id)
+        await _delete_agent(ctx, agent_id, None)
 
     return router
 
 
-async def _delete_agent(ctx: ServerContext, agent_id: str) -> None:
-    """Delete the agent and what goes with it: its schedules are switched off, and its playbooks are let go."""
-    await ctx.runtime.store.delete_agent(agent_id)
+async def _delete_agent(ctx: ServerContext, agent_id: str, revision: str | None) -> None:
+    """Both the reviewed and legacy route keep the existing deletion checks."""
+    if agent_id == DOT_AGENT_ID:
+        raise InvalidValueError("Dot is not an agent to delete", {"agent_id": agent_id})
+    await ctx.runtime.store.delete_reviewed_agent(agent_id, revision)
     await tell_schedules_changed(ctx.runtime.bus)
     await asyncio.to_thread(release_playbooks, playbooks_dir(), agent_id)
 

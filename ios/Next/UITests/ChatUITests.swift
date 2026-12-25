@@ -1866,6 +1866,12 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(submit.isEnabled, "every question has an answer")
     }
 
+    func testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap() {
+        let app = launch("n2-task-sheet")
+        XCTAssertTrue(app.staticTexts["Which plan shall the form name?"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["choiceCard.option.0"].isEnabled, "the question is in the task's own sheet")
+    }
+
     /// Item 2001: at AX3, in Turkish and dark, the card's options grow with their words (nothing cut) and the count
     /// stays on one line.
     func testTheQuestionCardGrowsAtAX3InTurkishAndDark() {
@@ -1941,6 +1947,29 @@ final class ChatUITests: XCTestCase {
         app.buttons["composer.cancelEdit"].tap()
         XCTAssertFalse(app.staticTexts["Editing queued message"].waitForExistence(timeout: 2))
         XCTAssertEqual(field.value as? String, "And book the car service too", "Cancel puts the live draft back")
+    }
+
+    func testTakingBackANotSentMessageUnderAQueueEdit() {
+        for finish in ["composer.cancelEdit", "composer.send"] {
+            let app = launch("n2-refused-edit")
+            XCTAssertTrue(app.staticTexts["Editing queued message"].waitForExistence(timeout: 10))
+            let before = composerField(app).value as? String
+            XCTAssertNotNil(before)
+            let refused = app.buttons["owner.takeBack"]
+            XCTAssertTrue(refused.waitForExistence(timeout: 5))
+            refused.tap()
+            XCTAssertTrue(holds(within: 5) { !refused.exists }, "the outbox entry leaves only after recovery")
+            XCTAssertEqual(composerField(app).value as? String, before, "the queued words are still being edited")
+            if finish == "composer.send" {
+                composerField(app).tap()
+                composerField(app).typeText(" please")
+            }
+            app.buttons[finish].tap()
+            XCTAssertTrue(holds(within: 5) {
+                composerField(app).value as? String == "And book the car service too\nAsk about parking"
+            }, "both words survive \(finish)")
+            app.terminate()
+        }
     }
 
     /// Item 3531: an edit cut off before its answer is recovered when the chat opens again — its words stand in

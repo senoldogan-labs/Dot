@@ -1,30 +1,27 @@
 import DotEngine
 import SwiftUI
 
-/// The conversation's choice card (item 2457, the owner's screenshots of another assistant, 2026-12-02): a question Dot
-/// asked while its run works, with options of which one is picked, stands where it was asked rather than in the dock.
-/// Its question and an ✕, its options lettered A, B, C, and an invitation to reply in chat below. A tap answers at
-/// once, while the run goes on; the ✕ dismisses it, and the run is told to pick itself. Answered, it folds to its
-/// question and the option chosen, its letter filled; dismissed, to its question and "Skipped". Its other ends (item
-/// 2689, the web's `choicecard.js` and `cardstate.js`) fold it too: answered by a message written in the chat instead,
-/// to "Answered in the chat"; asked again, to "Replaced by the same question below"; closed by the run, to "No longer
-/// needed" and its reason; ended any other way, to "No longer open". A folded card has no buttons.
+/// A question beside the work that asked it. A tap or dismissal waits for the Mac; the Mac's record supplies its end.
 struct ChoiceCard: View {
     let anchor: AskAnchor
-    /// The ask while it waits for its answer; `nil` once it is decided, or while the chat's asks are not read yet.
     let entry: DockEntry?
+    let reply: ChoiceReply?
+    /// The words of the choice in the outbox, "" for a dismissal: what the card shows as picked after it was opened again.
+    let waiting: String?
     let decide: (_ ask: Ask, _ approve: Bool, _ note: String) -> Void
-    /// What was picked here while the answer is on its way: an option's label, or "" for a dismissal.
-    @State private var picked: String?
 
-    private var ask: Ask? { folded == nil && entry?.phase.answerable == true ? entry?.ask : nil }
+    /// The option tapped here, drawn with its letter unfilled until the Mac's record fills it.
+    @State private var tapped: String?
 
-    /// How the card ended, `nil` while it is open (item 2689): read from its status and who decided
-    /// (`questionCardState`).
-    private var folded: QuestionCardState? {
-        if let picked { return picked.isEmpty ? .skipped : .answered }
-        guard let state: QuestionCardState = anchor.cardState, state != .open else { return nil }
-        return state
+    private var picked: Int? { anchor.choices.firstIndex { $0.label == tapped ?? waiting } }
+
+    private var display: ChoiceCardDisplay {
+        choiceCardDisplay(state: anchor.cardState, phase: entry?.phase, reply: reply)
+    }
+
+    private var ask: Ask? {
+        guard display == .options || display == .retry, entry?.phase.answerable == true else { return nil }
+        return entry?.ask
     }
 
     /// What the run closed the card for, with the spaces around it gone.
@@ -35,12 +32,11 @@ struct ChoiceCard: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 HStack(alignment: .top, spacing: Space.xs) {
                     Text(anchor.summary).textRole(.body).fontWeight(.semibold)
-                        .foregroundStyle(folded == nil ? Tone.text : Tone.secondary)
+                        .foregroundStyle(ask != nil ? Tone.text : Tone.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, Space.s)
                     if let ask {
                         Button {
-                            picked = ""
                             decide(ask, false, "")
                         } label: {
                             Image(systemName: "xmark").font(.body).foregroundStyle(Tone.secondary)
@@ -51,10 +47,29 @@ struct ChoiceCard: View {
                         .accessibilityIdentifier("choiceCard.dismiss")
                     }
                 }
-                if let folded {
-                    foldedRow(folded)
-                } else {
+                switch display {
+                case .options: options
+                case .retry:
+                    line(String(localized: "Your Mac didn’t confirm the response. You can try again.", comment: "Choice card: no final receipt; a still-open question can be answered again"))
                     options
+                case .unconfirmed:
+                    line(String(localized: "No confirmation from your Mac.", comment: "Choice card: no final receipt and no known open question to retry"))
+                case .waiting:
+                    if let picked { pickedRow(picked) }
+                    // An answer sent while the phone is online is there in a moment: a line would only flash.
+                    if picked == nil || entry?.phase != .submitting {
+                        line(String(localized: "Waiting for your Mac to confirm…", comment: "Choice card: a choice or dismissal is pending, including while offline"))
+                    }
+                case .received:
+                    if let picked {
+                        pickedRow(picked)
+                    } else {
+                        line(String(localized: "Your Mac received the response.", comment: "Choice card: the Mac accepted the response; its transcript is catching up"))
+                    }
+                case .tooLate: lateLine
+                case .ended(let state, let late):
+                    foldedRow(state)
+                    if late { lateLine }
                 }
             }
             .padding(.leading, Space.m)
@@ -69,12 +84,16 @@ struct ChoiceCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var lateLine: some View {
+        line(String(localized: "Your response came too late. The question had already ended.", comment: "Choice card: the Mac reported that this phone's response arrived after the question ended"))
+    }
+
     /// The question's options while it waits, each lettered and a tap answering it.
     @ViewBuilder private var options: some View {
         ForEach(Array(anchor.choices.enumerated()), id: \.offset) { index, option in
             Button {
                 guard let ask else { return }
-                picked = option.label
+                tapped = option.label
                 decide(ask, true, option.label)
             } label: {
                 optionRow(index: index, option: option)
@@ -83,6 +102,11 @@ struct ChoiceCard: View {
             .disabled(ask == nil)
             .accessibilityIdentifier("choiceCard.option.\(index)")
         }
+    }
+
+    /// The option picked, before the Mac's record says that it is the answer.
+    private func pickedRow(_ at: Int) -> some View {
+        answerRow(label: anchor.choices[at].label) { LetterBox(letter: letter(at), filled: false) }
     }
 
     /// The card once it ended, in the web's words: the option chosen, the answer written in the chat, or how it ended
@@ -111,7 +135,7 @@ struct ChoiceCard: View {
     /// with the card's own words; any other answer, written on the card or on another screen, with its pencil. The rule
     /// is `choiceCardAnswer`, beside the card's states.
     @ViewBuilder private var answeredRow: some View {
-        switch choiceCardAnswer(note: anchor.note, decidedBy: anchor.decidedBy, choices: anchor.choices, picked: picked) {
+        switch choiceCardAnswer(note: anchor.note, decidedBy: anchor.decidedBy, choices: anchor.choices) {
         case .option(let at):
             answerRow(label: anchor.choices[at].label) {
                 LetterBox(letter: letter(at), filled: true)

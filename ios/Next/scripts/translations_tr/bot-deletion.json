@@ -1,0 +1,7 @@
+{
+  "Checking unsent messages…": "Gönderilmemiş mesajlar kontrol ediliyor…",
+  "1 unsent message will be deleted. It won’t be sent to another bot.": "Gönderilmemiş 1 mesaj silinecek. Başka bir bota gönderilmeyecek.",
+  "%lld unsent messages will be deleted. They won’t be sent to another bot.": "Gönderilmemiş %lld mesaj silinecek. Bu mesajlar başka bir bota gönderilmeyecek.",
+  "Attachments: %lld": "Ek sayısı: %lld",
+  "No unsent messages for this bot.": "Bu bota gönderilmeyi bekleyen mesaj yok."
+}

@@ -5,6 +5,29 @@ import XCTest
 /// and the dark look. Each look is kept as a screenshot.
 @MainActor
 final class ChoiceCardUITests: XCTestCase {
+    func testAnOfflineChoiceWaitsThenShowsTheMacsAnswerAndLateReceipt() {
+        for (locale, waiting, late, macAnswer) in [
+            ("en", "Waiting for your Mac to confirm…", "Your response came too late. The question had already ended.", "New launch channels for Gistsmith"),
+            ("tr", "Mac’inden onay bekleniyor…", "Yanıtın geç ulaştı. Soru zaten kapanmıştı.", "Gistsmith için yeni tanıtım kanalları"),
+        ] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-DotNextScene", "choiceDelivery", "-AppleLanguages", "(\(locale))", "-AppleLocale", locale == "tr" ? "tr_TR" : "en_US"]
+            app.launch()
+            let chosen = app.buttons["choiceCard.option.0"]
+            XCTAssertTrue(chosen.waitForExistence(timeout: 5))
+            chosen.tap()
+            XCTAssertTrue(app.staticTexts[waiting].waitForExistence(timeout: 5))
+            XCTAssertFalse(chosen.exists)
+            XCTAssertFalse(app.buttons["choiceCard.dismiss"].exists)
+            app.buttons["choiceGallery.macEnded"].tap()
+            XCTAssertTrue(app.staticTexts[late].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", macAnswer)).firstMatch.exists)
+            XCTAssertFalse(app.staticTexts[waiting].exists)
+            XCTAssertFalse(chosen.exists)
+            app.terminate()
+        }
+    }
+
     func testAQuestionCardFoldsToHowItEndedInBothLooks() {
         for (name, extra) in [("light", [String]()), ("dark", ["-colorScheme", "dark"])] {
             let app: XCUIApplication = XCUIApplication()

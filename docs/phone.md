@@ -614,6 +614,8 @@ the bot's header.
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
    newest items again every time it opens; pull down to refresh it while it is open.
+   In a task shown inside its parent chat, **Save** takes the picture or attachment from that task. A file named
+   in its words opens from the task too, even if the parent chat names a different file with the same name (item 4191).
    Settings › **Saved** opens the collection. A page Dot shows in a chat carries a bookmark on its
    card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again. In the Saved list, swipe left or hold a
@@ -739,8 +741,9 @@ go into the chat, which sends them to the waiting task. **Stop the task** stands
 page's or a post's card hands back, close the sheet and stand in the chat's box. While only a task works, the chat's own
 Stop is there, the composer's over an empty box and the ⋯ menu's, and stops everything. No toast says where a message
 went; only a stop is said (**Stopped every task**, **Stopped** and the task's title). A notification, a link or a row of
-Activity of a task's run opens the chat at the task's line, with its sheet open while a card of the task waits for
-you, or when the chat holds no line of that run. A chat that follows its end also goes to its end as its run at work writes above a
+Activity of a task's run opens the chat at the task's line. A task blocked on a card says **Waits for you** and opens
+its sheet at arrival, where the card is. A question in a task's final answer stays in the chat. The sheet also opens
+when the chat holds no line of that run. A chat that follows its end also goes to its end as its run at work writes above a
 task's rows. A Mac from before item 4043 tells no rows of tasks: the chat has them behind **This chat's tasks** in
 its ⋯ menu.
 
@@ -879,6 +882,11 @@ closed by Dot, to **No longer needed** and its reason; ended any other way, to *
 buttons, and the card leaves the asks dock the moment it ends. A stopped run waits for nobody (item 3580): its open
 cards fold to **No longer open** with no buttons and leave the dock, and the chat drops **Waiting for you** as soon
 as the run's stopped event arrives, also after a relaunch.
+Tapping an option or dismissing the question does not mark it answered while the phone waits for the Mac
+(item 4190): the option picked stands alone with its letter unfilled, and offline a line says that the Mac's
+confirmation is awaited. If the Mac says the question already ended, the card keeps its actual ending and says
+**Your response came too late. The question had already ended.** If the Mac still has the question open
+after refusing the response, you can choose again.
 
 The asks dock of Dot Next offers a waiting step's three choices in the open (item 3620 slice C1): **Allow once**,
 **Deny**, which refuses the step, and **Always allow** — in Turkish **Bir kez izin ver**, **Reddet** and **Her zaman
@@ -1278,7 +1286,11 @@ open them.
 
 On the iPhone, **Edit** under a message that was *Not sent* claims it in one step (a second tap gets nothing, and **Try
 again** waits while the composer takes it), puts its words and every file it holds (typed attachments and the photos of
-an older build alike) back in the composer, and lets the message leave the outbox only once the composer has them. It is
+an older build alike) back after what you had already typed, and lets the message leave the outbox only once the phone has written the
+draft to a protected file in Application Support (item 4189). The phone keeps later changes to that draft there too.
+If the write fails it leaves everything in the outbox so you can tap Edit again.
+If you are editing a queued message, its words stay in the edit. **Cancel** or **✓** brings back your draft with
+the refused message in it. If the queued message started in the meantime, its edited words stay there too. It is
 all or nothing: a file that cannot be read or copied leaves the composer untouched and the message whole under *Not
 sent*, with a notice, so that half of it is never in the composer and the whole of it queued (item 3075). **Edit from
 here** and a **Retry** that could not send put the message's words and files back in the composer the same way (item
@@ -1977,7 +1989,8 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   and says "You control this page." while the page is held, and Zoom in and Zoom out actions zoom it. The sign-in
   sheet's picture reads the host the same way once the host is known; before its first frame it reads its label
   alone, with no bare percentage. No VoiceOver tap or scroll reaches the picture of a held page itself; the trackpad
-  under it takes them.
+  under it takes them. Turning VoiceOver on in the watched run viewer brings its top controls back immediately and
+  keeps them available. Turning it off gives a live picture its usual three seconds before the controls hide again.
 - **Following a run** (a chat): a mini player floats at the top of the chat after a frame arrives from the run's
   browser (`GET /api/runs/{id}/screencast`) or from the Mac's screen during a desktop call. It closes when the task
   ends, the browser loses its page, the desktop call ends, the run waits for you or is queued, or five seconds pass
@@ -1987,7 +2000,8 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   between calls, Thinking or Writing. A tap opens it full screen (zoom with two fingers or a double tap, landscape), and **Watch live** in
   the chat's ⋯ menu does too (items 4039 and 4163). A helper of the chat that drives its browser or the desktop (a part Dot handed out, a team's bot) is followed the
   same way (item 2288): the chat's own run first, else its newest helper at work, and the full screen's menu switches
-  between every run of the chat that can be followed now, the title naming the helper. Only the chat on screen is
+  between every run of the chat that can be followed now. Choosing a different run shows that run's picture fitted to
+  the screen, with its helper's name in the title. Only the chat on screen is
   followed. The browser subscription stays open while the chat is on screen so that fresh frames can bring back the
   player or its folded Live pill. No click point of Dot's is drawn: a step names its element by a ref, whose place
   on the picture the phone does not know.

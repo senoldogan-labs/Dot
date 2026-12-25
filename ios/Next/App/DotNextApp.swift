@@ -80,12 +80,14 @@ enum LaunchScene: Equatable, Sendable {
         case reportSent
         /// A bot's profile with its Advanced section (item 3647), on the Settings fixture's daemon, for the harness.
         case botProfile
+        case botDeletion
         /// The Library (item 4149), on the Settings fixture's daemon, for the harness.
         case library
         /// The Mac's screen on a drawn desktop (item 4028), watched or held (`MacSample`).
         case macScreen
         /// A run's live picture of a drawn page (item 4090), watched or held (`RunSample`).
         case runScreen(RunSample)
+        case watchToolbar
     #endif
     case home(HomeScene)
     /// The live chat list with its first chat open.
@@ -94,7 +96,7 @@ enum LaunchScene: Equatable, Sendable {
     /// Every scene name the harness knows.
     static var names: [String] {
         #if DEBUG
-            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "library", "mac-screen", "mac-control"]
+            GalleryPage.allCases.map(\.rawValue) + HomeScene.allCases.map(\.rawValue) + ["chat", "chat-agents", "live-chat", "report-sent", "bot-profile", "bot-deletion", "library", "mac-screen", "mac-control", "watch-toolbar"]
                 + RunSample.allCases.map(\.rawValue)
                 + ChatFixture.allCases.map(\.rawValue) + SettingsFixture.allCases.map(\.rawValue)
         #else
@@ -114,8 +116,10 @@ enum LaunchScene: Equatable, Sendable {
             case "chat-agents": return .sampleChat(.agents)
             case "report-sent": return .reportSent
             case "bot-profile": return .botProfile
+            case "bot-deletion": return .botDeletion
             case "library": return .library
             case "mac-screen", "mac-control": return .macScreen
+            case "watch-toolbar": return .watchToolbar
             default: break
             }
         #endif
@@ -135,6 +139,7 @@ struct LaunchOptions: Equatable, Sendable {
             if case .chatFixture = scene { return true }
             if case .settingsFixture = scene { return true }
             if case .botProfile = scene { return true }
+            if case .botDeletion = scene { return true }
             if case .library = scene { return true }
         #endif
         return false
@@ -209,7 +214,7 @@ struct RootView: View {
                                 } else {
                                     ChatScreen(
                                         thread: ChatFixture.thread, initialPanel: fixture.panel,
-                                        editsFirstQueued: fixture == .editing, find: nil,
+                                        editsFirstQueued: fixture == .editing || fixture == .refusedEdit, find: nil,
                                         // `n2-task-sheet` arrives as the waiting task's notification does (item 4046).
                                         arrivesAt: fixture == .taskSheet ? ChatFixture.waitingTask : nil,
                                         showsEditedFile: fixture == .editedFile, showsRecoveredWords: fixture == .recovered,
@@ -234,6 +239,7 @@ struct RootView: View {
                                 fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air",
                                 teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
                         }
+                        if fixture == .taskFiles { model.holdPictures(ChatFixture.madePhotoPictures) }
                         // A fixture scene opens on its filter, or on every chat (item 3562).
                         model.homeFilter = fixture.homeFilter ?? .all
                         if fixture == .liveWork { model.holdPictures(ChatFixture.liveWorkPictures) }
@@ -241,6 +247,7 @@ struct RootView: View {
                             model.holdPictures(ChatFixture.madePhotoPictures)
                             model.holdAttachmentPictures(ChatFixture.attachedPhotoPictures)
                         }
+                        if fixture == .refusedEdit { model.refusedFixture = RefusedEditFixture(model.outbox) }
                         if fixture == .recoveredAll { model.fixtureDrafts = ChatFixture.recoveredAllDrafts }
                         if fixture == .homeFirstSteps {
                             model.fixtureFirstSteps = FirstStepsView(fresh: true, steps: [
@@ -283,7 +290,9 @@ struct RootView: View {
                     }
                     .background(Tone.ground)
                 case .macScreen: WatchMacScreen(close: {})
+                case .watchToolbar: WatchToolbarSample()
                 case .runScreen(let sample): RunSampleScreen(sample: sample)
+                case .botDeletion: paired(BotDeletionScene()).onAppear { model.showSettingsFixture(.agents) }
                 case .botProfile: paired(BotProfileScene()).onAppear { model.showSettingsFixture(.agents) }
                 case .library:
                     paired(LibraryScene()).onAppear {

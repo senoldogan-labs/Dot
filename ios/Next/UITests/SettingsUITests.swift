@@ -16,6 +16,23 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
+    func testCancellingBotDeletionKeepsTheUnsentWordsForAnotherReview() {
+        let app = launch("bot-deletion")
+        for attempt in 0..<2 {
+            let warning = app.staticTexts["botDeletion.warning"]
+            XCTAssertTrue(warning.waitForExistence(timeout: 10))
+            XCTAssertEqual(warning.label, "2 unsent messages will be deleted. They won’t be sent to another bot.")
+            XCTAssertTrue(app.staticTexts["Keep the first draft."].exists)
+            XCTAssertTrue(app.staticTexts["Read the revised draft."].exists)
+            XCTAssertTrue(app.buttons["botDeletion.copy.q1"].exists)
+            XCTAssertTrue(app.buttons["botDeletion.copy.q2"].exists)
+            app.buttons["Cancel"].tap()
+            let reopen = app.buttons["Delete…"]
+            XCTAssertTrue(reopen.waitForExistence(timeout: 5))
+            if attempt == 0 { reopen.tap() }
+        }
+    }
+
     /// Item 3646: the sign-in sheet stands on black in either appearance, so its toolbar, address field and
     /// keyboard button draw in the dark look over it (in the light look they were near-black on black), and each
     /// control is a 44 pt target. The fixture casts no picture, so the problem line stands too; the shots are kept.
@@ -768,6 +785,69 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForExistence(timeout: 10))
         again.buttons["schedules.idle.dismiss"].tap()
         XCTAssertTrue(again.buttons["schedules.idle.dismiss"].waitForNonExistence(timeout: 5), "the dismissed offer is gone")
+    }
+
+    private enum ScheduleForm: CaseIterable {
+        case add, edit
+
+        var nameID: String { self == .add ? "scheduleNew.name" : "scheduleEdit.name" }
+        var goalID: String { self == .add ? "scheduleNew.goal" : "scheduleEdit.goal" }
+        var submitID: String { self == .add ? "scheduleNew.add" : "scheduleEdit.save" }
+    }
+
+    /// Sends just to the scene's in-memory daemon. It holds the response or refuses it, without scheduling work.
+    private func submitDraft(_ form: ScheduleForm, in app: XCUIApplication) throws -> (name: String, goal: String) {
+        let row = app.staticTexts["Morning brief"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        if form == .add { app.buttons["schedules.new"].tap() } else { row.tap() }
+        let name = app.textFields[form.nameID]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(" Monday")
+        let goal = app.descendants(matching: .any)[form.goalID].firstMatch
+        goal.tap()
+        goal.typeText(" Draft")
+        let typed = (try XCTUnwrap(name.value as? String), try XCTUnwrap(goal.value as? String))
+        XCTAssertTrue(typed.0.contains("Monday") && typed.1.contains("Draft"))
+        app.buttons[form.submitID].tap()
+        return typed
+    }
+
+    func testPendingAddAndEditKeepTheSheetLocked() throws {
+        for form in ScheduleForm.allCases {
+            let app = launch("settings-schedule-write-pending")
+            _ = try submitDraft(form, in: app)
+            let pending = app.staticTexts["schedule.saving"]
+            XCTAssertTrue(pending.waitForExistence(timeout: 5))
+            XCTAssertEqual(pending.label, "Saving…")
+            let cancel = app.buttons["schedule.cancel"]
+            XCTAssertTrue(cancel.exists)
+            XCTAssertFalse(cancel.isEnabled)
+            XCTAssertFalse(app.textFields[form.nameID].isEnabled)
+            XCTAssertFalse(app.descendants(matching: .any)[form.goalID].firstMatch.isEnabled)
+            XCTAssertFalse(app.buttons[form.submitID].exists)
+            app.navigationBars.firstMatch.swipeDown()
+            XCTAssertTrue(pending.exists)
+            XCTAssertFalse(app.buttons["Discard"].exists)
+            app.terminate()
+        }
+    }
+
+    func testRefusedAddAndEditKeepTheTypedDraftAndAllowChanges() throws {
+        for form in ScheduleForm.allCases {
+            let app = launch("settings-schedule-write-refused")
+            let draft = try submitDraft(form, in: app)
+            XCTAssertTrue(app.staticTexts["That did not work: The schedule was not saved."].waitForExistence(timeout: 5))
+            let name = app.textFields[form.nameID]
+            let goal = app.descendants(matching: .any)[form.goalID].firstMatch
+            XCTAssertTrue(name.isEnabled && goal.isEnabled)
+            XCTAssertEqual(name.value as? String, draft.name)
+            XCTAssertEqual(goal.value as? String, draft.goal)
+            XCTAssertTrue(app.buttons[form.submitID].isEnabled)
+            app.buttons["schedule.cancel"].tap()
+            XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
     }
 
     func testScheduleDefaultsReadFailureIsVisibleInTheEditSheet() {

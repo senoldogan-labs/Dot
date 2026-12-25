@@ -3,6 +3,32 @@
     import Foundation
     import UIKit
 
+    /// One actual, never-started outbox and a separate draft shelf for the refused-edit scene.
+    @MainActor
+    struct RefusedEditFixture {
+        let outbox: Outbox
+        let shelf: PhoneDraftShelf
+
+        init(outbox: Outbox, shelf: PhoneDraftShelf) {
+            self.outbox = outbox
+            self.shelf = shelf
+        }
+
+        init(_ items: [OutboxItem]) {
+            let suite = "dev.dotagent.fixture.refused-edit"
+            let folder = URL.temporaryDirectory.appending(path: suite)
+            guard let defaults = UserDefaults(suiteName: suite) else { preconditionFailure("Missing fixture defaults") }
+            defaults.removePersistentDomain(forName: suite)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try JSONEncoder().encode(OutboxFile(items: items)).write(to: folder.appending(path: "outbox.json"), options: .atomic)
+            } catch { preconditionFailure("Could not seed the refused-edit scene: \(error)") }
+            outbox = Outbox(directory: folder, api: SettingsFixture.root.api(), link: LinkWatcher(initial: .down),
+                            clock: SystemClock(), policy: .once, jitter: { 0 }, maySend: { _ in false })
+            shelf = PhoneDraftShelf(defaults: defaults, folder: folder.appending(path: "draft-files"))
+        }
+    }
+
     /// The chat screen's fixtures (debug builds only): a chat as the daemon's contract would give it, decoded from JSON so
     /// it goes through the same types, for the screenshot harness and the UI tests (`-DotNextScene n2-…`). The shipped
     /// app shows real data only (§20).
@@ -59,6 +85,7 @@
         case queueOffline = "n2-queue-offline"
         /// A queued message being edited in the composer.
         case editing = "n2-editing"
+        case refusedEdit = "n2-refused-edit"
         /// The composer after an edit: the message's words and its file back in the box (item 3535).
         case editedFile = "n2-edited-file"
         /// A sent answer to Dot's message with that message in its bubble, one to the owner's own, and a third being
@@ -241,6 +268,8 @@
         /// Owner photos and pictures a run made (item 4126): one photo alone, two of the same name, six with a video
         /// and a document beside them, and three pictures the run made. The screenshot harness and the UI tests.
         case photos = "n2-photos"
+        /// Two answers name row-note.md; the task also made a picture saved from its row.
+        case taskFiles = "n2-task-files"
 
         /// The moments `n2-steps-fold` draws in turn (item 4019).
         enum StepsFoldPhase {
@@ -343,6 +372,13 @@
                 }
             } else {
                 snapshot.chats[Self.thread] = ChatProjection(threadId: Self.thread)
+            }
+            if self == .refusedEdit {
+                var refused = OutboxItem(id: "fixture-not-sent", action: .message(
+                    thread: Self.thread, text: "Ask about parking", images: [], uploaded: [], picks: .none), createdAt: now)
+                refused.phase = .failed
+                refused.failure = .macDiskFull
+                snapshot.outbox = [refused]
             }
             snapshot.list = ListProjection.drawn(rows: decode(rowsJSON(now: now)))
             return snapshot
@@ -706,6 +742,7 @@
 
         private func viewJSON(now: Double, stepsFold phase: StepsFoldPhase) -> String {
             if self == .stepsFold { return stepsFoldViewJSON(now: now, phase: phase) }
+            if self == .taskFiles { return taskFilesViewJSON(now: now) }
             if self == .photos { return photosViewJSON(now: now) }
             if self == .devflow { return devflowViewJSON(now: now) }
             if self == .devflowDone { return devflowDoneViewJSON(now: now) }
@@ -718,7 +755,7 @@
             if self == .mentions { return mentionsViewJSON(now: now) }
             if self == .quote { return quoteViewJSON(now: now) }
             let queue: String =
-                panel == .queue || self == .editing || self == .work
+                panel == .queue || self == .editing || self == .refusedEdit || self == .work
                 ? #"[{"id":"q1","thread_id":"thr_fixture","position":1,"text":"Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible","created_at":1,"source":"phone","separate":true},{"id":"q2","thread_id":"thr_fixture","position":2,"text":"Then send me the screenshots of the new designs","created_at":2,"source":"phone"}]"#
                 : "[]"
             let sourceA: String = self == .routine ? "schedule" : "phone"
@@ -767,6 +804,9 @@
                 return #"[{"id":1,"run_id":"run_q","ts":\#(now - 690),"kind":"run_finished","data":{"status":"done","result":"Sunny in the morning, 4°, with rain from three in the afternoon."}}]"#
             }
             if self == .stepsFold { return stepsFoldEventsJSON(now: now, phase: phase) }
+            if self == .taskFiles {
+                return #"[{"id":1,"run_id":"run_parent_file","ts":\#(now - 20),"kind":"run_finished","data":{"status":"done","result":"Parent: `row-note.md`."}}]"#
+            }
             if self == .photos { return photosEventsJSON(now: now) }
             if self == .devflow { return devflowEventsJSON(now: now) }
             if self == .devflowDone { return devflowDoneEventsJSON(now: now) }
@@ -962,7 +1002,7 @@
 
         /// The chat's tasks as `n2-task-lines` and the waiting task's own view both tell them.
         private static let taskLinesTasksJSON: String =
-            #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"running","state":"waits","own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
+            #"{"chat_id":"thr_fixture","chat_title":"Dentist and the website","cap":5,"tasks":[{"thread_id":"thr_fixture","title":"Dentist and the website","run_id":"run_q","status":"done","state":"ended","own":true},{"thread_id":"thr_table","title":"Book a table","run_id":"run_table","status":"done","state":"ended","own":false},{"thread_id":"thr_work","title":"Improve my x.com account","run_id":"run_work","status":"running","state":"working","own":false},{"thread_id":"thr_ask","title":"Fill in the Gistsmith form","run_id":"run_ask","status":"blocked","state":"working","own":false},{"thread_id":"thr_garage","title":"Book the garage","run_id":"run_garage","status":"failed","state":"ended","own":false}]}"#
 
         private var drawsTasks: Bool { self == .taskLines || self == .taskSheet || self == .taskQueue }
 
@@ -974,7 +1014,7 @@
             let lanes: String = [
                 taskRunJSON("run_table", "thr_table", "Can you get us a table for four on Friday evening?", now: now, started: 900, ended: 120, status: "done"),
                 taskRunJSON("run_work", "thr_work", "Improve my x.com account", now: now, started: 600, ended: nil, status: "running"),
-                taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "running"),
+                taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "blocked"),
                 taskRunJSON("run_garage", "thr_garage", "Book the garage for Monday", now: now, started: 400, ended: 350, status: "failed"),
             ].joined(separator: ",")
             return """
@@ -995,7 +1035,7 @@
         }
 
         private func waitingTaskViewJSON(now: Double) -> String {
-            let run: String = taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "running")
+            let run: String = taskRunJSON("run_ask", "thr_ask", "Fill in the Gistsmith form", now: now, started: 500, ended: nil, status: "blocked")
             return """
                 {"revision":3,
                  "thread":{"id":"thr_ask","title":"Fill in the Gistsmith form","source":"agent","created_at":\(now - 500),"updated_at":\(now - 60),"agent_id":null,"lane_of":"thr_fixture"},
@@ -1361,6 +1401,18 @@
                 #"{"id":"\#(order.id)","title":\#(order.title.map { "\"\($0)\"" } ?? "null"),"status":"\#(order.status)","agent_id":"\#(order.agent)","agent_name":"\#(order.name)","run_id":"run_b","try_thread_id":"thr_\#(order.id)","handed_at":\#(now - 2000 + Double(place)),"changed_at":\#(now - 100)}"#
             }
             return #","orders":["# + rows.joined(separator: ",") + "]"
+        }
+
+        private func taskFilesViewJSON(now: Double) -> String {
+            let own = taskRunJSON("run_parent_file", Self.thread, "Parent copy", now: now, started: 30, ended: 20, status: "done")
+            let task = taskRunJSON("run_lane_file", "thr_lane_file", "Task copy", now: now, started: 15, ended: 5, status: "done")
+            return """
+                {"revision":1,"thread":{"id":"thr_fixture","title":"Two files","source":"phone","created_at":\(now - 30),"updated_at":\(now),"agent_id":null},
+                 "summary":null,"runs":[\(own)],"lane_runs":[\(task)],"older":false,"newest":null,"newest_events":[],"newest_events_cut":false,
+                 "queue":{"held":false,"messages":[],"beside_run_id":null,"beside_thread_id":null},"asks":[],"helpers":[],"background":[],"reactions":[],"drafts":[],
+                 "shown_events":[{"id":2,"run_id":"run_lane_file","ts":\(now - 10),"kind":"tool_result","data":{"call_id":"c","ok":true,"tool":"generate_image","images":["made-a.png"]}},
+                                 {"id":3,"run_id":"run_lane_file","ts":\(now - 5),"kind":"run_finished","data":{"status":"done","result":"Task: `row-note.md`."}}]}
+                """
         }
 
         /// `n2-photos`: four finished runs, the newest last.

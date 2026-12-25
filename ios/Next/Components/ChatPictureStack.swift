@@ -223,7 +223,6 @@ struct OwnerPictureStack: View {
 /// The pictures a run made, as a stack when there are two or more.
 struct MadePictureStack: View {
     let names: [String]
-    let run: String
     @Environment(AppModel.self) private var model: AppModel
     @State private var viewing: String?
 
@@ -233,7 +232,7 @@ struct MadePictureStack: View {
             loadThumb: { await model.image(named: $0) },
             open: { viewing = $0 }
         )
-        .modifier(GalleryBubbleMenu(source: .path, refs: names, run: run))
+        .modifier(GalleryBubbleMenu(source: .path, refs: names))
         .fullScreenCover(item: Binding(get: { viewing.map(PhotoOpen.init) }, set: { viewing = $0?.id })) { start in
             PhotoPagesScreen(
                 pages: names.map { name in

@@ -1749,6 +1749,17 @@
         }
       }
     },
+    "%lld unsent messages will be deleted. They won’t be sent to another bot.": {
+      "comment": "Delete bot: count of addressed messages to discard",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmemiş %lld mesaj silinecek. Bu mesajlar başka bir bota gönderilmeyecek."
+          }
+        }
+      }
+    },
     "%lld waiting for you": {
       "comment": "New chat's day: how many things wait for the owner",
       "localizations": {
@@ -1867,6 +1878,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "+%lld tane daha"
+          }
+        }
+      }
+    },
+    "1 unsent message will be deleted. It won’t be sent to another bot.": {
+      "comment": "Delete bot: one addressed message will be discarded",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmemiş 1 mesaj silinecek. Başka bir bota gönderilmeyecek."
           }
         }
       }
@@ -4299,13 +4321,13 @@
         }
       }
     },
-    "Audio stays on this device and is transcribed here.": {
-      "comment": "Settings › Voice: what transcribing on the phone means",
+    "Attachments: %lld": {
+      "comment": "Delete bot: number of attachments in one queued message",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ses bu cihazda kalır ve burada yazıya dökülür."
+            "value": "Ek sayısı: %lld"
           }
         }
       }
@@ -5502,6 +5524,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'indeki kurulum denetleniyor…"
+          }
+        }
+      }
+    },
+    "Checking unsent messages…": {
+      "comment": "Delete bot: queue review in progress",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmemiş mesajlar kontrol ediliyor…"
           }
         }
       }
@@ -7661,7 +7694,7 @@
       }
     },
     "Dictation writes your words on this iPhone; no audio leaves it.": {
-      "comment": "General: footer under dictation",
+      "comment": "Settings: where the audio for message dictation goes with this phone selected",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15639,7 +15672,7 @@
       }
     },
     "Next": {
-      "comment": "Find in chat: the find after",
+      "comment": "Find in chat: the find after\nMoves to the next step",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -15876,6 +15909,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz sohbet yok"
+          }
+        }
+      }
+    },
+    "No confirmation from your Mac.": {
+      "comment": "Choice card: no final receipt and no known open question to retry",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inden onay gelmedi."
           }
         }
       }
@@ -16333,6 +16377,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Okunmamış sohbet yok"
+          }
+        }
+      }
+    },
+    "No unsent messages for this bot.": {
+      "comment": "Delete bot: queue was read and contains no addressed messages",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bota gönderilmeyi bekleyen mesaj yok."
           }
         }
       }
@@ -29526,6 +29581,17 @@
         }
       }
     },
+    "Waiting for your Mac to confirm…": {
+      "comment": "Choice card: a choice or dismissal is pending, including while offline",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’inden onay bekleniyor…"
+          }
+        }
+      }
+    },
     "Waiting for your answer": {
       "comment": "Transcript anchor: an ask the dock holds",
       "localizations": {
@@ -30384,6 +30450,17 @@
         }
       }
     },
+    "With Mac dictation, audio goes to your paired Mac for transcription.": {
+      "comment": "Settings: where the audio for message dictation goes with the paired Mac selected",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’te dikte seçiliyken ses, yazıya dökülmek üzere eşlenmiş Mac’ine gönderilir."
+          }
+        }
+      }
+    },
     "With another Google client, your other Google apps ask you to sign in again.": {
       "comment": "Connect apps key sheet: what typing another Google client does to the other Google apps",
       "localizations": {
@@ -31210,6 +31287,17 @@
         }
       }
     },
+    "Your Mac didn’t confirm the response. You can try again.": {
+      "comment": "Choice card: no final receipt; a still-open question can be answered again",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’in yanıtı onaylamadı. Tekrar deneyebilirsin."
+          }
+        }
+      }
+    },
     "Your Mac does not let a phone do this.": {
       "comment": "Takeover refused to a phone's key",
       "localizations": {
@@ -31273,6 +31361,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac'in bu telefonun anahtarını tuttuğunu kanıtladı."
+          }
+        }
+      }
+    },
+    "Your Mac received the response.": {
+      "comment": "Choice card: the Mac accepted the response; its transcript is catching up",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac’in yanıtı aldı."
           }
         }
       }
@@ -31540,6 +31639,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notun"
+          }
+        }
+      }
+    },
+    "Your response came too late. The question had already ended.": {
+      "comment": "Choice card: the Mac reported that this phone's response arrived after the question ended",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yanıtın geç ulaştı. Soru zaten kapanmıştı."
           }
         }
       }

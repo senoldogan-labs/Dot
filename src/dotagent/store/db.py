@@ -77,6 +77,8 @@ from dotagent.store.models import (
     UNTRUSTED_REPLAY_SOURCES,
     WORK_ORDER_MOVES,
     WORKING_STATUSES,
+    AgentDeletionMessage,
+    AgentDeletionReview,
     AgentLook,
     AgentRecord,
     AgentToolUse,
@@ -9961,15 +9963,54 @@ class Store:
         rows = await self._all("SELECT * FROM agents ORDER BY created_at", ())
         return [_agent(row) for row in rows]
 
-    @_writing
-    async def delete_agent(self, agent_id: str) -> None:
-        """Forget the agent; its runs and its lessons stay, as Dot's (their ``agent_id`` is cleared). Its schedules
-        (item 462) are switched off with :data:`AGENT_DELETED_STATUS` and named for no agent, in the same write: one
-        never goes on firing as Dot, with every tool, nor fails at every tick for an agent that is gone. Its queued
-        messages go with it. Its open work orders (item 907) are cancelled in the same write, with a note that says why:
-        an order left ``working`` for an agent that is gone would be sent back to it by its lead and fail there. The
-        teams that had the agent (item 610) keep the agents they have left."""
+    async def agent_deletion_review(self, agent_id: str) -> AgentDeletionReview:
+        """Only queued messages explicitly addressed to this bot, across all chats. No queue is claimed or held."""
         await self.get_agent(agent_id)
+        rows = await self._all(
+            "SELECT id, text, attachments FROM queued_messages WHERE agent_id = ? ORDER BY created_at, id",
+            (agent_id,),
+        )
+        stamp = hashlib.sha256(dumps_compact(agent_id).encode())
+        messages: list[AgentDeletionMessage] = []
+        for row in rows:
+            stamp.update(dumps_compact([row["id"], row["text"], row["attachments"]]).encode())
+            messages.append(
+                AgentDeletionMessage(
+                    id=row["id"], text=row["text"], attachments=sum(1 for item in row["attachments"].split(",") if item)
+                )
+            )
+        return AgentDeletionReview(revision=stamp.hexdigest(), messages=tuple(messages))
+
+    async def delete_agent(self, agent_id: str) -> None:
+        """A caller without a queue review may only delete a bot with no addressed messages."""
+        await self.delete_reviewed_agent(agent_id, None)
+
+    @_writing
+    async def delete_reviewed_agent(self, agent_id: str, revision: str | None) -> None:
+        """Compare and remove in the same write so a late message or edit cannot escape review. Existing runs, notes
+        and chats become Dot's; schedules switch off, open orders are cancelled and teams keep their other bots."""
+        await self._db.execute("BEGIN IMMEDIATE")
+        working = await self._one(
+            f"SELECT id FROM runs WHERE agent_id = ? AND status IN ({_WORKING_SQL}) ORDER BY created_at LIMIT 1",
+            (agent_id,),
+        )
+        if working is not None:
+            raise RunConflict(
+                "this agent has a run at work: stop it first, then delete the agent",
+                {"agent_id": agent_id, "run_id": working["id"]},
+            )
+        review = await self.agent_deletion_review(agent_id)
+        if (revision is None and review.messages) or (revision is not None and revision != review.revision):
+            raise RunConflict("review the unsent messages again before deleting this bot", {"agent_id": agent_id})
+        claimed = await self._one(
+            "SELECT 1 FROM queue_claims JOIN queued_messages ON queued_messages.id = queue_claims.message_id"
+            " WHERE queued_messages.agent_id = ? LIMIT 1",
+            (agent_id,),
+        )
+        if claimed is not None:
+            raise RunConflict(
+                "a queued message is starting: review the bot again when it stops", {"agent_id": agent_id}
+            )
         await self._db.execute(
             "UPDATE work_orders SET status = 'cancelled', note = ?, updated_at = ? WHERE agent_id = ?"
             f" AND status IN ({_OPEN_ORDERS_SQL})",

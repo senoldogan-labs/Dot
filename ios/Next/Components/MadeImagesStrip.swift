@@ -6,18 +6,17 @@ import SwiftUI
 /// made, and one reads its picture once it shows.
 struct MadeImagesStrip: View {
     let names: [String]
-    let run: String
 
     var body: some View {
         if madeImagesStandAsStack(names) {
-            MadePictureStack(names: names, run: run)
+            MadePictureStack(names: names)
         } else {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Space.xs) {
                     ForEach(names, id: \.self) { name in
                         DaemonImageThumb(
                             name: name, label: String(localized: "A picture Dot made", comment: "VoiceOver: a picture the run made, in the strip under its answer"), size: .strip)
-                            .modifier(GalleryBubbleMenu(source: .path, refs: [name], run: run))
+                            .modifier(GalleryBubbleMenu(source: .path, refs: [name]))
                     }
                 }
             }

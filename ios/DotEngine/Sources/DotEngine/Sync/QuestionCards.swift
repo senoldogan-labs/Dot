@@ -57,15 +57,79 @@ public enum ChoiceCardAnswer: Sendable, Equatable, Hashable {
     case words(String)
 }
 
-/// The answer an answered card shows, from its note, who decided and its options; `picked` is the option this phone just
-/// tapped, while its answer is on its way. A message that is exactly an option's label is that option, as on the web.
-/// Pure.
-public func choiceCardAnswer(
-    note: String, decidedBy: String?, choices: [AskOption], picked: String?
-) -> ChoiceCardAnswer {
-    // The note with the spaces around it gone, as the web's `settle` trims it before `answeredRow` reads it.
-    let answer: String = picked ?? note.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let at: Int = choices.firstIndex(where: { $0.label == answer }) { return .option(at) }
-    if picked == nil, decidedBy == QuestionCardDeciders.chat { return .inChat }
+/// A choice card displays the answer in its Mac record, never the label of an unconfirmed tap.
+public func choiceCardAnswer(note: String, decidedBy: String?, choices: [AskOption]) -> ChoiceCardAnswer {
+    let answer = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let at = choices.firstIndex(where: { $0.label == answer }) { return .option(at) }
+    if decidedBy == QuestionCardDeciders.chat { return .inChat }
     return .words(answer)
+}
+
+/// No answer text is kept here. Only a receipt marks a choice as received by this Mac.
+public enum ChoiceReply: String, Sendable {
+    case attempted, received, tooLate, retry, unrecognized
+}
+
+/// The outbox already distinguishes a decision taken from one refused and read back. An open read-back is not an ending.
+public func choiceReceipt(_ outcome: OutboxOutcome) -> (id: String, reply: ChoiceReply)? {
+    let item: OutboxItem
+    let reply: ChoiceReply
+    switch outcome {
+    case .answered(let sent, _): (item, reply) = (sent, .received)
+    case .expired(let sent, let status):
+        item = sent
+        switch questionCardState(status: status, decidedBy: nil) {
+        case .open: reply = .retry
+        case nil: reply = .unrecognized
+        default: reply = .tooLate
+        }
+    case .refused(let sent, _): (item, reply) = (sent, .retry)
+    default: return nil
+    }
+    guard case .decision(let id, _, _, _, _, _) = item.action else { return nil }
+    return (id, reply)
+}
+
+/// A visible choice may be tapped twice before the next drawing. Check its local phase before enqueuing, and its
+/// outbox too: a reopened app can draw the cached question before the outbox picture has caught up.
+public func hasPendingChoice(_ id: String, in outbox: [OutboxItem]) -> Bool { pendingChoice(id, in: outbox) != nil }
+
+/// The words of the choice on its way to the Mac for the card `id`, "" for a dismissal; `nil` when none is.
+public func pendingChoice(_ id: String, in outbox: [OutboxItem]) -> String? {
+    for item in outbox where item.phase != .failed {
+        if case .decision(let approval, _, _, _, let note, _) = item.action, approval == id { return note }
+    }
+    return nil
+}
+
+public func canBeginChoice(_ id: String, phase: AskPhase, reply: ChoiceReply?, outbox: [OutboxItem]) -> Bool {
+    guard phase.answerable, !hasPendingChoice(id, in: outbox) else { return false }
+    let display = choiceCardDisplay(state: .open, phase: phase, reply: reply)
+    return display == .options || display == .retry
+}
+
+/// A successful receipt cannot be undone by the terminal conflict of a previously queued duplicate. Only the Mac's
+/// transcript supplies the actual answer, including in this case.
+public func choiceReplyAfterReceipt(_ current: ChoiceReply, _ receipt: ChoiceReply) -> ChoiceReply {
+    if current == .received || receipt == .received { return .received }
+    if current == .tooLate { return .tooLate }
+    return receipt
+}
+
+public enum ChoiceCardDisplay: Sendable, Equatable {
+    case options, waiting, received, retry, tooLate, unconfirmed
+    case ended(QuestionCardState, late: Bool)
+}
+
+/// The Mac's transcript always wins, including when it arrives before the outbox receipt or the open-asks refresh.
+public func choiceCardDisplay(state: QuestionCardState?, phase: AskPhase?, reply: ChoiceReply?) -> ChoiceCardDisplay {
+    if let state, state != .open { return .ended(state, late: reply == .tooLate) }
+    if reply == .tooLate { return .tooLate }
+    if reply == .received { return .received }
+    if phase == .submitting || phase == .queuedOffline { return .waiting }
+    if reply == .unrecognized { return .unconfirmed }
+    if reply == .attempted && phase == nil { return .waiting }
+    if reply == .retry || reply == .attempted { return phase?.answerable == true ? .retry : .unconfirmed }
+    if case .retry = phase { return .retry }
+    return .options
 }

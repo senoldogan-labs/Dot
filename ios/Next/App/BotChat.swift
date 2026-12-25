@@ -232,7 +232,7 @@ private struct BotChatContent: View {
     @State private var composingFocuses: Bool = false
     @State private var renaming: Bool = false
     @State private var newName: String = ""
-    @State private var deleting: Bool = false
+    @State private var deleting: Bot?
     /// Start fresh was pressed on this screen (item 2609): it shows the empty chat, then the chat its first message
     /// began, whatever the route or the held chat named.
     @State private var fresh: Bool = false
@@ -291,13 +291,8 @@ private struct BotChatContent: View {
                         Button(String(localized: "Cancel", comment: "Edit sheet toolbar: discards the edits"), role: .cancel) {}
                         Button(String(localized: "Save", comment: "Edit sheet toolbar: keeps the edits")) { if let bot { rename(bot) } }
                     }
-                    .confirmationDialog(
-                        String(localized: "Delete \(bot?.record.name ?? "")?", comment: "Confirmation of deleting a bot; the argument is its name"), isPresented: $deleting,
-                        titleVisibility: .visible
-                    ) {
-                        Button(String(localized: "Delete", comment: "Confirmation button that deletes a chat"), role: .destructive) { if let bot { delete(bot) } }
-                    } message: {
-                        Text(String(localized: "Its chats stay, as Dot's. Its face, role and instructions go, and its schedules are switched off.", comment: "Confirmation of deleting a bot: what happens"))
+                    .sheet(item: $deleting) { selected in
+                        BotDeletionSheet(record: selected.record, deleted: back)
                     }
                     .safeAreaInset(edge: .top) {
                         if let problem {
@@ -409,7 +404,7 @@ private struct BotChatContent: View {
                 problem = await model.startFresh(bot.id)
                 if problem == nil { startedFresh() }
             }
-        case .delete: deleting = true
+        case .delete: deleting = bot
         }
     }
 
@@ -424,13 +419,6 @@ private struct BotChatContent: View {
         let name: String = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != bot.record.name else { return }
         Task { problem = await model.renameBot(bot.record, to: name) }
-    }
-
-    private func delete(_ bot: Bot) {
-        Task {
-            problem = await model.deleteBot(bot.id)
-            if problem == nil { back() }
-        }
     }
 }
 

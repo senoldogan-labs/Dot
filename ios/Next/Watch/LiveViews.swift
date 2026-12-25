@@ -130,6 +130,7 @@ func rotateWindow(to landscape: Bool) {
 struct LiveViewer<Foot: View>: View {
     let title: String
     let state: FeedState
+    let voiceOver: Bool
     let status: String
     let connecting: String
     let retry: () -> Void
@@ -144,15 +145,14 @@ struct LiveViewer<Foot: View>: View {
     var notice: String?
     let close: () -> Void
     @ViewBuilder let foot: () -> Foot
-    @State private var chromeShown: Bool = true
-    @State private var hideTask: Task<Void, Never>?
+    @State private var toolbar = WatchToolbar()
     /// Whether the window is wider than tall now: the owner turns the phone by hand too, and an iPad's size classes are
     /// the same both ways round (item 4203).
     @State private var landscape: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver: Bool
 
     private var live: Bool { state == .live }
+    private var chromeShown: Bool { voiceOver || toolbar.shown }
 
     var body: some View {
         ZStack {
@@ -160,6 +160,7 @@ struct LiveViewer<Foot: View>: View {
             LiveCanvasView(
                 picture: picture, pictureSize: pictureSize, control: control, spokenValue: "\(title), \(status)", onWatchTap: toggleChrome,
                 fitToken: fitToken)
+                .id(ObjectIdentifier(picture))
                 .ignoresSafeArea()
                 .opacity(state == .live || state == .idle ? 1 : 0.35)
             FeedPlaceholder(state: state, connecting: connecting, retry: retry)
@@ -190,9 +191,14 @@ struct LiveViewer<Foot: View>: View {
         .environment(\.colorScheme, .dark)
         .statusBarHidden(!chromeShown)
         .persistentSystemOverlays(chromeShown ? .automatic : .hidden)
-        .onChange(of: live) { _, isLive in if isLive { scheduleHide() } }
-        .onAppear { if live { scheduleHide() } }
-        .onDisappear { hideTask?.cancel() }
+        .onChange(of: live, initial: true) { _, _ in toolbar.update(live: live, voiceOver: voiceOver) }
+        .onChange(of: voiceOver) { _, enabled in toolbar.update(live: live, voiceOver: enabled) }
+        .task(id: toolbar.deadline) { [deadline = toolbar.deadline] in
+            guard let deadline else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            toolbar.elapsed(deadline)
+        }
     }
 
     private var top: some View {
@@ -249,20 +255,7 @@ struct LiveViewer<Foot: View>: View {
         .padding(.top, Space.xs)
     }
 
-    private func toggleChrome() {
-        chromeShown.toggle()
-        if chromeShown, live { scheduleHide() }
-    }
-
-    private func scheduleHide() {
-        hideTask?.cancel()
-        // VoiceOver keeps the chrome: a control that hides by itself cannot be found by swiping.
-        guard !voiceOver else { return }
-        hideTask = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { chromeShown = false }
-        }
-    }
+    private func toggleChrome() { toolbar.tap() }
 }
 
 /// One choice of the viewer's menu.

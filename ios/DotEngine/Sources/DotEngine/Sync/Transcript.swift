@@ -435,7 +435,7 @@ public func transcript(
     withTasks(
         of: chat, context: context, memo: memo,
         builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
-            .map { ($0.began, $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps)) })
+            .map { ($0.run, $0.shaped(mode, workTime: lines.workTime, foldSteps: lines.foldSteps)) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
@@ -448,15 +448,17 @@ public func flow(
     let built: [MemoRun] = builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo)
     return withTasks(
         of: chat, context: context, memo: memo,
-        built.enumerated().map { ($1.began, $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1)) })
+        built.enumerated().map { ($1.run, $1.flowed(mode, foldSteps: lines.foldSteps, newest: $0 == built.count - 1)) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 
 /// The rows of the chat's runs, `blocks` by when each began, with those of its tasks between them (item 4045).
 private func withTasks(
-    of chat: ChatProjection, context: TranscriptContext, memo: TranscriptMemo, _ blocks: [(at: Double, items: [TranscriptItem])]
+    of chat: ChatProjection, context: TranscriptContext, memo: TranscriptMemo, _ blocks: [(run: RunRecord, items: [TranscriptItem])]
 ) -> [TranscriptItem] {
-    withoutOwnTaskNotes(placing(taskRows(of: chat, context: context, memo: memo), among: blocks), in: chat)
+    memo.fileSources = [:]
+    for block in blocks { memo.recordFileSource(of: block.run, rows: block.items) }
+    return withoutOwnTaskNotes(placing(taskRows(of: chat, context: context, memo: memo), among: blocks), in: chat)
 }
 
 /// A run's rows and whether it is over, for the transcript's filter and fold.
@@ -551,8 +553,7 @@ final class MemoRun {
         built = stored.with(inputs)
     }
 
-    /// When the run began: its block's place among the tasks' rows.
-    var began: Double { inputs.stored.run.createdAt }
+    var run: RunRecord { inputs.stored.run }
 
     /// The run's rows filtered by `mode` and folded (`shaped`), each mode and switch once.
     func shaped(_ mode: ToolCallMode, workTime: Bool, foldSteps: Bool) -> [TranscriptItem] {
@@ -583,9 +584,22 @@ final class MemoRun {
     }
 }
 
+/// The chat and visible run a row's files belong to, before the chat and its tasks are interleaved.
+public struct TranscriptFileSource: Equatable, Sendable {
+    public let thread: String
+    public let run: String
+}
+
 /// The rows of a chat's runs from its last build (item 2633), for `transcript(...memo:)` and `conversation(...memo:)`:
 /// one per chat screen, used on one actor. A run whose inputs changed is built again; a run no longer held is let go.
 public final class TranscriptMemo {
+    public internal(set) var fileSources: [String: TranscriptFileSource] = [:]
+
+    func recordFileSource(of run: RunRecord, rows: [TranscriptItem]) {
+        let source = TranscriptFileSource(thread: run.threadId, run: run.id)
+        for row in rows { fileSources[row.id] = source }
+    }
+
     var runs: [String: MemoRun] = [:]
     /// The same of the chat's tasks' runs (item 4045).
     var tasks: [String: MemoRun] = [:]
@@ -759,7 +773,7 @@ public func conversation(
     // Approved lines follow their switch here too; the working-time line never stands in the conversation (item 3541).
     withTasks(
         of: chat, context: context, memo: memo,
-        builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo).map { ($0.began, $0.conversed()) })
+        builtRuns(of: chat, streaming: streaming, context: context, autoLines: lines.autoLines, memo: memo).map { ($0.run, $0.conversed()) })
         + pending.map { .owner(id: "p:\($0.key)", text: $0.text, delivery: $0.delivery, files: []) }
 }
 

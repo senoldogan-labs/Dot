@@ -256,6 +256,28 @@ final class PairedStateTests: XCTestCase {
         later.resetPairedState()
     }
 
+    func testOrdinaryChoiceAdmissionPrecedesItsOutboxSnapshot() {
+        let model = AppModel()
+        model.showSettingsFixture(.keyRefused)
+        model.resetPairedState()
+        defer { model.resetPairedState() }
+        XCTAssertTrue(model.beginChoice("apr_first"))
+        XCTAssertFalse(model.beginChoice("apr_first"), "two stale callbacks cannot both be admitted")
+        XCTAssertTrue(model.beginChoice("apr_other"), "one card does not hold a different card")
+        XCTAssertFalse(model.answeredHere.contains("apr_first"), "a tap is not a receipt")
+        let first = OutboxItem(id: "first", action: .decision(approval: "apr_first", run: "r", thread: "t", approve: true, note: "A", remember: false), createdAt: 0)
+        let duplicate = OutboxItem(id: "old_duplicate", action: .decision(approval: "apr_first", run: "r", thread: "t", approve: false, note: "", remember: false), createdAt: 0)
+        let other = OutboxItem(id: "other", action: .decision(approval: "apr_other", run: "r", thread: "t", approve: true, note: "B", remember: false), createdAt: 0)
+        model.recordChoiceOutcome(.answered(first, status: "approved"))
+        model.recordChoiceOutcome(.expired(duplicate, status: "approved"))
+        XCTAssertEqual(model.choiceReply("apr_first"), .received)
+        XCTAssertTrue(model.answeredHere.contains("apr_first"))
+        XCTAssertFalse(model.beginChoice("apr_first"))
+        model.recordChoiceOutcome(.expired(other, status: "left"))
+        XCTAssertEqual(model.choiceReply("apr_other"), .retry)
+        XCTAssertTrue(model.beginChoice("apr_other"))
+    }
+
     /// A message the share sheet of an earlier version kept for an earlier Mac: it names no pairing, so only its erasing
     /// keeps it from the next one.
     private func keepShare() throws {

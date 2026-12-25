@@ -33,6 +33,7 @@ _UITESTS: Path = _ROOT / "ios" / "Next" / "UITests"
 # alone.
 SHARDS: dict[str, tuple[str, ...]] = {
     "chat1": (
+        "testArrivingAtABlockedTaskShowsItsQuestionWithoutAnotherTap",
         "testACSVFileIsATable",
         "testAFailedRunIsOnePlainRowAndTheFoldSaysOnlyHowLong",
         "testAFailedRunShowsTheDaemonReason",
@@ -44,6 +45,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAnAnswersLinksAndFilesShowInItsWordsAndOpenInPlace",
         "testAnEmptyStateFollowsTheChosenTextSize",
         "testEditingAQueuedMessageKeepsTheLiveDraftForCancel",
+        "testTakingBackANotSentMessageUnderAQueueEdit",
         "testPostCardsShowTheirThreadAndUseADraft",
         "testShowStepsOffLeavesTheMessagesAndOneLiveLine",
         "testSlashOpensTheCommandsPanelFilteredAsTheOwnerTypes",
@@ -56,6 +58,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testAWorkOrdersHandBackIsOneLineAndItsWordsAreMarkdown",
         "testTheTasksSheetSaysWhoWorksOnEachTask",
         "testSplitAndHoldHistoryOpensTheChildChat",
+        "testVoiceOverBringsBackTheWatchControlsAndKeepsThem",
         "testAMentionedBotAndTeamWearTheirTags",
         "testYourMessagesSayWhetherTheTaskReadThem",
     ),
@@ -67,6 +70,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testARoutinesMessageIsOneCompactRowThatUnfoldsItsWords",
         "testASentMessagePutsTheKeyboardAway",
         "testAShownPageFitsTheConversationAndOpensFullScreen",
+        "testChooseRunSwitchesThePictureAndFitsItAgain",
         "testAWorkingRunIsStoppedByTheComposersButton",
         "testRemoveTakesAQueuedMessageOutAtOnce",
         "testSevenPostsOnXPageInOneCardAndAllowAllCountsThePostsAlone",
@@ -115,6 +119,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testStopTheTaskInTheMenuKeepsTheDraft",
         "testALoadedEmptyChatHasNoSyncingOverItsHero",
         "testEveryChatHasTheSameHeader",
+        "testInlineTaskOpensItsOwnNamedFileAndSavesItsOwnPicture",
         "testOnePhotoKeepsItsTileAndTwoOrMoreStandAsAStack",
         "testAStackOpensThePhotoBrowserAndTheFilmstripFollowsASwipe",
         "testAPhotoStackCountIsLocalizedInTurkish",

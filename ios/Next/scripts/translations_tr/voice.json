@@ -1,3 +1,4 @@
 {
-  "Talk could not start: the voice service's credit is used up. Choose “This iPhone, free” in Settings › Voice › Calls with Dot to call without a voice service, or add credit in Google AI Studio and try again. Writing to Dot goes on as before.": "Konuşma başlayamadı: ses servisinin kredisi bitti. Ses servisi olmadan aramak için Ayarlar › Ses › Dot ile aramalar bölümünde “Bu iPhone, ücretsiz” seçeneğini seç veya Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır."
+  "Talk could not start: the voice service's credit is used up. Choose “This iPhone, free” in Settings › Voice › Calls with Dot to call without a voice service, or add credit in Google AI Studio and try again. Writing to Dot goes on as before.": "Konuşma başlayamadı: ses servisinin kredisi bitti. Ses servisi olmadan aramak için Ayarlar › Ses › Dot ile aramalar bölümünde “Bu iPhone, ücretsiz” seçeneğini seç veya Google AI Studio'dan kredi ekleyip yeniden dene. Dot'a yazmak eskisi gibi çalışır.",
+  "With Mac dictation, audio goes to your paired Mac for transcription.": "Mac’te dikte seçiliyken ses, yazıya dökülmek üzere eşlenmiş Mac’ine gönderilir."
 }

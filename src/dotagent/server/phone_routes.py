@@ -104,6 +104,7 @@ GET /api/agent-templates
 GET /api/agent-templates/catalogue
 GET /api/agents
 GET /api/agents/{agent_id}
+GET /api/agents/{agent_id}/deletion
 GET /api/agents/{agent_id}/export
 GET /api/approvals
 GET /api/approvals/{approval_id}
@@ -260,6 +261,7 @@ POST /api/agent-templates/match
 POST /api/agent-templates/{template_id}/use
 POST /api/agents
 POST /api/agents/instructions
+POST /api/agents/{agent_id}/deletion
 POST /api/agents/{agent_id}/fresh
 POST /api/agents/{agent_id}/hide
 POST /api/agents/{agent_id}/pause

@@ -557,8 +557,13 @@ public func completing(_ text: String, with chosen: String) -> String {
 public struct QueueEdit: Sendable, Equatable {
     public let messageId: String
     public let original: String
-    /// Written to also when a side question comes back under the edit (item 4176).
+    /// Includes words recovered under the edit (items 4176 and 4189).
     public var liveDraft: String
+    var holdsRefusedWords = false
+    fileprivate var boxWhenGone: String {
+        if holdsRefusedWords { return text.isEmpty ? liveDraft : liveDraft + "\n\n" + text }
+        return boxOfGoneEdit(text, liveDraft: liveDraft)
+    }
     public var text: String
 
     public init(message: QueuedMessageView, liveDraft: String) {
@@ -584,7 +589,7 @@ public enum QueueEditOutcome: Sendable, Equatable {
 
 public func confirm(_ edit: QueueEdit, queue: QueueView) -> QueueEditOutcome {
     let words: String = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard queue.messages.contains(where: { $0.id == edit.messageId }) else { return .gone(text: edit.text) }
+    guard queue.messages.contains(where: { $0.id == edit.messageId }) else { return .gone(text: edit.boxWhenGone) }
     if words.isEmpty { return .empty }
     if words == edit.original.trimmingCharacters(in: .whitespacesAndNewlines) { return .unchanged }
     return .save(message: edit.messageId, text: words)

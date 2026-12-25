@@ -28,11 +28,14 @@ enum TranscriptBlock: Identifiable {
         }
     }
 
-    static func of(_ items: [TranscriptItem]) -> [TranscriptBlock] {
+    static func of(_ items: [TranscriptItem]) -> [TranscriptBlock] { of(items, sources: [:]) }
+
+    /// A step's file chips inherit the block's chat. Never group steps across two runs.
+    static func of(_ items: [TranscriptItem], sources: [String: TranscriptFileSource]) -> [TranscriptBlock] {
         var blocks: [TranscriptBlock] = []
         for item in items {
             if isStep(item) {
-                if case .steps(let run)? = blocks.last {
+                if case .steps(let run)? = blocks.last, let first = run.first, sources[first.id] == sources[item.id] {
                     blocks[blocks.count - 1] = .steps(run + [item])
                 } else {
                     blocks.append(.steps([item]))
