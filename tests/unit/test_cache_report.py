@@ -21,7 +21,7 @@ from dotagent.llm.codec_messages import MessagesOptions, _merge_usage, build_mes
 from dotagent.llm.types import ChatRequest, ToolSpec, empty_usage, system_message, user_message
 
 _CLAUDE: MessagesOptions = MessagesOptions(
-    adaptive_thinking=True,
+    thinking_form="adaptive",
     prompt_cache=True,
     settled_mark=True,
     default_max_tokens=None,
@@ -29,7 +29,7 @@ _CLAUDE: MessagesOptions = MessagesOptions(
     system_mark=True,
 )
 _GATEWAY: MessagesOptions = MessagesOptions(
-    adaptive_thinking=False,
+    thinking_form="switch",
     prompt_cache=True,
     settled_mark=False,
     default_max_tokens=32768,

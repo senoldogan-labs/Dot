@@ -43,14 +43,15 @@ _ANTHROPIC_VERSION: str = "2023-06-01"
 _ASSUMED_OUTPUT: int = 8_192
 
 
-def chat_options(model: CustomModel) -> ChatOptions:
+def chat_options(model: CustomModel, replay_reasoning: bool) -> ChatOptions:
     """The plain Chat Completions most OpenAI-compatible servers take: usage asked for in the stream, nothing of a
-    gateway's. A model the owner marked as thinking gets its reasoning back on the next step (item 4119), as the
-    servers that stream it beside tool calls ask; a model not marked thinking is sent no reasoning field."""
+    gateway's. A model the owner marked as thinking gets its reasoning back on the next step (item 4119) only where
+    the provider's ``replay_reasoning`` says the server takes it (item 4174), as the servers that stream it beside
+    tool calls ask and a strict server refuses the field; a model not marked thinking is sent no reasoning field."""
     return ChatOptions(
         max_tokens_field="max_tokens",
         request_usage=True,
-        replay_reasoning=model.thinking,
+        replay_reasoning=model.thinking and replay_reasoning,
         cache_key_in_body=False,
         reasoning_object=False,
         replay_details=False,
@@ -64,11 +65,13 @@ _SAID_CHARS: int = 200
 _RESPONSES_OPTIONS: ResponsesOptions = ResponsesOptions(image_detail="auto", tool_output_images=False)
 
 
-def messages_options(max_output: int) -> MessagesOptions:
-    """The Messages format as the protocol defines it: the automatic cache mark on a conversation, a thinking switch
-    rather than Anthropic's adaptive thinking, and the model's own output limit when a request names none."""
+def messages_options(max_output: int, adaptive_thinking: bool) -> MessagesOptions:
+    """The Messages format as the protocol defines it: the automatic cache mark on a conversation, the plain
+    thinking switch (``enabled`` with its budget, or ``disabled``) unless the provider's ``adaptive_thinking`` says
+    the server takes ``adaptive`` with ``output_config`` (item 4174), and the model's own output limit when a
+    request names none."""
     return MessagesOptions(
-        adaptive_thinking=False,
+        thinking_form="switch" if adaptive_thinking else "plain",
         prompt_cache=True,
         settled_mark=False,
         default_max_tokens=max_output,
@@ -339,7 +342,7 @@ class CustomProvider:
         origin: str = f"{self._name}:{request.model}"
         match self._config.protocol:
             case "chat":
-                chat: ChatOptions = chat_options(model)
+                chat: ChatOptions = chat_options(model, self._config.replay_reasoning)
                 chat_body: JsonObject = build_chat_body(request, traits, chat, origin)
                 reply: ModelReply = await self._stream(chat_body, chat_codec(self._classify, chat), request, sink)
                 if not any(call.extra for call in reply.tool_calls):
@@ -358,7 +361,7 @@ class CustomProvider:
                 responses_body: JsonObject = build_responses_body(request, traits, origin, _RESPONSES_OPTIONS)
                 return await self._stream(responses_body, responses_codec(self._classify), request, sink)
             case "messages":
-                options: MessagesOptions = messages_options(model.max_output)
+                options: MessagesOptions = messages_options(model.max_output, self._config.adaptive_thinking)
                 messages_body: JsonObject = build_messages_body(request, traits, origin, options)
                 return await self._stream(messages_body, messages_codec(self._classify), request, sink)
 

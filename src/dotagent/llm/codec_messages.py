@@ -51,11 +51,15 @@ _THINKING_BLOCKS: frozenset[str] = frozenset({"thinking", "redacted_thinking"})
 class MessagesOptions(FrozenModel):
     """How a server differs in filling in the Messages format.
 
-    ``adaptive_thinking`` (Anthropic): a model that reasons gets adaptive thinking with its summary shown and the
-    reasoning level as ``output_config.effort``, or thinking turned off at the lowest level of a model that allows it;
-    a replayed thinking block whose earlier context changed is dropped by the server instead of failing the request
-    (``block_binding``, which needs the ``thinking-binding-controls-2026-08-01`` beta header). Without it a model with
-    a thinking switch gets only the switch (OpenCode Go). ``prompt_cache``: the server caches the prompt of a
+    ``thinking_form``: how the server takes a thinking switch. ``adaptive`` (Anthropic): a model that reasons gets
+    adaptive thinking with its summary shown and the reasoning level as ``output_config.effort``, or thinking turned
+    off at the lowest level of a model that allows it; a replayed thinking block whose earlier context changed is
+    dropped by the server instead of failing the request (``block_binding``, which needs the
+    ``thinking-binding-controls-2026-08-01`` beta header). ``switch`` (OpenCode Go, and an added server whose owner
+    turned ``adaptive_thinking`` on, item 4174): ``thinking: {type: adaptive}`` alone, with the chosen level as
+    ``output_config.effort`` when the model's labels offer a choice. ``plain`` (an added server by default): the
+    format's own switch, ``enabled`` with the budget it requires or ``disabled``, and no ``output_config`` a strict
+    server would refuse. ``prompt_cache``: the server caches the prompt of a
     conversation (``ChatRequest.prompt_reuse``) up to its last block, so the next step of a run reads it back at a
     fraction of the price; a question asked once gets no mark, as writing the cache costs more than reading the prompt
     and nothing would read it back. ``settled_mark`` (Anthropic, item 237):
@@ -74,7 +78,7 @@ class MessagesOptions(FrozenModel):
     mark reaches (old output shortened, a compaction, a history written anew) instead of being written again whole.
     """
 
-    adaptive_thinking: bool
+    thinking_form: Literal["adaptive", "switch", "plain"]
     prompt_cache: bool
     settled_mark: bool
     default_max_tokens: int | None
@@ -202,6 +206,26 @@ def _adaptive_fields(label: str | None) -> JsonObject:
     return {"thinking": thinking} if label is None else {"thinking": thinking, "output_config": {"effort": label}}
 
 
+# The least thinking budget the plain format takes, and what the output limit must leave beside it for an answer.
+_LEAST_BUDGET: int = 1_024
+
+
+def _no_room_to_think(traits: ModelTraits, options: MessagesOptions, max_tokens: int) -> bool:
+    """Whether a thinking model on a plain server is asked for so short an answer (a chat's title, the owner's Test)
+    that the format's least budget leaves it no room: the server refuses a smaller one, so thinking is turned off."""
+    thinks: bool = traits.thinking_toggle or traits.reasoning
+    return options.thinking_form == "plain" and thinks and max_tokens < 2 * _LEAST_BUDGET
+
+
+def _plain_thinking(max_tokens: int, label: str | None) -> JsonObject:
+    """The plain format's switch on, with the budget it requires: a share of the output limit by the level's rank
+    (``low`` a quarter of it, the switch's own ``on`` three eighths, ``max`` three quarters, so an answer always
+    keeps room) and at least the format's least. A limit with no room for both is sent no budget at all
+    (:func:`_no_room_to_think`)."""
+    rank: int = label_rank(label) if label is not None else label_rank("on")
+    return {"type": "enabled", "budget_tokens": max(_LEAST_BUDGET, max_tokens * rank // 8)}
+
+
 def _marked_indexes(request: ChatRequest, conversation: Sequence[Message], options: MessagesOptions) -> frozenset[int]:
     """The indexes in ``conversation`` (the request's messages after its leading instructions) of the messages that end
     with a cache mark of their own, the request's ``cache_mark`` and ``cache_read``: none when the server takes no such
@@ -214,16 +238,46 @@ def _marked_indexes(request: ChatRequest, conversation: Sequence[Message], optio
     return frozenset(index for index in named if 0 <= index < len(conversation) - 1)
 
 
+def _thinking_fields(
+    traits: ModelTraits, options: MessagesOptions, label: str | None, thinking_off: bool, max_tokens: int
+) -> JsonObject:
+    """The thinking fields of a body, in the server's form (``MessagesOptions.thinking_form``). A model with labels
+    on a server without Anthropic's adaptive thinking gets the switch and, when the labels offer a choice, the
+    chosen level beside it (item 4119); without this it was sent no thinking field at all, at ``off`` not even
+    ``disabled``. ``on`` is Dot's own word for the switch, not a level a server knows. A plain server (item 4174)
+    takes neither ``adaptive`` nor ``output_config``: the level rides in the budget instead."""
+    plain: bool = options.thinking_form == "plain"
+    if traits.thinking_toggle:
+        if thinking_off:
+            return {"thinking": {"type": "disabled"}}
+        return {"thinking": _plain_thinking(max_tokens, label) if plain else {"type": "adaptive"}}
+    if thinking_off:
+        return {"thinking": {"type": "disabled"}}
+    if options.thinking_form == "adaptive" and traits.reasoning:
+        return _adaptive_fields(label)
+    if traits.reasoning and traits.efforts:
+        if plain:
+            return {"thinking": _plain_thinking(max_tokens, label)}
+        fields: JsonObject = {"thinking": {"type": "adaptive"}}
+        if label is not None and label != "on":
+            fields["output_config"] = {"effort": label}
+        return fields
+    if plain and traits.reasoning:
+        return {"thinking": _plain_thinking(max_tokens, label)}
+    return {}
+
+
 def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, options: MessagesOptions) -> JsonObject:
     """The JSON object to POST. ``stream`` is the last key, which OpenCode's gateway relies on."""
     instructions, conversation = split_instructions(request.messages)
-    adaptive: bool = options.adaptive_thinking and traits.reasoning
     label: str | None = choose_effort(traits.efforts, request.effort) if traits.reasoning else None
-    thinking_off: bool = (
+    max_tokens: int = _max_tokens(request, traits, options)
+    asked_off: bool = (
         request.effort == "off" if traits.thinking_toggle else label is not None and label_rank(label) == 0
     )
+    thinking_off: bool = asked_off or _no_room_to_think(traits, options, max_tokens)
     replayed: list[Message] = [_without_thinking(message) for message in conversation] if thinking_off else conversation
-    body: JsonObject = {"model": request.model, "max_tokens": _max_tokens(request, traits, options)}
+    body: JsonObject = {"model": request.model, "max_tokens": max_tokens}
     mark: JsonObject = cache_mark(request.cache_ttl if options.long_ttl else "5m")
     cached: bool = options.prompt_cache and request.prompt_reuse == "conversation"
     if cached:
@@ -234,21 +288,11 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     body["messages"] = list(encode_messages(replayed, origin, _marked_indexes(request, conversation, options), mark))
     if request.tools:
         body["tools"] = list(encode_tools(request.tools))
-    if traits.thinking_toggle:
-        body["thinking"] = {"type": "disabled" if thinking_off else "adaptive"}
-    elif thinking_off:
-        body["thinking"] = {"type": "disabled"}
-    elif adaptive:
-        body.update(_adaptive_fields(label))
-    elif traits.reasoning and traits.efforts:
-        # A server without Anthropic's adaptive thinking whose model the owner marked as thinking with labels
-        # (item 4119): the plain switch, and the chosen level beside it when the labels offer a choice. Without
-        # this the model was sent no thinking field at all, at ``off`` not even ``disabled``. ``on`` is Dot's own
-        # word for the switch, not a level a server knows.
-        body["thinking"] = {"type": "adaptive"}
-        if label is not None and label != "on":
-            body["output_config"] = {"effort": label}
-    if request.temperature is not None and traits.temperature:
+    thinking: JsonObject = _thinking_fields(traits, options, label, thinking_off, max_tokens)
+    body.update(thinking)
+    # The plain format takes no temperature but its own beside thinking that is on (item 4174).
+    plain_on: bool = options.thinking_form == "plain" and bool(thinking) and not thinking_off
+    if request.temperature is not None and traits.temperature and not plain_on:
         body["temperature"] = request.temperature
     body["stream"] = True
     return body

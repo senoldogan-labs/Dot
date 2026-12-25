@@ -57,7 +57,7 @@ _OTHER_RESPONSES: ResponsesOptions = ResponsesOptions(image_detail="auto", tool_
 # MiniMax takes it); the format insists on an output limit, and this one is used when the request names none. A mark
 # inside the conversation (item 237) was not tried on the gateway, so it gets none.
 _MESSAGES_OPTIONS: MessagesOptions = MessagesOptions(
-    adaptive_thinking=False,
+    thinking_form="switch",
     prompt_cache=True,
     settled_mark=False,
     default_max_tokens=32768,

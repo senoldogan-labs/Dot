@@ -899,6 +899,8 @@ models = [
   { id = "qwen3-32b", thinking = true, efforts = ["low", "medium", "high"] },
 ]
 list_models = false        # true: also the models its GET /models lists
+replay_reasoning = false   # chat only: true sends a thinking model's reasoning back beside its tool calls
+adaptive_thinking = false  # messages only: true sends thinking adaptive with output_config, not the plain switch
 headers = {}               # extra headers that hold no secret
 connect_timeout_s = 10.0
 read_timeout_s = 600.0
@@ -929,11 +931,22 @@ An Anthropic-compatible one reads the same with `protocol = "messages"` and the 
   and `max_output` (8,192); a `context` that an older Dot wrote is ignored, as every model has the one context. With
   `list_models = true` the models its `GET /models` lists join them, each taken to call tools and read no images; a
   model it neither lists nor names is refused before any call. At least one model, or `list_models`, is required.
+- **Thinking fields** (item 4174): nothing beyond the plain protocol is sent to a server you added unless its table
+  says the server takes it, as a strict server refuses an unknown field and the run fails on its second step. On
+  Chat Completions a thinking model's reasoning goes back beside its tool calls (`reasoning_content`), as some
+  servers ask, only with `replay_reasoning = true`; without it the model simply starts each step without its earlier
+  reasoning. On Messages the thinking switch is the plain format's (`enabled` with a budget by the level, at least
+  1,024 and below `max_tokens` and with no `temperature` beside it, or `disabled` at `off` and for an answer of fewer
+  than 2,048 tokens, such as a chat's title) unless `adaptive_thinking = true` says the server takes
+  `thinking: {type: adaptive}` with the level as `output_config.effort`. A server that needs one of these fields
+  and has no setting yet shows its own refusal in the chat (or, for `reasoning_content`, answers without the
+  reasoning it asked to see again); turning the setting on in its table is the fix, and the next run sends it.
 
 What is supported is the protocol and nothing beyond it: Dot sends what a run sends (the conversation, its tools, its
 images to a model marked `vision`, the reasoning level as `reasoning_effort` on Chat Completions, `reasoning` on
-Responses and the thinking switch on Messages, a thinking model's reasoning and a call's thought signature sent
-back to it on Chat Completions, Messages' automatic prompt cache mark on a run's steps) and reads a
+Responses and the thinking switch on Messages, a call's thought signature sent back to it on Chat Completions and,
+with `replay_reasoning = true`, a thinking model's reasoning, Messages' automatic prompt cache mark on a run's
+steps) and reads a
 streamed answer, its tool calls and its token counts. Nothing of a particular service is known: no provider routing, no
 usage or balance page, no prices (a run's dollars are **unknown**, below), no web search relay, no fast mode, no
 embeddings, no OpenAI encrypted reasoning beyond what the Responses wire carries. An error is read as OpenAI's (Chat

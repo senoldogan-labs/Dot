@@ -65,7 +65,7 @@ LIVE_MODEL: str = "gpt-oss:20b-cloud"
 VISION_MODEL: str = "gemma4:cloud"
 # What OpenCode Go's messages route sends: a plain thinking switch, no cache marks, and its own output limit.
 GO_MESSAGES: MessagesOptions = MessagesOptions(
-    adaptive_thinking=False,
+    thinking_form="switch",
     prompt_cache=False,
     settled_mark=False,
     default_max_tokens=32768,
@@ -74,7 +74,7 @@ GO_MESSAGES: MessagesOptions = MessagesOptions(
 )
 # What the Anthropic connector sends: adaptive thinking at the reasoning level, the prompt cache, the model's own limit.
 CLAUDE_MESSAGES: MessagesOptions = MessagesOptions(
-    adaptive_thinking=True,
+    thinking_form="adaptive",
     prompt_cache=True,
     settled_mark=True,
     default_max_tokens=None,
