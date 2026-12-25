@@ -119,10 +119,12 @@ with no lecture, which part it will not do, and to do every part it can; a third
 such grounds (one Dot began itself, a part another run handed on), ends the run: failed, with the model's own words
 under "The model declined this task" (`dotx stats` counts it as "the model declined the task", and no schedule tries it
 again). Dot does not word the model's answer for it. A refusal beside a tool call wins over the call on every service.
-A reply its service's content filter stopped with no words reads as a refusal, and one that held words and calls loses
-the calls while the run goes on with the words; a second such stop in a row moves the run to a standby model as any
-filter stop does (items 4139 and 4148). On Antigravity a filter's stop moves the run whatever the
-reply held, as below. A reply that ends as a refusal with no words at all moves to an available standby or main model of another family when the task has grounds (item 4048); with
+A reply its service's content filter stopped with no words reads as a refusal to a task with grounds; to one without,
+as a schedule's, it is a technical block, which moves the run to a standby model, as below (item 4217). One that held
+words and calls loses the calls while the run goes on with the words; a second such stop in a row moves the run to a
+standby model as any filter stop does (items 4139 and 4148). On Antigravity a filter's stop moves the run whatever the
+reply held, as below. A reply that ends as a refusal with no words at all moves to an available standby or main model
+of another family when the task has grounds (item 4048); with
 no such model, or none that can take the run over, it ends the run at once the same way, failed under "The model
 declined this task" and saying the model declined the request (item 3043), never asked again as a reply cut short. When the model that declined with no
 words was one a step was routed to, the step goes back to the run's own model instead, and no later step is routed there
@@ -148,7 +150,7 @@ and the end of a long one) and the newest screenshot, which only a helper that c
 the run's own model is never its helper.
 
 `standby` (the fallbacks, set in `config.toml` only: there is no page for them) lists the models a run moves to when its own model's credits, usage window, quota or rate are spent (item
-1225), or when a technical block stops it: its service's content filter stopped a reply after some words (on Antigravity any reply), or its replies stayed empty
+1225), or when a technical block stops it: its service's content filter stopped a reply after some words (on Antigravity any reply; before the first word, one of a task with no grounds), or its replies stayed empty
 after the nudges (item 1889, the owner's word of 2026-11-25), or when it declines the task (item 2201: to a model of
 another family only, above). A refused key or access and a missing key end the run on its own model, saying why, and a
 run that needs you asks you first. On a spent credit, a limit or a technical block the run goes on from the same step, with the tools

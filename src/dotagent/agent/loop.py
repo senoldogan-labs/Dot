@@ -3896,6 +3896,16 @@ def _declined_in_silence(reply: ModelReply) -> bool:
     return reply.raw_finish == _DECLINED and not reply.tool_calls and not reply.text.strip()
 
 
+def _as_read(agent: AgentRun, reply: ModelReply) -> ModelReply:
+    """``reply`` as this run reads it. A filter's stop before any word (:attr:`ModelReply.filtered_in_silence`) is, to
+    a run with grounds to give, the model declining the task: it moves to a model of another family or ends as
+    declined (item 4048). A run with none, as a schedule's, has a technical block, which moves it to a standby model
+    (item 4217)."""
+    if not reply.filtered_in_silence or _grounds_of(agent) is None:
+        return reply
+    return reply.model_copy(update={"raw_finish": _DECLINED})
+
+
 def owners_words(run: RunRecord) -> bool:
     """Whether the goal of ``run`` is the owner's own words: a run they started with a message in the app, with ``dotx
     run`` or from their phone, not a part another run handed on nor Dot's words for a reaction."""
@@ -5421,7 +5431,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
                 await sink(_RESET)
                 steps -= 1
                 continue
-            reply: ModelReply = heard
+            reply: ModelReply = _as_read(agent, heard)
             await sink.flush()
             # A reply that holds no answer: a routed step goes back to the run's own model; on the run's own model the
             # run ends saying so.

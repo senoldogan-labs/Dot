@@ -24,15 +24,21 @@ from dotagent.agent.refusal import (
 )
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ProviderQuotaError
+from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home, seed_workspace
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import FileSeed, ScriptedCall, ScriptedTurn
 from dotagent.llm.calls import CALL_EVENT
+from dotagent.llm.codec_chat import ChatOptions, ChatState, chat_codec
+from dotagent.llm.connector import StreamCodec
+from dotagent.llm.http import SseEvent
+from dotagent.llm.provider_errors import classify_generic
 from dotagent.llm.types import ChatProvider, ChatRequest, DeltaSink, Effort, ModelInfo, ModelReply, Usage
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.store.endings import PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
 from dotagent.store.models import ChatChoices, EventRecord, RunRecord
 from dotagent.tools.consult import CONSULT_TOOL
@@ -142,6 +148,28 @@ class FilteringProvider(SpendingProvider):
             raw_finish="content_filter",
             raw=(),
         )
+
+
+class WireFilteringProvider(SpendingProvider):
+    """A provider whose content filter stops every reply before a word, read by the codec of the chat wire (item
+    4217)."""
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        self.requests.append(request)
+        options: ChatOptions = ChatOptions(
+            max_tokens_field="max_tokens",
+            request_usage=False,
+            replay_reasoning=False,
+            cache_key_in_body=False,
+            reasoning_object=False,
+            replay_details=False,
+            cache_marks=False,
+        )
+        codec: StreamCodec[ChatState] = chat_codec(classify_generic, options)
+        stopped: JsonObject = {"choices": [{"delta": {}, "finish_reason": "content_filter"}]}
+        event: SseEvent = SseEvent(event=None, data=dumps_compact(stopped))
+        state, _deltas = codec.fold(codec.initial(request.model), event, {})
+        return codec.to_reply(state)
 
 
 class HalfFilteringProvider(SpendingProvider):
@@ -521,6 +549,49 @@ async def test_a_reply_its_content_filter_stops_moves_the_run_to_its_standby_mod
         },
     )
     assert len(filtering.requests) == 1
+
+
+async def test_a_scheduled_run_its_content_filter_stops_before_a_word_asks_its_standby_model(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4217: a filter's stop with no words is no refusal of the model's, so it needs no words of the owner's to
+    move: the run of a schedule goes on with its standby model, as one stopped after some words does."""
+    filtering: WireFilteringProvider = WireFilteringProvider(ScriptedProvider("anthropic", []), 0)
+    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
+    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": filtering, "ollama": standby}) as (
+        runtime,
+        runs,
+    ):
+        run: RunRecord = await runs.start(
+            GOAL, "task", SPENT_MAIN, None, SCHEDULE_SOURCE, None, None, "standard", None, "ask", False, ()
+        )
+        async with asyncio.timeout(_TIME_LIMIT_S):
+            record: RunRecord = await runs.wait(run.id)
+        events: tuple[EventRecord, ...] = tuple(await runtime.store.list_events(record.id, 0, _MAX_EVENTS))
+    assert (record.status, record.result, record.model) == ("done", "Done on the standby model.", SCRIPTED_MODEL), (
+        record
+    )
+    assert [event.data["reason"] for event in events if event.kind == MODEL_SWITCHED_EVENT] == [
+        "its service's content filter stopped the reply"
+    ]
+    assert (len(filtering.requests), len(standby.requests)) == (1, 1)
+
+
+async def test_the_owners_run_its_content_filter_stops_before_a_word_moves_to_another_family(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4217: with the grounds of the owner's own words such a stop moves the run as a refusal does (item 4048), to
+    the main model too: no standby model is named."""
+    filtering: WireFilteringProvider = WireFilteringProvider(ScriptedProvider("anthropic", []), 0)
+    main: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the main model.")]))
+    config: AppConfig = _config([], [], 5)
+    config = config.model_copy(update={"models": config.models.model_copy(update={"main": SCRIPTED_MODEL})})
+    async with _session(config, login_env, {"anthropic": filtering, "ollama": main}) as (runtime, runs):
+        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
+    assert (played.record.status, played.record.result) == ("done", "Done on the main model."), played.record
+    assert [data["reason"] for data in played.data(MODEL_SWITCHED_EVENT)] == ["it declined the task"]
+    assert len(filtering.requests) == 1
+    assert f'The task is the owner\'s own words, sent by them: "{GOAL}"' in main.requests[0].messages[-1].content
 
 
 async def test_a_filter_that_stops_a_second_reply_with_words_and_a_call_moves_the_run(
