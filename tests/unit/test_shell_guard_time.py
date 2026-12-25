@@ -73,6 +73,13 @@ _TOOLS: tuple[RegisteredTool, ...] = (
 )
 
 
+def test_a_refusal_far_into_a_long_line_is_told_in_a_few_words(tmp_path: Path) -> None:
+    """Item 4272: a scope holds every one before it. pytest writes the arguments of each frame of a failure, and over a
+    line of 1,800 commands that took gigabytes and the machine with it."""
+    scope: policy_shell.ShellScope = policy_shell._scope(tmp_path, tmp_path, (), ())
+    assert len(repr(scope)) < 200
+
+
 @pytest.mark.parametrize(
     ("name", "module", "judge", "arguments"),
     [
