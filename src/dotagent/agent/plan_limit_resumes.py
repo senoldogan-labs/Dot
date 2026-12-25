@@ -16,6 +16,8 @@ MOST_IN_A_ROW: int = 5  # the most auto-resumes in a row; after that the task wa
 MOST_RETRIES: int = 3  # the most tries again of a start that failed
 RETRY_S: float = 300.0  # how long after a failed start the next try comes
 AUTO_RESUMED_EVENT: str = "plan_limit_auto_resume"  # marked before the next run starts, so a crash keeps count
+# On a run that waits for the owner after the reset, so that a helper's late report does not wake its chat (item 4209).
+HELD_EVENT: str = "plan_limit_resume_held"
 STALE_CLAIM_S: float = 300.0  # an older claim is a process that died starting the run: claim it again
 MOVED_TO_MODEL_EVENT: str = "resumed_on_model"  # the owner moved it to a picked model (4048): never arms
 

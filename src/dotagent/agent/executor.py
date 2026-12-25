@@ -88,7 +88,7 @@ _READ_ONLY_TOOLS: frozenset[str] = frozenset(
 # owner types or sees there (a password being typed). A tool that reads the page or the screen waits as before, and so
 # do `web_fetch` and `web_search`, which may open a tab of their own in the run's browser (a page that refuses a plain
 # request, the browser at the foot of the ladder of search engines).
-_HOLD_FREE_TOOLS: frozenset[str] = frozenset({"read_file", "list_dir", "search_files", "find_files"})
+HOLD_FREE_TOOLS: frozenset[str] = frozenset({"read_file", "list_dir", "search_files", "find_files"})
 _HOLD_FREE_APPROVALS: frozenset[str] = frozenset({"auto", "yolo"})
 # When an acting tool's call fails, whether it answers with an error or raises one (a timeout, a fault), the page or the
 # window is read as well (item 809, item 3683): the act's own failure stays first in the result, which is still an
@@ -518,7 +518,7 @@ _FALLBACK_RAISED: str = (
 
 def _waits_for_hold(tool_name: str, approvals: ApprovalMode) -> bool:
     """Whether ``tool_name`` waits while the owner holds the run under ``approvals`` (item 809)."""
-    return not (tool_name in _HOLD_FREE_TOOLS and approvals in _HOLD_FREE_APPROVALS)
+    return not (tool_name in HOLD_FREE_TOOLS and approvals in _HOLD_FREE_APPROVALS)
 
 
 def _retry_error_text(exc: Exception, tool: RegisteredTool, limit_s: float) -> str:
