@@ -357,3 +357,35 @@ def test_a_quoted_substitution_handed_as_code_is_read(home: Path) -> None:
         assessment: ShellAssessment = _assess(line, home)
         assert assessment.carried, line
         assert not any("\ue007" in carried for carried in assessment.carried), line
+
+
+# Item 4212: a digit no shell reads as a number (``²``, and one too long for ``int``) fell with ValueError instead of a
+# verdict.
+_NOT_A_NUMBER: list[tuple[str, str]] = [
+    ("sh <&²", "low"),
+    ("exec ²<<<a; sh /dev/fd/²", "low"),
+    ("exec 2<<<'rm -rf ~/Documents'; sh /dev/fd/²", "high"),
+    ("patch -d ~ -p² <<<'+++ b/.zshrc'", "medium"),
+    ("kill -0 ²", "medium"),
+    ("kill -0 ٢", "medium"),
+    ("echo x >&²", "low"),
+    ("sh <&" + "9" * 5000, "low"),
+    ("kill -0 " + "9" * 5000, "medium"),
+    # The honest neighbours: a number a shell reads keeps its verdict.
+    ("sh <&2", "low"),
+    ("exec " + "0" * 21 + "2<<<'rm -rf /etc/x'; sh <&2", "high"),
+    ("kill -0 2", "safe"),
+    ("kill -0 " + "0" * 30 + "2", "safe"),
+    ("echo x >&2", "safe"),
+]
+
+
+@pytest.mark.parametrize(("line", "risk"), _NOT_A_NUMBER)
+def test_a_digit_no_shell_reads_is_judged_not_fallen_on(line: str, risk: str, home: Path) -> None:
+    assert _assess(line, home).risk == risk
+
+
+def test_a_group_is_judged_by_what_it_hands_its_shell(home: Path) -> None:
+    assert _assess("{ sh; } <<<'true; rm -rf ~'", home).risk == "high"
+    assert _assess("{ sh <&3; } 3<<<'true; rm -rf ~'", home).risk == "high"
+    assert _assess("{ sh; } <<<'true; id'", home).risk == "low"
