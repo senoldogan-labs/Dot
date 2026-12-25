@@ -227,7 +227,8 @@ def _classify(args: AppleScriptArgs, ctx: ToolContext, identities: Mapping[str, 
 def build_apple_tool() -> RegisteredTool:
     async def classify(args: AppleScriptArgs, ctx: ToolContext) -> ActionInfo:
         identities: Mapping[str, frozenset[str]] = await asyncio.to_thread(installed_identities)
-        return _classify(args, ctx, identities)
+        # Beside the loop, as a command line is judged (item 4211): a script's shell lines can take as long to read.
+        return await asyncio.to_thread(_classify, args, ctx, identities)
 
     async def run(args: AppleScriptArgs, ctx: ToolContext) -> ToolResult:
         language: ScriptLanguage = args.language

@@ -54,7 +54,7 @@ from dotagent.desktop.remote_hold import DesktopInputPaused
 from dotagent.policy.shell import assess_shell
 from dotagent.policy.types import ActionInfo
 from dotagent.secrets import known_secrets
-from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_path_tool
+from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_live_path_tool
 from dotagent.tools.context import OwnerWords, ToolContext, run_sandbox
 from dotagent.tools.files import _opened, read_action, resolve_path
 from dotagent.tools.owned_shell import Ending, managed_command
@@ -187,7 +187,15 @@ def _when(args: WaitArgs) -> str:
     return f"at least every {args.every_s} s for up to {args.within_minutes:g} min"
 
 
-def _classify(args: WaitArgs, ctx: ToolContext) -> ActionInfo:
+async def _classify(args: WaitArgs, ctx: ToolContext) -> ActionInfo:
+    # A command condition is judged on a worker thread, so the loop goes on while the line is read (item 4211);
+    # an address or a file is judged as before, on the loop.
+    if args.command is not None and args.command.strip():
+        return await asyncio.to_thread(_classify_now, args, ctx)
+    return _classify_now(args, ctx)
+
+
+def _classify_now(args: WaitArgs, ctx: ToolContext) -> ActionInfo:
     if args.command is not None and args.command.strip():
         refuse_long_line(args.command, ctx)
         if bare_timer(args.command):
@@ -489,7 +497,7 @@ async def _wait_or_end(args: WaitArgs, ctx: ToolContext, authorized: ActionInfo,
 
 def build_wait_tools() -> tuple[RegisteredTool, ...]:
     return (
-        make_path_tool(
+        make_live_path_tool(
             name=WAIT_UNTIL_TOOL,
             description=(
                 "Wait in code, with no turn spent, until one condition holds: command exits 0, url answers, or file "
