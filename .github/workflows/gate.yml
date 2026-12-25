@@ -437,9 +437,12 @@ jobs:
             mkdir -p "$kept"
             (cd "$kept" && apt-get download zsh zsh-common)
           fi
-          # Without this file a package's installation leaves the manual's index alone, which took all but a second of it.
-          sudo rm -f /var/lib/man-db/auto-update
-          sudo dpkg -i "$kept"/*.deb
+          # Unpacked where dpkg would put it, not installed (item 4270): on a fresh machine dpkg read what is installed
+          # and made the manual's index anew, 2 to 5 seconds for 0.3. /bin is a link into /usr and stays one.
+          for deb in "$kept"/*.deb; do
+            dpkg-deb --fsys-tarfile "$deb" | sudo tar -xpf - --keep-directory-symlink -C /
+          done
+          /bin/zsh -c 'zmodload zsh/zpty'
       - name: Tests
         run: |
           if [[ "$SUITE" == "unit" && "$FAST_LANE" == "true" ]]; then
