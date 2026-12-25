@@ -15,11 +15,15 @@ final class ReducerTests: XCTestCase {
     }
 
     private func view(revision: Int, runs: [RunRecord], events: [EventRecord]) -> ThreadView {
+        view(revision: revision, runs: runs, events: events, cut: false)
+    }
+
+    private func view(revision: Int, runs: [RunRecord], events: [EventRecord], cut: Bool) -> ThreadView {
         ThreadView(
             revision: revision, thread: ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil),
             summary: nil, runs: runs, older: false,
             newest: runs.last.map { RunDetail(run: $0, title: "Chat", active: $0.isActive, held: false, choices: nil) },
-            newestEvents: events, newestEventsCut: false, queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil),
+            newestEvents: events, newestEventsCut: cut, queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil),
             asks: [], helpers: [], background: [], reactions: [], drafts: [])
     }
 
@@ -160,6 +164,44 @@ final class ReducerTests: XCTestCase {
         XCTAssertNil(chat.heard["run_a"], "the ended run says its goal, which the store holds")
         chat = ChatReducer.frame(chat, heard("late words"), connection: connection).0
         XCTAssertNil(chat.heard["run_a"], "a late event brings nothing back to an ended run")
+    }
+
+    /// Item 4248: a view brought the newest events of a long run, and the connection dropped before the stream sent what lies
+    /// between. The next stream was asked for what comes after the newest, and the steps between never came.
+    func testTheCursorWaitsForWhatAViewLeftOut() throws {
+        func step(_ id: Int) -> EventRecord { event(id, "run_a", "assistant", ["text": .string("\(id)")]) }
+        let run: RunRecord = record("run_a", status: "running", at: 1)
+        var (chat, connection): (ChatProjection, Int) = live(revision: 5, runs: [run])
+        for id in 1...3 { chat = ChatReducer.frame(chat, .event(step(id)), connection: connection).0 }
+        chat = ChatReducer.viewLoaded(chat, view: view(revision: 6, runs: [run], events: [step(7), step(8)], cut: true), connection: connection).0
+        XCTAssertEqual(chat.runs["run_a"]?.events.map(\.id), [1, 2, 3, 7, 8], "the newest are drawn at once")
+        XCTAssertEqual(chat.cursors, ["run_a": 3], "4 to 6 have yet to come")
+
+        chat = ChatReducer.frame(chat, .event(step(4)), connection: connection).0
+        let kept: ChatProjection = try JSONDecoder().decode(ChatProjection.self, from: JSONEncoder().encode(chat))
+        XCTAssertEqual(kept.cursors, ["run_a": 4], "a copy read back after a restart asks for them too")
+
+        for id in 5...8 { chat = ChatReducer.frame(chat, .event(step(id)), connection: connection).0 }
+        XCTAssertEqual(chat.cursors, ["run_a": 8], "the stream came to what the view had brought")
+        chat = ChatReducer.viewLoaded(chat, view: view(revision: 7, runs: [run], events: [step(8), step(9)], cut: true), connection: connection).0
+        XCTAssertEqual(chat.cursors, ["run_a": 9], "a view that joins what is held moves it, so nothing is sent twice")
+    }
+
+    /// The same for a chat opened for the first time: a task at work is asked for from its start, also once it has ended,
+    /// and a long one that had ended before is not sent whole.
+    func testAFirstViewOfALongTaskAsksForItsStartOnlyWhileItWorks() {
+        func step(_ id: Int) -> EventRecord { event(id, "run_a", "assistant", ["text": .string("\(id)")]) }
+        func first(_ status: String) -> (ChatProjection, Int) {
+            let (open, connection): (ChatProjection, Int) = opened()
+            let brought: ThreadView = view(revision: 5, runs: [record("run_a", status: status, at: 1)], events: [step(7), step(8)], cut: true)
+            return (ChatReducer.viewLoaded(open, view: brought, connection: connection).0, connection)
+        }
+        XCTAssertEqual(first("done").0.cursors, ["run_a": 8])
+        var (chat, connection): (ChatProjection, Int) = first("running")
+        XCTAssertEqual(chat.cursorQuery, "run_a:0", "the run is named, so the Mac sends it though it may have ended")
+        let ended: ThreadView = view(revision: 6, runs: [record("run_a", status: "done", at: 1)], events: [step(12), step(13)], cut: true)
+        chat = ChatReducer.viewLoaded(chat, view: ended, connection: connection).0
+        XCTAssertEqual(chat.cursorQuery, "run_a:0", "9 to 11 are missing too")
     }
 
     func testAHeardEventWithNoWordsAndABreakLeaveNothingHeld() {

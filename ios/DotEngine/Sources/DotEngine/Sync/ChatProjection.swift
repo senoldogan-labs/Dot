@@ -36,14 +36,18 @@ struct StoredReplyBounds: Sendable, Equatable {
 public struct RunTimeline: Codable, Sendable, Equatable {
     public private(set) var events: [EventRecord]
     public private(set) var ids: Set<Int>
+    /// How far the stream has come while events are missing between it and the newest ones, which a view brought first
+    /// (item 4248); `nil` when none is.
+    private var missingAfter: Int?
     private(set) var replyBounds = StoredReplyBounds()
 
-    private enum CodingKeys: String, CodingKey { case events, ids }
+    private enum CodingKeys: String, CodingKey { case events, ids, missingAfter }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         events = try values.decode([EventRecord].self, forKey: .events)
         ids = try values.decode(Set<Int>.self, forKey: .ids)
+        missingAfter = try values.decodeIfPresent(Int.self, forKey: .missingAfter)
         // The cache keeps events and skipped IDs, not a second version of what the events say.
         for event in events { replyBounds.record(event) }
     }
@@ -53,8 +57,33 @@ public struct RunTimeline: Codable, Sendable, Equatable {
         ids = []
     }
 
-    /// The newest event id held: the run's cursor for the stream.
-    public var cursor: Int { events.last?.id ?? 0 }
+    /// The newest event id held; 0 for none.
+    public var newest: Int { events.last?.id ?? 0 }
+
+    /// The run's cursor for the stream: the newest id with nothing missing before it.
+    public var cursor: Int { missingAfter ?? newest }
+
+    /// Whether the stream is asked for the run: it holds events, or lacks all that came before a view's newest ones.
+    public var isFollowed: Bool { cursor > 0 || missingAfter != nil }
+
+    /// The timeline once the stream sent `id`: nothing up to it is missing.
+    public func followed(to id: Int) -> RunTimeline {
+        guard let missingAfter, id > missingAfter else { return self }
+        var next: RunTimeline = self
+        next.missingAfter = id < newest ? id : nil
+        return next
+    }
+
+    /// The timeline that a view's newest events, `brought`, were added to, whose cursor was `held` before; `cut` when the
+    /// view left out older ones of the run. Those that begin past `held` leave the cursor there: what lies between has yet
+    /// to come. Of a run at rest of which nothing was held the stream sends nothing, so nothing is waited for.
+    public func taking(_ brought: [EventRecord], cut: Bool, after held: Int, atWork: Bool) -> RunTimeline {
+        guard let first: EventRecord = brought.first, let last: EventRecord = brought.last else { return self }
+        guard cut, first.id > held, held > 0 || atWork || missingAfter != nil else { return followed(to: last.id) }
+        var next: RunTimeline = self
+        next.missingAfter = held
+        return next
+    }
 
     /// The received end, even before the next view arrives. A working run does not search its event history.
     public var finishedEvent: EventRecord? {
@@ -94,7 +123,7 @@ public struct RunTimeline: Codable, Sendable, Equatable {
 
     /// The timeline that has gone past an id it could not read: the cursor moves, nothing is drawn.
     public func skipping(_ id: Int) -> RunTimeline {
-        var next: RunTimeline = self
+        var next: RunTimeline = followed(to: id)
         next.ids.insert(id)
         return next
     }
@@ -302,9 +331,10 @@ public struct ChatProjection: Codable, Sendable, Equatable {
         return next
     }
 
-    /// The cursors the stream is opened with: each run held, its newest id (the newest 20 runs that hold events).
+    /// The cursors the stream is opened with: of each run held, the id up to which nothing is missing (the newest 20 runs
+    /// that hold events).
     public var cursors: [String: Int] {
-        let held: [(String, RunTimeline)] = runs.filter { $0.value.cursor > 0 }.sorted { $0.value.cursor > $1.value.cursor }
+        let held: [(String, RunTimeline)] = runs.filter(\.value.isFollowed).sorted { $0.value.newest > $1.value.newest }
         return Dictionary(uniqueKeysWithValues: held.prefix(20).map { ($0.0, $0.1.cursor) })
     }
 
@@ -424,6 +454,7 @@ public enum ChatReducer {
         next.marks.viewConnection = connection
         if let newest: RunDetail = view.newest {
             var timeline: RunTimeline = next.runs[newest.run.id] ?? RunTimeline()
+            let held: Int = timeline.cursor
             for event in view.newestEvents {
                 if let added: RunTimeline = timeline.adding(event) {
                     timeline = added
@@ -441,7 +472,8 @@ public enum ChatReducer {
                 }
                 next.view = withoutStoppedRun(next.view, event: event)
             }
-            next.runs[newest.run.id] = timeline
+            next.runs[newest.run.id] = timeline.taking(
+                view.newestEvents, cut: view.newestEventsCut, after: held, atWork: newest.run.isActive)
         }
         next.runs = pruned(next.runs, view: view)
         if next.freshness == .empty { next.freshness = next.marks.streamOpen ? .syncing : .cached }
@@ -530,8 +562,12 @@ public enum ChatReducer {
         switch frame {
         case .event(let event):
             let timeline: RunTimeline = next.runs[event.runId] ?? RunTimeline()
-            guard let added: RunTimeline = timeline.adding(event) else { return (state, []) }
-            next.runs[event.runId] = added
+            guard let added: RunTimeline = timeline.adding(event) else {
+                // One a view brought first: nothing new, but the stream has come this far.
+                next.runs[event.runId] = timeline.followed(to: event.id)
+                return (next, [])
+            }
+            next.runs[event.runId] = added.followed(to: event.id)
             if endsPreparing(event) { next.preparing[event.runId] = nil }
             if endsCallWait(event) { next.callWait[event.runId] = nil }
             endPrinting(event, in: &next)
@@ -710,7 +746,7 @@ public enum ChatReducer {
     /// The run a defect is put on: the newest that is at work, else the newest held.
     private static func newestFollowedRun(_ state: ChatProjection) -> String? {
         if let working: RunRecord = state.view?.runs.last(where: \.isActive) { return working.id }
-        return state.runs.max { $0.value.cursor < $1.value.cursor }?.key
+        return state.runs.max { $0.value.newest < $1.value.newest }?.key
     }
 
     /// The stored events that end the words being written of their step.
