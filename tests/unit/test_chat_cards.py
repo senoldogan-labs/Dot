@@ -186,27 +186,6 @@ def test_a_product_link_must_be_a_plain_https_address(url: str) -> None:
         ShowCardsArgs.model_validate({"cards": [{"kind": "products", "title": "T", "items": [_product(url=url)]}]})
 
 
-@pytest.mark.parametrize(
-    ("fields", "count"),
-    [
-        ({"currency": "eur"}, 1),
-        ({"currency": "EURO"}, 1),
-        ({"price": -1}, 1),
-        ({"price": "12"}, 1),
-        ({"note": "n" * 81}, 1),
-        ({"title": ""}, 1),
-        ({}, 13),
-    ],
-)
-def test_a_products_card_refuses_bad_fields_and_more_than_twelve_items(
-    fields: dict[str, str | float], count: int
-) -> None:
-    with pytest.raises(ValidationError):
-        ShowCardsArgs.model_validate(
-            {"cards": [{"kind": "products", "title": "T", "items": [_product(**fields)] * count}]}
-        )
-
-
 def test_a_products_photo_and_icon_are_saved_in_order_and_paired_with_their_own_item(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

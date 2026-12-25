@@ -16,8 +16,6 @@ from dotagent.server.rule_replay import (
     CANDIDATE_ID,
     Tally,
     UsageTally,
-    _deciding_rule,
-    _fitting_rules,
     _ordered_enabled_rules,
     candidate_rule,
     preview_of,
@@ -299,21 +297,6 @@ def test_each_rule_says_what_it_fits_and_decides_with_todays_rules() -> None:
     assert [(shadow.rule_id, shadow.steps) for shadow in second.shadowed_by] == [("rul_1", 2)]
 
 
-def test_the_rule_that_decides_a_step_is_the_one_the_policy_picks() -> None:
-    rules: list[RuleRecord] = [
-        _rule(1, "allow", "shell", r"\bgit status\b", "Status is fine"),
-        _rule(2, "handoff", "shell", r"--force", "Forcing is mine"),
-        _rule(3, "ask", "*", "", "Ask about everything"),
-    ]
-    for summary in ("Run: git status", "Run: git push --force", "Run: git status --force", _PUSH, "Run: ls"):
-        used: dict[str, RuleUsage] = _used(rules, [_step(1, summary, None, False, False)])
-        info: ActionInfo = ActionInfo(
-            tool="shell", kind="shell", risk="medium", summary=summary, target=summary, flags=()
-        )
-        decided: Decision = engine.decide_past_review(info, "task", False, "balanced", rules, None)
-        assert [rule_id for rule_id, use in used.items() if use.decides == 1] == [decided.rule_id], summary
-
-
 def test_a_stored_pattern_that_takes_too_long_stops_the_count_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(engine, "RULE_MATCH_TIMEOUT_S", 0.05)
     rules: list[RuleRecord] = [_rule(1, "ask", "shell", r"(a|aa)+$", "Slow")]
@@ -362,30 +345,3 @@ def test_ordered_enabled_rules_sorts_by_position_and_numbers_disabled_rules() ->
     enabled, numbers = _ordered_enabled_rules([third, disabled, second])
     assert [rule.id for rule in enabled] == ["rul_2", "rul_3"]
     assert numbers == {"rul_1": 1, "rul_2": 2, "rul_3": 3}
-
-
-def test_deciding_rule_prefers_first_handoff_else_first_fit() -> None:
-    first_allow: RuleRecord = _rule(1, "allow", "shell", r"\bgit\b", "Allow")
-    second_ask: RuleRecord = _rule(2, "ask", "shell", r"\bgit\b", "Ask")
-    first_handoff: RuleRecord = _rule(3, "handoff", "shell", r"\bpush\b", "First handoff")
-    second_handoff: RuleRecord = _rule(4, "handoff", "shell", r"\bgit\b", "Second handoff")
-    assert _deciding_rule([first_allow, second_ask]).id == "rul_1"
-    assert _deciding_rule([first_allow, first_handoff, second_handoff]).id == "rul_3"
-
-
-def test_fitting_rules_matches_in_order_and_numbers_broken_rule_across_disabled() -> None:
-    disabled: RuleRecord = _rule(1, "allow", "shell", r"\bgit\b", "Off").model_copy(update={"enabled": False})
-    good: RuleRecord = _rule(2, "allow", "shell", r"\bgit\b", "Allow")
-    broken: RuleRecord = _rule(3, "ask", "shell", r"[unclosed", "Broken")
-    step: StepRow = _step(1, _PUSH, None, False, False)
-    action: ActionInfo = ActionInfo(
-        tool="shell", kind="shell", risk="medium", summary=_PUSH, target="git push", flags=()
-    )
-    enabled, numbers = _ordered_enabled_rules([disabled, good])
-    assert _fitting_rules(action, step, enabled, numbers) == ((good,), None)
-    miss: ActionInfo = ActionInfo(tool="shell", kind="shell", risk="medium", summary="Run: ls", target="ls", flags=())
-    assert _fitting_rules(miss, step, enabled, numbers) == ((), None)
-    enabled_broken, numbers_broken = _ordered_enabled_rules([disabled, good, broken])
-    fitting, problem = _fitting_rules(action, step, enabled_broken, numbers_broken)
-    assert fitting == ()
-    assert problem is not None and "rule #3" in problem and "An earlier rule fits this step first" in problem

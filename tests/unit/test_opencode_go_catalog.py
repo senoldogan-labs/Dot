@@ -44,11 +44,6 @@ def test_the_models_go_lists_today_are_known() -> None:
         assert model.traits.temperature is temperature, name
 
 
-def test_minimax_m3_sees_pictures_and_kimi_k3_writes_a_million_tokens() -> None:
-    assert CATALOG["minimax-m3"].traits.vision is True
-    assert CATALOG["kimi-k3"].traits.max_output_tokens == 1_048_576
-
-
 async def test_the_list_of_go_holds_only_models_that_chat(monkeypatch: pytest.MonkeyPatch) -> None:
     listed: JsonObject = {
         "data": [

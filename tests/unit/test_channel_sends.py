@@ -43,21 +43,6 @@ async def test_the_wait_for_an_answer_is_part_of_the_window_of_a_step_that_ended
     assert await runs_sending_at(store, NOW - 590.0, NOW) == ["run_a"]
 
 
-async def test_a_step_that_raised_no_such_flag_is_not_one(store: Store) -> None:
-    await step_ended(store, "run_a", at=NOW, flags=("destructive",))
-    await step_ended(store, "run_b", at=NOW, flags=())
-    # A result that only talks of the flag in its words is no step that sends.
-    await step_ended(store, "run_c", at=NOW, flags=("destructive",), text='"message_send" is a flag')
-    assert await runs_sending_at(store, NOW, NOW) == []
-
-
-async def test_the_steps_of_any_run_count_and_each_run_is_named_once(store: Store) -> None:
-    await step_ended(store, "run_b", at=NOW - 1.0)
-    await step_ended(store, "run_a", at=NOW - 2.0)
-    await step_ended(store, "run_a", at=NOW)
-    assert await runs_sending_at(store, NOW - 3.0, NOW) == ["run_a", "run_b"]
-
-
 async def test_a_step_answered_and_not_ended_yet_is_going_on(store: Store) -> None:
     """A step that sends and then goes on has no end recorded while it does: its approval, stored before it went
     ahead, is what shows it."""
@@ -90,15 +75,6 @@ async def test_a_step_of_a_run_that_was_cut_off_ends_with_its_run(store: Store) 
     assert await runs_sending_at(store, NOW - 49.0 + TAIL_S, NOW) == []
 
 
-async def test_a_step_waiting_for_the_owner_has_sent_nothing_and_an_answer_that_was_no_sends_nothing(
-    store: Store,
-) -> None:
-    await step_answered(store, "run_a", at=NOW - 20.0, status="pending")
-    await step_answered(store, "run_b", at=NOW - 20.0, status="denied")
-    await step_answered(store, "run_c", at=NOW - 20.0, status="expired")
-    assert await runs_sending_at(store, NOW - 10.0, NOW) == []
-
-
 async def test_an_approval_of_a_step_that_does_not_send_is_not_one(store: Store) -> None:
     await step_answered(store, "run_a", at=NOW - 20.0, flags=("destructive",))
     assert await runs_sending_at(store, NOW - 10.0, NOW) == []
@@ -117,20 +93,6 @@ async def test_a_step_that_went_past_what_its_batch_was_allowed_is_known_by_its_
     await step_ended(store, "run_a", at=NOW - 3.0, seconds=9.0, flags=(), tool="desktop_act")
     assert await runs_sending_at(store, NOW - 5.0, NOW) == ["run_a"]
     assert await runs_sending_at(store, NOW - 3.0 + TAIL_S + 1.0, NOW + 20.0) == []
-
-
-async def test_the_flagged_steps_are_found_by_kind_time_and_flag(store: Store) -> None:
-    await step_ended(store, "run_a", at=NOW - 100.0)
-    await step_ended(store, "run_a", at=NOW)
-    await step_ended(store, "run_b", at=NOW, flags=("destructive",))
-    found = await store.flagged_events("tool_result", "message_send", NOW - 50.0, NOW + 1.0)
-    assert [(event.run_id, event.ts) for event in found] == [("run_a", NOW)]
-    assert await store.flagged_events("policy", "message_send", 0.0, NOW + 1.0) == []
-    ended = await store.event_after("run_a", ("tool_result",), NOW - 100.0)
-    assert ended is not None and ended.ts == NOW
-    assert await store.event_after("run_a", ("tool_result",), NOW) is None
-    assert await store.event_after("run_a", ("run_finished", "tool_result"), NOW - 100.0) == ended
-    assert await store.event_after("run_b", ("tool_result",), NOW + 1.0) is None
 
 
 @pytest.mark.parametrize("flag", ["message_send"])

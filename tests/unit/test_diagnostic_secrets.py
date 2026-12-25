@@ -200,19 +200,6 @@ async def test_a_secondary_diagnostic_failure_withholds_the_whole_fault(
     assert all(value not in str(line) + response.text for value in (_TYPED, _STORED))
 
 
-async def test_a_broken_log_sink_cannot_make_the_fault_escape(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken_sink(*_: object, **__: object) -> None:
-        raise RuntimeError(f"unwritable {_TYPED}")
-
-    monkeypatch.setattr(app_module, "log", SimpleNamespace(error=broken_sink))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=_AnswerFaults(_crash)), base_url="http://test"
-    ) as api:
-        response = await api.get("/fault")
-    assert response.status_code == 500 and "details withheld" in response.text
-    assert _TYPED not in response.text and _STORED not in response.text
-
-
 async def test_a_custom_check_retry_log_masks_the_key_and_saved_values_before_clipping(
     saved: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

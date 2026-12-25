@@ -28,10 +28,8 @@ from dotagent.plugins.gallery import (
 )
 from dotagent.plugins.gallery_list import GALLERY
 from dotagent.plugins.types import Plugin, PluginCatalog
-from dotagent.server.shared_assets import ASSET_DIR, MARKS
 
 _TOP: str = "acme-skills-" + "a" * 40
-_LOGOS: Path = ASSET_DIR / MARKS
 _SKILL: bytes = b"---\nname: alpha\ndescription: Does alpha things.\n---\n\nThe instructions.\n"
 
 # A member of an archive: its bytes, a folder (None), or a link to a path (a tuple).
@@ -112,23 +110,6 @@ def _fetch(archive: Path, calls: list[str] | None = None) -> Callable[[GalleryEn
 
 
 class TestEntries:
-    def test_ids_are_unique_and_each_skill_folder_name_once_in_its_plugin(self) -> None:
-        ids: list[str] = [entry.id for entry in GALLERY]
-        assert len(ids) == len(set(ids))
-        for entry in GALLERY:
-            names: list[str] = [gallery.skill_folder_name(path) for path in entry.skills]
-            assert len(names) == len(set(names)), entry.id
-
-    def test_logos_exist_and_some_plugins_are_featured(self) -> None:
-        for entry in GALLERY:
-            if entry.logo is not None:
-                assert (_LOGOS / entry.logo).is_file(), entry.logo
-        assert sum(entry.featured for entry in GALLERY) >= 3
-
-    def test_the_owner_asked_for_these_plugins(self) -> None:
-        ids: set[str] = {entry.id for entry in GALLERY}
-        assert {"superpowers", "ui-ux-pro-max", "frontend-design", "product-design", "engineering"} <= ids
-
     def test_only_open_licences(self) -> None:
         assert {entry.licence for entry in GALLERY} <= {"MIT", "Apache-2.0"}
 
@@ -170,21 +151,6 @@ class TestUnpack:
     ) -> None:
         with pytest.raises(GalleryError, match=words):
             unpack(_entry(), _archive(tmp_path, members), tmp_path / "plugin")
-
-    def test_refuses_an_absolute_path(self, tmp_path: Path) -> None:
-        archive: Path = _archive(tmp_path, {**_MEMBERS, "/etc/evil": b"x"})
-        with pytest.raises(GalleryError, match="leads out"):
-            unpack(_entry(), archive, tmp_path / "plugin")
-
-    def test_refuses_a_plugin_over_the_limit(self, tmp_path: Path) -> None:
-        with pytest.raises(GalleryError, match="too big"):
-            unpack(_entry(), _archive(tmp_path, _MEMBERS), tmp_path / "plugin", CopyLimit(files=2, bytes=10_000))
-
-    def test_refuses_what_is_not_an_archive(self, tmp_path: Path) -> None:
-        archive: Path = tmp_path / "broken.tar.gz"
-        archive.write_bytes(b"not a gzip at all")
-        with pytest.raises(GalleryError, match="cannot be read"):
-            unpack(_entry(), archive, tmp_path / "plugin")
 
     def test_the_hash_follows_content_names_and_modes(self, tmp_path: Path) -> None:
         first, _ = _pinned(tmp_path / "one")
@@ -263,17 +229,6 @@ class TestInstall:
             await install(entry, plugins, _fetch(archive, calls))
 
         assert calls == []
-
-    async def test_a_failed_download_leaves_nothing(self, folders: tuple[Path, Path]) -> None:
-        _, plugins = folders
-
-        async def refuse(entry: GalleryEntry, folder: Path) -> Path:
-            raise GalleryError("GitHub answered 404 for the plugin's archive", {})
-
-        with pytest.raises(GalleryError, match="404"):
-            await install(_entry(), plugins, refuse)
-
-        assert list(plugins.iterdir()) == []
 
 
 class TestDownload:

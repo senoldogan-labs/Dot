@@ -64,20 +64,6 @@ def test_a_raised_command_logs_the_exception_class_without_its_message(monkeypat
     assert "private" not in str(line)
 
 
-def test_a_command_that_exits_logs_the_status_it_exits_with(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def dispatch(_command: Command) -> int:
-        raise SystemExit(3)
-
-    _prepare_cli(monkeypatch, ["dotx", "run", "a private goal"], dispatch)
-    with capture_logs() as logs, pytest.raises(SystemExit) as stopped:
-        cli.main()
-
-    assert stopped.value.code == 3
-    [line] = _command_lines(logs)
-    assert line["exit_code"] == 3
-    assert line["error"] == "SystemExit"
-
-
 def test_a_successful_system_exit_logs_no_error_class(monkeypatch: pytest.MonkeyPatch) -> None:
     async def dispatch(_command: Command) -> int:
         raise SystemExit(0)
@@ -106,18 +92,6 @@ def test_a_handled_dot_error_logs_its_class_with_the_exit_code(monkeypatch: pyte
     assert line["exit_code"] == 2
     assert line["error"] == "DotError"
     assert "private" not in str(line)
-
-
-def test_the_daemon_command_is_not_logged(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def dispatch(_command: Command) -> int:
-        return 0
-
-    _prepare_cli(monkeypatch, ["dotx", "daemon"], dispatch)
-    monkeypatch.setattr(cli, "ensure_space_efficient_heap", lambda: None)
-    with capture_logs() as logs, pytest.raises(SystemExit):
-        cli.main()
-
-    assert not _command_lines(logs)
 
 
 def test_command_counts_read_both_log_files_and_ignore_invalid_or_out_of_window_lines(tmp_path: Path) -> None:

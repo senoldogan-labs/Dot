@@ -190,34 +190,6 @@ async def test_a_daily_canary_round_that_fails_does_not_end_the_loop(
     assert logged.call_args.kwargs["code"] == "commit-loop"
 
 
-async def test_a_daily_canary_round_that_fails_with_an_unknown_error_is_not_swallowed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The guard names the errors it knows: a programming error still ends the task, where its done callback logs it."""
-
-    async def fake_inspect_job(_uid: int) -> object:
-        return object()
-
-    async def fake_running_code(_root: Path, _env: object) -> str:
-        return "commit-loop"
-
-    async def fake_after(*_args: object) -> None:
-        return None
-
-    async def fake_daily(*_args: object) -> None:
-        raise KeyError("bug")
-
-    monkeypatch.setattr(daemon_mod, "inspect_job", fake_inspect_job)
-    monkeypatch.setattr(daemon_mod, "service_runs", lambda _job, _pids: True)
-    monkeypatch.setattr(daemon_mod, "running_code", fake_running_code)
-    monkeypatch.setattr(daemon_mod, "check_after_deploy", fake_after)
-    monkeypatch.setattr(daemon_mod, "check_daily_canary", fake_daily)
-    runtime: Any = SimpleNamespace(shell_env={})
-    manager: Any = SimpleNamespace()
-    with pytest.raises(KeyError):
-        await daemon_mod._check_deploy(runtime, manager, poll_s=0.0)
-
-
 @pytest.mark.skipif(sys.platform != "darwin", reason="open_runtime uses macOS-only os.O_EVTONLY")
 async def test_daily_canary_with_full_runtime_on_macos() -> None:
     calls: int = 0

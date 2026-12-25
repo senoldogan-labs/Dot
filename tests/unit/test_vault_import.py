@@ -201,9 +201,3 @@ def test_a_file_with_too_many_rows_is_refused_with_how_many_are_taken() -> None:
     body: str = "".join(f"s{n},https://s{n}.example,u,pw{n}\n" for n in range(20_001))
     with pytest.raises(InvalidValueError, match="more than 20000 rows"):
         parse_export("name,url,username,password\n" + body)
-
-
-def test_a_note_longer_than_the_csv_modules_own_limit_leaves_its_note_out_not_the_file() -> None:
-    """Item 786: a cell past the 128 KiB the csv module reads by default refused the whole file as no CSV."""
-    parsed = parse_export(f"name,url,username,password,note\nA,https://a.example,ada,pw-1,{'n' * 200_000}\n")
-    assert len(parsed.logins) == 1 and parsed.logins[0].notes is None and parsed.notes_left_out == 1

@@ -198,15 +198,6 @@ def test_a_schedule_whose_runs_keep_finding_nothing_new_is_offered_its_source() 
     assert suggestion_of(record, _ends(5, 5)) is None
 
 
-def test_the_row_keeps_the_newest_runs_only() -> None:
-    state: IdleState = _ends(6, 6)
-    for index in range(3):
-        state = with_end(state, _mail_run(100 + index, False))
-    assert len(state.ends) == LOOKED
-    assert [end.run_id for end in state.ends][-3:] == ["run_100", "run_101", "run_102"]
-    assert suggestion_of(_record("sch_mail"), state) is None
-
-
 @pytest.mark.parametrize("change", [{"enabled": False}, {"cron": None, "run_at": 1.0}])
 def test_no_offer_for_a_schedule_switched_off_or_that_runs_once(change: dict[str, object]) -> None:
     record: ScheduleRecord = _record("sch_mail").model_copy(update=change)

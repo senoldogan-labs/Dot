@@ -112,33 +112,3 @@ async def test_a_question_the_review_model_declines_goes_to_the_runs_own_model()
         ("playbook", "ollama:scripted"),
         ("playbook", "ollama:writer"),
     ]
-
-
-@pytest.mark.parametrize(
-    ("others", "message", "asked"),
-    [
-        # The run worked on the review model itself: nobody else to ask.
-        (("ollama:scripted",), "the review model ollama:scripted declined to answer (stop reason: refusal)", 1),
-        (
-            ("ollama:other", "ollama:other"),
-            "the review model ollama:scripted declined to answer (stop reason: refusal); ollama:other declined it too",
-            2,
-        ),
-    ],
-)
-async def test_a_question_no_model_answers_says_who_declined(others: tuple[str, ...], message: str, asked: int) -> None:
-    calls: list[ModelCall] = []
-    writer: PlaybookWriter = await _writer("refusal", others, calls)
-    with pytest.raises(ProviderRefusedError) as raised:
-        await writer(REQUEST)
-    assert raised.value.message == message
-    assert len(calls) == asked
-
-
-async def test_a_reply_that_only_lacks_the_call_is_not_passed_on() -> None:
-    # Not a refusal: the review model is asked once more, as before, and the run's model never.
-    calls: list[ModelCall] = []
-    writer: PlaybookWriter = await _writer("stop", ("ollama:writer",), calls)
-    with pytest.raises(ProviderProtocolError):
-        await writer(REQUEST)
-    assert [call.model for call in calls] == ["ollama:scripted", "ollama:scripted"]

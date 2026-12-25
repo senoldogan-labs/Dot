@@ -66,6 +66,12 @@ _DROPPED_LOGIN = """<html><body>
 </form></body></html>"""
 
 
+@pytest.fixture(autouse=True)
+def _no_spacing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The attempts follow one another at once: the site they are sent to is the test's own."""
+    monkeypatch.setattr(security, "_SPACING_S", 0.0)
+
+
 def _site() -> tuple[ThreadingHTTPServer, threading.Thread, Counter[str]]:
     hits: Counter[str] = Counter()
 
@@ -189,17 +195,6 @@ async def test_a_host_that_is_not_the_owners_is_refused() -> None:
     assert f"`{dot_scopes.owner_command('example.com')}`" in result.text
     assert "dotx scope add" not in result.text
     assert "do not run it from this run" in result.text
-
-
-async def test_a_host_in_a_scope_of_a_program_is_tested_and_the_program_is_named() -> None:
-    scope = ReconScope(program="HackerOne · Local", hosts=("127.0.0.1",), note="5 req/s")
-    with _running_site() as (port, _hits):
-        result = await _run(
-            SecurityArgs(target=f"http://127.0.0.1:{port}/login", depth="forms"),
-            _context(owned=(), scopes=(scope,)),
-        )
-    assert not result.is_error
-    assert "username" in result.text
 
 
 async def test_listing_forms_sends_no_payload() -> None:

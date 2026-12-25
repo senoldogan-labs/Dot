@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from dotagent.server import APP_MESSAGE_SOURCES, UI_SOURCE, VOICE_SOURCE
+from dotagent.server import UI_SOURCE, VOICE_SOURCE
 
 ROOT: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent"
 # The names a list or a comparison in the tree gives each source, and the values it may say instead. Every check below
@@ -191,10 +191,6 @@ def test_every_list_of_the_owners_sources_names_the_spoken_message_beside_the_ty
 
 def test_no_source_is_compared_with_the_typed_message_alone_but_where_this_test_says_why() -> None:
     assert _source_comparisons() == set(COMPARISONS_WITHOUT_VOICE)
-
-
-def test_the_shared_constant_of_the_apps_sources_holds_the_typed_message_and_the_spoken_one() -> None:
-    assert frozenset({UI_SOURCE, VOICE_SOURCE}) == APP_MESSAGE_SOURCES
 
 
 def test_no_source_is_compared_with_a_parameter_but_where_this_test_says_why() -> None:

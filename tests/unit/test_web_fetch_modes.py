@@ -21,10 +21,6 @@ _NO_CONTEXT: ToolContext = cast(
 )
 
 
-def test_the_web_tools_are_search_and_one_tool_that_reads() -> None:
-    assert [tool.spec.name for tool in build_web_tools()] == ["web_search", "web_fetch"]
-
-
 def test_the_schema_lists_the_modes_and_every_field_of_every_mode() -> None:
     properties: dict[str, Any] = cast(dict[str, Any], _TOOL.spec.parameters["properties"])
     assert set(properties) == {"mode", "url", "start", "scope", "max_pages", "max_depth", "sources", "fields"}
@@ -53,25 +49,6 @@ def test_a_call_is_held_to_the_limits_of_its_mode(arguments: Any, parallel: bool
 async def test_a_mode_there_is_not_is_refused_with_the_modes_there_are() -> None:
     with pytest.raises(ToolInputError, match="mode must be one of text, crawl, fields"):
         await _TOOL.prepare({"mode": "scrape", "url": "https://example.com"}, _NO_CONTEXT)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("arguments", "said"),
-    [
-        ({"mode": "text", "url": "https://example.com", "max_pages": 5}, "max_pages"),
-        ({"url": "https://example.com", "sources": ["https://example.com"]}, "sources"),
-        ({"mode": "crawl", "url": "https://example.com", "start": 10}, "start"),
-        ({"mode": "fields", "sources": ["https://example.com"], "fields": [], "url": "https://example.com"}, "url"),
-        ({"mode": "crawl"}, "url"),
-    ],
-)
-async def test_a_call_with_a_field_of_another_mode_or_a_field_missing_is_refused_before_anything_runs(
-    arguments: Any, said: str
-) -> None:
-    with pytest.raises(ToolInputError, match=said) as refused:
-        await _TOOL.prepare(arguments, _NO_CONTEXT)
-    assert "Nothing was run" in refused.value.message
 
 
 def test_a_list_of_tools_saved_before_names_the_tool_that_has_the_work_now() -> None:

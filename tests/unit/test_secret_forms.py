@@ -118,12 +118,6 @@ def test_a_value_from_the_minimum_length_on_is_masked_and_the_vault_keeps_its_sh
     assert all(len(form) >= 8 for form in held_forms(("123456",), 4) if form != "123456")
 
 
-def test_the_longest_form_is_masked_first_so_a_secret_inside_another_goes_with_it() -> None:
-    held: str = "MARKER-a1b2c3d4e5"
-    longer: str = f"{held}f6g7"
-    assert mask_known(f"{held} then {longer}", (held, longer)) == "*** then ***"
-
-
 def test_a_two_megabyte_output_is_masked_with_one_search_for_each_form_and_no_work_to_make_them() -> None:
     """The cost of a long output is one ``replace`` per form of the held set, so the promise is kept by counting: the
     forms of the set are made once (the caches take no new miss on the second call) and are few. No clock, which a

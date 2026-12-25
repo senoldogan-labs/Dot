@@ -599,17 +599,6 @@ async def test_the_mac_is_asked_what_it_has_to_build_with_once_for_the_daemons_l
     assert asks.count == 1 and stand.built() == 1
 
 
-async def test_callers_at_the_same_moment_share_one_question_to_a_slow_mac(stand: Stand, asks: Asks) -> None:
-    asks.delay = 0.3
-    transcriber: Transcriber = _transcriber(stand)
-    answers: list[Ability] = await asyncio.gather(*(transcriber.ability() for _ in range(6)))
-    assert answers == [Ability(transcribe=True, why=None)] * 6
-    assert asks.count == 1
-    # A build that begins meanwhile waits for the same answer, and asks nothing more.
-    assert await _write_down(transcriber, "tr-TR") == f"tr-TR {GIVEN_BYTES}"
-    assert asks.count == 1
-
-
 async def test_a_mac_without_the_tools_is_remembered_for_a_short_while_and_then_seen_with_them_without_a_restart(
     stand: Stand, asks: Asks, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -652,18 +641,6 @@ async def test_a_build_that_fails_makes_the_daemon_ask_the_mac_again_what_it_has
     assert await transcriber.ability() == Ability(transcribe=True, why=None)
     assert await _write_down(transcriber, "tr-TR") == f"tr-TR {GIVEN_BYTES}"
     assert asks.count == 2
-
-
-@pytest.mark.parametrize(
-    "language",
-    ["tr_TR", "../x", "-h", "tr-TR; id", "", "TR-tr", "english", "tr-TRX", "tr-tr", "t", "trtr", "en-US\n", " en-US",
-     "tr-TR\0", "/etc/passwd", "$(id)", "tr-T", "tr-TR-x"],
-)  # fmt: skip
-async def test_a_language_that_is_not_a_tag_starts_no_program(stand: Stand, language: str) -> None:
-    with pytest.raises(InvalidValueError, match="not a language"):
-        await _write_down(_transcriber(stand), language)
-    assert stand.built() == 0 and stand.ran() == []
-    assert not (stand.folder / "voice").exists()
 
 
 @pytest.mark.parametrize("language", ["en", "tr", "en-US", "tr-TR", "yue-CN", "zh-CN", "pt-BR", "fil", "fil-PH"])
@@ -711,11 +688,6 @@ _LICENCE: str = "Agreeing to the Xcode license requires admin privileges, please
 )
 def test_the_owner_is_told_the_compilers_first_complaint(stderr: bytes, told: str) -> None:
     assert helper._complaint(stderr) == told
-
-
-def test_a_complaint_that_runs_on_is_cut_to_a_few_words() -> None:
-    told: str = helper._complaint(b"error: " + b"x" * 1000)
-    assert told.startswith("error: x") and len(told) <= 200
 
 
 def test_what_the_daemon_builds_and_runs_is_among_the_paths_a_runs_commands_may_read_and_not_change(

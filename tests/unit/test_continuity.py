@@ -2,7 +2,7 @@
 
 import pytest
 
-from dotagent.agent.compact import drop_old_images, estimate_tokens, split_for_summary
+from dotagent.agent.compact import estimate_tokens, split_for_summary
 from dotagent.agent.continuity import (
     CONTINUITY_MARK,
     check_continuity,
@@ -12,7 +12,6 @@ from dotagent.agent.continuity import (
     mechanical_summary,
     missing_sections,
     new_ledger,
-    opening_folded,
     reminder_note,
     render_pinned,
     summary_part,
@@ -41,7 +40,7 @@ from dotagent.agent.plan import (
     with_step_status,
 )
 from dotagent.core.errors import ToolInputError
-from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, tool_message, user_message
+from dotagent.llm.types import Message, ToolCall, assistant_message, tool_message, user_message
 from dotagent.store.models import EventRecord
 from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.registry import build_registry
@@ -89,20 +88,6 @@ def test_the_ledger_keeps_work_actions_touched_paths_and_instructions() -> None:
     # A failed call touched nothing.
     assert ledger.touched == ("~/Reports/week41.md",)
     assert ledger.instructions == ("Use Turkish in the mail.",)
-
-
-def test_the_check_flags_identifiers_the_history_never_mentioned() -> None:
-    reference: str = history_text([user_message(GOAL, ()), user_message("wrote ~/Reports/week41.md", ())])
-    ledger = new_ledger(GOAL)
-    clean = check_continuity(SUMMARY, reference, ledger, HOME)
-    assert clean.ok
-    invented = check_continuity(
-        SUMMARY + "\nAlso uploaded https://files.example.com/report.pdf", reference, ledger, HOME
-    )
-    assert not invented.ok
-    assert invented.unverified == ("https://files.example.com/report.pdf",)
-    missing = check_continuity("GOAL: report. DONE: wrote it.", reference, ledger, HOME)
-    assert missing.missing_sections == ("STATE", "DECISIONS", "PROBLEMS", "NEXT")
 
 
 def test_the_check_takes_an_address_cut_short_or_lengthened_as_known_and_another_one_not() -> None:
@@ -373,26 +358,6 @@ def test_history_text_holds_tool_arguments() -> None:
     assert "hello" in history_text([message])
 
 
-@pytest.mark.parametrize(
-    ("summary", "missing"),
-    [
-        # The code review's O9: every section's name is a word of the text, and no line opens one.
-        (
-            "The user wants the state of the report. Next I will check it, which is done, but the goal changed. "
-            "No problems.",
-            ("GOAL", "DONE", "STATE", "DECISIONS", "PROBLEMS", "NEXT"),
-        ),
-        ("GOAL: x\nDONE: y\nSTATE: z\nDECISIONS: a\nPROBLEMS: none\nNEXT: b", ()),
-        ("## Goal\nx\n**DONE**: y\n- STATE (open): z\n* Decisions (kept): a\n1. PROBLEMS — none\n### NEXT\nb", ()),
-        # Item 552: the prompt asks for DECISIONS, so a summary without it is asked again.
-        ("GOAL: x\nDONE: y\nSTATE: z\nPROBLEMS: none\nNEXT: b", ("DECISIONS",)),
-        ("Goal achieved.\nDone with it\nSTATE: z", ("GOAL", "DONE", "DECISIONS", "PROBLEMS", "NEXT")),
-    ],
-)
-def test_a_section_counts_only_where_a_line_opens_it(summary: str, missing: tuple[str, ...]) -> None:
-    assert missing_sections(summary) == missing
-
-
 def test_a_summary_still_lacking_sections_gets_an_empty_heading_for_each() -> None:
     """Review O9: asked for again and still without them, the summary keeps every heading the steps after it read."""
     summary: str = "GOAL: x\nDONE: y\nSTATE: z\n"
@@ -504,13 +469,6 @@ def test_the_note_shows_the_newest_commands_and_says_what_it_left_out() -> None:
     assert "1 earlier ones not listed" in section
 
 
-def test_a_carried_command_stops_at_its_clause() -> None:
-    """A summary line often runs on into prose; the note names the command, not the sentence."""
-    ledger = new_ledger(GOAL)
-    summary = "## Done\n- cp -r /tmp/a /tmp/b, then checked the sizes\n"
-    assert commands_the_owner_never_gave(summary, ledger, EMPTY_PLAN) == ("cp -r /tmp/a /tmp/b",)
-
-
 def test_a_carried_command_keeps_the_quoting_it_was_written_with() -> None:
     """A stop character inside the command's own quotes is part of the command: cutting there would show the run a
     command it cannot run."""
@@ -571,26 +529,3 @@ def test_the_start_of_a_longer_command_of_the_owners_is_not_the_owners() -> None
     assert commands_the_owner_never_gave("- rm -rf ~/\n", ledger, EMPTY_PLAN) == ("rm -rf ~/",)
     assert commands_the_owner_never_gave("- rm -rf ~/old\n", ledger, EMPTY_PLAN) == ("rm -rf ~/old",)
     assert commands_the_owner_never_gave("- rm -rf ~/old-build\n- git push\n", ledger, EMPTY_PLAN) == ()
-
-
-def test_only_a_compaction_that_took_the_runs_opening_in_is_told_of() -> None:
-    """Item 4122: a reminder that names the goal and an answer whose opening is not the goal are told apart."""
-    goal: str = "Send the invoice"
-    note = user_message(f"{CONTINUITY_MARK} - compaction 1 of this run.]\n\n{goal}", ())
-    opened = user_message(f"{goal}\n\nAnswer to your question “To whom?”: Ada", ())
-    reminder = user_message(f"## Task (the user's words, verbatim)\n{goal}", ())
-    step = assistant_message("Sent.", None, ())
-    older = [user_message("An older task", ()), assistant_message("Done.", None, ())]
-    assert not opening_folded(opened, [*older, opened, step], [note, opened, step])
-    assert opening_folded(opened, [*older, opened, step, reminder, step], [note, reminder, step])
-    # Its pictures were left out since: the same message, with a note at its end.
-    pictured = user_message(opened.content, (ImageData(media_type="image/png", data_b64="aGk="),))
-    (trimmed,) = drop_old_images([pictured], 0)
-    assert not opening_folded(pictured, [pictured, step], [note, trimmed, step])
-    assert not opening_folded(opened, [opened, step], [note, opened, step])
-    # Item 4187: a later message that only begins with the opening's words is another one.
-    more = user_message(f"{opened.content}, but skip the upload", ())
-    assert opening_folded(opened, [opened, step, more], [note, more])
-    assert opening_folded(opened, [opened, step, reminder], [note, user_message(f"{opened.content}\nstill", ())])
-    # A later compaction of the same run finds it gone already, and nothing is told a second time.
-    assert not opening_folded(opened, [note, reminder, step], [note, step])

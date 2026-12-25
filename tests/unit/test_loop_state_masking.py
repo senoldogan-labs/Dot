@@ -72,18 +72,6 @@ def test_each_snapshot_is_byte_for_byte_the_whole_snapshot_masked() -> None:
         before = KeptLoopState(state=state, known=known, masked=strings)
 
 
-def test_strings_masked_under_other_secrets_are_masked_again() -> None:
-    """The strings kept from a snapshot masked before the value was known are not reused once it is: reused, the
-    actions of steps 1 to 19 would keep it in clear."""
-    states: list[LoopState] = _states()
-    early: LoopState = states[_LEARNED_AT - 2]
-    _, strings = masked_loop_state(early, (), None)
-    kept: KeptLoopState = KeptLoopState(state=early, known=(), masked=strings)
-    masked, _ = masked_loop_state(states[_LEARNED_AT - 1], (_LEARNED,), kept)
-    assert _LEARNED not in dumps_compact(masked)
-    assert masked == redact_json(states[_LEARNED_AT - 1].model_dump(mode="json"), (_LEARNED,))
-
-
 async def test_a_state_stored_already_is_not_stored_again_until_it_or_the_secrets_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

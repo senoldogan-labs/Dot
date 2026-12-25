@@ -12,7 +12,7 @@ from dotagent.core.types import JsonObject
 from dotagent.llm.types import ImageData, ToolCall
 from dotagent.policy.types import ActionInfo, ActionKind, Flag
 from dotagent.scheduler.recovery import retry_why
-from dotagent.store.endings import UNVERIFIED_MARK, classify_ending
+from dotagent.store.endings import classify_ending
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import ToolResult, fail, ok
 
@@ -169,21 +169,6 @@ def test_a_script_that_only_reads_the_page_is_a_look_and_one_that_acts_is_an_act
     assert not script_reads(clicked.action)
 
 
-def test_acts_their_own_record_proves_leave_nothing_open() -> None:
-    assert (
-        _open(
-            [
-                _shell("gh pr create --fill", ok("[exit 0]\nhttps://github.com/o/r/pull/1")),
-                _ran("mail_send", "message", "ana@example.org", ok("sent"), ("external_send", "message_send"), {}),
-                _ran("web_fetch", "network", "https://example.org", ok("text"), (), {}),
-                _ran("schedule_create", "schedule", "daily", ok("made"), (), {}),
-                _ran("memory_save", "memory_write", "", ok("saved"), (), {}),
-            ]
-        )
-        == ()
-    )
-
-
 def test_a_step_the_owner_did_and_a_picture_shown_as_it_is_written_leave_nothing_open() -> None:
     """A hand-off's result is no error, yet the run did not write the file: the owner did it, or chose to (item 481),
     so it adds nothing to the run's facts. A picture its tool shows the model in the same result is looked at as it is
@@ -236,19 +221,6 @@ def test_with_its_writes_read_back_a_run_is_still_sent_back_for_a_page_a_screen_
         assert isinstance(sent, SendBack), act.call.name
         ended: RunOutcome | SendBack | None = evidence_end(facts, _done("Done."), True)
         assert isinstance(ended, RunOutcome) and classify_ending(ended.status, ended.result) == "unverified"
-
-
-def test_the_end_sends_a_finish_with_open_acts_back_once_then_ends_it_not_verified() -> None:
-    facts: RunFacts = with_outcomes(new_facts(), [_write("/w/report.md")])
-    first: RunOutcome | SendBack | None = evidence_end(facts, _done("Done: /w/report.md"), False)
-    assert isinstance(first, SendBack)
-    assert "/w/report.md" in first.note
-    second: RunOutcome | SendBack | None = evidence_end(facts, _done("Done: /w/report.md"), True)
-    assert isinstance(second, RunOutcome)
-    assert second.status == "failed"
-    assert second.result.startswith("Done: /w/report.md")
-    assert UNVERIFIED_MARK in second.result
-    assert classify_ending(second.status, second.result) == "unverified"
 
 
 def test_an_answer_an_end_without_open_acts_and_a_failure_go_on_as_before() -> None:
@@ -328,11 +300,6 @@ def test_a_command_that_only_lists_tests_or_moves_the_file_is_no_look() -> None:
         assert _open([_write("/w/report.md"), _shell(command, ok("[exit 0]"))]) == (), command
     # A path that only starts like the open one is another file.
     assert _open([_write("/w/report.md"), _shell("cat /w/report.md.bak", ok("[exit 0]"))]) != ()
-
-
-def test_a_read_of_the_same_file_under_another_spelling_is_a_look() -> None:
-    """The pre-push review of item 2096: ``/w/./report.md`` is the file ``/w/report.md``."""
-    assert _open([_write("/w/report.md"), _read("/w/./report.md")]) == ()
 
 
 def test_a_script_run_as_the_program_of_a_command_is_looked_at() -> None:

@@ -40,12 +40,6 @@ def test_a_done_step_stays_done_and_a_failed_dependency_blocks_in_progress() -> 
     assert with_step_status(done, 1, "pending", "", reopen=True)[0].status == "pending"
 
 
-def test_a_stored_end_reason_wins_over_a_rewritten_result_text() -> None:
-    assert classify_ending("failed", "the file was missing", "stalled") == "stalled"
-    assert classify_ending("failed", RESULT_RESTARTED) == "daemon_restarted"
-    assert classify_ending("ending", "") == "active"
-
-
 async def _open(tmp_path: Path) -> Store:
     return await Store.open(tmp_path / "dot.sqlite3", tmp_path / "shots")
 

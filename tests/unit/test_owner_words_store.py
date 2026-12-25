@@ -56,18 +56,6 @@ async def _run(store: Store, thread_id: str, goal: str, source: str, words: tupl
     )
 
 
-async def test_a_run_reads_back_the_words_it_was_stored_with(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        thread_id: str = (await store.create_thread("Words", UI_SOURCE)).id
-        words: tuple[OwnerWord, ...] = (*typed_words(ASKED), OwnerWord(kind="pick", text="PDF"))
-        stored: RunRecord = await _run(store, thread_id, ASKED, UI_SOURCE, words)
-        assert stored.owner_words == words
-        assert (await store.get_run(stored.id)).owner_words == words
-    finally:
-        await store.close()
-
-
 async def test_an_older_database_gets_the_words_of_its_runs_and_who_wrote_its_schedules_once(tmp_path: Path) -> None:
     path: Path = tmp_path / "dot.db"
     store: Store = await Store.open(path, tmp_path / "images")

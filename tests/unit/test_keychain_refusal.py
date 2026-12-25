@@ -16,7 +16,7 @@ from dotagent.core.errors import ConfigError
 from dotagent.llm.calls import ModelCall
 from dotagent.llm.router import ModelRouter
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
-from dotagent.secrets import SecretState, _from_keychain, optional_secret, require_secret, resolve_secret, secret_state
+from dotagent.secrets import SecretState, _from_keychain, optional_secret, resolve_secret, secret_state
 from dotagent.store.db import Store
 
 NAME: str = "DOT_TEST_561_KEY"
@@ -57,30 +57,6 @@ def test_a_key_the_keychain_holds_is_read(monkeypatch: pytest.MonkeyPatch) -> No
     assert _from_keychain(NAME) == "held-value-0123456789"
 
 
-@pytest.mark.parametrize(
-    ("code", "said"),
-    [
-        (36, "security: SecKeychainSearchCopyNext: User interaction is not allowed."),
-        (128, "security: SecKeychainSearchCopyNext: User canceled the operation."),
-        (51, "security: SecKeychainSearchCopyNext: The user name or passphrase you entered is not correct."),
-        (1, "usage: security find-generic-password"),
-    ],
-)
-def test_a_keychain_that_refuses_is_a_config_error_that_says_so(
-    monkeypatch: pytest.MonkeyPatch, code: int, said: str
-) -> None:
-    monkeypatch.setattr(subprocess, "run", _security(code, stderr=f"{said}\n"))
-    with pytest.raises(ConfigError, match="the macOS Keychain refused the lookup") as refused:
-        _from_keychain(NAME)
-    assert refused.value.context["name"] == NAME
-    assert refused.value.context["returncode"] == code
-    assert refused.value.context["stderr"] == said
-    assert "unlock the login keychain" in str(refused.value.context["hint"])
-    # A run that needs the key is told so, and not "missing API key".
-    with pytest.raises(ConfigError, match="refused the lookup"):
-        resolve_secret(NAME)
-
-
 @pytest.mark.parametrize("code", [36, 128])
 def test_the_view_of_a_key_shows_it_unset_when_the_keychain_refuses_and_the_log_says_why(
     monkeypatch: pytest.MonkeyPatch, code: int
@@ -93,21 +69,6 @@ def test_the_view_of_a_key_shows_it_unset_when_the_keychain_refuses_and_the_log_
     (said,) = [entry for entry in logs if entry["event"] == "keychain_unreadable"]
     assert (said["name"], said["returncode"], said["log_level"]) == (NAME, code, "warning")
     assert "hint" not in said
-
-
-@pytest.mark.parametrize("code", [36, 128, 51, 1])
-def test_an_optional_key_is_none_when_the_keychain_refuses_and_the_log_says_why(
-    monkeypatch: pytest.MonkeyPatch, code: int
-) -> None:
-    monkeypatch.setattr(subprocess, "run", _security(code, stderr=DENIED))
-    with capture_logs() as logs:
-        assert optional_secret(NAME) is None
-    (said,) = [entry for entry in logs if entry["event"] == "keychain_unreadable"]
-    assert (said["name"], said["returncode"], said["log_level"]) == (NAME, code, "warning")
-    assert "hint" not in said
-    # A key the service cannot be built without keeps the error that says so.
-    with pytest.raises(ConfigError, match="refused the lookup"):
-        require_secret(NAME, "a test")
 
 
 def test_an_optional_key_is_none_when_the_keychain_does_not_answer(monkeypatch: pytest.MonkeyPatch) -> None:

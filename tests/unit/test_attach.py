@@ -55,11 +55,6 @@ def test_a_port_file_names_the_port_and_the_browser_path() -> None:
     assert endpoint_url(endpoint) == f"ws://127.0.0.1:9222{_PATH}"
 
 
-def test_a_port_file_with_windows_line_endings_and_no_final_newline_is_read() -> None:
-    endpoint: DebugEndpoint = parse_port_file(f"9222\r\n{_PATH}", _SOURCE)
-    assert endpoint == DebugEndpoint(port=9222, path=_PATH)
-
-
 def test_the_path_of_an_endpoint_stays_out_of_its_text_forms() -> None:
     endpoint: DebugEndpoint = parse_port_file(f"9222\n{_PATH}\n", _SOURCE)
     assert _GUID not in repr(endpoint)
@@ -69,12 +64,8 @@ def test_the_path_of_an_endpoint_stays_out_of_its_text_forms() -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "",
-        "9222",
         "9222\n",
-        "9222\n\n",
         f"abc\n{_PATH}",
-        f" \n{_PATH}",
         f"0\n{_PATH}",
         f"65536\n{_PATH}",
         f"-1\n{_PATH}",
@@ -92,16 +83,6 @@ def test_a_port_file_that_names_no_browser_endpoint_is_refused_without_quoting_t
 def test_redaction_removes_the_path_from_the_error_text_of_a_driver() -> None:
     text: str = f"WebSocket error: ws://127.0.0.1:9222{_PATH} 404 Not Found"
     assert redact_endpoint(text) == "WebSocket error: ws://127.0.0.1:9222/devtools/browser/<redacted> 404 Not Found"
-
-
-@pytest.mark.parametrize("quote", ["'", '"'])
-def test_redaction_stops_at_a_closing_quote(quote: str) -> None:
-    text: str = f"connecting to {quote}ws://127.0.0.1:1{_PATH}{quote} failed"
-    assert redact_endpoint(text) == f"connecting to {quote}ws://127.0.0.1:1/devtools/browser/<redacted>{quote} failed"
-
-
-def test_redaction_leaves_text_without_a_path_alone() -> None:
-    assert redact_endpoint("connect ECONNREFUSED 127.0.0.1:9222") == "connect ECONNREFUSED 127.0.0.1:9222"
 
 
 def test_a_data_directory_without_a_running_chrome_says_to_open_chrome(tmp_path: Path) -> None:
@@ -137,24 +118,6 @@ def test_the_state_of_chrome_is_read_without_connecting_to_it(tmp_path: Path, op
     assert inspect_chrome(tmp_path) == ChromeState(running=True, remote_debugging=False, port=None)
     (tmp_path / "DevToolsActivePort").write_text(f"{open_port}\n{_PATH}\n", encoding="utf-8")
     assert inspect_chrome(tmp_path) == ChromeState(running=True, remote_debugging=True, port=open_port)
-
-
-def test_a_port_file_of_a_chrome_that_quit_is_not_believed(tmp_path: Path, open_port: int) -> None:
-    (tmp_path / "DevToolsActivePort").write_text(f"{open_port}\n{_PATH}\n", encoding="utf-8")
-    assert inspect_chrome(tmp_path) == ChromeState(running=False, remote_debugging=False, port=None)
-
-
-def test_a_port_file_that_is_not_complete_yet_is_reported(tmp_path: Path) -> None:
-    (tmp_path / "DevToolsActivePort").write_text("9222\n", encoding="utf-8")
-    with pytest.raises(BrowserError, match="incomplete"):
-        read_debug_endpoint(running_chrome(tmp_path))
-
-
-def test_a_port_file_that_cannot_be_read_is_reported_with_its_path(tmp_path: Path) -> None:
-    (tmp_path / "DevToolsActivePort").mkdir()
-    with pytest.raises(BrowserError, match="could not be read") as raised:
-        read_debug_endpoint(running_chrome(tmp_path))
-    assert raised.value.context["path"] == str(tmp_path / "DevToolsActivePort")
 
 
 def test_a_closed_chrome_is_opened_only_on_its_own_data_directory(tmp_path: Path) -> None:

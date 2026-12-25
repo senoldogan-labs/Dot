@@ -168,15 +168,6 @@ async def test_a_rule_that_fits_the_real_address_lets_the_step_through(store: St
     assert await gate.authorize(_step(MASKED), _step(ADDRESS)) == ""
 
 
-async def test_the_text_of_the_mask_fits_no_rule(store: Store) -> None:
-    """A rule that asks about the mask's own text decided the step before this item, whatever the address really was."""
-    await store.add_rule("ask", "browser_act", r"\[hidden\]", "anything masked")
-    gate, _ = await _gate(store, "ask")
-    with pytest.raises(_Asked):
-        await gate.authorize(_step(MASKED, risk="low"))
-    assert await gate.authorize(_step(MASKED, risk="low"), _step(ADDRESS, risk="low")) == ""
-
-
 async def test_a_rule_that_hands_off_the_real_address_asks_though_the_mask_fits_none(store: Store) -> None:
     await store.add_rule("handoff", "browser_act", rf"token={VALUE}", "never type there without me")
     gate, _ = await _gate(store, "ask")

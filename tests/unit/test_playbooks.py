@@ -133,19 +133,6 @@ def test_the_main_site_is_the_one_most_results_name_and_every_acting_call_makes_
 
 
 @pytest.mark.parametrize(
-    ("host", "expected"),
-    [
-        ("shop.example.com", "shop-example-com"),
-        ("Safari", "safari"),
-        ("Visual Studio Code", "visual-studio-code"),
-        ("", ""),
-    ],
-)
-def test_a_kind_of_work_becomes_a_skill_name(host: str, expected: str) -> None:
-    assert slug(host) == expected
-
-
-@pytest.mark.parametrize(
     ("kind", "expected"),
     [
         ("Şirket yıllık raporu", "sirket-yillik-raporu"),
@@ -164,15 +151,6 @@ def test_a_kind_of_work_in_turkish_or_another_language_is_named_by_its_letters(k
     """Item 612 (the final review): every letter outside a-z was deleted, so "Şirket yıllık raporu" was
     ``irket-y-ll-k-raporu`` on the skill card, in the proposals, in the versions and in the list the model is given."""
     assert slug(kind) == expected
-
-
-def test_a_skill_of_a_kind_in_turkish_has_a_name_that_can_be_read_and_kinds_that_differ_by_a_letter_have_two() -> None:
-    assert playbook_name("Şirket yıllık raporu") == "learned-sirket-yillik-raporu"
-    assert taught_name("Müşteri şikayet yanıtı") == "taught-musteri-sikayet-yaniti"
-    # "Ödeme" and "Deme" were one name, and one kind to a run that looked for the skill of its kind, while the
-    # letters outside a-z were dropped.
-    assert slug("Ödeme") == "odeme" and slug("Deme") == "deme"
-    assert slug("İ") == "i" and slug("ı") == "i"
 
 
 def test_a_skill_stored_under_the_name_it_had_before_is_still_found_and_is_updated_in_its_own_folder(
@@ -273,22 +251,6 @@ def test_a_description_with_a_backslash_a_quote_and_a_colon_is_written_and_read_
     catalog: SkillCatalog = load_catalog((SkillRoot(path=tmp_path, source="learned"),))
     assert [entry.name for entry in catalog.skills] == [playbook.name] and catalog.problems == ()
     assert [entry.skill.name for entry in list_playbooks(tmp_path)] == [playbook.name]
-
-
-def test_a_learned_skill_the_loader_cannot_read_is_left_out_and_the_others_are_still_offered(tmp_path: Path) -> None:
-    """A SKILL.md edited by hand, or written by an older Dot, is skipped as the catalog skips it: the listing, and with
-    it the start of every run, goes on with the other learned skills."""
-    write_playbook(tmp_path, _playbook())
-    broken_name: str = playbook_name("audit an X profile")
-    broken: Path = write_playbook(
-        tmp_path, _playbook().model_copy(update={"name": broken_name, "kind": "audit an X profile"})
-    )
-    broken.write_text(f'---\nname: {broken_name}\ndescription: "a \\d regex"\n---\n\nbody\n', encoding="utf-8")
-    entries = list_playbooks(tmp_path)
-    assert [entry.skill.name for entry in entries] == [_playbook().name]
-    catalog: SkillCatalog = load_catalog((SkillRoot(path=tmp_path, source="learned"),))
-    assert [skill.name for skill in offered_skills(catalog.skills, entries, None, ())] == [_playbook().name]
-    assert [problem.path for problem in catalog.problems] == [broken]
 
 
 def test_a_learned_skill_with_an_unreadable_record_or_no_utf8_text_is_left_out_and_logged(tmp_path: Path) -> None:

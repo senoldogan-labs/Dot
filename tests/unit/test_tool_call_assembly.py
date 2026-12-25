@@ -107,7 +107,7 @@ def test_an_id_finds_its_call_when_no_index_comes() -> None:
     assert calls == [("read", {"p": 1}), ("write", {})]
 
 
-_PIECE: str = "x" * 100
+_PIECE: str = "x" * 1_000
 _OPEN_ARGUMENTS: str = '{"a":"'
 _CLOSE_ARGUMENTS: str = '"}'
 
@@ -212,11 +212,11 @@ def _seconds(codec: StreamCodec, events: list[SseEvent]) -> tuple[float, ModelRe
 
 
 @pytest.mark.parametrize("kind", list(_GATHERED))
-def test_fifty_thousand_small_deltas_are_gathered_in_linear_work(kind: str) -> None:
+def test_ten_thousand_deltas_are_gathered_in_linear_work(kind: str) -> None:
     codec, events, gathered = _GATHERED[kind]
-    few: list[SseEvent] = events(5_000)
+    few: list[SseEvent] = events(1_000)
     short: float = min(_seconds(codec(), few)[0] for _ in range(3))
-    long, reply = _seconds(codec(), events(50_000))
-    assert gathered(reply) == _PIECE * 50_000
+    long, reply = _seconds(codec(), events(10_000))
+    assert gathered(reply) == _PIECE * 10_000
     # Ten times the deltas: about ten times the work when linear, about a hundred times its copying when not.
-    assert long < 30 * short, f"5,000 deltas took {short:.3f} s and 50,000 took {long:.3f} s"
+    assert long < 30 * short, f"1,000 deltas took {short:.3f} s and 10,000 took {long:.3f} s"

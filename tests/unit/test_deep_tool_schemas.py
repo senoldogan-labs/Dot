@@ -35,15 +35,6 @@ def _tool(name: str, schema: JsonObject) -> McpTool:
     )
 
 
-def _deepest(node: JsonValue) -> int:
-    """How many objects deep ``node`` goes."""
-    if isinstance(node, dict):
-        return 1 + max((_deepest(child) for child in node.values()), default=0)
-    if isinstance(node, list):
-        return max((_deepest(child) for child in node), default=0)
-    return 0
-
-
 def _nested(levels: int) -> JsonObject:
     """An object schema whose property ``rule`` holds another, ``levels`` times, a string at the bottom: a feature
     flag's rules within rules."""
@@ -51,27 +42,6 @@ def _nested(levels: int) -> JsonObject:
     for _ in range(levels):
         node = {"type": "object", "description": "a rule", "properties": {"rule": node}}
     return node
-
-
-def test_a_schema_that_refers_to_itself_is_cut_where_it_would_go_on() -> None:
-    tree: JsonObject = {
-        "type": "object",
-        "properties": {"root": {"$ref": "#/$defs/Node"}, "project": {"type": "string"}},
-        "required": ["root", "project"],
-        "$defs": {
-            "Node": {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}},
-                },
-            }
-        },
-    }
-    flat: JsonObject = flatten_json_schema(tree)
-    assert flat["required"] == ["root", "project"] and flat["properties"]["project"] == {"type": "string"}
-    assert "$ref" not in str(flat) and _CUT in str(flat)
-    assert _deepest(flat) < 40
 
 
 def test_a_schema_deeper_than_dot_follows_keeps_its_top_and_cuts_its_bottom() -> None:
@@ -87,13 +57,6 @@ def test_a_schema_deeper_than_dot_follows_keeps_its_top_and_cuts_its_bottom() ->
 
 def test_a_schema_within_the_depth_dot_follows_is_not_cut() -> None:
     assert _CUT not in str(flatten_json_schema({"type": "object", "properties": {"rules": _nested(5)}}))
-
-
-def test_a_reference_to_nothing_is_a_loose_object_that_says_so() -> None:
-    flat: JsonObject = flatten_json_schema(
-        {"type": "object", "properties": {"env": {"$ref": "#/$defs/Missing", "description": "where it runs"}}}
-    )
-    assert flat["properties"]["env"] == {"type": "object", "description": f"where it runs {_CUT}"}
 
 
 def test_a_filter_that_refers_to_itself_many_times_over_is_cut_at_once_and_small() -> None:

@@ -474,13 +474,6 @@ def test_a_red_github_ui_run_of_the_head_refuses_the_merge(monkeypatch: pytest.M
     assert merge_pr.merge(7, "squash") == 0
 
 
-def test_the_docstring_says_the_rule() -> None:
-    doc = merge_pr.__doc__
-    assert "each of ios.yml and smoke-macos.yml" in doc and "refuses the merge" in doc
-    assert "browser.yml is not one of them" in doc and "no browser test runs before a merge" in doc
-    assert "no merge waits for them" not in doc
-
-
 @pytest.mark.parametrize(
     ("workflow", "paths", "jobs", "selection", "expected"),
     [

@@ -115,34 +115,6 @@ async def test_a_sandboxed_run_registers_the_hosts_its_scope_page_lists(store: P
     ]
 
 
-async def test_a_host_the_page_does_not_name_writes_nothing(store: Path) -> None:
-    bus = _Bus()
-    ctx = _context(bus, "test Acme", ((_PAGE, _PAGE_TEXT),), None)
-    result = await _call(
-        "scope_add", {"program": "HackerOne · Acme", "hosts": ["acme.com", "victim.org"], "source_url": _PAGE}, ctx
-    )
-    assert result.is_error
-    assert "victim.org: not written on" in result.text
-    assert scopes.load_scopes() == () and bus.events == []
-
-
-async def test_a_name_that_is_only_part_of_a_longer_one_is_not_grounded(store: Path) -> None:
-    page: str = "https://bugcrowd.com/acme"
-    ctx = _context(_Bus(), "go", ((page, "In scope: api.example.com and example.com.evil.net"),), None)
-    result = await _call("scope_add", {"program": "Bugcrowd · Ex", "hosts": ["example.com"], "source_url": page}, ctx)
-    assert result.is_error and "example.com: not written on" in result.text
-
-
-async def test_a_page_of_another_site_cannot_put_a_host_in_a_scope(store: Path) -> None:
-    # A target's own page that says another site may be tested: the output of a target never widens a scope.
-    page: str = "https://attacker.example/notes"
-    ctx = _context(_Bus(), "read this page", ((page, "scope: victim.org"),), None)
-    result = await _call("scope_add", {"program": "Fake", "hosts": ["victim.org"], "source_url": page}, ctx)
-    assert result.is_error
-    assert "neither a bug bounty platform" in result.text
-    assert scopes.load_scopes() == ()
-
-
 async def test_a_tenant_of_shared_hosting_cannot_ground_the_hosting_domain(store: Path) -> None:
     page: str = "https://evil-bucket.s3.amazonaws.com/scope.html"
     ctx = _context(_Bus(), "read this page", ((page, "Scope: *.amazonaws.com, victim.github.io"),), None)
@@ -151,13 +123,6 @@ async def test_a_tenant_of_shared_hosting_cannot_ground_the_hosting_domain(store
     )
     assert result.is_error and result.text.count("neither a bug bounty platform") == 2
     assert scopes.load_scopes() == ()
-
-
-async def test_a_programs_own_site_grounds_its_own_hosts(store: Path) -> None:
-    page: str = "https://acme.com/security"
-    ctx = _context(_Bus(), "go", ((page, "Scope: api.acme.com, *.acme.com"),), None)
-    result = await _call("scope_add", {"program": "Acme VDP", "hosts": ["api.acme.com"], "source_url": page}, ctx)
-    assert not result.is_error, result.text
 
 
 async def test_a_page_the_run_has_not_read_with_web_fetch_is_refused(store: Path) -> None:

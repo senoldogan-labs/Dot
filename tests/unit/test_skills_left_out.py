@@ -9,7 +9,6 @@ from dotagent.cli_skills import render_catalogs
 from dotagent.doctor import CheckResult, _skills_row
 from dotagent.plugins.types import PluginCatalog
 from dotagent.server.skills_left_out import left_out_view, source_of
-from dotagent.server.views import SkillLeftOutView
 from dotagent.skills.catalog import SkillRoot, load_catalog
 from dotagent.skills.types import SkillCatalog
 
@@ -44,29 +43,6 @@ def _catalog(tmp_path: Path) -> SkillCatalog:
     _skill(tmp_path / "other", "alpha", NOT_OPENED.format(name="alpha").replace("Do alpha.", "Other."))
     _skill(tmp_path / "plugin" / "skills", "twilio-agent-connect", UNCLOSED)
     return load_catalog(_roots(tmp_path))
-
-
-def test_a_skill_left_out_is_listed_with_its_file_its_reason_and_the_folder_it_was_looked_for_in(
-    tmp_path: Path,
-) -> None:
-    catalog: SkillCatalog = _catalog(tmp_path)
-    view = left_out_view(catalog.problems, _roots(tmp_path))
-    by_name: dict[str, SkillLeftOutView] = {
-        Path(item.path).parent.name if item.path.endswith("SKILL.md") else Path(item.path).name: item
-        for item in view.items
-    }
-    twilio: SkillLeftOutView = by_name["twilio-agent-connect"]
-    assert twilio.path == str(tmp_path / "plugin" / "skills" / "twilio-agent-connect" / "SKILL.md")
-    assert twilio.reason == REASON
-    assert (twilio.source, twilio.shadowed) == ("plugin twilio-developer-kit", False)
-    assert (by_name["notes"].source, by_name["notes"].shadowed) == ("home", False)
-    # A folder that does not exist is a problem of its own root; a skill another has the name of is only not offered.
-    assert (by_name["gone"].reason, by_name["gone"].source) == ("the skills directory does not exist", "config")
-    alpha: SkillLeftOutView = by_name["alpha"]
-    assert (alpha.source, alpha.shadowed) == ("config", True)
-    assert alpha.reason.startswith("another skill is already called alpha: ")
-    # A skill whose file is wrong comes before one that is not wrong at all, each in the order the catalog found them.
-    assert [item.shadowed for item in view.items] == [False, False, False, True]
 
 
 def test_the_same_skill_is_on_doctors_row_and_in_dotx_skills_list(tmp_path: Path) -> None:

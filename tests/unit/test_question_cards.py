@@ -28,7 +28,6 @@ from dotagent.agent.question_cards import (
     asked_by_the_run,
     close_answered_cards,
     closed_by_agent,
-    replaced,
     same_question,
     typed_by_the_owner,
 )
@@ -39,12 +38,6 @@ from dotagent.server.routes_queue import _answered_task
 from dotagent.server.views import QueueMessageRequest, SteerRequest
 from dotagent.store.db import Store
 from dotagent.store.models import ApprovalRecord, RunRecord, SentClaim, ThreadRecord
-
-
-def test_the_card_keeps_the_message_that_answered_it_and_the_reason_it_was_closed() -> None:
-    assert answered_in_chat("  blue, and make it bold \n").note == "blue, and make it bold"
-    assert closed_by_agent(" found it in the README ").note == "found it in the README"
-    assert replaced().note == ""
 
 
 def test_a_long_message_or_reason_is_cut_with_an_ellipsis() -> None:

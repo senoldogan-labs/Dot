@@ -5,7 +5,6 @@ the user's notes, among the notes a run starts with and among the notes handed t
 it. The three readers now share one rule (``retired``), and these tests ask each reader.
 """
 
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -77,21 +76,3 @@ async def test_a_retired_standing_note_is_handed_by_no_reader(tmp_path: Path, mo
     finally:
         await store.close()
     assert briefs == prompt == {plain.id} and live == [plain.id]
-
-
-async def test_the_briefs_read_is_served_by_its_partial_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    index, store = await _index(tmp_path, monkeypatch)
-    try:
-        await save_memory(index, _PLAIN, [], None, None, None, False)
-    finally:
-        await store.close()
-    connection = sqlite3.connect(tmp_path / "dot.db")
-    try:
-        indexes = {
-            row[0]: row[1]
-            for row in connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index'").fetchall()
-        }
-    finally:
-        connection.close()
-    assert "memories_user_notes" in indexes
-    assert "WHERE source_run IS NULL" in indexes["memories_user_notes"]

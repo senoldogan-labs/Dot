@@ -81,23 +81,6 @@ def test_a_mac_before_macos_26_says_so_and_runs_nothing(mac: FakeMac, version: s
     assert mac.run == []
 
 
-@pytest.mark.parametrize("version", ["26.0", "26.6.2", "27.1", "30.0"])
-def test_macos_26_or_later_is_enough(mac: FakeMac, version: str) -> None:
-    mac.version = version
-    assert look_for_compiler().compiler == mac.compiler
-
-
-def test_swiftc_is_never_run_when_the_developer_tools_are_not_installed(mac: FakeMac) -> None:
-    """macOS's `swiftc` and `xcrun` are stubs where the tools are missing: they open a dialog on the owner's screen.
-    Only `xcode-select -p`, which does not, is run until it has succeeded."""
-    mac.answers[("/usr/bin/xcode-select", "-p")] = None
-    assert look_for_compiler() == Toolchain(
-        None, "Install Apple's developer software on the Mac: xcode-select --install"
-    )
-    assert INSTALL_TOOLS.endswith("xcode-select --install")
-    assert mac.run == [("/usr/bin/xcode-select", "-p")]
-
-
 def test_a_developer_folder_that_is_not_there_counts_as_no_tools(mac: FakeMac, tmp_path: Path) -> None:
     """`xcode-select -p` names a folder that was deleted: the tools are not there, and nothing more is run."""
     mac.answers[("/usr/bin/xcode-select", "-p")] = str(tmp_path / "deleted" / "Developer")
@@ -118,22 +101,6 @@ def test_tools_without_a_compiler_or_an_sdk_are_said_to_be_unable_to_build(mac: 
     assert look_for_compiler() == Toolchain(None, NO_COMPILER)
     mac.answers[key] = str(mac.compiler.parent / "nothing-here")
     assert look_for_compiler().why == NO_COMPILER
-
-
-def test_a_compiler_that_is_not_a_program_is_not_used(mac: FakeMac) -> None:
-    mac.compiler.chmod(0o644)
-    assert look_for_compiler().why == NO_COMPILER
-
-
-@pytest.mark.parametrize("failure", [OSError("no such program"), subprocess.TimeoutExpired("xcode-select", 10)])
-def test_a_command_that_cannot_run_or_hangs_is_a_tool_that_is_missing(
-    mac: FakeMac, monkeypatch: pytest.MonkeyPatch, failure: Exception
-) -> None:
-    def broken(arguments: list[str], **options: object) -> subprocess.CompletedProcess[str]:
-        raise failure
-
-    monkeypatch.setattr(toolchain.subprocess, "run", broken)
-    assert look_for_compiler().why == INSTALL_TOOLS
 
 
 def test_the_compiler_a_test_names_is_used_as_it_is_without_asking_the_mac(

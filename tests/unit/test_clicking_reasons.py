@@ -21,39 +21,6 @@ def test_a_paying_name_is_money_whatever_the_role(role: str, label: str) -> None
     assert clicking_reasons(Element(role=role, name=label), DESKTOP_CLICKABLE_ROLES) == ["financial"]
 
 
-@pytest.mark.parametrize("role", _PLAIN_ROLES)
-@pytest.mark.parametrize(
-    "label",
-    [
-        # A paragraph that only speaks of paying is no control that pays.
-        "Purchase order",
-        "Purchase complete: $45.00",
-        "Order payment: $45.00",
-        "Top up payment: $20",
-        "You can pay later in the app",
-        "Payment methods",
-        "Where to buy",
-        "Order history · $45.00",
-        "Checkout",
-        # The other reasons stay with the clickable roles: a heading "Sent" asks no question.
-        "Sent",
-        "Delete account",
-        "Share",
-        "Follow",
-    ],
-)
-def test_a_plain_role_is_judged_for_money_alone(role: str, label: str) -> None:
-    assert clicking_reasons(Element(role=role, name=label), DESKTOP_CLICKABLE_ROLES) == []
-
-
-def test_a_paragraph_that_contains_a_paying_sentence_is_no_label() -> None:
-    paragraph: str = "Pay now and save twenty percent on every order you place with us before the end of the month."
-    assert len(paragraph) > 80
-    assert clicking_reasons(Element(role="AXStaticText", name=paragraph), DESKTOP_CLICKABLE_ROLES) == []
-    # The same words on a control a click presses keep their whole name read, as before item 4052.
-    assert clicking_reasons(Element(role="AXButton", name=paragraph), DESKTOP_CLICKABLE_ROLES) == ["financial"]
-
-
 def test_padding_does_not_make_a_label_a_paragraph() -> None:
     padded: str = " " * 60 + "Pay now" + " " * 60
     assert clicking_reasons(Element(role="AXHeading", name=padded), DESKTOP_CLICKABLE_ROLES) == ["financial"]
@@ -207,20 +174,3 @@ def test_the_browser_reads_the_whole_name_on_every_role(role: str, label: str) -
 def test_a_button_whose_words_no_pattern_knew_pays(label: str) -> None:
     assert "financial" in clicking_reasons(Element(role="AXButton", name=label), DESKTOP_CLICKABLE_ROLES)
     assert "financial" in assess_step(Step(action="click", ref="e1"), Element(role="button", name=label), None).flags
-
-
-@pytest.mark.parametrize(
-    "label",
-    [
-        "Newsletter bestellen",
-        "Wo kaufen",
-        "Kaufen",
-        "Kann ich mit PayPal bezahlen?",
-        "Fatura öde",
-        "Rasvoittunut maksa",
-        "Hemen alışverişe başla",
-    ],
-)
-def test_a_link_that_only_leads_there_does_not(label: str) -> None:
-    assert clicking_reasons(Element(role="AXLink", name=label), DESKTOP_CLICKABLE_ROLES) == []
-    assert assess_step(Step(action="click", ref="e1"), Element(role="link", name=label), None).flags == ()

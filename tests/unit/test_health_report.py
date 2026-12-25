@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from dotagent.health.logread import LogFacts, log_facts
-from dotagent.health.report import Health, HealthSummary, compose, summarize_health, worse_than
+from dotagent.health.report import Health, compose, worse_than
 from dotagent.store.health import Counted, Outlier, Skipping, WindowFacts, outliers_of
 
 ZONE: ZoneInfo = ZoneInfo("Europe/Helsinki")
@@ -106,18 +106,3 @@ def test_the_report_says_each_part_and_its_headline_says_all_is_well_when_nothin
     assert "Bitemeyenlerin nedeni: ilerleme bekçisi durdurdu 1." in report.lines
     assert "Zamanlamalar: atlanıyor: Mail (3 kez üst üste)." in report.lines
     assert report.headline.startswith("Her şey yolunda: 20 görev, 1 başarısız")
-
-
-def test_the_typed_summary_reuses_worse_than_and_omits_goals() -> None:
-    before: Health = Health(store=_facts(2, 4, 1, 50_000, ()), log=_log(10))
-    big: Outlier = Outlier(run_id="run_x", goal="a secret goal", tokens=9_000_000)
-    store = _facts(6, 20, 5, 120_000, (big,)).model_copy(update={"schedule_failure_count": 2, "unclean_starts": 1})
-    now: Health = Health(store=store, log=LogFacts(errors=30, top_errors=(), stuck=1, watchdog_restarts=1))
-    summary: HealthSummary = summarize_health(now, before, 1, 1_800_000_000.0)
-    assert (summary.read_at, summary.started, summary.done, summary.failed) == (1_800_000_000.0, 20, 14, 6)
-    assert (summary.tool_calls, summary.tool_errors) == (200, 20)
-    assert (summary.schedule_failures, summary.skipping_schedules) == (2, 1)
-    assert (summary.stalls, summary.stuck, summary.unclean_starts, summary.watchdog_restarts) == (5, 1, 1, 1)
-    assert (summary.log_errors, summary.outliers, summary.worse_count) == (30, 1, len(worse_than(now, before)))
-    assert summarize_health(before, before, 0, 1.0).worse_count == 0
-    assert "a secret goal" not in summary.model_dump_json()

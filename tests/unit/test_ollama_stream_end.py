@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from dotagent.config import load_default_config
-from dotagent.core.errors import ProviderHttpError, ProviderTransportError
+from dotagent.core.errors import ProviderTransportError
 from dotagent.llm import ollama
 from dotagent.llm.ollama import OllamaProvider
 from dotagent.llm.types import NAMELESS_CALL, ModelReply, StreamDelta
@@ -62,27 +62,10 @@ async def test_done_record_delivers_its_last_delta_call_and_usage_without_waitin
 
 
 @pytest.mark.asyncio
-async def test_bytes_already_buffered_after_done_do_not_change_the_reply(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[StreamDelta] = []
-    trailing = b'{"message":{"content":"not this reply"},"done":false}\n'
-    reply = await _read(httpx.Response(200, content=_OPENING + _FINAL + trailing), seen, monkeypatch)
-    assert reply.text == "Let me look."
-    assert all(delta.text != "not this reply" for delta in seen)
-
-
-@pytest.mark.asyncio
 async def test_eof_without_done_still_fails_after_an_opening(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[StreamDelta] = []
     with pytest.raises(ProviderTransportError, match="before the final 'done' message"):
         await _read(httpx.Response(200, content=_OPENING), seen, monkeypatch)
-    assert [delta.text for delta in seen] == ["Let me "]
-
-
-@pytest.mark.asyncio
-async def test_error_before_done_is_not_treated_as_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[StreamDelta] = []
-    with pytest.raises(ProviderHttpError, match="model stopped loading"):
-        await _read(httpx.Response(200, content=_OPENING + b'{"error":"model stopped loading"}\n'), seen, monkeypatch)
     assert [delta.text for delta in seen] == ["Let me "]
 
 

@@ -210,33 +210,3 @@ async def test_a_step_kept_before_scopes_belongs_to_the_chat_of_its_run(tmp_path
         assert await store.open_kept("d1", run.thread_id, None) == kept
     finally:
         await store.close()
-
-
-def _forget_kept_columns(path: Path) -> None:
-    """Make the database at `path` what a version from before item 482 left: approvals with no kept columns."""
-    connection: sqlite3.Connection = sqlite3.connect(path)
-    try:
-        connection.execute("DROP INDEX approvals_kept")
-        for column in ("digest", "kept_until", "permit_until", "used_at"):
-            connection.execute(f"ALTER TABLE approvals DROP COLUMN {column}")
-        connection.execute("PRAGMA user_version = 0")  # a store of before item 1268
-        connection.commit()
-    finally:
-        connection.close()
-
-
-async def test_the_approvals_of_a_store_from_before_kept_steps_read_back_as_they_were(tmp_path: Path) -> None:
-    path: Path = tmp_path / "dot.sqlite3"
-    store: Store = await Store.open(path, tmp_path / "screenshots")
-    try:
-        run: RunRecord = await _run(store, (await store.create_thread("A", "ui")).id)
-        question: ApprovalRecord = await store.create_left_approval(run.id, "ask_user", "Which?", "question", {})
-    finally:
-        await store.close()
-    await asyncio.to_thread(_forget_kept_columns, path)
-    store = await Store.open(path, tmp_path / "screenshots")
-    try:
-        assert await store.get_approval(question.id) == question
-        assert (question.digest, question.kept_until, question.permit_until, question.used_at) == (None,) * 4
-    finally:
-        await store.close()

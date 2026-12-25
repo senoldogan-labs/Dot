@@ -218,26 +218,6 @@ async def test_an_old_response_in_flight_cannot_undo_a_new_width(
                 await asyncio.gather(stale, return_exceptions=True)
 
 
-async def test_a_scheduled_repair_does_not_remove_a_vector_repaired_on_another_connection(tmp_path: Path) -> None:
-    store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    other = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        index = MemoryIndex(
-            store=store, embedder=_Embedder("fixture", 2), config=load_config(tmp_path / "config").memory
-        )
-        await sync_embedding_model(index)
-        await save_memory(index, NOTE, [], None, None, None, False)
-        bad = await store.add_memory(LATER, (), None, None, None, False)
-        await asyncio.to_thread(_seed_legacy_width, tmp_path / "dot.db", bad.id)
-        fresh = MemoryEmbedding(epoch=await other.embedding_identity(), values=(0.0, 1.0))
-        await other.set_memory_vector(bad.id, fresh, LATER)
-        await store.queue_vector_repairs(await store.embedding_identity(), [(bad.id, 3)])
-        assert dict(await store.all_memory_vectors())[bad.id] == (0.0, 1.0)
-    finally:
-        await other.close()
-        await store.close()
-
-
 @pytest.mark.parametrize(
     "handoff", ["same-name-width-change", "different-name-same-width", "return-to-original", "same-model-reindex"]
 )

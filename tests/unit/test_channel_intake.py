@@ -21,10 +21,6 @@ from dotagent.channels.intake import (
 NOW: float = 1_000_000.0
 
 
-def test_words_are_read_as_they_are_stripped() -> None:
-    assert Intake().judge("  check the weather \n", NOW - 5, False, NOW) == Accept("check the weather")
-
-
 def test_a_message_whose_words_cannot_be_read_is_never_answered() -> None:
     # It may be one of Dot's own, which the owner's chat holds too: a notice about it would be answered by itself.
     assert isinstance(Intake().judge(None, NOW, False, NOW), Skip)
@@ -48,11 +44,6 @@ def test_a_message_with_a_file_is_accepted_for_the_channel_to_read_its_files() -
 @pytest.mark.parametrize("word", ["/stop", "stop", "Dur", "durdur"])
 def test_a_stop_word_sent_with_a_file_is_still_only_the_stop(word: str) -> None:
     assert Intake().judge(word, NOW, True, NOW) == Accept(word)
-
-
-def test_the_limit_counts_the_owners_words() -> None:
-    assert Intake().judge("x" * MAX_IN_CHARS, NOW, True, NOW) == Accept("x" * MAX_IN_CHARS)
-    assert Intake().judge("x" * (MAX_IN_CHARS + 1), NOW, True, NOW) == Tell(too_long(MAX_IN_CHARS + 1))
 
 
 def test_an_empty_message_with_no_file_is_let_go() -> None:

@@ -107,17 +107,6 @@ class _HungPage:
         return _HungAfterCount()
 
 
-async def test_a_page_that_never_answers_still_fails_a_script_lookup_within_the_count(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A page a script holds still fails the lookup on the count, not after the longer hand-over."""
-    monkeypatch.setattr(driver, "_COUNT_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(driver, "_ELEMENT_TIMEOUT_S", 5.0)
-    async with asyncio.timeout(1):
-        with pytest.raises(BrowserError, match="did not answer in time"):
-            await driver._elements_of(_Page(), ("e4",))  # type: ignore[arg-type]
-
-
 async def test_a_page_that_answered_is_not_cancelled_while_it_hands_over_an_element(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

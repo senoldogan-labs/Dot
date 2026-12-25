@@ -154,11 +154,3 @@ def test_a_stored_turn_that_repeats_a_call_id_is_repaired_without_dropping_a_res
     assert short[0].tool_calls[1].id != "x"
     assert [message.tool_call_id for message in short[1:]] == ["x", short[0].tool_calls[1].id]
     assert pending_calls([turn, results[0]]) == (calls[1],)
-
-
-def test_the_same_call_id_in_a_later_step_is_not_blocked_or_rewritten() -> None:
-    history: list[Message] = []
-    for city in CITIES:
-        call: ToolCall = ToolCall(id="x", name="get_temperature", arguments={"city": city})
-        history += [assistant_message("", None, (call,)), tool_message(call, f"{city} weather", ())]
-    assert repair_history(history) == history

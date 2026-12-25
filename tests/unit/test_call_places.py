@@ -10,7 +10,7 @@ from dotagent.core.retry import RetryPolicy
 from dotagent.llm.calls import rank_of
 from dotagent.llm.connector import retry_with_reset
 from dotagent.llm.places import CallPlaces
-from dotagent.llm.types import CallRank, ModelReply, StreamDelta, Usage
+from dotagent.llm.types import ModelReply, StreamDelta, Usage
 
 _REPLY: ModelReply = ModelReply(
     model="m",
@@ -31,34 +31,6 @@ async def _discard(_delta: StreamDelta) -> None:
 async def _until_quiet() -> None:
     for _ in range(20):
         await asyncio.sleep(0)
-
-
-async def test_while_a_step_waits_no_side_call_takes_a_place() -> None:
-    places: CallPlaces = CallPlaces(3)
-    began: list[str] = []
-    ends: dict[str, asyncio.Event] = {}
-
-    async def call(name: str, rank: CallRank) -> None:
-        ends[name] = asyncio.Event()
-        async with places.taken(rank):
-            began.append(name)
-            await ends[name].wait()
-
-    async with asyncio.TaskGroup() as group:
-        for name in ("step 1", "step 2", "step 3"):
-            group.create_task(call(name, "work"))
-        await _until_quiet()
-        for name in ("title", "first words"):
-            group.create_task(call(name, "aside"))
-        await _until_quiet()
-        for name in ("step 4", "step 5"):
-            group.create_task(call(name, "work"))
-        await _until_quiet()
-        assert began == ["step 1", "step 2", "step 3"]
-        for ended in ("step 1", "step 2", "step 3", "step 4", "step 5", "title", "first words"):
-            ends[ended].set()
-            await _until_quiet()
-    assert began[3:] == ["step 4", "step 5", "title", "first words"]
 
 
 async def test_a_call_told_to_wait_leaves_its_place_to_another() -> None:

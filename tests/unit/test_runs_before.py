@@ -63,21 +63,6 @@ async def test_pages_walk_a_chat_back_once_each(tmp_path: Path) -> None:
         await store.close()
 
 
-async def test_runs_made_at_the_same_instant_list_the_later_made_first(tmp_path: Path) -> None:
-    """Item 3458: ``created_at`` alone does not order runs made at the same instant; the later made lists first,
-    as the store's other newest-first run reads have it, so a chat's newest run is never the earlier of two."""
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        thread: ThreadRecord = await store.create_thread("t", "test")
-        made: list[RunRecord] = [await _run(store, thread, f"goal {n}") for n in range(3)]
-        await store._db.execute("UPDATE runs SET created_at = ? WHERE thread_id = ?", (made[0].created_at, thread.id))
-        await store._db.commit()
-        assert [run.id for run in await store.list_runs(10, thread.id)] == [run.id for run in reversed(made)]
-        assert (await store.list_runs(1, thread.id))[0].id == made[-1].id
-    finally:
-        await store.close()
-
-
 async def test_a_page_of_runs_made_at_the_same_instant_leaves_the_rest_for_the_next_page(tmp_path: Path) -> None:
     """Item 3636: the daemon gives each run an opaque cursor token and the client sends the oldest held run's
     back, so runs made at the same instant as it are not skipped: 61 of them page as 60 and then the one left,

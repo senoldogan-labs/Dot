@@ -110,21 +110,6 @@ async def test_a_level_the_page_limit_cuts_stays_at_its_depth_and_what_it_linked
 
 
 @pytest.mark.asyncio
-async def test_the_levels_are_read_in_order_and_a_depth_beyond_the_limit_is_not_read() -> None:
-    web: _Web = _Web(
-        {
-            "/": (200, _HTML, _page(("/one",))),
-            "/one": (200, _HTML, _page(("/two",))),
-            "/two": (200, _HTML, _page(("/three",))),
-            "/three": (200, _HTML, _page()),
-        }
-    )
-    result: CrawlResult = await _crawl(web, max_pages=20, max_depth=2)
-    assert [(urlsplit(page.url).path, page.depth) for page in result.pages] == [("/", 0), ("/one", 1), ("/two", 2)]
-    assert result.frontier_left == 1 and "/three" not in web.asked
-
-
-@pytest.mark.asyncio
 async def test_a_read_that_fails_leaves_no_other_read_running() -> None:
     """The reads of a level run side by side; when one fails for a reason of its own, the others are cancelled with it
     and none goes on after the crawl ended with the failure (a render in the run's browser tab would hold it)."""

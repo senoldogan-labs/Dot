@@ -52,18 +52,6 @@ async def test_a_page_that_never_stops_replacing_its_document_fails_after_the_tr
     assert failed.value.context["attempts"] == "5" and page.reads == 5
 
 
-async def test_another_failure_is_not_tried_again() -> None:
-    class _Broken(_Hopping):
-        async def evaluate(self, script: str, *args: object) -> object:
-            self.reads += 1
-            raise PlaywrightError("Page.evaluate: Target page, context or browser has been closed")
-
-    page: _Broken = _Broken(0, None)
-    with pytest.raises(BrowserError):
-        await driver.measure_viewport(cast(Page, page))
-    assert page.reads == 1
-
-
 async def test_the_page_text_is_read_on_the_page_that_replaced_it_while_it_was_read() -> None:
     """A job ad that sent itself on as it loaded failed ``browser_act``'s read with "reading the page text failed"
     (item 1135)."""

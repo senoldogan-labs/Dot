@@ -122,8 +122,3 @@ def test_a_one_time_schedule_takes_no_loops_mark_and_an_unchanged_name_stays() -
     loop: ScheduleRecord = _CURRENT.model_copy(update={"name": "Loop: check the build", "cron": "*/30 * * * *"})
     assert _update_plan(loop, once).name == "Dentist"
     assert _renamed("Loop: check the build", "Loop: check the build", None) == "Loop: check the build"
-
-
-def test_a_loop_cannot_be_named_with_its_mark_alone() -> None:
-    with pytest.raises(InvalidValueError):
-        _renamed("Loop: check the build", "Loop: ")

@@ -10,7 +10,7 @@ import pytest
 from dotagent.config import GoogleConfig
 from dotagent.core.errors import ProviderQuotaError
 from dotagent.core.types import JsonObject
-from dotagent.llm.antigravity import _fold, _initial, _to_reply, assumed_traits, build_request_body
+from dotagent.llm.antigravity import assumed_traits, build_request_body
 from dotagent.llm.codec_messages import MessagesState, fold_messages_event, initial_messages_state, messages_reply
 from dotagent.llm.google import GoogleProvider, google_traits
 from dotagent.llm.http import SseEvent
@@ -168,23 +168,6 @@ def test_cloud_code_declares_only_what_geminis_schema_has() -> None:
 
 def _event(data: JsonObject) -> SseEvent:
     return SseEvent(event=None, data=json.dumps(data))
-
-
-def test_cloud_code_counts_the_thought_tokens_as_output() -> None:
-    state, _ = _fold(
-        _initial("gemini-3-flash"),
-        _event(
-            {
-                "response": {
-                    "candidates": [{"finishReason": "STOP"}],
-                    "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 12, "thoughtsTokenCount": 500},
-                }
-            }
-        ),
-        {},
-        "antigravity:gemini-3-flash",
-    )
-    assert _to_reply(state, "gemini-3-flash").usage.output_tokens == 512
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "tool_use"])

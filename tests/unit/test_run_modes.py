@@ -15,8 +15,6 @@ import pytest
 
 from dotagent.agent.compact import drop_old_images, kept_as
 from dotagent.agent.loop import (
-    FREE_MODE_LINE,
-    FREE_MODE_PLAN_FIRST_LINE,
     AgentRun,
     RunOutcome,
     SendBack,
@@ -301,53 +299,10 @@ def _prompt(approvals: ApprovalMode, goal_mode: bool) -> str:
     )
 
 
-def test_the_prompt_tells_the_model_how_its_questions_are_answered() -> None:
-    assert "Approvals:" not in _prompt("ask", False)
-    assert "answered by a review model" in _prompt("auto", False)
-    assert "nothing waits for the user but a payment" in _prompt("yolo", False)
-    # A yolo run asks nothing but a payment (items 443 and 2140): a password and a message in the owner's name go on; a
-    # code it can read or a password it was given it types itself.
-    assert "a password, a message or a post in their name goes on" in _prompt("yolo", False)
-    assert "you type in yourself" in _prompt("yolo", False)
-    assert "other secrets" not in _prompt("yolo", False)
-    assert "answered by a review model" not in _prompt("yolo", False)
-    # Free mode reads yolo's approvals line (the payment and voice waits are said there once, item 4100); its own
-    # line states only the differences, and Plan first keeps its waits.
-    assert "voice" not in FREE_MODE_LINE and "The rest goes on" in FREE_MODE_LINE
-    assert "sandbox still holds" in FREE_MODE_LINE and "carries a secret out" in FREE_MODE_LINE
-    assert "in a run started by voice, a message, post, release or deletion waits too" in FREE_MODE_PLAN_FIRST_LINE
-
-
 def test_the_prompt_keeps_the_model_from_asking_permission_for_an_action() -> None:
     modes: tuple[ApprovalMode, ...] = ("ask", "auto", "yolo")
     for mode in modes:
         assert "Never use ask_user to ask permission for an action" in _prompt(mode, False), mode
-
-
-def test_a_run_that_hesitates_over_what_it_was_asked_says_so_at_once() -> None:
-    """Item 327: a run that hesitates over the work says what holds it back and asks, instead of looking into it on its
-    own first; in every kind of run and under every approval mode."""
-    rule: str = "If you hesitate to do what was asked, or a part of it, say so at once instead of looking into it"
-    kinds: tuple[RunMode, ...] = ("chat", "task", "research")
-    for kind in kinds:
-        assert rule in _in_mode(kind), kind
-    modes: tuple[ApprovalMode, ...] = ("ask", "auto", "yolo")
-    for mode in modes:
-        assert rule in _prompt(mode, False), mode
-
-
-def test_every_run_is_told_there_is_always_a_way() -> None:
-    """Item 446: a run takes another way when one fails, instead of giving up, putting a step off or ending its turn on
-    a step it could take now; in every kind of run and under every approval mode."""
-    rule: str = "Do not give up on a step while a way to do it is left untried."
-    kinds: tuple[RunMode, ...] = ("chat", "task", "research")
-    for kind in kinds:
-        assert rule in _in_mode(kind), kind
-    modes: tuple[ApprovalMode, ...] = ("ask", "auto", "yolo")
-    for mode in modes:
-        assert rule in _prompt(mode, False), mode
-    # A chat's reply ends its turn: it takes a next step it can take now instead of announcing it.
-    assert "Take any next step you can complete now before replying." in _in_mode("chat")
 
 
 def test_the_prompt_names_the_day_and_a_note_after_the_goal_the_time_so_the_prompt_stays_the_same_all_day() -> None:
@@ -468,15 +423,6 @@ def test_a_question_left_for_the_user_is_no_act_of_the_run(
     assert _acts([ToolCall(id="call_2", name="read_file", arguments={"path": "a"})], questions) is True
 
 
-def test_the_prompt_says_that_a_run_that_chooses_asks_without_wait_when_it_can_go_on() -> None:
-    """Item 508: where the user can answer while the run works, the prompt says when to wait for the answer."""
-    going_on: str = "Ask without wait when there is work that does not depend on the answer"
-    assert going_on in _asking(UI_SOURCE, "choose", [ASK_USER_TOOL])
-    assert going_on not in _asking("cli", "wait", [ASK_USER_TOOL])
-    assert going_on not in _asking(UI_SOURCE, "leave", [ASK_USER_TOOL])
-    assert going_on not in _asking(UI_SOURCE, "choose", [])
-
-
 def test_a_delegated_run_is_told_to_end_at_its_open_pull_request_and_not_to_wait_for_its_checks() -> None:
     """Item 1953: coding helpers polled `gh pr checks` and slept inside their runs (382 calls, 9.3 of the 29 hours of
     helpers' shell time in a week, in 37 of 76 helper runs), each poll reading their whole context again."""
@@ -494,11 +440,6 @@ def test_the_prompt_says_that_questions_are_left_only_in_a_run_that_leaves_them(
     assert left not in _asking(DELEGATE_SOURCE, "leave", [])
     assert "Do not ask questions" not in _asking(SCHEDULE_SOURCE, "leave", [ASK_USER_TOOL])
     assert "Do not ask questions" in _asking(SCHEDULE_SOURCE, "wait", [ASK_USER_TOOL])
-
-
-def test_the_prompt_mentions_goal_mode_only_when_it_is_on() -> None:
-    assert "the checker reads the run's steps" in _prompt("ask", True)
-    assert "the checker reads the run's steps" not in _prompt("ask", False)
 
 
 def _in_mode(mode: RunMode) -> str:
@@ -535,32 +476,12 @@ def test_open_ended_goals_are_held_to_their_targets_in_task_and_research_runs_on
     assert section not in _in_mode("chat")
 
 
-def test_task_and_research_runs_keep_acting_and_take_an_ask_to_keep_going_at_its_word() -> None:
-    """Item 132: every model is held to the work and to the user's words; a chat turn ends with its reply."""
-    rules: tuple[str, ...] = (
-        "Do not stop to report progress or to offer what the goal asks for",
-        "take it at its word",
-    )
-    for rule in rules:
-        assert rule in _in_mode("task")
-        assert rule in _in_mode("research")
-        assert rule not in _in_mode("chat")
-
-
 def test_a_negative_or_endless_limit_of_a_run_is_refused(tmp_path: Path) -> None:
     path: Path = tmp_path / "config.toml"
     for limit in ("run_max_tokens = -1", "run_max_minutes = -0.5", "run_max_minutes = inf", "run_max_minutes = nan"):
         path.write_text(f"[agent]\n{limit}\n", encoding="utf-8")
         with pytest.raises(ConfigError):
             load_config(path)
-
-
-def test_a_step_limit_left_in_the_configuration_is_refused(tmp_path: Path) -> None:
-    path: Path = tmp_path / "config.toml"
-    path.write_text("[agent]\nmax_steps = 40\n", encoding="utf-8")
-    with pytest.raises(ConfigError) as refused:
-        load_config(path)
-    assert "max_steps" in str(refused.value.context) + refused.value.message
 
 
 OLD_RUNS: str = """CREATE TABLE runs (

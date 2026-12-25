@@ -71,13 +71,3 @@ def test_a_recipient_that_names_a_paired_handle_is_told_whatever_way_it_is_writt
 )
 def test_a_recipient_that_names_someone_else_is_not(recipient: str) -> None:
     assert not names_a_handle(recipient, PAIRED)
-
-
-def test_nothing_is_paired_nobody_is_named() -> None:
-    assert not names_a_handle(PHONE, ())
-    assert not names_a_handle(ADDRESS, ())
-
-
-def test_an_address_never_names_a_number_and_a_number_never_names_an_address() -> None:
-    assert not names_a_handle(PHONE, (ADDRESS,))
-    assert not names_a_handle(ADDRESS, (PHONE,))

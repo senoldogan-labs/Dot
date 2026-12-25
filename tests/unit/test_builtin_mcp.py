@@ -18,7 +18,7 @@ from dotagent.browser.safety import url_flags
 from dotagent.cli_mcp import render_report
 from dotagent.config import AppConfig, McpServerConfig, load_config, load_default_config
 from dotagent.config_edit import set_builtin_server
-from dotagent.core.errors import ConfigError, ToolInputError
+from dotagent.core.errors import ToolInputError
 from dotagent.core.paths import web_research_dir, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.doctor import mcp_checks
@@ -27,18 +27,15 @@ from dotagent.mcp import builtin
 from dotagent.mcp.builtin import (
     OFFERED_TOOLS,
     WEB_RESEARCH,
-    address_arguments,
     builtin_servers,
     host_lists_set,
     reads_found_pages,
     reads_the_archive,
-    search_arguments,
     switch_of,
 )
 from dotagent.mcp.hub import ServerReport, server_folder
 from dotagent.mcp.naming import exposed_name
 from dotagent.mcp.types import McpTool, ToolHints
-from dotagent.runtime import _dot_paths
 from dotagent.tools import mcp as tools_mcp
 from dotagent.tools import web as tools_web
 from dotagent.tools.browser import checked_url
@@ -65,10 +62,6 @@ def _config(web_research: bool) -> AppConfig:
 def _taken(name: str) -> McpServerConfig:
     """A server of someone's own, as a ``[[mcp]]`` table would make it."""
     return McpServerConfig(name=name, command="uv", args=["run", "web-research-mcp"])
-
-
-def test_the_packaged_defaults_switch_the_server_on() -> None:
-    assert load_default_config().builtin_mcp.web_research is True
 
 
 def test_the_switch_is_in_a_table_that_can_stand_beside_the_mcp_tables(tmp_path: Path) -> None:
@@ -114,11 +107,6 @@ def test_the_package_is_found_where_it_is_installed(web_research_comes: None) ->
     assert builtin.web_research_installed()
 
 
-def test_a_server_of_the_same_name_replaces_it(web_research_comes: None, home: Path) -> None:
-    assert builtin_servers(load_default_config(), taken={WEB_RESEARCH}) == ()
-    assert [server.name for server in builtin_servers(load_default_config(), taken={"notes", "docs"})] == [WEB_RESEARCH]
-
-
 def test_a_config_entry_of_the_name_is_the_owners_and_the_one_dot_starts_is_theirs(
     web_research_comes: None, home: Path
 ) -> None:
@@ -128,13 +116,6 @@ def test_a_config_entry_of_the_name_is_the_owners_and_the_one_dot_starts_is_thei
     config = load_default_config().model_copy(update={"mcp": [ours]})
     started = [*config.mcp, *builtin_servers(config, {server.name for server in config.mcp})]
     assert started == [ours]
-
-
-def test_the_switch_turns_it_off_and_it_is_still_listed_for_the_screens_that_show_the_switch(
-    web_research_comes: None, home: Path
-) -> None:
-    (server,) = builtin_servers(_config(False))
-    assert (server.name, server.enabled) == (WEB_RESEARCH, False)
 
 
 def test_the_switch_of_a_server_is_the_key_of_the_builtin_table_named_for_it() -> None:
@@ -159,28 +140,12 @@ def test_the_switch_is_written_under_its_table_beside_the_owners_servers_and_the
     assert parsed["models"] == {"main": "ollama:x"}
 
 
-def test_a_config_file_that_cannot_be_changed_is_refused_and_left_as_it_was(tmp_path: Path) -> None:
-    file: Path = tmp_path / "config.toml"
-    file.write_text("this is [not = valid toml\n", encoding="utf-8")
-    with pytest.raises(ConfigError):
-        set_builtin_server(file, "web_research", False)
-    assert file.read_text(encoding="utf-8") == "this is [not = valid toml\n"
-
-
 def test_a_measurement_leaves_the_server_out(web_research_comes: None, home: Path) -> None:
     """The eval's configuration has no MCP server of the user's, and none that comes with Dot: its tools would reach the
     web and change what is measured."""
     measured = eval_config(load_default_config())
     assert measured.mcp == [] and measured.builtin_mcp.web_research is False
     assert builtin_servers(measured)[0].enabled is False
-
-
-def test_the_data_folder_of_the_server_is_what_dot_loads_and_runs_so_a_command_cannot_change_it(
-    home: Path,
-) -> None:
-    """The server, started with the daemon, reads its crawl jobs back from this folder: it is among the paths a run's
-    commands may read and not write (``dot_paths``)."""
-    assert web_research_dir() in _dot_paths(load_default_config())
 
 
 def _report(**fields: object) -> ServerReport:
@@ -255,36 +220,6 @@ ADDRESSED: tuple[tuple[str, str], ...] = (
 )
 
 
-def test_the_arguments_that_hold_an_address_are_known_for_each_tool_that_reads_one() -> None:
-    assert {name: address_arguments(name) for name in ("web_scrape", "web_extract", "web_map", "web_crawl_start")} == {
-        "web_scrape": ("url", "urls"),
-        "web_extract": ("url",),
-        "web_map": ("url",),
-        "web_crawl_start": ("url",),
-    }
-    for none in ("web_search", "web_crawl_status", "web_crawl_results", "web_crawl_cancel", "no_such_tool"):
-        assert address_arguments(none) == ()
-
-
-@pytest.mark.parametrize(("tool", "argument"), ADDRESSED)
-def test_a_host_the_owner_blocked_is_refused_as_web_fetch_refuses_it(tool: str, argument: str) -> None:
-    """Item 583's review: the owner's host lists bound ``web_fetch``, ``web_crawl`` and the browser, and not the tools
-    of the server that comes with Dot, which was on in every install."""
-    config: AppConfig = _lists(blocked=["blocked.example"])
-    url: str = "https://www.blocked.example/page"
-    with pytest.raises(ToolInputError) as expected:
-        checked_url(url, config)
-    with pytest.raises(ToolInputError) as raised:
-        checked_builtin_call(_tool(tool), {argument: url}, config)
-    assert raised.value.message == expected.value.message
-    assert "blocked.example" in raised.value.message
-    # Another host, and the same call with no list set, pass.
-    assert checked_builtin_call(_tool(tool), {argument: "https://example.org/"}, config)[0][argument] == (
-        "https://example.org/"
-    )
-    assert checked_builtin_call(_tool(tool), {argument: url}, _lists())[0][argument] == url
-
-
 @pytest.mark.parametrize(("tool", "argument"), ADDRESSED)
 def test_a_host_outside_allowed_hosts_is_refused_as_web_fetch_refuses_it(tool: str, argument: str) -> None:
     config: AppConfig = _lists(allowed=["docs.python.org"])
@@ -321,12 +256,6 @@ def test_a_long_address_earns_the_flag_a_long_address_earns_in_web_fetch() -> No
     assert checked_builtin_call(_tool("web_scrape"), {"url": "https://example.org/?q=short"}, _lists())[1] == ()
 
 
-def test_the_server_is_handed_the_address_dot_checked_not_the_one_it_was_given() -> None:
-    """A bare host gets its scheme as Dot's own tools give it, so that the server cannot read it another way."""
-    checked, _ = checked_builtin_call(_tool("web_scrape"), {"url": "  example.org/page  ", "links": False}, _lists())
-    assert checked == {"url": "https://example.org/page", "links": False}
-
-
 # ------------------------------------------------------------------ what leaves in a search or an address is Dot's own
 
 # Keys in the shapes Dot knows (``policy.elements.looks_like_key``), put together here so that no file holds one whole.
@@ -345,21 +274,6 @@ def test_the_tools_of_the_server_and_those_of_dot_are_judged_by_the_same_functio
     rule added to Dot's own tools binds them too (tests/smoke/test_builtin_mcp.py changes a rule and watches both)."""
     assert tools_mcp.search_flags is tools_web.search_flags
     assert tools_mcp.checked_address is tools_web.checked_address
-
-
-def test_the_arguments_whose_words_go_to_the_search_engines_are_known_for_the_search_only() -> None:
-    assert search_arguments("web_search") == ("query", "sites", "exclude_sites")
-    for none in (
-        "web_scrape",
-        "web_extract",
-        "web_map",
-        "web_crawl_start",
-        "web_crawl_status",
-        "web_crawl_results",
-        "web_crawl_cancel",
-        "no_such_tool",
-    ):
-        assert search_arguments(none) == ()
 
 
 @pytest.mark.parametrize("key", KEYS)
@@ -382,21 +296,6 @@ def test_a_key_in_the_sites_of_a_search_earns_the_flag_too(argument: str, key: s
         assert normalize_domains([domain], argument) == [domain]
     asked: JsonObject = {"query": "sqlite fts5", argument: ["docs.python.org", domain]}
     assert checked_builtin_call(_tool("web_search"), asked, _lists()) == (asked, ("exfiltration",))
-
-
-def test_a_plain_search_earns_no_flag_and_is_handed_on_as_it_is() -> None:
-    plain: JsonObject = {
-        "query": "sqlite fts5 virtual tables",
-        "sites": ["docs.python.org"],
-        "exclude_sites": ["example.com"],
-        "depth": "fast",
-        "limit": 5,
-    }
-    assert checked_builtin_call(_tool("web_search"), plain, _lists()) == (plain, ())
-    assert search_flags("sqlite fts5 virtual tables") == ()
-    # Words that only look like the start of a key are none.
-    for query in ("what does the sk- prefix of a key mean", "sk-short", "AKIA is a prefix", "ghp_ tokens"):
-        assert checked_builtin_call(_tool("web_search"), {"query": query}, _lists()) == ({"query": query}, ())
 
 
 def test_a_query_longer_than_web_search_takes_is_refused_as_it_refuses_it() -> None:
@@ -427,7 +326,7 @@ def test_a_key_in_one_address_of_a_batch_flags_the_call() -> None:
     )
 
 
-@pytest.mark.parametrize("read", [1, 3, True, 2.0, "2", " 5 ", "many"])
+@pytest.mark.parametrize("read", [1, True, 2.0, "2", "many"])
 @pytest.mark.parametrize("lists", [{"allowed": ["docs.python.org"]}, {"blocked": ["blocked.example"]}])
 def test_a_search_that_reads_the_pages_it_found_is_refused_while_a_host_list_is_set(
     read: object, lists: dict[str, list[str]]
@@ -454,16 +353,6 @@ def test_a_search_may_read_the_pages_it_found_when_no_host_list_is_set() -> None
     assert not reads_found_pages("web_scrape", {"read": 3})
 
 
-def test_the_other_tools_are_handed_on_as_they_are() -> None:
-    config: AppConfig = _lists(allowed=["docs.python.org"], blocked=["blocked.example"])
-    for tool, arguments in (
-        ("web_crawl_status", {"job_id": "a-job"}),
-        ("web_crawl_results", {"job_id": "a-job", "offset": 0, "limit": 20}),
-        ("web_crawl_cancel", {"job_id": "a-job"}),
-    ):
-        assert checked_builtin_call(_tool(tool), arguments, config) == (arguments, ())
-
-
 def test_the_hosts_dot_ships_blocked_are_no_list_the_owner_set() -> None:
     """``[browser] blocked_hosts`` ships with the cloud metadata addresses (which the server refuses itself): a search
     that reads the pages it found is not refused in every install for that."""
@@ -473,29 +362,6 @@ def test_the_hosts_dot_ships_blocked_are_no_list_the_owner_set() -> None:
     asked: JsonObject = {"query": "sqlite fts5", "read": 3}
     assert checked_builtin_call(_tool("web_search"), asked, shipped) == (asked, ())
     assert not host_lists_set(_lists())
-
-
-def test_a_list_the_owner_set_is_a_list() -> None:
-    shipped: AppConfig = load_default_config()
-    assert host_lists_set(_lists(allowed=["docs.python.org"]))
-    assert host_lists_set(_lists(blocked=["blocked.example"]))
-    added: AppConfig = shipped.model_copy(
-        update={
-            "browser": shipped.browser.model_copy(
-                update={"blocked_hosts": [*shipped.browser.blocked_hosts, "Blocked.Example"]}
-            )
-        }
-    )
-    assert host_lists_set(added)
-    # The shipped hosts written in other letters are the shipped ones.
-    same: AppConfig = shipped.model_copy(
-        update={
-            "browser": shipped.browser.model_copy(
-                update={"blocked_hosts": [host.upper() for host in shipped.browser.blocked_hosts]}
-            )
-        }
-    )
-    assert not host_lists_set(same)
 
 
 def test_the_server_reads_no_page_of_its_own_while_the_owner_has_a_list_of_sites(

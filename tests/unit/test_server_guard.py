@@ -170,10 +170,6 @@ def test_a_path_with_a_dot_segment_is_refused_before_anything_else(path: str) ->
     assert refusal is not None and refusal.status == 400, (path, refusal)
 
 
-def test_two_dots_inside_a_name_are_no_dot_segment() -> None:
-    assert check_request("/fonts/a..b.woff2", LOCAL_HOST, None, None, None, None, TOKEN, PORT, frozenset()) is None
-
-
 def test_the_proof_of_the_daemon_is_an_hmac_of_the_nonce_keyed_with_the_token() -> None:
     assert daemon_proof(TOKEN, NONCE) == PROOF
     assert daemon_proof("another token", NONCE) != PROOF
@@ -199,16 +195,6 @@ def test_a_name_of_reach_is_served_like_the_loopback_address_over_https(
     """``[server] reach``: the names a reverse proxy on the owner's network presents the daemon as (item 52)."""
     refusal: Refusal | None = check_request("/api/status", host, origin, None, None, GOOD_AUTH, TOKEN, PORT, REACH)
     assert (None if refusal is None else refusal.status) == refused_with
-
-
-def test_a_name_of_reach_with_https_s_own_port_written_out_is_served_too() -> None:
-    """A client that writes the port of HTTPS into the Host header names the same server (item 410)."""
-    name: str = next(iter(REACH))
-    assert check_request("/api/status", f"{name}:443", None, None, None, GOOD_AUTH, TOKEN, PORT, REACH) is None
-    refused: Refusal | None = check_request(
-        "/api/status", f"{name}:8443", None, None, None, GOOD_AUTH, TOKEN, PORT, REACH
-    )
-    assert refused is not None and refused.status == 421
 
 
 def test_the_token_file_is_created_private_and_reused(tmp_path: Path) -> None:

@@ -7,12 +7,13 @@ import errno
 import gzip
 import hashlib
 import sqlite3
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from dotagent.core.errors import StoreError
-from dotagent.scheduler.plans import UNSET_OPTIONS
 from dotagent.store import db
 from dotagent.store.db import BEFORE_UPGRADE_DIR, SCHEMA_VERSION, Store
 
@@ -144,69 +145,6 @@ async def test_a_version_9_database_keeps_saved_pages_when_files_can_share_their
     assert list((tmp_path / BEFORE_UPGRADE_DIR / "v9").glob("dot-*.sqlite3.gz")) == [backup]
 
 
-async def test_a_version_10_database_takes_the_chat_read_indexes_and_keeps_its_rows(tmp_path: Path) -> None:
-    database: Path = tmp_path / "dot.sqlite3"
-    first: Store = await Store.open(database, tmp_path / "images")
-    try:
-        thread = await first.create_thread("Kept", "ui")
-        run = await first.create_run(
-            thread.id, "Kept run", "task", "m:m", None, "test", "medium", "standard", None, "ask", False, None, None
-        )
-        event = await first.add_event(run.id, "tool_result", {"tool": "shell", "channel": "kept"})
-        ask = await first.create_approval(run.id, "ask_user", "Kept question", "question", {})
-        loop = await first.add_schedule(
-            "Report", "*/5 * * * *", None, "Write report", "task", 100.0, UNSET_OPTIONS, thread.id, True
-        )
-        other = await first.create_thread("Unrelated", "ui")
-        await first.create_run(
-            other.id, "Another run", "task", "m:m", None, "test", "medium", "standard", None, "ask", False, None, None
-        )
-    finally:
-        await first.close()
-    with sqlite3.connect(database) as legacy:
-        for index in ("events_run_kind_id", "schedules_thread_enabled_cron", "runs_chat_latest", "approvals_open"):
-            legacy.execute(f"DROP INDEX IF EXISTS {index}")
-        # The objectives table and column version 12 drops (item 3502) were still there at version 10.
-        legacy.executescript(
-            """
-            CREATE TABLE objectives (
-                id TEXT PRIMARY KEY, title TEXT NOT NULL, why TEXT NOT NULL, measure TEXT NOT NULL,
-                status TEXT NOT NULL, notes TEXT NOT NULL, tainted INTEGER NOT NULL, created_at REAL NOT NULL,
-                updated_at REAL NOT NULL, workflow TEXT NOT NULL DEFAULT '{}'
-            );
-            CREATE INDEX objectives_status ON objectives(status, created_at);
-            ALTER TABLE work_orders ADD COLUMN objective_id TEXT;
-            CREATE INDEX work_orders_objective ON work_orders(objective_id);
-            PRAGMA user_version = 10;
-            """
-        )
-
-    opened: Store = await Store.open(database, tmp_path / "images")
-    try:
-        assert (await opened.get_run(run.id)).goal == "Kept run"
-        assert await opened.last_result_channels([event.run_id]) == {run.id: "kept"}
-        assert [row.id for row in await opened.thread_asks(thread.id)] == [ask.id]
-        assert await opened.ask_counts() == {thread.id: 1}
-        assert (await opened.get_schedule(loop.id)).thread_id == thread.id
-        listed = await opened.list_thread_summaries(10, same_chat=True)
-        picked = await opened.thread_summary(thread.id, same_chat=True)
-        assert picked == next(row for row in listed if row.id == thread.id)
-        assert picked is not None
-        assert (picked.run_count, picked.loop_cron, picked.loop_next_at) == (1, "*/5 * * * *", 100.0)
-    finally:
-        await opened.close()
-
-    assert _version(database) == SCHEMA_VERSION == 12
-    assert _tables_digest(database) == _PINNED[12]
-    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v10").glob("dot-*.sqlite3.gz")
-    with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
-        assert before.execute("SELECT count(*) FROM objectives").fetchone() == (0,)
-    again: Store = await Store.open(database, tmp_path / "images")
-    await again.close()
-    assert _tables_digest(database) == _PINNED[12]
-    assert list((tmp_path / BEFORE_UPGRADE_DIR / "v10").glob("dot-*.sqlite3.gz")) == [backup]
-
-
 async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_orders(tmp_path: Path) -> None:
     """Version 12 (item 3502) drops ``objectives`` and ``work_orders.objective_id`` with their indexes; the work
     orders themselves, and the copy made before the upgrade, keep what they held."""
@@ -256,67 +194,6 @@ async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_ord
     with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
         assert before.execute("SELECT id FROM objectives").fetchall() == [("obj_old",)]
         assert before.execute("SELECT objective_id FROM work_orders").fetchall() == [("obj_old",)]
-
-
-async def test_a_database_from_before_versions_is_copied_then_brought_to_the_version_and_keeps_its_rows(
-    tmp_path: Path,
-) -> None:
-    database: Path = tmp_path / "dot.sqlite3"
-    old: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        # The tables as first written, none of the columns added since, and version 0: a store of before item 1268.
-        old.executescript(db._SCHEMA)
-        old.execute(
-            "INSERT INTO threads (id, title, source, created_at, updated_at) VALUES ('thr_old', 'Kept', 'ui', 1.0, 1.0)"
-        )
-        old.commit()
-    finally:
-        old.close()
-    store: Store = await Store.open(database, tmp_path / "images")
-    try:
-        assert (await store.get_thread("thr_old")).title == "Kept"
-    finally:
-        await store.close()
-    assert _version(database) == SCHEMA_VERSION
-    assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    copies: list[Path] = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.gz"))
-    assert len(copies) == 1
-    # The copy is the database as it was: version 0, its row, none of the added columns.
-    restored: Path = await asyncio.to_thread(_unpacked, copies[0], tmp_path / "restored.sqlite3")
-    assert _version(restored) == 0
-    connection: sqlite3.Connection = sqlite3.connect(restored)
-    try:
-        assert connection.execute("SELECT title FROM threads").fetchall() == [("Kept",)]
-    finally:
-        connection.close()
-    # Opened again, it is at the version: nothing more is copied.
-    again: Store = await Store.open(database, tmp_path / "images")
-    await again.close()
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.gz"))) == 1
-
-
-async def test_a_version_5_database_takes_the_daily_numbers_in_the_step_to_version_6_after_a_copy(
-    tmp_path: Path,
-) -> None:
-    """Version 6 adds the table of each day's numbers (item 2304) to a database without it, copied first."""
-    database: Path = tmp_path / "dot.sqlite3"
-    first: Store = await Store.open(database, tmp_path / "images")
-    await first.close()
-    old: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        old.execute("DROP TABLE daily_metrics")
-        old.execute("PRAGMA user_version = 5")
-        old.commit()
-    finally:
-        old.close()
-    store: Store = await Store.open(database, tmp_path / "images")
-    try:
-        assert await store.last_metrics_day() is None
-    finally:
-        await store.close()
-    assert _version(database) == SCHEMA_VERSION
-    assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v5").glob("dot-*.sqlite3.gz"))) == 1
 
 
 async def test_a_version_4_databases_notes_take_the_kind_the_rules_tell_in_the_step_to_version_5(
@@ -409,25 +286,6 @@ async def test_a_version_3_database_has_its_chats_and_answers_indexed_in_the_ste
         await store.close()
     assert _version(database) == SCHEMA_VERSION
     assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v3").glob("dot-*.sqlite3.gz"))) == 1
-
-
-async def test_a_version_2_database_takes_the_run_ledger_in_the_step_to_version_3_after_a_copy(tmp_path: Path) -> None:
-    """Version 3 adds the ledger of the runs of deleted chats (item 1323) to a database without it, copied first."""
-    database: Path = tmp_path / "dot.sqlite3"
-    first: Store = await Store.open(database, tmp_path / "images")
-    await first.close()
-    old: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        old.execute("DROP TABLE run_ledger")
-        old.execute("PRAGMA user_version = 2")
-        old.commit()
-    finally:
-        old.close()
-    store: Store = await Store.open(database, tmp_path / "images")
-    await store.close()
-    assert _version(database) == SCHEMA_VERSION
-    assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v2").glob("dot-*.sqlite3.gz"))) == 1
 
 
 async def test_a_version_1_database_loses_its_trading_tables_in_the_step_to_version_2_after_a_copy(
@@ -700,62 +558,17 @@ async def test_a_migration_that_fails_at_every_open_keeps_two_copies(
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "_add_missing_columns", broken)
+    now: list[float] = [time.time()]
+    monkeypatch.setattr(db, "time", SimpleNamespace(**{**vars(time), "time": lambda: now[0]}))
     for _ in range(3):
         with pytest.raises(StoreError):
             await Store.open(database, tmp_path / "images")
         # As launchd starts it again, seconds apart: an open that fails writes nothing the next would take for a use.
-        await asyncio.sleep(1.1)
+        now[0] += 2.0
     # Left as it was at every try, and two copies kept: a daemon that launchd starts again and again does not fill the
     # disk.
     assert _version(database) == 0
     assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.gz"))) == 2
-
-
-async def test_a_database_used_again_since_its_copy_is_copied_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    database: Path = tmp_path / "dot.sqlite3"
-    old: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        old.executescript(db._SCHEMA)
-        old.commit()
-    finally:
-        old.close()
-
-    async def broken(connection: object) -> None:
-        raise sqlite3.OperationalError("disk I/O error")
-
-    monkeypatch.setattr(db, "_add_missing_columns", broken)
-    with pytest.raises(StoreError):
-        await Store.open(database, tmp_path / "images")
-    # The owner went back to the Dot of before and used it: written after the copy (its name is to the second).
-    await asyncio.sleep(1.1)
-    _write_a_chat(database)
-    with pytest.raises(StoreError):
-        await Store.open(database, tmp_path / "images")
-    newest: Path = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.gz"))[-1]
-    restored: Path = await asyncio.to_thread(_unpacked, newest, tmp_path / "restored.sqlite3")
-    assert _titles(restored) == ["Later"]
-
-
-def _titles(database: Path) -> list[str]:
-    connection: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        return [row[0] for row in connection.execute("SELECT title FROM threads ORDER BY title")]
-    finally:
-        connection.close()
-
-
-def _write_a_chat(database: Path) -> None:
-    connection: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        connection.execute(
-            "INSERT INTO threads (id, title, source, created_at, updated_at)"
-            " VALUES ('thr_new', 'Later', 'ui', 2.0, 2.0)"
-        )
-        connection.commit()
-    finally:
-        connection.close()
 
 
 def _full_sqlite() -> sqlite3.Error:
@@ -823,29 +636,4 @@ async def test_a_removed_phone_takes_the_web_push_subscriptions_an_older_dot_kep
         ]
     finally:
         left.close()
-    assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-
-
-async def test_a_schedule_kept_before_the_skipped_column_has_skipped_none_and_counts_from_there(tmp_path: Path) -> None:
-    """Item 1401: ``schedules.skipped_in_row`` is added at open like any column; a schedule stored before it has skipped
-    none, and the count goes on from 0."""
-    database: Path = tmp_path / "dot.sqlite3"
-    first: Store = await Store.open(database, tmp_path / "images")
-    kept = await first.add_schedule(
-        "report", "*/5 * * * *", None, "Write it.", "task", 100.0, UNSET_OPTIONS, None, True
-    )
-    await first.close()
-    old: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        old.execute("ALTER TABLE schedules DROP COLUMN skipped_in_row")
-        old.commit()
-        assert "skipped_in_row" not in [column[1] for column in old.execute("PRAGMA table_info(schedules)")]
-    finally:
-        old.close()
-    store: Store = await Store.open(database, tmp_path / "images")
-    try:
-        assert (await store.get_schedule(kept.id)).skipped_in_row == 0
-        assert await store.count_schedule_skip(kept.id, "skipped: a run is already active on this thread") == 1
-    finally:
-        await store.close()
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]

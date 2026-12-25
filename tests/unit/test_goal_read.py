@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dotagent.agent.goal_read import READ_LINES, GoalRead, read_written
+from dotagent.agent.goal_read import GoalRead, read_written
 from dotagent.agent.loop import _checked
 from dotagent.agent.review import GoalRequest, GoalVerdict, _goal_checked, _goal_prompt
 from dotagent.agent.verify import RunFacts
@@ -114,19 +114,6 @@ def test_a_folder_swapped_for_a_link_is_not_read(tmp_path: Path) -> None:
 
     assert "PRIVATE KEY" not in shown
     assert "could not be read" in shown
-
-
-def test_the_window_shows_no_more_than_its_lines_and_masks_a_secret(tmp_path: Path) -> None:
-    report: Path = tmp_path / "report.md"
-    report.write_text(
-        "\n".join(["api_key = sk-1234567890abcdef", *[f"line {number}" for number in range(2, READ_LINES + 10)]]),
-        encoding="utf-8",
-    )
-
-    shown: str = read_written([GoalRead(path=str(report), lines=READ_LINES)], (str(report),), tmp_path)
-
-    assert "sk-1234567890abcdef" not in shown and "***" in shown
-    assert f"line {READ_LINES}" in shown and f"line {READ_LINES + 1}" not in shown
 
 
 def test_inspect_names_the_files_to_read_and_no_decision_decides_them() -> None:

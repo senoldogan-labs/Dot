@@ -113,12 +113,3 @@ async def test_a_member_of_a_group_chat_is_told_by_its_chat_and_nowhere_else(tmp
         assert not await in_group_chat(store, plain.id, radar.id)
     finally:
         await store.close()
-
-
-def test_the_group_mark_is_on_the_event_and_off_for_a_report_in_no_group() -> None:
-    inside = ReportedBack(report="Done.", agent_id="agt_radar", agent_name="X Radar", group=True)
-    assert steer_event(_note(inside), tainted=False)["group"] is True
-    assert (
-        steer_event(_note(ReportedBack(report="Done.", agent_id=None, agent_name=None)), tainted=False)["group"]
-        is False
-    )

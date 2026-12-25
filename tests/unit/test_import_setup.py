@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from dotagent.cli import build_parser, dispatch, parse_command
-from dotagent.cli_commands import ImportCommand
 from dotagent.cli_import import taken_server_names
 from dotagent.config import load_user_config
 from dotagent.core.paths import added_servers_path
@@ -183,23 +182,6 @@ def _into(folder: Path) -> ImportInto:
         env_path=folder / ".env",
         note_chars=600,
     )
-
-
-def test_a_dry_run_is_what_the_command_does_without_apply(capsys: pytest.CaptureFixture[str]) -> None:
-    dry = parse_command(build_parser(), ["import", "claude-code"])
-    assert dry == ImportCommand(name="import", source="claude-code", apply=False)
-    assert parse_command(build_parser(), ["import", "openclaw", "--apply"]) == ImportCommand(
-        name="import", source="openclaw", apply=True
-    )
-    assert parse_command(build_parser(), ["import", "hermes"]).source == "hermes"
-    with pytest.raises(SystemExit):
-        parse_command(build_parser(), ["import", "codex"])
-    assert "invalid choice" in capsys.readouterr().err
-    with pytest.raises(SystemExit):
-        build_parser().parse_args(["import", "--help"])
-    said = capsys.readouterr().out
-    assert "--apply" in said
-    assert "claude-code" in said and "openclaw" in said and "hermes" in said
 
 
 def test_claude_code_is_read_without_writing_or_keeping_a_secret(tmp_path: Path) -> None:
@@ -498,13 +480,6 @@ def test_a_name_another_of_dots_servers_has_is_taken(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert "notes-x" in taken_server_names(load_user_config())
-
-
-def test_a_digit_int_cannot_read_is_a_file_that_is_not_json() -> None:
-    with pytest.raises(Json5Error):
-        loads("{a: ²}")
-    with pytest.raises(Json5Error):
-        loads("{a: " + "1" * 5000 + "}")
 
 
 def test_a_secret_beside_a_variable_leaves_the_server_out_and_each_variable_is_named(tmp_path: Path) -> None:

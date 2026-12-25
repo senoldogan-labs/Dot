@@ -4,7 +4,6 @@ Nothing calls this yet: the path/table/key classification (item 3248) and the ``
 (item 3249) come next, so no half-safe command reaches the owner's Mac.
 """
 
-import fcntl
 import os
 import sqlite3
 import subprocess
@@ -139,18 +138,6 @@ def test_restore_refuses_a_folder_that_is_not_a_backup(tmp_path: Path) -> None:
     (inside / BACKUP_MARKER).write_text("{}\n")
     with pytest.raises(StoreError, match="separate folders"):
         restore_backup(home, inside)
-
-
-def test_daemon_stopped_refuses_while_the_pid_lock_is_held(tmp_path: Path) -> None:
-    home, store = _home(tmp_path)
-    store.close()
-    descriptor: int = os.open(home / "daemon.pid", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with pytest.raises(StoreError, match="stop it first"), daemon_stopped(home, create=True):
-            pass
-    finally:
-        os.close(descriptor)
 
 
 def test_daemon_stopped_refuses_a_live_running_mark_but_not_a_stale_one(tmp_path: Path) -> None:

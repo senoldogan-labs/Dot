@@ -41,11 +41,6 @@ def _run() -> list[Message]:
     return messages
 
 
-def test_the_digest_cut_in_the_middle_lost_the_step_that_did_the_work() -> None:
-    """What the judge read before: the start and the end, without the step that applied the protection."""
-    assert _APPLIED not in goal_digest(render_transcript(_run()))
-
-
 def test_the_checkpoint_reads_the_newest_steps_whole() -> None:
     digest: str = render_recent_steps(_run(), 8_000)
     assert len(digest) <= 8_000
@@ -88,13 +83,3 @@ def test_a_judge_reads_that_a_step_showed_an_image() -> None:
     shot: ImageData = ImageData(media_type="image/png", data_b64="aGk=")
     seen: Message = _message("tool", "the page", (), "browser_look").model_copy(update={"images": (shot,)})
     assert "[1 image came with the message above" in render_recent_steps([seen], 8_000)
-
-
-def test_an_image_line_is_kept_or_left_out_with_its_message() -> None:
-    """Item 3919: with room for the image's line alone, a judge read "the message above" under the note of what was
-    left out."""
-    shot: ImageData = ImageData(media_type="image/png", data_b64="aGk=")
-    seen: Message = _message("tool", "p" * 300, (), "browser_look").model_copy(update={"images": (shot,)})
-    for room in range(100, 400, 20):
-        digest: str = render_recent_steps([_message("user", "g" * 300, (), None), seen], room)
-        assert ("came with the message above" in digest) == ("TOOL RESULT (browser_look)" in digest), room

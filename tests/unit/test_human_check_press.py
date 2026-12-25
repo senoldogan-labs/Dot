@@ -94,15 +94,6 @@ def _quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(human_check, "_GONE_SETTLED_S", 0.001)
 
 
-async def test_a_main_frame_that_times_out_is_an_unreadable_page_not_an_empty_one() -> None:
-    page = _page_of(_Frame([TimeoutError()]))
-
-    reading = await find_checks(page)
-
-    assert reading.unreadable
-    assert reading.checks == ()
-
-
 async def test_a_captcha_frame_that_cannot_be_read_makes_the_page_unreadable_and_an_ad_frame_does_not() -> None:
     main = _Frame([_reading()])
     widget = _Frame([PlaywrightError("Execution context was destroyed")], url="https://newassets.hcaptcha.com/x")
@@ -142,14 +133,6 @@ async def test_a_page_that_is_unreadable_for_a_moment_after_a_press_still_passes
     assert outcome.result == "passed", outcome
     assert not outcome.unreadable
     assert outcome.note == "it cleared"
-
-
-async def test_a_press_after_which_the_check_is_gone_on_a_whole_read_passes_as_before() -> None:
-    main = _Frame([_reading(_CHECKBOX), _reading(_CHECKBOX), _reading()])
-
-    outcome = await pass_human_check(_page_of(main), 5.0)
-
-    assert outcome.result == "passed", outcome
 
 
 async def test_a_page_that_cannot_be_read_at_all_is_not_told_to_have_no_check() -> None:

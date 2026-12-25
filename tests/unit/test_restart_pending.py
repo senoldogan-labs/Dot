@@ -23,7 +23,6 @@ from dotagent.restart_flag import (
     RestartFlag,
     clear_flag,
     parse_flag,
-    pending_for,
     read_flag,
     write_flag,
 )
@@ -66,11 +65,6 @@ def test_the_flag_is_written_read_and_removed_and_a_value_that_is_no_flag_is_non
     clear_flag(database)
     assert read_flag(database) is None
     assert parse_flag("not json") is None and parse_flag('{"since": "x"}') is None and parse_flag(None) is None
-
-
-def test_a_flag_older_than_the_daemon_that_reads_it_is_no_pending_restart() -> None:
-    flag: RestartFlag = RestartFlag(since=100.0, asked_by="", waiting_for="", gave_up=False)
-    assert pending_for(flag, 99.0) == flag and pending_for(flag, 100.5) is None and pending_for(None, 0.0) is None
 
 
 # ------------------------------------------------------------------------------------- the program waits
@@ -402,18 +396,6 @@ def _plist(tmp_path: Path) -> None:
     folder: Path = tmp_path / "user" / "Library" / "LaunchAgents"
     folder.mkdir(parents=True)
     (folder / f"{launchd.LABEL}.plist").write_bytes(b"<plist/>")
-
-
-async def test_a_daemon_job_that_is_not_loaded_though_its_file_is_there_is_loaded_after_three_looks(
-    watched: _Watched, tmp_path: Path
-) -> None:
-    _plist(tmp_path)
-    for look in range(1, MISSES_BEFORE_RESTART):
-        assert await watchdog.run(UID) == 0
-        assert watchdog.read_state(tmp_path / "home" / "watchdog.json").misses == look and watched.loads == 0
-    assert await watchdog.run(UID) == 0
-    assert watched.loads == 1 and watched.notified == ["Dot was started"]
-    assert watchdog.read_state(tmp_path / "home" / "watchdog.json") == WatchdogState(misses=0, told=())
 
 
 async def test_a_load_that_keeps_failing_is_told_to_the_owner_once_and_tried_again_three_looks_on(

@@ -258,12 +258,3 @@ def test_a_model_the_tables_do_not_know_is_named_by_the_walk() -> None:
     assert undecided({"TeamReviewState": ["a.py"], "ANewModel": ["b.py", "b.py", "c.py"]}) == [
         "ANewModel (read in b.py, c.py)"
     ]
-
-
-def test_a_value_that_a_literal_lost_fails_naming_the_model_and_the_field() -> None:
-    class Reason(BaseModel):
-        kind: str
-
-    found: list[str] = problems(TeamReviewState, '{"review": {"findings": [{"kind": "nope"}]}}')
-    assert found and found[0].startswith("TeamReviewState.review."), found
-    assert problems(Reason, '{"kind": "x"}') == []

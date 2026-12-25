@@ -61,24 +61,6 @@ async def _opening(
             return await anext(stream)
 
 
-async def test_a_caught_up_phone_reconnecting_is_sent_only_what_is_above_its_cursor(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        bus: EventBus = EventBus(store)
-        run: RunRecord = await _run(store, None)
-        story: list[int] = await _say(bus, run.id, 80)
-        await store.finish_run(run.id, "done", "ok")
-        await _ended_ago(store, run.id, 3600.0)
-        # A minute apart, the newest an hour old: none of them was stored around the cursor's own event.
-        for at, event_id in enumerate(story):
-            await _backdate(store, [event_id], 3600.0 + (len(story) - 1 - at) * 60.0)
-        opening: bytes = await _opening(store, bus, run.thread_id, {run.id: story[-2]})
-        assert _ids(opening) == [story[-1]], f"opening was {len(opening)} bytes, ids {_ids(opening)}"
-        assert len(opening) < 1000, f"opening was {len(opening)} bytes"
-    finally:
-        await store.close()
-
-
 async def test_a_below_cursor_event_stored_late_still_comes_on_reconnect(tmp_path: Path) -> None:
     store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
     try:

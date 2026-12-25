@@ -12,11 +12,10 @@ from typing import cast
 import pytest
 
 from dotagent.agent.manager import RunManager
-from dotagent.agent.progress import can_ask_user
 from dotagent.core.errors import InvalidValueError, NotFoundError, ProviderProtocolError
 from dotagent.llm.types import INVALID_ARGUMENTS_KEY
 from dotagent.mcp.catalogue import MCP_SERVICES
-from dotagent.proactive import WATCHER_SOURCE, watching
+from dotagent.proactive import watching
 from dotagent.proactive.github import GITHUB_TOKEN_NAME, Notification
 from dotagent.proactive.judge import VERDICT_TOOL, WHY_CHARS, question, verdict_of, verdict_tool
 from dotagent.proactive.looks import Item, _wanted_by_default
@@ -406,11 +405,6 @@ def test_without_the_owners_words_a_notification_is_told_for_a_review_a_mention_
 
 
 # ------------------------------------------------------------------------------------------------ the run it starts
-
-
-def test_the_run_a_watcher_starts_is_unattended_and_asks_nobody() -> None:
-    assert can_ask_user(WATCHER_SOURCE, None, "ask") is False
-    assert can_ask_user("ui", None, "ask") is True
 
 
 def test_the_first_message_of_the_run_holds_the_item_in_its_fence_and_ends_with_the_owners_goal() -> None:

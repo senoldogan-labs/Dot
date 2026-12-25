@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from dotagent import fresh_start_classify as classify
-from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import FreshStartCommand
 from dotagent.cli_fresh_start import dispatch
 from dotagent.core.errors import StoreError
@@ -148,10 +147,3 @@ async def test_it_refuses_while_the_daemon_runs(tmp_path: Path, monkeypatch: pyt
             await dispatch(FreshStartCommand(name="fresh-start"))
     finally:
         os.close(descriptor)
-
-
-def test_the_command_parses() -> None:
-    assert parse_command(build_parser(), ["fresh-start"]) == FreshStartCommand(name="fresh-start")
-    assert parse_command(build_parser(), ["fresh-start", "--yes", "--undo", "/tmp/backup"]) == FreshStartCommand(
-        name="fresh-start", yes=True, undo="/tmp/backup"
-    )

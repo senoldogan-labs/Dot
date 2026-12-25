@@ -29,11 +29,6 @@ def test_the_chat_tools_are_in_the_chats_group_not_office() -> None:
     assert group_lines(CHAT_TOOLS)[0].startswith("- chats: what the other agents do now")
 
 
-def test_the_desktop_group_line_names_the_deep_os_skill() -> None:
-    (line,) = group_lines(["desktop_act", "apple_script"])
-    assert "deep-os" in line
-
-
 async def test_search_chats_says_when_it_stopped_at_its_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 4094: 0 and 7 hits say nothing of a limit; 8 returned (of 8 or of 9 there) say before the hits that
     the search stopped at its limit, that more may exist, and to search with a rarer word."""

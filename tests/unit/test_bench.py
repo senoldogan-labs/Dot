@@ -1,7 +1,6 @@
 """`dotx bench` (item 2196): what Dot's own pipeline costs, from cases the test names — the count and the percentiles
 of a measured path, the guard's rows named where macOS is not, and the two ways the table is written."""
 
-import json
 import sys
 
 import pytest
@@ -48,11 +47,3 @@ def test_the_table_says_what_ran_it_and_a_row_a_path(monkeypatch: pytest.MonkeyP
     assert lines[1].strip().startswith("n")
     assert any(line.startswith("  a sum") and "3" in line for line in lines[2:])
     assert any(line.startswith("  not here") and "-" in line for line in lines[2:])
-
-
-def test_json_is_one_line_a_later_run_is_compared_with() -> None:
-    report: BenchReport = run_bench(2, chosen=(Case("a sum", _sum),))
-    read: dict[str, object] = json.loads(report.model_dump_json())
-    assert read["iterations"] == 2
-    assert isinstance(read["rows"], list) and len(read["rows"]) == 1
-    assert str(read["python"]).strip() != ""

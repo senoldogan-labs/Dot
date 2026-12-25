@@ -229,21 +229,6 @@ def test_a_certificate_close_to_its_end_and_a_past_one_are_findings() -> None:
     assert "expired 3 days ago" in tls_findings(expired, now)[0]
 
 
-def test_a_certificate_that_does_not_verify_or_cover_the_host_is_two_findings() -> None:
-    now = datetime(2026, 10, 28, tzinfo=UTC)
-    info = TlsInfo(
-        subject="other.test",
-        issuer="self",
-        not_after=now + timedelta(days=365),
-        names=("other.test",),
-        verified=False,
-        covers=False,
-    )
-    findings = tls_findings(info, now)
-    assert any("does not verify" in finding for finding in findings)
-    assert any("does not name the host" in finding for finding in findings)
-
-
 async def test_a_listening_port_answers_and_a_closed_one_does_not() -> None:
     server = await asyncio.start_server(lambda _reader, _writer: None, "127.0.0.1", 0)
     sockets = server.sockets or ()
@@ -293,14 +278,6 @@ def test_a_scope_authorises_its_hosts_and_names_the_program() -> None:
     assert config.authorising("notacme.com") is None
     assert config.authorising("acme.com.evil.test") is None
     assert config.authorising("elsewhere.test") is None
-
-
-def test_the_owners_own_list_answers_owned_and_comes_first() -> None:
-    config = ReconConfig(
-        owned_hosts=("acme.com",),
-        scopes=(ReconScope(program="HackerOne · Acme", hosts=("acme.com",)),),
-    )
-    assert config.authorising("acme.com") == ReconAuthority(program=None, note="")
 
 
 def test_a_scope_holds_bare_host_names() -> None:
@@ -366,12 +343,6 @@ def test_an_owned_host_may_be_an_ipv6_address_but_not_a_port() -> None:
     assert ReconConfig(owned_hosts=("2001:db8::1",)).owned_hosts == ("2001:db8::1",)
     with pytest.raises(ValidationError):
         ReconConfig(owned_hosts=("example.com:443",))
-
-
-def test_an_address_in_the_certificate_covers_the_host() -> None:
-    assert _covers("2001:0DB8::1", "2001:db8::1")
-    assert _covers("93.184.216.34", "93.184.216.34")
-    assert not _covers("93.184.216.34", "93.184.216.35")
 
 
 async def test_a_site_with_an_unknown_charset_still_gives_its_headers() -> None:

@@ -12,7 +12,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import dotagent
 from dotagent.config import OpenRouterConfig, load_config, load_default_config
 from dotagent.core.errors import ConfigError, ProviderAccessError, ProviderHttpError, ProviderProtocolError
 from dotagent.core.jsonutil import dumps_compact
@@ -28,7 +27,6 @@ from dotagent.llm.openrouter import (
     listed_model,
     model_info_of,
     parse_key,
-    routing_for,
     writes_text,
 )
 from dotagent.llm.provider_errors import (
@@ -390,13 +388,6 @@ async def test_a_variant_takes_its_models_routing_and_its_own_id_comes_first() -
     assert list(nitro)[-1] == "stream"
 
 
-def test_routing_for_finds_the_model_or_the_model_of_its_variant() -> None:
-    routing = _config(_ROUTED).routing
-    assert routing_for(routing, _DEEPSEEK) is routing[_DEEPSEEK]
-    assert routing_for(routing, f"{_DEEPSEEK}:nitro") is routing[_DEEPSEEK]
-    assert routing_for(routing, "openai/gpt-5.6-luna") is None
-
-
 @pytest.mark.parametrize(
     ("setting", "problem"),
     [
@@ -413,22 +404,6 @@ def test_a_routing_value_or_key_dot_does_not_know_is_a_config_error(setting: str
     with pytest.raises(ConfigError) as refused:
         load_config(path)
     assert problem in refused.value.message
-
-
-def test_the_routing_in_the_defaults_is_none_and_the_example_of_the_defaults_loads(tmp_path: Path) -> None:
-    assert load_default_config().providers.openrouter.routing == {}
-    example: str = next(
-        line.removeprefix("# ")
-        for line in (Path(dotagent.__file__).parent / "defaults.toml").read_text(encoding="utf-8").splitlines()
-        if line.startswith("# routing = ")
-    )
-    path: Path = tmp_path / "config.toml"
-    path.write_text(f"[providers.openrouter]\n{example}\n", encoding="utf-8")
-    routing = load_config(path).providers.openrouter.routing[_DEEPSEEK]
-    assert routing.model_dump(exclude_none=True) == {
-        "sort": "throughput",
-        "max_price": {"prompt": 0.3, "completion": 1.2},
-    }
 
 
 # OpenRouter's 404 when the account's privacy settings, or the request's routing, leave no provider of the model.

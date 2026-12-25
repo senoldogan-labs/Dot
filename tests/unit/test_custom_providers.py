@@ -84,15 +84,6 @@ def test_two_providers_cannot_share_a_key() -> None:
         _config({"one": _provider(), "two": _provider()})
 
 
-def test_a_model_of_a_custom_provider_that_is_not_configured_is_refused() -> None:
-    merged: JsonObject = load_default_config().model_dump(mode="json")
-    models = merged["models"]
-    assert isinstance(models, dict)
-    models["main"] = "groq:llama-4-scout"
-    with pytest.raises(ValidationError, match=r"models\.main names groq:llama-4-scout"):
-        AppConfig.model_validate(merged)
-
-
 # --------------------------------------------------------------------------------------------- routing
 
 
@@ -203,29 +194,6 @@ async def test_a_model_the_provider_does_not_name_is_refused_before_any_call() -
             await provider.model_info("other")
     finally:
         await provider.aclose()
-
-
-async def test_an_unknown_provider_is_refused_by_the_router() -> None:
-    router: ModelRouter = ModelRouter(load_default_config(), _record, {})
-    try:
-        with pytest.raises(ConfigError, match="unknown provider"):
-            await router.provider("acme")
-    finally:
-        await router.aclose()
-
-
-async def test_the_owners_test_says_a_refused_key_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"error": {"message": "Invalid API Key", "type": "invalid_request_error"}})
-
-    monkeypatch.setattr(
-        custom_module,
-        "build_client",
-        lambda connect_s, read_s: httpx.AsyncClient(transport=httpx.MockTransport(refuse)),
-    )
-    checked = await check_call("acme", CustomProviderConfig.model_validate(_provider()), "bad", "llama-4-scout")
-    assert not checked.ok
-    assert "401" in checked.detail and "Invalid API Key" in checked.detail
 
 
 def _served(monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]) -> None:

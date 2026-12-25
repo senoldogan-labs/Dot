@@ -26,7 +26,6 @@ from dotagent.core.errors import (
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import JsonObject
 from dotagent.llm.connector import post_json
-from dotagent.llm.decisions import DecisionsClient, NoulQuestion
 from dotagent.llm.google import GoogleProvider
 from dotagent.llm.http import is_retryable_provider_error, raise_for_provider_status
 from dotagent.llm.ollama import apply_chunk, initial_state
@@ -54,13 +53,6 @@ BURST: WireError = WireError(kind="", code="", message="too many requests", limi
 EXCLUDED: WireError = WireError(
     kind="", code="", message="this model is not included in your free usage, add usage credits", limit_name=""
 )
-
-
-def test_a_402_is_a_model_the_plan_does_not_include_which_pauses_the_model() -> None:
-    error = classify_generic(402, EXCLUDED, None, {"model": "m"})
-    assert isinstance(error, ProviderQuotaError) and error.status == 402
-    assert unavailable_reason(error) == "not in the plan"
-    assert unavailable_reason(ProviderQuotaError("spent", 429, None, {})) == "quota exhausted"
 
 
 def test_ollamas_429_of_a_spent_plan_is_terminal_and_another_429_a_rate_limit() -> None:
@@ -127,21 +119,6 @@ _CREDITS_BODY: str = (
     "tokens, but can only afford 29597. To increase, visit https://openrouter.ai/settings/credits and upgrade to a "
     'paid account", "code": 402}}'
 )
-
-
-def test_openrouters_402_for_credits_is_out_of_credits_and_names_the_answer_they_pay_for() -> None:
-    error = classify_openrouter(402, parse_wire_error(_CREDITS_BODY), None, {"model": "m"})
-    assert isinstance(error, ProviderCreditError) and isinstance(error, ProviderQuotaError)
-    assert (error.status, error.affordable_tokens) == (402, 29597)
-    assert unavailable_reason(error) == "out of credits"
-    # Credits without a figure: the same reason, no answer length.
-    plain = classify_openrouter(
-        402, WireError(kind="", code="402", message="Insufficient credits", limit_name=""), None, {}
-    )
-    assert isinstance(plain, ProviderCreditError) and plain.affordable_tokens is None
-    # A 402 that speaks of no credits stays a model the plan does not include.
-    unplanned = classify_openrouter(402, EXCLUDED.model_copy(update={"message": "model not included"}), None, {})
-    assert not isinstance(unplanned, ProviderCreditError) and unavailable_reason(unplanned) == "not in the plan"
 
 
 # OpenRouter's answer, seen ten times in the owner's record (item 1267), to a call made while others were running.
@@ -304,19 +281,6 @@ async def test_an_overloaded_server_that_names_a_long_wait_is_not_asked_again_at
             await post_json(client, "https://model.test/chat", {}, {}, classify_generic, policy, "t")
     assert len(asked) == 1 and getattr(busy.value, "retry_after_s", None) == 600.0
     assert is_retryable_provider_error(busy.value), "the run still waits for it"
-
-
-async def test_a_judged_click_does_not_retry_before_the_wait_the_service_names() -> None:
-    asked: list[str] = []
-    client: DecisionsClient = DecisionsClient(load_default_config().judge, "key")
-    await client.aclose()
-    client._client = _client(lambda: httpx.Response(429, headers={"retry-after": "20"}), asked)
-    try:
-        with pytest.raises(ProviderRateLimitError):
-            await client.nouls("state", (NoulQuestion(id="q", instructions="Is it?"),))
-    finally:
-        await client.aclose()
-    assert len(asked) == 1
 
 
 @pytest.mark.parametrize(

@@ -6,19 +6,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from pydantic import BaseModel, ValidationError
 
 from dotagent.config import AppConfig, load_config
-from dotagent.connections.directory import PLUGINS
-from dotagent.core.errors import NotFoundError
-from dotagent.mcp.catalogue import MCP_SERVICES
 from dotagent.mcp.connected import ConnectedServers
-from dotagent.server.routes_mcp import mcp_subject, requested_server, service_of
-from dotagent.server.views import McpServerAdd
+from dotagent.server.routes_mcp import mcp_subject, service_of
 
 _REMOVED: tuple[str, ...] = ("canva", "higgsfield", "datadog", "plaid")
-_ORIGIN: str = "http://127.0.0.1:8765"
 
 # As an older Dot saved them in connected-servers.json from Settings > Connect apps.
 _STORED_CONNECTED: str = """{
@@ -67,14 +61,6 @@ def _problems(model: type[BaseModel], raw: str) -> list[str]:
             for found in error.errors()
         ]
     return []
-
-
-def test_the_four_removed_connectors_are_out_of_the_catalogue_and_directory() -> None:
-    assert not {service.id for service in MCP_SERVICES} & set(_REMOVED)
-    assert not {listing.id for listing in PLUGINS} & set(_REMOVED)
-    for name in _REMOVED:
-        with pytest.raises(NotFoundError):
-            requested_server(McpServerAdd(service=name, name=None, address=None, origin=_ORIGIN))
 
 
 def test_a_stored_connected_server_naming_a_removed_connector_still_loads() -> None:

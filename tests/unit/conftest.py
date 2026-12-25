@@ -7,7 +7,7 @@ stops the collection, so the list cannot leave a test out by a name it no longer
 
 The files of :data:`KERNEL_PATHS` need of macOS only the way its kernel names a path, or a daemon that starts: on Linux
 they run with the stand-ins of the smoke tests (tests/smoke/linux_smoke.py), so a pull request runs the shell guard's
-tests before it lands (item 4239). The night runs them on a Mac too (``--kernel-paths``).
+tests before it lands (item 4239). The night, a release and a run by hand run them on a Mac too (``--kernel-paths``).
 """
 
 import importlib.util
@@ -141,7 +141,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--kernel-paths",
         action="store_true",
         default=False,
-        help="with --macos-only: the files Linux runs with stand-ins for macOS's kernel too (the night's run)",
+        help="with --macos-only: the files Linux runs with stand-ins for macOS's kernel too (the night's run, a "
+        "release's and one by hand)",
     )
 
 
@@ -155,7 +156,8 @@ def _of_macos(item: pytest.Item, kernel_paths: bool) -> bool:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """A test marked ``macos`` (one of a module whose other tests run anywhere) is skipped where the frameworks are
     not. With ``--macos-only`` (the gate's macOS job), only the tests Linux leaves out are kept: the gate's Linux job
-    runs every other one, so the two together run each unit test once."""
+    runs every other one, so on main's push the two together run each unit test once. ``--kernel-paths`` keeps the files
+    Linux runs with stand-ins too."""
     if config.getoption("--macos-only"):
         if not _frameworks_here():
             raise pytest.UsageError("--macos-only runs the tests that need macOS, and this is not macOS")

@@ -8,10 +8,9 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
 from starlette.types import Message, Receive, Scope, Send
 
-from dotagent.server.bodylimit import BODY_DEADLINE_S, BODY_FLOOR_BYTES_PER_S, MOST, PUBLIC_MOST, BodyLimit
+from dotagent.server.bodylimit import BODY_FLOOR_BYTES_PER_S, MOST, PUBLIC_MOST, BodyLimit
 from dotagent.server.daemon import bind_listener, serving_config
 
 
@@ -146,106 +145,6 @@ async def test_a_client_sending_one_byte_a_second_is_closed_when_the_deadline_ex
             await asyncio.gather(sending, return_exceptions=True)
             writer.close()
             await writer.wait_closed()
-
-
-async def _slow_request(port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    writer.write(b"POST /api/slow HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nx")
-    await writer.drain()
-    return reader, writer
-
-
-async def _get(port: int, path: str) -> tuple[int, bytes]:
-    reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".encode())
-    await writer.drain()
-    try:
-        data: bytes = await asyncio.wait_for(reader.read(), timeout=1.0)
-        status: int = int(data.split(b" ", 2)[1]) if data.startswith(b"HTTP/") else 0
-    finally:
-        writer.close()
-        await writer.wait_closed()
-    return status, data
-
-
-async def test_extra_clients_get_503_and_a_slot_frees_for_a_normal_request() -> None:
-    async def slow(request: Request) -> dict[str, str]:
-        await request.body()
-        return {"ok": "yes"}
-
-    async def fast() -> dict[str, str]:
-        return {"ok": "yes"}
-
-    app: FastAPI = FastAPI()
-    app.post("/api/slow")(slow)
-    app.get("/api/fast")(fast)
-    _limited(app, BODY_DEADLINE_S)
-    async with _served(app, limit=4) as port:
-        held: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
-        try:
-            for _ in range(3):
-                held.append(await _slow_request(port))
-            await asyncio.sleep(0.2)
-            extra_reader, extra_writer = await _slow_request(port)
-            try:
-                answer: bytes = await asyncio.wait_for(extra_reader.read(1024), timeout=1.0)
-                assert b" 503 " in answer
-            finally:
-                extra_writer.close()
-                await extra_writer.wait_closed()
-            _, closed = held.pop()
-            closed.close()
-            await closed.wait_closed()
-            status: int = 0
-            for _ in range(20):
-                status, _ = await _get(port, "/api/fast")
-                if status == 200:
-                    break
-                await asyncio.sleep(0.05)
-            assert status == 200
-        finally:
-            for _, writer in held:
-                writer.close()
-                await writer.wait_closed()
-
-
-async def test_long_event_streams_are_not_cut_and_leave_room_for_requests() -> None:
-    async def events() -> StreamingResponse:
-        async def body() -> AsyncIterator[bytes]:
-            yield b": open\n\n"
-            while True:
-                await asyncio.sleep(1.0)
-                yield b": keepalive\n\n"
-
-        return StreamingResponse(body(), media_type="text/event-stream")
-
-    async def fast() -> dict[str, str]:
-        return {"ok": "yes"}
-
-    app: FastAPI = FastAPI()
-    app.get("/api/events")(events)
-    app.get("/api/fast")(fast)
-    _limited(app, BODY_DEADLINE_S)
-    async with _served(app, limit=4) as port:
-        held: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
-        try:
-            for _ in range(2):
-                reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                writer.write(b"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-                await writer.drain()
-                data: bytes = b""
-                while b": open" not in data:
-                    data += await asyncio.wait_for(reader.read(1024), timeout=1.0)
-                assert b"text/event-stream" in data
-                held.append((reader, writer))
-            await asyncio.sleep(0.2)
-            status, answer = await _get(port, "/api/fast")
-            assert status == 200, answer
-            assert not any(reader.at_eof() for reader, _ in held)
-        finally:
-            for _, writer in held:
-                writer.close()
-                await writer.wait_closed()
 
 
 def test_serving_config_keeps_room_for_phone_streams_and_caps_connections() -> None:

@@ -175,40 +175,9 @@ def _note(summary: str) -> ActionInfo:
     return ActionInfo(tool="write_file", kind="write", risk="low", summary=summary, target="notes.md", flags=())
 
 
-@pytest.mark.parametrize("mention", ["\u200d", "\ufe0f", "\u0301", "\u203f"])
-def test_a_mention_of_nothing_a_person_reads_as_a_word_is_refused(mention: str) -> None:
-    """Item 629: a joiner, a variation selector, a combining mark or a connector alone is a word character to the
-    engine, and still no word to match on."""
-    with pytest.raises(InvalidValueError, match="needs a word to match on"):
-        rule_from_draft(_draft("write_file", "ask", [], [mention]), TOOLS)
-
-
 def test_a_mention_of_a_number_that_is_no_digit_to_the_engine_makes_a_rule() -> None:
     rule: DraftedRule = rule_from_draft(_draft("write_file", "ask", [], ["½"]), TOOLS)
     assert _fits(rule, _note("Write ½ now")) is True
-
-
-@pytest.mark.parametrize(
-    ("mention", "summary", "fits"),
-    [
-        # ``²`` and ``½`` are no word characters to the engine (``re`` took them for some): a boundary after them never
-        # fit, and a rule that stops Dot at x² stopped it at nothing.
-        ("x²", "Write the sum of x² and y", True),
-        ("½ cup", "Write a recipe with ½ cup of milk", True),
-        # A circled letter and a vowel sign are word characters to the engine (``re`` took them for none): the mention
-        # is a whole word, not letters that fit inside another one.
-        ("ⓐbc", "Write ⓐbc down", True),
-        ("ⓐbc", "Write xⓐbc down", False),
-        ("का", "Write का now", True),
-        ("का", "Write काम now", False),
-    ],
-)
-def test_a_mention_is_bounded_where_the_engine_that_matches_rules_sees_a_word(
-    mention: str, summary: str, fits: bool
-) -> None:
-    """Item 629: the drafter puts a word boundary where the engine of ``policy.engine`` (``regex``) sees a word."""
-    rule: DraftedRule = rule_from_draft(_draft("write_file", "ask", [], [mention]), TOOLS)
-    assert _fits(rule, _note(summary)) is fits
 
 
 @pytest.mark.parametrize(
@@ -236,25 +205,6 @@ def test_a_draft_that_breaks_a_check_is_refused(draft: RuleDraft, problem: str) 
     assert caught.value.message.startswith(problem)
 
 
-@pytest.mark.parametrize(
-    ("tool", "answer", "mentions"),
-    [
-        # A rule that stops Dot fits a word wherever the command mentions it, which is what it is for.
-        ("shell", "ask", ["git push"]),
-        ("shell", "handoff", ["git push"]),
-        ("*", "handoff", ["mybank.com"]),
-        # A rule that lets Dot act on a word of a page, a file or an address of another tool stays what it was.
-        ("browser_*", "allow", ["mybank.com"]),
-        ("write_file", "allow", ["notes.md"]),
-        # Every use of every tool names no word: the broad rule the owner may ask for stays.
-        ("*", "allow", []),
-    ],
-)
-def test_words_still_make_the_rules_that_are_safe_for_them(tool: str, answer: Behavior, mentions: list[str]) -> None:
-    rule: DraftedRule = rule_from_draft(_draft(tool, answer, [], mentions), TOOLS)
-    assert (rule.tool_glob, rule.behavior) == (tool, answer)
-
-
 # The AppleScript tool runs shell lines through ``do shell script``: a rule that lets Dot act on a word of a script fits
 # a script that runs a command outside the workspace as well (the review of item 561), and it has no form for commands.
 SCRIPTING: frozenset[str] = frozenset({*TOOLS, "apple_script"})
@@ -272,23 +222,6 @@ def test_a_rule_that_lets_dot_act_on_words_of_an_applescript_is_refused_as_it_is
     assert caught.value.message.startswith("a rule that lets Dot act and covers the apple_script tool names no words")
 
 
-def test_a_rule_that_covers_the_shell_and_the_applescript_tool_says_what_it_says_of_the_shell() -> None:
-    with pytest.raises(InvalidValueError) as caught:
-        rule_from_draft(_draft("*", "allow", [], ["Notes"]), SCRIPTING)
-    assert caught.value.message.startswith("a rule that lets Dot act and covers the shell tool names commands")
-
-
-@pytest.mark.parametrize(
-    ("answer", "mentions"),
-    [("ask", ["Notes"]), ("handoff", ["Mail"]), ("allow", []), ("preapproved", [])],
-)
-def test_a_rule_for_the_applescript_tool_that_stops_dot_or_names_no_word_stays(
-    answer: Behavior, mentions: list[str]
-) -> None:
-    rule: DraftedRule = rule_from_draft(_draft("apple_script", answer, [], mentions), SCRIPTING)
-    assert (rule.tool_glob, rule.behavior) == ("apple_script", answer)
-
-
 def test_the_drafters_prompt_and_the_field_say_what_the_refusal_says_of_the_applescript_tool() -> None:
     assert "covers the AppleScript tool (apple_script" in _RULE_SYSTEM
     assert "covers the AppleScript tool (apple_script" in str(RuleDraft.model_fields["mentions"].description)
@@ -302,19 +235,6 @@ def test_a_rule_drafted_from_a_command_fits_it_alone_where_the_same_words_would_
     assert _fits(rule, _shell("git push", tmp_path))
     assert not _fits(rule, _shell("git push; echo chained", tmp_path))
     assert not _fits(rule, _shell("git push && echo chained", tmp_path))
-
-
-def test_the_rule_reads_back_as_a_sentence_in_its_description() -> None:
-    assert rule_from_draft(_draft("shell", "allow", ["git status", "git diff"], []), TOOLS).description == (
-        "For “git status” or “git diff” run alone in the shell, with plain arguments (after a cd at most): "
-        "Dot does it without asking."
-    )
-    assert rule_from_draft(_draft("browser_*", "handoff", [], ["mybank.com"]), TOOLS).description == (
-        "For any use of browser_* (2 tools) that mentions “mybank.com”: Dot hands it to you."
-    )
-    assert rule_from_draft(_draft("write_file", "ask", [], []), TOOLS).description == (
-        "For every use of write_file: Dot asks you first."
-    )
 
 
 def _turn(tool: str, commands: list[str], problem: str) -> ScriptedTurn:

@@ -3,14 +3,9 @@ template carries its own (the prompt's part is in test_agents.py)."""
 
 from pathlib import Path
 
-from dotagent.agent.prompt import refusal_lines
 from dotagent.agent.templates import TEMPLATES, agent_file
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord
-
-
-def test_refusal_lines_drop_bullets_and_blank_lines() -> None:
-    assert refusal_lines("* one\n\n  - two  \n•three\n-\n") == ["one", "two", "three"]
 
 
 async def test_the_store_keeps_what_an_agent_never_does_until_a_change_names_it(tmp_path: Path) -> None:

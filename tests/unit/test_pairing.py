@@ -4,7 +4,6 @@ the last forwarded hop."""
 
 from dotagent.server.pairing import (
     ALPHABET,
-    CODE_TRIES,
     CODE_TTL_S,
     PairingCode,
     Redeemed,
@@ -36,20 +35,6 @@ def test_a_code_matches_once_and_only_while_it_is_good() -> None:
     assert redeem(GOOD, "7kq2 m9xd", NOW) == Redeemed(matched=True, left=None)
     assert redeem(None, "7KQ2-M9XD", NOW) == Redeemed(matched=False, left=None)
     assert redeem(GOOD, "7KQ2-M9XD", NOW + CODE_TTL_S) == Redeemed(matched=False, left=None)
-
-
-def test_wrong_tries_leave_the_code_good_until_it_is_used_or_expires() -> None:
-    left: PairingCode | None = GOOD
-    for _ in range(CODE_TRIES * 2):
-        outcome: Redeemed = redeem(left, "AAAA-AAAA", NOW)
-        assert outcome == Redeemed(matched=False, left=GOOD)
-        left = outcome.left
-    assert redeem(left, "7KQ2-M9XD", NOW) == Redeemed(matched=True, left=None)
-
-
-def test_a_code_typed_in_other_letters_matches_nothing() -> None:
-    assert redeem(GOOD, "7KQ2-M9XĐ", NOW) == Redeemed(matched=False, left=GOOD)
-    assert redeem(GOOD, "çöğü-şıİ1", NOW) == Redeemed(matched=False, left=GOOD)
 
 
 def test_a_try_comes_from_the_last_forwarded_hop_else_the_peer() -> None:

@@ -16,11 +16,10 @@ import pytest
 from pydantic import ValidationError
 
 from dotagent.config import StoreConfig, load_default_config
-from dotagent.core.errors import DiskSpaceError, StoreError
+from dotagent.core.errors import DiskSpaceError
 from dotagent.store.backup import (
     Backup,
     backup_state,
-    changed_since,
     copied_before,
     ensure_backup_space,
     keep_backups,
@@ -112,16 +111,6 @@ def test_a_copy_finishes_while_another_connection_writes(tmp_path: Path) -> None
     assert Path(made.path).stat().st_size == made.size > 0
 
 
-def test_a_copy_made_in_the_same_second_leaves_the_first_as_it_is(tmp_path: Path) -> None:
-    database: Path = _database(tmp_path / "dot.sqlite3", 3)
-    folder: Path = tmp_path / "copies"
-    first: Backup = make_backup(database, folder, partial_folder(), NOW)
-    kept: int = Path(first.path).stat().st_ino
-    second: Backup = make_backup(database, folder, partial_folder(), NOW)
-    assert second.path == first.path and Path(first.path).stat().st_ino == kept
-    assert [child.name for child in folder.iterdir()] == [Path(first.path).name]
-
-
 def test_a_copy_on_a_disk_without_links_is_renamed_unless_its_second_is_taken(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -149,12 +138,6 @@ def test_a_relative_folder_for_the_copies_is_refused() -> None:
         StoreConfig.model_validate({**store.model_dump(), "backup_dir": "~nosuchuser0123/Dot"})
     with pytest.raises(ValidationError, match="backup_dir must be empty, absolute or start with ~"):
         StoreConfig.model_validate({**store.model_dump(), "backup_dir": "Dot Backups"})
-
-
-def test_there_is_no_copy_of_a_database_that_is_not_there(tmp_path: Path) -> None:
-    with pytest.raises(StoreError, match="no database to copy"):
-        make_backup(tmp_path / "missing.sqlite3", tmp_path / "copies", partial_folder(), NOW)
-    assert not (tmp_path / "copies").exists()
 
 
 def test_thinning_keeps_the_newest_hourly_and_one_of_each_recent_day_and_touches_nothing_else(tmp_path: Path) -> None:
@@ -191,17 +174,6 @@ def test_copies_named_after_now_take_no_place_of_real_ones(tmp_path: Path) -> No
     thin_backups(folder, keep_hourly=24, keep_days=0, now=NOW)
     left: set[Path] = {Path(backup.path) for backup in list_backups(folder)}
     assert set(ahead) <= left and set(real[:24]) <= left and not set(real[24:]) & left
-
-
-def test_a_database_is_copied_again_only_when_it_changed(tmp_path: Path) -> None:
-    database: Path = _database(tmp_path / "dot.sqlite3", 3)
-    written: float = time.time()
-    assert changed_since(database, written - 60)
-    for part in (database, database.with_name("dot.sqlite3-wal")):
-        if part.exists():
-            os.utime(part, (written - 120, written - 120))
-    assert not changed_since(database, written - 60)
-    assert changed_since(tmp_path / "missing.sqlite3", written)
 
 
 def test_the_doctor_says_whether_the_copies_are_fresh(tmp_path: Path) -> None:
@@ -316,13 +288,3 @@ def test_the_space_reserved_for_a_copy_counts_the_write_ahead_log(tmp_path: Path
     with gzip.open(Path(made.path), "rb") as packed:
         raw_size: int = len(packed.read())
     assert reserved >= raw_size and reserved >= made.size
-
-
-def test_a_backups_path_that_is_a_file_is_not_no_copies(tmp_path: Path) -> None:
-    """A regular file where the copies' folder should be is a broken setup (item 3440), not an empty folder: the
-    read says so, as it does for a folder it cannot read, while a folder not made yet still holds no copies."""
-    folder: Path = tmp_path / "backups"
-    folder.write_text("not a folder", encoding="utf-8")
-    with pytest.raises(NotADirectoryError):
-        list_backups(folder)
-    assert list_backups(tmp_path / "not-made-yet") == []

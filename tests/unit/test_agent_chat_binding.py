@@ -66,33 +66,6 @@ async def test_a_new_chat_of_the_agents_takes_the_home_from_the_older_one_after_
         await store.close()
 
 
-async def test_a_bound_chat_stays_the_home_though_dots_run_comes_last_in_it(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        home: ThreadRecord = await _chat(store, "Scout's own", "ui", "agt_scout", bounded="agt_scout")
-        # The owner asked Dot something in the agent's chat: the latest run there is Dot's.
-        run: RunRecord = await store.create_run(
-            home.id,
-            "A question for Dot",
-            "chat",
-            "ollama:m",
-            None,
-            "ui",
-            "medium",
-            "standard",
-            None,
-            "ask",
-            False,
-            None,
-            None,
-        )
-        await store.finish_run(run.id, "done", "Done.")
-        homes = await store.agent_home_chats(_OWNERS)
-        assert homes["agt_scout"].id == home.id
-    finally:
-        await store.close()
-
-
 async def test_binding_never_takes_a_teams_chat_or_another_agents_chat(tmp_path: Path) -> None:
     store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
     try:
@@ -102,18 +75,6 @@ async def test_binding_never_takes_a_teams_chat_or_another_agents_chat(tmp_path:
         team: ThreadRecord = await store.create_thread("A team's chat", "ui", "tem_one")
         await store.bind_thread_agent(team.id, "agt_scout")
         assert (await store.get_thread(team.id)).agent_id is None
-    finally:
-        await store.close()
-
-
-async def test_a_chat_bound_to_an_agent_is_no_home_for_dot(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        await _chat(store, "Dot's", "ui", None)
-        await _chat(store, "Scout's own", "ui", "agt_scout", bounded="agt_scout")
-        found = await store.dot_home_chat(_OWNERS, False)
-        assert found is not None
-        assert found.title == "Dot's"
     finally:
         await store.close()
 

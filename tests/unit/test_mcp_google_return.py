@@ -96,18 +96,6 @@ async def test_any_other_answer_does_not_say_the_address_is_missing(status: int,
     assert len(seen) == 1
 
 
-async def test_no_answer_in_time_is_not_a_missing_address(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(google_return, "PROBE_TIMEOUT_S", 0.01)
-
-    async def never(_request: httpx.Request) -> httpx.Response:
-        await asyncio.Event().wait()
-        raise AssertionError("the request was not given up")
-
-    found: McpGoogleReturn | None = await _asked(httpx.MockTransport(never), LINK)
-
-    assert found == McpGoogleReturn(address=RETURN, clients_page=GOOGLE_CLIENTS_PAGE, refused=False)
-
-
 async def test_a_connection_that_fails_is_not_a_missing_address() -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)

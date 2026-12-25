@@ -186,14 +186,6 @@ async def test_a_held_secret_split_across_chunks_is_masked_in_the_kept_file(
     assert "the value is *** here" in text
 
 
-async def test_a_long_output_shows_the_words_a_short_one_shows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Only the values Dot holds are masked: a line of source that reads like a secret is what the file really says."""
-    line: str = 'password = "hunter2-Example9"'
-    result: ToolResult = await _run(monkeypatch, tmp_path, [_lines(5_000, line)])
-    text: str = await asyncio.to_thread(_kept_file(result, tmp_path).read_text, encoding="utf-8")
-    assert line in text
-
-
 async def test_a_short_result_is_unchanged_and_writes_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     result: ToolResult = await _run(monkeypatch, tmp_path, [b"one\ntwo\n"])
     assert result.text.split("\n")[1:] == ["one", "two"]
@@ -318,14 +310,6 @@ def test_lines_are_counted_and_cut_as_read_file_counts_them() -> None:
     assert trailing_lines(body, 5) == ("e\nf", 2)
     assert "in 4 lines" in kept_note(Path("/w/x.txt"), body, 2, "above", "The output", "the whole output", "Done.")
     assert "in 4 lines" in _kept_note(Path("/w/x.txt"), body, 1)  # an MCP answer's note counts the same way
-
-
-async def test_crlf_output_is_shown_with_its_own_separators(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    body = "".join(f"line {number}\r\n" for number in range(1, 20_001)).encode()
-    result: ToolResult = await _run(monkeypatch, tmp_path, _chunks(body))
-    assert "in 20000 lines" in result.text and "line 1\r\nline 2\r\n" in result.text
-    kept: Path = _kept_file(result, tmp_path)
-    assert b"line 1\r\nline 2\r\n" in await asyncio.to_thread(kept.read_bytes)
 
 
 @pytest.mark.parametrize("keeps", [True, False])

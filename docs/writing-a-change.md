@@ -21,6 +21,10 @@ it took. A change is good when its cause was found, nothing else moved, and anot
 - Look where the fault lives, as the owner meets it. The first test of item 4031 read a browser's start switches, while
   what it guarded against came in later, over the connection: it would have stayed green for ever.
 - Wait for the event itself, never for a number of seconds.
+- A test earns its place by the mistake it alone would notice: name that mistake before you write it. One for what broke
+  and one for what must not break is often all. Not worth writing: a test that cannot fail, that says a constant or a
+  type again, that tries a library, that checks that something removed is still gone, or a row beside five that take the
+  same branch. Item 4239 took hundreds of these out.
 - When the change is done, take its sources out once (`git diff origin/main -- <the changed sources> > <file>`,
   `git apply -R <file>`), and the test must fail for the reason you fix, not for a missing name. Then put them back.
 

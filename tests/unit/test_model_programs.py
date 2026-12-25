@@ -10,9 +10,6 @@ from dotagent.claude_code.cut import resume_refused
 from dotagent.claude_code.env import claude_env
 from dotagent.claude_code.run import ended_clean
 from dotagent.claude_code.stream import limit_said
-from dotagent.claude_code.versions import CLAUDE_VERSIONS, verdict_of
-from dotagent.codemode.tool import description_for
-from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.llm.types import ImageData, ToolCall
 from dotagent.opencode import bridge
@@ -38,12 +35,6 @@ def test_the_programs_environment_does_not_override_the_run(tmp_path: Path) -> N
     given: dict[str, str] = claude_env(owners, tmp_path)
     assert not set(owners) - {"PATH"} & set(given)
     assert given["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
-
-
-def test_a_program_too_old_for_dots_command_line_is_refused() -> None:
-    # --permission-prompts, which every run passes, is in the program from 2.1.259.
-    assert verdict_of((2, 1, 258), CLAUDE_VERSIONS).support == "broken"
-    assert verdict_of((2, 1, 259), CLAUDE_VERSIONS).support == "graceful"
 
 
 def test_a_full_context_is_not_told_as_a_spent_plan() -> None:
@@ -117,11 +108,6 @@ def test_the_free_models_that_learn_are_marked() -> None:
 def test_a_run_without_dots_file_tools_is_not_told_of_them() -> None:
     assert "edit_file" not in _work_text("full", ["shell"]) and "edit_file" not in _work_text("lean", ["shell"])
     assert "edit_file" in _work_text("full", ["shell", "edit_file", "write_file"])
-
-
-def test_code_is_told_what_it_cannot_call() -> None:
-    told: str = description_for(load_default_config().code)
-    assert "wait_until" in told and "import read_file" not in told
 
 
 def test_a_reply_that_stopped_at_a_full_context_is_cut_short() -> None:

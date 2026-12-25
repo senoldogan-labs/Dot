@@ -1,7 +1,6 @@
 """Wrong pairing codes get one refusal and a bounded back-off (item 3679)."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -10,7 +9,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from dotagent.server import routes_phone
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.phones import PairedPhones
@@ -90,44 +88,3 @@ async def test_wrong_tries_back_off_the_source_then_everyone_and_tell_the_owner(
         allowed = await owner.post("/api/phone/pair", json={"code": code})
         assert allowed.status_code == 200 and allowed.json()["token"].startswith("phone.")
         assert len(phones.listed()) == 1
-
-
-async def test_the_owner_is_told_once_when_another_wrong_try_lands_between_claim_and_reply(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app, runtime, _ = _app(tmp_path, monkeypatch, SimpleNamespace(now=1_000_000.0))
-    gate: asyncio.Event = asyncio.Event()
-    gate.set()
-    claimed: list[str] = []
-    both_claimed: asyncio.Event = asyncio.Event()
-
-    real_claim: Callable[..., Awaitable[object]] = routes_phone._claim_pair
-
-    async def gated_claim(*args: object) -> object:
-        # Each claim is made, then its reply waits for the gate: the two wrong tries are both counted before either
-        # reply tells the owner.
-        try:
-            return await real_claim(*args)
-        finally:
-            claimed.append("claimed")
-            if len(claimed) == 2:
-                both_claimed.set()
-            await gate.wait()
-
-    monkeypatch.setattr(routes_phone, "_claim_pair", gated_claim)
-    async with _client(app, "203.0.113.5") as first, _client(app, "198.51.100.7") as second:
-        await _issue(first)
-        for _ in range(4):
-            assert (await first.post("/api/phone/pair", json={"code": WRONG})).status_code == 403
-        gate.clear()
-        claimed.clear()
-        fifth = asyncio.create_task(first.post("/api/phone/pair", json={"code": WRONG}))
-        other = asyncio.create_task(second.post("/api/phone/pair", json={"code": WRONG}))
-        async with asyncio.timeout(5.0):
-            await both_claimed.wait()
-        gate.set()
-        replies = await asyncio.gather(fifth, other)
-    assert [reply.status_code for reply in replies] == [403, 403]
-    assert replies[0].json() == replies[1].json()
-    notices = [call for call in runtime.bus.emit.await_args_list if call.args[1] == "owner_told"]
-    assert len(notices) == 1

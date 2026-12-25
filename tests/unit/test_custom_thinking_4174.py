@@ -206,13 +206,6 @@ def _messages_wanting_adaptive(body: JsonObject) -> str | None:
     return None
 
 
-def test_the_thinking_settings_are_off_by_default() -> None:
-    config: CustomProviderConfig = CustomProviderConfig.model_validate(
-        {"base_url": "https://api.acme.example/v1", "protocol": "chat", "models": [{"id": "m-2"}]}
-    )
-    assert (config.replay_reasoning, config.adaptive_thinking) == (False, False)
-
-
 async def test_a_strict_chat_server_runs_two_steps_without_reasoning_sent_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -284,18 +277,6 @@ async def test_a_strict_messages_server_runs_two_steps_on_the_plain_switch(
         thinking: JsonValue = body["thinking"]
         assert isinstance(thinking, dict) and thinking["type"] == "enabled"
         assert "output_config" not in body
-
-
-async def test_a_strict_messages_server_at_off_gets_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: _Seen = _Seen()
-    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, _strict_messages)
-    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS, {})
-    try:
-        await provider.complete(_request(_plain(), "off"), _discard)
-    finally:
-        await provider.aclose()
-    assert seen.bodies[0]["thinking"] == {"type": "disabled"}
-    assert "output_config" not in seen.bodies[0]
 
 
 @pytest.mark.parametrize(
@@ -375,29 +356,6 @@ async def test_a_single_label_is_sent_as_the_owner_wrote_it_on_the_plain_switch(
         await provider.aclose()
     assert seen.bodies[0]["thinking"] == thinking
     assert "output_config" not in seen.bodies[0]
-
-
-@pytest.mark.parametrize(
-    ("label", "thinking", "output_config"),
-    [
-        ("off", {"type": "disabled"}, None),
-        ("max", {"type": "adaptive"}, {"effort": "max"}),
-    ],
-)
-async def test_a_single_label_is_sent_as_the_owner_wrote_it_with_adaptive_thinking(
-    monkeypatch: pytest.MonkeyPatch, label: str, thinking: JsonObject, output_config: JsonObject | None
-) -> None:
-    seen: _Seen = _Seen()
-    _served(monkeypatch, (_MESSAGES_STEP_TWO,), seen, lambda body: None)
-    provider: CustomProvider = _provider(
-        "messages", {"id": "m-2", "thinking": True, "efforts": [label]}, {"adaptive_thinking": True}
-    )
-    try:
-        await provider.complete(_request(_plain(), "medium"), _discard)
-    finally:
-        await provider.aclose()
-    assert seen.bodies[0]["thinking"] == thinking
-    assert seen.bodies[0].get("output_config") == output_config
 
 
 async def test_no_temperature_goes_beside_adaptive_thinking_that_is_on(

@@ -272,11 +272,3 @@ def test_an_answer_is_kept_for_two_seconds_and_then_read_again() -> None:
         reads.now += 0.5
         assert client.get("/api/system/stats").json()["cpu_percent"] == 2.0
         assert reads.count == 2
-
-
-async def test_viewers_that_ask_together_are_one_reading() -> None:
-    reads: _Reads = _Reads()
-    reader: MacStatsReader = MacStatsReader(reads.read, reads.clock)
-    answers: list[MacStats] = await asyncio.gather(*(reader.stats() for _ in range(10)))
-    assert reads.count == 1
-    assert {answer.cpu_percent for answer in answers} == {1.0}

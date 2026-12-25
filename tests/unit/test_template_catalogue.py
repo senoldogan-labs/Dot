@@ -24,10 +24,8 @@ from dotagent.agent.template_profile import (
 from dotagent.agent.templates import BROWSER_TOOLS, MAILBOX_TOOLS, TEMPLATES, TEXT_TOOLS, WEB_TOOLS
 from dotagent.config import load_default_config
 from dotagent.core.errors import InvalidValueError, NotFoundError
-from dotagent.core.text import redact_known
 from dotagent.scheduler.timing import plan_cron
 from dotagent.server.views import ScheduleCreateRequest
-from dotagent.store.models import REFUSES_CHARS
 
 # The two collections, their pinned commits and licences.
 SOURCES: dict[str, tuple[str, str, str]] = {
@@ -36,8 +34,6 @@ SOURCES: dict[str, tuple[str, str, str]] = {
 }
 # What a catalogue bot may be made with: the sets a template from outside Dot draws on.
 ALLOWED: frozenset[str] = frozenset({*TEXT_TOOLS, *WEB_TOOLS, *BROWSER_TOOLS, *MAILBOX_TOOLS, "calendar_events"})
-# What only Grok Bot has, which no catalogue text may still say.
-GROK_ONLY: tuple[str, ...] = ("Grok", "/workspace", "Share as Template", "Week one is L1", "shared computer", "Plugins")
 NOTICE: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent" / "agent" / "LICENSE-template-catalogue.txt"
 
 
@@ -82,18 +78,6 @@ def test_a_catalogue_bot_is_made_with_the_tools_its_job_leans_on_and_never_a_ter
         assert set(TEXT_TOOLS) <= set(template.tools), template.id
         assert set(template.tools) <= ALLOWED, f"{template.id}: {sorted(set(template.tools) - ALLOWED)}"
         assert template.needs, template.id
-
-
-def test_every_template_works_from_instructions_in_dots_words() -> None:
-    for template in catalogue():
-        assert len(template.instructions.split()) >= 80, template.id
-        assert 0 < len(template.role) <= 120, template.id
-        assert 0 < len(template.name) <= 60, template.id
-        for said in GROK_ONLY:
-            assert said not in template.instructions, f"{template.id} says {said!r}"
-        assert redact_known(template.instructions, ()) == template.instructions, template.id
-        assert len("\n".join(template.refuses)) <= REFUSES_CHARS, template.id
-        assert template.questions == (), template.id
 
 
 def test_a_template_that_suggests_a_schedule_carries_it_whole() -> None:

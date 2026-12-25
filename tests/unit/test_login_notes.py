@@ -7,17 +7,6 @@ from dotagent.vault.items import MOST_NOTES_CHARS
 HEADER: str = "Made by Dot for a new account on 2026-11-21."
 
 
-def test_the_earlier_passwords_of_the_old_notes_are_kept_and_the_one_that_stood_is_added() -> None:
-    first: str = "Made by Dot for a new account on 2026-11-01.\nReplaced on 2026-11-02, its earlier password: p1\n"
-    notes: str = _replaced_notes(HEADER, first + "Replaced on 2026-11-03, its earlier password: p2", "p3", "2026-11-21")
-    assert notes.splitlines() == [
-        HEADER,
-        "Replaced on 2026-11-02, its earlier password: p1",
-        "Replaced on 2026-11-03, its earlier password: p2",
-        "Replaced on 2026-11-21, its earlier password: p3",
-    ]
-
-
 def test_notes_of_the_first_replace_that_kept_its_line_after_the_header_are_read_too() -> None:
     old: str = "Made by Dot for a new account on 2026-11-01. Replaced on 2026-11-02, its earlier password: p1"
     notes: str = _replaced_notes(HEADER, old, "p2", "2026-11-21")

@@ -4,7 +4,6 @@ model cannot answer for a while, and how that is told to the model."""
 import re
 
 from dotagent.agent.helpers import Roster, Unavailable, roster_for, roster_text, unavailable_text
-from dotagent.config import AppConfig, ModelsConfig, load_default_config
 from dotagent.core.errors import (
     MissingSecretError,
     ProviderAccessError,
@@ -15,7 +14,6 @@ from dotagent.core.errors import (
     ProviderTransportError,
 )
 from dotagent.core.text import until_text
-from dotagent.evals.runner import eval_config
 from dotagent.llm.router import MAX_PAUSE_S, Pause, pause_for
 
 NOW: float = 1_800_000_000.0
@@ -104,15 +102,6 @@ def test_the_model_reads_which_helpers_can_answer_and_until_when_the_others_cann
 def test_the_end_of_a_pause_is_a_time_of_day_today_and_a_date_later() -> None:
     assert re.fullmatch(r"\d{2}:\d{2}", until_text(NOW, NOW))
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", until_text(NOW + 3 * 86_400, NOW))
-
-
-def test_an_eval_run_has_no_helper_or_standby_model_of_the_owner() -> None:
-    owner: AppConfig = load_default_config()
-    models: ModelsConfig = owner.models.model_copy(
-        update={"helpers": ["anthropic:claude-opus-5-5"], "standby": ["openai:gpt-5.5"]}
-    )
-    measured: AppConfig = eval_config(owner.model_copy(update={"models": models}))
-    assert (measured.models.helpers, measured.models.standby) == ([], [])
 
 
 def test_opencodes_agent_and_the_claude_plan_stand_by_for_nothing() -> None:

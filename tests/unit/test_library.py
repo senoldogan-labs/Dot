@@ -161,28 +161,6 @@ async def test_a_pin_stands_on_the_file_it_was_put_on_and_not_on_its_namesake(tm
         await store.close()
 
 
-async def test_library_keeps_a_chats_tasks_and_leaves_out_a_helpers_chat(tmp_path: Path) -> None:
-    store = await Store.open(tmp_path / "db", tmp_path / "images")
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    try:
-        chat = await _run(store, "Here", "ui")
-        lane = await store.create_lane(chat.thread_id, "A task", 3)
-        assert lane is not None
-        task = await _run_in(store, lane.id, None)
-        helper = await _run_in(store, (await store.create_thread("A helper", "delegate")).id, chat.id)
-        await _wrote(store, task.id, workspace / "task.txt")
-        await _wrote(store, helper.id, workspace / "helper.txt")
-        for run in (chat, task, helper):
-            await store.end_run(run.id, "done", "Done.", {})
-
-        async with _library(store, workspace, tmp_path) as client:
-            listed = (await client.get("/api/library")).json()
-            assert [(item["name"], item["thread_title"]) for item in listed["items"]] == [("task.txt", "A task")]
-    finally:
-        await store.close()
-
-
 async def test_library_reads_only_the_chats_that_can_reach_into_the_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

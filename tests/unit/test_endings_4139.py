@@ -84,15 +84,6 @@ def test_chat_a_content_filter_with_words_and_a_call_goes_on_with_the_words() ->
     assert filtered_stop(reply, "custom:m", {"custom:m"}) is not None
 
 
-def test_chat_a_nameless_call_is_a_call_not_a_dead_reply() -> None:
-    reply = _chat(
-        {"delta": {"content": "words", "tool_calls": [{"index": 0, "id": "c1", "function": {"arguments": "{}"}}]}},
-        {"delta": {}, "finish_reason": "tool_calls"},
-    )
-    assert [call.name for call in reply.tool_calls] == [NAMELESS_CALL]
-    assert reply.text == "words"
-
-
 def _responses(*events: JsonObject) -> ModelReply:
     return _reply(responses_codec(classify_generic), [_event(event) for event in events])
 
@@ -137,14 +128,6 @@ def test_responses_a_wordless_refusal_part_beside_a_call_wins() -> None:
     assert (reply.finish, reply.raw_finish) == ("other", "refusal")
 
 
-def test_responses_a_content_filter_with_words_and_a_call_goes_on_with_the_words() -> None:
-    message: JsonObject = {"type": "message", "content": [{"type": "output_text", "text": "What I found."}]}
-    reply = _responses(_terminal("response.incomplete", [message, _FUNCTION_CALL], "content_filter"))
-    assert reply.tool_calls == ()
-    assert reply.text == "What I found."
-    assert filtered_stop(reply, "custom:m", ()) is None
-
-
 def test_responses_a_content_filter_with_no_words_is_the_filters_stop() -> None:
     reply = _responses(_terminal("response.incomplete", [_FUNCTION_CALL], "content_filter"))
     assert reply.tool_calls == ()
@@ -187,11 +170,6 @@ def test_messages_a_content_filter_with_no_words_is_the_filters_stop() -> None:
     assert reply.filtered_in_silence
 
 
-def test_messages_a_nameless_call_is_a_call() -> None:
-    reply = _messages("tool_use", name="")
-    assert [call.name for call in reply.tool_calls] == [NAMELESS_CALL]
-
-
 def _ollama(chunk: JsonObject) -> ModelReply:
     state: StreamState = initial_state("m")
     state, _deltas = apply_chunk(state, chunk, {})
@@ -204,18 +182,6 @@ def test_ollama_a_content_filter_with_no_words_is_the_filters_stop() -> None:
     assert reply.tool_calls == ()
     assert (reply.finish, reply.raw_finish) == ("other", "content_filter")
     assert reply.filtered_in_silence
-
-
-def test_ollama_a_nameless_call_is_a_call_not_a_dead_reply() -> None:
-    reply = _ollama(
-        {
-            "message": {"content": "words", "tool_calls": [{"function": {"arguments": {}}}]},
-            "done": True,
-            "done_reason": "stop",
-        }
-    )
-    assert [call.name for call in reply.tool_calls] == [NAMELESS_CALL]
-    assert reply.text == "words"
 
 
 def test_ollama_a_content_filter_with_words_and_a_call_goes_on_with_the_words() -> None:

@@ -24,12 +24,6 @@ def test_values_that_overlap_are_masked_as_one_under_the_longest() -> None:
     assert _masked("<aaaaa>", ("aa",), ()) == "<[vault]>"
 
 
-def test_values_apart_keep_their_own_masks_and_the_text_between_them() -> None:
-    assert _masked(f"{_PIN} and {_COOKIE}, {_PIN}.", (_PIN,), (_COOKIE,)) == "[vault] and [hidden], [vault]."
-    assert _masked(f"{_PIN}{_PIN}", (_PIN,), ()) == "[vault][vault]"
-    assert _masked("nothing here", (_PIN,), (_COOKIE,)) == "nothing here"
-
-
 _MARKED: str = "pa=ss/wörd'9+şifre"
 
 
@@ -66,11 +60,6 @@ def test_a_value_with_blanks_quotes_and_signs_of_an_escape_is_found_in_mixed_esc
         "a &quot;b&quot; %2541&amp;amp;c&#61;%C3%B6",
     ):
         assert mask_values(f"<{written}>", (held,), "***", 3) == "<***>", written
-
-
-def test_a_text_without_the_value_is_left_as_it_was_written() -> None:
-    for text in ("100%25 &#33; &nbsp; &copy; &#0; &#9999999; &", "%c5%9F \\u00F6 &amp;"):
-        assert mask_values(text, (_MARKED,), "***", 3) == text
 
 
 def test_the_mask_is_the_longest_values_though_a_run_of_shorter_ones_is_longer() -> None:

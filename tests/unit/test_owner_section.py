@@ -6,31 +6,14 @@ loads, and those lines are dropped.
 from pathlib import Path
 
 from dotagent.agent.prompt import AgentBrief, build_system_prompt, collect_prompt_inputs
-from dotagent.memory.service import EMPTY_OWNER, OWNER_MARK, OwnerSection, owner_prompt_lines, set_owner_lines
+from dotagent.memory.service import OWNER_MARK, OwnerSection, owner_prompt_lines, set_owner_lines
 from dotagent.store.db import Store
-
-
-def test_the_owners_own_lines_are_marked_and_never_checked() -> None:
-    """They are the owner's words, kept as they are: what a habit may not hold, an owner may write."""
-    own: tuple[str, ...] = ("Mail me at ada@example.org.", "My notes are in /Users/ada/notes.")
-    section: OwnerSection = OwnerSection(owner_lines=own, updated_at=1.0)
-    assert owner_prompt_lines(section) == tuple(f"{OWNER_MARK} {line}" for line in own)
 
 
 def test_a_site_the_owner_writes_by_its_domain_stands_as_they_wrote_it() -> None:
     """The owner's own lines are never checked (the memory doc says so): their domain stays, marked as theirs."""
     own: str = "I read the news on bbc.co.uk and my code is on github.com."
     assert owner_prompt_lines(OwnerSection(owner_lines=(own,), updated_at=1.0)) == (f"{OWNER_MARK} {own}",)
-
-
-def test_a_section_stored_with_lines_of_dots_reads_without_them() -> None:
-    """Before item 2726 the nightly reflection wrote ``dot_lines``: a section stored so still loads, and they are
-    not handed to a run."""
-    stored: str = '{"dot_lines": ["Works late."], "owner_lines": ["I read Turkish."], "updated_at": 5.0}'
-    section: OwnerSection = OwnerSection.model_validate_json(stored)
-    assert section == OwnerSection(owner_lines=("I read Turkish.",), updated_at=5.0)
-    assert owner_prompt_lines(section) == (f"{OWNER_MARK} I read Turkish.",)
-    assert EMPTY_OWNER.owner_lines == ()
 
 
 async def test_the_owners_lines_are_saved_whole_and_the_time_never_goes_back(tmp_path: Path) -> None:

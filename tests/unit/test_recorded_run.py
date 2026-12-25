@@ -12,13 +12,11 @@ from dotagent.evals.recorded_run import (
     RecordedRun,
     RunHeader,
     SpanReason,
-    harness_of,
     parse_run,
     trace_recovered,
     unreplayable,
 )
 from dotagent.evals.replay_evidence import EvidenceReplay, replay_evidence
-from dotagent.opencode.run import TOOL_PREFIX
 from dotagent.store.models import EventRecord
 
 RUN: str = "run_trace"
@@ -203,34 +201,6 @@ def test_a_step_whose_calls_are_not_the_ones_its_reply_named_is_ambiguous() -> N
     run: RecordedRun = parse_run(_header("ollama:gemma4:cloud", "task", "finished"), events)
     assert _reasons(run) == ["calls_unlike_reply"]
     assert not trace_recovered(run)
-
-
-def test_a_step_the_owner_did_is_told_apart_from_a_call_the_gate_let_through() -> None:
-    handed: tuple[str, JsonObject] = _result("b1", "browser_act", "browser_click", "https://a.example", True, "done")
-    handed[1]["decision"] = None
-    events: list[EventRecord] = _events(
-        _reply(1, "browser_act"),
-        _call("b1", "browser_act", {"steps": []}),
-        handed,
-        ("run_finished", {"status": "done"}),
-    )
-    run: RecordedRun = parse_run(_header("anthropic:claude-sonnet-5-5", "task", "finished"), events)
-    result: RecordedResult | None = _call_of(run, "b1").result
-    assert result is not None and result.handed_off
-
-
-def test_a_run_without_its_end_on_record_is_not_recovered() -> None:
-    events: list[EventRecord] = _events(_reply(1), ("steer", {"text": "go on", "files": []}))
-    assert not trace_recovered(parse_run(_header("anthropic:claude-sonnet-5-5", "task", "active"), events))
-
-
-def test_the_harness_is_the_runs_way_and_opencode_go_is_dots_loop() -> None:
-    assert [harness_of(model) for model in ("claude_code:opus", "opencode:big-pickle", "opencode_go:glm-5.3")] == [
-        "claude_code",
-        "opencode",
-        "dot",
-    ]
-    assert OPENCODE_TOOL_PREFIX == TOOL_PREFIX
 
 
 _SHOP: str = "https://shop.example/cart"

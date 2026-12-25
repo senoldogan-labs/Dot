@@ -33,13 +33,6 @@ def _flags_at(x: float, y: float) -> tuple[str, ...]:
     return combine_assessments([assess_step(step, None, None), *found]).flags
 
 
-def test_the_smallest_box_under_the_pixel_is_the_element_clicked() -> None:
-    lines = parse_snapshot(PAGE)
-    assert refs_at_point(lines, 160, 310) == ("e3",)
-    assert refs_at_point(lines, 120, 120) == ("e2",)
-    assert refs_at_point(lines, 900, 900) == ()
-
-
 def test_a_part_of_a_button_presses_the_button() -> None:
     assert refs_at_point(parse_snapshot(PAGE), 315, 315) == ("e5",)
     assert "financial" in _flags_at(315, 315)
@@ -57,10 +50,6 @@ def test_an_iframes_boxes_count_from_where_the_frame_stands() -> None:
 
 def test_a_click_at_a_paying_buttons_pixel_is_a_payment() -> None:
     assert "financial" in _flags_at(160, 310)
-
-
-def test_a_click_where_nothing_is_drawn_is_judged_as_before() -> None:
-    assert "financial" not in _flags_at(900, 900)
 
 
 def test_a_pixel_step_after_one_that_may_move_the_page_is_sent_back() -> None:

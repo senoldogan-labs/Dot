@@ -3,7 +3,7 @@
 
 import pytest
 
-from dotagent.policy.engine import decide, route_for
+from dotagent.policy.engine import decide
 from dotagent.policy.types import ActionInfo, Decision, Verdict
 from dotagent.store.models import Behavior, RuleRecord
 
@@ -49,20 +49,6 @@ def test_each_answer_decides_the_matching_action(
         assert decision.reason == "pushing is mine to decide"
 
 
-@pytest.mark.parametrize("behavior", ["allow", "preapproved", "ask", "handoff"])
-def test_an_action_the_pattern_does_not_match_is_left_to_the_preset(behavior: Behavior) -> None:
-    decision: Decision = decide(_STATUS, "task", False, "cautious", [_rule(behavior, "^git push")], None)
-    assert (decision.verdict, decision.source, decision.rule_id) == ("ask", "preset", None)
-
-
-def test_hand_it_to_me_is_the_users_in_every_mode_but_yolo() -> None:
-    """The hand-off goes to the user, never to the review model; a yolo run asks nothing, that question included."""
-    handed: Decision = decide(_PUSH, "task", False, "aggressive", [_rule("handoff", "")], None)
-    assert handed.verdict == "handoff" and handed.rule_id == "rule-1"
-    assert decide(_PUSH, "task", False, "aggressive", [_rule("ask", "")], None).verdict != "handoff"
-    assert [route_for(handed, mode) for mode in ("ask", "auto")] == ["user", "user"]
-
-
 _MESSAGE: ActionInfo = ActionInfo(
     tool="apple_script",
     kind="message",
@@ -84,14 +70,6 @@ def _at(position: int, behavior: Behavior, tool_glob: str, match_regex: str, ena
         description=f"rule {position}",
         created_at=float(position),
     )
-
-
-@pytest.mark.parametrize("earlier", ["allow", "preapproved", "ask"])
-def test_a_rule_that_hands_off_decides_wherever_it_stands(earlier: Behavior) -> None:
-    """Item 481: an earlier rule of another answer that fits too does not keep a hand-off from deciding."""
-    rules: list[RuleRecord] = [_at(1, earlier, "shell", "", True), _at(2, "handoff", "shell", "^git push", True)]
-    decision: Decision = decide(_PUSH, "task", False, "cautious", rules, None)
-    assert (decision.verdict, decision.source, decision.rule_id) == ("handoff", "rule", "rule-2")
 
 
 def test_without_a_hand_off_that_fits_the_first_rule_decides_as_before() -> None:

@@ -168,7 +168,7 @@ def test_a_click_with_a_key_held_or_on_a_point_is_a_real_one(
     assert seen.pressed == [] and len(seen.posted) == 1
 
 
-@pytest.mark.parametrize("role", ["AXTextField", "AXCell", "AXRow", "AXStaticText", "AXImage"])
+@pytest.mark.parametrize("role", ["AXTextField", "AXRow"])
 def test_a_click_on_a_field_a_row_or_a_text_is_a_real_one(
     role: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

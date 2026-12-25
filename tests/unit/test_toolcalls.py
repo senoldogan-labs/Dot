@@ -17,10 +17,6 @@ def _call(name: str, **arguments: str) -> ToolCall:
     return ToolCall(id="c1", name=name, arguments=dict(arguments))
 
 
-def test_a_call_passes_with_its_tool_and_its_arguments() -> None:
-    assert judge(_EDIT, _call("edit_file", path="a", old="buy milk", new="buy oat milk")) == (True, "")
-
-
 def test_a_call_fails_for_another_tool_a_forbidden_one_or_none() -> None:
     assert judge(_EDIT, None) == (False, "no call that does work")
     finishing: ToolCase = _EDIT.model_copy(update={"expect": Expected(tools=("finish", "read_file"))})

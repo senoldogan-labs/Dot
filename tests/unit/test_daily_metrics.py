@@ -112,39 +112,6 @@ def test_a_days_runs_and_events_come_to_its_numbers() -> None:
     assert _value(rows, "cache_share", "m:a") == (0.9, 1) and _value(rows, "cache_share", "") == (0.45, 2)
 
 
-def test_nested_helpers_count_only_under_owner_goals() -> None:
-    facts: DayFacts = _facts()
-    runs: tuple[DayRun, ...] = (
-        _run("r5", "delegate", "done", "finished", "r3", 75),
-        _run("r6", "delegate", "done", "finished", "r4", 25),
-        *facts.runs,
-    )
-    rows: tuple[DailyMetric, ...] = day_metrics(DAY, facts.model_copy(update={"runs": runs}))
-    assert _value(rows, "tokens_per_done", "") == (1875.0, 1)
-
-
-def test_a_day_with_nothing_has_its_runs_row_of_zero() -> None:
-    empty: DayFacts = DayFacts(
-        runs=(),
-        calls=(),
-        samples=(),
-        first_text=(),
-        ready=(),
-        goal_checks=(),
-        retries=0,
-        steers=0,
-        questions=0,
-        thumbs_down=0,
-        stalls=0,
-        queue_holds=0,
-        tool_calls=0,
-        tool_errors=0,
-    )
-    rows: tuple[DailyMetric, ...] = day_metrics(DAY, empty)
-    assert _value(rows, "runs", "") == (0, 0)
-    assert not [row for row in rows if row.name.startswith("first_text") or row.name == "achieved_share"]
-
-
 def test_the_days_due_are_the_whole_days_not_kept_and_a_first_pass_reaches_back_so_far() -> None:
     now: float = datetime(2026, 12, 1, 0, 30, tzinfo=ZONE).timestamp()
     assert days_due(date(2026, 11, 28), None, now, ZONE) == [date(2026, 11, 29), date(2026, 11, 30)]

@@ -10,7 +10,6 @@ import pytest
 from dotagent.core.errors import NotFoundError
 from dotagent.server.diagnostics import (
     DiagnosticsError,
-    PsRow,
     _unreadable,
     elapsed_seconds,
     list_logs,
@@ -40,17 +39,6 @@ def test_an_elapsed_time_of_ps_is_read_in_seconds() -> None:
     assert elapsed_seconds("2-03:04:05") == ((2 * 24 + 3) * 60 + 4) * 60 + 5
     with pytest.raises(DiagnosticsError):
         elapsed_seconds("an hour")
-
-
-def test_the_lines_of_ps_are_read_whole_an_exited_child_with_no_executable() -> None:
-    rows: tuple[PsRow, ...] = parse_ps(_PS)
-    assert [row.pid for row in rows] == [1, 500, 610, 620, 621, 630, 700]
-    chrome: PsRow = rows[3]
-    assert chrome.executable == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    assert (chrome.rss_kib, chrome.cpu_percent, chrome.running_s) == (204800, 12.5, 720)
-    assert rows[5].executable == ""
-    with pytest.raises(DiagnosticsError):
-        parse_ps("  42  1  100\n")
 
 
 def test_the_daemons_tree_has_each_process_after_its_parent_the_eldest_first() -> None:

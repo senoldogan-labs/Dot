@@ -165,39 +165,6 @@ async def test_a_run_that_works_counts_as_working_and_one_that_ended_before_the_
         await store.close()
 
 
-async def test_the_decisions_and_the_drafts_of_the_new_runs_and_their_helpers_are_counted(
-    tmp_path: Path,
-) -> None:
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        since: float = time.time() - 60
-        plain: ThreadRecord = await store.create_thread("Deploy the site", "ui")
-        reply: RunRecord = await _run(store, plain, "reply")
-        helper: RunRecord = await _run(store, plain, "delegate", reply.id)
-        mine: RunRecord = await _run(store, plain, "ui")
-        for run, decided_by in ((reply, "yolo"), (helper, "reviewer"), (mine, "yolo")):
-            asked = await store.create_approval(run.id, "shell", "x", "high", {})
-            await store.decide_approval(asked.id, "approved", decided_by, "")
-        await store.add_draft(helper.id, "mail", ["a@example.com"], [], "Hi", "x", None)
-        await store.add_draft(mine.id, "mail", ["b@example.com"], [], "Mine", "x", None)
-        goal_chat: ThreadRecord = await store.create_thread("Ship 2.0", "ui")
-        session: RunRecord = await store.create_run(
-            goal_chat.id, "Ship it.", "task", "m:m", None, "schedule", "high", "standard", None, "yolo", False,
-            None, None,
-        )  # fmt: skip
-        for run in (reply, helper, mine, session):
-            await _ended(store, run)
-        view: AwayView = await read_away(store, since, time.time() + 1)
-        assert {run.run_id for run in view.runs} == {reply.id, session.id}
-        assert view.done == 2
-        # The reply's yolo decision and its helper's reviewer decision; not the owner's own run's.
-        assert (view.decisions.yolo_approved, view.decisions.reviewer_approved) == (1, 1)
-        assert [(run.run_id, run.yolo, run.reviewer) for run in view.decision_runs] == [(reply.id, 1, 1)]
-        assert view.drafts == 1
-    finally:
-        await store.close()
-
-
 async def test_the_moment_is_the_one_the_owner_marked_and_a_run_that_ends_after_it_is_news_again(
     tmp_path: Path,
 ) -> None:

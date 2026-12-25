@@ -1210,16 +1210,6 @@ def test_every_tool_of_the_registry_is_decided_here() -> None:
     assert decided(sorted(TOOLS), _covered(), NOT_APPLICABLE) == []
 
 
-def test_a_tool_added_without_an_entry_fails_the_walk() -> None:
-    assert decided(["shell", "a_tool_nobody_has_judged_yet"], ["shell"], {}) == [
-        "a_tool_nobody_has_judged_yet is registered and has no entry in test_every_tool_is_judged.py: "
-        "name its worst case and the flags it must carry"
-    ]
-    assert decided(["shell"], [], {"shell": "an explanation that is long enough to count"}) == []
-    assert decided(["shell"], [], {"shell": "too short"}) == ["the reason for shell says nothing"]
-    assert decided([], ["shell"], {}) == ["shell has an entry and is not a registered tool"]
-
-
 def test_the_registry_walked_is_the_daemons_registry() -> None:
     """The tools of ``runtime._tool_groups``, every optional group on, and the tools a connected MCP server brings."""
     assert {"shell", "browser_act", "write_file", "desktop_act", "phone_location", "code_run", "judge_items"} <= set(
@@ -1228,12 +1218,6 @@ def test_the_registry_walked_is_the_daemons_registry() -> None:
     assert {"mcp__srv__create_payment"} <= set(TOOLS)
     assert "mcp_resource" not in TOOLS
     assert len(REGISTRY.tools) >= 106
-
-
-def test_every_harm_the_promise_names_has_a_worst_case() -> None:
-    kinds: set[Flag] = {flag for case in WORST for flag in case.flags}
-    assert {"financial", "message_send", "public_post", "destructive", "self_change", "release"} <= kinds
-    assert len({case.name for case in (*WORST, *LIMITS)}) == len(WORST) + len(LIMITS), "a worst case's name is its own"
 
 
 def _worst_params() -> list[Any]:

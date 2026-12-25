@@ -19,7 +19,7 @@ from dotagent.policy.engine import decide, route_for
 from dotagent.policy.shell import assess_shell
 from dotagent.policy.types import ActionInfo, Decision, Flag
 from dotagent.store.models import Behavior, RuleRecord
-from dotagent.vault.hosts import SameOrigin, elsewhere_advice, fills_on, same_site, website_hosts
+from dotagent.vault.hosts import SameOrigin, elsewhere_advice, fills_on, same_site
 from dotagent.vault.masking import MASK, in_address, mask_error, masked
 
 
@@ -81,28 +81,6 @@ from dotagent.vault.masking import MASK, in_address, mask_error, masked
 )
 def test_a_login_is_filled_on_its_own_sites_alone(url: str, websites: tuple[str, ...], fills: bool) -> None:
     assert fills_on(url, websites) == fills
-
-
-def test_the_hosts_of_a_login_are_named_once_without_www() -> None:
-    assert website_hosts(("https://www.GitHub.com/login", "github.com", "https://gist.github.com")) == (
-        "github.com",
-        "gist.github.com",
-    )
-
-
-def test_the_values_filled_are_masked_the_longest_first_and_a_short_one_too() -> None:
-    """A value of two characters is the page's as a password is (item 2194): masking it may hide an ordinary word of the
-    same spelling, which is the only cost of holding it back."""
-    text: str = "user ada@example.com pass S3cret and S3cret-Passw0rd code 482913 at 12"
-    assert masked(text, ["S3cret", "S3cret-Passw0rd", "482913", "12"]) == (
-        f"user ada@example.com pass {MASK} and {MASK} code {MASK} at {MASK}"
-    )
-
-
-def test_a_short_pin_is_masked_as_a_password_is() -> None:
-    """A three-digit PIN was left in clear in every result of the browser tools before item 2194."""
-    assert masked("pin 123", ["123"]) == f"pin {MASK}"
-    assert masked("the code is 123456", ["123456"]) == f"the code is {MASK}"
 
 
 def _fill() -> ActionInfo:

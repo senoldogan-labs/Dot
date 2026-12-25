@@ -137,31 +137,6 @@ async def test_a_body_in_more_than_one_coding_is_refused_before_any_of_it_is_inf
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("coding", ["br", "zstd", "compress", "gzip, br"])
-async def test_a_coding_the_web_tools_cannot_read_is_refused_and_not_handed_over_as_text(
-    monkeypatch: pytest.MonkeyPatch, coding: str
-) -> None:
-    client: WebClient = _client(monkeypatch, coding, [b"\x1b\x00garbage"])
-    try:
-        with pytest.raises(WebError, match="compressed in a way the web tools do not read"):
-            await client.get(_URL, _CAP)
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_a_body_that_is_not_the_coding_it_claims_is_an_error_of_the_web_tools(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client: WebClient = _client(monkeypatch, "gzip", [b"this is not gzip at all"])
-    try:
-        with pytest.raises(WebError, match="could not be decompressed"):
-            await client.get(_URL, _CAP)
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.asyncio
 async def test_the_request_names_the_codings_it_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 

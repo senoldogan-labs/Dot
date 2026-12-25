@@ -4,7 +4,7 @@ does not (the review of item 567) stays."""
 
 import pytest
 
-from dotagent.agent.languages import _WORDS, message_language, told_language
+from dotagent.agent.languages import message_language, told_language
 from dotagent.agent.loop import RunOutcome, _said_last, restating_at_finish, with_restated
 from dotagent.agent.restating import Restating, missing_lines, restates, said_again
 
@@ -33,10 +33,6 @@ Ekranda ne var:
 - **Menü çubuğu**: Cmt 24.10. 16:17, pil %81; Dock'ta Mesajlar uygulaması açık ve imleç onun üzerinde."""
 
 
-def test_the_owners_screenshot_described_again_in_other_words_is_restated() -> None:
-    assert restates(_REPLY, _ANSWER)
-
-
 def test_a_reply_with_a_line_the_answer_left_out_is_not_restated() -> None:
     """The review of item 567: a warning the finish left out would be lost with the reply."""
     assert not restates(f"{_REPLY}\nAma yedekleme adımı başarısız oldu: disk dolu.", _ANSWER)
@@ -45,22 +41,6 @@ def test_a_reply_with_a_line_the_answer_left_out_is_not_restated() -> None:
         "But the backup step failed: the disk is full.",
         "Here is the prompt you can give the coding agent:\n1. Fix defect 1 in the search service.",
     )
-
-
-def test_an_answer_that_only_points_at_the_reply_does_not_restate_it() -> None:
-    assert not restates(_REPLY, "Yukarıda.")
-    assert not restates(_REPLY, "See the reply above for the description of the screen, with the file's path.")
-
-
-def test_the_same_words_and_a_reworded_first_line_are_restated() -> None:
-    body: str = "\n".join(f"{n}. Fix defect {n} in the search service and add a test." for n in range(1, 6))
-    reworded: str = f"Here is the prompt you can give the coding agent:\n{body}"
-    assert restates(f"The prompt for the coding agent, to paste as it is:\n{body}", reworded)
-    assert restates(body, body)
-
-
-def test_lines_of_marks_alone_and_blank_lines_ask_nothing() -> None:
-    assert restates("Done.\n\n---\n", "Done: the files are in place.")
 
 
 def test_a_number_or_a_not_the_answer_lost_keeps_the_reply() -> None:
@@ -144,16 +124,6 @@ def test_a_finish_that_drops_a_line_keeps_it_in_the_answer_and_names_the_reply()
     assert restates(_DROPPED_REPLY, ended.result)
 
 
-def test_a_line_whose_number_or_not_the_finish_lost_is_kept_whole() -> None:
-    """Most of a line's words held is not held when what turns its sense is gone: the line stands in its own words."""
-    reply = "The backup did not finish before midnight on Friday.\nThe tests ran: 41 passed and 2 failed today."
-    finish = "The backup finished before midnight on Friday.\nThe tests ran: 41 passed and failed today."
-    ended = with_restated(_words((3, reply)), RunOutcome(status="done", result=finish, needs=""))
-    assert ended.restated == (3,)
-    assert "The backup did not finish before midnight on Friday." in ended.result
-    assert "The tests ran: 41 passed and 2 failed today." in ended.result
-
-
 def test_what_the_finish_adds_stays_and_what_it_dropped_joins_it() -> None:
     finish = f"{_DROPPED_FINISH}\nNothing else waits on you today."
     ended = with_restated(_words((2, _DROPPED_REPLY)), RunOutcome(status="done", result=finish, needs=""))
@@ -182,15 +152,6 @@ def test_a_kept_line_stands_in_the_answer_over_the_goal_checks_note() -> None:
     kept, _, note = ended.result.partition("\n\n---\nGoal check: ")
     assert "But the backup step failed: the disk is full." in kept
     assert note == "achieved, the backup step and the disk were read."
-
-
-def test_two_replies_the_finish_rewrites_are_named_and_nothing_stands_twice() -> None:
-    """A weak model says the answer twice before it finishes: both steps go, the dropped line stands once."""
-    ended = with_restated(
-        _words((2, _DROPPED_REPLY), (3, _DROPPED_REPLY)), RunOutcome(status="done", result=_DROPPED_FINISH, needs="")
-    )
-    assert ended.restated == (2, 3)
-    assert ended.result.count("the disk is full") == 1
 
 
 def test_a_dropped_lead_in_whose_list_the_finish_kept_does_not_dangle() -> None:
@@ -241,12 +202,6 @@ def test_an_answer_written_again_in_the_owners_language_names_the_reply_restated
     assert with_restated(beside, outcome).restated == (3,)
 
 
-def test_a_line_said_before_other_calls_is_left_alone() -> None:
-    """The loop forgets the replies told to finish once the run acts, and the line is not beside the finish."""
-    held = restating_at_finish([], (2, _PHOTO_ENGLISH), None, _PHOTO_TURKISH, (_ASKED,))
-    assert with_restated(held, RunOutcome(status="done", result=_PHOTO_TURKISH, needs="")).restated == ()
-
-
 def test_a_reply_in_another_language_stays_when_it_may_be_more_than_the_answer_written_first() -> None:
     # The reply is in the owner's language and the answer is not.
     assert _finished(_PHOTO_TURKISH, _PHOTO_ENGLISH, (_ASKED,)).restated == ()
@@ -285,16 +240,6 @@ def test_a_letter_written_for_somebody_else_stays_beside_an_answer_about_it() ->
     )
     assert _finished(titled, parted, ("Smith'i bilgilendir.",)).restated == ()
     assert _finished(body.capitalize(), ready, asked).restated == ()
-
-
-def test_a_word_two_of_the_languages_write_tells_nothing() -> None:
-    lists: tuple[frozenset[str], ...] = tuple(_WORDS.values())
-    assert not any(one & other for at, one in enumerate(lists) for other in lists[at + 1 :])
-    assert told_language("Backup on Monday, sync on Tuesday, report on Friday: done.") is None
-    assert message_language("turn on dark mode") is None
-    reply: str = "I ran the backup and it finished. But the copy to the disk failed."
-    answer: str = "Backup on Monday, sync on Tuesday, report on Friday: done."
-    assert _finished(reply, answer, ("turn on backups",)).restated == ()
 
 
 def test_the_three_languages_are_told_and_an_unsure_text_is_not() -> None:

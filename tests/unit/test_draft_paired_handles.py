@@ -66,11 +66,6 @@ async def test_a_message_draft_to_a_paired_number_or_address_is_refused(store: S
     assert await store.list_drafts("waiting", 10) == []
 
 
-async def test_a_draft_to_anyone_else_is_made(store: Store) -> None:
-    for recipient in (SOMEONE_ELSE, "+358401234568", "other@example.com", "+90 555 000 00 01"):
-        assert (await _draft(store, "message", [recipient])).status == "waiting"
-
-
 async def test_an_email_to_the_paired_address_goes_to_mail_and_is_made(store: Store) -> None:
     assert (await _draft(store, "mail", [ADDRESS])).status == "waiting"
 

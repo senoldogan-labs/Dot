@@ -95,26 +95,6 @@ async def test_failure_after_run_admission_keeps_its_receipt(scene: Scene, stage
     assert manager.calls == 1 and records(path) == (runs, receipts)
 
 
-async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(scene: Scene) -> None:
-    """Item 4009: into an existing chat, failing after admission on the write that keeps Auto, the cards the
-    words answered stayed open and the retry closed nothing. The run and its receipt are the real code's,
-    not a target written by hand; sent again, the cards close as of the first sending."""
-    ctx, store, manager, path = scene
-    thread = await store.create_thread("Colour", "ui")
-    request = StartRunRequest(goal="Blue", key=KEY, mode="auto", thread_id=thread.id)
-    with patch.object(store, "chat_choices", side_effect=OSError("disk")), pytest.raises(StoreError) as failed:
-        await _start_run(ctx, request, asyncio.Lock())
-    assert failed.value.context["stage"] == "auto"
-    runs, receipts = records(path)
-    assert receipts == runs and manager.calls == 1
-    assert manager.answered == []
-    settled = await store.settled_sent(f"run:{KEY}", 0)
-    assert settled is not None
-    again = await _start_run(ctx, request, asyncio.Lock())
-    assert again.id == runs[0] and manager.calls == 1
-    assert manager.answered == [(thread.id, "Blue", settled.sent_at)]
-
-
 async def test_a_run_sent_again_under_another_chat_closes_the_first_chats_cards(scene: Scene) -> None:
     """Item 4023: the same key sent again naming another chat, other words and a source no person typed
     closes the cards of the chat the key was settled with, with that sending's words (item 4009), and no

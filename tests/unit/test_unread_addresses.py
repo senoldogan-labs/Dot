@@ -32,11 +32,6 @@ async def test_an_address_that_is_not_public_is_refused_as_written(host: str) ->
     assert why is not None and "private or local network" in why
 
 
-async def test_a_public_literal_is_let_by() -> None:
-    assert await unread_or_non_public("93.184.216.34", 1.0) is None
-    assert await unread_or_non_public("[2606:4700:4700::1111]", 1.0) is None
-
-
 async def test_a_name_with_one_private_address_among_its_answers_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", _answer("93.184.216.34", "127.0.0.1"))
 

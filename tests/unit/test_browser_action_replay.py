@@ -30,7 +30,6 @@ from dotagent.browser.snapshot import SnapshotLine, parse_snapshot
 from dotagent.browser.types import Step
 from dotagent.codemode.inner import NestedResult
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.errors import ToolInputError
 from dotagent.core.outcomes import StepTally
 from dotagent.core.types import JsonObject
 from dotagent.desktop.remote_hold import RemoteHold
@@ -227,34 +226,6 @@ async def test_a_replay_refuses_a_saved_batch_the_batch_cap_would_cut_before_it_
     assert result.is_error
     assert "was not started" in result.text
     assert "has 2 steps and a browser_act runs at most 1" in result.text
-
-
-async def test_a_save_refuses_a_step_whose_name_a_locator_could_not_keep_and_writes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """#1867: a button whose accessible name is longer than a locator keeps is refused at the save, with its reason."""
-    monkeypatch.setenv("DOT_HOME", str(tmp_path))
-    long_name: str = "Pay " + "x" * 197
-    page: str = f'- main:\n  - button "{long_name}" [ref=e2]'
-    browser: _Browser = _Browser(_START, _lines(page))
-    browser.site_trail.note(
-        "thr_2736",
-        trail_entry(
-            [Step(action="click", ref="e2")],
-            _lines(page),
-            (_START, _AFTER),
-            (),
-            frozenset(),
-        ),
-    )
-    assert len(browser.site_trail.last("thr_2736", 30)) == 1
-    tool: RegisteredTool = _tool("browser_action_save")
-    prepared: PreparedCall = await tool.prepare(
-        {"name": "pay", "description": "Pays a bill", "batches": 1, "params": {}}, _ctx(browser, tmp_path)
-    )
-    with pytest.raises(ToolInputError, match="longer than the 200 characters"):
-        await prepared.run(_ctx(browser, tmp_path))
-    assert not list(site_actions_dir().rglob("v*.json"))
 
 
 def test_replay_pure_helpers_check_fix_roles_tab_paths_and_untrusted_results() -> None:

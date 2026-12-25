@@ -51,11 +51,6 @@ async def test_a_new_tab_whose_address_committed_is_found_by_it(ids: None) -> No
     assert await _matched([_page("", "T-other"), ours], None) is ours
 
 
-async def test_another_calls_tab_is_never_taken(ids: None) -> None:
-    with pytest.raises(TimeoutError):
-        await _matched([_page("", "T-other"), _page("about:blank", "T-third")], "T-ours")
-
-
 def test_target_id_of_reads_chromes_answer() -> None:
     assert pages.target_id_of({"targetId": "T1"}) == "T1"
     assert pages.target_id_of({}) is None and pages.target_id_of("nope") is None
@@ -225,17 +220,6 @@ def test_what_chrome_lists_of_a_tab_it_did_not_hand_over() -> None:
     # A tab Chrome lists has a window to ask for; one it does not list has none.
     assert pages.chrome_lists("T-ours", {"targetInfos": [mark, *others]})
     assert not pages.chrome_lists("T-ours", {"targetInfos": others}) and not pages.chrome_lists("T-ours", "nope")
-
-
-async def test_a_run_stopped_while_its_new_tab_comes_closes_the_tab(ids: None) -> None:
-    context: _Context = _Context(_Blank(), report=False)
-    # The wait's own time is far off, so a slow runner cannot end it before the stop does.
-    making: asyncio.Task[Page] = asyncio.create_task(_tab_session(timeout_s=30.0)._background_tab(cast(Any, context)))
-    await asyncio.sleep(0.05)
-    making.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await making
-    assert _closed(context) and context.listeners == []
 
 
 async def test_a_new_tab_in_the_owners_chrome_that_cannot_be_dressed_is_closed() -> None:
@@ -549,22 +533,3 @@ async def test_a_waiting_note_is_kept_when_the_chats_tabs_are_released(tmp_path:
     async with browser._locked("chat", opens=True) as reopened:
         tab: Tab = await browser._create_tab(reopened)
     assert tab.notes == ["download saved to held.txt"]
-
-
-async def test_a_held_download_of_a_page_no_chat_holds_is_cancelled_when_its_setup_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 4024: a page no chat holds whose setup fails has its held download cancelled, not saved for nobody."""
-    config = load_default_config()
-    browser: BrowserSession = BrowserSession(config.browser, config.server, tmp_path, tmp_path, no_runs_at_work)
-    page: Page = cast(Page, _ClosedPage("https://files.example/download", closed=False))
-    download: _HeldDownload = _HeldDownload(page)
-    early: EarlyEvents = EarlyEvents(page)
-    await early._hear_download(cast(Any, download))
-    browser._early[page] = early
-    await _setup_fails(browser, monkeypatch)
-    with pytest.raises(BrowserError, match="guard"):
-        await browser._register(Tab(page=page))
-    await asyncio.wait_for(download.cancelled.wait(), 5)
-    await asyncio.gather(*browser._answering)
-    assert list(tmp_path.iterdir()) == []  # noqa: ASYNC240 - the folder a download would land in

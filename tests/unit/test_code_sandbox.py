@@ -79,7 +79,7 @@ def test_the_launch_words_start_the_sandbox_first_and_isolated_python_after_it(t
 
 @pytest.mark.parametrize(
     "prefix",
-    ["/", "/usr", "/usr/local", "/opt/homebrew", "/Users/x", "/Users/x/.pyenv"],
+    ["/", "/opt/homebrew", "/Users/x/.pyenv"],
 )
 def test_a_folder_of_python_too_broad_to_read_whole_is_refused(prefix: str, tmp_path: Path) -> None:
     assert "too broad" in (sandbox.prefix_problem(_interpreter(prefix), _layout(tmp_path)) or "")

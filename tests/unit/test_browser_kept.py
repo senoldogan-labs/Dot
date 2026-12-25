@@ -112,19 +112,6 @@ def test_a_copy_goes_after_two_weeks_but_not_one_its_profile_still_needs(home: P
     assert not left_over.exists() and not default.exists()
 
 
-def test_the_copy_of_a_profile_that_is_a_link_is_a_copy_of_the_folder(home: Path, tmp_path: Path) -> None:
-    real: Path = _signed_in(tmp_path / "disk" / "profile")
-    home.mkdir()
-    linked: Path = profile_dir("default")
-    linked.symlink_to(real)
-
-    copy: Path = _keep(linked)
-    (real / "Default" / "Network" / "Cookies").unlink()
-
-    assert not copy.is_symlink()
-    assert (copy / "Default" / "Network" / "Cookies").read_text(encoding="utf-8") == "the sign-ins"
-
-
 async def test_one_carry_works_at_a_time(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(carry, "_ALONE_POLL_S", 0.01)
     profile: Path = profile_dir("default")

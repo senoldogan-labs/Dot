@@ -57,13 +57,6 @@ def test_a_draft_names_the_goal_and_failed_tools_without_their_arguments() -> No
     assert "The page still did not load." in text
 
 
-def test_a_draft_without_events_still_says_what_to_do() -> None:
-    text = draft_from_run(_run(result=""), [])
-    assert "no tool call was recorded" in text
-    assert "(no result was written)" in text
-    assert "dotx eval check" in text
-
-
 def test_the_draft_is_written_where_it_is_asked(tmp_path: Path) -> None:
     text: str = draft_from_run(_run(), [])
     path: Path = save_draft(text, "run-799", tmp_path / "drafts" / "run-799.md")

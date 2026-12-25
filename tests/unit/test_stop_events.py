@@ -38,17 +38,6 @@ def test_only_the_authenticated_client_kind_names_where_a_stop_came_from() -> No
     assert stop_channel(_request({}, {})) == "api"
 
 
-async def test_each_stopped_run_keeps_one_event_with_the_channel_alone(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "images")
-    try:
-        await record_stopped(EventBus(store), ("run_1", "run_2"), "imessage")
-        for run_id in ("run_1", "run_2"):
-            events: list[EventRecord] = await store.list_events(run_id, 0, 10)
-            assert [(event.kind, event.data) for event in events] == [(STOPPED_FROM_EVENT, {"channel": "imessage"})]
-    finally:
-        await store.close()
-
-
 async def test_a_failed_event_write_does_not_fail_stop_and_logs_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

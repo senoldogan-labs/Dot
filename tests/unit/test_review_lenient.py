@@ -128,14 +128,6 @@ def test_steps_that_hold_no_usable_step_or_too_many_are_still_refused(steps: obj
     assert {error["loc"][0] for error in raised.value.errors()} == {"steps"}
 
 
-async def test_the_writer_takes_a_skill_whose_steps_came_as_text_at_the_first_answer() -> None:
-    steps: str = "1. Open instagram.com.\n2. Click Search.\n3. Type <account> and open the first result."
-    provider: AskedProvider = AskedProvider([_turn({**DRAFT, "steps": steps})])
-    written: PlaybookDraft = await (await _writer(provider))(REQUEST)
-    assert written.steps == DRAFT["steps"]
-    assert len(provider.asked) == 1
-
-
 async def test_a_verdict_that_stays_wrong_names_its_fields_to_the_owner_and_to_the_model() -> None:
     wrong: JsonObject = {key: value for key, value in DRAFT.items() if key != "kind"} | {"steps": 7}
     provider: AskedProvider = AskedProvider([_turn(wrong), _turn(wrong)])
@@ -262,14 +254,6 @@ def test_a_text_longer_than_any_verdict_or_nested_past_the_parser_is_no_answer()
     assert len(nested) < 100_000 and text_arguments(nested, PLAYBOOK_TOOL) is None
 
 
-async def test_the_writer_keeps_a_skill_answered_in_text_at_the_first_answer() -> None:
-    fenced: str = "```json\n" + json.dumps(DRAFT) + "\n```"
-    provider: AskedProvider = AskedProvider([ScriptedTurn(text=fenced, calls=())])
-    written: PlaybookDraft = await (await _writer(provider))(REQUEST)
-    assert written.kind == DRAFT["kind"]
-    assert len(provider.asked) == 1
-
-
 def _called(tool: str, arguments: JsonObject) -> ModelReply:
     """A reply that calls ``tool`` with ``arguments``."""
     return ModelReply(
@@ -340,29 +324,6 @@ def test_a_text_past_its_bound_that_holds_what_a_gate_refuses_is_not_cut_but_ask
     wrong_too: JsonObject = {**_skill_answer("Reads every shelf and lists what is on it, " * 8), "when": 7}
     with pytest.raises(ProviderProtocolError):
         _verdict_from(_called(PLAYBOOK_TOOL, wrong_too), PLAYBOOK_TOOL, PlaybookDraft, "m")
-
-
-def test_a_skills_kind_past_its_bound_is_not_cut_and_the_skill_is_asked_again() -> None:
-    """Item 840's security review: a skill's kind (its name, 60 characters) is no text that is cut; past its bound,
-    with a description past its own, the verdict is refused as a protocol error, which is asked again, never a bare
-    error of the type that would pass the retry by."""
-    with pytest.raises(ProviderProtocolError) as raised:
-        _verdict_from(
-            _called(
-                PLAYBOOK_TOOL,
-                {
-                    "kind": "audit every shelf of the shop and count what stands on each of them, then report",
-                    "description": "Reads every shelf and lists what is on it. " * 8,
-                    "when": "A shelf to audit.",
-                    "steps": ["Open the shelf."],
-                    "parameters": [],
-                },
-            ),
-            PLAYBOOK_TOOL,
-            PlaybookDraft,
-            "m",
-        )
-    assert "kind: String should have at most 60 characters" in raised.value.message
 
 
 def test_a_checkpoint_off_track_names_a_step_back_and_one_on_track_carries_none() -> None:

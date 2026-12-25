@@ -12,8 +12,6 @@ from types import ModuleType
 
 import pytest
 
-from dotagent import secrets
-
 _SMOKE: Path = Path(__file__).resolve().parents[1] / "smoke"
 
 
@@ -24,16 +22,6 @@ def _read(name: str) -> ModuleType:
     module: ModuleType = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.mark.parametrize("name", ["test_hosted_services", "test_search_anthropic"])
-def test_a_module_of_hosted_tests_asks_for_no_key_as_it_is_read(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    def asked(*arguments: object) -> str | None:
-        raise AssertionError(f"{name} looked for a key as it was read: {arguments}")
-
-    monkeypatch.setattr(secrets, "resolve_secret", asked)
-    monkeypatch.setattr(secrets, "_from_keychain", asked)
-    _read(name)
 
 
 @pytest.mark.parametrize(

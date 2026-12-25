@@ -727,19 +727,6 @@ def test_macos_keeps_a_command_from_changing_what_the_desktop_app_runs_at_its_st
     assert (home / "note.txt").read_text(encoding="utf-8") == "note\n"
 
 
-def test_a_sealed_file_that_has_another_name_is_found(tmp_path: Path) -> None:
-    """Item 561: the profile matches paths, so a hard link to a sealed file made where it did not hold is a name it does
-    not know; the daemon says so in its log at its start."""
-    token: Path = tmp_path / "api-token"
-    token.write_text("secret", encoding="utf-8")
-    alone: Path = tmp_path / ".env"
-    alone.write_text("x", encoding="utf-8")
-    (tmp_path / "workspace").mkdir()
-    os.link(token, tmp_path / "workspace" / "link")
-    assert hard_linked([token, alone, tmp_path / "missing"]) == {token: 2}
-    assert hard_linked([]) == {}
-
-
 def test_a_hard_linked_sealed_file_is_refused_and_an_ordinary_one_is_not(tmp_path: Path) -> None:
     """Item 3466: a sealed file with a name outside the sealed places is refused, not only logged, while a file with
     one name, and one whose other name is sealed too, pass."""

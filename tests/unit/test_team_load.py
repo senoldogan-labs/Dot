@@ -52,12 +52,6 @@ def test_a_bot_within_its_limits_is_not_overloaded() -> None:
     assert overload_reasons(_row(MOST_OPEN_ORDERS, 40, 10, 9, 10, 9)) == ()
 
 
-def test_orders_over_their_limit_are_a_reason_and_many_routines_never_are() -> None:
-    assert overload_reasons(_row(MOST_OPEN_ORDERS + 1, 40, 0, 0, 0, 0)) == (
-        OverloadReason(kind="orders", count=MOST_OPEN_ORDERS + 1, limit=MOST_OPEN_ORDERS),
-    )
-
-
 def test_a_falling_done_share_is_a_reason_only_over_enough_runs() -> None:
     assert overload_reasons(_row(0, 0, 10, 6, 10, 9)) == (OverloadReason(kind="done_share", count=60, limit=90),)
     # The same fall over too few runs, now or the week before, says nothing.

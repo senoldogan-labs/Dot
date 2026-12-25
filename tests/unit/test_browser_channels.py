@@ -33,11 +33,6 @@ def test_a_channel_names_the_app_and_the_program_inside_it(channel: str) -> None
     assert is_real_chrome(channel)
 
 
-@pytest.mark.parametrize("channel", ["chromium", "msedge", ""])
-def test_another_channel_is_no_chrome_app_of_the_owners(channel: str) -> None:
-    assert not is_real_chrome(channel)
-
-
 @pytest.mark.parametrize("channel", list(_NAMES))
 def test_a_throwaway_browser_of_a_chrome_app_channel_runs_on_the_bundled_chromium(channel: str) -> None:
     assert throwaway_channel(channel, True) == "chromium"
@@ -46,11 +41,6 @@ def test_a_throwaway_browser_of_a_chrome_app_channel_runs_on_the_bundled_chromiu
 @pytest.mark.parametrize("channel", list(_NAMES))
 def test_a_throwaway_browser_stays_on_the_chrome_app_while_the_bundled_chromium_is_not_installed(channel: str) -> None:
     assert throwaway_channel(channel, False) == channel
-
-
-@pytest.mark.parametrize("channel", ["chromium", "msedge"])
-def test_a_channel_that_is_no_chrome_app_is_launched_as_it_is(channel: str) -> None:
-    assert throwaway_channel(channel, True) == channel
 
 
 def test_the_sign_in_window_command_starts_the_program_of_the_channel() -> None:

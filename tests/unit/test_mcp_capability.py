@@ -238,19 +238,6 @@ async def test_a_read_that_asks_for_a_confirmation_is_still_declined_and_names_w
     assert [draft.id for draft in after] == [draft.id for draft in before]
 
 
-async def test_a_read_the_server_refuses_for_a_missing_confirmation_names_the_capability(
-    session: _Session,
-) -> None:
-    before: list[DraftRecord] = await session.runtime.store.list_drafts("waiting", 50)
-    result: ToolResult = await _call(session, "search_mail", {"query": "from:ada"})
-    after: list[DraftRecord] = await session.runtime.store.list_drafts("waiting", 50)
-    assert result.is_error
-    assert _NEED in result.text
-    assert "form elicitation" in result.text
-    assert 'server="gmail"' in result.text
-    assert [draft.id for draft in after] == [draft.id for draft in before]
-
-
 async def test_a_send_the_server_refuses_for_a_missing_confirmation_waits_as_a_draft_mail_sends(
     session: _Session,
 ) -> None:

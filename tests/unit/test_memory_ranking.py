@@ -1,27 +1,21 @@
 """The note ranking helpers, tag cleaning and the embedding answer parser on fixed data."""
 
-import math
-
 import pytest
 
 from dotagent.core.errors import ProviderProtocolError, StoreError
 from dotagent.memory.embedder import parse_embeddings, parse_openai_embeddings
 from dotagent.memory.ranking import (
-    Similar,
     balance_lift,
     fused_scores,
     most_similar,
     ranked_by_use,
-    reciprocal_rank_fusion,
     unit_vector,
-    use_lift,
 )
 from dotagent.memory.render import render_note
 from dotagent.memory.service import (
     expired,
     fit_notes,
     normalize_tags,
-    normalize_text,
     note_tokens,
     resting,
 )
@@ -55,30 +49,11 @@ def _note(
     )
 
 
-def test_unit_vector_has_length_one() -> None:
-    assert unit_vector([3.0, 4.0], {}) == pytest.approx((0.6, 0.8))
-    assert math.sumprod(unit_vector([1.0, 2.0, 2.0], {}), unit_vector([1.0, 2.0, 2.0], {})) == pytest.approx(1.0)
-
-
 @pytest.mark.parametrize("values", [[0.0, 0.0], [1.0, float("nan")], [float("inf"), 1.0]])
 def test_unit_vector_refuses_zero_length_and_non_finite_numbers(values: list[float]) -> None:
     with pytest.raises(ProviderProtocolError) as caught:
         unit_vector(values, {"model": "m"})
     assert caught.value.context == {"model": "m", "dimension": 2}
-
-
-def test_most_similar_orders_by_cosine_and_applies_the_floor_and_the_limit() -> None:
-    stored: list[tuple[str, tuple[float, ...]]] = [
-        ("far", (0.0, 1.0)),
-        ("same", (1.0, 0.0)),
-        ("near", (0.8, 0.6)),
-        ("middle", (0.6, 0.8)),
-    ]
-    query: tuple[float, ...] = (1.0, 0.0)
-    assert [item.id for item in most_similar(query, stored, 0.5, 10)] == ["same", "near", "middle"]
-    assert [item.id for item in most_similar(query, stored, 0.5, 2)] == ["same", "near"]
-    assert most_similar(query, stored, 0.99, 10) == [Similar(id="same", similarity=1.0)]
-    assert most_similar(query, [], 0.0, 10) == []
 
 
 def test_most_similar_refuses_a_vector_of_another_model() -> None:
@@ -87,25 +62,9 @@ def test_most_similar_refuses_a_vector_of_another_model() -> None:
     assert caught.value.context == {"memory_id": "mem_old", "stored_dimension": 3, "query_dimension": 2}
 
 
-def test_fusion_rewards_agreement_between_rankings() -> None:
-    assert reciprocal_rank_fusion([["a", "b"], ["c", "b"]], 10) == ["b", "a", "c"]
-    assert reciprocal_rank_fusion([["a", "b"], ["c", "b"]], 2) == ["b", "a"]
-    assert reciprocal_rank_fusion([["a", "b", "c"]], 10) == ["a", "b", "c"]
-    assert reciprocal_rank_fusion([], 10) == []
-    assert reciprocal_rank_fusion([[], []], 10) == []
-
-
 def test_fused_scores_add_up_over_the_rankings_in_order_of_first_appearance() -> None:
     assert fused_scores([["a", "b"], ["c", "b"]]) == {"a": 1 / 61, "b": 1 / 62 + 1 / 62, "c": 1 / 61}
     assert fused_scores([]) == {}
-
-
-def test_the_lift_of_a_use_is_one_now_halves_every_half_life_and_is_nothing_for_a_note_never_used() -> None:
-    assert use_lift(None, NOW, 30 * DAY_S) == 0.0
-    assert use_lift(NOW, NOW, 30 * DAY_S) == 1.0
-    assert use_lift(NOW + DAY_S, NOW, 30 * DAY_S) == 1.0
-    assert use_lift(NOW - 30 * DAY_S, NOW, 30 * DAY_S) == pytest.approx(0.5)
-    assert use_lift(NOW - 60 * DAY_S, NOW, 30 * DAY_S) == pytest.approx(0.25)
 
 
 def test_a_used_agent_note_overtakes_an_unused_one_of_the_same_score_but_not_two_rankers_agreeing() -> None:
@@ -154,10 +113,6 @@ def test_a_note_whose_time_ran_out_rests_whoever_wrote_it_and_says_until_when_it
     assert resting(ran_out.model_copy(update={"source_run": None}), NOW, 90, None, 3)
     assert resting(ran_out.model_copy(update={"tags": ("core",)}), NOW, 90, None, 3)
     assert ", holds until " in render_note(for_a_while) and ", holds until " not in render_note(lasting)
-
-
-def test_text_is_one_line() -> None:
-    assert normalize_text("  The user\n\n likes\ttea.  ") == "The user likes tea."
 
 
 def test_tags_are_short_lowercase_words_without_duplicates() -> None:

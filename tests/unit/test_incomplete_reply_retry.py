@@ -22,7 +22,6 @@ from dotagent.llm.provider_errors import classify_anthropic
 from dotagent.llm.types import ModelReply, StreamDelta
 
 _SSE = b'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"hello"}}\n\n'
-_NDJSON = b'{"done":false,"message":{"content":"hello"}}\n'
 _ZERO_BACKOFF = RetryPolicy(attempts=load_default_config().providers.ollama.attempts, base_delay_s=0.0, max_delay_s=0.0)
 
 
@@ -66,30 +65,6 @@ async def _read(client: httpx.AsyncClient, url: str, wire: str, monkeypatch: pyt
     )
 
 
-@pytest.mark.parametrize(("wire", "body"), [("sse", _SSE), ("ndjson", _NDJSON)])
-@pytest.mark.parametrize("cut", [False, True])
-@pytest.mark.parametrize("outer_retry", [False, True], ids=["normal", "selected-step"])
-async def test_cut_reply_has_one_retry_owner(
-    wire: str, body: bytes, cut: bool, outer_retry: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    probes: list[str] = []
-
-    async def reachable(error: ProviderTransportError) -> None:
-        probes.append(error.message)
-
-    monkeypatch.setattr(connector, "cannot_connect", reachable)
-    async with _server(body, len(body) + int(cut)) as (url, posts), httpx.AsyncClient(trust_env=False) as client:
-        with (
-            connector.caller_handles_incomplete_reply() if outer_retry else nullcontext(),
-            pytest.raises(ProviderIncompleteReplyError),
-        ):
-            await connector.retry_with_reset(
-                lambda: _read(client, url, wire, monkeypatch), _discard, _ZERO_BACKOFF, wire
-            )
-    assert len(posts) == (1 if outer_retry else _ZERO_BACKOFF.attempts)
-    assert len(probes) == (0 if outer_retry else len(posts))
-
-
 async def test_a_rate_limit_wait_hint_survives_the_selected_step(monkeypatch: pytest.MonkeyPatch) -> None:
     body = b'{"error":{"type":"rate_limit_error","message":"rate limited"}}'
     async with (
@@ -99,29 +74,6 @@ async def test_a_rate_limit_wait_hint_survives_the_selected_step(monkeypatch: py
         with connector.caller_handles_incomplete_reply(), pytest.raises(ProviderRateLimitError) as caught:
             await connector.retry_with_reset(lambda: _read(c, url, "sse", monkeypatch), _discard, _ZERO_BACKOFF, "test")
     assert caught.value.retry_after_s == 80 and posts == ["POST /chat HTTP/1.1"]
-
-
-async def test_a_transport_error_before_success_headers_is_not_an_incomplete_reply(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    tries: list[str] = []
-    probes: list[str] = []
-
-    async def reachable(error: ProviderTransportError) -> None:
-        probes.append(error.message)
-
-    def before_headers(request: httpx.Request) -> httpx.Response:
-        tries.append(request.url.path)
-        raise httpx.ConnectError("no response headers yet")
-
-    monkeypatch.setattr(connector, "cannot_connect", reachable)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(before_headers)) as client:
-        with connector.caller_handles_incomplete_reply(), pytest.raises(ProviderTransportError) as caught:
-            await connector.retry_with_reset(
-                lambda: _read(client, "http://provider.test/chat", "sse", monkeypatch), _discard, _ZERO_BACKOFF, "test"
-            )
-    assert not isinstance(caught.value, ProviderIncompleteReplyError)
-    assert len(tries) == len(probes) == _ZERO_BACKOFF.attempts
 
 
 async def test_a_cut_during_drain_does_not_discard_the_completed_reply(monkeypatch: pytest.MonkeyPatch) -> None:

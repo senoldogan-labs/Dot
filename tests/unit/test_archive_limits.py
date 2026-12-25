@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.core.errors import ArchiveRefused
+from dotagent.plugins import archive as archives
 from dotagent.plugins.gallery import GalleryEntry, unpack
 from dotagent.plugins.scout import loadable_skills, skill_folders
 
@@ -54,8 +55,11 @@ def test_a_skill_md_over_one_mebibyte_is_refused_and_leaves_no_plugin(tmp_path: 
     assert not plugin.exists()
 
 
-def test_an_archive_with_too_many_members_is_refused_everywhere(tmp_path: Path) -> None:
-    archive: Path = _archive(tmp_path / "many.tar.gz", many=25_001)
+def test_an_archive_with_too_many_members_is_refused_everywhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(archives, "MAX_MEMBERS", 50)
+    archive: Path = _archive(tmp_path / "many.tar.gz", many=51)
     plugin: Path = tmp_path / "plugin"
     with pytest.raises(ArchiveRefused):
         unpack(_entry(), archive, plugin)

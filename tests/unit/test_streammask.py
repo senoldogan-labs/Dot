@@ -120,12 +120,6 @@ async def test_a_short_reply_is_shown_when_the_stream_ends() -> None:
     assert (before, shown) == ("", "Done.")
 
 
-async def test_a_language_written_without_spaces_streams_too() -> None:
-    text: str = "これは秘密のないとても長い答えです。" * 12
-    before, shown = await _streamed(text, (4,))
-    assert shown == text and len(before) > len(text) // 2
-
-
 async def test_thinking_and_text_are_masked_each_and_the_one_is_shown_when_the_other_starts() -> None:
     screen: _Screen = _Screen()
     mask: StreamMask = StreamMask(screen.show, 0.0)

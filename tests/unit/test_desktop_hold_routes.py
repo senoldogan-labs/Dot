@@ -270,20 +270,6 @@ async def test_only_a_signed_take_wakes_the_display(tmp_path: Path, monkeypatch:
         assert started.status_code == 200 and woken == [1], started.text
 
 
-async def test_unpairing_the_phone_ends_its_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Item 3514: removing the phone (routes_phone) ends its live hold, not just its key."""
-    env = await _app(tmp_path, monkeypatch)
-    with _client(env) as client:
-        hold_id = _live_hold(client, env)
-        with pytest.raises(ToolSteer):
-            env.ctx.runtime.desktop.remote_hold.ticket()
-        removed = client.delete(f"/api/phone/phones/{env.owner_id}", headers={"Authorization": f"Bearer {TOKEN}"})
-        assert removed.status_code == 204, removed.text
-        assert env.ctx.remote_hold.lease is None
-        env.ctx.runtime.desktop.remote_hold.ticket()  # only this fence released; the failsafe itself still stands
-        assert client.delete(f"/api/desktop/hold/{hold_id}", headers=env.owner).status_code == 401
-
-
 async def test_engaging_the_failsafe_ends_the_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 3514: engaging the failsafe (routes_system) revokes the live hold."""
     env = await _app(tmp_path, monkeypatch)

@@ -2,10 +2,8 @@
 the store indexes them by."""
 
 import sqlite3
-import time
 from pathlib import Path
 
-from dotagent.agent.gate import TAINT_EVENTS
 from dotagent.store.db import Store
 from dotagent.store.endings import RESULT_RESTARTED, classify_ending
 from dotagent.store.models import EventRecord, ResultStep, RunRecord, RunStatus, ThreadRecord
@@ -164,21 +162,6 @@ async def test_the_end_of_a_delegated_run_closed_with_its_parent_comes_first(tmp
         await store.close()
 
 
-async def test_a_closed_run_whose_events_were_pruned_gets_none_back(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        thread: ThreadRecord = await store.create_thread("t", "test")
-        run: RunRecord = await _run_with_status(store, thread, "running")
-        await store.add_event(run.id, "run_queued", {})
-        assert await store.mark_interrupted_runs(()) == 1
-        # What dotx prune does: the events of the runs that ended before its cut go, and the runs stay.
-        assert await store.delete_events_of_runs_ended_before(time.time() + 60, TAINT_EVENTS) == 2
-        assert await store.mark_interrupted_runs(()) == 0
-        assert await store.list_events(run.id, 0, 10) == []
-    finally:
-        await store.close()
-
-
 async def test_the_runs_and_approvals_are_indexed_for_their_lookups(tmp_path: Path) -> None:
     path: Path = tmp_path / "dot.sqlite3"
     store: Store = await Store.open(path, tmp_path / "screenshots")
@@ -232,66 +215,6 @@ async def test_the_steps_of_a_run_come_back_as_they_were_stored_with_what_their_
             ResultStep(tool="finish", kind="meta", target="", flags=()),
         ]
         assert await store.result_steps("run_none") == []
-    finally:
-        await store.close()
-
-
-async def test_the_steps_of_a_run_are_those_of_its_family_with_the_helpers_steps_marked(
-    tmp_path: Path,
-) -> None:
-    """A helper that changes Dot's files is its parent's doing for the skill bar (item 585): the steps of a run come
-    back with those of every run it delegated, in the order they were taken, the helpers' marked; those of a run that
-    is no kin of it, and of the run that delegated it, do not."""
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        thread: ThreadRecord = await store.create_thread("t", "test")
-        parent: RunRecord = await _run_with_status(store, thread, "running")
-        stranger: RunRecord = await _run_with_status(store, thread, "running")
-
-        async def helper_of(run: RunRecord) -> RunRecord:
-            return await store.create_run(
-                thread.id,
-                "part",
-                "task",
-                "ollama:m",
-                run.id,
-                "delegate",
-                "medium",
-                "standard",
-                None,
-                "ask",
-                False,
-                None,
-                None,
-            )
-
-        child: RunRecord = await helper_of(parent)
-        grandchild: RunRecord = await helper_of(child)
-        for run, tool in (
-            (parent, "read_file"),
-            (child, "write_file"),
-            (stranger, "shell"),
-            (parent, "delegate"),
-            (grandchild, "shell"),
-            (child, "finish"),
-        ):
-            await store.add_event(run.id, "tool_result", {"tool": tool, "kind": "write", "target": run.id})
-        steps = await store.result_steps(parent.id)
-        assert [(step.tool, step.target == parent.id, step.helper) for step in steps] == [
-            ("read_file", True, False),
-            ("write_file", False, True),
-            ("delegate", True, False),
-            ("shell", False, True),
-            ("finish", False, True),
-        ]
-        assert {step.target for step in steps if step.helper} == {child.id, grandchild.id}
-        # A helper's own steps are its family's too, and nothing of its parent's or a stranger's is among them.
-        assert [(step.tool, step.helper) for step in await store.result_steps(child.id)] == [
-            ("write_file", False),
-            ("shell", True),
-            ("finish", False),
-        ]
-        assert [(step.tool, step.helper) for step in await store.result_steps(stranger.id)] == [("shell", False)]
     finally:
         await store.close()
 

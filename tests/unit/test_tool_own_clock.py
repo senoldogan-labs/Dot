@@ -248,24 +248,3 @@ async def test_a_call_cut_while_chrome_starts_waits_for_the_launch_and_leaves_no
     assert [context.closed for context in driver.chromium.started] == [True]
     assert session._context is None
     await session.aclose()
-
-
-async def test_a_browser_call_held_for_the_launch_it_gave_up_is_told_as_an_overrun_with_its_numbers(
-    tmp_path: Path,
-) -> None:
-    """The audit's call (`browser_requests`, 102 s on a limit of 45) as it would show now: the tool's own seconds are
-    past its limit by the launch's time, and the log names the tool, the limit and the seconds."""
-    driver: _Driver = _Driver()
-    session: BrowserSession = _session(tmp_path, driver)
-
-    async def waits_for_chrome(_ctx: ToolContext) -> ToolResult:
-        await session._ensure_context()
-        return ok("never: the limit cuts it first")
-
-    checked, overran = await _call(waits_for_chrome, _Gate())
-    await session.aclose()
-    assert checked.result.is_error and "timed out" in checked.result.text
-    assert checked.ran_s >= LAUNCH_S * 0.9 > LIMIT_S + GRACE_S
-    assert len(overran) == 1, overran
-    assert overran[0]["tool"] == "browser_requests" and overran[0]["limit_s"] == LIMIT_S
-    assert overran[0]["took_s"] >= LAUNCH_S * 0.9

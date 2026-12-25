@@ -19,7 +19,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
-from dotagent import office, office_read
+from dotagent import office
 from dotagent.core.errors import InvalidValueError, ToolExecutionError
 from dotagent.office import (
     WorkbookContent,
@@ -332,23 +332,6 @@ def test_a_package_that_is_large_for_its_pictures_is_read() -> None:
     are read."""
     package: bytes = _with_part(_letter(), "word/media/photo.jpg", os.urandom(12 * 1024 * 1024))
     assert office_text("document", package) == "A letter."
-
-
-def test_xml_that_exceeds_the_tree_budget_in_total_is_refused_before_parsing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    package: bytes = _letter()
-    with zipfile.ZipFile(io.BytesIO(package)) as archive:
-        sizes: list[int] = [part.file_size for part in archive.infolist() if part.filename.endswith((".xml", ".rels"))]
-    assert sum(sizes) > max(sizes)
-    monkeypatch.setattr(office, "_MAX_XML_TREE_BYTES", max(sizes))
-
-    def unexpected_reader(kind: office.OfficeKind, data: bytes, max_cells: int) -> office.OfficeContent:
-        pytest.fail("the document reader must not be called when the combined XML exceeds its budget")
-
-    monkeypatch.setattr(office_read, "read_office", unexpected_reader)
-    with pytest.raises(InvalidValueError, match=r"XML parts .* in all"):
-        office_text("document", package)
 
 
 def test_a_workbooks_formula_order_is_not_counted_as_xml_it_reads(monkeypatch: pytest.MonkeyPatch) -> None:

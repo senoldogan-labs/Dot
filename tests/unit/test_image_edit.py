@@ -14,7 +14,6 @@ from dotagent.agent.attachments import AttachedFile, StoredAttachment, store_att
 from dotagent.core.errors import ToolExecutionError
 from dotagent.core.types import JsonObject
 from dotagent.llm.google_image import ImageRequest, SourceImage, image_body
-from dotagent.tools import images
 from dotagent.tools.images import GenerateImageArgs, _read_attachment, _source_of
 
 
@@ -42,11 +41,6 @@ def test_the_body_of_an_edit_carries_the_instruction_and_then_the_picture_as_inl
     }
 
 
-def test_a_photo_without_a_source_has_no_picture_part() -> None:
-    body: JsonObject = image_body(ImageRequest(model="m", prompt="a fox", aspect_ratio=None))
-    assert body["contents"] == [{"parts": [{"text": "a fox"}]}]
-
-
 def test_image_is_the_picture_to_change_and_needs_the_change_asked_as_photo() -> None:
     with pytest.raises(ValidationError, match="give the change asked of it as photo"):
         GenerateImageArgs.model_validate({"path": "a.png", "svg": "<svg/>", "image": "att_1_abc123"})
@@ -71,13 +65,6 @@ def _record(stored: StoredAttachment) -> AttachedFile:
     return AttachedFile(id=stored.id, name=stored.name, kind=stored.kind, size=stored.size, sha256=stored.sha256)
 
 
-def test_an_attachment_that_does_not_exist_is_refused(tmp_path: Path) -> None:
-    stored: StoredAttachment = store_attachment(tmp_path, "cat.png", "image/png", _picture("PNG"))
-    Path(stored.path).unlink()
-    with pytest.raises(FileNotFoundError):
-        _read_attachment(tmp_path, _record(stored))
-
-
 def test_a_link_put_in_place_of_the_attached_file_is_not_followed(tmp_path: Path) -> None:
     stored: StoredAttachment = store_attachment(tmp_path, "cat.png", "image/png", _picture("PNG"))
     secret: Path = tmp_path / "secret.png"
@@ -98,15 +85,6 @@ def test_a_png_jpeg_or_webp_goes_as_it_is_and_a_gif_is_redrawn_as_a_jpeg() -> No
     assert _source_of(_stored("image/png"), png) == SourceImage(media_type="image/png", data=png)
     gif: SourceImage = _source_of(_stored("image/gif"), _picture("GIF"))
     assert gif.media_type == "image/jpeg" and gif.data.startswith(b"\xff\xd8")
-
-
-def test_a_picture_larger_than_a_request_holds_is_redrawn_smaller(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(images, "_EDIT_MAX_BYTES", 100)
-    monkeypatch.setattr(images, "_EDIT_EDGE", 8)
-    big: bytes = _picture("PNG", (64, 32))
-    redrawn: SourceImage = _source_of(_stored("image/png"), big)
-    assert redrawn.media_type == "image/jpeg"
-    assert Image.open(io.BytesIO(redrawn.data)).size == (8, 4)
 
 
 def test_bytes_that_are_no_picture_are_refused_before_anything_is_sent() -> None:

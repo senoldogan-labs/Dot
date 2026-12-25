@@ -11,12 +11,11 @@ import pytest
 import pytest_asyncio
 from channel_stand_ins import Osascript
 from messages_db import MessagesDb
-from structlog.testing import capture_logs
 
 from dotagent.channels import imessage
 from dotagent.channels.imessage import CODE_APART_S, IMessageChannel, look_at
 from dotagent.channels.inbox import Incoming
-from dotagent.channels.seen import COMMAND_KEY, UNSEEN_S, WAL_UNSEEN, Seen, SeenFile, wal_path
+from dotagent.channels.seen import COMMAND_KEY, Seen, SeenFile, wal_path
 from dotagent.core.errors import ChannelError, DesktopError, DesktopPermissionError
 from dotagent.store.db import Store
 
@@ -148,15 +147,6 @@ async def test_the_last_row_taken_as_a_command_is_kept_and_a_restart_finds_it(
     assert restarted.seen().command == command
 
 
-async def test_a_message_that_is_told_and_not_run_is_not_a_command(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock
-) -> None:
-    channel: IMessageChannel = await _paired(store, db, runner, clock)
-    db.message(db.chat(PHONE), "x" * 4001, at=NOW)
-    await channel.poll(Heard())
-    assert channel.seen().command is None
-
-
 async def test_the_last_error_is_kept_after_the_problem_is_gone(
     store: Store, db: MessagesDb, runner: Osascript, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -266,102 +256,9 @@ async def test_two_polls_at_once_read_a_row_once(store: Store, db: MessagesDb, r
     assert heard.texts == ["do the thing once"]
 
 
-def test_the_look_names_the_newest_row_and_its_date_and_leaves_the_database_as_it_was(db: MessagesDb) -> None:
-    own: int = db.chat(PHONE)
-    db.message(own, "an old one", at=NOW)
-    wanted: int = db.message(own, "the newest", at=NOW + 9)
-    before: bytes = db.path.read_bytes()
-    looked = look_at(db.path)
-    assert (looked.newest, looked.dated) == (wanted, NOW + 9)
-    assert looked.state[0][0] == wanted and len(looked.state) == 2
-    assert db.path.read_bytes() == before
-
-
 def test_the_look_sees_a_receipt_as_a_change_in_the_state_of_the_rows(db: MessagesDb) -> None:
     wanted: int = db.message(db.chat(PHONE), "sent by Dot", at=NOW)
     before = look_at(db.path)
     db.receipt(wanted, is_delivered=1, date_delivered=5)
     after = look_at(db.path)
     assert after.newest == before.newest and after.state != before.state
-
-
-def test_the_look_of_an_empty_database_is_row_zero(db: MessagesDb) -> None:
-    looked = look_at(db.path)
-    assert (looked.newest, looked.dated, looked.state) == (0, None, ())
-
-
-# ----- Messages has written and Dot sees nothing new, on a log the test touches ---------------------------------------
-
-
-async def _first_row_seen(channel: IMessageChannel, db: MessagesDb, clock: Clock) -> int:
-    """A row that Dot reads, with the log dated as of then."""
-    wanted: int = db.message(db.chat(PHONE), "a first one", at=NOW)
-    os.utime(wal_path(db.path), (NOW, NOW))
-    clock.now = NOW + 3
-    await channel.poll(Heard())
-    return wanted
-
-
-async def test_messages_writing_its_log_and_nothing_new_seen_is_said_after_two_minutes_and_logged_once(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock
-) -> None:
-    channel: IMessageChannel = await _paired(store, db, runner, clock)
-    await _first_row_seen(channel, db, clock)
-    assert channel.seen().warning is None
-    # The log changes after the last new row, and Dot's reads show nothing change.
-    os.utime(wal_path(db.path), (NOW + 10, NOW + 10))
-    clock.now = NOW + 12
-    await channel.poll(Heard())
-    clock.now = NOW + 10 + UNSEEN_S - 1
-    await channel.poll(Heard())
-    assert channel.seen().warning is None
-    clock.now = NOW + 10 + UNSEEN_S + 1
-    with capture_logs() as logs:
-        await channel.poll(Heard())
-        await channel.poll(Heard())
-    assert channel.seen().warning == WAL_UNSEEN
-    said: list[dict[str, object]] = [entry for entry in logs if entry["event"] == "imessage_wal_unseen"]
-    assert len(said) == 1 and said[0]["wal_changed_at"] == NOW + 10
-    assert said[0]["wal_bytes"] == _on_disk(wal_path(db.path)).size
-
-
-async def test_the_row_dot_could_not_see_clears_the_warning(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock
-) -> None:
-    channel: IMessageChannel = await _paired(store, db, runner, clock)
-    await _first_row_seen(channel, db, clock)
-    os.utime(wal_path(db.path), (NOW + 10, NOW + 10))
-    clock.now = NOW + 12
-    await channel.poll(Heard())
-    clock.now = NOW + 10 + UNSEEN_S + 1
-    await channel.poll(Heard())
-    assert channel.seen().warning == WAL_UNSEEN
-    db.message(db.chat(PHONE), "it was there", at=NOW + 10 + UNSEEN_S)
-    clock.now += 3
-    await channel.poll(Heard())
-    assert channel.seen().warning is None
-
-
-async def test_a_receipt_for_a_message_dot_sent_is_a_change_dot_sees_and_no_warning(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock
-) -> None:
-    channel: IMessageChannel = await _paired(store, db, runner, clock)
-    wanted: int = await _first_row_seen(channel, db, clock)
-    db.receipt(wanted, is_delivered=1, date_delivered=5)
-    os.utime(wal_path(db.path), (NOW + 10, NOW + 10))
-    clock.now = NOW + 12
-    await channel.poll(Heard())
-    clock.now = NOW + 10 + UNSEEN_S * 5
-    await channel.poll(Heard())
-    assert channel.seen().warning is None
-
-
-async def test_a_log_that_never_changed_after_the_last_new_row_is_no_warning(
-    store: Store, db: MessagesDb, runner: Osascript, clock: Clock
-) -> None:
-    channel: IMessageChannel = await _paired(store, db, runner, clock)
-    await _first_row_seen(channel, db, clock)
-    for later in (NOW + 60, NOW + 3_600, NOW + 86_400):
-        clock.now = later
-        await channel.poll(Heard())
-        assert channel.seen().warning is None

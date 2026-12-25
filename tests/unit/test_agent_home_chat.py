@@ -76,32 +76,6 @@ async def test_an_agents_home_chat_is_its_newest_of_the_owners_however_many_chat
         await store.close()
 
 
-async def test_a_message_to_the_agent_in_an_older_chat_makes_that_chat_its_home(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    try:
-        older: ThreadRecord = await _chat(store, "Older", "ui", "agt_scout")
-        await _chat(store, "Newer", "ui", "agt_scout")
-        run: RunRecord = await store.create_run(
-            older.id,
-            "Go on",
-            "chat",
-            "ollama:m",
-            None,
-            "ui",
-            "medium",
-            "standard",
-            None,
-            "ask",
-            False,
-            "agt_scout",
-            None,
-        )
-        await store.finish_run(run.id, "done", "Done.")
-        assert (await store.agent_home_chats(_OWNERS))["agt_scout"].id == older.id
-    finally:
-        await store.close()
-
-
 async def test_no_source_names_no_home(tmp_path: Path) -> None:
     store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
     try:

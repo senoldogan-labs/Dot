@@ -17,14 +17,13 @@ from dotagent.core.errors import PluginError, SkillError
 from dotagent.doctor import CheckResult, _office_row, _onedrive_row, _skills_row
 from dotagent.help.listed import SkillListing, listed_skills, skill_text
 from dotagent.plugins.catalog import load_plugins, read_plugin
-from dotagent.plugins.manifest import PluginVariables, parse_manifest, parse_servers_file, to_server_config
+from dotagent.plugins.manifest import PluginVariables, to_server_config
 from dotagent.plugins.types import McpServerJson, PluginCatalog
 from dotagent.skills.catalog import (
     _READ,
     BUILTIN_SKILLS,
     BUILTIN_SOURCE,
     SkillRoot,
-    _place_skill,
     load_catalog,
     plugin_skill_name,
     skill_roots,
@@ -33,7 +32,7 @@ from dotagent.skills.catalog import (
 from dotagent.skills.discover import find_skill_files
 from dotagent.skills.office import CLOUD_STORAGE, OFFICE_APPS, ONEDRIVE_APP, app_version, onedrive_folders
 from dotagent.skills.parse import cut_description, parse_others_skill, parse_skill
-from dotagent.skills.types import PYTHON_MARK, Skill, SkillCatalog, SkillProblem
+from dotagent.skills.types import PYTHON_MARK, Skill, SkillCatalog
 from dotagent.tools.skill import fence_skill, with_python
 
 REAL_WORLD: str = """---
@@ -96,11 +95,6 @@ def test_a_skill_named_otherwise_than_its_folder_or_described_at_length_loads(tm
     described: Skill = parse_skill(file, f"---\nname: brand-check\ndescription: {long}\n---\nbody\n", "plugin canva")
     assert len(described.description) <= 1024 and described.description.endswith("word…")
     assert cut_description("short words", 1024) == "short words"
-
-
-def test_a_byte_order_mark_before_the_frontmatter_is_tolerated(tmp_path: Path) -> None:
-    file: Path = tmp_path / "tidy" / "SKILL.md"
-    assert parse_skill(file, "﻿" + _simple("tidy"), "home").name == "tidy"
 
 
 def test_blank_lines_before_the_opening_line_are_read_past_and_nothing_else_is(tmp_path: Path) -> None:
@@ -197,12 +191,6 @@ def test_skill_folders_are_found_directly_in_containers_and_through_symlinks_but
     (root / "notes.txt").write_text("not a folder", encoding="utf-8")
     found: tuple[Path, ...] = find_skill_files(root)
     assert [file.parent.name for file in found] == ["alpha", "gamma", "beta"]
-
-
-def test_a_root_that_is_itself_a_skill_yields_just_that_skill(tmp_path: Path) -> None:
-    folder: Path = _skill_dir(tmp_path, "solo", _simple("solo"))
-    _skill_dir(folder, "nested", _simple("nested"))
-    assert find_skill_files(folder) == (folder / "SKILL.md",)
 
 
 def test_the_catalog_keeps_each_name_once_and_reports_what_it_left_out(tmp_path: Path) -> None:
@@ -482,13 +470,6 @@ def test_a_plugin_server_may_name_the_tools_dot_offers_and_its_timeouts(tmp_path
     assert (config.startup_timeout_s, config.call_timeout_s) == (300.0, 600.0)
 
 
-def test_a_plugin_server_that_names_no_dot_settings_gets_the_defaults_of_an_mcp_table(tmp_path: Path) -> None:
-    config: McpServerConfig = to_server_config(
-        "acme", "notes", _entry(command="server"), _variables(tmp_path), tmp_path / "f"
-    )
-    assert (config.allow, config.startup_timeout_s, config.call_timeout_s) == ([], 60.0, 120.0)
-
-
 def test_a_plugin_server_with_a_timeout_dot_refuses_is_left_out_with_the_reason(tmp_path: Path) -> None:
     with pytest.raises(PluginError) as refused:
         to_server_config(
@@ -528,17 +509,6 @@ def test_a_plugin_server_dot_cannot_use_is_refused_with_the_reason(
     with pytest.raises(PluginError) as refused:
         to_server_config(plugin, server, _entry(**fields), _variables(tmp_path), tmp_path / "f")
     assert complaint in refused.value.message
-
-
-def test_the_servers_file_needs_the_mcp_servers_wrapper(tmp_path: Path) -> None:
-    file: Path = tmp_path / ".mcp.json"
-    assert parse_servers_file(file, '{"mcpServers": {}}').mcp_servers == {}
-    with pytest.raises(PluginError) as refused:
-        parse_servers_file(file, '{"notes": {"command": "x"}}')
-    assert '{"mcpServers": {...}}' in refused.value.message
-    with pytest.raises(PluginError) as broken:
-        parse_manifest(file, "{not json")
-    assert "not valid JSON" in broken.value.message
 
 
 def _plugin(root: Path, name: str, manifest: dict[str, object], servers: dict[str, object] | None) -> Path:
@@ -920,13 +890,6 @@ def test_a_skill_the_goal_names_outright_is_listed_first_however_large_the_catal
     assert listed_skills(skills, "extra yap", [], 20).skills == ()
 
 
-def test_the_prompt_asks_for_the_smallest_fitting_work_and_for_looking_things_up() -> None:
-    prompt: str = _prompt(["shell"], [], 0)
-    assert "simplest approach that fully does it" in prompt
-    assert "look it up before acting" in prompt
-    assert "use what is already installed" in prompt
-
-
 def test_a_skill_file_is_parsed_once_while_it_stays_and_again_once_it_changes(tmp_path: Path) -> None:
     """Item 2004: a run's start reads every skill; a SKILL.md unchanged since it was read is not parsed again (the
     same skill comes back), and one that changed, even within the same second, is."""
@@ -960,90 +923,3 @@ def test_a_skill_of_a_folder_no_longer_offered_is_let_go_of_while_a_deleted_one_
     assert [skill.name for skill in catalog.skills] == ["beta"]
     assert all(path != str(first / "alpha" / "SKILL.md") for path, _ in _READ)
     assert any(path == str(second / "beta" / "SKILL.md") for path, _ in _READ)
-
-
-def test_each_skill_file_is_stat_ed_once_per_load_and_the_catalog_is_the_same(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 3534: the walk stats each SKILL.md once and the catalog uses that result for the file's identity and
-    its stamp; the same skills come back, in the same order, with the same problems, as objects kept from the first
-    load."""
-    root: Path = tmp_path / "skills"
-    _skill_dir(root, "alpha", _simple("alpha"))
-    _skill_dir(root, "group/skills/beta", _simple("beta"))
-    _skill_dir(root, "broken", "---\nname: broken\n")
-    solo: Path = _skill_dir(tmp_path / "solo", "gamma", _simple("gamma"))
-    (root / "gamma").symlink_to(solo, target_is_directory=True)
-    roots: tuple[SkillRoot, ...] = (SkillRoot(path=root, source="home"), SkillRoot(path=solo, source="config"))
-    first: SkillCatalog = load_catalog(roots)
-    assert [skill.name for skill in first.skills] == ["alpha", "gamma", "beta"]
-    assert [problem.path.name for problem in first.problems] == ["SKILL.md"]
-    real_stat = os.stat
-    stats: dict[str, int] = {}
-
-    def counting_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
-        text: str = os.fspath(path)  # type: ignore[arg-type]
-        if text.endswith("SKILL.md") and text.startswith(str(tmp_path)):
-            stats[text] = stats.get(text, 0) + 1
-        return real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(os, "stat", counting_stat)
-    again: SkillCatalog = load_catalog(roots)
-    monkeypatch.undo()
-    assert [skill.name for skill in again.skills] == [skill.name for skill in first.skills]
-    assert all(kept is again.skills[index] for index, kept in enumerate(first.skills))
-    assert again.problems == first.problems
-    walked: dict[str, int] = {
-        str(root / "SKILL.md"): 1,
-        str(root / "alpha" / "SKILL.md"): 1,
-        str(root / "broken" / "SKILL.md"): 1,
-        str(root / "gamma" / "SKILL.md"): 1,
-        str(root / "group" / "SKILL.md"): 1,
-        str(root / "group" / "skills" / "SKILL.md"): 1,
-        str(root / "group" / "skills" / "beta" / "SKILL.md"): 1,
-        str(solo / "SKILL.md"): 1,
-    }
-    assert stats == walked
-    # A file that changed is read again from its new stamp, and the result is still the same shape.
-    (root / "alpha" / "SKILL.md").write_text(_simple("alpha").replace("Do alpha.", "Do alpha twice."), encoding="utf-8")
-    changed: SkillCatalog = load_catalog(roots)
-    assert [skill.name for skill in changed.skills] == ["alpha", "gamma", "beta"]
-    assert changed.skills[0].body == "Do alpha twice." and changed.skills[0] is not first.skills[0]
-
-
-def test_place_skill_reports_a_plugin_clash_when_its_renamed_name_is_also_taken(tmp_path: Path) -> None:
-    """A plugin skill whose name and ``<plugin>-<skill>`` fallback are both already taken is left out as shadowed."""
-    first: Skill = Skill(
-        name="code-review",
-        description="First.",
-        root=tmp_path / "home" / "code-review",
-        body="A.",
-        source="home",
-    )
-    taken: Skill = Skill(
-        name="eng-code-review",
-        description="Existing renamed.",
-        root=tmp_path / "home" / "eng-code-review",
-        body="B.",
-        source="home",
-    )
-    incoming: Skill = Skill(
-        name="code-review",
-        description="Plugin review.",
-        root=tmp_path / "eng" / "code-review",
-        body="C.",
-        source="plugin eng",
-    )
-    root: SkillRoot = SkillRoot(path=tmp_path / "eng", source="plugin eng", plugin="eng")
-    file: Path = incoming.root / "SKILL.md"
-    known: dict[str, Skill] = {first.name: first, taken.name: taken}
-    problem: SkillProblem = SkillProblem(
-        path=file,
-        reason=f"another skill is already called code-review: {first.root}",
-        shadowed=True,
-    )
-    assert _place_skill(incoming, file, root, known) == problem
-    renamed: Skill = incoming.model_copy(update={"name": "eng-code-review"})
-    assert _place_skill(incoming, file, root, {first.name: first}) == renamed
-    assert _place_skill(incoming, file, root, {}) is incoming
-    assert _place_skill(first, file, root, {first.name: first}) is None

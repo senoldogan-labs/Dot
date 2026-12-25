@@ -125,39 +125,3 @@ async def test_backfill_is_atomic_retried_and_not_repeated(tmp_path: Path) -> No
             assert await _heads(store) == [("t", "4", 4)]
         finally:
             await store.close()
-
-
-async def test_moves_rewinds_reorders_deletions_and_rollback_keep_exact_counts(tmp_path: Path) -> None:
-    path = tmp_path / "mutations.db"
-    store = await Store.open(path, tmp_path / "images")
-    try:
-        with closing(sqlite3.connect(path)) as writer:
-            # Import with runs before their thread. The derived count follows data written by other connections.
-            writer.executemany(_INSERT, [("a0", "a", 1, 1), ("a1", "a", 2, 2), ("b0", "b", 3, 3)])
-            for tid in ("a", "b"):
-                writer.execute(
-                    "INSERT INTO threads(id,title,source,created_at,updated_at) VALUES(?,?,'ui',0,0)", (tid, tid)
-                )
-            writer.commit()
-            assert await _heads(store) == [("b", "b0", 1), ("a", "a1", 2)]
-            writer.execute("UPDATE runs SET thread_id='b' WHERE id='a1'")
-            assert await _heads(store) == [("b", "b0", 1), ("a", "a1", 2)]
-            writer.rollback()
-            assert await _heads(store) == [("b", "b0", 1), ("a", "a1", 2)]
-            writer.execute("UPDATE runs SET thread_id='b',created_at=5 WHERE id='a1'")
-            writer.commit()
-            assert await _heads(store) == [("b", "a1", 2), ("a", "a0", 1)]
-            writer.execute("UPDATE runs SET parent_run_id='a0' WHERE id='a1'")
-            writer.execute("UPDATE runs SET rewound_at=1 WHERE id='a0'")
-            writer.commit()
-            assert await _heads(store) == [("b", "b0", 1)]
-            writer.execute("UPDATE runs SET parent_run_id=NULL,thread_id='a' WHERE id='a1'")
-            writer.execute("UPDATE runs SET rewound_at=NULL,created_at=10 WHERE id='a0'")
-            writer.commit()
-            assert await _heads(store) == [("a", "a0", 2), ("b", "b0", 1)]
-            writer.execute("DELETE FROM runs WHERE id='a0'")
-            writer.execute("DELETE FROM runs WHERE id='b0'")
-            writer.commit()
-            assert await _heads(store) == [("a", "a1", 1)]
-    finally:
-        await store.close()

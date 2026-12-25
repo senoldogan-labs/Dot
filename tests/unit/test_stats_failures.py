@@ -45,19 +45,6 @@ def test_a_cut_list_of_open_acts_counts_the_acts_it_did_not_name_and_the_last_ma
     )
 
 
-def test_open_acts_are_read_from_the_lines_dot_writes_without_their_targets() -> None:
-    acts: list[OpenAct] = [
-        OpenAct(kind="page", target="https://shop.example/cart?session=abc (old)", tool="browser_eval"),
-        OpenAct(kind="file", target="/tmp/notes.md", tool="edit_file"),
-    ]
-    result: str = unverified_result("I did it.", acts, UNVERIFIED_MARK)
-    assert open_acts_of(result) == (
-        "browser_eval: page acted on, not read since",
-        "edit_file: file written, not read back since",
-    )
-    assert open_acts_of("I did it. (edit_file: file written, not read back since)") == ()
-
-
 @pytest.mark.parametrize(
     ("note", "kind"),
     [

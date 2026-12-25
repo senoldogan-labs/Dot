@@ -136,16 +136,6 @@ def test_each_drafted_shape_reads_as_what_its_pattern_fits(
     assert rule_note(drafted.tool_glob, drafted.match_regex, drafted.behavior, drafted.description) == ""
 
 
-def test_a_rule_with_no_pattern_reads_as_every_use_of_its_tool() -> None:
-    drafted: DraftedRule = _drafted("write_file", "ask", [], [])
-    assert drafted.match_regex == ""
-    assert drafted.reads == RuleReading(fits="every", words=())
-    # No target misses an empty pattern; the tool the reading is for is the whole of its reach.
-    assert all(_fits(drafted.match_regex, target) for target in ["notes.md", "anything", ""])
-    assert rule_reading("*", "") == RuleReading(fits="every", words=())
-    assert rule_reading("browser_*", "") == RuleReading(fits="every", words=())
-
-
 def test_letters_anywhere_read_as_contains() -> None:
     assert rule_reading("shell", "ls") == RuleReading(fits="contains", words=("ls",))
     assert all(_fits("ls", target) for target in ["ls", "also", "false"])
@@ -176,14 +166,6 @@ def test_letters_anywhere_read_as_contains() -> None:
 )
 def test_a_pattern_that_cannot_be_put_in_words_reads_as_a_pattern(pattern: str) -> None:
     assert rule_reading("shell", pattern) == RuleReading(fits="pattern", words=())
-
-
-def test_a_boundary_beside_a_sign_does_not_fit_the_mention_it_looks_like() -> None:
-    # The reason those patterns are not worded as mentions: the plain mention does not fit, a letter before it does.
-    assert not _fits(r"\b\.env\b", "cat .env")
-    assert _fits(r"\b\.env\b", "cat x.env")
-    assert not _fits(r"\b--force\b", "git push --force")
-    assert _fits(r"\b--force\b", "git push x--force")
 
 
 def test_a_wide_pattern_with_a_narrow_description_shows_the_wide_truth() -> None:

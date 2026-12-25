@@ -113,17 +113,6 @@ def test_a_model_that_answers_without_the_verdicts_tool_passes_the_check_on() ->
     assert cannot_answer_reason(no_tool) == "answered without the verdict's tool"
 
 
-def test_an_error_that_says_nothing_of_the_model_being_spent_is_raised_at_once() -> None:
-    asked: list[str] = []
-    broken = ProviderProtocolError("the verdict holds no decision", {})
-    chain = check_with_standby(
-        [("review", _fails(asked, "review", broken)), ("standby", _answers(asked, "standby"))], None
-    )
-    with pytest.raises(ProviderProtocolError):
-        asyncio.run(chain(_REQUEST))
-    assert asked == ["review"]
-
-
 def test_when_no_model_can_answer_the_first_error_is_raised_naming_every_model_asked() -> None:
     asked: list[str] = []
     chain = check_with_standby(
@@ -153,17 +142,6 @@ def test_a_single_model_that_cannot_answer_keeps_its_own_error_unchanged() -> No
 def test_a_check_with_no_model_to_ask_is_refused_where_it_is_built() -> None:
     with pytest.raises(ValueError):
         check_with_standby([], None)
-
-
-def test_a_model_the_router_holds_paused_is_not_asked_while_another_can_be() -> None:
-    asked: list[str] = []
-    chain = check_with_standby(
-        [("anthropic:one", _answers(asked, "one")), ("anthropic:two", _answers(asked, "two"))],
-        None,
-        lambda: {"anthropic:one"},
-    )
-    assert asyncio.run(chain(_REQUEST)) == _ACHIEVED
-    assert asked == ["two"]
 
 
 def test_when_every_model_is_paused_the_first_is_asked_and_the_paused_are_named() -> None:

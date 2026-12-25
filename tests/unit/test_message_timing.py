@@ -27,13 +27,6 @@ def _report(answer_ms: list[int], early_line_ms: list[int], untimed: int, ends_a
     )
 
 
-def test_no_timed_message_has_no_percentile() -> None:
-    summary: PhoneMetricsSummary = summary_of([_report([], [], 2, _NOW)], _NOW)
-    assert (summary.messages_timed, summary.messages_untimed) == (0, 2)
-    assert summary.answer_p50_ms is None and summary.answer_p95_ms is None
-    assert summary.early_line_p50_ms is None and summary.early_line_p95_ms is None
-
-
 def test_one_time_is_its_own_median_and_slow_end() -> None:
     summary: PhoneMetricsSummary = summary_of([_report([1500], [200], 0, _NOW)], _NOW)
     assert (summary.messages_timed, summary.answer_p50_ms, summary.answer_p95_ms) == (1, 1500, 1500)

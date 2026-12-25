@@ -12,14 +12,13 @@ from pathlib import Path
 import pytest
 
 from dotagent import cli_stats_prompt
-from dotagent.agent.cache_report import CellCall, cache_cells, harness_of, provider_of
 from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import StatsCommand, StatsFailuresCommand, StatsPromptCommand
 from dotagent.cli_stats_prompt import cmd_stats_prompt, render_baseline, window_of
 from dotagent.core.errors import InvalidValueError, StoreError
 from dotagent.store import stats_prompt
 from dotagent.store.db import Store
-from dotagent.store.stats_prompt import Baseline, Slice, ToolUse, collect_baseline, open_read_only, read_rows, spread
+from dotagent.store.stats_prompt import Baseline, Slice, ToolUse, collect_baseline, open_read_only, read_rows
 
 # Text that must never reach the report: a goal, an answer, a message, a tool's result, the arguments of a call.
 _CANARY: str = "CANARY-private-words"
@@ -374,30 +373,3 @@ def test_the_prompt_view_is_its_own_command_and_the_other_views_stay_as_they_wer
     ):
         with pytest.raises(SystemExit):
             parse_command(build_parser(), refused)
-
-
-def test_a_provider_is_what_stands_before_the_colon_and_a_program_is_a_harness_of_its_own() -> None:
-    assert provider_of("anthropic:claude-sonnet-5-5") == "anthropic"
-    assert provider_of("local") == "local"
-    assert harness_of("claude_code:sonnet") == "claude_code"
-    assert harness_of("opencode:big") == "opencode"
-    # OpenCode Go is a provider Dot's own loop calls, not the OpenCode program.
-    assert harness_of("opencode_go:deepseek-v4.1-flash") == "dot"
-    assert harness_of("anthropic:claude-sonnet-5-5") == "dot"
-
-
-def test_cache_cells_keep_a_cell_apart_whose_share_the_total_would_hide() -> None:
-    calls: list[CellCall] = [
-        CellCall(model="claude_code:sonnet", input_tokens=900, cached_tokens=900, cache_write_tokens=0),
-        CellCall(model="anthropic:m", input_tokens=100, cached_tokens=0, cache_write_tokens=100),
-    ]
-    cells = {cell.provider: cell for cell in cache_cells(calls)}
-    assert cells["claude_code"].share == 1.0
-    assert (cells["anthropic"].share, cells["anthropic"].cache_write_tokens) == (0.0, 100)
-    assert cache_cells([]) == ()
-
-
-def test_a_spread_is_the_median_the_mean_and_the_nearest_rank_of_the_slow_end() -> None:
-    assert spread([]).median is None
-    result = spread([5, 1, 3, 2, 4, 10, 9, 8, 7, 6])
-    assert (result.n, result.median, result.mean, result.p90) == (10, 5.5, 5.5, 9)

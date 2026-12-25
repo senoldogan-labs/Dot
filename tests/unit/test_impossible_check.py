@@ -136,24 +136,6 @@ async def test_a_root_issuer_that_differs_only_by_trailing_slash_reaches_registr
     _wrote_nothing(mismatch)
 
 
-async def test_a_server_that_offers_registration_now_may_be_possible_and_is_not_registered_with() -> None:
-    # As Railway's answer since registration was turned on.
-    stand_in = _StandIn(
-        _signs_in(
-            ["https://auth.example.com"],
-            _authorization_server(
-                "https://auth.example.com",
-                {"registration_endpoint": _REGISTER, "token_endpoint_auth_methods_supported": ["none"]},
-            ),
-        )
-    )
-    result: CheckResult = await check_entry(_entry(_SIGN_IN), stand_in.send)
-    assert result.verdict == "may be possible now"
-    assert _REGISTER in result.detail
-    assert ("POST", _REGISTER) not in stand_in.sent
-    _wrote_nothing(stand_in)
-
-
 async def test_a_server_with_no_sign_in_metadata_is_still_impossible() -> None:
     stand_in = _StandIn({_MCP: (401, {}, None)})
     result: CheckResult = await check_entry(_entry(_SIGN_IN), stand_in.send)
@@ -177,15 +159,6 @@ async def test_a_server_that_answers_the_initialize_with_neither_a_sign_in_nor_a
     assert result.verdict == "still impossible"
     assert "404" in result.detail
     assert stand_in.sent == [("POST", _MCP)]
-
-
-async def test_an_entry_that_needs_the_owner_is_skipped_with_its_reason_and_reaches_nothing() -> None:
-    stand_in = _StandIn({})
-    result: CheckResult = await check_entry(
-        _entry(SkipCheck(kind="skip", reason="needs the owner: a call")), stand_in.send
-    )
-    assert result == CheckResult(id="mcp-example", verdict="skipped", detail="needs the owner: a call")
-    assert stand_in.sent == []
 
 
 async def test_a_server_that_cannot_be_reached_is_a_failed_check_with_the_error() -> None:

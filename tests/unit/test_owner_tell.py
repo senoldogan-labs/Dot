@@ -2,16 +2,13 @@
 phone's push and the pages' notifications both take; a tell opens a route of Dot's own pages and nothing else, and what
 a third party wrote into one stays a line of limited size."""
 
-from pathlib import Path
-
 import pytest
 
 from dotagent.core.errors import InvalidValueError
-from dotagent.events import SYSTEM_RUN_ID, EventBus
-from dotagent.notify.owner import OWNER_TOLD_EVENT, TEXT_CHARS, TITLE_CHARS, OwnerTold, tell_owner, told
+from dotagent.events import SYSTEM_RUN_ID
+from dotagent.notify.owner import OWNER_TOLD_EVENT, TEXT_CHARS, TITLE_CHARS, OwnerTold, told
 from dotagent.notify.push import PUSH_KINDS, PushMessage, notice_message
 from dotagent.server.stream import LIFECYCLE_KINDS
-from dotagent.store.db import Store
 from dotagent.store.models import EventRecord
 
 
@@ -56,24 +53,3 @@ def test_the_phone_and_the_pages_both_take_the_tell() -> None:
     assert message is not None
     assert (message.title, message.route, message.state) == ("Landlord", "#/runs/run_2", "idle")
     assert message.body.startswith("Re: rent ") and len(message.body) == 140
-
-
-async def test_a_tell_is_an_event_of_dot_itself_that_is_not_stored(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        bus: EventBus = EventBus(store)
-        async with bus.subscribe(SYSTEM_RUN_ID) as feed:
-            await tell_owner(bus, "Your morning brief", "Nothing needs you.", "#/runs/run_3", "brief", "")
-            event: EventRecord = feed.queue.get_nowait()
-        assert (event.run_id, event.kind, event.id) == (SYSTEM_RUN_ID, OWNER_TOLD_EVENT, 0)
-        assert event.data == {
-            "title": "Your morning brief",
-            "text": "Nothing needs you.",
-            "url": "#/runs/run_3",
-            "kind": "brief",
-            "subject": "",
-        }
-        with pytest.raises(InvalidValueError):
-            await tell_owner(bus, "Title", "Text", "https://example.com/", "system", "")
-    finally:
-        await store.close()

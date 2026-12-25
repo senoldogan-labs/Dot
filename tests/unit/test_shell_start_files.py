@@ -426,7 +426,7 @@ _TARGETS: tuple[str, ...] = (
     "/tmp/x",
     '"$D"',
 )
-_PREFIXES: tuple[str, ...] = ("", "cd ~ && ", "sudo ", "kill 1; ", "rm -rf build; ")
+_PREFIXES: tuple[str, ...] = ("cd ~ && ", "sudo ", "kill 1; ", "rm -rf build; ")
 
 
 def test_every_reading_of_item_3972_only_adds_a_flag(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -435,9 +435,8 @@ def test_every_reading_of_item_3972_only_adds_a_flag(seeded: Path, monkeypatch: 
     exactly as before, and nothing new is checked or refused where nothing asks."""
     os.link(seeded / ".zshrc", seeded / "workspace" / "alias")
     os.link(_job_file(seeded), seeded / "workspace" / "jobalias")
-    lines: list[str] = [
-        prefix + verb.replace("{t}", target) for prefix in _PREFIXES for verb in _VERBS for target in _TARGETS
-    ]
+    lines: list[str] = [verb.replace("{t}", target) for verb in _VERBS for target in _TARGETS]
+    lines += [prefix + verb.replace("{t}", _TARGETS[0]) for prefix in _PREFIXES for verb in _VERBS]
     after: dict[str, ActionInfo] = {line: _shell(line, seeded) for line in lines}
     for reading in ("is_shell_start_file", "in_launch_agents", "holds_shell_start_files"):
         monkeypatch.setattr(shell, reading, lambda path: False)

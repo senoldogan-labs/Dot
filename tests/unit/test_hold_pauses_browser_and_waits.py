@@ -310,22 +310,6 @@ def _pace(spend_row: int | None, pace_row: int | None) -> CountedStep:
     return CountedStep(run_id="run", ts=10.25, spend_row=spend_row, pace_row=pace_row)
 
 
-async def test_a_call_refused_at_the_hold_takes_its_pace_back() -> None:
-    # Item 4142: prepared before the owner took the Mac and gave it back, the call never starts, so the pace the
-    # gate counted for it must not stay counted against the run.
-    hold = _hold()
-    ran: list[str] = []
-    counted = _pace(spend_row=None, pace_row=7)
-    call, ctx, taken_back = await _prepared(hold, counted, lambda context: ran.append("ran") or ok("ran"))
-    take = _phone(hold)
-    take()
-    _drop(hold)
-    with pytest.raises(DesktopInputPaused):
-        await call.run(ctx)
-    assert ran == []
-    assert taken_back == [counted]
-
-
 async def test_the_same_refused_call_takes_its_pace_back_only_once() -> None:
     hold = _hold()
     counted = _pace(spend_row=None, pace_row=7)

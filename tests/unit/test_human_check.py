@@ -16,7 +16,6 @@ from dotagent.browser.human_check import (
     _finding,
     _front,
     _hold_outcome,
-    _no_check_outcome,
     _passed,
     _wait_outcome,
 )
@@ -152,21 +151,6 @@ def test_a_crop_is_the_box_at_twice_its_size_and_clipped_to_the_picture() -> Non
         crop_scaled(picture, 100, 100, (200, 200, 20, 20), 2.0, 80)
     with pytest.raises(ToolExecutionError):
         crop_scaled(b"not a picture", 100, 100, (0, 0, 2, 2), 2.0, 80)
-
-
-def test_no_check_outcome_distinguishes_an_empty_page_from_an_unreadable_one() -> None:
-    started: float = time.monotonic()
-    viewport: dict[str, float] = {"width": 1280.0, "height": 800.0}
-
-    empty = _no_check_outcome(Reading(viewport, (), unreadable=False), started)
-    assert empty.result == "none"
-    assert not empty.unreadable
-    assert empty.box is None
-
-    unreadable = _no_check_outcome(Reading(viewport, (), unreadable=True), started)
-    assert unreadable.result == "unfinished"
-    assert unreadable.unreadable
-    assert "could not read the page" in unreadable.note
 
 
 def test_already_passed_and_wait_outcomes_preserve_check_details_and_notes() -> None:

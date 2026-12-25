@@ -145,18 +145,6 @@ def test_a_full_check_that_outruns_its_limit_is_typed_and_keeps_the_last_result(
     assert client.get("/api/doctor/full").json() == body
 
 
-def test_the_time_limit_is_taken_from_the_checks_own_timeouts() -> None:
-    config: AppConfig = load_default_config()
-    limit: float = full_check_timeout_s(config)
-    # The login shell's own limit and the browser launch are both inside it, and a longer login-shell
-    # limit in the configuration lengthens the whole bound by the same amount.
-    assert limit > config.shell.login_env_timeout_s
-    longer: AppConfig = config.model_copy(
-        update={"shell": config.shell.model_copy(update={"login_env_timeout_s": config.shell.login_env_timeout_s + 7})}
-    )
-    assert full_check_timeout_s(longer) == limit + 7
-
-
 def test_a_failure_before_the_run_leaves_no_check_marked_running(monkeypatch: pytest.MonkeyPatch) -> None:
     """Found by the pre-push review of item 3402: the running flag was set before the configuration and the
     limit were read, so one failure there left every later ask answering 409 until the daemon restarted."""

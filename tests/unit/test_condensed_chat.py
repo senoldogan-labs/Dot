@@ -52,16 +52,6 @@ def _firing(answer: str, step_size: int) -> list[Message]:
     ]
 
 
-def test_the_steps_of_earlier_runs_are_left_out_and_their_answers_stay() -> None:
-    chat: list[Message] = [*_firing("Two mails, none urgent.", 60_000), *_firing("One mail from Anna.", 60_000)]
-    [digest] = condensed_chat(chat, 4000)
-    assert "Two mails, none urgent." in digest.content
-    assert "One mail from Anna." in digest.content
-    assert "Reading the inbox." not in digest.content
-    assert "x" * 100 not in digest.content
-    assert len(digest.content) < 1500
-
-
 def test_the_goal_a_chat_repeats_is_said_once_and_the_owners_own_message_stays() -> None:
     steer: Message = _say("user", "Skip the newsletters from now on.")
     chat: list[Message] = [*_firing("A", 10), *_firing("B", 10), steer, *_firing("C", 10)]
@@ -81,11 +71,6 @@ def test_the_newest_answer_is_kept_before_the_older_ones_when_the_budget_is_shor
     assert "the last answer" in digest.content
     assert "answer 0 " not in digest.content
     assert len(digest.content) <= 3000
-
-
-def test_nothing_said_means_no_message_and_a_run_that_only_acted_leaves_none() -> None:
-    assert condensed_chat([], 4000) == []
-    assert condensed_chat([_calling("Reading."), _tool("result")], 4000) == []
 
 
 def test_an_answer_cannot_close_the_block() -> None:

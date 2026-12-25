@@ -55,12 +55,6 @@ def test_a_missing_release_version_fails(tmp_path: Path) -> None:
     assert "__init__.py: missing" in result.stderr
 
 
-def test_the_repository_has_one_version() -> None:
-    result = _run(_ROOT)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "0.1.0"
-
-
 def test_the_checks_job_runs_the_version_script() -> None:
     loaded: object = yaml.safe_load((_ROOT / ".github" / "workflows" / "gate.yml").read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)

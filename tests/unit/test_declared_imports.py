@@ -115,7 +115,3 @@ def test_an_import_a_declared_distribution_provides_is_not_found(tmp_path: Path)
         undeclared_imports([source], tmp_path, {"pyobjc-core", "mcp-types", "httpx2"}, {"mcp_types": ["mcp-types"]})
         == {}
     )
-
-
-def test_the_allowlist_gives_a_reason_for_each_entry() -> None:
-    assert all(reason.strip() != "" for reason in ALLOWED_UNDECLARED.values())

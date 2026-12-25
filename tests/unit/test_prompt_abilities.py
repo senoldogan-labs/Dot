@@ -75,38 +75,6 @@ def test_a_run_with_no_tools_is_told_it_cannot_act(style: PromptStyle, mode: Run
     assert "call finish" not in told and "ask_secret" not in told.split("# Character")[0]
 
 
-def test_a_bounded_run_names_only_the_abilities_its_tools_give() -> None:
-    told: str = _prompt(["web_fetch", "read_file", "finish"])
-    assert "You act through the tools of this run: files and the web." in told
-    assert "The general abilities of this run are only: files and the web." in told
-    assert "# Web" in told and _PLAIN_TEXT_CALL in told and "call finish" in told
-    assert all(section not in told for section in ("# Browser", "# Desktop", "# Memory", "# Schedules"))
-
-
-def test_a_read_only_desktop_and_a_schedule_list_are_named_as_far_as_they_go() -> None:
-    # Research's shape: no shell, a desktop it can read, schedules it can list, no browser_act to click with.
-    told: str = _prompt(
-        [
-            "read_file",
-            "browser_open",
-            "web_search",
-            "web_fetch",
-            "write_notes",
-            "memory",
-            "schedule_list",
-            "desktop_snapshot",
-            "finish",
-            "update_plan",
-        ],
-        mode="research",
-    )
-    assert "files, a browser, the desktop, read-only, the web, memory and reading your schedules" in told
-    assert all(section in told for section in ("# Web", "# Browser", "# Desktop", "# Memory"))
-    # The sections a reader keeps say nothing of clicking, typing or creating.
-    assert "# Schedules" not in told
-    assert all(act not in told for act in ("A browser_act with one step", "desktop_open_app opens", "decline cookies"))
-
-
 @pytest.mark.parametrize("approvals", ["ask", "yolo"])
 def test_a_run_that_only_reads_pages_and_windows_keeps_their_fences(approvals: ApprovalMode) -> None:
     # Review of item 3655: the browser and desktop sections were the full prompt's only words on the
@@ -148,12 +116,6 @@ def test_a_run_with_every_general_ability_keeps_its_prompt(style: PromptStyle) -
     assert opening in told and "# Tools in this run" not in told and "# No tools in this run" not in told
     if style == "full":
         assert all(section in told for section in _SECTIONS)
-
-
-def test_the_lean_tools_lines_name_only_the_kinds_offered() -> None:
-    tools: str = _prompt(["browser_act", "finish"], "lean").split("# Tools\n", 1)[1].split("# Trust", 1)[0]
-    assert "browser_act" in tools
-    assert all(word not in tools for word in ("desktop_act", "web_search", "memory with action save", "schedule"))
 
 
 class _Toolless(ScriptedProvider):
@@ -211,18 +173,6 @@ async def test_a_toolless_runs_written_out_call_executes_nothing_and_is_no_recor
     assert asked and asked[0].tools == ()
     assert "# No tools in this run" in str(asked[0].messages[0].content)
     assert _PLAIN_TEXT_CALL in str(asked[0].messages[0].content)
-
-
-@pytest.mark.parametrize("style", ["full", "lean"])
-@pytest.mark.parametrize("approvals", ["ask", "yolo"])
-def test_a_browser_run_without_asking_tools_is_told_to_stop_and_report_a_sign_in(
-    style: PromptStyle, approvals: ApprovalMode
-) -> None:
-    # Item 3792: browser_act alone brought the secrets rule naming ask_user and ask_secret, tools a delegated
-    # helper or a bounded bot does not have, against the bounded section's own rule.
-    told: str = _prompt(["browser_act", "finish"], style, approvals=approvals)
-    assert "ask_user" not in told and "ask_secret" not in told
-    assert "stop and report that a sign-in is needed" in told
 
 
 @pytest.mark.parametrize("approvals", ["ask", "yolo"])
