@@ -67,24 +67,37 @@ public enum ToolKind: String, Sendable, Equatable, CaseIterable {
     public static func of(_ tool: String) -> ToolKind {
         let name: String = tool.lowercased()
         if name == "delegate" || name == "task" || name.hasPrefix("agent") { return .helper }
-        if name.hasPrefix("browser") || name.hasPrefix("safari") || name.contains("fetch") || name.hasPrefix("web")
-            || name.contains("url")
+        if name.hasPrefix("browser") || name.hasPrefix("safari") || holds(name, "fetch") || name.hasPrefix("web")
+            || holds(name, "url")
         {
             return .web
         }
-        if name.hasPrefix("screen") || name.hasPrefix("computer") || name.contains("mouse") || name.contains("keyboard")
+        if name.hasPrefix("screen") || name.hasPrefix("computer") || holds(name, "mouse") || holds(name, "keyboard")
             || name.hasPrefix("desktop")
         {
             return .screen
         }
-        if name.contains("wait") || name == "sleep" { return .wait }
-        if name.contains("search") || name.contains("grep") || name.contains("glob") || name.hasPrefix("find") { return .search }
-        if name.contains("write") || name.contains("edit") || name.contains("patch") || name.contains("replace") { return .edit }
-        if name.contains("read") || name == "cat" || name.hasPrefix("list_") || name == "ls" || name == "view" { return .read }
-        if name.contains("shell") || name.contains("bash") || name.contains("terminal") || name.contains("command") || name == "run" {
+        if holds(name, "wait") || name == "sleep" { return .wait }
+        if holds(name, "search") || holds(name, "grep") || holds(name, "glob") || name.hasPrefix("find") { return .search }
+        if holds(name, "write") || holds(name, "edit") || holds(name, "patch") || holds(name, "replace") { return .edit }
+        if holds(name, "read") || name == "cat" || name.hasPrefix("list_") || name == "ls" || name == "view" { return .read }
+        if holds(name, "shell") || holds(name, "bash") || holds(name, "terminal") || holds(name, "command") || name == "run" {
             return .command
         }
         return .other
+    }
+
+    /// `name.contains(part)`, asked of the bytes first: every tool call asks up to 17 parts of its name, three times,
+    /// nearly all of them absent, and Foundation takes about ten times as long to say so. A yes is confirmed: a
+    /// combining mark after the part makes it another letter to Foundation.
+    private static func holds(_ name: String, _ part: String) -> Bool {
+        // In the strings' own bytes: handing a short `String` to C as it is copies it, at five times the cost.
+        var name: String = name
+        var part: String = part
+        let inBytes: Bool = name.withUTF8 { whole in
+            part.withUTF8 { sought in memmem(whole.baseAddress, whole.count, sought.baseAddress, sought.count) != nil }
+        }
+        return inBytes && name.contains(part)
     }
 }
 
@@ -1505,13 +1518,42 @@ let finishTool: String = "finish"
 
 /// Whether two texts say the same words, as the web compares a reply with the answer (`repeatsAnswer`, dom.js): the
 /// marks of markdown and the spacing do not count, nor the case. The goal check's note is not in the answer it is
-/// given (`answerWords`). Pure.
+/// given (`answerWords`). Read a word at a time, up to the first that differs: a run's every interim answer is compared
+/// with its result, and splitting both texts whole each time was most of a chat's first open. Pure.
 func sameWords(_ one: String, _ other: String) -> Bool {
-    func words(_ text: String) -> [Substring] {
-        text.lowercased().replacingOccurrences(of: "[*_`#>\\[\\]()|]", with: " ", options: .regularExpression)
-            .split(whereSeparator: \.isWhitespace)
+    // A run's last words are most often its result, byte for byte. Not `==`: it also equates texts that are only
+    // canonically alike, and those can differ in their marks (`>` with U+0338 is `≯`).
+    if one.utf8.elementsEqual(other.utf8) { return true }
+    var left: Substring = one[...]
+    var right: Substring = other[...]
+    while true {
+        let word: String? = nextWord(&left)
+        guard word == nextWord(&right) else { return false }
+        if word == nil { return true }
     }
-    return words(one) == words(other)
+}
+
+private func isMarkdownMark(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar {
+    case "*", "_", "`", "#", ">", "[", "]", "(", ")", "|": true
+    default: false
+    }
+}
+
+/// Takes the next word off `rest` and gives it in lower case; `nil` when `rest` holds no more. A mark or a space, with
+/// whatever combines with it, stands between words. Pure but for `rest`.
+private func nextWord(_ rest: inout Substring) -> String? {
+    func between(_ character: Character) -> Bool {
+        character.unicodeScalars.first.map { isMarkdownMark($0) || $0.properties.isWhitespace } ?? false
+    }
+    rest = rest.drop(while: between)
+    guard !rest.isEmpty else { return nil }
+    let taken: Substring = rest.prefix { !between($0) }
+    rest = rest[taken.endIndex...]
+    let word: String = taken.lowercased()
+    // A mark can be held inside a word (after U+0600 and its like, which join what follows): a space there too.
+    guard word.unicodeScalars.contains(where: isMarkdownMark) else { return word }
+    return String(String.UnicodeScalarView(word.unicodeScalars.map { isMarkdownMark($0) ? " " : $0 }))
 }
 
 /// The tools whose calls the transcript shows as their own rows instead (an ask's anchor, the plan's card).
