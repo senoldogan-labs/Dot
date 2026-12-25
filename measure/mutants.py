@@ -397,7 +397,7 @@ def changed_values(value: object, seed: tuple) -> list[tuple[str, object]]:
     elif type(value) in (tuple, list, set, frozenset, dict) and value:
         # An object's own words may hold its address, which no two runs share: such a value goes by its places.
         words = [repr(x) for x in value]
-        if any(" at 0x" in w for w in words):
+        if holds_addresses(value):
             if isinstance(value, (set, frozenset)):
                 return []
             words = [str(n) for n in range(len(words))]
@@ -427,6 +427,8 @@ class Limits:
     all_tests: float
     child: float
     least: float
+    # Whether the tests after one that a limit ended still run: only where none has a mistake to hang on.
+    goes_on: bool
 
     def one_test(self, usual: float | None) -> float:
         return self.least if usual is None else max(self.least, usual * 4 + 2)
@@ -508,7 +510,7 @@ class Runner:
                 item.config.hook.pytest_runtest_protocol(item=item, nextitem=following)
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 took[self.now] = took.get(self.now, 0.0) + time.time() - start
-                if result["end"] == "slow":
+                if result["end"] == "slow" and not limits.goes_on:
                     break
         except BaseException as error:  # noqa: BLE001 - the child says what ended it
             result["end"] = f"broke: {type(error).__name__}: {error}"[:200]
@@ -624,7 +626,9 @@ def measure(runner: Runner) -> None:
             yield Job({"plain": True}, batch, 0, None)
 
     sound: set[int] = set()
-    for job, told, seconds in runner.run(plain(), until, Limits(all_tests=600.0, child=660.0, least=60.0)):
+    for job, told, seconds in runner.run(
+        plain(), until, Limits(all_tests=600.0, child=660.0, least=60.0, goes_on=True)
+    ):
         failed = {lines.number.get(n) for n in told["failed"]}
         ran = {lines.number.get(n) for n in told["took"]}
         sound.update(t for t in job.tests if t in ran and t not in failed)
@@ -681,7 +685,8 @@ def measure(runner: Runner) -> None:
             return
         for number, (kind, new) in enumerate(changed_values(value, (module, name))):
             label = {"file": module.replace(".", "/"), "in": name, "line": number, "kind": f"constant {kind}"}
-            if key_of(label) in noticed:
+            # Its number names another element in a run that ordered them by words with an address in them.
+            if key_of(label) in noticed and not holds_addresses(value):
                 continue
 
             def swap(new: object = new) -> bool:
@@ -711,7 +716,7 @@ def measure(runner: Runner) -> None:
 
     finished: list[bool] = []
     count = collections.Counter()
-    limits = Limits(all_tests=options.each * 3, child=options.each * 6, least=options.each / 2)
+    limits = Limits(all_tests=options.each * 3, child=options.each * 6, least=options.each / 2, goes_on=False)
     for job, told, seconds in runner.run(jobs(), until, limits):
         failed = sorted(lines.number[n] for n in told["failed"] if n in lines.number)
         end = told["end"].split(":")[0]
@@ -741,6 +746,10 @@ def measure(runner: Runner) -> None:
     )
 
 
+def holds_addresses(value: object) -> bool:
+    return isinstance(value, (tuple, list, set, frozenset, dict)) and any(" at 0x" in repr(x) for x in value)
+
+
 def key_of(label: dict) -> str:
     return "|".join(str(label[k]) for k in ("file", "in", "line", "kind"))
 
@@ -751,7 +760,14 @@ def noticed_already(folder: str) -> set[str]:
     for path in sorted(pathlib.Path(folder).rglob("*.jsonl")) if folder else []:
         for line in path.open():
             row = json.loads(line)
-            if set(row.get("failed", [])) - {row.get("at")}:
+            failed = set(row.get("failed", []))
+            # A test a limit of time ended may have hung on a busy machine. An older run does not name it: then one
+            # failed test alone may be that one.
+            if "at" in row:
+                failed.discard(row["at"])
+            elif row.get("end") == "slow" and len(failed) == 1:
+                failed.clear()
+            if failed:
                 found.add(key_of(row))
     return found
 
