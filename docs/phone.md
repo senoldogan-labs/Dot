@@ -616,6 +616,8 @@ the bot's header.
    newest items again every time it opens; pull down to refresh it while it is open.
    In a task shown inside its parent chat, **Save** takes the picture or attachment from that task. A file named
    in its words opens from the task too, even if the parent chat names a different file with the same name (item 4191).
+   **Show in chat** reads earlier pages up to the file's message; when a page cannot be read it says so, and the same
+   tap works once the Mac is reachable.
    Settings › **Saved** opens the collection. A page Dot shows in a chat carries a bookmark on its
    card and at the top of its full screen: a tap saves it to **Saved** and fills the bookmark, and
    a second tap on the filled bookmark removes it from **Saved** again. In the Saved list, swipe left or hold a
@@ -770,7 +772,8 @@ While Dot summarises the older part of a long chat before its next step, the lin
 (item 3762). A message you send then, or a hold, is read at once, and the summary is written after it. A line in the
 chat says when no model could write the summary, or when its check found something missing or wrong in it.
 While a task works, the chat's ⋯ menu holds **Stop the task** (item 3591), so stopping never means deleting a draft
-first; the draft stays in the box.
+first; the draft stays in the box. A Stop the Mac refused, or gave no answer to until Dot Next gave up, is offered
+again (item 4199); one still waiting for the connection stays as asked.
 The rest of this paragraph is the chat without developer mode, whose own telling comes below. Hide successful keeps
 failed steps visible. Once a task ended, Hide all draws no "Worked for" line either (item 2572): the task keeps what it
 showed while it worked, its words and its answer; Show all and Hide successful fold its steps under that line, drawn

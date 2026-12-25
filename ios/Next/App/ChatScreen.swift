@@ -723,6 +723,7 @@ struct ChatScreen: View {
             .task(id: galleryFocus) { if let item = galleryFocus { await focusGallery(item) } }
             // The queue sheet, while it is up, says them itself: this toast would stand under it.
             .onChange(of: model.refusedDoings(in: thread), initial: true) { _, refused in
+                offerStopAgain(after: refused)
                 if panel != .queue, let said = model.tellRefused(refused) { toast = said }
             }
             .onChange(of: model.keyNotKept) { _, told in if let told { toast = keyNotKeptToast(told.reason) } }
@@ -1356,9 +1357,9 @@ struct ChatScreen: View {
         if let anchor = item.transcriptAnchors.first(where: { ids.contains($0) }) {
             position.scrollTo(id: anchor, anchor: .center)
         } else {
+            let unread: Bool = messageUnread(run: item.runId, in: await model.engine?.store.chat(thread))
             toast = ToastMessage(
-                id: UUID(), text: String(localized: "That message is no longer available.", comment: "Gallery: the original message could not be opened"),
-                systemImage: "exclamationmark.triangle", actionTitle: nil)
+                id: UUID(), text: showInChatMissWords(unread: unread), systemImage: "exclamationmark.triangle", actionTitle: nil)
         }
     }
 
@@ -1913,6 +1914,14 @@ struct ChatScreen: View {
         guard let run = activeRun else { return }
         stopping = true
         model.perform(.stop(run: run.id, thread: thread))
+    }
+
+    /// Offers Stop again for what the Mac definitely did not stop (item 4199).
+    private func offerStopAgain(after refused: [RefusedDoing]) {
+        let run: String? = activeRun?.id
+        let back: Set<String> = stopsRefused(of: stoppedTasks.union(stopping ? [run].compactMap { $0 } : []), by: refused)
+        if let run, back.contains(run) { stopping = false }
+        stoppedTasks.subtract(back)
     }
 
     /// Opens a task's thread: nothing for this screen's own, back for the chat that pushed it, else pushed.

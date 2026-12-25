@@ -198,6 +198,14 @@ func refusedDoingWords(_ doing: RefusedDoing) -> String {
     return String(localized: "That did not go through: \(why)", comment: "Toast: the Mac did not take a stop, a reaction or a change of the queue; the argument is why")
 }
 
+/// Why Show in chat found no message for its file (item 4199): an earlier page could not be read, or the history was read
+/// and the message is not in it.
+func showInChatMissWords(unread: Bool) -> String {
+    unread
+        ? String(localized: "Earlier messages could not be read. Try again once your Mac is reachable.", comment: "Gallery: an earlier page of the chat could not be read, so the file's message was not looked for to the end")
+        : String(localized: "That message is no longer available.", comment: "Gallery: the original message could not be opened")
+}
+
 /// A helper's state word from its run's status.
 func helperState(_ status: String) -> HelperState {
     helperPhase(status)

@@ -9685,6 +9685,17 @@
         }
       }
     },
+    "Earlier messages could not be read. Try again once your Mac is reachable.": {
+      "comment": "Gallery: an earlier page of the chat could not be read, so the file's message was not looked for to the end",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki mesajlar okunamadı. Mac'ine ulaşılınca yeniden dene."
+          }
+        }
+      }
+    },
     "Earlier messages were summarised; something in the summary may be missing or wrong": {
       "comment": "Chat: the chat grew long and the check of the summary of its older part found a problem",
       "localizations": {
