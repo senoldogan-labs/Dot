@@ -116,7 +116,7 @@ def test_the_free_models_that_learn_are_marked() -> None:
 
 def test_a_run_without_dots_file_tools_is_not_told_of_them() -> None:
     assert "edit_file" not in _work_text("full", ["shell"]) and "edit_file" not in _work_text("lean", ["shell"])
-    assert "edit_file" in _work_text("full", ["shell", "edit_file"])
+    assert "edit_file" in _work_text("full", ["shell", "edit_file", "write_file"])
 
 
 def test_code_is_told_what_it_cannot_call() -> None:

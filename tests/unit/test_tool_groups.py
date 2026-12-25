@@ -290,7 +290,7 @@ def test_the_prompt_lists_the_groups_only_when_the_tools_are_grouped() -> None:
         "send_to_chat, search_chats)",
         "- replies: handing a reply to a mail Dot sent to the chat that sent it, where that work goes on (pass_reply)",
         "- recon: a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, "
-        "technology, open ports, a form's payload check, and registering a program's scope from its page (recon, "
+        "technology, open ports and a form's payload check, and registering a program's scope from its page (recon, "
         "security_scan, scope_add, scope_list)",
         "- pages: showing structured cards or HTML in the conversation (show_page, show_cards)",
         "- images: making a picture as a PNG: drawn from an SVG or HTML you write, or a photo from Google's picture "
