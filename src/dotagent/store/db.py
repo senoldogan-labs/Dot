@@ -62,6 +62,7 @@ from dotagent.store.daily import DailyMetric, read_day
 from dotagent.store.embedding_identity import MODEL_KEY, EmbeddingEpoch, MemoryEmbedding, StoreVector
 from dotagent.store.endings import RESULT_RESTARTED, Ending, classify_ending
 from dotagent.store.failed import failed_result_sql
+from dotagent.store.file_writes import FILE_WRITE_TOOLS_SQL, written_paths
 from dotagent.store.kinds import KindBy, MemoryKind, rule_kind
 from dotagent.store.memory_vectors import VectorRows, compact_vector, compact_vectors
 from dotagent.store.models import (
@@ -476,45 +477,47 @@ _RUNS_FROM: str = (
 # that carry the owner's attachments.
 _FILE_CALLS_READ: int = 5_000
 _FILE_ATTACHMENTS_READ: int = 5_000
-# The calls that write a file and those that did their job, as the indexes ``events_file_calls`` and
-# ``events_file_results`` hold them: a query uses such an index only when it says the same words. Data that is no JSON
-# is no write, and stops neither the store's opening nor an insert.
+# The calls that write a file and those that did their job, as the indexes ``events_file_write_calls``
+# and ``events_file_write_results`` hold them: a query uses such an index only when it says the same
+# words. Data that is no JSON is no write, and stops neither the store's opening nor an insert.
 _FILE_WRITES: str = (
     "kind = 'tool_call' AND CASE WHEN json_valid(data)"
-    " THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file') ELSE 0 END"
+    f" THEN json_extract(data, '$.tool') IN ({FILE_WRITE_TOOLS_SQL}) ELSE 0 END"
 )
 _FILE_SUCCESSES: str = (
     "kind = 'tool_result' AND CASE WHEN json_valid(data)"
-    " THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file') AND json_extract(data, '$.ok') = 1 ELSE 0 END"
+    f" THEN json_extract(data, '$.tool') IN ({FILE_WRITE_TOOLS_SQL}) AND json_extract(data, '$.ok') = 1 ELSE 0 END"
 )
 _ATTACHED_FILES: str = (
     "SELECT events.run_id AS run_id, events.ts AS ts, json_extract(file.value, '$.name') AS name,"
     " json_extract(file.value, '$.id') AS attachment_id FROM (SELECT run_id, ts, data FROM events WHERE kind = ?"
     " ORDER BY ts DESC LIMIT ?) AS events, json_each(events.data, '$.files') AS file ORDER BY events.ts DESC"
 )
+# A call that names no path (a ``patch``, whose input is its ``patchText``) is kept too: the paths it
+# wrote stand in its result's target, which ``_WRITES_DONE`` reads and ``written_paths`` splits.
 _WRITE_CALLS: str = (
-    "SELECT calls.run_id AS run_id, calls.ts AS ts, json_extract(calls.data, '$.call_id') AS call_id,"
-    " json_extract(calls.data, '$.args.path') AS path FROM (SELECT run_id, ts, data FROM events"
-    f" WHERE {_FILE_WRITES} ORDER BY ts DESC, id DESC LIMIT ?) AS calls"
-    " WHERE json_type(calls.data, '$.args.path') = 'text'"
+    "SELECT run_id, ts, json_extract(data, '$.call_id') AS call_id,"
+    " json_extract(data, '$.args.path') AS path FROM events"
+    f" WHERE {_FILE_WRITES} ORDER BY ts DESC, id DESC LIMIT ?"
 )
 _WRITES_DONE: str = (
-    "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts FROM events"
-    f" WHERE {_FILE_SUCCESSES} AND ts >= ? ORDER BY ts, id"
+    "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts, json_extract(data, '$.target') AS target"
+    f" FROM events WHERE {_FILE_SUCCESSES} AND ts >= ? ORDER BY ts, id"
 )
 
 type _ChatFile = tuple[float, str, Literal["attachment", "made"], str, str, str | None]
 
 
-def _completed_writes(rows: Sequence[aiosqlite.Row]) -> dict[tuple[str, str], float]:
-    """The time each succeeded write in ``rows`` finished, keyed by ``(run_id, call_id)``."""
-    return {(str(row["run_id"]), str(row["call_id"])): float(row["ts"]) for row in rows}
+def _completed_writes(rows: Sequence[aiosqlite.Row]) -> dict[tuple[str, str], tuple[float, str]]:
+    """When each succeeded write in ``rows`` finished and the target its result holds, keyed by
+    ``(run_id, call_id)``."""
+    return {(str(row["run_id"]), str(row["call_id"])): (float(row["ts"]), str(row["target"] or "")) for row in rows}
 
 
 def _matching_chat_files(
     attached: Sequence[aiosqlite.Row],
     calls: Sequence[aiosqlite.Row],
-    done: dict[tuple[str, str], float],
+    done: dict[tuple[str, str], tuple[float, str]],
     terms: Sequence[str],
 ) -> list[_ChatFile]:
     """The attached and written files whose name is not empty and whose folded path holds every word of ``terms``,
@@ -531,10 +534,16 @@ def _matching_chat_files(
         for row in attached
     ]
     for row in calls:
-        at: float | None = done.get((str(row["run_id"]), str(row["call_id"])))
-        if at is not None:
-            path: str = str(row["path"])
-            files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
+        finished: tuple[float, str] | None = done.get((str(row["run_id"]), str(row["call_id"])))
+        if finished is not None:
+            at, target = finished
+            # The path as the call named it, where it named one; a call that named none (a patch) wrote
+            # the paths its result's target holds, each a file of its own.
+            named: object = row["path"]
+            paths: tuple[str, ...] = (named,) if isinstance(named, str) and named else written_paths(target)
+            for path in paths:
+                if "\0" not in path and "***" not in path:
+                    files.append((at, str(row["run_id"]), "made", Path(path).name, path, None))
     files.sort(key=lambda file: file[0], reverse=True)
     return [file for file in files if file[3] != "" and all(term in fold_search(file[4]) for term in terms)]
 
@@ -1943,7 +1952,7 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
 # or renamed, data rewritten) is a step of ``_MIGRATIONS`` under the next version, and raises this. A database below
 # the version is copied first; one of a later version (a newer Dot wrote it) is refused, so that this one never writes
 # what it does not know. test_store_schema.py pins the tables of the version.
-SCHEMA_VERSION: int = 12
+SCHEMA_VERSION: int = 13
 
 
 async def _drop_trading_tables(connection: aiosqlite.Connection) -> None:
@@ -2140,6 +2149,21 @@ async def _drop_objectives(connection: aiosqlite.Connection) -> None:
         await connection.execute("ALTER TABLE work_orders DROP COLUMN objective_id")
 
 
+async def _remake_file_indexes(connection: aiosqlite.Connection) -> None:
+    """Version 13 (item 4250): the file indexes hold the one file-write list, the other engine's write tools
+    included. An index made under the old list keeps its old words, so the new indexes stand under new names
+    (the schema statements make them) and the old ones are dropped here; a store that has the old names never
+    sees the new words under them."""
+    await connection.execute("DROP INDEX IF EXISTS events_file_calls")
+    await connection.execute("DROP INDEX IF EXISTS events_file_results")
+    await connection.execute(
+        f"CREATE INDEX IF NOT EXISTS events_file_write_calls ON events(kind, ts) WHERE {_FILE_WRITES}"
+    )
+    await connection.execute(
+        f"CREATE INDEX IF NOT EXISTS events_file_write_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}"
+    )
+
+
 # The steps after the additive layer, each under the version it brings the database to, in order. Version 1 is the
 # additive layer itself, which every open applies: no step.
 _MIGRATIONS: tuple[tuple[int, Callable[[aiosqlite.Connection], Awaitable[None]]], ...] = (
@@ -2154,6 +2178,7 @@ _MIGRATIONS: tuple[tuple[int, Callable[[aiosqlite.Connection], Awaitable[None]]]
     (10, _limit_saved_title_uniqueness_to_pages),
     (11, _index_chat_reads),
     (12, _drop_objectives),
+    (13, _remake_file_indexes),
 )
 # Where the copy made before a migration goes, beside the database, in a folder of the version it was copied from,
 # which keeps its newest two (``_copy_before_upgrade``); runs neither read nor change them (``runtime._guarded_files``),
@@ -2184,8 +2209,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     # The relay polls in creation order and has no need to visit ended runs.
     f"CREATE INDEX IF NOT EXISTS runs_occupied ON runs(created_at, id) WHERE status IN ({_OCCUPIED_SQL})",
     # What the files search reads (item 4226). They begin with ``kind``, as ``events_kind_ts`` would be taken otherwise.
-    f"CREATE INDEX IF NOT EXISTS events_file_calls ON events(kind, ts) WHERE {_FILE_WRITES}",
-    f"CREATE INDEX IF NOT EXISTS events_file_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}",
+    f"CREATE INDEX IF NOT EXISTS events_file_write_calls ON events(kind, ts) WHERE {_FILE_WRITES}",
+    f"CREATE INDEX IF NOT EXISTS events_file_write_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}",
 )
 
 
@@ -4339,7 +4364,8 @@ class Store:
         """The files of the chats whose name or path holds every one of ``terms`` (folded words, see
         :func:`dotagent.memory.words.search_terms`), newest first, at most ``limit``, each file once per chat: what the
         owner attached to a message (the ``attachments`` and ``steer`` events) and what a run wrote or edited with
-        ``write_file`` or ``edit_file`` in a call that did its job. A helper's file stands under the chat of the run at
+        a tool of the one file-write list (item 4250) in a call that did its job. A helper's file stands under the chat
+        of the run at
         the root of its line, the chat the owner sees. It reads no further back than the newest
         :data:`_FILE_CALLS_READ` write/edit calls and :data:`_FILE_ATTACHMENTS_READ` events of each kind that carry
         attachments, so that a search costs the same on a store of years (items 2039 and 4226)."""
@@ -4358,7 +4384,7 @@ class Store:
             attached.extend(await self._all(_ATTACHED_FILES, (kind, _FILE_ATTACHMENTS_READ)))
         return attached
 
-    async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], float]]:
+    async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], tuple[float, str]]]:
         """The newest write calls within :data:`_FILE_CALLS_READ` and the time each succeeded call finished."""
         calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ,))
         if not calls:
@@ -7168,7 +7194,7 @@ class Store:
             " SELECT e.*, family.chat_run AS chat_run FROM family CROSS JOIN events AS e ON e.run_id = family.id"
             " WHERE (family.id = family.chat_run AND (e.kind IN ('attachments', 'steer', 'page_shown')"
             " OR (e.kind = 'tool_result'"
-            " AND json_extract(e.data, '$.tool') IN ('generate_image', 'write_file', 'edit_file')"
+            f" AND json_extract(e.data, '$.tool') IN ('generate_image', {FILE_WRITE_TOOLS_SQL})"
             " AND json_extract(e.data, '$.ok') = 1)))"
             " OR (family.id != family.chat_run AND e.kind = 'tool_result'"
             " AND json_extract(e.data, '$.tool') = 'generate_image' AND json_extract(e.data, '$.ok') = 1)"
@@ -7199,9 +7225,8 @@ class Store:
             " json_extract(e.data, '$.tool') AS tool, json_extract(e.data, '$.target') AS target,"
             " json_extract(e.data, '$.args.cwd') AS cwd"
             " FROM family CROSS JOIN events AS e ON e.run_id = family.id"
-            " WHERE json_extract(e.data, '$.tool') IN ('read_file', 'write_file', 'edit_file', 'generate_image',"
-            " 'shell', 'terminal_open', 'opencode_read', 'opencode_write', 'opencode_edit', 'opencode_patch',"
-            " 'opencode_multiedit')"
+            f" WHERE json_extract(e.data, '$.tool') IN ('read_file', {FILE_WRITE_TOOLS_SQL}, 'generate_image',"
+            " 'shell', 'terminal_open', 'opencode_read')"
             # A CASE, not an OR: SQLite would search the events once for each half of an OR.
             " AND CASE e.kind WHEN 'tool_call' THEN json_extract(e.data, '$.args.cwd') != ''"
             " WHEN 'tool_result' THEN json_extract(e.data, '$.ok') = 1"
