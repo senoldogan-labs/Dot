@@ -90,7 +90,7 @@ from dotagent.mcp.builtin import builtin_servers
 from dotagent.mcp.confinement import mcp_sandboxes
 from dotagent.mcp.connected import ConnectedServers, read_connected
 from dotagent.mcp.google_client import share_google_client
-from dotagent.mcp.hub import McpHub, open_hub
+from dotagent.mcp.hub import McpHub, open_hub, opening_hub
 from dotagent.memory.service import MemoryIndex, close_memory_index, open_memory_index
 from dotagent.memory.watch import WatchedEmbedder
 from dotagent.notify.money import MoneyTeller
@@ -133,7 +133,7 @@ from dotagent.tools.images import build_image_tools
 from dotagent.tools.judge_items import build_judge_items_tool
 from dotagent.tools.mail_calendar import build_mail_calendar_tools
 from dotagent.tools.mail_drafts import build_mail_draft_tool
-from dotagent.tools.mcp import build_mcp_tools
+from dotagent.tools.mcp import refresh_mcp_tools
 from dotagent.tools.memory import build_memory_tools
 from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.notes import build_notes_tools
@@ -807,6 +807,19 @@ def _start_hub(
     return asyncio.create_task(open_hub(servers, login_env, sandbox=sandbox.mcp_outside_runs()))
 
 
+def _start_hub_behind(
+    servers: tuple[McpServerConfig, ...], login_env: dict[str, str], sandbox: SwitchedSandbox, registry: ToolRegistry
+) -> asyncio.Task[McpHub]:
+    """The daemon's hub (item 4260): handed out at once, its servers still connecting. Their tools join ``registry``
+    when they stand, and every run waits for that (:meth:`McpHub.ready`)."""
+
+    async def hand_out() -> McpHub:
+        joined: Callable[[McpHub], None] = partial(refresh_mcp_tools, registry)
+        return opening_hub(servers, login_env, sandbox.mcp_outside_runs(), joined)
+
+    return asyncio.create_task(hand_out())
+
+
 async def _open_services(config: AppConfig, login_env: dict[str, str], confinement: _Confinement,
                          shell_startup: Literal["standalone", "daemon"] = "standalone") -> Runtime:  # fmt: skip
     """Every service of :func:`open_runtime`, in the confinement already made."""
@@ -839,9 +852,15 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         bundled: tuple[McpServerConfig, ...] = builtin_servers(
             config, frozenset(server.name for server in (*others, *connected))
         )
-        # In a daemon the socket is already bound. Overlap discovery with other services, but do not
-        # hand the runtime (and its tool registry) to recovery or to a request until discovery has finished.
-        opening = _start_hub((*others, *connected, *bundled), login_env, sandbox)
+        # A daemon serves before its servers are reached (item 4260): no run works until they stand. A command's
+        # runtime is handed on only once discovery has finished, which overlaps with the services below.
+        servers: tuple[McpServerConfig, ...] = (*others, *connected, *bundled)
+        registry: ToolRegistry = build_registry(_tool_groups(config, judge_key))
+        opening: asyncio.Task[McpHub] = (
+            _start_hub_behind(servers, login_env, sandbox, registry)
+            if shell_startup == "daemon"
+            else _start_hub(servers, login_env, sandbox)
+        )
         cleanup.push_async_callback(_close_opening_hub, opening)
         memory: MemoryIndex = await open_memory_index(store, config)
         cleanup.push_async_callback(close_memory_index, memory)
@@ -849,7 +868,7 @@ async def _open_services(config: AppConfig, login_env: dict[str, str], confineme
         await prices.load()
         owner_name: str | None = await asyncio.to_thread(mac_first_name)
         mcp: McpHub = await opening
-        registry: ToolRegistry = build_registry((*_tool_groups(config, judge_key), build_mcp_tools(mcp)))
+        refresh_mcp_tools(registry, mcp)  # the daemon's hub has none yet: it puts them there as they stand
         bus: EventBus = EventBus(store)
         # The embedding service's failures are told to the owner once (item 1308).
         if memory.embedder is not None:

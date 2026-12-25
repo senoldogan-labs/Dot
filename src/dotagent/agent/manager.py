@@ -99,7 +99,7 @@ from dotagent.agent.parking import (
     send_parking,
 )
 from dotagent.agent.phases import hold_reason_for_cutoff, shown_status
-from dotagent.agent.picks import picked_groups, picks_problems
+from dotagent.agent.picks import picked_groups, picks_problems, plugin_group
 from dotagent.agent.plan import EMPTY_PLAN, PLAN_EVENT, PlanPayload, open_steps, plan_event_data, plan_from_event
 from dotagent.agent.playbooks import (
     PlaybookEntry,
@@ -161,6 +161,7 @@ from dotagent.agent.resume import (
     helpers_cut_calls,
     identities_of,
     interrupted_calls,
+    interrupted_calls_now,
     origin_short_of_the_owner,
     origin_source,
     read_interrupted_calls,
@@ -5047,7 +5048,7 @@ class RunManager:
         unless :meth:`resumable` allows it; any source may be resumed this way."""
         old: RunRecord = await self._to_resume_by_hand(run_id)
         async with self._taken_plan_resume(old):
-            return await self._resume(old, await interrupted_calls(self._runtime, old), False)
+            return await self._resume(old, await interrupted_calls_now(self._runtime, old), False)
 
     @_enters
     async def resume_on(self, run_id: str, model: str) -> RunRecord:
@@ -5070,7 +5071,7 @@ class RunManager:
                 old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": model, "from_run_id": old.id}, True
             )
             try:
-                return await self._go_on(old, await interrupted_calls(self._runtime, old), False, chosen)
+                return await self._go_on(old, await interrupted_calls_now(self._runtime, old), False, chosen)
             except DotError:
                 # Refused, so nothing moved: the mark is taken back.
                 await self._runtime.bus.emit(
@@ -6604,7 +6605,7 @@ class RunManager:
         if reason == "stopped":
             return await self._stopped_note(old), None, old.id
         resumption: Resumption = await self._resumption(
-            old, "continued", await interrupted_calls(self._runtime, old), False
+            old, "continued", await interrupted_calls_now(self._runtime, old), False
         )
         return resume_note(old.goal, resumption), resumption, old.id
 
@@ -6612,7 +6613,7 @@ class RunManager:
         """The note in front of the owner's next message for ``old``, a run they stopped: how many steps it took and
         how the calls it was in ended (:func:`dotagent.agent.resume.after_stop_note`), in Dot's own words
         alone."""
-        return after_stop_note(old.steps, await interrupted_calls(self._runtime, old))
+        return after_stop_note(old.steps, await interrupted_calls_now(self._runtime, old))
 
     async def _said_after_end(
         self, thread_id: str | None, source: str, parent_run_id: str | None
@@ -6634,7 +6635,7 @@ class RunManager:
             return None
         if reason == "stopped":
             return await self._stopped_note(old), None, old.id
-        calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+        calls: tuple[InterruptedCall, ...] = await interrupted_calls_now(self._runtime, old)
         event: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
         plan: PlanPayload = EMPTY_PLAN if event is None else plan_from_event(event)
         # Its steps alone: the targets of the old task would be what the goal check holds an answer to another one to.
@@ -7186,11 +7187,14 @@ class RunManager:
             load_skills, runtime.config.skills, runtime.plugins.plugins, playbooks_dir()
         )
         offered: tuple[Skill, ...] = await offered_to_run(runtime.config, catalog, agent_id)
+        # A server still connecting after the daemon's start counts as connected, so that the message is taken; its
+        # run judges the picks again once the servers stand (item 4260).
+        starting: tuple[str, ...] = runtime.mcp.starting()
         problems: list[str] = picks_problems(
             picks,
             mode,
-            frozenset(groups_of(names)),
-            runtime.mcp.connected(),
+            frozenset(groups_of(names)) | frozenset(plugin_group(server) for server in starting),
+            (*runtime.mcp.connected(), *starting),
             [account.address for account in await runtime.accounts.accounts()],
             [skill.name for skill in offered],
             can_ask_user(source, None, approvals),
@@ -7849,6 +7853,14 @@ class RunManager:
     ) -> _DriveEnd:
         """Start ``run`` once it holds a concurrency place, run its harness, and assess the outcomes its end owes."""
         runtime: Runtime = self._runtime
+        # No run works before the MCP servers of the daemon's start stand (item 4260), so that its tools and prompt do
+        # not change under it. Every run passes here; it stays queued meanwhile, and a stop ends the wait at once.
+        await runtime.mcp.ready()
+        if opening.picks.plugins and run.created_at <= runtime.mcp.stood_at:
+            # Its message was taken while they connected: what it picked is judged again, now that they stand.
+            await self._check_picks(
+                opening.picks, run.mode, parse_model_ref(run.model), run.agent_id, run.approvals, run.source
+            )
         if not await runtime.store.set_run_status(run.id, "running"):
             raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
         await runtime.bus.emit(

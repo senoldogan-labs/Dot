@@ -22,9 +22,17 @@ hold). The libraries only some tools need are loaded by
 their first use, not by the daemon's start (item 729): the Word, Excel and PowerPoint readers with numpy and macOS's
 Vision (the text of a screenshot).
 
-At startup, Dot reads independent settings in parallel, and prepares memory and other local data while it discovers the
-configured tools (item 2989). The daemon waits for its startup checks and tool list before it serves. If a configured
-server cannot start, that server is left out with the reason, as before.
+At startup, Dot reads independent settings in parallel, and prepares memory and other local data while its MCP servers
+connect (item 2989). The daemon serves once its own services stand and does not wait for those servers (item 4260). No
+run works before each of them is ready or left out: a run started meanwhile, by a message, a schedule or a resume, stays
+queued, and a stop ends it at once. A message that picks such a server is taken, and its run fails with the reason if
+the server is then left out. Until then `GET /api/status` counts no MCP tool and no failure, Connect apps shows such a
+server as Connecting, and the composer's menus and the doctor answer without what the servers bring. The list of a bot's
+actions, a save of a bot that names one of theirs, a rule's draft, the web search page and a change in Connect apps
+answer once they stand; the phone gives up on a read after 10 s and can ask again. A server that cannot start is left
+out with the reason; a start of them that fails as a whole makes Dot start again. A daemon that resumes a run cut off
+inside an MCP call waits for the servers before it serves. `dotx` commands that open their own runtime wait for the
+list.
 
 ### Chats
 
