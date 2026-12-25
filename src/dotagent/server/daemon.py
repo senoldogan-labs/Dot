@@ -96,15 +96,55 @@ RESTART_CODE: int = 75
 class DotServer(uvicorn.Server):
     """uvicorn's server without its own signal handling: the daemon decides what a signal means, so that runs and
     services are closed in order before the process ends. It sets ``stopping`` when it starts to stop, which tells the
-    event streams, the only responses that would not end by themselves, to end."""
+    event streams, the only responses that would not end by themselves, to end.
+
+    Its main loop waits to be told to end instead of asking ten times a second (item 4240): setting ``should_exit``
+    or ``force_exit`` on the loop it runs on wakes it at once (the daemon's stop, a scheduler that ended, a test); set
+    from another thread, they are seen at the next tick. Once a second it still ticks, so the ``Date`` header and the
+    notify callback keep their old once-a-second rhythm; a request limit, which nothing here sets, would be noticed
+    within that second instead of within a tenth of one."""
 
     def __init__(self, config: uvicorn.Config, stopping: asyncio.Event) -> None:
+        self._exit_wake: asyncio.Event = asyncio.Event()
+        self._should_exit: bool = False
+        self._force_exit: bool = False
         super().__init__(config)
         self._stopping: asyncio.Event = stopping
+
+    @property
+    def should_exit(self) -> bool:
+        return self._should_exit
+
+    @should_exit.setter
+    def should_exit(self, value: bool) -> None:
+        self._should_exit = value
+        self._wake_for_exit()
+
+    @property
+    def force_exit(self) -> bool:
+        return self._force_exit
+
+    @force_exit.setter
+    def force_exit(self, value: bool) -> None:
+        self._force_exit = value
+        self._wake_for_exit()
+
+    def _wake_for_exit(self) -> None:
+        if self._should_exit or self._force_exit:
+            self._exit_wake.set()
+        else:
+            self._exit_wake.clear()
 
     @contextlib.contextmanager
     def capture_signals(self) -> Iterator[None]:
         yield
+
+    async def main_loop(self) -> None:
+        counter: int = 0
+        while not self.force_exit and not await self.on_tick(counter):
+            counter = (counter + 10) % 864000
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._exit_wake.wait(), timeout=1.0)
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         self._stopping.set()
