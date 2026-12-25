@@ -600,10 +600,11 @@ jobs:
           if printf '%s\n' "$files" | grep -q '^\.github/'; then
             workflows=true
           fi
-          # The iPhone engine's tests (`engine` below) read ios/DotEngine/, the sync contract and the shared fixture.
+          # The iPhone engine's tests (`engine` below) read ios/DotEngine/, the sync contract and the shared fixture, and
+          # scripts/settled_times.py gives their sources the times a kept build is judged by.
           engine=false
           if printf '%s\n' "$files" | grep -qE \
-            '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
+            '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|scripts/settled_times\.py$|\.github/workflows/gate\.yml$)'; then
             engine=true
           fi
           # DotLook's steps of that job read ios/DotLook/ alone, and the engine reads nothing of it: of 65 merged pull
@@ -855,6 +856,25 @@ jobs:
       - name: Xcode
         if: runner.environment == 'github-hosted'
         run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      # Nearly all of `swift test` is compiling the engine and its tests; the tests take five seconds (item 4277). What
+      # main's last run of them built (ios.yml's `engine`) is put back, and SwiftPM compiles what changed since. It knows
+      # a source by its time, so the sources first get times made of what they hold (scripts/settled_times.py). A pull
+      # request only reads what main kept, and the night builds from nothing. Not on Dot's own Mac, which has another
+      # Xcode.
+      - name: The sources' times
+        if: runner.environment == 'github-hosted'
+        run: python3 scripts/settled_times.py ios/DotEngine
+      - name: Main's last build of the engine
+        if: >-
+          ${{ runner.environment == 'github-hosted'
+          && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/DotEngine/.build
+          # Never saved under this key: the prefix picks the newest one main kept.
+          key: engine-build-${{ runner.arch }}-${{ env.XCODE }}-newest
+          restore-keys: |
+            engine-build-${{ runner.arch }}-${{ env.XCODE }}-
       - name: swift test
         if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
         working-directory: ios/DotEngine
