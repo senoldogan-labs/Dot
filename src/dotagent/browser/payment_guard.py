@@ -149,6 +149,9 @@ _GUARD_TEMPLATE: Final[str] = """
   const WeakSet = win.WeakSet;
   const weakHas = WeakSet.prototype.has;
   const weakAdd = WeakSet.prototype.add;
+  const WeakMap = win.WeakMap;
+  const mapGet = WeakMap.prototype.get;
+  const mapSet = WeakMap.prototype.set;
   // What the guard reads a document with. It is taken again as this window goes to another document (item 4050): the
   // elements there are of another realm, and with the first one's functions the guard judged nothing (measured).
   let Proxy, getAttribute, hasAttribute, querySelector, querySelectorAll, listLength, listItem, getElementById,
@@ -379,18 +382,29 @@ _GUARD_TEMPLATE: Final[str] = """
   // never fired (measured, item 4050), so an answered ping alone does not say the guard is listening, and
   // listening again with the same callbacks changes nothing.
   let listening = null;
-  // One event judged once, however many of this guard's callbacks a navigation left listening: the first
-  // to run spends an approved press's allowance, and a second would stop the press it let through.
-  const judged = new WeakSet();
-  const judge = (event) => {
-    if (apply(weakHas, judged, [event])) { return; }
-    apply(weakAdd, judged, [event]);
-    guard(event);
+  // One dispatch judged once, however many of this guard's callbacks a navigation left listening: the first
+  // to run spends an approved press's allowance, and a second would stop the press it let through. A callback
+  // hears a dispatch once, so an event it hears again was sent again and is judged again (item 4228): a script
+  // may send one event object to a harmless control and then to one that pays. Kept: the callbacks that heard
+  // the dispatch judged last, each linked to the one before.
+  let heard = new WeakMap();
+  const judge = (event, callback) => {
+    const last = apply(mapGet, heard, [event]);
+    let again = last === undefined;
+    for (let one = last; one; one = one.before) { again = again || one.callback === callback; }
+    apply(mapSet, heard, [event, { callback, before: again ? null : last }]);
+    if (again) { guard(event); }
+  };
+  // A callback to listen with in a document: what the ones before it heard is no dispatch this one has a part in.
+  const hearer = () => {
+    heard = new WeakMap();
+    const callback = (event) => judge(event, callback);
+    return callback;
   };
   const listen = () => {
     // The document the listeners below are added for: a window that went from its blank document to a loaded
     // one is a new document, and its listeners are put in again however the ping answered.
-    const callback = (event) => judge(event);
+    const callback = hearer();
     const answer = () => { answered = true; };
     // This document's own add and remove: the ones captured in an earlier document of this window
     // register where nothing fires after a later navigation (measured, item 4050).
@@ -431,7 +445,7 @@ _GUARD_TEMPLATE: Final[str] = """
       // fresh capture listener of each type wakes the old ones where they stand after the blank document
       // loads; at a later navigation it does not (measured), so the fresh listener judges
       // itself, and one event is judged once however many of them a navigation left behind.
-      const callback = (event) => judge(event);
+      const callback = hearer();
       const add = win.EventTarget.prototype.addEventListener;
       for (let index = 0; index < SETTINGS.events.length; index += 1) {
         apply(add, win, [SETTINGS.events[index], callback, true]);

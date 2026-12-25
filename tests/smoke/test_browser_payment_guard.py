@@ -189,6 +189,21 @@ async def test_a_scripts_press_on_a_control_that_pays_is_stopped_however_it_is_m
     }
 
 
+async def test_one_event_a_script_sends_to_one_control_after_another_is_judged_at_each(
+    guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4228: the guard judged an event object once, so the one a script had sent to a harmless button pressed the
+    next one unseen, and a stopped one sent to the same button again pressed it."""
+    page, told = guarded
+    await _load(page, _PAGE)
+    await page.evaluate("""() => {
+      const press = new MouseEvent("click", { bubbles: true, cancelable: true });
+      for (const id of ["plain", "pay", "pay", "plain"]) { document.getElementById(id).dispatchEvent(press); }
+    }""")
+    assert await _seen(page) == ["plain", "plain"]
+    assert len(told) == 2
+
+
 async def test_a_trusted_press_passes_and_so_do_the_pages_own_presses_right_after_it(
     guarded: tuple[Page, list[str]],
 ) -> None:
@@ -714,3 +729,55 @@ async def test_a_popup_press_at_load_in_its_frame_and_after_it_moves_is_stopped_
     page, told = guarded
     assert await _popup_presses(page) == ["Capture", "Capture", "", "", "", "Frame", "NullOpen"]
     assert len(told) == 7, told
+
+
+async def test_one_event_a_script_sends_in_a_window_and_again_after_it_moved_is_judged_again(
+    chromium: Browser,
+) -> None:
+    """Item 4228: a window that goes to another document is listened to anew, and the callback put in there may hear
+    alone. What an earlier one heard is not judged there: an event sent to a harmless button of the window's first
+    document pays in no later one, whether or not it was sent in the document between. The guard is in the opener
+    alone, as in the owner's Chrome until Dot takes the window in."""
+    context: BrowserContext = await chromium.new_context()
+    told: list[str] = []
+    await context.expose_binding(PAYMENT_GUARD_BINDING, lambda _source, payload: told.append(payload))
+    page: Page = await context.new_page()
+    await _serve(
+        page,
+        {
+            "/plain": ("<!doctype html><title>Plain</title>", {}),
+            "/capture": (_CAPTURE_PAGE, {}),
+            "/frame": (_FRAME_PAGE, {}),
+        },
+    )
+    await page.goto(f"{_SHOP}plain")
+    await page.evaluate(PAYMENT_GUARD_SCRIPT)
+    titles: object = await page.evaluate("""async () => {
+      const press = () => new MouseEvent('click', { bubbles: true, cancelable: true });
+      const often = press();
+      const twice = press();
+      const opened = window.open('/capture');
+      const send = (event) => { opened.document.querySelector('button').dispatchEvent(event); };
+      const loaded = new Promise((done) => opened.addEventListener('load', done));
+      opened.document.body.innerHTML = '<button>Load more</button>';
+      send(often);
+      send(twice);
+      await loaded;
+      send(often);
+      const titles = [opened.document.title];
+      opened.location = '/frame';
+      while (opened.location.pathname !== '/frame' || opened.document.readyState !== 'complete') {
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      // The opener's guard looks for a new document every 10 ms (docs/safety.md names that gap).
+      await new Promise((done) => setTimeout(done, 100));
+      send(twice);
+      titles.push(opened.document.title);
+      send(often);
+      titles.push(opened.document.title);
+      opened.close();
+      return titles;
+    }""")
+    await context.close()
+    assert titles == ["Capture", "Frame", "Frame"]
+    assert len(told) == 3, told
