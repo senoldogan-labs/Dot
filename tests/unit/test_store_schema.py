@@ -4,7 +4,6 @@ change of the tables without a new version and its step fails here."""
 
 import asyncio
 import errno
-import gzip
 import hashlib
 import sqlite3
 import time
@@ -12,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import zstandard
 
 from dotagent.core.errors import StoreError
 from dotagent.store import db
@@ -62,7 +62,7 @@ def _tables_digest(path: Path) -> str:
 
 
 def _unpacked(copy: Path, to: Path) -> Path:
-    to.write_bytes(gzip.decompress(copy.read_bytes()))
+    to.write_bytes(zstandard.ZstdDecompressor().decompress(copy.read_bytes()))
     return to
 
 
@@ -120,7 +120,7 @@ async def test_a_version_9_database_keeps_saved_pages_when_files_can_share_their
         await store.close()
 
     assert _version(database) == SCHEMA_VERSION
-    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v9").glob("dot-*.sqlite3.gz")
+    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v9").glob("dot-*.sqlite3.zst")
     with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
         assert before.execute("SELECT id FROM saved_outputs").fetchall() == [("saved-page",)]
         assert "asset_ref" not in {row[1] for row in before.execute("PRAGMA table_info(saved_outputs)")}
@@ -142,7 +142,7 @@ async def test_a_version_9_database_keeps_saved_pages_when_files_can_share_their
     reopened: Store = await Store.open(database, tmp_path / "images")
     await reopened.close()
     assert _tables_digest(database) == after_upgrade
-    assert list((tmp_path / BEFORE_UPGRADE_DIR / "v9").glob("dot-*.sqlite3.gz")) == [backup]
+    assert list((tmp_path / BEFORE_UPGRADE_DIR / "v9").glob("dot-*.sqlite3.zst")) == [backup]
 
 
 async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_orders(tmp_path: Path) -> None:
@@ -190,7 +190,7 @@ async def test_a_version_11_database_loses_its_objectives_and_keeps_its_work_ord
         assert "objective_id" not in {row[1] for row in migrated.execute("PRAGMA table_info(work_orders)")}
         indexes = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
         assert not {"objectives_status", "work_orders_objective"} & indexes
-    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v11").glob("dot-*.sqlite3.gz")
+    (backup,) = (tmp_path / BEFORE_UPGRADE_DIR / "v11").glob("dot-*.sqlite3.zst")
     with sqlite3.connect(_unpacked(backup, tmp_path / "before.sqlite3")) as before:
         assert before.execute("SELECT id FROM objectives").fetchall() == [("obj_old",)]
         assert before.execute("SELECT objective_id FROM work_orders").fetchall() == [("obj_old",)]
@@ -231,7 +231,7 @@ async def test_a_version_4_databases_notes_take_the_kind_the_rules_tell_in_the_s
         await store.close()
     assert _version(database) == SCHEMA_VERSION
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    copies: list[Path] = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v4").glob("dot-*.sqlite3.gz"))
+    copies: list[Path] = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v4").glob("dot-*.sqlite3.zst"))
     assert len(copies) == 1
     restored: Path = await asyncio.to_thread(_unpacked, copies[0], tmp_path / "restored.sqlite3")
     connection: sqlite3.Connection = sqlite3.connect(restored)
@@ -285,7 +285,7 @@ async def test_a_version_3_database_has_its_chats_and_answers_indexed_in_the_ste
     finally:
         await store.close()
     assert _version(database) == SCHEMA_VERSION
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v3").glob("dot-*.sqlite3.gz"))) == 1
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v3").glob("dot-*.sqlite3.zst"))) == 1
 
 
 async def test_a_version_1_database_loses_its_trading_tables_in_the_step_to_version_2_after_a_copy(
@@ -316,7 +316,7 @@ async def test_a_version_1_database_loses_its_trading_tables_in_the_step_to_vers
         await store.close()
     assert _version(database) == SCHEMA_VERSION
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    copies: list[Path] = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v1").glob("dot-*.sqlite3.gz"))
+    copies: list[Path] = sorted((tmp_path / BEFORE_UPGRADE_DIR / "v1").glob("dot-*.sqlite3.zst"))
     assert len(copies) == 1
     restored: Path = await asyncio.to_thread(_unpacked, copies[0], tmp_path / "restored.sqlite3")
     connection: sqlite3.Connection = sqlite3.connect(restored)
@@ -434,14 +434,14 @@ async def test_a_version_7_database_loses_its_campaign_tables_and_keeps_every_ru
     finally:
         opened.close()
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v7").glob("dot-*.sqlite3.gz"))) == 1
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v7").glob("dot-*.sqlite3.zst"))) == 1
     again: Store = await Store.open(database, tmp_path / "images")
     try:
         assert (await again.get_run(kept.id)).goal == "Keep this run"
         assert (await again.get_run(other.id)).goal == "And this one"
     finally:
         await again.close()
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v7").glob("dot-*.sqlite3.gz"))) == 1
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v7").glob("dot-*.sqlite3.zst"))) == 1
     assert not (tmp_path / BEFORE_UPGRADE_DIR / "v8").exists()
 
 
@@ -512,13 +512,13 @@ async def test_a_version_8_database_loses_its_meeting_tables_and_keeps_every_run
     finally:
         opened.close()
     assert _tables_digest(database) == _PINNED[SCHEMA_VERSION]
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v8").glob("dot-*.sqlite3.gz"))) == 1
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v8").glob("dot-*.sqlite3.zst"))) == 1
     again: Store = await Store.open(database, tmp_path / "images")
     try:
         assert (await again.get_run(kept.id)).goal == "Keep this run"
     finally:
         await again.close()
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v8").glob("dot-*.sqlite3.gz"))) == 1
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v8").glob("dot-*.sqlite3.zst"))) == 1
     assert not (tmp_path / BEFORE_UPGRADE_DIR / "v9").exists()
 
 
@@ -568,7 +568,7 @@ async def test_a_migration_that_fails_at_every_open_keeps_two_copies(
     # Left as it was at every try, and two copies kept: a daemon that launchd starts again and again does not fill the
     # disk.
     assert _version(database) == 0
-    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.gz"))) == 2
+    assert len(list((tmp_path / BEFORE_UPGRADE_DIR / "v0").glob("dot-*.sqlite3.zst"))) == 2
 
 
 def _full_sqlite() -> sqlite3.Error:

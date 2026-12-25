@@ -4,7 +4,7 @@ newest hourly ones and one of each recent day.
 
 A copy is written under a name that starts with a dot and linked to its own name when it is whole (renamed on a disk
 without links), so a copy cut off never stands for one. Thinning only ever looks at files named as this module names its
-copies (``dot-<UTC time>.sqlite3.gz``); nothing else in the folder is read or touched.
+copies (``dot-<UTC time>.sqlite3.zst`` or the earlier ``.sqlite3.gz``); nothing else in the folder is read or touched.
 """
 
 import asyncio
@@ -15,9 +15,13 @@ import re
 import shutil
 import sqlite3
 import time
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from tempfile import NamedTemporaryFile
+from typing import IO, TYPE_CHECKING
+
+import zstandard
 
 from dotagent.core.errors import DiskSpaceError, StoreError
 from dotagent.core.logs import get_logger
@@ -30,13 +34,13 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-BACKUP_SUFFIX: str = ".sqlite3.gz"
-_NAME: re.Pattern[str] = re.compile(r"dot-(\d{8}-\d{6})\.sqlite3\.gz")
+BACKUP_SUFFIX: str = ".sqlite3.zst"
+_NAME: re.Pattern[str] = re.compile(r"dot-(\d{8}-\d{6})\.sqlite3\.(?:gz|zst)")
 # What a copy under way writes before it is whole, by the time it was begun and the process that makes it: the
 # uncompressed copy (and the journal SQLite keeps beside it) in a folder of Dot's home that runs may not reach, and
 # the compressed one in the copies' folder. Only these names are ever cleared.
 _RAW_PARTIAL: re.Pattern[str] = re.compile(r"\.backup-\d{8}-\d{6}-\d+\.sqlite3\.partial(?:-journal|-wal|-shm)?")
-_PACKED_PARTIAL: re.Pattern[str] = re.compile(r"\.dot-\d{8}-\d{6}-\d+\.sqlite3\.gz\.partial")
+_PACKED_PARTIAL: re.Pattern[str] = re.compile(r"\.dot-\d{8}-\d{6}-\d+\.sqlite3\.(?:gz|zst)\.partial")
 # A partial file older than this was left by a copy that was cut off: no copy takes that long.
 _LEFTOVER_S: float = 3600.0
 _STAMP_FORMAT: str = "%Y%m%d-%H%M%S"
@@ -191,9 +195,13 @@ def make_backup(database: Path, folder: Path, partial: Path, now: float) -> Back
         with (
             raw.open("rb") as plain,
             os.fdopen(os.open(packing, os.O_CREAT | os.O_EXCL | os.O_WRONLY, _FILE_MODE), "wb") as out,
-            gzip.GzipFile(fileobj=out, mode="wb", compresslevel=6) as packed,
         ):
-            shutil.copyfileobj(plain, packed, 1 << 20)
+            try:
+                zstandard.ZstdCompressor(level=3, write_checksum=True).copy_stream(plain, out, size=raw.stat().st_size)
+            except zstandard.ZstdError as error:
+                raise StoreError(
+                    "could not compress the database copy", {"copy": str(final), "error": str(error)}
+                ) from error
         try:
             # A link, not a rename: a copy made in the same second by another process stays as it is.
             os.link(packing, final)
@@ -208,6 +216,43 @@ def make_backup(database: Path, folder: Path, partial: Path, now: float) -> Back
         raw.unlink(missing_ok=True)
         packing.unlink(missing_ok=True)
     return Backup(path=str(final), made_at=float(int(now)), size=final.stat().st_size)
+
+
+def _unpack_frame(path: Path, out: IO[bytes]) -> None:
+    # Dot writes one checksummed frame. The streaming reader can return EOF for a cut frame, so check the
+    # decoder's actual frame end. Small input pieces also bound each expanded piece on very repetitive data.
+    frame = zstandard.ZstdDecompressor().decompressobj()
+    with path.open("rb") as source:
+        while piece := source.read(512):
+            out.write(frame.decompress(piece))
+            if frame.eof:
+                if frame.unused_data or source.read(1):
+                    raise StoreError("extra data after the end of the database copy", {"copy": str(path)})
+                return
+    raise StoreError("the database copy is incomplete; choose another copy", {"copy": str(path)})
+
+
+def unpack_backup(path: Path, output: Path) -> None:
+    """Unpack to a new file, never over the owner's database or under its final name before the copy is whole."""
+    try:
+        with NamedTemporaryFile(dir=output.parent, prefix=".dot-unpack-", suffix=".partial") as out:
+            if path.name.endswith(BACKUP_SUFFIX):
+                _unpack_frame(path, out.file)
+            elif path.name.endswith(".sqlite3.gz"):
+                with gzip.open(path, "rb") as packed:
+                    shutil.copyfileobj(packed, out, 1 << 20)
+            else:
+                raise StoreError("choose a .sqlite3.zst or .sqlite3.gz database copy", {"copy": str(path)})
+            out.seek(0)
+            if out.read(16) != b"SQLite format 3\x00":
+                raise StoreError("the copy does not contain a SQLite database", {"copy": str(path)})
+            os.link(out.name, output)
+    except FileExistsError as error:
+        raise StoreError("the output already exists; choose a new file", {"output": str(output)}) from error
+    except (OSError, EOFError, zstandard.ZstdError, zlib.error) as error:
+        raise StoreError(
+            "could not unpack the database copy", {"copy": str(path), "output": str(output), "error": str(error)}
+        ) from error
 
 
 def copy_reservation(main_size: int, wal_size: int) -> int:

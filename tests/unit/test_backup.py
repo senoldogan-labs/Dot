@@ -4,7 +4,6 @@ Every database and folder here is the test's own."""
 
 import asyncio
 import errno
-import gzip
 import os
 import sqlite3
 import threading
@@ -13,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import zstandard
 from pydantic import ValidationError
 
 from dotagent.config import StoreConfig, load_default_config
@@ -70,11 +70,10 @@ def test_a_copy_is_the_whole_database_checked_compressed_and_private(tmp_path: P
     folder: Path = tmp_path / "copies"
     made: Backup = make_backup(database, folder, partial_folder(), NOW)
     path: Path = Path(made.path)
-    assert path.name == "dot-20270115-080000.sqlite3.gz" and made.made_at == NOW and made.size == path.stat().st_size
+    assert path.name == "dot-20270115-080000.sqlite3.zst" and made.made_at == NOW and made.size == path.stat().st_size
     assert (path.stat().st_mode & 0o777, folder.stat().st_mode & 0o777) == (0o600, 0o700)
     restored: Path = tmp_path / "restored.sqlite3"
-    with gzip.open(path, "rb") as packed:
-        restored.write_bytes(packed.read())
+    restored.write_bytes(zstandard.ZstdDecompressor().decompress(path.read_bytes()))
     connection: sqlite3.Connection = sqlite3.connect(restored)
     try:
         assert connection.execute("SELECT count(*) FROM notes").fetchone() == (500,)
@@ -291,6 +290,5 @@ def test_the_space_reserved_for_a_copy_counts_the_write_ahead_log(tmp_path: Path
         made: Backup = make_backup(database, tmp_path / "copies", partial_folder(), NOW)
     finally:
         connection.close()
-    with gzip.open(Path(made.path), "rb") as packed:
-        raw_size: int = len(packed.read())
+    raw_size = len(zstandard.ZstdDecompressor().decompress(Path(made.path).read_bytes()))
     assert reserved >= raw_size and reserved >= made.size
