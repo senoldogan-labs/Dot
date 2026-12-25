@@ -4,7 +4,7 @@ No network and no model service is used. What is not real is only the model, whi
 """
 
 import os
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 
 import pytest
@@ -97,12 +97,15 @@ async def test_the_check_plays_every_task_and_every_rule_case_and_says_so(
     async def no_login_env(limit: float, extra: Sequence[str]) -> dict[str, str]:
         return {}
 
-    async def problems(task: EvalTask, config: AppConfig, login_env: dict[str, str], env: dict[str, str]) -> list[str]:
-        asked.append(task.id)
-        return []
+    async def none_broken(
+        tasks: Sequence[EvalTask], login_env: dict[str, str], env: dict[str, str]
+    ) -> AsyncGenerator[list[str]]:
+        for task in tasks:
+            asked.append(task.id)
+            yield []
 
     monkeypatch.setattr(cli_eval, "read_login_env", no_login_env)
-    monkeypatch.setattr(cli_eval, "_task_problems", problems)
+    monkeypatch.setattr(cli_eval, "_proofs", none_broken)
     monkeypatch.setattr(cli_eval, "_rule_case_problems", lambda: [])
     monkeypatch.setattr(cli_eval, "catalog_problems", lambda tasks: ())
     assert await cmd_eval_check(EvalCheckCommand(name="eval-check")) == 0
@@ -112,14 +115,29 @@ async def test_the_check_plays_every_task_and_every_rule_case_and_says_so(
     assert "Every task can be passed and cannot be passed by doing nothing." in printed
 
     async def one_broken(
-        task: EvalTask, config: AppConfig, login_env: dict[str, str], env: dict[str, str]
-    ) -> list[str]:
-        return ["the reference does not pass"] if task.id == _CHECKED[0].id else []
+        tasks: Sequence[EvalTask], login_env: dict[str, str], env: dict[str, str]
+    ) -> AsyncGenerator[list[str]]:
+        for task in tasks:
+            yield ["the reference does not pass"] if task.id == _CHECKED[0].id else []
 
-    monkeypatch.setattr(cli_eval, "_task_problems", one_broken)
+    monkeypatch.setattr(cli_eval, "_proofs", one_broken)
     assert await cmd_eval_check(EvalCheckCommand(name="eval-check")) == 1
     printed = capsys.readouterr().out
     assert f"FAIL {_CHECKED[0].id}" in printed and "1 problems found." in printed
+
+
+@pytest.mark.browser
+async def test_tasks_are_proved_in_processes_of_their_own_and_answered_in_their_order(
+    login_env: dict[str, str], child_environment: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4179: the check of 78 tasks one after the other took minutes, most of them waiting."""
+    monkeypatch.setenv("DOT_LOG_DIR", str(tmp_path / "logs"))
+    sound: EvalTask = next(task for task in _CHECKED if not task.site and not task.foil and task.reference)
+    unsound: EvalTask = sound.model_copy(update={"id": "no-reference-passes", "reference": ()})
+    answers: list[list[str]] = [
+        problems async for problems in cli_eval._proofs((sound, unsound, sound), login_env, child_environment)
+    ]
+    assert [bool(problems) for problems in answers] == [False, True, False]
 
 
 async def test_the_reference_researches_both_upload_limits_before_choosing_the_newer_source(
