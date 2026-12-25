@@ -186,6 +186,7 @@ from dotagent.store.schedules import _RUN_MADE
 from dotagent.store.schedules import COMMAND_UNREADABLE_STATUS as COMMAND_UNREADABLE_STATUS
 from dotagent.store.schedules import command_unreadable as command_unreadable
 from dotagent.store.stats import (
+    PLAN_WINDOW_INDEX,
     RETRIED_CHATS,
     RETRIED_FAILURES,
     RETRIED_SQL,
@@ -2210,6 +2211,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     # What the files search reads (item 4226). They begin with ``kind``, as ``events_kind_ts`` would be taken otherwise.
     f"CREATE INDEX IF NOT EXISTS events_file_write_calls ON events(kind, ts) WHERE {_FILE_WRITES}",
     f"CREATE INDEX IF NOT EXISTS events_file_write_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}",
+    # What the Usage page reads the plan's windows by (item 4257).
+    PLAN_WINDOW_INDEX,
 )
 
 
