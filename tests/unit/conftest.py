@@ -129,6 +129,21 @@ def _linux_names_the_paths(request: pytest.FixtureRequest) -> Iterator[None]:
         yield
 
 
+# How a test file names the marker of the tests that need macOS: what :func:`pytest_ignore_collect` looks for.
+_MARK: str = "mark.macos"
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """With ``--macos-only``, a file that holds no test of it is not imported: on a Mac of GitHub's the import of the
+    850 others was more than half of the step (item 4239)."""
+    if not config.getoption("--macos-only") or not collection_path.match("test_*.py"):
+        return None
+    name: str = collection_path.name
+    if name in MACOS_ONLY or (config.getoption("--kernel-paths") and name in KERNEL_PATHS):
+        return None
+    return None if _MARK in collection_path.read_text(encoding="utf-8") else True
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--macos-only",
@@ -170,5 +185,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip: pytest.MarkDecorator = pytest.mark.skip(reason="needs macOS (its kernel's paths, AppKit or Quartz)")
     for item in items:
-        if item.get_closest_marker("macos") is not None:
-            item.add_marker(skip)
+        if item.get_closest_marker("macos") is None:
+            continue
+        if _MARK not in item.path.read_text(encoding="utf-8"):
+            raise pytest.UsageError(f"{item.nodeid} needs {_MARK} written in its file, or no Mac runs it")
+        item.add_marker(skip)

@@ -46,6 +46,8 @@ def _macos_tests() -> dict[str, str]:
 
 
 MACOS_TESTS = _macos_tests()
+# The files that hold a test of ``--macos-smoke-only``.
+MACOS_FILES: frozenset[str] = frozenset({*(name.split("::", 1)[0] for name in MACOS_TESTS), *MACOS_IMPORTS})
 
 
 def needs_macos(nodeid: str) -> bool:

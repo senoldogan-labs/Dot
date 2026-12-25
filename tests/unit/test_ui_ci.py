@@ -571,8 +571,16 @@ def test_a_pair_change_runs_its_swift_tests_in_the_gate_and_the_night_runs_them_
     pair_step = steps["swift test (Dot Pair)"]
     assert pair_step["working-directory"] == "pair" and pair_step["run"] == "swift test"
     assert "needs.changes.outputs.pair == 'true'" in pair_step["if"]
-    for name in ("swift test", "DotLook for the iPhone", "swift test (DotLook)"):
-        assert "needs.changes.outputs.engine == 'true'" in steps[name]["if"], name
+    # DotLook's steps have a selection of their own (item 4239): the engine reads nothing of it.
+    for name, asked in (("swift test", "engine"), ("DotLook for the iPhone", "look"), ("swift test (DotLook)", "look")):
+        assert f"needs.changes.outputs.{asked} == 'true'" in steps[name]["if"], name
+    assert gate["changes"]["outputs"]["look"] == "${{ steps.decide.outputs.look }}"
+    look = re.search(r"look=false\n\s*if [^\n]*grep -qE \\\n\s*'([^']+)'", decide)
+    assert look is not None, decide
+    assert re.search(look.group(1), "ios/DotLook/Package.swift") and re.search(
+        look.group(1), ".github/workflows/gate.yml"
+    )
+    assert not re.search(look.group(1), "ios/DotEngine/Package.swift")
     ios = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]
     night = {step.get("name"): step for step in ios["engine"]["steps"]}["swift test (Dot Pair)"]
     assert night["working-directory"] == "pair" and night["run"] == "swift test"

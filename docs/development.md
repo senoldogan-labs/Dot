@@ -51,11 +51,12 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `Fixes-main-red:` pull request with a `Local-checks:` line merges without its own full CI (`scripts/fast_lane.py`
   says when). After a merge, look at main's run of the gate before the next one, and never cancel it: a pull request
   runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
-  files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads and
-  Dot Pair's when it changes `pair/` (the gate's `engine` job, items 2971 and 4110, each package's steps only
-  for its own selection; the night's `ios.yml` whole run runs Dot Pair's too; on an Intel Mac of GitHub's,
-  as is the iPhone build, since its Apple silicon ones run out, item 3936; a push to `main`, which holds no merge, builds on those and leaves the Intel ones to the pull
-  requests, item 4034), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
+  files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads,
+  DotLook's when it changes `ios/DotLook/` and Dot Pair's when it changes `pair/` (the gate's `engine` job, items 2971,
+  4110 and 4239, each package's steps only for its own selection; the night's `ios.yml` whole run runs Dot Pair's too;
+  on an Intel Mac of GitHub's, as is the iPhone build, a push's to `main` too, since its Apple silicon ones run out,
+  items 3936 and 4239), and no
+  browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
   main's last full run, which the gate records and keeps as a map in the Actions cache only when that run succeeded

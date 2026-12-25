@@ -89,7 +89,7 @@ concurrency:
     ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The work is spread so a change waits on its slowest part. The checks run on Linux and take none of the five macOS
-# runners. The unit tests and the first half of the smoke tests run here, the eval references and the second half in
+# runners. The unit tests and a third of the smoke tests run here, the eval references and the other two thirds in
 # `smoke`. The `ci` job is the one a required check can name: a job that this pull request skips reports no check of
 # its own, and branch protection would wait for it forever.
 jobs:
@@ -534,6 +534,7 @@ jobs:
       python: ${{ steps.decide.outputs.python }}
       workflows: ${{ steps.decide.outputs.workflows }}
       engine: ${{ steps.decide.outputs.engine }}
+      look: ${{ steps.decide.outputs.look }}
       pair: ${{ steps.decide.outputs.pair }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -554,7 +555,8 @@ jobs:
               echo "workflows=$1"
               echo "python=$2"
               echo "engine=$3"
-              echo "pair=$4"
+              echo "look=$4"
+              echo "pair=$5"
             } >> "$GITHUB_OUTPUT"
           }
           # A pull request is read against the first parent of the merge its run checks: the event's base sha stays
@@ -580,17 +582,17 @@ jobs:
           fi
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
             echo "the base is not a sha; everything runs"
-            decide true true true true
+            decide true true true true true
             exit 0
           fi
           if ! git fetch --no-tags --depth=1 origin "$BASE"; then
             echo "the base could not be fetched; everything runs"
-            decide true true true true
+            decide true true true true true
             exit 0
           fi
           if ! files="$(git diff --name-only --no-renames "$BASE" HEAD)"; then
             echo "the changed files could not be listed; everything runs"
-            decide true true true true
+            decide true true true true true
             exit 0
           fi
           # zizmor reads all of .github/.
@@ -604,6 +606,13 @@ jobs:
             '^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)'; then
             engine=true
           fi
+          # DotLook's steps of that job read ios/DotLook/ alone, and the engine reads nothing of it: of 65 merged pull
+          # requests that ran the job in three days, two had changed it, and each waited two minutes for it (item 4239).
+          look=false
+          if printf '%s\n' "$files" | grep -qE \
+            '^(ios/DotLook/|\.github/workflows/gate\.yml$)'; then
+            look=true
+          fi
           # Dot Pair's tests (`engine` below) read pair/ alone; this file, which holds their job, selects them too
           # (item 4110: they ran in no workflow before).
           pair=false
@@ -611,7 +620,7 @@ jobs:
             '^(pair/|\.github/workflows/gate\.yml$)'; then
             pair=true
           fi
-          echo "workflows: $workflows, engine: $engine, pair: $pair"
+          echo "workflows: $workflows, engine: $engine, look: $look, pair: $pair"
           # The gate's macOS jobs (scripts/python_ci.py): skipped only when every file is one nothing of them reads.
           if ! python="$(printf '%s\n' "$files" | python3 scripts/python_ci.py)"; then
             echo "the gate's macOS jobs: their check failed, so they run"
@@ -622,7 +631,7 @@ jobs:
           else
             echo "the gate's macOS jobs: $python"
           fi
-          decide "$workflows" "$python" "$engine" "$pair"
+          decide "$workflows" "$python" "$engine" "$look" "$pair"
 
   gate:
     # Not on a pull request (item 1886): it runs on the push to main that merges one. A push whose files nothing of
@@ -676,19 +685,20 @@ jobs:
           browsers: ${{ env.SMOKE_SCOPE == '' }}
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
-      # Only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos): `tests`
-      # runs every other one, so each runs once.
+      # On main's push only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos),
+      # as `tests` runs every other one; UNIT_SCOPE adds the kernel's to a release and a run by hand.
       - name: Unit tests that need macOS
         run: |
           uv run pytest tests/unit -q -n auto -p no:cacheprovider $UNIT_SCOPE \
             -m "not live and not internet and not hosted"
-      # The smoke tests' files are dealt to two parts in turn (tests/smoke/conftest.py), the second in `smoke`.
+      # The smoke tests' files are dealt to three parts in turn (tests/smoke/conftest.py). One is run here, beside the
+      # unit tests, and the other two in `smoke`: in halves, this job went on for minutes after the other (item 4239).
       - name: Offline smoke tests, part 1
         # One retry of the tests that failed, as part 2 has: in thirty days this part was red ten times on main for a
         # commit that passed when it was run again (item 4239). A second failure fails this job, and ci with it.
         run: |
           run_part() {
-            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 1/2 --durations=10 $SMOKE_SCOPE \
+            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 2/3 --durations=10 $SMOKE_SCOPE \
               -m "not live and not browser and not internet and not desktop and not hosted" "$@"
           }
           if run_part; then
@@ -747,7 +757,7 @@ jobs:
         # A first run that recorded no failure (it broke before) runs every test again.
         run: |
           run_part() {
-            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 2/2 --durations=10 $SMOKE_SCOPE \
+            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 1,3/3 --durations=10 $SMOKE_SCOPE \
               -m "not live and not browser and not internet and not desktop and not hosted" "$@"
           }
           if run_part; then
@@ -849,14 +859,14 @@ jobs:
       # fork's alone: ios.yml's build compiles it with the app for the others, and did so a second time (item 4169).
       - name: DotLook for the iPhone
         if: >-
-          ${{ (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true')
+          ${{ (needs.changes.result != 'success' || needs.changes.outputs.look == 'true')
           && (github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository) }}
         working-directory: ios/DotLook
         run: >-
           xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO -quiet
       - name: swift test (DotLook)
-        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.look == 'true' }}
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the
         # icons would not load.
