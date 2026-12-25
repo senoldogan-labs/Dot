@@ -161,7 +161,8 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}
     # As `build` below: Apple silicon for a push, an Intel Mac otherwise (items 3936 and 4034).
     runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 30
+    # As the gate's `engine`: the longest green run took 13 minutes (item 4169).
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +203,8 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
       || github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 45
+    # The longest green run took 23 minutes; one that hangs kept its Mac and its merge for 45 (item 4169).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
