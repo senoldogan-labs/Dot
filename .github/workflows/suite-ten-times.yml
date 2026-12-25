@@ -1,0 +1,178 @@
+# A measurement, on a branch of its own that never merges (ask of 2026-12-25): the whole offline suite ten times on one
+# commit, as the gate runs it, each test's outcome and seconds kept; and once with the lines each test ran.
+name: suite ten times
+on:
+  push:
+    branches: [chore/suite-ten-times]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suite-ten-times
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.deal.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci/impact-map.json
+          key: impact-map-v2-restore
+          restore-keys: |
+            impact-map-v2-
+      - name: Every test file, dealt as the gate deals them
+        id: deal
+        run: |
+          plan="$(python3 scripts/test_impact.py plan --map .ci/impact-map.json --base "" --workers 4 --max-shards 8)"
+          echo "parts=$(jq -c .matrix.include <<<"$plan")" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: linux ${{ matrix.rep }} (${{ matrix.part.name }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      SUITE: ${{ matrix.part.suite }}
+      FILES: ${{ matrix.part.files }}
+      WORKERS: ${{ matrix.part.workers }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - &zsh-package
+        if: ${{ matrix.part.suite == 'smoke' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.ci/zsh
+          key: zsh-${{ runner.os }}-${{ runner.arch }}-v1
+      - &zsh
+        name: The test login shell
+        if: ${{ matrix.part.suite == 'smoke' }}
+        run: |
+          if [[ -x /bin/zsh ]]; then exit 0; fi
+          kept="$GITHUB_WORKSPACE/.ci/zsh"
+          if ! compgen -G "$kept/*.deb" > /dev/null; then
+            sudo apt-get update
+            mkdir -p "$kept"
+            (cd "$kept" && apt-get download zsh zsh-common)
+          fi
+          sudo dpkg -i "$kept"/*.deb
+      - name: Tests
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          if [[ "$SUITE" == "unit" ]]; then
+            args=(-m "not live and not internet and not hosted")
+          else
+            args=(--linux-smoke -m "not live and not browser and not internet and not desktop and not hosted")
+          fi
+          if ((WORKERS < 2)); then WORKERS=0; fi
+          tr ' ' '\n' <<<"$FILES" > "$RUNNER_TEMP/files.txt"
+          uv run --locked pytest "tests/$SUITE" --files-from "$RUNNER_TEMP/files.txt" -q -p no:cacheprovider \
+            --junitxml "$RUNNER_TEMP/out/junit.xml" -n "$WORKERS" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-linux-${{ matrix.rep }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  lines:
+    name: lines (${{ matrix.part.name }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      SUITE: ${{ matrix.part.suite }}
+      FILES: ${{ matrix.part.files }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+      - *zsh-package
+      - *zsh
+      # pytest-cov 6 measures the Python processes a test starts too, under the test's name; 7 does not. The folders are
+      # whole paths, as such a process may run in a folder of its own.
+      - name: Tests, with the lines each ran
+        run: |
+          export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
+          if [[ "$SUITE" == "unit" ]]; then
+            args=(-m "not live and not internet and not hosted")
+          else
+            args=(--linux-smoke -m "not live and not browser and not internet and not desktop and not hosted")
+          fi
+          tr ' ' '\n' <<<"$FILES" > "$RUNNER_TEMP/files.txt"
+          mkdir -p "$RUNNER_TEMP/out"
+          export COVERAGE_FILE="$RUNNER_TEMP/out/lines.coverage"
+          uv run --locked --with pytest-cov==6.3.0 pytest "tests/$SUITE" --files-from "$RUNNER_TEMP/files.txt" -q \
+            -p no:cacheprovider --junitxml "$RUNNER_TEMP/out/junit.xml" -n 4 \
+            --cov="$PWD/src/dotagent" --cov="$PWD/scripts" --cov-context=test --cov-report= "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: lines-linux-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14
+
+  mac:
+    name: mac ${{ matrix.rep }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # One of the five Macs the account has at once: the pull requests keep the others.
+      max-parallel: 1
+      matrix:
+        rep: [lines, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      DOT_HOME: ${{ github.workspace }}/.ci/home
+      DOT_LOG_DIR: ${{ github.workspace }}/.ci/logs
+      DOT_CHROME_DIR: ${{ github.workspace }}/.ci/chrome
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/playwright
+      TZ: UTC
+      REP: ${{ matrix.rep }}
+    steps:
+      - uses: $/.github/actions/prepare
+        with:
+          ripgrep: true
+          browsers: true
+      - name: The tests that need macOS
+        run: |
+          mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR" "$RUNNER_TEMP/out"
+          with=() ; lines=()
+          if [[ "$REP" == "lines" ]]; then
+            with=(--with pytest-cov==6.3.0)
+            lines=(--cov="$PWD/src/dotagent" --cov="$PWD/scripts" --cov-context=test --cov-report=)
+          fi
+          code=0
+          COVERAGE_FILE="$RUNNER_TEMP/out/unit.coverage" uv run ${with[@]+"${with[@]}"} pytest tests/unit -q -n auto \
+            -p no:cacheprovider --macos-only --junitxml "$RUNNER_TEMP/out/unit.xml" ${lines[@]+"${lines[@]}"} \
+            -m "not live and not internet and not hosted" || code=1
+          COVERAGE_FILE="$RUNNER_TEMP/out/smoke.coverage" uv run ${with[@]+"${with[@]}"} pytest tests/smoke -q -n auto \
+            -p no:cacheprovider --macos-smoke-only --junitxml "$RUNNER_TEMP/out/smoke.xml" ${lines[@]+"${lines[@]}"} \
+            -m "not live and not browser and not internet and not desktop and not hosted" || code=1
+          exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-mac-${{ matrix.rep }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
