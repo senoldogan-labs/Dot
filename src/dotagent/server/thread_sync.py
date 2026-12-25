@@ -12,7 +12,8 @@ whole, a revision that says when to read it again, and one stream per chat.
 - ``GET /api/threads/{id}/stream``: the events of the chat's runs and of their helpers, each run from the client's
   own cursor (``cursors``), runs that start later in the chat and helpers they start on the same stream, never ended
   by a run's end; ``thread_changed`` each time the chat's revision moves, and ``synchronized`` once every run it
-  follows was sent up to its stored tail.
+  follows was sent up to its stored tail. A client that draws no words being written is sent only some of their
+  batches (:mod:`dotagent.server.live_words`, item 4254).
 - ``GET /api/threads/stream``: ``synchronized`` first, with the newest revision of any chat once the stream hears every
   change; then the lifecycle kinds of ``/api/stream`` and ``thread_changed`` of every chat, a deleted one among them;
   never a run's own events.
@@ -55,6 +56,7 @@ from dotagent.scheduler.loops import is_loop
 from dotagent.scheduler.plans import schedule_order
 from dotagent.server import APP_MESSAGE_SOURCES
 from dotagent.server.context import ServerContext
+from dotagent.server.live_words import WordSigns
 from dotagent.server.routes_data import thread_automations
 from dotagent.server.routes_queue import queue_view, queued_views
 from dotagent.server.routes_runs import run_detail
@@ -1035,12 +1037,15 @@ async def _drop_frames(
     sent: SentEvents,
     opened: float,
     held: _HeldDelta | None,
+    signs: WordSigns | None,
 ) -> tuple[bytes, bool]:
     """Catch up after the bus queue dropped events, flushing ``held`` first, and say whether the chat was deleted."""
     store: Store = ctx.runtime.store
     await _recover_members(ctx, thread_id, family, opened)
     told, deleted = await _change_now(store, thread_id)
     caught: bytes = await _stored_frames(store, family, sent)
+    if signs is not None:
+        signs.forget()
     return _held_prefix(held) + caught + told, deleted
 
 
@@ -1051,6 +1056,7 @@ async def _incoming_frame(
     sent: SentEvents,
     held: _HeldDelta | None,
     incoming: EventRecord,
+    signs: WordSigns | None,
 ) -> tuple[bytes | None, _HeldDelta | None, bool]:
     """Handle one event from the bus subscription, returning ``(frame, next_held, deleted)``."""
     if incoming.kind == THREAD_CHANGED_EVENT:
@@ -1061,7 +1067,8 @@ async def _incoming_frame(
             return None, held, False
         # Some persisted events may have followed this start before its chat could be verified.
         return _held_prefix(held) + await _stored_frames(store, {incoming.run_id}, sent), None, False
-    if incoming.id in sent:
+    # Asked before what was sent already is passed over: an event the opening sent takes the words back all the same.
+    if (signs is not None and not signs.sends(incoming)) or incoming.id in sent:
         return None, held, False
     if incoming.id > 0:
         sent.add(incoming)
@@ -1076,11 +1083,12 @@ async def _heard_frames(
     sent: SentEvents,
     held: _HeldDelta | None,
     heard: list[EventRecord],
+    signs: WordSigns | None,
 ) -> tuple[bytes, _HeldDelta | None, bool]:
     """:func:`_incoming_frame` for each of ``heard``, the frames in one piece, up to a deletion of the chat."""
     pieces: list[bytes] = []
     for event in heard:
-        frame, held, deleted = await _incoming_frame(store, thread_id, family, sent, held, event)
+        frame, held, deleted = await _incoming_frame(store, thread_id, family, sent, held, event, signs)
         pieces.append(frame or b"")
         if deleted:
             return b"".join(pieces), held, True
@@ -1088,13 +1096,19 @@ async def _heard_frames(
 
 
 async def follow_thread(
-    ctx: ServerContext, thread_id: str, cursors: Mapping[str, int], *, heartbeat_s: float = HEARTBEAT_S
+    ctx: ServerContext,
+    thread_id: str,
+    cursors: Mapping[str, int],
+    signs: WordSigns | None,
+    *,
+    heartbeat_s: float = HEARTBEAT_S,
 ) -> AsyncIterator[bytes]:
     """The chat's stream (module docstring): each run of ``cursors`` from its own cursor (its newest event id the
     client holds), the runs at work from their start, then live events, those of a run of a ``dotx`` command as the
-    daemon relays them. The opening sends a named run's events at or below its cursor only when one may have been
-    told late (:func:`_lacking`, item 4225), so a caught-up phone is sent little again. A run that
-    starts in the chat, or that a followed run starts, joins before its next event.
+    daemon relays them; of the words being written, those ``signs`` sends, all of them when it is ``None``. The opening
+    sends a named run's events at or below its cursor only when one may have been told late (:func:`_lacking`, item
+    4225), so a caught-up phone is sent little again. A run that starts in the chat, or that a followed run starts,
+    joins before its next event.
     The stored events are read again a little behind each run's newest one sent after the bus dropped events (as
     :func:`follow_run` does), so an event may come twice: a client keeps one per id. Ends when the chat is deleted or
     the daemon stops."""
@@ -1135,14 +1149,14 @@ async def follow_thread(
                 continue
             if feed.dropped != dropped:
                 dropped = feed.dropped
-                caught_up, deleted = await _drop_frames(ctx, thread_id, family, sent, opened, held)
+                caught_up, deleted = await _drop_frames(ctx, thread_id, family, sent, opened, held, signs)
                 held = None
                 owed, written = True, time.monotonic()
                 yield caught_up
                 if deleted:
                     return
             heard: list[EventRecord] = feed.without_holes(incoming)
-            frame, held, ended = await _heard_frames(store, thread_id, family, sent, held, heard)
+            frame, held, ended = await _heard_frames(store, thread_id, family, sent, held, heard, signs)
             if frame:
                 owed, written = True, time.monotonic()
                 yield frame

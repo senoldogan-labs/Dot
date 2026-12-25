@@ -1956,7 +1956,13 @@ closes. Each frame is an event as `/api/runs/{id}/stream` sends it (`id:` for a 
 the event); the words being written (`delta`) have id 0 and only add to the step being written, which a client that
 connected mid-step shows as being written until the step's stored event comes. The words go out at most about twelve
 times a second (item 1926): the tokens a model writes within 80 ms of each other, of the same run, step and kind, come
-joined in one `delta`, so a phone wakes for a few tokens at a time, not one; any other event sends the words held first. `thread_changed` (`{thread_id,
+joined in one `delta`, so a phone wakes for a few tokens at a time, not one; any other event sends the words held first.
+A phone with **Response streaming** off draws no words and says so with `X-Dot-Live-Words: off` (item 4254). It is sent
+the `delta`s that change what it shows all the same (that thinking or words are there, which of the two came last, that
+the words are past 40 characters) and the first one after any other event of the run; every other frame goes as ever.
+Words in a script past U+0300 (Cyrillic, Arabic, Chinese) are not counted and all go. A Mac from before ignores the
+header (it would refuse an unknown query field). When the owner turns the switch, Dot Next opens the open chat's stream
+again, so a step half written then shows from that moment on. `thread_changed` (`{thread_id,
 revision, deleted}`, id 0) says the chat's revision moved: read the view again. `deleted: true` ends the stream.
 Cursors are per run because event ids are one order for all runs but not told in that order: a run of a `dotx` command
 reaches the daemon half a second late, and two runs stored at once may be told the other way round. A stream that falls

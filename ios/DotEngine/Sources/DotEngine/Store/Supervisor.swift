@@ -56,6 +56,8 @@ public actor Supervisor {
     private var beats: [Key: Heartbeat] = [:]
     private var immediate: Set<Key> = []
     private var viewFailures: [String: Int] = [:]
+    /// Whether the chats draw the words as they are written (`drawWords`).
+    private var drawsWords: Bool = true
     /// The streams ended when the app went to the background, opened again when it comes back.
     private var paused: Set<Key> = []
     /// When the app left the screen (`nil` on it): an opened chat is marked seen only while the app is on the screen.
@@ -157,6 +159,14 @@ public actor Supervisor {
         // Meanwhile the chat may have been left or the app put away, and nothing would end a stream opened now (item 3709).
         guard openCounts[thread] != nil else { return }
         if backgroundAt == nil { run(.chat(thread)) } else { paused.insert(.chat(thread)) }
+    }
+
+    /// Whether the chats draw the words as they are written (Settings › Appearance, Response streaming). A chat's
+    /// stream asks the Mac for what is drawn (item 4254), so on a change the open ones are opened again.
+    public func drawWords(_ draws: Bool) {
+        guard draws != drawsWords else { return }
+        drawsWords = draws
+        for key in readers.keys where key != .list { replace(key) }
     }
 
     /// Leaves a chat: once no screen holds it, its stream ends and its picture is saved.
@@ -326,6 +336,7 @@ public actor Supervisor {
         let connection: Int
         let path: String
         var query: [URLQueryItem] = []
+        var headers: [String: String] = [:]
         switch key {
         case .list:
             do {
@@ -363,10 +374,12 @@ public actor Supervisor {
             connection = opened
             path = "/api/threads/\(thread)/stream"
             if !cursors.isEmpty { query = [URLQueryItem(name: "cursors", value: cursors)] }
+            // Read after the last wait before the request: a later change finds its reader and ends it.
+            if !drawsWords { headers = ["X-Dot-Live-Words": "off"] }
             perform(effects)
         }
         guard !Task.isCancelled else { return .ended(upFor: 0) }
-        let chunks: AsyncThrowingStream<ThreadWireChunk, any Error> = api.openStream(path: path, query: query)
+        let chunks: AsyncThrowingStream<ThreadWireChunk, any Error> = api.openStream(path: path, query: query, headers: headers)
         let beat: Heartbeat = Heartbeat(last: clock.now())
         beats[key] = beat
         let reader = Task { [weak self, clock] in

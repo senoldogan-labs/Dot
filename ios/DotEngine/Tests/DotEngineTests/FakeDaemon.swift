@@ -16,6 +16,8 @@ final class FakeDaemon: @unchecked Sendable {
         let body: Data?
         /// The `Authorization` header the request carried, so a test can see whether the key went out (item 2957).
         let authorization: String?
+        /// What a stream said of the words being written (`X-Dot-Live-Words`, item 4254).
+        let liveWords: String?
     }
 
     /// The key `api()` sends, and the one this daemon proves it holds.
@@ -433,11 +435,11 @@ final class FakeDaemon: @unchecked Sendable {
     }
 
     /// The fate of a request before it reaches the routes: offline, a failure the test asked for.
-    func fate(method: String, path: String, query: [String: String], body: Data?, authorization: String?) -> Reply? {
+    func fate(method: String, path: String, query: [String: String], body: Data?, authorization: String?, liveWords: String?) -> Reply? {
         // A failure the test asked for never reaches `reply`, so a test waiting on the request is told here.
         defer { told() }
         return lock.withLock {
-            log.append(Seen(method: method, path: path, query: query, body: body, authorization: authorization))
+            log.append(Seen(method: method, path: path, query: query, body: body, authorization: authorization, liveWords: liveWords))
             if isOffline { return Reply(status: 0, body: Data(), stream: false, lost: true) }
             if let at: Int = failures.firstIndex(where: { $0.matches(method, path) }) {
                 let failure: (matches: @Sendable (String, String) -> Bool, status: Int, body: String) = failures.remove(at: at)
@@ -1093,7 +1095,9 @@ final class FakeProtocol: URLProtocol, @unchecked Sendable {
                 // taken ask in a response nobody reads.
                 let reply: FakeDaemon.Reply? = state.withLock {
                     guard !stopped else { return nil }
-                    return found.fate(method: method, path: url.path, query: query, body: body, authorization: request.value(forHTTPHeaderField: "Authorization"))
+                    return found.fate(
+                        method: method, path: url.path, query: query, body: body,
+                        authorization: request.value(forHTTPHeaderField: "Authorization"), liveWords: request.value(forHTTPHeaderField: "X-Dot-Live-Words"))
                         ?? found.reply(method: method, path: url.path, query: query, body: body)
                 }
                 guard let reply else { return }

@@ -716,6 +716,58 @@ async def test_a_steps_thinking_and_words_reach_the_chats_stream_as_they_are_wri
     assert max(late) < 1.0, f"a delta came {max(late):.3f} s after it was said"
 
 
+async def test_a_phone_that_shows_no_words_is_sent_only_the_batches_that_change_its_screen(served: Served) -> None:
+    """Item 4254: with live words off a phone draws only that words or thinking are there, which came last and whether
+    the words are past the mascot's length. A stream that says so (``X-Dot-Live-Words: off``) is sent the batches that
+    change those, and the first one after another event of the run; a stream that says nothing is sent every batch, and
+    both are sent the same stored events."""
+    store: Store = served.runtime.store
+    bus = served.runtime.bus
+    chat: ThreadRecord = await store.create_thread("Chat", "ui")
+    run: RunRecord = await _run(store, chat.id, None)
+    opened: EventRecord = await bus.emit(run.id, "run_started", {}, True)
+    long: str = "\u015eimdi ilk sat\u0131rlar\u0131 okuyorum, bir saniye l\u00fctfen. "
+    said: list[tuple[str, str]] = [
+        ("thinking", "Read it. "),
+        ("thinking", "Then more. "),  # thinking is there already
+        ("text", long),
+        ("text", "Left out. "),  # the words are past the mascot's length and came last already
+        ("thinking", "Think again. "),  # thinking is the newest now
+        ("tool_call", ""),
+        ("text", "After the call. "),
+        ("tool_result", ""),
+    ]
+    params: dict[str, str] = {"cursors": f"{run.id}:{opened.id}"}
+    path: str = f"/api/threads/{chat.id}/stream"
+    async with (
+        served.http.stream("GET", path, params=params) as every,
+        served.http.stream("GET", path, params=params, headers={"X-Dot-Live-Words": "off"}) as few,
+    ):
+        readers: list[AsyncIterator[Frame]] = [_frames(every), _frames(few)]
+        for frames in readers:
+            await _until_synchronized(frames, [])
+        for kind, text in said:
+            if text:
+                await bus.emit(run.id, "delta", {"kind": kind, "text": text, "step": 1, "says": "either"}, False)
+            else:
+                await bus.emit(run.id, kind, {"call_id": "c1", "tool": "shell"}, True)
+        came: list[tuple[str, list[str]]] = []
+        for frames in readers:
+            words: str = ""
+            stored: list[str] = []
+            async with asyncio.timeout(_WAIT_S):
+                async for frame in frames:
+                    if frame.kind == "delta":
+                        words += str(frame.event.data["text"])
+                    elif frame.event.id > 0:
+                        stored.append(frame.kind)
+                    if frame.kind == "tool_result":
+                        break
+            came.append((words, stored))
+    assert came[0] == ("".join(text for _, text in said), ["tool_call", "tool_result"])
+    assert came[1] == (f"Read it. {long}Think again. After the call. ", ["tool_call", "tool_result"])
+
+
 async def test_words_held_go_out_before_the_next_event_and_another_chats_words_never_come(served: Served) -> None:
     """Item 1926: the words held for joining go out before any event that follows them (a step's stored reply, a tool
     call), in the order they were said; another chat's words neither come nor send the held ones early; a new step's
@@ -807,7 +859,7 @@ async def test_a_drop_does_not_read_again_the_whole_history_of_an_old_runs_finis
         stopping=asyncio.Event(),
     )
     try:
-        async with aclosing(follow_thread(context, chat.id, {old.id: said.id})) as stream:
+        async with aclosing(follow_thread(context, chat.id, {old.id: said.id}, None)) as stream:
             async with asyncio.timeout(_WAIT_S):
                 assert b"event: synchronized" in await anext(stream)
             for number in range(10):
@@ -849,7 +901,7 @@ async def test_a_helper_that_starts_and_ends_during_a_drop_still_comes(
         stopping=asyncio.Event(),
     )
     try:
-        async with aclosing(follow_thread(context, chat.id, {root.id: said.id})) as stream:
+        async with aclosing(follow_thread(context, chat.id, {root.id: said.id}, None)) as stream:
             async with asyncio.timeout(_WAIT_S):
                 assert b"event: synchronized" in await anext(stream)
             helper: RunRecord = await _run(store, elsewhere.id, root.id)

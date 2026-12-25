@@ -274,7 +274,7 @@ async def test_words_lost_by_a_stream_that_fell_behind_are_reset_and_never_writt
         started_at=time.time(),
         stopping=asyncio.Event(),
     )
-    followed = follow_thread(context, run.thread_id, {}) if whole_chat else follow_run(context, run.id, 0)
+    followed = follow_thread(context, run.thread_id, {}, None) if whole_chat else follow_run(context, run.id, 0)
     shown: list[str] = []
     try:
         async with aclosing(followed) as stream, asyncio.timeout(30):
