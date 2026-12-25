@@ -19,6 +19,7 @@ A process that cannot be started is ``unstartable`` and nothing runs: there is n
 
 import asyncio
 import contextlib
+import copy
 import json
 import math
 import os
@@ -42,7 +43,7 @@ from dotagent.codemode.bridge import (
 from dotagent.codemode.sandbox import Interpreter, Layout, launch_words
 from dotagent.codemode.tree import Tree
 from dotagent.codemode.watch import ScratchUsage, resident_bytes, scratch_usage
-from dotagent.core.text import mask_cut_fragment, mask_held
+from dotagent.core.text import mask_held, mask_held_at_cut
 from dotagent.core.types import JsonObject
 from dotagent.process_groups import forget_group, record_group
 from dotagent.secrets import known_secrets
@@ -163,9 +164,10 @@ class OutputWindow:
         tail: str = self._tail.decode("utf-8", errors="replace")
         if not self.dropped:
             return mask_held(head + tail, known, held)
-        secrets: tuple[str, ...] = (*known, *held)
-        start: str = mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
-        end: str = mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
+        # The tool says the home folder as `~` afterwards: a value that begins with it is looked for as it stands here.
+        known = (*known, *(f"{Path.home()}{value[1:]}" for value in known if value.startswith("~/")))
+        start: str = mask_held_at_cut(head, known, held, at_start=False)
+        end: str = mask_held_at_cut(tail, known, held, at_start=True)
         return f"{start}\n[... {self.dropped} bytes of output omitted ...]\n{end}"
 
 
@@ -389,15 +391,15 @@ async def _cancelled(tasks: tuple[asyncio.Task[None], ...]) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def _ended(state: _State, wall: float, known: tuple[str, ...], held: tuple[str, ...]) -> Ended:
+def _ended(state: _State, window: OutputWindow, output: str, wall: float) -> Ended:
     code: int | None = state.process.returncode
     signalled: int | None = -code if code is not None and code < 0 else None
     exit_code: int | None = code if code is not None and code >= 0 else None
     ending: Ending = state.verdict or ("finished" if code == 0 else "failed")
     return Ended(
         ending=ending,
-        output=state.window.render_without(known, held),
-        printed_bytes=state.window.total,
+        output=output,
+        printed_bytes=window.total,
         exit_code=exit_code,
         signal=signalled,
         detail=state.detail,
@@ -405,7 +407,7 @@ def _ended(state: _State, wall: float, known: tuple[str, ...], held: tuple[str, 
         seconds=wall,
         own_seconds=max(state.clock.own(), 0.0),
         peak_mb=state.peak_bytes / (1024 * 1024),
-        dropped_bytes=state.window.dropped,
+        dropped_bytes=window.dropped,
     )
 
 
@@ -574,7 +576,11 @@ async def run_code(plan: RunPlan, handler: Handler, cancel: asyncio.Event) -> En
             raise raised
         known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
-        return _ended(state, state.clock.wall(), known, held)
+        # A child that outlives the code can still hold the pipe, and what it prints goes on into the window: the thread
+        # that masks what was printed reads a copy.
+        window: OutputWindow = copy.deepcopy(state.window)
+        output: str = await asyncio.to_thread(window.render_without, known, held)
+        return _ended(state, window, output, state.clock.wall())
     finally:
         if process.returncode is None:
             kill_group(process.pid)

@@ -25,7 +25,7 @@ from dotagent.agent import command_run
 from dotagent.agent.held_secrets import save_secret
 from dotagent.config import load_default_config
 from dotagent.core import held as held_files
-from dotagent.core.text import mask_cut_fragment
+from dotagent.core.text import mask_held_at_cut
 from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy.sandbox import NO_SEAL, SwitchedSandbox
 from dotagent.policy.types import ActionInfo
@@ -384,6 +384,39 @@ def test_a_secret_fragment_at_a_cut_edge_is_masked_in_what_is_shown(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
+    ("written", "other"),
+    [
+        # The other secret is the beginning of this one, its end, inside it, and overlapping it at either end:
+        # masking the other whole must not break the piece the cut left of this one (item 4235).
+        ("Qw7zX9kLm2Np5Rs8Tv3Wy6", "Qw7zX9kL"),
+        ("Qw7zX9kLm2Np5Rs8Tv3Wy6", "Rs8Tv3Wy6"),
+        ("Qw7zX9kLm2Np5Rs8Tv3Wy6", "9kLm2Np5"),
+        ("Zx3QQw7zX9kLm2Np5Rs8Tv3Wy6", "Zx3QQw7zX9kL"),
+        ("Qw7zX9kLm2Np5Rs8Tv3Wy6Zx3Q", "Rs8Tv3Wy6Zx3Q"),
+    ],
+    ids=["beginning", "end", "inside", "overlapping start", "overlapping end"],
+)
+def test_a_secret_that_shares_a_piece_with_another_is_hidden_whole_at_a_cut(
+    tmp_path: Path, written: str, other: str
+) -> None:
+    secret: str = "Qw7zX9kLm2Np5Rs8Tv3Wy6"
+    pieces: list[str] = [value[at : at + 4] for value in (secret, other) for at in range(len(value) - 3)]
+    for cut in range(len(written) + 1):
+        shown: str = shell._long_result(
+            "[exit 0]",
+            f"start {written[:cut]}",
+            f"{written[cut:]} end",
+            123,
+            tmp_path,
+            False,
+            100_000,
+            (secret, other),
+            (),
+        )
+        assert [piece for piece in pieces if piece in shown] == [], (cut, shown)
+
+
+@pytest.mark.parametrize(
     "written",
     [
         lambda secret: base64.b64encode(secret.encode()).decode(),
@@ -418,6 +451,25 @@ def test_an_encoded_secret_cut_at_an_edge_is_masked_as_a_raw_one_is(
     assert shown == "[exit 0]\nstart ***\n[... 123 bytes omitted ...]\n*** end"
 
 
+def test_the_piece_at_a_cut_and_the_masks_of_what_stands_whole_hide_no_less_for_each_other() -> None:
+    """The masks and then the piece, and the piece and then the masks: only what both show is shown (item 4235)."""
+    assert mask_held_at_cut("a xcodey b", ("code",), (), False) == "a xcodey b"
+    # A whole value that a mask made stand there is hidden as before.
+    assert mask_held_at_cut("x Ab3dEf7hZx9Qw8Er y", ("Ab3dEf7h", "***Zx9Qw8Er"), (), False) == "x *** y"
+    # `%19` is read as an escape until the whole secret beside the piece is masked: the piece is found only then.
+    assert mask_held_at_cut("Tn8&#39;Lq2%19Qw7zX9kLm end", ("Hx4Tn8'Lq2%", "19Qw7zX9kLm"), (), True) == "*** end"
+    # The masks first: `code12` stands alone, and the piece of the other reached into it. The piece first hides it all.
+    assert mask_held_at_cut("x code12abcdefgh", ("code12", "12abcdef", "abcdefghijkl"), (), False) == "x ***"
+    # A word beside a mask is the password: only the mask that every result goes under once more finds it, and only the
+    # chat's own after that the next one. They are part of both orders, or what is left of it here is found by none.
+    assert mask_held_at_cut("a Kod12%21567890-Rt", ("2!567890-Rt9Qw", "Kod12!", "567890"), (), False) == "a ***"
+    assert mask_held_at_cut("a K12a%21K12a%21K12a%21-Rt", ("a!K12a!K12a!-Rt9Qw", "K12a!"), (), False) == "a ***"
+    parts: tuple[str, ...] = ("Zz9x5-1234-Ko", "Kod12!", "567890", "1234")
+    assert mask_held_at_cut("x5-1234-Kod12%21567890 b", parts, (), True) == "*** b"
+    # The short value is a word of its own after the `\\n` that the text writes, not once the piece took half of it.
+    assert mask_held_at_cut("kLm2" + "\\\\" + "ncode12 end", ("Qw7zX9kLm2" + "\\", "code12"), (), True) == "***n*** end"
+
+
 @pytest.mark.parametrize("after", [" b", "; path=/", "&next=1", '","b":1'])
 @pytest.mark.parametrize(
     "written",
@@ -433,15 +485,15 @@ def test_an_escape_the_cut_went_through_hides_no_piece_of_a_secret(written: str,
     character: str = "\U0001f600" if "d83d" in written or "%F0" in written else "&"
     secrets: tuple[str, ...] = (f"Qw7z{character}X9kLm2Np5Rs8T",)
     for cut in range(4, len(written) - 3):
-        head: str = mask_cut_fragment(f"a {written[:cut]}", secrets, False)
-        tail: str = mask_cut_fragment(f"{written[cut:]}{after}", secrets, True)
+        head: str = mask_held_at_cut(f"a {written[:cut]}", secrets, (), False)
+        tail: str = mask_held_at_cut(f"{written[cut:]}{after}", secrets, (), True)
         assert (head, tail) == ("a ***", f"***{after}"), (written[:cut], written[cut:])
 
 
 def test_words_that_only_look_like_the_rest_of_an_escape_stay() -> None:
     secrets: tuple[str, ...] = ("Qw7z&X9kLm2Np5Rs8T",)
     for text in ("cafe and more", "beef;", "salt & pepper", "100%", "a\\"):
-        assert mask_cut_fragment(text, secrets, True) == mask_cut_fragment(text, secrets, False) == text
+        assert mask_held_at_cut(text, secrets, (), True) == mask_held_at_cut(text, secrets, (), False) == text
 
 
 def test_a_write_that_fails_part_way_leaves_no_partial_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,7 +12,7 @@ import json
 import re
 import string
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from urllib.parse import quote, quote_plus
@@ -144,13 +144,43 @@ def _word_patterns(values: frozenset[str], min_chars: int) -> tuple[tuple[str, r
     return tuple((form, re.compile(_as_word(form))) for form in _ordered(values, min_chars))
 
 
+# A run of a text, from its first character to the one after its last, and the mask it goes under.
+_Place = tuple[int, int, str]
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A text under its masks, and which character of the text it was made from each of its own is: -1 for one of a
+    mask. ``came_from`` is empty where nobody asks."""
+
+    text: str
+    came_from: Sequence[int]
+
+    def under(self, places: Sequence[_Place]) -> "Shown":
+        """With ``places`` of it, which follow one another, each under its mask."""
+        parts: list[str] = []
+        kept: list[int] = []
+        done: int = 0
+        for start, end, mask in places:
+            parts += (self.text[done:start], mask)
+            if self.came_from:
+                kept += (*self.came_from[done:start], *(-1 for _ in mask))
+            done = end
+        return Shown("".join((*parts, self.text[done:])), (*kept, *self.came_from[done:]))
+
+
 def mask_words(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:
     """:func:`mask_values` for short values (item 3776): each form is masked only where it stands as a word of its own,
     so that the digits of a code inside a longer number stay. The patterns of a set of values are compiled once."""
+    return words_masked(Shown(text, ()), values, mask, min_chars).text
+
+
+def words_masked(shown: Shown, values: Iterable[str], mask: str, min_chars: int) -> Shown:
+    """:func:`mask_words` for a text whose characters are followed."""
     for form, pattern in _word_patterns(frozenset(values), min_chars):
-        if form in text:
-            text = pattern.sub(mask, text)
-    return text
+        if form in shown.text:
+            shown = shown.under([(found.start(), found.end(), mask) for found in pattern.finditer(shown.text)])
+    return shown
 
 
 def forget_forms() -> None:
@@ -336,6 +366,11 @@ def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: i
     value's characters and no list of forms holds them all (item 3850). Places that overlap become one, under the mask
     of the longest: masked one group after the other, a value that stands inside a longer one would break it, and what
     is left of the longer one would be found by no mask (item 3842)."""
+    return Shown(text, ()).under(_places(text, held, min_chars)).text
+
+
+def _places(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: int) -> list[_Place]:
+    """What :func:`mask_each` puts under a mask, in the text's order."""
     groups: list[tuple[frozenset[str], str]] = [(frozenset(values), mask) for values, mask in held]
     plain: _Reading = _Reading(text, (), (), None)
     searched: list[tuple[_Reading, str, str]] = [
@@ -351,8 +386,7 @@ def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: i
         if form in reading.text
         for start, end in _found(reading.text, form)
     )
-    parts: list[str] = []
-    done: int = 0
+    joined: list[_Place] = []
     index: int = 0
     while index < len(places):
         start, end, longest, mask = places[index]
@@ -363,9 +397,8 @@ def mask_each(text: str, held: Iterable[tuple[Iterable[str], str]], min_chars: i
                 longest, mask = length, inner_mask
             end = max(end, inner_end)
             index += 1
-        parts += (text[done:start], mask)
-        done = end
-    return "".join((*parts, text[done:]))
+        joined.append((start, end, mask))
+    return joined
 
 
 def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> str:
@@ -377,11 +410,16 @@ def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> 
     makes the text shorter. A pass that does not shorten it only found a value inside a mask
     (``vault`` in ``[filled from your vault]``), and repeating that would grow the text for good. A text with nothing to
     hide is read once."""
-    held: tuple[str, ...] = tuple(values)
-    masked: str = mask_each(text, ((held, mask),), min_chars)
-    while masked != text:
-        text = masked
-        again: str = mask_each(masked, ((held, mask),), min_chars)
-        if len(again) < len(masked):
+    return values_masked(Shown(text, ()), values, mask, min_chars).text
+
+
+def values_masked(shown: Shown, values: Iterable[str], mask: str, min_chars: int) -> Shown:
+    """:func:`mask_values` for a text whose characters are followed."""
+    held: tuple[tuple[tuple[str, ...], str], ...] = ((tuple(values), mask),)
+    masked: Shown = shown.under(_places(shown.text, held, min_chars))
+    while masked.text != shown.text:
+        shown = masked
+        again: Shown = masked.under(_places(masked.text, held, min_chars))
+        if len(again.text) < len(masked.text):
             masked = again
     return masked

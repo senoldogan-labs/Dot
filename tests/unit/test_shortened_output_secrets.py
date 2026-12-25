@@ -130,6 +130,24 @@ def test_a_code_runs_head_and_tail_keep_no_piece_of_a_secret_the_cut_divided() -
     assert shown.count("***") == 3, shown
 
 
+def test_a_code_runs_cut_hides_a_secret_that_shares_a_piece_with_another() -> None:
+    """The other secret stands whole inside the piece the cut left of this one at both edges: masking it whole
+    first would break each piece and leave the rest of it standing (item 4235)."""
+    other: str = _SECRET[4:12]
+    window: OutputWindow = OutputWindow(96, 64)
+    window.feed(("a" * 80 + _SECRET + "b" * 400 + _SECRET + "c" * 44).encode())
+    shown: str = window.render_without((_SECRET, other), ())
+    pieces: list[str] = [value[at : at + 4] for value in (_SECRET, other) for at in range(len(value) - 3)]
+    assert [piece for piece in pieces if piece in shown] == [], shown
+    assert shown.count("***") == 2, shown
+    # The tool says the home folder as `~` afterwards: a value that begins with it is found at the cut as it is printed.
+    path: str = "~/.ssh/id_7f3a"
+    window = OutputWindow(96, 64)
+    window.feed(f"{Path.home()}{path[1:]}:Qw7zX9kL".rjust(96).encode() + b"b" * 400)
+    shown = window.render_without(("7f3a:Qw7zX9kLm2Np5Rs8", path, "Qw7zX9kL"), ())
+    assert "id_" not in shown, shown
+
+
 async def test_a_waits_window_cut_is_masked_even_when_spaces_make_what_is_seen_short(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

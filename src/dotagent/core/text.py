@@ -11,7 +11,14 @@ from operator import itemgetter
 from pydantic import JsonValue
 
 from dotagent.core.secret_fields import FOLDER_NAME, SECRET_NAME, SHORT_NAMES, secret_field
-from dotagent.core.secret_forms import PRIVATE_KEY_BEGIN, PRIVATE_KEY_END, cut_piece, mask_values, mask_words
+from dotagent.core.secret_forms import (
+    PRIVATE_KEY_BEGIN,
+    PRIVATE_KEY_END,
+    Shown,
+    cut_piece,
+    values_masked,
+    words_masked,
+)
 
 # What a pattern matches is masked; one with two groups keeps them (a URL up to the colon before its password, the
 # name of a secret and what stands between it and its value, or a header up to its credentials) and masks the rest.
@@ -473,10 +480,17 @@ def mask_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
     """:func:`mask_known`, with the values the chats' cards hold (``held``, item 3782) masked wherever they stand from
     :data:`HELD_SECRET_MIN_CHARS` characters on: a command that prints one may glue it to other words. The long values
     of both go in one pass, the longest first, so that a value inside another is masked with it."""
+    return _held_masked(Shown(text, ()), known, held).text
+
+
+def _held_masked(shown: Shown, known: Sequence[str], held: Sequence[str]) -> Shown:
+    """:func:`mask_held` for a text whose characters are followed."""
+    if not known and not held:
+        return shown
     exact: tuple[str, ...] = (*(value for value in known if len(value) >= KNOWN_SECRET_MIN_CHARS), *held)
     short: tuple[str, ...] = tuple(value for value in known if len(value) < KNOWN_SECRET_MIN_CHARS)
-    masked: str = mask_values(text, exact, SECRET_MASK, HELD_SECRET_MIN_CHARS)
-    return mask_words(masked, short, SECRET_MASK, HELD_SECRET_MIN_CHARS)
+    masked: Shown = values_masked(shown, exact, SECRET_MASK, HELD_SECRET_MIN_CHARS)
+    return words_masked(masked, short, SECRET_MASK, HELD_SECRET_MIN_CHARS)
 
 
 def redact_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
@@ -484,23 +498,54 @@ def redact_held(text: str, known: Sequence[str], held: Sequence[str]) -> str:
     return redact_secrets(mask_held(text, known, held))
 
 
+# How often a text that was cut goes under the masks on its way: where it is cut, as every result of a tool, and in the
+# chat. A word beside a mask can be a secret that the mask before did not see.
+_MASKED_TIMES: int = 3
 # What decoding leaves of a letter that is cut in the middle, as a Turkish one of two bytes can be.
 _CUT_LETTER: str = "\N{REPLACEMENT CHARACTER}"
 
 
-def mask_cut_fragment(text: str, secrets: tuple[str, ...], at_start: bool) -> str:
-    """``text`` with a fragment of a known or held secret at its cut edge masked: at its end, a prefix of the secret
-    (the rest was dropped past the cap), or at its start, a suffix of it. Masking the whole secret cannot see a
-    value the cap's cut divided, so the piece that was kept would be written and shown as it stands (item 4112).
-    It is looked for however the whole would be found (:func:`dotagent.core.secret_forms.cut_piece`, item 4219).
-    The shortest fragment masked for is what a held value is masked from (:data:`HELD_SECRET_MIN_CHARS`): a shorter
-    piece at an edge is not told from ordinary text. What is left of a letter the cut went through stands beside it,
-    and goes."""
-    text = text.lstrip(_CUT_LETTER) if at_start else text.rstrip(_CUT_LETTER)
-    longest: int = cut_piece(text, secrets, HELD_SECRET_MIN_CHARS, at_start)
-    if not longest:
-        return text
-    return SECRET_MASK + text[longest:] if at_start else text[:-longest] + SECRET_MASK
+def _edge_masked(shown: Shown, secrets: Sequence[str], at_start: bool) -> tuple[Shown, bool]:
+    """``shown`` with the piece of one of ``secrets`` at its cut edge masked, and whether there was one: the start of a
+    secret at its end, or with ``at_start`` the end of one at its start. It is looked for however the whole would be
+    found (:func:`dotagent.core.secret_forms.cut_piece`, item 4219). The shortest piece masked for is what a held value
+    is masked from (:data:`HELD_SECRET_MIN_CHARS`): a shorter one at an edge is not told from ordinary text. What is
+    left of a letter the cut went through stands beside it, and goes."""
+    size: int = len(shown.text)
+    kept: str = shown.text.lstrip(_CUT_LETTER) if at_start else shown.text.rstrip(_CUT_LETTER)
+    piece: int = cut_piece(kept, secrets, HELD_SECRET_MIN_CHARS, at_start)
+    gone: int = size - len(kept) + piece
+    if not gone:
+        return shown, False
+    mask: str = SECRET_MASK if piece else ""
+    return shown.under([(0, gone, mask) if at_start else (size - gone, size, mask)]), piece > 0
+
+
+def mask_held_at_cut(text: str, known: Sequence[str], held: Sequence[str], at_start: bool) -> str:
+    """:func:`mask_held` for a text that was cut off at its end, or with ``at_start`` at its start: a piece of a secret
+    that the cut divided stands there, which no mask of the whole sees, and would be written and shown as it is (item
+    4112). Which is masked first matters where secrets share characters: one masked whole breaks the piece of another,
+    and the piece masked first breaks what stands whole beside it, and the rest is found by no mask (item 4235). So both
+    orders are taken, each to its end, the masks that come after this one included (:data:`_MASKED_TIMES`), and only
+    what both show is shown."""
+    secrets: tuple[str, ...] = (*known, *held)
+    whole: Shown = Shown(text, range(len(text)))
+    masked, late = _edge_masked(_held_masked(whole, known, held), secrets, at_start)
+    pieced, soon = _edge_masked(whole, secrets, at_start)
+    if not late and not soon:
+        return masked.text
+    for _ in range(_MASKED_TIMES - 1):
+        masked = _held_masked(masked, known, held)
+    for _ in range(_MASKED_TIMES):
+        pieced = _held_masked(pieced, known, held)
+    both: set[int] = {*masked.came_from} & {*pieced.came_from}
+    parts: list[str] = []
+    for at in range(len(text)):
+        if at in both:
+            parts.append(text[at])
+        elif at == 0 or at - 1 in both:
+            parts.append(SECRET_MASK)
+    return "".join(parts)
 
 
 def secret_value(name: str, value: str, prose: bool) -> bool:
