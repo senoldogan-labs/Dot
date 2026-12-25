@@ -28,6 +28,10 @@ public enum StreamRules {
     public static let stableAfter: Double = 30
     public static let firstWait: Double = 0.5
     public static let longestWait: Double = 15
+    /// The longest wait of a stream on the screen while the Mac has not been reached for less than `soonFor`: a Mac that
+    /// restarts or wakes is back within seconds (item 4258), and one that is off is not tried this often for hours.
+    public static let soonWait: Double = 2
+    public static let soonFor: Double = 120
 }
 
 /// The wait before the `attempt`-th try to open a stream again (1 for the first): from 0.5 s doubling up to 15 s, plus up
