@@ -557,6 +557,12 @@ class BackupListCommand(FrozenModel):
     name: Literal["backup-list"]
 
 
+class BackupUnpackCommand(FrozenModel):
+    name: Literal["backup-unpack"]
+    copy_path: str
+    output: str
+
+
 class FreshStartCommand(FrozenModel):
     name: Literal["fresh-start"]
     yes: bool = False
@@ -638,6 +644,7 @@ type Command = Annotated[
     | PruneCommand
     | BackupNowCommand
     | BackupListCommand
+    | BackupUnpackCommand
     | FreshStartCommand
     | ScopeListCommand
     | ScopeAddCommand

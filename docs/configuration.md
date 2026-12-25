@@ -148,7 +148,7 @@ of every run, which grew slower with the history: 32 ms for a run of 600 events,
 hours (1), and as it starts when no copy is younger, whenever the database changed since the last copy; a database found
 unchanged is looked at again every ten minutes, so a write after a quiet spell is copied soon. SQLite's online backup
 makes the copy in one read of the database, which in its write-ahead mode holds back none of the daemon's writes, so
-runs go on while it is made; the copy is checked (`quick_check`), compressed and kept as `dot-<UTC time>.sqlite3.gz`
+runs go on while it is made; the copy is checked (`quick_check`), compressed and kept as `dot-<UTC time>.sqlite3.zst`
 (mode 0600) in `[store] backup_dir`, written under a hidden name and linked to its own name once whole (renamed on a
 disk without links, such as iCloud Drive or exFAT). The newest `backup_keep_hourly` (24) copies named before now are
 kept, the newest copy of each of the last `backup_keep_days` (14) days, and a copy named after now (a clock that was
@@ -160,12 +160,14 @@ there, as Dot takes every copy in the folder for its own. A run reads and change
 it does not the database. While a copy is made, its uncompressed file is in `<home>/backups-partial` (0600), removed
 once compressed; what a copy cut off left is cleared by the next. `backup_every_hours = 0` makes none. `dotx backup now`
 makes one at once and `dotx backup list` lists them; `dotx doctor` says how old the newest is, calls it late only when
-the database changed since, and says so when the folder cannot be read. Two copies made in the same second keep the
+the database changed since, and says so when the folder cannot be read. A second copy made under the same name keeps the
 first, and a copy named after now (a clock that was ahead, another Mac's) is left out of when the next is due. A copy
 that fails is logged (`backup_failed`) and tried again ten minutes later. To go back to a copy, stop the daemon (`dotx
 service uninstall`), move `dot.sqlite3` and its `dot.sqlite3-wal` and `dot.sqlite3-shm` aside (an old write-ahead log
-left beside the copy would be applied to it), unpack the copy in its place (`gunzip -c <copy> > "<home>/dot.sqlite3"`),
-and start the daemon again (`dotx service install`).
+left beside the copy would be applied to it), then run `dotx backup unpack "<copy>" "<home>/dot.sqlite3"`.
+It reads new Zstandard copies and earlier gzip copies, checks the end of the compressed data and writes a new file;
+choose a destination on the Mac that supports hard links. It never replaces an existing file.
+Once it succeeds, the daemon can be started again (`dotx service install`).
 
 **Each day's numbers** (item 2304). Once a day, at the scheduler's first look after midnight (it looks every hour), the
 daemon reads each whole day it has not kept yet from the runs and their events (from the oldest run, at most 60 days
@@ -194,11 +196,12 @@ copies of each version it is upgraded from are kept, so a start that fails again
 runs neither read nor change them, as the other copies), then brings it to its own
 version in one transaction with the new version, so that a start cut off part way leaves the database as it was and the
 next start does it all; the daemon and a `dotx` command starting at once take turns. The first start after such an
-upgrade takes longer by the copy (a 320 MB database: about 12 s, a 91 MB copy), and needs room for it: a copy that
+upgrade takes longer by the copy (a 335 MB database: about 3 s, a 62 MB copy), and needs room for it: a copy that
 cannot be made stops the start and says so, with the free space. A database of a later version, written by a newer
 Dot, is refused with "the database was written by a newer version of Dot: update Dot to open it" before anything is
 written to it, by a Dot from item 1268 on (an older one does not read the version). To go back from an upgrade,
-restore that copy as above, with the Dot that wrote it: what was written since the upgrade is not in it.
+restore that copy as above with the newer Dot, then install the older one before the daemon starts again: a Dot from
+before item 4262 opens no Zstandard copy. What was written since the upgrade is not in it.
 
 The version 11 upgrade (item 2988) adds indexes so Dot spends less time looking up chats, schedules, and open asks.
 It keeps every row; the first start makes the usual copy before building the indexes.

@@ -61,6 +61,7 @@ dependencies = [
     "uvicorn>=0.54.0",
     # The library of the daemon's one WebSocket, Talk's (item 2652, ``serving_config``).
     "websockets>=17.0",
+    "zstandard>=0.25.0",
 ]
 
 [project.urls]

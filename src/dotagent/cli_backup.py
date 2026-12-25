@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from dotagent.cli_commands import BackupListCommand, BackupNowCommand, Command
+from dotagent.cli_commands import BackupListCommand, BackupNowCommand, BackupUnpackCommand, Command
 from dotagent.config import AppConfig, load_user_config
 from dotagent.core.errors import InvalidValueError, StoreError
 from dotagent.core.paths import db_path
@@ -20,6 +20,7 @@ from dotagent.store.backup import (
     make_backup,
     partial_folder,
     thin_backups,
+    unpack_backup,
 )
 from dotagent.store.space import floor_bytes
 
@@ -76,6 +77,11 @@ async def dispatch(command: Command) -> int:
                 return await cmd_backup_now()
             case BackupListCommand():
                 return await cmd_backup_list()
+            case BackupUnpackCommand():
+                output = Path(command.output)
+                await asyncio.to_thread(unpack_backup, Path(command.copy_path), output)
+                sys.stdout.write(f"Unpacked the database to {output}.\n")
+                return 0
             case _:
                 raise InvalidValueError("not a command of this module", {"name": command.name})
     except (OSError, sqlite3.Error) as error:

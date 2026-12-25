@@ -114,6 +114,7 @@ _FAMILIES: dict[str, str] = {
     "prune": "dotagent.cli_prune",
     "backup-now": "dotagent.cli_backup",
     "backup-list": "dotagent.cli_backup",
+    "backup-unpack": "dotagent.cli_backup",
     "fresh-start": "dotagent.cli_fresh_start",
     "scope-list": "dotagent.cli_scope",
     "scope-add": "dotagent.cli_scope",
@@ -525,10 +526,13 @@ def _add_review_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
 def _add_backup_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """``backup`` and ``fresh-start``: make or list the copies of Dot's database, or start over (item 3249: its plan,
     ``--yes`` and ``--undo``)."""
-    backup = commands.add_parser("backup", help="the copies of Dot's database: make one now, or list them")
+    backup = commands.add_parser("backup", help="the copies of Dot's database: make one, list them, or unpack a copy")
     backup_commands = backup.add_subparsers(dest="backup_action", required=True)
     backup_commands.add_parser("now", help="copy the database now into [store] backup_dir and thin the older copies")
     backup_commands.add_parser("list", help="list the copies kept, newest first")
+    unpack = backup_commands.add_parser("unpack", help="unpack a database copy into a new file")
+    unpack.add_argument("copy_path", metavar="COPY", help="a .sqlite3.zst or .sqlite3.gz copy")
+    unpack.add_argument("output", help="the new SQLite file (must not exist)")
     fresh_start = commands.add_parser("fresh-start", help="start over: back the whole Dot home up beside itself, "
         "then reset chats, memory and learned state, keeping keys, accounts, pairings and settings "
         "(the daemon must be stopped)")  # fmt: skip
