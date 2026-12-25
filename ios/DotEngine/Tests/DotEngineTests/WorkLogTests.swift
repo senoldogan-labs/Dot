@@ -449,6 +449,34 @@ final class WorkLogTests: XCTestCase {
             [.read, .read, .command, .command, .edit, .edit, .search, .search, .wait, .web, .web, .web, .screen, .helper, .helper, .other])
     }
 
+    /// A run's every interim answer is held against its result (item 4253): splitting both whole each time was most of
+    /// a long chat's first open. Held by processor time, one walk against the other, so no machine's speed counts.
+    func testATextThatDiffersAtItsFirstWordIsNotReadWhole() {
+        let result: String = String(repeating: "Şimdi **kanalları** inceliyorum. ", count: 6_000)
+        func seconds(_ interim: String, same: Bool) -> Double {
+            let start: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            XCTAssertEqual(sameWords(interim, result), same)
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+        }
+        XCTAssertLessThan(seconds("Looking. " + result, same: false) * 10, seconds(result + " ", same: true))
+    }
+
+    /// What the word walk and the byte search must go on reading as before: a mark of markdown is a space wherever it
+    /// stands, a combining mark makes a letter of its own, and the last word counts.
+    func testTheQuickReadingsKeepTheOldAnswersAtTheirEdges() {
+        let same: [(String, String)] = [
+            ("**İstanbul** [ok](x) 👍", "i\u{307}stanbul ok x 👍"), ("a*\u{301}b", "a b"), ("a\u{600}*b", "a\u{600} b"),
+            ("caf\u{E9}\u{A0}|_\r\n", "CAFE\u{301}"), (" *_# ", ""),
+        ]
+        let differ: [(String, String)] = [
+            ("one two", "one twp"), ("one two", "one two three"), ("a\u{600} b", "a\u{600}b"), ("i", "ı"), ("", "x"),
+            ("a\u{226F}b", "a>\u{338}b"),
+        ]
+        for (one, other) in same { XCTAssertTrue(sameWords(one, other), "\(one) / \(other)") }
+        for (one, other) in differ { XCTAssertFalse(sameWords(one, other), "\(one) / \(other)") }
+        XCTAssertEqual(["read\u{301}", "open_url\u{301}", "mcp__fs__read"].map { ToolKind.of($0) }, [.other, .other, .read])
+    }
+
     // MARK: The live line (item 1769)
 
     private func now(_ events: [EventRecord], stopping: Bool = false) -> WorkNow? {

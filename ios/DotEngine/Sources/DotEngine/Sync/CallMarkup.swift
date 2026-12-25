@@ -5,7 +5,8 @@ import Foundation
 /// server did not read stays in the words. Only markup that stands as a call goes, written whole or its closing half at
 /// the end; a tag that prose or code talks about stays. `answer` itself when it holds none. Pure.
 public func withoutCallMarkup(_ answer: String) -> String {
-    guard answer.contains("\u{FF5C}") else { return answer }
+    // By code point: Foundation's `contains` took longer than all else in a chat's rows, on every stored answer.
+    guard answer.unicodeScalars.contains("\u{FF5C}") else { return answer }
     return cutMarkup(cutMarkup(answer, matching: writtenCall), matching: closingHalf)
 }
 
