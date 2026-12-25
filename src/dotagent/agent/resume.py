@@ -56,7 +56,7 @@ from dotagent.skills.types import SKILL_TOOL
 from dotagent.store.db import Store
 from dotagent.store.endings import NOT_CONFIRMED, Ending, classify_ending
 from dotagent.store.models import RESUME_SOURCE as RESUME_SOURCE
-from dotagent.store.models import EventRecord, OwnerWord, ProofCheck, ResultStep, RunRecord
+from dotagent.store.models import WORKING_STATUSES, EventRecord, OwnerWord, ProofCheck, ResultStep, RunRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.help import FIND_HELP_TOOL
@@ -750,7 +750,8 @@ async def read_interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[tupl
 
     Then the calls its events alone tell of (item 4221): each that began, never ended and is none of those. A run on the
     Claude plan or OpenCode puts each call into its thread with a result at once, and a call a code made stands in no
-    thread. For a cut run, a helper's unresolved call that holds it back is named without its private arguments.
+    thread. For a cut run, a helper's unresolved call that holds it back is named without its private arguments,
+    unless that helper works now or the owner stopped it: no restart cut that call (item 4247).
     Reads the store."""
     store: Store = runtime.store
     calls: tuple[ToolCall, ...] = pending_calls(await store.load_messages(run.thread_id, 0)) if run.steps else ()
@@ -774,7 +775,13 @@ async def read_interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[tupl
         held, helpers = await store.restart_cut_context(run.id, {e.run_id for e in opened if e.run_id != run.id})
         for event in opened:
             if event.run_id != run.id:
-                call = await _cut_in_events(runtime, helpers.get(event.run_id), event)
+                helper: RunRecord | None = helpers.get(event.run_id)
+                if helper is not None and (
+                    helper.status in WORKING_STATUSES
+                    or classify_ending(helper.status, helper.result, helper.end_reason) in ("stopped", "emergency_stop")
+                ):
+                    continue  # One that works now, or that the owner stopped: no restart cut its call (item 4247).
+                call = await _cut_in_events(runtime, helper, event)
                 if held_back(call):
                     # Only the classified tool label crosses the helper's chat; never its arguments or result.
                     tool = (
