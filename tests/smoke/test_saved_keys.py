@@ -34,6 +34,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.runtime import Runtime, build_runtime, close_runtime
+from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
@@ -214,6 +215,16 @@ async def _results(daemon: Daemon, run: RunRecord, tool: str) -> list[str]:
     ]
 
 
+async def _next_run(daemon: Daemon, run: RunRecord) -> RunRecord:
+    """The run that goes on in the chat of ``run`` after it."""
+    async with asyncio.timeout(_WAIT_S):
+        while True:
+            (newest,) = await daemon.runtime.store.list_runs(1, run.thread_id)
+            if newest.id != run.id:
+                return newest
+            await asyncio.sleep(0.02)
+
+
 async def _cards_of(daemon: Daemon, run: RunRecord) -> list[ApprovalRecord]:
     records: list[ApprovalRecord] = await daemon.runtime.store.list_approvals(None, 100)
     return [record for record in records if record.run_id == run.id]
@@ -295,6 +306,8 @@ async def test_in_ask_mode_the_owner_allows_or_declines_a_saved_key_on_an_ordina
         assert held_secrets(declined.thread_id) == [] and keychain.calls == []
         (said,) = await _results(daemon, declined, "ask_secret")
         assert said.startswith("Not allowed"), said
+        # Item 4214: after a no, the run is told replace=true asks for a new one.
+        assert "replace=true" in said, said
 
 
 @pytest.mark.parametrize("decision", ["approve", "deny"])
@@ -344,7 +357,8 @@ async def test_an_unknown_name_is_told_the_saved_names_once_and_then_gets_its_ca
         run: RunRecord = await _start(daemon, "ask")
         card: ApprovalRecord = await _card(daemon)
         (hint,) = await _results(daemon, run, "ask_secret")
-        assert "No card was opened" in hint and f"$DEMO_TOKEN ({LABEL})" in hint and VALUE not in hint
+        assert "No card was opened" in hint and "$DEMO_TOKEN" in hint and VALUE not in hint
+        assert f"\n{LABEL}\n</web_content" in hint, hint
         assert card.severity == "secret" and card.args["name"] == "CF_TOKEN"
         # A card with no ``keep`` is answered as before, and keeps nothing.
         given = await daemon.client.post(f"/approvals/{card.id}/secret", json={"value": OTHER})
@@ -375,7 +389,9 @@ async def test_a_card_of_two_fields_uses_the_saved_one_after_the_gate_and_asks_o
         assert gate.severity == "high" and "($DEMO_TOKEN)" in gate.summary and "SECOND_TOKEN" not in gate.summary
         await daemon.client.post(f"/approvals/{gate.id}/decision", json={"approve": True})
         card: ApprovalRecord = await _card_after(daemon, gate.id)
-        assert [field["name"] for field in card.args["fields"]] == ["SECOND_TOKEN"]  # type: ignore[index, union-attr]
+        # The phone draws the title of a card of one secret alone, so the key is kept under that (item 4214).
+        asked: list[tuple[str, str]] = [(field["name"], field["label"]) for field in card.args["fields"]]  # type: ignore[index, union-attr]
+        assert asked == [("SECOND_TOKEN", "Demo account")]
         assert "saved" not in json.dumps(card.args["fields"])
         given = await daemon.client.post(f"/approvals/{card.id}/secret", json={"value": OTHER})
         assert given.status_code == 200, given.text
@@ -708,3 +724,99 @@ async def test_records_that_cannot_be_read_stop_no_run(home: Path, keychain: Mem
         assert (await daemon.runtime.store.get_run(run.id)).status == "done"
         with pytest.raises(StoreError):
             await daemon.runtime.saved_keys.keys()
+
+
+async def test_a_yolo_run_given_a_key_saved_as_something_else_is_told_so_and_asked_nothing(
+    home: Path, keychain: MemorySecretStore
+) -> None:
+    """Item 4214: asked "Stripe live key for shop B" under DEMO_TOKEN, a run was handed the Demo key with no word that
+    it is another one. It is told on every call, the chat holding it already, and no card opens in yolo."""
+    wrong: ScriptedTurn = _ask("DEMO_TOKEN", "Stripe live key for shop B")
+    async with _daemon(home, [_ASK, _FINISH, wrong, wrong, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        run: RunRecord = await _start(daemon, "yolo")
+        await _end(daemon, run)
+        assert held_values(run.thread_id) == {"DEMO_TOKEN": VALUE}
+        assert [record.status for record in await _cards_of(daemon, run)] == ["approved"]
+        for said in await _results(daemon, run, "ask_secret"):
+            assert f"\n{LABEL}\n</web_content" in said and "replace=true" in said and VALUE not in said, said
+        assert not await daemon.runtime.store.run_ever_tainted(run.id)
+
+
+async def test_the_card_for_a_saved_key_says_what_it_is_asked_for(home: Path, keychain: MemorySecretStore) -> None:
+    async with _daemon(home, [_ASK, _FINISH, _ask("DEMO_TOKEN", "Stripe live key"), _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        run: RunRecord = await _start(daemon, "ask")
+        card: ApprovalRecord = await _card(daemon)
+        assert LABEL in card.summary and "asked for as “Stripe live key”" in card.summary, card.summary
+        await daemon.client.post(f"/approvals/{card.id}/decision", json={"approve": False})
+        await _end(daemon, run)
+
+
+async def test_a_saved_key_question_nobody_answers_is_kept_for_the_owner(
+    home: Path, keychain: MemorySecretStore
+) -> None:
+    """Item 4214: "may the saved key be used?" that nobody answered was dropped with no card left. It is kept as a
+    secret card is, and the owner's later yes carries the work on."""
+    async with _daemon(home, [_ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        daemon.runtime.approvals._timeout_s = 0.2  # the question's wait, shortened for the test
+        run: RunRecord = await _start(daemon, "ask")
+        await _end(daemon, run)
+        assert held_values(run.thread_id) == {}
+        (kept,) = [record for record in await _cards_of(daemon, run) if record.status == "left"]
+        assert kept.tool == "ask_secret" and LABEL in kept.summary, kept
+        (said,) = await _results(daemon, run, "ask_secret")
+        assert "kept for the user" in said, said
+        assert (await daemon.client.post(f"/approvals/{kept.id}/decision", json={"approve": True})).status_code == 200
+        async with asyncio.timeout(_WAIT_S):
+            while True:
+                if held_values(run.thread_id) == {"DEMO_TOKEN": VALUE}:
+                    break
+                await asyncio.sleep(0.05)
+
+
+async def test_a_later_yes_gives_no_other_key_kept_under_the_same_name(home: Path, keychain: MemorySecretStore) -> None:
+    """Item 4214, its security review: the key was deleted and another kept under its name and label; the yes on the
+    old card gave the new one."""
+    async with _daemon(home, [_ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        daemon.runtime.approvals._timeout_s = 0.2
+        run: RunRecord = await _start(daemon, "ask")
+        await _end(daemon, run)
+        (kept,) = [record for record in await _cards_of(daemon, run) if record.status == "left"]
+        (key,) = await _keys(daemon)
+        assert (await daemon.client.delete(f"/vault/keys/{key['id']}")).status_code in (200, 204)
+        await _save(daemon, NEW_VALUE)
+        await daemon.client.post(f"/approvals/{kept.id}/decision", json={"approve": True})
+        after: RunRecord = await _next_run(daemon, run)
+        await _end(daemon, after)
+        assert len(await _results(daemon, after, "ask_secret")) == 1
+        assert held_values(run.thread_id) == {}
+
+
+async def test_a_skip_tells_the_next_run_how_to_ask_for_another_value(home: Path, keychain: MemorySecretStore) -> None:
+    async with _daemon(home, [_ASK, _FINISH, _ASK, _FINISH, _ASK, _FINISH]) as daemon:
+        await _save(daemon, VALUE)
+        daemon.runtime.approvals._timeout_s = 0.2
+        run: RunRecord = await _start(daemon, "ask")
+        await _end(daemon, run)
+        (kept,) = [record for record in await _cards_of(daemon, run) if record.status == "left"]
+        await daemon.client.post(f"/approvals/{kept.id}/decision", json={"approve": False})
+        after: RunRecord = await daemon.manager.start(
+            "Read them",
+            "task",
+            SCRIPTED_MODEL,
+            run.thread_id,
+            SCHEDULE_SOURCE,
+            None,
+            None,
+            "standard",
+            None,
+            "ask",
+            False,
+            (),
+        )
+        await _end(daemon, after)
+        (said,) = await _results(daemon, after, "ask_secret")
+        assert "skipped this exact step" in said and "replace=true" in said, said

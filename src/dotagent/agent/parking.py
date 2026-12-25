@@ -27,10 +27,12 @@ KEPT_OVERALL: int = 50
 PERMIT_DECIDER: str = "permit"
 # The tools whose question may wait for a yes given later, each with the kind of its steps: a command (where it runs on
 # its card when the call names it), a file read and a folder listing, a page read and a web search, whose cards show all
-# of the step. Every other tool is left out: a page, a screen, a terminal session or an application's window will not be
+# of the step, and ``ask_secret``'s use of a saved key, whose card names the key and the chat whole (item 4214).
+# Every other tool is left out: a page, a screen, a terminal session or an application's window will not be
 # as the card showed them when the owner answers, and a message, an MCP call, work handed to another run, a search's
 # pattern, an extract's sources, a schedule's chat or a note's tags are more than its card says.
 _PERMIT_TOOLS: Mapping[str, ActionKind] = {
+    "ask_secret": "meta",
     "shell": "shell",
     "read_file": "read",
     "list_dir": "read",
@@ -103,6 +105,8 @@ def kept_digest(info: ActionInfo) -> str | None:
             info.bundle or "",
             # What the step runs, whole, as the card shows it (a page's script, item 985).
             *((info.body,) if info.body else ()),
+            # The saved keys it was judged for (item 4214): a yes is for them, not for others kept under their names.
+            *((info.bound,) if info.tool == "ask_secret" else ()),
         )
     )
     return hashlib.blake2b(parts.encode(), digest_size=16).hexdigest()

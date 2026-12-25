@@ -1030,9 +1030,15 @@ checks hold for such a run, and neither asks you:
     card ("Use your saved key … in this chat for 24 hours"), `yolo` and free mode give it and record it, and a `yolo`
     run that read outside content has the main model check it first; refused, the run is told how to ask for the value
     on a card, as it did before the key was kept. Allowed, the value is held for the chat as a card's is. Every chat of
-    yours may ask: a key is bound to no chat and to no host, so what a run does with it is what any command with that
-    variable can do. Under a name that no kept key has, the run is told the kept keys' names and labels once, unless
-    it ever read outside content. A run that asks to replace a value gets a card.
+    yours may ask: a key is bound to no chat and to no host, so what a run does with it is what any command with
+    that variable can do. A key is kept under the words its card showed you. Where the run asks for something else
+    than those words, your card and the main model's check say both, and the run is told what it was given and to
+    leave it alone if it is not what it needs (item 4214); the words stand in the fence of a page's text, since a
+    run wrote them. Under a name that no kept key has, the run is told the kept keys' names and labels once, unless
+    it ever read outside content. A run that asks to replace a value gets a card. A question for a kept key that
+    nobody answers stays for you as a card, as long as a kept step waits, whatever `[policy] unanswered` says; a
+    later yes is for the very key it asked for. After a no, the run is told that `replace=true` asks for a new
+    value.
   - **Deleting one** (`DELETE /api/vault/keys/{id}`) removes the Keychain item, every chat's hold that came from it and
     the record, and no route reads a value back. Its value stays masked for 24 hours more, or until Dot starts again. A
     terminal that is open, or a file a program wrote, may still have it: revoke the key at its service.
@@ -1778,14 +1784,14 @@ automated likes and bulk or aggressive following, and warn that scripting its we
 
 **Approvals.** An action that needs a yes becomes an approval: `allow? [y/N]` in the terminal, a card in the chat on the
 phone. The run waits (its status is `blocked`) for up to `[policy] approval_timeout_s`; an approval nobody answers
-expires and counts as a refusal (a card that asks for a secret stays on the chat instead, item 4040), but a message, a post or a release, which is kept as a card with its draft until you
+expires and counts as a refusal (a card that asks for a secret stays on the chat instead, item 4040, and so does the question for a kept key, item 4214), but a message, a post or a release, which is kept as a card with its draft until you
 say yes, in every chat (item 922, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); a run of
 Dot's own initiative, which nobody watches, keeps such a step at once, and past the caps of kept steps (20 in a chat, 50
 in all) it is refused, its draft kept ([Proactive](proactive.md)). A public action's question is asked outside its
 site's pace, which other runs keep meanwhile. With `[policy] unanswered = "park"` a hand-off nobody answers is kept
 for you instead and the run goes on without it (item 482, [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)); your **I did
 it** on it gives the run no authority, and the words it sends restore no trust. A question whose card shows all of a
-step that reaches nobody (a command, a file read or a folder listing, a page read or a web search; never one the run's
+step that reaches nobody (a command, a file read or a folder listing, a page read or a web search, the use of a kept key; never one the run's
 untrusted reading raised, nor one about Dot's own files) is kept too, and your **Allow once** lets the run do that exact
 step once in that conversation, within `[policy] permit_hours`, after the policy decided it again (item 483). The note
 you write with your answer reaches the model, and comes first (item 1140): a yes with a note does not take the step;

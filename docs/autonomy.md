@@ -380,7 +380,8 @@ counts among your instructions (the new run's goal is the goal it goes on from, 
 only closes it, and one past its time closes as expired (the daemon looks every half minute) and can no longer be
 answered. A kept step gives the run no authority: a hand-off is yours to do. A question that asks your yes is kept as
 well (item 483) when its card shows all of the step and the step reaches nobody: a command (with the folder it runs in,
-when the call names one), a file read or a folder listing, a page read or a web search, sending, posting or uploading
+when the call names one), a file read or a folder listing, a page read or a web search, the use of a kept key (item 4214,
+kept whatever `[policy] unanswered` says), sending, posting or uploading
 nothing (not a page's or a screen's step, a terminal session, a message, an MCP call, delegated work, a search's
 pattern, an extract, a schedule or a note, whose cards show less than they do); never a question that what the run read
 raised (the policy's stop for untrusted content), nor one about Dot's own files. Its card says "Kept for you" with

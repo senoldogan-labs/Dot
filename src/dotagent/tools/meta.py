@@ -3,6 +3,8 @@ turning on a tool group."""
 
 import asyncio
 import re
+import secrets
+import unicodedata
 from typing import Annotated, Literal, Self, get_args
 
 from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, StringConstraints, model_validator
@@ -17,6 +19,7 @@ from dotagent.agent.held_secrets import (
     checked_name,
     held_secrets,
 )
+from dotagent.agent.orders import fenced
 from dotagent.agent.owner_words import answer_words
 from dotagent.agent.plan import (
     EMPTY_PLAN,
@@ -868,9 +871,22 @@ class AskSecretArgs(ToolArgs):
         return self
 
 
+# How a run asks for a value where a saved key is not the one it needs.
+_ASK_ANEW: str = "call ask_secret again with replace=true, and a card asks the user for the value."
+
+
+def _as_drawn(fields: list[SecretField], title: str) -> list[SecretField]:
+    """``fields`` as a card of the title ``title`` draws them: a card of one plain secret shows its title alone, so that
+    is the field's label, and a key is kept under words its owner read (item 4214). Pure."""
+    if len(fields) == 1 and fields[0].kind == "secret":
+        return [fields[0].model_copy(update={"label": title})]
+    return fields
+
+
 def _card_fields(args: AskSecretArgs) -> list[SecretField]:
-    """The fields of the card: the one of ``name`` (its title as its label) or ``fields``. Pure."""
-    return list(args.fields) if args.fields else [SecretField(name=args.name, label=args.label, kind="secret")]
+    """The fields of the card: the one of ``name`` or ``fields``. Pure."""
+    one: SecretField = SecretField(name=args.name, label=args.label, kind="secret")
+    return _as_drawn(list(args.fields) or [one], args.label)
 
 
 def _field_details(field: SecretField) -> JsonObject:
@@ -885,18 +901,45 @@ def _field_details(field: SecretField) -> JsonObject:
     }
 
 
-def _held_line(fields: list[SecretField]) -> str:
+def _shown_label(label: str) -> str:
+    """A label as one line of what a reader sees: no character that draws nothing (item 4214). Pure."""
+    seen: str = "".join(" " if char.isspace() else char for char in label)
+    return " ".join("".join(char for char in seen if unicodedata.category(char)[0] != "C").split())
+
+
+def _same_label(one: str, other: str) -> bool:
+    return _shown_label(one).casefold() == _shown_label(other).casefold()
+
+
+def _fenced_label(label: str) -> str:
+    """The label of a secret kept in another chat, as a run reads it (item 4214): a run wrote it, perhaps after reading
+    the web, so it stands in the fence of a page's text. The run is not marked as having read outside content for it:
+    the owner read the label on the card they answered, and every later step of a run that uses a saved key would be
+    judged as one a page may have asked for."""
+    return fenced("web_content", _shown_label(label), secrets.token_hex(8))
+
+
+def _held_line(fields: list[SecretField], labels: dict[str, str]) -> str:
+    """What a run is told of the secrets its chat holds for ``fields``, by the labels they were saved under
+    (``labels``, by name). One saved as something else than the run asks for is named so (item 4214): by its name alone
+    a key of one service went to another unsaid. Pure."""
     said: str = ", ".join(f"${field.name}" + (" (the file's text)" if field.kind == "file" else "") for field in fields)
+    others: str = "\n".join(
+        f"${field.name} was saved under this label:\n{_fenced_label(labels[field.name])}"
+        for field in fields
+        if field.name in labels and not _same_label(labels[field.name], field.label)
+    )
     return (
         f"The user saved it securely: your commands in this chat read {said} for 24 hours. Its value is never shown to "
         "you: use the variable, and never print, echo, save or send the value itself anywhere it does not need to go."
+        + (f"\n{others}\nIf that is not what you need, do not use it: {_ASK_ANEW}" if others else "")
     )
 
 
-def _used_lead(used: list[SecretField]) -> str:
+def _used_lead(used: list[SecretField], labels: dict[str, str]) -> str:
     """The line that goes before what a run is told of its card when saved keys were given to the chat on the same call
     (item 4079), so that it knows it holds them whatever became of the card. Pure."""
-    return f"{_held_line(used)}\n" if used else ""
+    return f"{_held_line(used, labels)}\n" if used else ""
 
 
 async def _secret_card_result(
@@ -909,9 +952,10 @@ async def _secret_card_result(
 ) -> ToolResult:
     """What the run is told of its secret card once the user answered it, or the wait for it was given up."""
     refusal: str = ctx.runtime.approvals.card_refusal(outcome.approval_id)
-    held_now: set[str] = {one.name for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
+    held_now: dict[str, str] = await _held_labels(ctx)
     if outcome.status == "approved" and all(field.name in held_now for field in fields):
-        return ok(_held_line(fields))
+        return ok(_held_line(fields, held_now))
+    lead: str = _used_lead(used, held_now)
     # A value too short for a card to hold (a code sent by SMS, a PIN: under 4 characters) the user may send as a
     # message instead (item 1073), on a card of one field: it comes as the card's note, in their words, from the page
     # alone (a command that cannot ask declines with a note of its own, which is no word of the user's).
@@ -920,34 +964,43 @@ async def _secret_card_result(
         # into the page's one-time-code field, which outside yolo takes only text the user gave in this run.
         ctx.gate.add_words((OwnerWord(kind="secret", text=outcome.note.strip()),))
         return ok(
-            f"{_used_lead(used)}The user did not save {label} on the card and wrote instead: {outcome.note.strip()}\n"
+            f"{lead}The user did not save {label} on the card and wrote instead: {outcome.note.strip()}\n"
             "If that is what you asked for (a short code), use it as it is: type it into the field that asks for it. "
             "It is in this chat now: do not save, print or send it anywhere it does not need to go."
         )
     why: str = f": the card refused the value: {refusal}" if refusal else ""
     return ok(
-        f"{_used_lead(used)}The user did not give {label} ({outcome.status}){why}. Do not ask for it in a message; "
+        f"{lead}The user did not give {label} ({outcome.status}){why}. Do not ask for it in a message; "
         "go on without it, or call finish and say what it would have allowed."
     )
 
 
-async def _held_names(ctx: ToolContext) -> set[str]:
-    return {one.name for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
+async def _held_labels(ctx: ToolContext) -> dict[str, str]:
+    """The labels of the secrets the chat holds, by their names."""
+    return {one.name: one.label for one in await asyncio.to_thread(held_secrets, ctx.thread_id)}
 
 
-def _use_saved_action(keys: list[SavedKey]) -> ActionInfo:
-    """A call that would give the chat saved keys (item 4079), as the gate judges it: as a fill of a saved login.
-    ``bound`` names the keys judged, which alone the call may use."""
-    named: str = ", ".join(f"{' '.join(key.label.split())} (${key.name})" for key in keys)
+def _use_saved_action(keys: list[SavedKey], asked: dict[str, str]) -> ActionInfo:
+    """A call that would give the chat saved keys (item 4079), as the gate judges it: as a fill of a saved login. Its
+    words name each key by its label, and what the run ``asked`` for (by name) where that is something else, so that
+    whoever judges it sees both (item 4214). ``bound`` names the keys judged, which alone the call may use."""
+
+    def named(key: SavedKey) -> str:
+        other: str = (
+            "" if _same_label(key.label, asked[key.name]) else f", asked for as “{_shown_label(asked[key.name])}”,"
+        )
+        return f"{_shown_label(key.label)} (${key.name}){other}"
+
+    keys_named: str = f"your saved key{'s' if len(keys) > 1 else ''} {' and '.join(map(named, keys))}"
     return ActionInfo(
         tool=ASK_SECRET_TOOL,
         kind="meta",
         risk="high",
-        summary=f"Use your saved key{'s' if len(keys) > 1 else ''} {named} in this chat for 24 hours",
+        summary=f"Use {keys_named} in this chat for 24 hours",
         target="",
         flags=("vault_fill",),
         bound=" ".join(f"{key.name}:{key.id}" for key in keys),
-        instead="Call ask_secret again with replace=true, and a card asks the user for the value.",
+        instead=f"Only if the work needs another value: {_ASK_ANEW}",
     )
 
 
@@ -963,21 +1016,26 @@ async def _use_judged(bound: str, asked: list[SecretField], ctx: ToolContext) ->
 
 
 def _saved_hint(
-    ctx: ToolContext, used: list[SecretField], asked: list[SecretField], keys: list[SavedKey], known: set[str]
+    ctx: ToolContext,
+    used: list[SecretField],
+    asked: list[SecretField],
+    keys: list[SavedKey],
+    held: dict[str, str],
 ) -> str | None:
     """What a run reads in place of a card the first time it asks by a name no saved key has (item 4079): the saved keys
-    it does not name or hold yet (``known``), by name and label. None where the card opens instead. A run that ever
+    it does not name or hold (``held``) yet, by name and label. None where the card opens instead. A run that ever
     read outside content is told no names, as what it read could steer which key it then asks for."""
     saved: set[str] = {key.name for key in keys}
     unknown: list[str] = [field.name for field in asked if field.name not in saved]
+    known: set[str] = {*held, *(field.name for field in used), *(field.name for field in asked)}
     others: list[SavedKey] = [key for key in keys if key.name not in known]
     if not unknown or not others or ctx.ever_tainted() or not ctx.runtime.saved_keys.first_hint(ctx.run_id, unknown):
         return None
     named: str = ", ".join(f"${name}" for name in unknown)
-    listed: str = "; ".join(f"${key.name} ({' '.join(key.label.split())})" for key in others)
+    listed: str = "\n".join(f"${key.name}, saved under this label:\n{_fenced_label(key.label)}" for key in others)
     return (
-        f"{_used_lead(used)}No card was opened: no saved key is named {named}. The user's saved keys: {listed}. Ask by "
-        "that name if it is the one you need, else call again as you did and the card opens."
+        f"{_used_lead(used, held)}No card was opened: no saved key is named {named}. The user's saved keys:\n{listed}\n"
+        "Ask by that name if it is the one you need, else call again as you did and the card opens."
     )
 
 
@@ -993,9 +1051,10 @@ async def _secret_action(args: AskSecretArgs, ctx: ToolContext) -> ActionInfo:
     asked: str = f"Ask the user for a secret: {args.label}"
     if args.replace:
         return _meta_action(ASK_SECRET_TOOL, asked)
-    wanted: set[str] = {field.name for field in _card_fields(args)} - await _held_names(ctx)
+    held: dict[str, str] = await _held_labels(ctx)
+    wanted: dict[str, str] = {field.name: field.label for field in _card_fields(args) if field.name not in held}
     keys: list[SavedKey] = [key for key in await ctx.runtime.saved_keys.keys() if key.name in wanted]
-    return _use_saved_action(keys) if keys else _meta_action(ASK_SECRET_TOOL, asked)
+    return _use_saved_action(keys, wanted) if keys else _meta_action(ASK_SECRET_TOOL, asked)
 
 
 def _ask_secret_tool() -> RegisteredTool:
@@ -1009,14 +1068,16 @@ def _ask_secret_tool() -> RegisteredTool:
             return fail("name each field once")
         # What the chat holds already is not asked for again, unless the run says it must be replaced (item 2040: a
         # card asks only for the fields the chat does not hold).
-        held: set[str] = await _held_names(ctx)
+        held: dict[str, str] = await _held_labels(ctx)
         asked: list[SecretField] = fields if args.replace else [field for field in fields if field.name not in held]
         used: list[SecretField] = await _use_judged(authorized.bound, asked, ctx)
-        asked = [field for field in asked if field not in used]
+        asked = _as_drawn([field for field in asked if field not in used], args.label)
+        fields = [next((one for one in asked if one.name == field.name), field) for field in fields]
+        held = await _held_labels(ctx) if used else held
         if not asked:
-            return ok(_held_line(fields))
+            return ok(_held_line(fields, held))
         keys: list[SavedKey] = await ctx.runtime.saved_keys.keys()
-        hint: str | None = None if args.replace else _saved_hint(ctx, used, asked, keys, held | set(names))
+        hint: str | None = None if args.replace else _saved_hint(ctx, used, asked, keys, held)
         if hint is not None:
             return ok(hint)
         saved: set[str] = {key.name for key in keys}
@@ -1053,10 +1114,10 @@ def _ask_secret_tool() -> RegisteredTool:
         said: str = ", ".join(f"${field.name}" for field in asked)
         why: str = f" (it refused the value entered: {refusal})" if refusal else ""
         return ok(
-            f"{_used_lead(used)}The card asking for {args.label} is on the chat, not saved yet{why}. Once the user "
-            f"saves it you are told (or this task starts again) and this chat's commands read {said}. Go on with what "
-            "does not need it; if nothing can, call finish with success=false and one line saying what waits on the "
-            "card."
+            f"{_used_lead(used, held)}The card asking for {args.label} is on the chat, not saved yet{why}. Once the "
+            f"user saves it you are told (or this task starts again) and this chat's commands read {said}. Go on with "
+            "what does not need it; if nothing can, call finish with success=false and one line saying what waits on "
+            "the card."
         )
 
     return make_reviewed_tool(
