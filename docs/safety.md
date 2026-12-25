@@ -1985,10 +1985,11 @@ event and approval.
 > case and without the version a shell or an interpreter carries in its name (`RM -rf`, `SUDO` and `CURL … | SH` run the
 > commands of the lower-case names on this Mac's file system, item 538; `perl5.34` is `perl`), and treats what it cannot
 > read (a command named by a substitution or a pattern, `eval` of one, a setting of git it does not know, a line it
-> cannot parse, a C shell's line, `csh` and `tcsh`) as a destructive step outside the workspace, which every preset asks
-> about. How it reads is checked against zsh itself: a test runs the lines that fooled it before in a real zsh whose
-> only programs are recorders, and every recorded delete outside the workspace or read of a protected file must be a
-> line a preset asks about (items 1250, 4073).
+> cannot parse, a C shell's line, `csh` and `tcsh`, what a shell is given on its standard input that the line does
+> not show and does not name as a file, such as another program's output, item 4249) as a destructive step outside the
+> workspace, which every preset asks about. How it reads is checked against zsh itself: a test runs the lines that
+> fooled it before in a real zsh whose only programs are recorders, and every recorded delete outside the workspace
+> or read of a protected file must be a line a preset asks about (items 1250, 4073).
 > A line longer than 16,384 characters is not read outside yolo and free mode (item 2648): the guard's time grows
 > faster than a line's length on some shapes, so `shell`, `terminal_open`, a `terminal_send` whose submitted line is
 > longer (with what earlier calls typed on it), `wait_until`, a command schedule and `applescript` (whose shell lines
