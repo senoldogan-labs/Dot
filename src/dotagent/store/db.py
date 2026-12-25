@@ -472,11 +472,21 @@ _RUNS_FROM: str = (
     " ORDER BY later.created_at, later.rowid"
 )
 # What the files search reads (``search_chat_files``), newest first and no further back than these, so that a search
-# costs the same on a store of years: the latest calls (a write is found among them) and the latest events that carry
-# the owner's attachments. Read through ``events_kind_ts`` backwards, each stops at its limit.
-_FILE_CALLS_READ: int = 50_000
+# costs the same on a store of years: the calls that write a file (item 4226: other calls do not count) and the events
+# that carry the owner's attachments.
+_FILE_CALLS_READ: int = 5_000
 _FILE_ATTACHMENTS_READ: int = 5_000
-_WRITING_TOOLS: tuple[str, ...] = ("write_file", "edit_file")
+# The calls that write a file and those that did their job, as the indexes ``events_file_calls`` and
+# ``events_file_results`` hold them: a query uses such an index only when it says the same words. Data that is no JSON
+# is no write, and stops neither the store's opening nor an insert.
+_FILE_WRITES: str = (
+    "kind = 'tool_call' AND CASE WHEN json_valid(data)"
+    " THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file') ELSE 0 END"
+)
+_FILE_SUCCESSES: str = (
+    "kind = 'tool_result' AND CASE WHEN json_valid(data)"
+    " THEN json_extract(data, '$.tool') IN ('write_file', 'edit_file') AND json_extract(data, '$.ok') = 1 ELSE 0 END"
+)
 _ATTACHED_FILES: str = (
     "SELECT events.run_id AS run_id, events.ts AS ts, json_extract(file.value, '$.name') AS name,"
     " json_extract(file.value, '$.id') AS attachment_id FROM (SELECT run_id, ts, data FROM events WHERE kind = ?"
@@ -485,12 +495,12 @@ _ATTACHED_FILES: str = (
 _WRITE_CALLS: str = (
     "SELECT calls.run_id AS run_id, calls.ts AS ts, json_extract(calls.data, '$.call_id') AS call_id,"
     " json_extract(calls.data, '$.args.path') AS path FROM (SELECT run_id, ts, data FROM events"
-    " WHERE kind = 'tool_call' ORDER BY ts DESC LIMIT ?) AS calls"
-    " WHERE json_extract(calls.data, '$.tool') IN (?, ?) AND json_type(calls.data, '$.args.path') = 'text'"
+    f" WHERE {_FILE_WRITES} ORDER BY ts DESC, id DESC LIMIT ?) AS calls"
+    " WHERE json_type(calls.data, '$.args.path') = 'text'"
 )
 _WRITES_DONE: str = (
-    "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts FROM events WHERE kind = 'tool_result' AND ts >= ?"
-    " AND json_extract(data, '$.tool') IN (?, ?) AND json_extract(data, '$.ok') = 1"
+    "SELECT run_id, json_extract(data, '$.call_id') AS call_id, ts FROM events"
+    f" WHERE {_FILE_SUCCESSES} AND ts >= ? ORDER BY ts, id"
 )
 
 type _ChatFile = tuple[float, str, Literal["attachment", "made"], str, str, str | None]
@@ -2172,6 +2182,9 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     *_statements(_SCHEMA),
     # The relay polls in creation order and has no need to visit ended runs.
     f"CREATE INDEX IF NOT EXISTS runs_occupied ON runs(created_at, id) WHERE status IN ({_OCCUPIED_SQL})",
+    # What the files search reads (item 4226). They begin with ``kind``, as ``events_kind_ts`` would be taken otherwise.
+    f"CREATE INDEX IF NOT EXISTS events_file_calls ON events(kind, ts) WHERE {_FILE_WRITES}",
+    f"CREATE INDEX IF NOT EXISTS events_file_results ON events(kind, ts) WHERE {_FILE_SUCCESSES}",
 )
 
 
@@ -4317,8 +4330,8 @@ class Store:
         owner attached to a message (the ``attachments`` and ``steer`` events) and what a run wrote or edited with
         ``write_file`` or ``edit_file`` in a call that did its job. A helper's file stands under the chat of the run at
         the root of its line, the chat the owner sees. It reads no further back than the newest
-        :data:`_FILE_CALLS_READ` calls and :data:`_FILE_ATTACHMENTS_READ` events of each kind that carry attachments, so
-        that a search costs the same on a store of years (item 2039: 24 s before on 2.4 million events, 0.1 s since)."""
+        :data:`_FILE_CALLS_READ` write/edit calls and :data:`_FILE_ATTACHMENTS_READ` events of each kind that carry
+        attachments, so that a search costs the same on a store of years (items 2039 and 4226)."""
         if not terms:
             return []
         attached: list[aiosqlite.Row] = await self._recent_attached_files()
@@ -4336,11 +4349,11 @@ class Store:
 
     async def _recent_write_calls(self) -> tuple[list[aiosqlite.Row], dict[tuple[str, str], float]]:
         """The newest write calls within :data:`_FILE_CALLS_READ` and the time each succeeded call finished."""
-        calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ, *_WRITING_TOOLS))
+        calls: list[aiosqlite.Row] = await self._all(_WRITE_CALLS, (_FILE_CALLS_READ,))
         if not calls:
             return [], {}
         since: float = min(float(row["ts"]) for row in calls)
-        rows: list[aiosqlite.Row] = await self._all(_WRITES_DONE, (since, *_WRITING_TOOLS))
+        rows: list[aiosqlite.Row] = await self._all(_WRITES_DONE, (since,))
         return calls, _completed_writes(rows)
 
     async def _run_roots(self, run_ids: set[str]) -> dict[str, tuple[str, str]]:

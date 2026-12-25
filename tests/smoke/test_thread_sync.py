@@ -1042,10 +1042,9 @@ async def test_the_files_search_finds_attached_and_written_files_under_the_owner
 async def test_the_files_search_reads_only_its_window_of_the_newest_calls_and_attachments(
     served: Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Item 2039: the files search reads the newest calls and attachment events, no further back, so a search costs the
-    same on a store of years: with the windows set to two calls and one attachment event, a file written before the
-    last two calls and one attached before the last attachment event are not found, the newer ones are."""
-    monkeypatch.setattr(db_module, "_FILE_CALLS_READ", 2)
+    """Item 4226: the files search reads up to the newest writing calls and attachment events. With one write and
+    one attachment event allowed, the newer ones are found; non-writing calls do not displace a file."""
+    monkeypatch.setattr(db_module, "_FILE_CALLS_READ", 1)
     monkeypatch.setattr(db_module, "_FILE_ATTACHMENTS_READ", 1)
     store: Store = served.runtime.store
     chat: ThreadRecord = await store.create_thread("Window", "ui")
@@ -1061,6 +1060,9 @@ async def test_the_files_search_reads_only_its_window_of_the_newest_calls_and_at
         await store.add_event(run.id, "tool_result", {"call_id": call, "tool": tool, "ok": True})
     found: httpx.Response = await served.http.get("/api/threads/search/files", params={"q": "pencere"})
     assert sorted(hit["name"] for hit in found.json()) == ["pencere-new.md", "pencere-new.pdf"]
+    monkeypatch.setattr(db_module, "_FILE_CALLS_READ", 2)
+    widened = await served.http.get("/api/threads/search/files", params={"q": "pencere"})
+    assert sorted(hit["name"] for hit in widened.json()) == ["pencere-new.md", "pencere-new.pdf", "pencere-old.md"]
 
 
 def _said(role: str, content: str) -> Message:
