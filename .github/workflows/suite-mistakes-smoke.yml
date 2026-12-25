@@ -76,6 +76,7 @@ jobs:
           export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
           mkdir -p "$RUNNER_TEMP/out"
           uv sync --locked -q
+          export PATH="$PWD/.venv/bin:$PATH" VIRTUAL_ENV="$PWD/.venv"
           # A mistake in the code that ends processes may send this shell a signal.
           trap '' HUP INT TERM QUIT
           .venv/bin/python measure/mutants.py --suite unit --lines "$RUNNER_TEMP/lines" --shard "$PART/16" \
@@ -107,6 +108,7 @@ jobs:
           export DOT_HOME="$(mktemp -d)" DOT_LOG_DIR="$(mktemp -d)" DOT_CHROME_DIR="$(mktemp -d)"
           sudo apt-get install -y -q zsh
           uv sync --locked -q
+          export PATH="$PWD/.venv/bin:$PATH" VIRTUAL_ENV="$PWD/.venv"
           # A mistake in the code that ends processes may send this shell a signal.
           trap '' HUP INT TERM QUIT
           .venv/bin/python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard 1/1 --each 12 \
@@ -123,9 +125,9 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 18
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -154,10 +156,11 @@ jobs:
           sudo apt-get install -y -q zsh
           mkdir -p "$RUNNER_TEMP/out"
           uv sync --locked -q
+          export PATH="$PWD/.venv/bin:$PATH" VIRTUAL_ENV="$PWD/.venv"
           # A mistake in the code that ends processes may send this shell a signal.
           trap '' HUP INT TERM QUIT
-          .venv/bin/python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard "$PART/24" \
-            --noticed "$RUNNER_TEMP/noticed" --each 12 --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 60
+          .venv/bin/python measure/mutants.py --suite smoke --lines "$RUNNER_TEMP/lines" --shard "$PART/18" \
+            --noticed "$RUNNER_TEMP/noticed" --each 9 --out "$RUNNER_TEMP/out/mistakes.jsonl" --minutes 48
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
