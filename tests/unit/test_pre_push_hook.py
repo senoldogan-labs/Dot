@@ -407,6 +407,138 @@ def test_a_commit_that_passed_here_but_never_reached_the_remote_is_not_read_agai
     assert "which BLOCKed" not in _goal_of(tmp_path, "first:model")
 
 
+def _main_moves_and_the_branch_is_rebased(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "other.txt", "another session's merged change\n", "main takes another pull request")
+    _git(repo, "push", "-q", "origin", "main")
+    _git(repo, "checkout", "-q", "feature")
+    _git(repo, "rebase", "-q", "main")
+    _git(repo, "fetch", "-q", "origin")
+
+
+def test_a_rebased_branch_is_read_from_what_was_reviewed_of_it(repo: Path, tmp_path: Path) -> None:
+    """Item 4168: a rebased branch holds no commit that was reviewed, and was read whole again for a few new lines."""
+    reviewed: str = _git(repo, "rev-parse", "HEAD")
+    done, _ = _run_hook(repo, tmp_path, reviewed, _ZERO)
+    assert done.returncode == 0, done.stdout + done.stderr
+    _main_moves_and_the_branch_is_rebased(repo)
+    tip: str = _commit(repo, "later.txt", "later\n", "later")
+    done, asked = _run_hook(repo, tmp_path, tip, reviewed)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split() == ["later.txt"]
+    goal: str = _goal_of(tmp_path, "first:model")
+    assert "rewritten since it was last reviewed" in goal
+    assert "which BLOCKed" not in goal
+    whole: Path = _review_dir(repo) / f"{tip}.whole.diff"
+    assert str(whole) in goal
+    assert "its own change" in whole.read_text(encoding="utf-8")
+
+
+def test_an_amended_commit_is_read_from_the_review_that_blocked_it(repo: Path, tmp_path: Path) -> None:
+    done, _ = _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO, answer="1 Important\n\nVERDICT: BLOCK")
+    assert done.returncode == 1, done.stdout + done.stderr
+    blocked: str = _git(repo, "rev-parse", "HEAD")
+    (repo / "fix.txt").write_text("the fix\n", encoding="utf-8")
+    _git(repo, "add", "fix.txt")
+    _git(repo, "commit", "-q", "--amend", "--no-edit")
+    tip: str = _git(repo, "rev-parse", "HEAD")
+    done, asked = _run_hook(repo, tmp_path, tip, _ZERO)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split() == ["fix.txt"]
+    goal: str = _goal_of(tmp_path, "first:model")
+    assert f"{blocked}.md" in goal and "which BLOCKed" in goal
+
+
+def test_an_amend_over_a_pushed_commit_is_read_from_the_review_that_blocked_it(repo: Path, tmp_path: Path) -> None:
+    pushed: str = _git(repo, "rev-parse", "HEAD")
+    _passed(repo, pushed)
+    blocked: str = _commit(repo, "second.txt", "the second round\n", "round two")
+    done, _ = _run_hook(repo, tmp_path, blocked, pushed, answer="1 Important\n\nVERDICT: BLOCK")
+    assert done.returncode == 1, done.stdout + done.stderr
+    (repo / "fix.txt").write_text("the fix\n", encoding="utf-8")
+    _git(repo, "add", "fix.txt")
+    _git(repo, "commit", "-q", "--amend", "--no-edit")
+    tip: str = _git(repo, "rev-parse", "HEAD")
+    done, asked = _run_hook(repo, tmp_path, tip, pushed)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split() == ["fix.txt"]
+    assert f"{blocked}.md" in _goal_of(tmp_path, "first:model")
+
+
+def test_a_rebased_branch_with_nothing_new_is_read_whole(repo: Path, tmp_path: Path) -> None:
+    """A second look at the same lines found something in 4 of 59: it stays."""
+    reviewed: str = _git(repo, "rev-parse", "HEAD")
+    _run_hook(repo, tmp_path, reviewed, _ZERO)
+    # Reworded, so that the push is not the one that only brings main in.
+    _git(repo, "commit", "-q", "--amend", "-m", "the change, in other words")
+    tip: str = _git(repo, "rev-parse", "HEAD")
+    done, asked = _run_hook(repo, tmp_path, tip, _ZERO)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split() == ["feature.txt"]
+
+
+def test_an_assertion_amended_away_is_told_though_main_never_had_it(repo: Path, tmp_path: Path) -> None:
+    """The brief of the edited tests is read from the same commit as the diff: read from main, a test the branch adds is
+    only new, and what an amend took out of it after its review stood nowhere."""
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "count.py").write_text("HELPERS = 2\n", encoding="utf-8")
+    test: Path = repo / "tests" / "test_count.py"
+    test.write_text("def test_count() -> None:\n    assert HELPERS == 2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "the count and its test")
+    done, _ = _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO)
+    assert done.returncode == 0, done.stdout + done.stderr
+    test.write_text("def test_count() -> None:\n    pass\n", encoding="utf-8")
+    (repo / "count.py").write_text("HELPERS = 3\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "--amend", "--no-edit")
+    done, asked = _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert "assert HELPERS == 2" in _goal_of(tmp_path, "first:model").split("The change (the same as")[0]
+
+
+def test_another_change_under_the_same_name_is_read_whole(repo: Path, tmp_path: Path) -> None:
+    _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO)
+    _git(repo, "checkout", "-q", "-B", "feature", "main")
+    (repo / "new.txt").write_text("another change\n", encoding="utf-8")
+    _git(repo, "add", "new.txt")
+    _git(repo, "commit", "-q", "-m", "another change", "--date", "2026-01-02T03:04:05")
+    tip: str = _git(repo, "rev-parse", "HEAD")
+    done, asked = _run_hook(repo, tmp_path, tip, _ZERO)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    assert (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split() == ["new.txt"]
+    assert "rewritten since" not in _goal_of(tmp_path, "first:model")
+
+
+def test_what_was_reviewed_is_not_used_where_it_conflicts_with_main(repo: Path, tmp_path: Path) -> None:
+    _commit(repo, "shared.txt", "feature one\ntwo\nthree\n", "the change edits a shared line")
+    reviewed: str = _git(repo, "rev-parse", "HEAD")
+    _run_hook(repo, tmp_path, reviewed, _ZERO)
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "shared.txt", "main one\ntwo\nthree\n", "main edits the same line")
+    _git(repo, "push", "-q", "origin", "main")
+    _git(repo, "checkout", "-q", "-B", "feature", "main")
+    _commit(repo, "feature.txt", "its own change\n", "the change")
+    _commit(repo, "shared.txt", "both one\ntwo\nthree\n", "on the new main")
+    # First made when the reviewed commit was, as a rebase leaves it: the same branch, whose review does not go on top.
+    first_made: str = _git(repo, "log", "-1", "--format=%aI", reviewed)
+    _git(repo, "commit", "-q", "--amend", "--no-edit", "--date", first_made)
+    tip: str = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "fetch", "-q", "origin")
+    fork: str = _git(repo, "merge-base", "main", reviewed)
+    on_top = subprocess.run(
+        ["git", "merge-tree", "--write-tree", f"--merge-base={fork}", "main", reviewed],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    assert on_top.returncode == 1, "the reviewed change conflicts with this main"
+    done, asked = _run_hook(repo, tmp_path, tip, reviewed)
+    assert (done.returncode, asked) == (0, 2), done.stdout + done.stderr
+    paths: list[str] = (_review_dir(repo) / f"{tip}.paths").read_text(encoding="utf-8").split()
+    assert paths == ["feature.txt", "shared.txt"]
+
+
 def test_a_review_that_gave_no_verdict_is_not_taken_as_read(repo: Path, tmp_path: Path) -> None:
     """A review that ended with no verdict (refused, stopped) read nothing for good: its commit is read again."""
     remote_tip: str = _git(repo, "rev-parse", "HEAD")
