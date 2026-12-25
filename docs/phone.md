@@ -610,7 +610,8 @@ the bot's header.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
-   an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143).
+   an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143), and an office file named
+   in an answer opens there too, with Share and Save to Files (item 4246).
    Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
    selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
