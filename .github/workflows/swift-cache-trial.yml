@@ -1,0 +1,78 @@
+# A trial (item 4172), never to be merged: what Xcode's compilation caching saves the iPhone app's build. It finds what a
+# file was compiled to by what the file says, so it holds over a fresh checkout. One run of the pull request that holds
+# this file measures five builds: from nothing on an Apple silicon Mac, and on an Intel one with what that made (as a pull
+# request would read what main left: main builds on Apple silicon, item 4034), with its own, with one file changed, and
+# from nothing.
+name: swift-cache-trial
+on:
+  pull_request:
+    paths: [".github/workflows/swift-cache-trial.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: swift-cache-trial-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  XCODE: "26.6"
+  XCODEGEN: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+jobs:
+  apple-silicon:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &project
+        name: Project
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          cat > "$RUNNER_TEMP/build.sh" <<'SCRIPT'
+          rm -rf "$RUNNER_TEMP/dd"
+          began=$(date +%s)
+          xcodebuild build-for-testing -project ios/Dot.xcodeproj -scheme DotNextCI \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- \
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/swift-cas" \
+            COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
+            -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "$1: $(($(date +%s) - began)) s, hits $(grep -ci 'cache hit' "$RUNNER_TEMP/build.log" || true)," \
+            "misses $(grep -ci 'cache miss' "$RUNNER_TEMP/build.log" || true)," \
+            "cache $(du -sm "$RUNNER_TEMP/swift-cas" 2>/dev/null | cut -f1) MB" | tee -a "$GITHUB_STEP_SUMMARY"
+          SCRIPT
+      - run: bash "$RUNNER_TEMP/build.sh" "Apple silicon, from nothing"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/swift-cas
+          key: swift-cache-trial-${{ github.run_id }}
+  intel:
+    needs: apple-silicon
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *project
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/swift-cas
+          key: swift-cache-trial-${{ github.run_id }}
+          # A cache that was not carried over is no measure of one that does not hold on the other chip.
+          fail-on-cache-miss: true
+      - run: bash "$RUNNER_TEMP/build.sh" "Intel, with what Apple silicon made"
+      - run: bash "$RUNNER_TEMP/build.sh" "Intel, with what it made itself"
+      - name: One changed file
+        run: |
+          printf '\n/// A line of the trial.\nlet trialLine: Int = 1\n' >> ios/Next/App/Words.swift
+          bash "$RUNNER_TEMP/build.sh" "Intel, one file of the app changed"
+      - name: From nothing
+        run: |
+          rm -rf "$RUNNER_TEMP/swift-cas"
+          bash "$RUNNER_TEMP/build.sh" "Intel, from nothing"
