@@ -2,7 +2,7 @@
 
 import pytest
 
-from dotagent.agent.compact import estimate_tokens, split_for_summary
+from dotagent.agent.compact import drop_old_images, estimate_tokens, split_for_summary
 from dotagent.agent.continuity import (
     CONTINUITY_MARK,
     check_continuity,
@@ -41,7 +41,7 @@ from dotagent.agent.plan import (
     with_step_status,
 )
 from dotagent.core.errors import ToolInputError
-from dotagent.llm.types import Message, ToolCall, assistant_message, tool_message, user_message
+from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, tool_message, user_message
 from dotagent.store.models import EventRecord
 from dotagent.tools.meta import build_meta_tools
 from dotagent.tools.registry import build_registry
@@ -584,7 +584,13 @@ def test_only_a_compaction_that_took_the_runs_opening_in_is_told_of() -> None:
     assert not opening_folded(opened, [*older, opened, step], [note, opened, step])
     assert opening_folded(opened, [*older, opened, step, reminder, step], [note, reminder, step])
     # Its pictures were left out since: the same message, with a note at its end.
-    trimmed = opened.model_copy(update={"content": f"{opened.content}\n[2 images left out]"})
-    assert not opening_folded(opened, [opened, step], [note, trimmed, step])
+    pictured = user_message(opened.content, (ImageData(media_type="image/png", data_b64="aGk="),))
+    (trimmed,) = drop_old_images([pictured], 0)
+    assert not opening_folded(pictured, [pictured, step], [note, trimmed, step])
+    assert not opening_folded(opened, [opened, step], [note, opened, step])
+    # Item 4187: a later message that only begins with the opening's words is another one.
+    more = user_message(f"{opened.content}, but skip the upload", ())
+    assert opening_folded(opened, [opened, step, more], [note, more])
+    assert opening_folded(opened, [opened, step, reminder], [note, user_message(f"{opened.content}\nstill", ())])
     # A later compaction of the same run finds it gone already, and nothing is told a second time.
     assert not opening_folded(opened, [note, reminder, step], [note, step])

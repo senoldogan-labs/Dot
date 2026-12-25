@@ -1606,10 +1606,14 @@ def _ending(mode: RunMode, tool_names: Sequence[str]) -> str:
     return f"{_ENDING_TOOL}\n{_KEEP_ACTING}\n\n{_OPEN_GOALS}"
 
 
+# How the note of the time begins, which is stored under the message that opens a run.
+CLOCK_NOTE_START: str = "[system note] It is now "
+
+
 def clock_note(now: datetime) -> str:
     """The note after a run's goal that gives the day and the time of day, which the system prompt leaves out: a
     chat that goes on for days is told which day each message came on (item 4054)."""
-    return f"[system note] It is now {now:%A %Y-%m-%d %H:%M} {now:%Z}."
+    return f"{CLOCK_NOTE_START}{now:%A %Y-%m-%d %H:%M} {now:%Z}."
 
 
 # What changes from one message of a chat to the next goes under the message, not into the instructions (item 404): the

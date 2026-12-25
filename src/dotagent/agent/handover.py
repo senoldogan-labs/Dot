@@ -134,6 +134,9 @@ class ChatSession(FrozenModel):
     # The newest run on the Claude plan whose message the session took in: a run that goes on from it is not told that
     # its steps are missing (item 4059). "" for a session of OpenCode's and in a file kept before.
     run_id: str = ""
+    # Whether the session was begun in the middle of run ``run_id`` (a move, or a cut session not taken up again), so
+    # that it holds that run from there on only (item 4187). ``False`` in a file kept before.
+    begun_midrun: bool = False
     # The mark of the last messages the session has seen (:func:`message_mark`), which finds its place again when the
     # chat was written anew (item 4060); "" in a file kept before, whose ``seen`` is taken as it stands.
     mark: str = ""
