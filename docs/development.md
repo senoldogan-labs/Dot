@@ -69,7 +69,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   itself or the chat shard checker (item 3013), checks the String Catalog and the chat shard list.
   Drafts and forks do not
   get a Mac runner here; a newer push or a change back to draft cancels an older run. Main's `ios.yml` push runs the
-  engine's tests and the app build as before. The night runs the whole on macOS: `ios.yml` the iPhone app's unit
+  engine's tests and the app build, each unless a run of the pull request it merged passed it over the same git tree
+  (`scripts/built_tree.py`, item 4173: the build of `ios.yml`, the engine's tests of the gate's `engine` job; the run
+  leaves that tree as the artifact `checked-tree-<tree>`, kept 14 days, and whatever cannot be told runs). The night runs the whole on macOS: `ios.yml` the iPhone app's unit
   and UI tests and its end to end, `smoke-macos.yml` every offline smoke test, and the owner's Mac and `browser.yml`
   every browser test. The `chat-detail` and `settings-detail` iOS shards run the fixture-based UI tests
   for those screens. The end-to-end settings job also runs the daemon walk against its throwaway local daemon and

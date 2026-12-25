@@ -21,7 +21,8 @@ two paths, and the job's log names the one it took:
 
 What the first path gives up, and why it is accepted, is in roadmap/3456.md: a part the pull request reached is not run
 again against main's newer code in other files when the mapping misses a dependency. The mapping, main's own runs of
-ios.yml after each landing (`engine` and `build`) and the whole suite each night are what still catch it.
+ios.yml after each landing (`engine` and `build`, unless the pull request's runs passed them over the very same files,
+scripts/built_tree.py) and the whole suite each night are what still catch it.
 
 Main's copy decides, as ui_ci.py's does. Stdlib only: the select job installs nothing. Runs in the job's checkout (the
 merge, its second parent the new head). Reads ``GITHUB_TOKEN`` (the job's read-only token), ``REPO``, ``BRANCH``,

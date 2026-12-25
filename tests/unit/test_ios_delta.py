@@ -80,6 +80,6 @@ def test_the_pull_request_select_job_pipes_the_whole_diff_through_main_s_delta_w
     select = workflow["jobs"]["select"]
     pick: str = next(step["run"] for step in select["steps"] if step.get("id") == "pick")
 
-    assert select["permissions"] == {"contents": "read", "actions": "read"}
+    assert select["permissions"] == {"contents": "read", "actions": "read", "pull-requests": "read"}
     assert "ios_delta.py" in pick and '"$delta" | python3 "$script" ios' in pick
     assert pick.index("set -o pipefail") < pick.index('"$delta" |')

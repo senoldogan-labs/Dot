@@ -9,7 +9,8 @@
 # (scripts/e2e_settings.sh); `ios` is the one check that says all of them passed. Each test job keeps its .xcresult and
 # the screenshots in it for 7 days.
 #
-# Native pull requests compile only. A push checks the engine and build. After ten merges a repository
+# Native pull requests compile only. A push checks the engine and build, but not again what the pull request it merged
+# already passed over exactly the same files (scripts/built_tree.py, item 4173). After ten merges a repository
 # dispatch runs chat1 and settings with two focused navigation checks. Only scheduled and manual runs
 # cover all eight parts and e2e. Those use two hosted slots plus a separate Settings matrix when enabled on main, on
 # Dot's Macs while DOT_MACS is `true`. The runner hook accepts scheduled and manual events, never repository dispatch.
@@ -74,22 +75,27 @@ env:
 # Each action is pinned by the commit its tag named when it was pinned, given in the comment (as in gate.yml).
 jobs:
   # Which compile and which parts run. The night's run and one asked for run every part, named here without a checkout;
-  # a push runs the build as before (`engine` and `build` decide by their own events); a pull request asks
+  # a push runs `engine` and `build` unless it is told below that both were done; a pull request asks
   # scripts/ui_ci.py (main's copy: the merge's first parent) about the files it changes. Those are the files changed
   # since the branch's last head that passed this workflow with a build, among the ones the pull request changes, when
   # the new head descends from it, and the whole diff otherwise (scripts/ios_delta.py, item 3456; the step's log names
   # the path it took). Reading earlier runs needs `actions: read`.
+  # A push also asks whether the build and the engine's tests passed for the pull request over the same git tree
+  # (scripts/built_tree.py, item 4173; `pull-requests: read` finds that pull request). Whatever it cannot tell, a step
+  # that fails included, leaves them to run: `engine` and `build` stand aside only for the answer `false`.
   select:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       matrix: ${{ steps.whole.outputs.matrix || steps.pick.outputs.matrix }}
       parts: ${{ steps.whole.outputs.parts || steps.pick.outputs.parts }}
       walks: ${{ steps.whole.outputs.walks }}
-      build: ${{ steps.whole.outputs.build || steps.pick.outputs.build }}
+      build: ${{ steps.covered.outputs.build || steps.whole.outputs.build || steps.pick.outputs.build }}
+      engine: ${{ steps.covered.outputs.engine }}
     steps:
       - name: Every part, whole
         id: whole
@@ -112,11 +118,21 @@ jobs:
           echo "parts=$(jq '.include | length' <<< "$matrix")" >> "$GITHUB_OUTPUT"
           echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         with:
           persist-credentials: false
           # The merge a pull request's run checks, and its first parent: main as the merge has it.
           fetch-depth: 2
+      - name: What the pull request's run already passed over these files
+        id: covered
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/built_tree.py >> "$GITHUB_OUTPUT"
       - name: The compile and the parts the change reaches
         id: pick
         if: ${{ github.event_name == 'pull_request' }}
@@ -158,7 +174,10 @@ jobs:
           git diff --name-only --no-renames "$base" HEAD | python3 "$delta" | python3 "$script" ios >> "$GITHUB_OUTPUT"
 
   engine:
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}
+    needs: [select]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch'
+      && needs.select.outputs.engine != 'false' }}
     # As `build` below: Apple silicon for a push, an Intel Mac otherwise (items 3936 and 4034).
     runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}
     # As the gate's `engine`: the longest green run took 13 minutes (item 4169).
@@ -190,7 +209,10 @@ jobs:
 
   build:
     needs: [select]
-    if: ${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}
+    # A `select` that failed on a push leaves the build to run too: without a status function GitHub would skip it.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' && needs.select.outputs.build != 'false'
+      || needs.select.outputs.build == 'true') }}
     # A pull request of this repository builds on Dot's own Macs (item 3845): GitHub at times gives this job no runner
     # for a quarter of an hour, and the merge waits. Item 3448 had moved it to GitHub's as the two Macs were full, but
     # of the long test parts, which no pull request runs any more. Every other event keeps GitHub's runner.
@@ -209,6 +231,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Which files this run checks (item 4173): the tree of the merge commit it checked out, which GitHub's API does
+      # not tell afterwards. A push to main with this tree does not do it again (scripts/built_tree.py). A record that
+      # cannot be kept holds no merge: the push then does the work.
+      - name: The tree this run checks
+        id: tree
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "$tree" > "$RUNNER_TEMP/checked-tree"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - name: Leave the record of the tree
+        if: ${{ github.event_name == 'pull_request' && steps.tree.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/checked-tree
+          retention-days: 14
+          overwrite: true
       # Dot's own Mac has one Xcode (26.5), already selected; its job user has no sudo.
       - name: Xcode
         if: runner.environment == 'github-hosted'
@@ -522,6 +564,8 @@ jobs:
         env:
           ENGINE: ${{ needs.engine.result }}
           BUILD: ${{ needs.build.result }}
+          ENGINE_ASKED: ${{ needs.select.outputs.engine }}
+          BUILD_ASKED: ${{ needs.select.outputs.build }}
           TESTS: ${{ needs.tests.result }}
           SPLIT: ${{ needs.select.outputs.walks }}
           WALKS: ${{ needs.walks.result }}
@@ -530,8 +574,10 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           echo "engine=$ENGINE build=$BUILD tests=$TESTS walks=$WALKS batch=$BATCH e2e=$E2E full=$FULL event=$EVENT"
-          [ "$BUILD" = success ] || exit 1
-          [ "$EVENT" = repository_dispatch ] || [ "$ENGINE" = success ] || exit 1
+          # Skipped passes only on a push whose pull request already passed it over the same files (item 4173).
+          passed() { [ "$1" = success ] || { [ "$EVENT" = push ] && [ "$1" = skipped ] && [ "$2" = false ]; }; }
+          passed "$BUILD" "$BUILD_ASKED" || exit 1
+          [ "$EVENT" = repository_dispatch ] || passed "$ENGINE" "$ENGINE_ASKED" || exit 1
           if [ "$EVENT" = repository_dispatch ]; then
             [ "$BATCH" = success ] || exit 1
           elif [ "$FULL" = true ]; then
