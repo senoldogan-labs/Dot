@@ -73,6 +73,7 @@ async def rewind_chat(runtime: Runtime, run_id: str, expected: Sequence[str]) ->
     runs the caller planned for, guards), let the chat's OpenCode and Claude Code sessions go and tell the pages."""
     cut: RewindCut = await runtime.store.rewind_chat(run_id, expected)
     await asyncio.to_thread(forget_chat, cut.thread_id)
+    await runtime.notes_ahead.drop(cut.thread_id)
     await asyncio.to_thread(forget_claude_chat, cut.thread_id)
     rewound: JsonArray = [run.id for run in cut.rewound]
     await runtime.bus.emit(

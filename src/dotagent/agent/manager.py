@@ -5670,14 +5670,15 @@ class RunManager:
     async def emergency_stop(self) -> list[str]:
         """Stop every active run as the owner's emergency stop: each ends with :data:`RESULT_EMERGENCY_STOPPED`; a
         run being stored meanwhile ends so once it is registered (:meth:`_register_run`), one still in its checks does
-        not start, and every queued message is held for the owner (item 3722). The runs of this process end at
-        once; those of the ``dotx`` commands that drive runs in other processes (:meth:`elsewhere_run_ids`) are asked to
-        end so, and their process does within ``ASK_CHECK_S`` (:meth:`_answer_asks`, item 553). Returns the ids of the
-        runs stopped or asked to stop."""
+        not start, every queued message is held for the owner (item 3722), and a chat's note being written ends
+        (item 4275). The runs of this process end at once; those of the ``dotx`` commands that drive runs in other
+        processes (:meth:`elsewhere_run_ids`) are asked to end so, and their process does within ``ASK_CHECK_S``
+        (:meth:`_answer_asks`, item 553). Returns the ids of the runs stopped or asked to stop."""
         self._stops += 1
         active: list[str] = self.active_run_ids()
         for run_id in active:
             self.end_by_emergency_stop(run_id)
+        self._runtime.notes_ahead.stop_all()
         # What a run typed into a terminal and the program has not read yet would be typed after the stop, and what a
         # run left running there would go on (item 683).
         # The runs of other processes are stopped even when closing a terminal fails; that failure is raised after

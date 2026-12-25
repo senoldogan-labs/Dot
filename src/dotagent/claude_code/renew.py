@@ -34,15 +34,17 @@ import asyncio
 import math
 from collections.abc import Callable, Sequence
 from functools import partial
+from pathlib import Path
 
 from dotagent.agent.continuity import CONTINUITY_MARK
-from dotagent.agent.handover import ChatSession, SessionSummary
+from dotagent.agent.handover import ChatSession, SessionSummary, marked, placed, read_chat, write_chat
 from dotagent.agent.loop import AgentRun, owners_words, summary_output_cap
 from dotagent.agent.owner_words import said_text
 from dotagent.config import ClaudeCodeConfig
 from dotagent.core.errors import ClaudeCodeRenewalFailed, MissingSecretError, ProviderError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
+from dotagent.core.paths import failsafe_path
 from dotagent.core.text import CHARS_PER_TOKEN, redact_known, truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.calls import CallOrigin
@@ -563,6 +565,32 @@ async def renew(
         "at_step": None,
     }
     return Renewal(seed=seed, summary=parts.summary, written=parts.written, tainted=tainted, event=event)
+
+
+async def write_note_ahead(runtime: Runtime, run_id: str, thread_id: str, path: Path) -> None:
+    """Write the note the next renewal of the chat ``thread_id`` needs, as the run ``run_id`` that made its session
+    long has ended, and keep it with the session at ``path`` (item 4275): the owner's next message then finds it as a
+    kept note, where it waited 12 s at the median for it to be written. Nothing is kept when the chat's
+    kept session is another one by then, and nothing is asked while the emergency stop is engaged. A note that cannot
+    be written is left to that message, which tries again."""
+    if await asyncio.to_thread(failsafe_path().exists):
+        return
+    chat: ChatSession | None = await asyncio.to_thread(read_chat, path)
+    messages: list[Message] = await runtime.store.load_messages(thread_id, 0)
+    found: ChatSession | None = None if chat is None else placed(chat, messages)
+    if chat is None or found is None:
+        return
+    try:
+        renewal: Renewal = await renew(runtime, run_id, thread_id, found, messages)
+    except ClaudeCodeRenewalFailed as error:
+        log.warning(
+            "claude_code_note_ahead_failed", run_id=run_id, thread_id=thread_id, problem=error.context.get("problem")
+        )
+        return
+    # Read and written with no await between, so that a rewind either ends this first or finds the file whole.
+    if renewal.written and read_chat(path) == chat:
+        write_chat(path, marked(found.model_copy(update={"summary": renewal.summary}), messages))
+        log.info("claude_code_note_ahead", run_id=run_id, thread_id=thread_id, tokens=chat.tokens)
 
 
 def moved_text(seed: str, plan: str, open_acts: Sequence[str], opening: str) -> str:
