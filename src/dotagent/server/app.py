@@ -229,7 +229,7 @@ def _fault_response(exc: Exception, method: str, path: str) -> JSONResponse:
 class _AnswerFaults:
     """Answers an error that is not one of Dot's own from inside the guard (item 558). Starlette moves the handler of
     ``Exception`` out to the layer outside every middleware, the guard's included, so that its answer went out without
-    the security headers and ``Cache-Control: no-store`` of every other answer of the API, and was raised again for
+    the security headers and ``Cache-Control: no-store`` of the API's answers, and was raised again for
     uvicorn to log a second time, whole and unmasked. Here the guard's own ``send`` carries the answer, nothing is
     raised again, and the log has the one ``request_crashed`` entry. An answer already begun (a stream) cannot be
     taken back: that error goes on."""

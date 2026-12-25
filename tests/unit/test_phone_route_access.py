@@ -19,6 +19,7 @@ from dotagent.server.phone_routes import PHONE_CONDITIONS, PHONE_ROUTES, PhoneAc
 from dotagent.server.phone_routes import route_keys as phone_route_keys
 from dotagent.server.phones import PairedPhones
 from dotagent.server.shared_assets import ASSET_DIR
+from dotagent.server.unchanged import KEPT
 from dotagent.store.db import Store
 from dotagent.store.models import AgentRecord
 
@@ -66,6 +67,20 @@ async def test_every_registered_route_has_its_own_phone_declaration(
     assert not (PHONE_ROUTES.keys() - keys.keys())
     assert PHONE_ROUTES["GET /api/outbox/receipt"] is PhoneAccess.PAIRED
     assert PHONE_ROUTES["WS /api/voice/live"] is PhoneAccess.PAIRED
+
+
+async def test_every_read_a_phone_may_keep_is_a_declared_json_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4256: the routes are named by hand, so a renamed one would be sent whole again in silence."""
+    app, _ = await _app(tmp_path, monkeypatch)
+    typed: set[str] = {
+        key
+        for route in iter_route_contexts(app.routes)
+        if getattr(route, "response_model", None) is not None
+        for key in phone_route_keys(route)
+    }
+    assert typed >= KEPT
 
 
 def test_every_conditional_route_carries_the_condition_its_handler_enforces() -> None:

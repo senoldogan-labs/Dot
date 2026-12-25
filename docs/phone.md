@@ -1167,6 +1167,13 @@ The daemon answers with gzip what a client asks for that way (item 381): the API
 go as they are written. A request the daemon turns away is logged (`request_refused`, with its path, status, reason,
 Host and Origin, never the token).
 
+A read that brings nothing new is not sent to the iPhone again (item 4256). Ten reads Dot Next makes each time it opens
+or a chat is opened (the chats, a chat's view, mentions, tasks run, schedules, memories, bots, teams, models and the
+commands) carry a weak `ETag` of their body and `Cache-Control: private, no-cache` when a phone's key made them: the app
+keeps them in memory alone, up to 8 MB a connection, and asks the Mac each time with `If-None-Match`. The Mac makes the
+answer again and, when it is the same, replies 304 with no body. Every other answer, and every answer to the Mac's own
+token, stays `Cache-Control: no-store` (`KEPT` in `src/dotagent/server/unchanged.py`).
+
 ## Reporting a problem from the iPhone
 
 Shake the iPhone anywhere in Dot Next and **Report a problem** opens with a picture of the screen you were on (item 3138).
@@ -1520,8 +1527,9 @@ The phone's own performance record (item 1926), which Dot Next shows in Settings
 phone's performance**. The app sends what iOS's MetricKit measured of it (about once a day: CPU and GPU time, the time on
 screen and in the background, hang time, the median launch, the memory's peak, disk writes, cellular and Wi-Fi data, the
 scroll hitches; and with a diagnostics delivery the count of its crash, hang, CPU and disk-write reports, never their
-contents) and its own counters of each time it was open (the seconds, the bytes it read from and sent to the Mac, its
-requests, the streams it opened and those that broke, how often it redrew a chat). Only numbers come: no chat's words,
+contents) and its own counters of each time it was open (the seconds, the bytes it read from and sent to the Mac, an answer
+it held already and the Mac did not send again counted whole among them, its requests, the streams it opened and those
+that broke, how often it redrew a chat). Only numbers come: no chat's words,
 no path, no stack. The reports wait on the phone and go when the app is open; nothing is sent from the background, and
 nothing goes anywhere but the paired Mac. Launch can draw while the key, saved chats and waiting messages are read
 away from the screen's work (item 2991). The performance report file is also read and saved separately.

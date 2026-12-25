@@ -1090,6 +1090,8 @@ final class AppModel {
             await leaving.supervisor.stop()
             await leaving.outbox.clear()
             await leaving.store.clear()
+            // What the Mac let this session keep in memory (item 4256).
+            leaving.api.session.configuration.urlCache?.removeAllCachedResponses()
         }
         do {
             try keys.delete()

@@ -2,7 +2,8 @@ import Foundation
 import Synchronization
 
 /// What the engine said to the daemon and heard back since the app started: the bytes of the bodies (requests sent,
-/// answers and stream lines read; headers are not counted), the requests made, the streams opened and those that broke.
+/// answers and stream lines read, a kept answer that did not change counted whole too (item 4256); headers are not
+/// counted), the requests made, the streams opened and those that broke.
 /// The app's own performance record (Settings › Maintenance) and the streaming check read it; nothing else does.
 ///
 /// One counter for the process: every `DaemonAPI` and the supervisor's stream readers add to it. Counting is a lock and
