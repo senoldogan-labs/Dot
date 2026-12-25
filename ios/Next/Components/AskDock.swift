@@ -39,8 +39,9 @@ enum AskDockPlacement: ViewModifier {
 /// count, a stable order and Previous/Next; approvals, questions, hand-offs and secrets share it. Stop stays in it
 /// while the run can be stopped. The composer's draft lives on beneath it, untouched.
 ///
-/// The dock stands on the screen's foot, so what must not move under the thumb is in its last row (item 3967): the
-/// arrows, Skip and Submit. Above them the dock is as tall as the ask it shows, never as tall as the tallest one.
+/// The dock stands on the screen's foot, so what must not move under the thumb is at its end (item 3967): the arrows, Skip
+/// and Submit. Above them the dock is as tall as the ask it shows, never as tall as the tallest one, and begins with the
+/// ask's own words: that Dot waits is plain from the question, and nothing says it (item 4236, the owner's report).
 struct AskDock: View {
     let entries: [DockEntry]
     /// Who the chat is with (Dot, an agent): a step on a known service is asked for by name.
@@ -56,6 +57,8 @@ struct AskDock: View {
     /// The asks' scroll: back at the top whenever the shown ask changes (paging, or an answered ask leaving), so that a
     /// short ask never shows from where a tall one was scrolled to.
     @State private var scroll: ScrollPosition = ScrollPosition(edge: .top)
+    /// Whether the ask's first line is in sight.
+    @State private var atTop: Bool = true
     /// The height of the ask shown, once laid out; the dock's scroll takes no more than that.
     @State private var askHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
@@ -74,37 +77,40 @@ struct AskDock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            header
-            if !folded, entries.indices.contains(index) {
-                ScrollView {
-                    // Every ask stays laid out, what was typed in it with it; the shown one alone takes room.
-                    ZStack(alignment: .topLeading) {
-                        ForEach(entries) { entry in
-                            let shown: Bool = entry.id == entries[index].id
-                            AskCard(
-                                entry: entry, actor: actor, allowAll: allowAllGroup(shown: entry, entries: entries), actions: actions,
-                                draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { drafts[entry.id] = $0 })
-                            )
-                            .frame(height: shown ? nil : 0, alignment: .top)
-                            .opacity(shown ? 1 : 0)
-                            .allowsHitTesting(shown)
-                            .accessibilityHidden(!shown)
+            if folded {
+                foldedLine
+            } else {
+                if entries.indices.contains(index) {
+                    ScrollView {
+                        // Every ask stays laid out, what was typed in it with it; the shown one alone takes room.
+                        ZStack(alignment: .topLeading) {
+                            ForEach(entries) { entry in
+                                let shown: Bool = entry.id == entries[index].id
+                                AskCard(
+                                    entry: entry, actor: actor, allowAll: allowAllGroup(shown: entry, entries: entries), actions: actions,
+                                    draft: Binding(get: { drafts[entry.id] ?? .empty }, set: { drafts[entry.id] = $0 })
+                                )
+                                .frame(height: shown ? nil : 0, alignment: .top)
+                                .opacity(shown ? 1 : 0)
+                                .allowsHitTesting(shown)
+                                .accessibilityHidden(!shown)
+                            }
                         }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
+                    .scrollPosition($scroll)
+                    .scrollBounceBehavior(.basedOnSize)
+                    // The dock is bounded (B1) and scrolls inside; at the accessibility sizes it may take more of the screen.
+                    // Its words give way to the room there is: at their own height with the keyboard up, the dock ran under
+                    // the chat's head and its Submit under the keyboard.
+                    .frame(maxHeight: min(dynamicTypeSize.isAccessibilitySize ? 560 : 420, askHeight ?? .infinity))
+                    .fixedSize(horizontal: false, vertical: askHeight == nil)
+                    // The ask's own words are the dock's heading (item 4236); the arrow that folds it stands beside them, and
+                    // goes while they are scrolled away, as it would stand on what comes after them.
+                    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < Space.xs } action: { _, top in atTop = top }
+                    .overlay(alignment: .topTrailing) { foldButton.opacity(atTop ? 1 : 0).allowsHitTesting(atTop) }
                 }
-                .scrollPosition($scroll)
-                .scrollBounceBehavior(.basedOnSize)
-                // The dock is bounded (B1) and scrolls inside; at the accessibility sizes it may take more of the screen.
-                // Its words give way to the room there is: at their own height with the keyboard up, the dock ran under
-                // the chat's head and its Submit under the keyboard.
-                .frame(maxHeight: min(dynamicTypeSize.isAccessibilitySize ? 560 : 420, askHeight ?? .infinity))
-                .fixedSize(horizontal: false, vertical: askHeight == nil)
-            }
-            if !folded {
-                if question != nil || entries.count > 1 { foot }
-                // Beside the arrows where a question's Skip and Submit do not stand there, else on a line of its own.
-                if let stop = actions.stop, !stopsInFoot { stopButton(stop, wide: .infinity) }
+                foot
             }
         }
         .padding(Space.m)
@@ -125,71 +131,77 @@ struct AskDock: View {
         .accessibilityIdentifier("ask.dock")
     }
 
-    /// One quiet line over the ask (item 3967): that Dot waits, and what a question is about. The ask's own words are the
-    /// dock's one heading, so the head carries none.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headLine
-            // At the largest text sizes the topic has no room beside those words, and stands under them.
-            if let topic, dynamicTypeSize.isAccessibilitySize { Text(topic).foregroundStyle(Tone.secondary) }
-        }
-        .textRole(.label).fontWeight(.medium)
-    }
-
-    /// What the question shown is about, in the Mac's one or two words.
-    private var topic: String? {
-        guard !folded, let topic = question?.ask.topic, !topic.isEmpty else { return nil }
-        return topic
-    }
-
-    private var headLine: some View {
-        HStack(spacing: Space.xs) {
-            Text(String(localized: "User input needed", comment: "Ask dock header: Dot waits for the owner's answer"))
-                .foregroundStyle(Tone.warn).fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
-            if let topic, !dynamicTypeSize.isAccessibilitySize {
-                Text(topic).foregroundStyle(Tone.secondary).lineLimit(1)
+    /// The dock folded to one line: what was asked, how many wait, and the way back.
+    private var foldedLine: some View {
+        Button { folded = false } label: {
+            HStack(spacing: Space.s) {
+                Text(entries.indices.contains(index) ? askWords(entries[index].ask, actor: actor) : "")
+                    .textRole(.body).foregroundStyle(Tone.text).lineLimit(1)
+                Spacer(minLength: 0)
+                if entries.count > 1 { count }
+                Text(String(localized: "Answer", comment: "Agents: answer a work order")).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.action)
             }
-            Spacer(minLength: 0)
-            if folded, entries.count > 1 { count }
-            foldButton
+            .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Show what Dot asked", comment: "Ask dock: unfolds it"))
+        .accessibilityValue(foldedWords)
+    }
+
+    /// What VoiceOver reads of the folded line: the ask, and which of how many it is.
+    private var foldedWords: String {
+        guard entries.indices.contains(index) else { return "" }
+        let words: String = askWords(entries[index].ask, actor: actor)
+        return entries.count > 1 ? "\(words), \(countWords)" : words
+    }
+
+    private var countWords: String {
+        String(localized: "\(index + 1) / \(entries.count)", comment: "Ask dock: which ask is shown, \"1 / 3\"; the arguments are its place and the count")
     }
 
     private var count: some View {
-        Text(String(localized: "\(index + 1) / \(entries.count)", comment: "Ask dock: which ask is shown, \"1 / 3\"; the arguments are its place and the count"))
+        Text(countWords)
             .textRole(.label).foregroundStyle(Tone.secondary).tabularNumbers().lineLimit(1).fixedSize()
     }
 
-    /// The dock's last row: the arrows with the count between them, then what answers a question. At the accessibility
-    /// sizes each stands on a line of its own.
+    /// Under the ask: what answers a question, the arrows with the count between them, and Stop. The arrows begin the last
+    /// row whatever is shown, so they stay under the thumb (item 3967). At the accessibility sizes each stands alone.
     @ViewBuilder private var foot: some View {
+        let several: Bool = entries.count > 1
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: Space.xs) {
                 if let question { submit; skip(question.ask) }
-                if entries.count > 1 { pager }
+                if several { pager }
+                if let stop = actions.stop { stopButton(stop) }
             }
-        } else {
+        } else if let question {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.xs) {
-                    if entries.count > 1 { pager }
+                    if several { pager }
+                    if let stop = actions.stop { stopButton(stop) }
                     Spacer(minLength: 0)
-                    if let question {
+                    skip(question.ask)
+                    submit
+                }
+                VStack(spacing: Space.xs) {
+                    HStack(spacing: Space.xs) {
+                        Spacer(minLength: 0)
                         skip(question.ask)
                         submit
-                    } else if let stop = actions.stop {
-                        stopButton(stop, wide: nil)
                     }
-                }
-                // A small phone, or longer words: the arrows and Skip share a line, Submit takes the one under it.
-                VStack(alignment: .trailing, spacing: Space.xs) {
-                    HStack(spacing: Space.xs) {
-                        if entries.count > 1 { pager }
-                        Spacer(minLength: 0)
-                        if let question { skip(question.ask) } else if let stop = actions.stop { stopButton(stop, wide: nil) }
-                    }
-                    if question != nil { submit }
+                    if several || actions.stop != nil { arrowsAndStop }
                 }
             }
+        } else if several || actions.stop != nil {
+            arrowsAndStop
+        }
+    }
+
+    private var arrowsAndStop: some View {
+        HStack(spacing: Space.xs) {
+            if entries.count > 1 { pager }
+            Spacer(minLength: 0)
+            if let stop = actions.stop { stopButton(stop) }
         }
     }
 
@@ -209,13 +221,15 @@ struct AskDock: View {
         .padding(.leading, -Space.s)
     }
 
-    private var stopsInFoot: Bool { question == nil && entries.count > 1 && !dynamicTypeSize.isAccessibilitySize }
-
-    private func stopButton(_ stop: @escaping () -> Void, wide: CGFloat?) -> some View {
+    /// Stops the whole task: a small word beside the answers, never as wide as they are.
+    private func stopButton(_ stop: @escaping () -> Void) -> some View {
         Button(action: stop) {
-            AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .body).frame(maxWidth: wide)
+            AppLabel(String(localized: "Stop", comment: "Composer and ask dock: stops the run at work"), systemImage: "stop.fill", textStyle: .footnote)
+                .textRole(.footnote).fontWeight(.medium).foregroundStyle(Tone.failure)
+                .padding(.horizontal, Space.m).frame(minHeight: 34).background(Tone.nested, in: Capsule())
+                .frame(minHeight: Metric.hit).contentShape(Rectangle())
         }
-        .buttonStyle(DestructiveButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Stops the whole task", comment: "VoiceOver hint of Stop: stops the whole task (ask dock and composer)"))
     }
 
@@ -249,19 +263,19 @@ struct AskDock: View {
     }
 
     private var foldButton: some View {
-        Button { folded.toggle() } label: {
-            HStack(spacing: 0) {
-                if folded {
-                    Text(String(localized: "Answer", comment: "Agents: answer a work order")).textRole(.label).foregroundStyle(Tone.action)
-                }
-                Symbol(name: "chevron.down", context: .toolbar).rotationEffect(.degrees(folded ? 180 : 0)).frame(width: Metric.hit, height: Metric.hit)
-            }
-            .contentShape(Rectangle())
+        Button { folded = true } label: {
+            Image(systemName: "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Tone.secondary)
+                .frame(width: AskDock.foldCircle, height: AskDock.foldCircle).background(Tone.nested, in: Circle())
+                .frame(width: Metric.hit, height: Metric.hit).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Tone.secondary)
-        .accessibilityLabel(folded ? String(localized: "Show what Dot asked", comment: "Ask dock: unfolds it") : String(localized: "Fold what Dot asked", comment: "Ask dock: folds it to its header"))
+        // The circle stands on the dock's corner, its target around it.
+        .offset(x: (Metric.hit - AskDock.foldCircle) / 2, y: -(Metric.hit - AskDock.foldCircle) / 2)
+        .accessibilityLabel(String(localized: "Fold what Dot asked", comment: "Ask dock: folds it to its header"))
     }
+
+    /// The circle of the arrow that folds the dock, which an ask's first line leaves room for.
+    fileprivate static let foldCircle: CGFloat = 30
 
     private func move(_ step: Int) {
         let next: Int = min(max(0, index + step), entries.count - 1)
@@ -297,17 +311,23 @@ struct AskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            if let service = ask.service {
-                serviceHead(service)
-            } else if ask.kind != .question || ask.fromHelper {
-                kindHead
+            Group {
+                if let service = ask.service {
+                    serviceHead(service)
+                } else if ask.kind == .question {
+                    questionHead
+                } else {
+                    kindHead
+                }
             }
+            // The arrow that folds the dock stands beside the first line.
+            .padding(.trailing, AskDock.foldCircle)
             if let host = ask.checkHost {
                 Text(String(localized: "Dot could not pass the check on \(host) and went on with the rest of the work.", comment: "Ask dock: a human check left to the owner; the argument is the site"))
                     .textRole(.body).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
-            } else if !ask.text.isEmpty {
+            } else if !ask.text.isEmpty, ask.kind != .question {
                 // A question is the dock's heading; any other ask's words follow the heading of its kind (item 3967).
-                Text(ask.text).textRole(ask.kind == .question ? .headline : .body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
+                Text(ask.text).textRole(.body).foregroundStyle(ask.service == nil ? Tone.text : Tone.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !ask.why.isEmpty {
@@ -347,6 +367,24 @@ struct AskCard: View {
             Text(serviceQuestion(actor: actor, service: service, action: serviceAction(ask.flags)))
                 .textRole(.headline).foregroundStyle(Tone.text).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// The question itself, under what it is about in the Mac's one or two words.
+    private var questionHead: some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            if !ask.topic.isEmpty {
+                HStack(spacing: Space.xs) {
+                    Text(ask.topic)
+                    if ask.fromHelper { Text(String(localized: "· a helper asks", comment: "Ask dock: the ask is a helper's")) }
+                }
+                .textRole(.footnote).foregroundStyle(Tone.secondary)
+            } else if ask.fromHelper {
+                Text(String(localized: "A helper asks", comment: "Ask dock: over a helper's question that has no topic"))
+                    .textRole(.footnote).foregroundStyle(Tone.secondary)
+            }
+            Text(ask.text).textRole(.headline).foregroundStyle(Tone.text).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -422,55 +460,74 @@ struct AskCard: View {
         }
     }
 
-    /// A question as the owner's shot (§21): the full question, each choice a tonal card with its bold label (the
-    /// recommended first, "(Recommended)") and its description, the field for an own answer; Skip and Submit are the dock's.
+    /// What answers a question: its options and a line for an own answer, in one group as the app's lists are (item
+    /// 4236). A pick is a filled mark, never a colour alone; Skip and Submit are the dock's.
     private var question: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             if ask.multiple {
-                Text(String(localized: "Choose one or more, then send them.", comment: "Ask dock: a question that takes several options")).textRole(.label).foregroundStyle(Tone.secondary)
+                Text(String(localized: "Choose one or more, then send them.", comment: "Ask dock: a question that takes several options")).textRole(.footnote).foregroundStyle(Tone.secondary)
             }
-            ForEach(shownOptions(ask.options), id: \.label) { option in
-                let picked: Bool = draft.chosen.contains(option.label)
-                Button {
-                    draft = draft.picking(option.label, multiple: ask.multiple)
-                } label: {
-                    // A full-width card (the owner's reference, item 2001): the bold label over its grey description,
-                    // whole at every text size; the pick is an ink ring and a check, never a colour alone.
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        VStack(alignment: .leading, spacing: Space.xxs) {
-                            Text(option.recommended ? String(localized: "\(option.label) (Recommended)", comment: "Ask dock: the option Dot recommends; the argument is its label") : option.label)
-                                .textRole(.body).fontWeight(.semibold).foregroundStyle(Tone.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !option.detail.isEmpty {
-                                Text(option.detail).textRole(.footnote).foregroundStyle(Tone.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if ask.multiple || picked {
-                            Image(systemName: ask.multiple ? (picked ? "checkmark.square.fill" : "square") : "checkmark.circle.fill")
-                                .font(.system(.body, weight: .medium))
-                                .foregroundStyle(picked ? Tone.text : Tone.tertiary).accessibilityHidden(true)
-                        }
-                    }
-                    .padding(Space.m)
-                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
-                    .background(Tone.nested, in: rounded(Radius.inner))
-                    .overlay { rounded(Radius.inner).strokeBorder(picked ? Tone.text : Color.clear, lineWidth: 1.5) }
-                    .contentShape(rounded(Radius.inner))
+            VStack(spacing: 0) {
+                ForEach(shownOptions(ask.options), id: \.label) { option in
+                    optionRow(option)
+                    // From where the words of the rows begin.
+                    Rectangle().fill(Tone.separator).frame(height: Metric.hair)
+                        .iconSlotIndent().padding(.leading, Space.m + Space.s - Space.xs)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(picked ? .isSelected : [])
-                .accessibilityIdentifier("ask.option")
+                writtenRow
+            }
+            .background(Tone.nested, in: rounded(Radius.section - Space.xxs))
+        }
+    }
+
+    private func optionRow(_ option: AskOption) -> some View {
+        let picked: Bool = draft.chosen.contains(option.label)
+        let mark: String = ask.multiple ? (picked ? "checkmark.square.fill" : "square") : (picked ? "checkmark.circle.fill" : "circle")
+        return Button {
+            draft = draft.picking(option.label, multiple: ask.multiple)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Image(systemName: mark).font(.system(.title3, weight: picked ? .semibold : .regular))
+                    .foregroundStyle(picked ? Tone.action : Tone.tertiary).iconSlot().accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.recommended ? String(localized: "\(option.label) (Recommended)", comment: "Ask dock: the option Dot recommends; the argument is its label") : option.label)
+                        .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                    if !option.detail.isEmpty {
+                        Text(option.detail).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    }
+                }
+                // Whole at every text size.
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityIdentifier("ask.option")
+    }
+
+    /// The last line of the group: an answer in the owner's own words.
+    private var writtenRow: some View {
+        // From the top: a field that grows tells no first baseline. The pencil is a word of its own line, as tall as the
+        // field's first.
+        HStack(alignment: .top, spacing: Space.s) {
+            if !ask.options.isEmpty {
+                Text(Image(systemName: "pencil")).textRole(.body).foregroundStyle(draft.written.isEmpty ? Tone.tertiary : Tone.action)
+                    .iconSlot().accessibilityHidden(true)
             }
             TextField(
                 ask.options.isEmpty ? String(localized: "Your answer", comment: "Ask dock: the field of a question's answer") : String(localized: "Or write your own answer", comment: "Ask dock: the field beside a question's options"),
                 text: $draft.written, axis: .vertical
             )
-            .textRole(.body).lineLimit(1...5).padding(Space.m).background(Tone.nested, in: rounded(Radius.inner))
+            .textRole(.body).lineLimit(1...5)
             .accessibilityIdentifier("ask.written")
             .accessibilityLabel(String(localized: "Your answer", comment: "Ask dock: the field of a question's answer"))
         }
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+        .frame(minHeight: Metric.hit)
     }
 
     private var secretField: some View {
@@ -803,6 +860,13 @@ struct ServiceMark: View {
         Image(service.logoAsset).renderingMode(.template).resizable().scaledToFit()
             .frame(width: side, height: side).foregroundStyle(Tone.text).accessibilityHidden(true)
     }
+}
+
+/// What an ask asks, in one line: the question, whom a step on a known service allows to do what, or its kind.
+func askWords(_ ask: Ask, actor: String) -> String {
+    if ask.kind == .question { return ask.text }
+    guard let service = ask.service else { return askTitle(ask) }
+    return serviceQuestion(actor: actor, service: service, action: serviceAction(ask.flags))
 }
 
 /// The question a step on a known service asks: whom it allows to do what there.

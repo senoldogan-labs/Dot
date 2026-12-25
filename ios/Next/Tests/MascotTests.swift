@@ -63,17 +63,19 @@ final class MascotTests: XCTestCase {
 
     func testOnlyTheLiveLineTakesOverTheThinkingCaption() {
         for now: WorkNow in [.queued, .typing, .thinking] {
-            let head = MascotAtWork(now, line: .live, allowsWords: true)
+            let head = MascotAtWork(now, line: .live)
             XCTAssertFalse(head.showsWords)
             XCTAssertEqual(head.words, mascotStatusWords(now))
-            XCTAssertTrue(MascotAtWork(now, line: .none, allowsWords: true).showsWords)
+            XCTAssertTrue(MascotAtWork(now, line: .none).showsWords)
         }
-        XCTAssertTrue(MascotAtWork(.thinking, line: .fold, allowsWords: true).showsWords)
+        XCTAssertTrue(MascotAtWork(.thinking, line: .fold).showsWords)
         let search = HelperStep(tool: "web_search", target: "", line: "", at: 0)
-        for now: WorkNow in [.tool(search), .waitingForYou, .waitingAway, .stopping, .writing] {
-            XCTAssertTrue(MascotAtWork(now, line: .live, allowsWords: true).showsWords, "\(now)")
+        for now: WorkNow in [.tool(search), .waitingAway, .stopping, .writing] {
+            XCTAssertTrue(MascotAtWork(now, line: .live).showsWords, "\(now)")
         }
-        XCTAssertFalse(MascotAtWork(.waitingForYou, line: .live, allowsWords: false).showsWords, "an open ask card hides the header's waiting word")
+        for line: ChatWorkLine in [.live, .fold, .none] {
+            XCTAssertFalse(MascotAtWork(.waitingForYou, line: line).showsWords, "the chat itself says that it waits on the owner")
+        }
     }
 
     func testTheLineReflectsTheActualRowNotJustTheStepPreference() {
@@ -98,7 +100,7 @@ final class MascotTests: XCTestCase {
         let line = chatWorkLine(.compacting, activity: nil, linesTheWork: true, stepsOpen: true, wordsInSight: true)
         XCTAssertEqual(line, .live)
         XCTAssertTrue(workLineMoves(.compacting))
-        XCTAssertFalse(MascotAtWork(.compacting, line: line, allowsWords: true).showsWords)
+        XCTAssertFalse(MascotAtWork(.compacting, line: line).showsWords)
     }
 
     func testModelWaitIsStillAndCannotBeReplacedByWorkWordsOrAnOlderTool() {
@@ -111,7 +113,7 @@ final class MascotTests: XCTestCase {
         XCTAssertFalse(summarySays(now))
         XCTAssertFalse(workLineMoves(now))
         XCTAssertFalse(typingShown(now, showsMascot: true, line: line))
-        XCTAssertFalse(MascotAtWork(now, line: line, allowsWords: true).showsWords)
+        XCTAssertFalse(MascotAtWork(now, line: line).showsWords)
     }
 
     func testEveryMascotStateHasItsOwnVoiceOverWord() {

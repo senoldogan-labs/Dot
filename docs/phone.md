@@ -873,8 +873,9 @@ live microphone, approvals, scheduled work and current task. Typing keeps an idl
 finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its
 history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
 name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
-"✍️ Writing"). When the live line says what the task is doing, Dot Next leaves out the typing bubble and the header's
-“Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
+"✍️ Writing"); while a question of its waits for you, no word there says so, as the question or the task's own line
+does in the chat (item 4236). When the live line says what the task is doing, Dot Next leaves out the typing bubble
+and the header's “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
 it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
 follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can

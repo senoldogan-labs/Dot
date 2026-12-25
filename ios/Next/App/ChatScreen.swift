@@ -529,16 +529,15 @@ struct ChatScreen: View {
     }
 
     /// Keep the initial Thinking word before there is a live line, including while the owner's message is on its way.
-    /// While the ask dock is open its card says the wait, so the mascot header keeps back its waiting word too.
     private func mascotAtWork(_ work: ActiveWork?) -> MascotAtWork? {
         if workingTaskWaitsForOwner(in: view) {
-            return MascotAtWork(.waitingForYou, line: .none, allowsWords: !asksOpen)
+            return MascotAtWork(.waitingForYou, line: .none)
         }
         if let work {
-            return MascotAtWork(work.now, line: work.line, allowsWords: !(asksOpen && work.now == .waitingForYou))
+            return MascotAtWork(work.now, line: work.line)
         }
         guard startingSince != nil || activeRun != nil else { return nil }
-        return MascotAtWork(.typing, line: .none, allowsWords: true)
+        return MascotAtWork(.typing, line: .none)
     }
 
     /// Whether the header is Dot's own, with the mascot over its name: only that one stands on the chat with no band under
@@ -2218,12 +2217,8 @@ struct ChatScreen: View {
         }
         if stopping, activeRun != nil { return String(localized: "Stopping…", comment: "Helper state: the owner pressed Stop and it has not ended yet") }
         switch phase {
-        case .waitingOnYou:
-            // An open ask card names the wait itself; the title keeps the bot and the Mac instead (item 3586).
-            if asksOpen {
-                return [workerName, model.macName].compactMap { $0 }.joined(separator: " · ")
-            }
-            return ChatStatus.waitingOnYou.word
+        // That the chat waits on the owner stands in it, on the ask itself (items 3586 and 4236): the title keeps the bot and
+        // the Mac.
         case .working: return ChatStatus.working.word
         case .starting: return ChatStatus.starting.word
         case .failed: return ChatStatus.failed.word

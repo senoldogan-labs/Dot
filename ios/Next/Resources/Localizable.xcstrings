@@ -2169,6 +2169,17 @@
         }
       }
     },
+    "A helper asks": {
+      "comment": "Ask dock: over a helper's question that has no topic",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yardımcı soruyor"
+          }
+        }
+      }
+    },
     "A helper did not read your message": {
       "comment": "Remote notification: fixed words shown by iOS",
       "extractionState": "manual",
@@ -29185,17 +29196,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Son zamanlarda kullanıldı"
-          }
-        }
-      }
-    },
-    "User input needed": {
-      "comment": "Ask dock header: Dot waits for the owner's answer",
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cevap bekliyor"
           }
         }
       }

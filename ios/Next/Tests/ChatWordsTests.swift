@@ -128,8 +128,8 @@ final class ChatWordsTests: XCTestCase {
 
     /// Item 3802: the line under a chat's name says the work, unless the chat below says it better; else who it is.
     func testTheHeadersLineSaysTheWorkElseWhoTheBotIs() throws {
-        let writing: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: true)
-        let kept: MascotAtWork = MascotAtWork(.writing, line: .none, allowsWords: false)
+        let writing: MascotAtWork = MascotAtWork(.writing, line: .none)
+        let kept: MascotAtWork = MascotAtWork(.waitingForYou, line: .none)
         XCTAssertEqual(headerLine(atWork: writing, team: nil, role: "Finds leads"), writing.words)
         XCTAssertEqual(headerLine(atWork: kept, team: nil, role: "Finds leads"), "Finds leads")
         XCTAssertEqual(headerLine(atWork: nil, team: ["Scout"], role: "Your assistant"), "Scout")
