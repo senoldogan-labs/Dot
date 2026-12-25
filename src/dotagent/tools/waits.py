@@ -297,7 +297,7 @@ def _command_check(args: WaitArgs, ctx: ToolContext, command: str) -> Check:
         if len(shown) > _SEEN_CHARS or window.dropped:
             known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
             cards: tuple[str, ...] = await asyncio.to_thread(all_held_values)
-            shown = mask_held(window.render_without((*known, *cards)).strip(), known, cards)
+            shown = (await asyncio.to_thread(window.render_without, known, cards)).strip()
         tail: str = truncate_middle(shown, _SEEN_CHARS)
         head: str = f"exit {code}" if exited else f"timed out after {_minutes(limit_s)}"
         return held, f"{head}{': ' + tail if tail else ''}", untrusted

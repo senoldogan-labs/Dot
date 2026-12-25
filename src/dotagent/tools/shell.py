@@ -16,7 +16,7 @@ from dotagent.config import ShellConfig
 from dotagent.core.errors import PolicyDenied, ToolExecutionError
 from dotagent.core.logs import get_logger
 from dotagent.core.runenv import RUN_ID_MARKER, RUN_SHELL_MARKER
-from dotagent.core.text import mask_cut_fragment, mask_held, truncate_middle
+from dotagent.core.text import mask_held, mask_held_at_cut, truncate_middle
 from dotagent.policy.paths import classify_path, expand_path
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON, ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag
@@ -169,13 +169,13 @@ class OutputWindow:
     def render(self) -> str:
         """The start and the end, with what between them is not shown counted: what a wait reads, bounded as it was
         before item 4058 however much was kept whole."""
-        return self.render_without(())
+        return self.render_without((), ())
 
-    def render_without(self, secrets: tuple[str, ...]) -> str:
-        """:meth:`render`, with no piece of one of ``secrets`` where the middle was cut out (item 4112): the masking of
-        whole values that comes after cannot see it."""
+    def render_without(self, known: tuple[str, ...], held: tuple[str, ...]) -> str:
+        """:meth:`render`, with no secret Dot holds and no value the chats' cards hold in it, whole or as the piece that
+        stands where the middle was cut out (items 4112 and 4235)."""
         if self._whole is not None and len(self._whole) <= _HEAD_BYTES + _TAIL_BYTES:
-            return self._whole.decode("utf-8", errors="replace")
+            return mask_held(self._whole.decode("utf-8", errors="replace"), known, held)
         omitted: int = self.dropped
         head, tail = self.retained_parts()
         if self._whole is not None:
@@ -183,8 +183,8 @@ class OutputWindow:
             head = self._whole[:_HEAD_BYTES].decode("utf-8", errors="replace")
             tail = self._whole[-_TAIL_BYTES:].decode("utf-8", errors="replace")
         assert tail is not None
-        start: str = mask_cut_fragment(head, secrets, at_start=False)
-        end: str = mask_cut_fragment(tail, secrets, at_start=True)
+        start: str = mask_held_at_cut(head, known, held, at_start=False)
+        end: str = mask_held_at_cut(tail, known, held, at_start=True)
         return f"{start}\n[... {omitted} bytes omitted ...]\n{end}"
 
     def retained_parts(self) -> tuple[str, str | None]:
@@ -315,7 +315,7 @@ async def _longer_than_a_result(header: str, output: OutputWindow, ctx: ToolCont
     known: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
     held: tuple[str, ...] = await asyncio.to_thread(all_held_values)
     if not ctx.keep_long_output:
-        return f"{header}\n{output.render_without((*known, *held)).strip()}"
+        return f"{header}\n{(await asyncio.to_thread(output.render_without, known, held)).strip()}"
     head, tail = output.retained_parts()
     return await asyncio.to_thread(
         _long_result, header, head, tail, output.dropped, ctx.workspace, fetched, ctx.output_chars, known, held
@@ -352,9 +352,8 @@ def _long_result(
     if tail is None:
         masked: str = mask_held(head, known, held).strip()
     else:
-        secrets: tuple[str, ...] = (*known, *held)
-        masked_head: str = mask_cut_fragment(mask_held(head, known, held), secrets, at_start=False)
-        masked_tail: str = mask_cut_fragment(mask_held(tail, known, held), secrets, at_start=True)
+        masked_head: str = mask_held_at_cut(head, known, held, at_start=False)
+        masked_tail: str = mask_held_at_cut(tail, known, held, at_start=True)
         masked = f"{masked_head}\n[... {dropped} bytes omitted ...]\n{masked_tail}".strip()
     if len(header) + 1 + len(masked) <= output_chars:
         return f"{header}\n{masked}"
