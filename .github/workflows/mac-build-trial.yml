@@ -1,0 +1,50 @@
+# A trial, never to be merged: what makes the iPhone app's and its engine's builds shorter on GitHub's Intel Macs.
+name: mac build trial
+on:
+  push:
+    branches: [chore/mac-build-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-build-trial
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.what }} ${{ matrix.ways }}
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { what: engine, ways: "plain index whole threads bare plain" }
+          - { what: app, ways: "plain whole" }
+          - { what: app, ways: "small plain" }
+          - { what: app, ways: "plain bare nodylib" }
+    env:
+      WAYS: ${{ matrix.ways }}
+      WHAT: ${{ matrix.what }}
+      XCODE: "26.6"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+      - name: XcodeGen
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: The builds
+        run: |
+          read -ra ways <<<"$WAYS"
+          bash "measure/$WHAT.sh" "${ways[@]}"
