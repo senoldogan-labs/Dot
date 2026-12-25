@@ -995,7 +995,7 @@ final class ChatUITests: XCTestCase {
     /// status with a fold button, so the bubble must then be visible to the test, not just hidden from accessibility.
     @MainActor
     func testTheLiveLineReplacesTheTypingBubble() {
-        let app = launch("n2-thinking", defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-toolCallMode", "hideAll"])
+        let app = launch("n2-thinking", defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-toolCallMode", "hideAll", "-responseStreaming", "YES"])
         let line = app.buttons["work.line"]
         let typing = app.descendants(matching: .any)["chat.typing"]
         XCTAssertTrue(line.waitForExistence(timeout: 10))
@@ -1053,7 +1053,7 @@ final class ChatUITests: XCTestCase {
     /// Item 2240: with the steps opened from the live line while the model thinks, the stream's "Thinking" row stands
     /// alone; the line under it only folds the steps back (the owner's shot of two "Thinking" rows, 2026-11-30).
     func testWithTheStepsOpenTheThinkingIsSaidOnce() {
-        let app: XCUIApplication = launch("n2-thinking", defaults: ["-toolCallMode", "hideAll"])
+        let app: XCUIApplication = launch("n2-thinking", defaults: ["-toolCallMode", "hideAll", "-responseStreaming", "YES"])
         let line: XCUIElement = app.buttons["work.line"]
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         let thinkingLine: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Thinking"), object: line)
@@ -1071,6 +1071,38 @@ final class ChatUITests: XCTestCase {
         again.tap()
         let back: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Thinking"), object: again)
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 3), .completed, "folded, the line says the work again")
+    }
+
+    /// Item 4268: opening the steps with streaming off never hides the only sign of thinking.
+    @MainActor
+    func testWithStreamingOffTheOpenStepsKeepOneThinkingLine() {
+        let app = launch("n2-thinking", defaults: ["-DotNextBotChat", "YES", "-showMascot", "YES", "-developerMode", "NO",
+                                                    "-toolCallMode", "hideAll", "-responseStreaming", "NO"])
+        let line = app.buttons["work.line"]
+        let stored = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                                        "thought.row", "Thought: Compare the calendar")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertEqual(line.label, "Thinking")
+        XCTAssertFalse(stored.exists, "the steps start folded")
+        line.tap()
+        XCTAssertTrue(stored.waitForExistence(timeout: 5), "the steps really opened")
+        let opened = app.buttons["work.line"]
+        XCTAssertEqual(opened.label, "Thinking")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Thinking")).count, 1, "one Thinking row, the live line's")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "thought.row", "Thinking")).firstMatch.exists,
+                       "no live thought row")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Which of the two free afternoons")).firstMatch.exists,
+                       "no words of the live thought")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.typing"].exists, "no dots beside the live line")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "thinking-open-quiet"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let jump = app.buttons["chat.scrollToBottom"]
+        if !opened.isHittable, jump.exists { jump.tap() }
+        opened.tap()
+        XCTAssertTrue(stored.waitForNonExistence(timeout: 5), "a second tap folds the steps back")
+        XCTAssertEqual(app.buttons["work.line"].label, "Thinking")
     }
 
     /// Item 4019: with the shipped defaults (Show steps on, tool calls Hide all), and once with Fold steps off, the

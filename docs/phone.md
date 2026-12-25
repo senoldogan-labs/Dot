@@ -884,7 +884,8 @@ it is at, in the same words, else the bot's role or the group's bots (item 3802)
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
 follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again, but not while a call or a helper is at work, whose own row moves, nor in developer mode's telling, which
-keeps its live line. Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
+keeps its live line. With **Response streaming** off, the live line goes on saying that Dot thinks with the steps open
+(item 4268). Settings › Chat › **Show Dot in chats** turns off the mascot and its typing bubble, brings the pill back,
 and leaves the live line in place. Settings › Chat › **Moving faces** (item 3548, on until turned off, kept on this
 phone alone and never sent to the Mac) holds the mascot and every bot's face still while it is off, as Reduce Motion
 does; Reduce Motion holds them still whatever the switch says.

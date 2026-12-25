@@ -87,6 +87,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testTheLiveLineReplacesTheTypingBubble",
         "testAfterTheFirstMessageTheHeaderHoldsTheMascot",
         "testWithTheStepsOpenTheThinkingIsSaidOnce",
+        "testWithStreamingOffTheOpenStepsKeepOneThinkingLine",
         "testTheApprovedAndWorkingTimeLinesShowWithTheirSwitchesOn",
         "testTheWaitingLineNamesItsCommandAndOpensItInPlace",
         "testStepsOpenedFromTheLiveLineFoldBackWhenTheRunEnds",
