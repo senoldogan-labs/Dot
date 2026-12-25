@@ -986,6 +986,8 @@ struct HomeList: View {
                 HiddenRowLabel(count: hidden, face: 44, spacing: Space.m).padding(.horizontal, Space.gutter)
             }
             .buttonStyle(RowPressStyle())
+            // Clear of the fade over the floating bar, which took the foot of large letters.
+            .padding(.bottom, FootFade.rise)
             .accessibilityIdentifier("home.hidden")
         }
     }
