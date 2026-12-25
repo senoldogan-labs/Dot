@@ -1435,7 +1435,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             chat.session_id,
             instruction_entries(
                 prompt_sections(inputs),
-                free_mode_line(runtime),
+                free_mode_line(runtime, agent.opening.picks.plan_first),
                 harness_text(door.name, [spec.name for spec in door.specs], directory),
             ),
         )

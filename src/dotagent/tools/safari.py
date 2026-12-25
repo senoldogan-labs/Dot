@@ -328,7 +328,7 @@ def _refuse_unread(step: SafariStep, item: PageElement | None) -> None:
     role: str = item.role if _ROLES.fullmatch(item.role) else "control"
     raise ToolInputError(
         f"{item.ref} is a {role} {why}, so Dot does not press it in the owner's Safari: look at "
-        "it with desktop_snapshot of Safari, or open the page in Dot's Chrome (browser_open)",
+        "it in Safari itself, or open the page in Dot's Chrome",
         {"ref": item.ref, "role": role},
     )
 
@@ -563,7 +563,7 @@ def _open_tool() -> RegisteredTool:
             "Open an address in the owner's own Safari, where they are signed in and Safari's AutoFill holds their "
             "passwords, and return the page as elements with refs and its text. The first open of a chat takes a new "
             "window, which later opens load again; a tab of the owner's is never loaded over. Use Safari when the "
-            "owner's session or Safari itself is needed; Dot's Chrome (browser_open) otherwise. " + _REF_HELP
+            "owner's session or Safari itself is needed; Dot's Chrome otherwise. " + _REF_HELP
         ),
         args_model=OpenArgs,
         modes=ALL_MODES,

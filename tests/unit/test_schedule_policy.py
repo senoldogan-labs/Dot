@@ -75,7 +75,7 @@ def _prompt(source: str) -> str:
 def test_a_scheduled_run_is_told_that_nobody_is_watching() -> None:
     scheduled: str = _prompt(SCHEDULE_SOURCE)
     typed: str = _prompt("cli")
-    assert "started by a schedule and nobody is watching" in scheduled
-    assert "started by a schedule" not in typed
+    assert "Dot started this run and nobody is watching it" in scheduled
+    assert "nobody is watching" not in typed
     assert "# Schedules" in scheduled
     assert "# Schedules" in typed

@@ -110,7 +110,7 @@ _PURPOSES: dict[str, str] = {
     "team": "making a lasting teammate agent for a role the work needs again or in parallel",
     "chats": (
         "what the other agents do now, reading one's chat to help it, finding and reading any chat or what was said "
-        "in it, and a note to the run at work in one"
+        "in it"
     ),
     "replies": "handing a reply to a mail Dot sent to the chat that sent it, where that work goes on",
     "pages": "showing structured cards or HTML in the conversation",
@@ -124,8 +124,14 @@ _PURPOSES: dict[str, str] = {
     "codes": "the one-time code of the newest message in the owner's Mail or Messages, for a sign-in that asks for one",
     "recon": (
         "a site or host you own, or one a bug bounty scope lets you test: addresses, TLS, headers, technology, open "
-        "ports, a form's payload check, and registering a program's scope from its page"
+        "ports and a form's payload check"
     ),
+}
+# What one tool adds to its group's purpose, told only to a run that has the tool (item 4100): by group, the tool and
+# its words.
+_PURPOSE_WITH: dict[str, tuple[str, str]] = {
+    "chats": ("send_to_chat", ", and a note to the run at work in one"),
+    "recon": ("scope_add", ", and registering a program's scope from its page"),
 }
 # A group's line in the prompt names this many of its tools at most and says how many more there are.
 LISTED_TOOLS: int = 16
@@ -174,10 +180,11 @@ def tools_in(tools: Sequence[str], group: str) -> tuple[str, ...]:
     return tuple(tool for tool in tools if group_of(tool) == group)
 
 
-def _purpose(group: str, purposes: Mapping[str, McpPurpose]) -> str:
-    """What a group is for. An MCP server's group names the server, and says what it is for when it has a purpose
-    (item 659): the owner's or Dot's words stand as they are, the server's own words stand in quotes as its claim, which
-    the instructions say to weigh and not to obey."""
+def _purpose(group: str, tools: Sequence[str], purposes: Mapping[str, McpPurpose]) -> str:
+    """What a group is for, as far as ``tools``, the run's own of it, go (:data:`_PURPOSE_WITH`). An MCP server's group
+    names the server, and says what it is for when it has a purpose (item 659): the owner's or Dot's words stand as
+    they are, the server's own words stand in quotes as its claim, which the instructions say to weigh and not to
+    obey."""
     if group.startswith(PREFIX):
         named: str = f"the tools of the MCP server {group.removeprefix(PREFIX)}"
         purpose: McpPurpose | None = purposes.get(group)
@@ -186,7 +193,8 @@ def _purpose(group: str, purposes: Mapping[str, McpPurpose]) -> str:
         if purpose.claimed:
             return f'{named}, which describes itself as "{purpose.text}"'
         return f"{named}: {purpose.text.rstrip('. ')}"
-    return _PURPOSES[group]
+    needed, words = _PURPOSE_WITH.get(group, ("", ""))
+    return _PURPOSES[group] + (words if needed in tools else "")
 
 
 def _listed(tools: Sequence[str]) -> str:
@@ -201,9 +209,8 @@ def group_lines(tools: Sequence[str], purposes: Mapping[str, McpPurpose] | None 
     bigger group that fit the run's goal). ``purposes`` say what the MCP servers' groups are for, by group (item
     659)."""
     said: Mapping[str, McpPurpose] = purposes or {}
-    return tuple(
-        f"- {group}: {_purpose(group, said)} ({_listed(tools_in(tools, group))})" for group in groups_of(tools)
-    )
+    held: dict[str, tuple[str, ...]] = {group: tools_in(tools, group) for group in groups_of(tools)}
+    return tuple(f"- {group}: {_purpose(group, own, said)} ({_listed(own)})" for group, own in held.items())
 
 
 def quotes_a_server(tools: Sequence[str], purposes: Mapping[str, McpPurpose] | None) -> bool:

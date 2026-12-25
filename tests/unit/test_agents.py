@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from dotagent.agent.bounds import AGENT_CORE_TOOLS
-from dotagent.agent.prompt import AgentBrief, build_system_prompt, collect_prompt_inputs
+from dotagent.agent.prompt import AgentBrief, _agent_section, build_system_prompt, collect_prompt_inputs
 from dotagent.agent.templates import TEMPLATES
 from dotagent.core.errors import InvalidValueError
 from dotagent.core.paths import agent_folder
@@ -99,6 +99,17 @@ def test_the_prompt_names_the_agents_own_folder_and_a_teammate_has_none(tmp_path
     )
     assert f"Your own folder is {folder}: your runs alone use it." in _prompt(agent)
     assert "Your own folder" not in _prompt(agent.model_copy(update={"folder": ""}))
+
+
+def test_a_bot_that_cannot_list_its_folder_is_still_told_where_it_is() -> None:
+    """Item 4100: a bot narrowed to reading and writing files keeps its next run's files in its own folder; only the
+    word on listing it goes."""
+    agent: AgentBrief = AgentBrief(
+        name="Clerk", role="Keeps a list", instructions="", made_by_dot=False, team="", folder="/work/agents/agt_abc"
+    )
+    narrowed: str = _agent_section(agent, ["read_file", "write_file"])
+    assert "Your own folder is /work/agents/agt_abc: your runs alone use it. Before you start, read what" in narrowed
+    assert "list it and read what" in _agent_section(agent, ["read_file", "find_files"])
 
 
 def test_the_templates_keep_their_files_in_the_agents_folder() -> None:

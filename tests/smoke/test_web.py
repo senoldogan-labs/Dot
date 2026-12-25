@@ -318,7 +318,7 @@ async def test_failures_are_reported_with_a_way_forward(runtime: Runtime, site: 
     assert forbidden.is_error
     assert forbidden.untrusted
     assert "HTTP 403" in forbidden.text
-    assert "browser_open" in forbidden.text
+    assert "a browser tool" in forbidden.text
     missing, _ = await _call(runtime, "web_fetch", {"url": f"{site}/missing"})
     assert missing.is_error
     assert "HTTP 404" in missing.text

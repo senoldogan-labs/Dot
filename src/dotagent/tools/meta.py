@@ -376,6 +376,12 @@ def _ask_user_tool() -> RegisteredTool:
         asked: tuple[str, str] | None = secret_asked(args.question)
         if asked is not None:
             what, name = asked
+            if ctx.run_tools is not None and ASK_SECRET_TOOL not in ctx.run_tools:
+                return fail(
+                    f"This question asks the user for {what}, and a question is written in the chat and kept with "
+                    "the run: no secret goes in a message, and this run has no card to ask for one with. Use "
+                    "ask_user only when the answer is no secret."
+                )
             return fail(_SECRET_QUESTION_REFUSED.format(what=what, name=name))
         await _replace_asked_again(args.question, ctx)
         options: list[QuestionOption] = args.options or []
@@ -411,6 +417,11 @@ def _ask_user_tool() -> RegisteredTool:
             # run wrote and a page it read may have written (item 2610).
             ctx.gate.add_words(answer_words(options, outcome.note))
             return ok(answered(options, outcome.note)).model_copy(update={"owner_question_shown": True})
+        if ctx.mode == "chat" or (ctx.run_tools is not None and FINISH_TOOL not in ctx.run_tools):
+            return ok(
+                f"The user did not answer ({outcome.status}). Decide with your best judgement, or end your reply "
+                "with each decision you need."
+            )
         return ok(
             f"The user did not answer ({outcome.status}). Decide with your best judgement, or call finish with each "
             "decision you need in its questions."
@@ -424,8 +435,7 @@ def _ask_user_tool() -> RegisteredTool:
             "In a run nobody watches the question is always left for the user. Ask only when judgement says so: the "
             "request leads to materially different outcomes, a wrong guess would waste real work, and neither memory "
             "nor the conversation settles it. A clear request, small talk or a choice you can make yourself is never "
-            "asked about. A question that asks for a secret (a password, a key, a code from their phone) is refused: "
-            "ask_secret is the card for those."
+            "asked about. A question that asks for a secret (a password, a key, a code from their phone) is refused."
         ),
         args_model=AskUserArgs,
         modes=ALL_MODES,

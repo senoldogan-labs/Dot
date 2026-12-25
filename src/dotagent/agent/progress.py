@@ -399,7 +399,9 @@ def restriction_for(rung: Rung, can_ask: bool) -> frozenset[str] | None:
             plan: frozenset[str] = frozenset({UPDATE_PLAN_TOOL, MARK_PLAN_STEP_TOOL, FINISH_TOOL})
             return plan | {ASK_USER_TOOL} if can_ask else plan
         case "ask":
-            return frozenset({ASK_USER_TOOL, FINISH_TOOL})
+            # The ladder only reaches this rung when the run may ask; a run offered no ask_user is never
+            # restricted to it (item 4100).
+            return frozenset({ASK_USER_TOOL, FINISH_TOOL}) if can_ask else frozenset({FINISH_TOOL})
         case "nudge" | "consult" | "stop":
             return None
 
@@ -409,7 +411,7 @@ def nudge_note(alert: Alert) -> str:
         f"[system note] Progress check: {alert.detail} Stop doing that. Say to yourself what you expected and what you "
         "got instead, then change the approach: another tool, other arguments, or another way to verify. If you are "
         "waiting for something that takes time, wait once with a longer command instead of checking again and again. "
-        "If the goal is impossible or blocked, call finish and explain why."
+        "If the goal is impossible or blocked, end with why."
     )
 
 
@@ -417,8 +419,8 @@ def replan_note(alert: Alert, can_ask: bool) -> str:
     asking: str = ", ask the user one concrete question" if can_ask else ""
     return (
         f"[system note] Progress check: {alert.detail} You were told to change your approach and it did not help. "
-        f"For this one step you can only plan{asking} or finish. Write down what you tried and why it failed, what you "
-        "know now and a different plan (update_plan, mark_plan_step), or call finish with what you have and what is "
+        f"For this one step you can only plan{asking} or end. Write down what you tried and why it failed, what you "
+        "know now and a different plan (update_plan, mark_plan_step), or end with what you have and what is "
         "missing."
     )
 
@@ -426,8 +428,8 @@ def replan_note(alert: Alert, can_ask: bool) -> str:
 def ask_note(alert: Alert) -> str:
     return (
         f"[system note] Progress check: {alert.detail} You have been warned several times. For this one step you can "
-        "only ask the user or finish. Ask ONE concrete question, with wait, whose answer would let you go on (what you "
-        "need and what you tried), or call finish with what you have and what is missing."
+        "only ask the user or end. Ask ONE concrete question, with wait, whose answer would let you go on (what you "
+        "need and what you tried), or end with what you have and what is missing."
     )
 
 

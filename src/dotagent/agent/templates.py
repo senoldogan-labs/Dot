@@ -559,8 +559,7 @@ TEMPLATES: tuple[AgentTemplate, ...] = (
             "data.",
             "Walk the steps in Dot's Chrome: sign up, sign in, the main flow, the settings, and what the last "
             "release changed. Note each step, what you expected, what you saw, with a screenshot.",
-            "Where a code or a password is needed, ask the owner for it with ask_user, with wait, and say which one; "
-            "never guess one, and never write it to a file, a note or the report.",
+            "Never guess a code or a password, and never write one to a file, a note or the report.",
             "Say pass or fail for each step, and for a fail the fewest steps that show it, the exact error and the "
             "screenshot.",
             "Compare with the last walk in qa-<date>.json in your folder: what shipped, what got unshipped, what "
