@@ -39,6 +39,9 @@ public struct RunTimeline: Codable, Sendable, Equatable {
     /// How far the stream has come while events are missing between it and the newest ones, which a view brought first
     /// (item 4248); `nil` when none is.
     private var missingAfter: Int?
+    /// The first event a cut view brought of a run at rest of which nothing was held (item 4252): one the stream sends
+    /// from before it says that the stream does send the run. Not kept in the copy: by then the stream has begun or not.
+    private var tailFrom: Int?
     private(set) var replyBounds = StoredReplyBounds()
 
     private enum CodingKeys: String, CodingKey { case events, ids, missingAfter }
@@ -68,20 +71,22 @@ public struct RunTimeline: Codable, Sendable, Equatable {
 
     /// The timeline once the stream sent `id`: nothing up to it is missing.
     public func followed(to id: Int) -> RunTimeline {
-        guard let missingAfter, id > missingAfter else { return self }
+        guard missingAfter.map({ id > $0 }) ?? tailFrom.map({ id < $0 }) ?? false else { return self }
         var next: RunTimeline = self
         next.missingAfter = id < newest ? id : nil
+        next.tailFrom = nil
         return next
     }
 
     /// The timeline that a view's newest events, `brought`, were added to, whose cursor was `held` before; `cut` when the
     /// view left out older ones of the run. Those that begin past `held` leave the cursor there: what lies between has yet
-    /// to come. Of a run at rest of which nothing was held the stream sends nothing, so nothing is waited for.
+    /// to come. Of a run at rest of which nothing was held the stream sends nothing, so nothing is waited for, unless the
+    /// run was at work when the stream opened (`tailFrom`).
     public func taking(_ brought: [EventRecord], cut: Bool, after held: Int, atWork: Bool) -> RunTimeline {
         guard let first: EventRecord = brought.first, let last: EventRecord = brought.last else { return self }
-        guard cut, first.id > held, held > 0 || atWork || missingAfter != nil else { return followed(to: last.id) }
+        guard cut, first.id > held else { return followed(to: last.id) }
         var next: RunTimeline = self
-        next.missingAfter = held
+        if held > 0 || atWork || missingAfter != nil { next.missingAfter = held } else { next.tailFrom = first.id }
         return next
     }
 
