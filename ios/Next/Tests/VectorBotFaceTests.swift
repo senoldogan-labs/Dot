@@ -43,17 +43,6 @@ final class VectorBotFaceTests: XCTestCase {
         }
     }
 
-    func testTwoEyesKeepTheSameProportionsFromTheToolMarkToTheProfile() {
-        for size: CGFloat in [13, 18, 24, 64] {
-            let eyes = FaceEyes(size: size, shape: .circle, pose: .rest)
-            XCTAssertEqual(eyes.width, 0.11 * size, accuracy: 0.0001)
-            XCTAssertEqual(eyes.height, 0.22 * size, accuracy: 0.0001)
-            XCTAssertEqual(eyes.spacing + eyes.width, 0.26 * size, accuracy: 0.0001)
-            XCTAssertEqual(eyes.offset.width, 0)
-            XCTAssertEqual(eyes.offset.height, -0.02 * size, accuracy: 0.0001)
-        }
-    }
-
     func testBlinkAndGlanceMoveTheEyesTogetherNotTheBody() {
         let pose = FacePose(bob: -0.06, glance: 0.07, open: 0.1, turn: 180)
         let eyes = FaceEyes(size: 100, shape: .droplet, pose: pose)

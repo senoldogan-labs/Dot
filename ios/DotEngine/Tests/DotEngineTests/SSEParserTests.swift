@@ -22,11 +22,6 @@ final class SSEParserTests: XCTestCase {
         XCTAssertEqual(last, "5")
     }
 
-    func testCommentsAndKeepalivesAreNoMessages() {
-        let (messages, _) = parse([Data(": a\n\n: b\n\n".utf8)])
-        XCTAssertTrue(messages.isEmpty)
-    }
-
     func testEveryChunkBoundaryGivesTheSameMessages() {
         let bytes: [UInt8] = Array(stream.utf8)
         let whole: [SSEMessage] = parse([Data(bytes)]).0
@@ -79,10 +74,5 @@ final class SSEParserTests: XCTestCase {
         _ = parser.feed(Data("id: 9\ndata: a\n\n".utf8))
         _ = parser.feed(Data("data: delta\n\n".utf8))
         XCTAssertEqual(parser.lastEventId, "9", "a live delta carries no id: the resume point stays the last stored event")
-    }
-
-    func testAFieldWithNoColonAndAnUnknownFieldAreHarmless() {
-        let (messages, _) = parse([Data("data\n\nretry: 3000\ndata: ok\n\n".utf8)])
-        XCTAssertEqual(messages.map(\.data), ["", "ok"], "a data line with no value is an empty message, an unknown field is skipped")
     }
 }

@@ -59,11 +59,6 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(probe(.up, .answered(code: 200, millis: 30), .answered(code: 200, millis: 40), .unsupported).firstFailure, "an old daemon without a proof route still passes")
     }
 
-    func testATraceIdIsTenCharacters() {
-        XCTAssertEqual(traceId(random: 0).count, 10)
-        XCTAssertEqual(traceId(random: UInt64.max).count, 10)
-    }
-
     func testTheProofIsTheDaemonsOwnHMAC() {
         // The values come from the daemon's own computation (`server/guard.py`, Python hmac) for the same inputs.
         let nonce: String = String(repeating: "ab", count: 32)

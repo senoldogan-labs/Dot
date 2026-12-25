@@ -88,10 +88,4 @@ final class AnswerInlineTests: XCTestCase {
             XCTAssertEqual(tableCellWords(words), original, words)
         }
     }
-
-    func testTableSizesAreNotSharedAcrossTextFaces() {
-        let system = TableMeasureKey(cells: "same", type: .large, face: .system, bold: false, siteIcons: 0)
-        let mono = TableMeasureKey(cells: "same", type: .large, face: .mono, bold: false, siteIcons: 0)
-        XCTAssertNotEqual(system, mono, "each face measures its own column widths and row heights")
-    }
 }

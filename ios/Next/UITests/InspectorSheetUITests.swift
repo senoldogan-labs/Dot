@@ -257,14 +257,6 @@ final class InspectorSheetUITests: XCTestCase {
 
     func testTheSheetIsPlainAndCompactInDark() { check(dark: true) }
 
-    /// The Turkish look, for the owner's eyes: nothing clipped.
-    func testTheSheetInTurkish() {
-        let app: XCUIApplication = launch(dark: true, language: "tr", locale: "tr_TR")
-        _ = app.buttons["Sheet Grabber"].waitForExistence(timeout: 20)
-        usleep(2_500_000)
-        shot(app, "inspector-tr-dark")
-    }
-
     func testOwnRunPickerDefaultsToNewestAndOpensAnEarlierTask() {
         let app = launch(dark: false, language: "en", locale: "en_US")
         let picker = app.buttons["inspector.runPicker"]

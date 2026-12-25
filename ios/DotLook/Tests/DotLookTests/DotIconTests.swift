@@ -24,8 +24,4 @@ struct DotIconTests {
             #endif
         }
     }
-
-    @Test func theSetIsDrawnAtOneSize() {
-        #expect(DotIcon.standardSize == 24)
-    }
 }

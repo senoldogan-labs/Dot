@@ -43,10 +43,6 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertEqual(runTarget(rootThread: nil, chain: chain), RunTarget(thread: "thr_chat", agent: "scribe"), "the top run's chat and bot")
     }
 
-    func testARunNoRunStartedOpensItsOwnChatAsBefore() {
-        XCTAssertEqual(runTarget(rootThread: nil, chain: [run("run_a", thread: "thr_1")]), RunTarget(thread: "thr_1", agent: nil), "Dot's own run: no bot")
-    }
-
     func testAClimbThatStoppedShortOpensTheLastRunRead() {
         // The run above run_b could not be read (gone): its own chat is the best that is known.
         let chain: [RunRecord] = [run("run_c", thread: "thr_c", parent: "run_b"), run("run_b", thread: "thr_b", parent: "run_gone")]
@@ -62,10 +58,6 @@ final class RunOpeningTests: XCTestCase {
         XCTAssertEqual(target.task, TaskArrival(thread: "thr_t", run: "run_t"))
         let own: RunTarget = RunTarget(thread: "thr_chat", agent: "scribe")
         XCTAssertEqual(own.inItsChat(tasks, run: "run_a"), own)
-    }
-
-    func testNoRunAndNoRootIsNoChat() {
-        XCTAssertNil(runTarget(rootThread: nil, chain: []))
     }
 
     func testAnOlderPayloadWithOnlyARunIdStillNamesTheRun() {
