@@ -860,14 +860,80 @@ def _delta_sent(event: EventRecord | None) -> None:
         mark_run(event.run_id, FIRST_DELTA_SENT)
 
 
-async def _stored_frames(store: Store, runs: set[str], sent: SentEvents) -> bytes:
-    fresh: list[EventRecord] = [
-        event for event in await stored_events(store, runs, 0, sent.newest) if event.id not in sent
-    ]
-    for event in fresh:
+# How long before its cursor's own event, or before now, an event below the cursor may have been stored and still be
+# sent when a phone connects again (item 4225). Such an event was told after the cursor's: those of a run a ``dotx``
+# command drives are relayed every ``RELAY_S`` (0.5 s, ``agent/manager.py``), while this process tells its own at once.
+# Four such rounds leave room for one that was refused and tried again.
+_TOLD_LATE_S: float = 2.0
+# While a run of the chat goes on, and this long after the last one ended, everything within the slack is sent: a relay
+# that was refused tells an event long after it was stored. What was told cannot decide instead: the bus remembers the
+# last 4,096 ids alone, told is not received, and a restart forgets.
+_JUST_ENDED_S: float = 60.0
+
+
+async def _going_or_just_ended(store: Store, thread_id: str, family: set[str], working: set[str], now: float) -> bool:
+    """Whether a run of the chat, or a helper of one, goes on (``working``: in this process or a ``dotx`` command's) or
+    ended within :data:`_JUST_ENDED_S`. The chat's newest runs and helpers are read beside the ``family`` the stream
+    follows, as a helper that just ended is in no family."""
+    if family & working:
+        return True
+    recent, _ = await store.thread_runs_window(thread_id, MOST_RUNS, None)
+    records: list[RunRecord] = [*recent, *await store.list_thread_helpers(thread_id, MOST_HELPERS)]
+    for run_id in family - {run.id for run in records}:
+        try:
+            records.append(await store.get_run(run_id))
+        except NotFoundError:
+            # Deleted with its chat since the stream named it.
+            continue
+    return any(
+        run.id in working
+        or run.status in WORKING_STATUSES
+        or (run.finished_at is not None and run.finished_at >= now - _JUST_ENDED_S)
+        for run in records
+    )
+
+
+async def _lacking(
+    store: Store,
+    thread_id: str,
+    events: list[EventRecord],
+    cursors: Mapping[str, int],
+    family: set[str],
+    working: set[str],
+) -> list[EventRecord]:
+    """Those of ``events``, read a little behind the ``cursors`` a phone connects with, that it may lack (item 4225):
+    all above a run's cursor, and of the older ones those that may have been told after the cursor's own event
+    (:data:`_TOLD_LATE_S`, :func:`_going_or_just_ended`). A run it named no cursor for comes whole."""
+    now: float = time.time()
+    at_cursor: dict[str, float] = {event.run_id: event.ts for event in events if cursors.get(event.run_id) == event.id}
+
+    def above(event: EventRecord) -> bool:
+        return event.id > cursors.get(event.run_id, 0)
+
+    def told_late(event: EventRecord) -> bool:
+        return event.ts >= min(now, at_cursor.get(event.run_id, now)) - _TOLD_LATE_S
+
+    older: list[EventRecord] = [event for event in events if not above(event) and event.id != cursors[event.run_id]]
+    going: bool = not all(told_late(event) for event in older) and await _going_or_just_ended(
+        store, thread_id, family, working, now
+    )
+    late: set[int] = {event.id for event in older if going or told_late(event)}
+    return [event for event in events if above(event) or event.id in late]
+
+
+async def _unsent(store: Store, runs: set[str], sent: SentEvents) -> list[EventRecord]:
+    return [event for event in await stored_events(store, runs, 0, sent.newest) if event.id not in sent]
+
+
+def _frames(events: list[EventRecord], sent: SentEvents) -> bytes:
+    for event in events:
         sent.add(event)
         _delta_sent(event)
-    return b"".join(encode_event(event) for event in fresh)
+    return b"".join(encode_event(event) for event in events)
+
+
+async def _stored_frames(store: Store, runs: set[str], sent: SentEvents) -> bytes:
+    return _frames(await _unsent(store, runs, sent), sent)
 
 
 async def _change_now(store: Store, thread_id: str) -> tuple[bytes, bool]:
@@ -948,7 +1014,11 @@ async def _opening_frames(
     """The initial stored replay plus ``synchronized`` (or ``thread_changed`` if deleted), and ``deleted``."""
     store: Store = ctx.runtime.store
     family.update(await _members(ctx, thread_id, cursors))
-    frames: bytes = await _stored_frames(store, family, sent)
+    working: set[str] = {*ctx.manager.active_run_ids(), *ctx.manager.elsewhere_run_ids()}
+    lacking: list[EventRecord] = await _lacking(
+        store, thread_id, await _unsent(store, family, sent), cursors, family, working
+    )
+    frames: bytes = _frames(lacking, sent)
     try:
         revision: int = await store.thread_revision(thread_id)
     except NotFoundError:
@@ -1022,7 +1092,9 @@ async def follow_thread(
 ) -> AsyncIterator[bytes]:
     """The chat's stream (module docstring): each run of ``cursors`` from its own cursor (its newest event id the
     client holds), the runs at work from their start, then live events, those of a run of a ``dotx`` command as the
-    daemon relays them. A run that starts in the chat, or that a followed run starts, joins before its next event.
+    daemon relays them. The opening sends a named run's events at or below its cursor only when one may have been
+    told late (:func:`_lacking`, item 4225), so a caught-up phone is sent little again. A run that
+    starts in the chat, or that a followed run starts, joins before its next event.
     The stored events are read again a little behind each run's newest one sent after the bus dropped events (as
     :func:`follow_run` does), so an event may come twice: a client keeps one per id. Ends when the chat is deleted or
     the daemon stops."""
