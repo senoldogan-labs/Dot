@@ -217,7 +217,9 @@ class ActionInfo(FrozenModel):
     for want of proof. ``instead`` is what a run is told to do when the step is refused, where another way to the
     same end is open to it
     (item 4079: a yolo run that read outside content and the main model's check refused it; item 4214: the owner
-    said no to a saved key, and ``replace=true`` asks for a new one)."""
+    said no to a saved key, and ``replace=true`` asks for a new one). ``outside`` is whether the step's own words may
+    be those of content third parties can author although the run's mark is cleared now (item 4266: a skill saved in a
+    chat that read a page), so that yolo's check looks at it, with the switch of that check off too."""
 
     tool: str
     kind: ActionKind
@@ -239,6 +241,7 @@ class ActionInfo(FrozenModel):
     lone_click: bool = False
     said_harmless: bool = False
     instead: str = ""
+    outside: bool = False
 
 
 class Decision(FrozenModel):

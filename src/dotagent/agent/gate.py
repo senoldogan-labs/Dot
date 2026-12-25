@@ -699,8 +699,9 @@ class RunGate:
         # A step the run's mode refuses anyway (a research run's change) is not put to the main model first.
         if (
             self._mode_now() == "yolo"
-            and self._taint_check
-            and self.tainted
+            # A step whose own words may be a page's (a skill, item 4266) is checked with the switch off too: every
+            # mode refused it before.
+            and (info.outside or (self._taint_check and self.tainted))
             and checked_when_tainted(info)
             and mode_gate(info, self._mode) is None
         ):

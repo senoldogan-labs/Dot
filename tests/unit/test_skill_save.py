@@ -1,6 +1,6 @@
 """``skill_save`` (item 893): how the owner told a run to do a kind of work, written as a taught skill every later run
-reads; never from a run that read content others can write, nor in a chat Dot opened on its own, and with no secret
-Dot holds in it. Told again, the skill is rewritten as a new version and the one before is kept."""
+reads; past the gate alone when the chat read content others can write (item 4266), never in a chat Dot opened on its
+own, and with no secret Dot holds in it. Told again, the skill is rewritten as a new version, the one before kept."""
 
 import asyncio
 from pathlib import Path
@@ -11,7 +11,7 @@ import pytest
 
 from dotagent.agent.playbooks import VERSIONS_DIR, list_playbooks, save_said_skill
 from dotagent.agent.review import PlaybookDraft
-from dotagent.core.errors import InvalidValueError
+from dotagent.core.errors import InvalidValueError, ToolExecutionError
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord, ThreadRecord
@@ -37,7 +37,7 @@ class _Store:
     async def opened_by(self, _thread_id: str) -> str | None:
         return self._opened
 
-    async def chat_ever_tainted(self, _thread_id: str) -> bool:
+    async def line_ever_tainted(self, _run_id: str) -> bool:
         return self._chat_tainted
 
 
@@ -113,23 +113,44 @@ def test_told_again_the_skill_is_rewritten_as_a_new_version_and_the_old_one_kept
     assert (folder / VERSIONS_DIR / "1.md").is_file()
 
 
-def test_a_run_that_read_content_others_can_write_saves_no_skill(root: Path) -> None:
-    result: ToolResult = asyncio.run(_call(_ARGS, _context(tainted=True)))
-    assert result.is_error and "no skill was saved" in result.text
-    assert list_playbooks(root) == ()
+@pytest.mark.parametrize(
+    "read",
+    [{"tainted": True}, {"ever": True}, {"chat_tainted": True}],
+    ids=["the run read a page", "the owner's next message cleared the mark", "an earlier run of the chat read one"],
+)
+def test_after_a_page_the_skill_is_the_owners_to_allow_and_is_then_saved(root: Path, read: dict[str, bool]) -> None:
+    """Item 4266: the save was refused in such a chat, and the owner was told to say it all again in another. It is a
+    change of Dot's own files there: the gate asks the owner, or in yolo has the main model check it, with every step
+    in the action, and past the gate the skill is saved."""
+    prepared = asyncio.run(build_skill_save_tool().prepare(_ARGS, _context(**read)))
+    assert (prepared.action.flags, prepared.action.outside) == (("self_change",), True)
+    assert _ARGS["description"] in prepared.action.body
+    assert all(step in prepared.action.body for step in _ARGS["steps"])
+    result: ToolResult = asyncio.run(prepared.run(_context(**read)))
+    assert not result.is_error, result.text
+    [entry] = list_playbooks(root)
+    assert (entry.meta.said, entry.meta.tainted) == (True, False)
 
 
-def test_a_run_whose_taint_the_owners_next_message_cleared_saves_no_skill_either(root: Path) -> None:
-    """The pre-push review: the owner's "go on" clears the run's taint, not the page's words in its context."""
-    result: ToolResult = asyncio.run(_call(_ARGS, _context(tainted=False, ever=True)))
-    assert result.is_error and "no skill was saved" in result.text
-    assert list_playbooks(root) == ()
+def test_a_rewrite_after_a_page_names_the_skill_it_replaces(root: Path) -> None:
+    """The review of item 4266: a page could have one skill rewritten under the name of another kind of work."""
+    prepared = asyncio.run(
+        build_skill_save_tool().prepare({**_ARGS, "replace": "taught-send-invoices"}, _context(tainted=True))
+    )
+    assert "taught-send-invoices" in prepared.action.body
 
 
-def test_a_chat_an_earlier_run_of_which_read_such_content_saves_no_skill(root: Path) -> None:
-    """The pre-push review: the owner's next message starts a clean run, and the page's words are in the chat."""
-    result: ToolResult = asyncio.run(_call(_ARGS, _context(chat_tainted=True)))
-    assert result.is_error and "no skill was saved" in result.text
+def test_nobody_is_asked_about_a_skill_a_chat_of_dots_own_never_saves(root: Path) -> None:
+    prepared = asyncio.run(build_skill_save_tool().prepare(_ARGS, _context(tainted=True, opened=INITIATIVE_SOURCE)))
+    assert prepared.action.flags == ()
+    assert asyncio.run(prepared.run(_context(tainted=True, opened=INITIATIVE_SOURCE))).is_error
+
+
+def test_a_page_read_while_the_save_waited_does_not_slip_past_the_gate(root: Path) -> None:
+    prepared = asyncio.run(build_skill_save_tool().prepare(_ARGS, _context()))
+    assert (prepared.action.flags, prepared.action.outside) == ((), False)
+    with pytest.raises(ToolExecutionError, match="changed while it waited"):
+        asyncio.run(prepared.run(_context(tainted=True)))
     assert list_playbooks(root) == ()
 
 
@@ -158,6 +179,30 @@ async def test_the_store_says_a_chat_read_such_content_once_any_of_its_runs_did(
         )
         await store.add_event(reader.id, "steer", {"text": "a note", "vouches": False, "tainted": True})
         assert await store.chat_ever_tainted(noted.id)
+    finally:
+        await store.close()
+
+
+async def test_a_helper_of_a_chat_that_read_a_page_counts_as_having_read_it(tmp_path: Path) -> None:
+    """The security read of item 4266: the owner's "go on" cleared the parent's mark, so its helper started clean in a
+    chat of its own and saved what a page had said, with no question and no check, in every mode."""
+    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
+    try:
+        chat: ThreadRecord = await store.create_thread("t", "test")
+        own: ThreadRecord = await store.create_thread("helper", "test")
+
+        async def started(thread: str, parent: str | None) -> RunRecord:
+            return await store.create_run(
+                thread, "goal", "chat", "ollama:m", parent, "test", None, "standard", None, "ask", False, None, None
+            )
+
+        reader: RunRecord = await started(chat.id, None)
+        later: RunRecord = await started(chat.id, None)
+        helper: RunRecord = await started(own.id, later.id)
+        assert not await store.line_ever_tainted(helper.id)
+        await store.add_event(reader.id, "tool_result", {"tool": "web_fetch", "ok": True, "tainted": True})
+        assert await store.line_ever_tainted(helper.id) and await store.line_ever_tainted(later.id)
+        assert not await store.chat_ever_tainted(own.id)
     finally:
         await store.close()
 

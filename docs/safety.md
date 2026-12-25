@@ -923,7 +923,10 @@ checks hold for such a run, and neither asks you:
   and goes on with the rest, and the record names the main model. Any other answer, `escalate` too, lets the step run
   as yolo runs it, but for a step too long for the main model to read whole even in parts (more than eight overlapping
   parts, about 82,000 characters), which is refused with how to go on: split it (item 1251; before, it ran unread). A
-  follow or a like is left to the pace of its site. A main model that cannot answer fails the step with its error. `[policy] yolo_taint_check = false` turns the check off.
+  follow or a like is left to the pace of its site. A main model that cannot answer fails the step with its error. `[policy]
+  yolo_taint_check = false` turns the check off, but for a skill saved in a chat that read outside content, or by a
+  helper of such a chat, also once your next message cleared the run's mark (item 4266): it is an instruction to every
+  later run.
 - *No secret out.* In every approval mode, `yolo` too, whatever the preset or your rules say, but free mode (item
   1097, your choice), a run marked untrusted has
   a step refused whose words would send a secret Dot holds out of the Mac: a key read in this process (saved with `dotx

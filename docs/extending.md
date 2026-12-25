@@ -1206,10 +1206,14 @@ saves it with `skill_save` (in the tool group `skills`): its kind, a sentence of
 order, with the values that change as `<name>`. Its header says it was taught "in their own words in a chat" and its
 record `said`; it is the agent's whose run saved it, or Dot's. Told otherwise later, the run rewrites it (`replace`, a
 skill saved so, of its own agent): a new version, the one before kept, its note `revised` with what the owner wrote in
-the run. A run in a chat where any run has read content third parties can author saves none, nor a run in a chat Dot
-opened on its own initiative (a skill is the owner's instruction to every later run), and the secrets Dot holds are
-masked in it. On the Mac, the owner can list it with `dotx playbooks list`. Its trust is the owner's words in a chat none of whose runs has read anything others can write (the owner's "go
-on" after a page clears a run's taint, not the page's words, which the chat's history keeps). A main model that
+the run. In a chat where any run has read content third parties can author, or in a helper of one, its steps may be a page's and not the
+owner's, so there the save counts as a change of Dot's own files (item 4266; the owner's "go on" after a page clears a
+run's taint, not the page's words, which the chat's history keeps): `supervised`, `ask` and `auto` ask the owner, with
+the description, every step and the skill it would replace on the card, and yolo and free mode, which ask nothing, have the main model check the steps
+against what the owner said in the chat (the check of item 525, here with `[policy] yolo_taint_check` off too), whose refusal saves nothing. Saved so, it is the
+owner's word and offered whole, as any taught skill. A run in a chat Dot opened on its own initiative saves none (a skill
+is the owner's instruction to every later run), and the secrets Dot holds are masked in it. The owner sees it under
+Settings › Skills on the iPhone, and on the Mac with `dotx playbooks list`. A main model that
 fails, or a folder that cannot be written, fails the save with why; a written or updated skill leaves a
 `playbook_written` event on the run. A run that read content third parties can author
 (a web page, a message, a result of an MCP server), or whose chat holds such content an earlier run of it read (the
