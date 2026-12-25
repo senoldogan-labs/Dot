@@ -27,9 +27,16 @@ public struct DaemonAPI: Sendable {
 
     static let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "api")
 
-    /// A session for requests: no cache of its own (the engine keeps its store); a read gives up after 10 s of silence.
+    /// The most a request session keeps of the answers the Mac lets it keep, in memory. URLCache keeps one only when it is
+    /// under a twentieth of this, so up to 400 KB: the largest the app reads of a big account, the schedules, is 227 KB.
+    static let keptAnswersBytes: Int = 8_000_000
+
+    /// A session for requests; a read gives up after 10 s of silence. An answer the Mac lets be kept (item 4256) stays in
+    /// this session's memory, never on disk: the Mac is asked every time, and one that did not change is not sent again,
+    /// while the caller is given it whole, as a 200. A new session, so a new pairing, starts with none.
     public static func makeSession() -> URLSession {
         let configuration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = URLCache(memoryCapacity: keptAnswersBytes, diskCapacity: 0)
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 60
         configuration.waitsForConnectivity = false

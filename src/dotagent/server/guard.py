@@ -9,7 +9,8 @@ the port while the daemon was down is sent nothing. A phone's app trades a pairi
 which the guard takes beside the token while the phone is listed (:mod:`dotagent.server.phones`); a phone's key cannot
 make or remove a key (:func:`needs_main_token`). A page that a run showed (``/pages/<id>``) is served
 without the token, to whoever names its id, which cannot be guessed; it runs the run's scripts, so it is sandboxed
-wherever it opens (:data:`PAGE_HEADERS`).
+wherever it opens (:data:`PAGE_HEADERS`). No answer of the API may be kept, but for the reads of a phone that
+:mod:`dotagent.server.unchanged` tags (item 4256).
 """
 
 import asyncio
@@ -35,6 +36,7 @@ from dotagent.mcp.signin import CALLBACK_PATH
 from dotagent.server.callback_page import page_style
 from dotagent.server.phone_routes import PHONE_ROUTES, PhoneAccess, main_token_path, matched_phone_route
 from dotagent.server.phones import PairedPhones
+from dotagent.server.unchanged import KEPT, answered_unchanged
 
 API_ROOT: str = "/api"
 API_PREFIX: str = f"{API_ROOT}/"
@@ -143,8 +145,7 @@ def _main_token_refusal(path: str) -> Refusal:
     )
 
 
-def _declared_phone_refusal(routes: Sequence[BaseRoute], scope: Scope) -> Refusal | None:
-    route: str | None = matched_phone_route(routes, scope)
+def _declared_phone_refusal(route: str | None, path: str) -> Refusal | None:
     if route is None:
         return None
     access: PhoneAccess | None = PHONE_ROUTES.get(route)
@@ -156,7 +157,7 @@ def _declared_phone_refusal(routes: Sequence[BaseRoute], scope: Scope) -> Refusa
             where=_ON_YOUR_MAC,
         )
     if access is PhoneAccess.MAC_AT_GUARD:
-        return _main_token_refusal(str(scope.get("path", "")))
+        return _main_token_refusal(path)
     return None
 
 
@@ -266,7 +267,8 @@ def is_page_path(path: str) -> bool:
 
 def response_headers(path: str) -> tuple[tuple[str, str], ...]:
     """The security headers of the response to ``path``, with how long it may be cached: the API's answers, the pages
-    runs showed and the page a sign-in comes back to never, that page's faces once checked again."""
+    runs showed and the page a sign-in comes back to never (a phone's reads of the API are the exception,
+    :mod:`dotagent.server.unchanged`), that page's faces once checked again."""
     if is_page_path(path):
         return (*PAGE_HEADERS, ("Cache-Control", "no-store"))
     if path == CALLBACK_PATH:
@@ -516,13 +518,17 @@ class LocalGuard:
             self._reach,
             phone,
         )
+        route: str | None = None
         if refusal is None and paired is not None:
-            refusal = _declared_phone_refusal(self._routes, scope)
+            route = matched_phone_route(self._routes, scope)
+            refusal = _declared_phone_refusal(route, path)
         if refusal is None:
             if phone is not None and self._phones is not None:
                 scope.setdefault("state", {})[PHONE_STATE] = phone
                 await self._phones.used(phone, time.time())
                 receive = _ends_when_removed(receive, self._phones.removed(phone), _REQUEST_GONE)
+                if route in KEPT:
+                    secured = _secured(answered_unchanged(scope, send), response_headers(path))
             await self._app(scope, receive, secured)
             return
         # Why a request was turned away, for the owner who wonders why a phone's launcher drew no icon (item 410); the
