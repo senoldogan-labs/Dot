@@ -863,6 +863,8 @@ def _act_tool() -> RegisteredTool:
                 assessed=assessed,
                 others=(),
                 target=_address(ctx),
+                unseen=False,
+                unknown=False,
             ),
             lambda said: ctx.browser.held_back(ctx.thread_id, said),
             text,

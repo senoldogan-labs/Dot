@@ -435,7 +435,8 @@ yolo and free mode are what keep runs off those files.
    modifier) or a line break typed in a text field (a number field too, and Enter on a checkbox or a radio button of a
    form) by the field's name and by the buttons near it that it may press (item 682): those of every level up to the
    form it is in, else up to three levels up, as a chat's Send sits beside its box and a form's Pay a level above a
-   button beside the field. Enter or a line break that names no field goes where the batch last put the focus (a fill, a
+   button beside the field. A step in a frame the last view left out is
+   judged by that frame, read for it (item 4284). Enter or a line break that names no field goes where the batch last put the focus (a fill, a
    click) and is judged there; where the batch named none, or a Tab moved the focus since, it sends what is not known
    and asks as a send. A field whose surroundings show no button is judged by its name alone. In a Mac app a
    heading, a group, a picture and a text, which no click presses by nature, count as paying when their words read as a
