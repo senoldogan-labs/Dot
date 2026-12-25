@@ -46,6 +46,7 @@ channel or of the program in /Applications fails the test that made it.
 A test that tests/quarantine.toml lists still runs, but its failure does not fail the run (tests/quarantine_plugin.py,
 the owner's decision of 2026-12-06): :func:`pytest_configure` registers the plugin with the list."""
 
+import contextlib
 import errno
 import functools
 import http.server
@@ -53,9 +54,13 @@ import importlib.util
 import ipaddress
 import os
 import pwd
+import shutil
 import socket
 import socketserver
-from collections.abc import Awaitable, Callable, Iterator
+import sqlite3
+import sys
+import tempfile
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -271,6 +276,83 @@ def _connection_checks_stay_on_this_mac() -> Iterator[None]:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(reach, "reaches", here_only)
+        yield
+
+
+def _start_as_copy(first: Path, database: Path) -> bool:
+    """Whether ``database`` is a new one, which starts as a copy of ``first`` once that is there."""
+    if database.exists():
+        return False
+    if first.exists():
+        database.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(first, database)
+    return True
+
+
+def _keep_first(database: Path, first: Path) -> None:
+    """A whole copy of the new ``database``, which is open, at ``first``, unless that is there."""
+    if first.exists():
+        return
+    part: Path = first.with_suffix(".part")
+    with contextlib.closing(sqlite3.connect(database)) as source, contextlib.closing(sqlite3.connect(part)) as target:
+        source.backup(target)
+    part.rename(first)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _new_databases_are_copies(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[..., Any] | None]:
+    """The first new database of a run is made as Dot makes one, table by table, and each later one starts as a copy of
+    it (item 4177): it holds no id and no time, and making it took 0.2 s of nearly every test with a store, where a copy
+    opens in 0.03 s. Dot opens the copy as any database that is there: it looks at the version and at each table. A test
+    of how a new database is made asks for one that Dot makes (:func:`databases_made_by_dot`)."""
+    # A run that never loaded the store has none to make, and is not kept waiting for its import.
+    module: ModuleType | None = sys.modules.get("dotagent.store.db")
+    if module is None:
+        yield None
+        return
+    made: Callable[..., Awaitable[Any]] = module.Store.open.__func__
+    first: Path = tmp_path_factory.mktemp("new_database") / "dot.sqlite3"
+
+    async def opened(cls: type, path: Path, image_dir: Path) -> Any:
+        new: bool = _start_as_copy(first, path)
+        store: Any = await made(cls, path, image_dir)
+        if new:
+            _keep_first(path, first)
+        return store
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module.Store, "open", classmethod(opened))
+        yield made
+
+
+@pytest.fixture
+def databases_made_by_dot(
+    monkeypatch: pytest.MonkeyPatch, _new_databases_are_copies: Callable[..., Any] | None
+) -> None:
+    """Every new database of this test is made by Dot, table by table, whatever other tests of the run made."""
+    if _new_databases_are_copies is not None:
+        module: ModuleType = sys.modules["dotagent.store.db"]
+        monkeypatch.setattr(module.Store, "open", classmethod(_new_databases_are_copies))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _the_owners_folders_are_not_searched() -> Iterator[None]:
+    """A runtime searches the folders its sandbox seals for a file with a second name (item 3466). Nearly all of them
+    are the owner's own, 43,000 files on their Mac, and the search took two thirds of the processor's time of each start
+    (item 4180). A test's runtime searches those in the temporary folder alone, where the test's own are; the search
+    itself is tested in ``tests/unit/test_sandbox_profile.py``."""
+    module: ModuleType | None = sys.modules.get("dotagent.runtime")
+    if module is None:
+        yield
+        return
+    search: Callable[[Sequence[Path]], None] = module.refuse_hard_linked
+    temporary: Path = Path(tempfile.gettempdir()).resolve()
+
+    def search_the_tests_own(paths: Sequence[Path]) -> None:
+        search([path for path in paths if path.is_relative_to(temporary)])
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "refuse_hard_linked", search_the_tests_own)
         yield
 
 
