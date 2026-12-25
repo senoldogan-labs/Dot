@@ -351,27 +351,6 @@ func welcomeLanguage(_ locale: Locale) -> String {
     return Locale(identifier: "en").localizedString(forLanguageCode: code) ?? "English"
 }
 
-/// A run's live picture opened from the profile.
-struct LiveCover: Identifiable {
-    let follow: LiveFollow
-    let facts: LiveRunFacts
-    var id: String { facts.run }
-}
-
-/// The run's live screen with Take over, reading the picture while it shows.
-struct LiveCoverScreen: View {
-    let follow: LiveFollow
-    let facts: LiveRunFacts
-    let close: () -> Void
-    @Environment(AppModel.self) private var model: AppModel
-
-    var body: some View {
-        RunLiveScreen(follow: follow, facts: facts, menu: [], close: close)
-            .onAppear { if let api = model.settingsAPI { follow.start(api: api) } }
-            .onDisappear { follow.stop() }
-    }
-}
-
 // MARK: Edit
 
 /// A bot's edit page (item 1963): its avatar, its name, its role, its instructions (item 3515) and what it never does

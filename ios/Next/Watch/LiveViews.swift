@@ -24,6 +24,7 @@ func feedLine(_ state: FeedState, connecting: String, fps: Double, quality: Watc
         }
         if fps >= 1 { parts.append(String(localized: "\(Int(fps.rounded())) fps", comment: "Live picture status: frames a second")) }
         return parts.joined(separator: " · ")
+    case .noPage: return String(localized: "No page is open.", comment: "Live picture: the run's browser has closed its last tab")
     case .reconnecting: return String(localized: "Reconnecting…", comment: "Live picture status: the stream broke and is tried again")
     case .stopped(let reason): return reason
     case .ended: return String(localized: "Task ended.", comment: "Live picture: the run is over, so there is no page to show")
@@ -145,10 +146,11 @@ struct LiveViewer<Foot: View>: View {
     @ViewBuilder let foot: () -> Foot
     @State private var chromeShown: Bool = true
     @State private var hideTask: Task<Void, Never>?
+    /// Whether the window is wider than tall now: the owner turns the phone by hand too, and an iPad's size classes are
+    /// the same both ways round (item 4203).
     @State private var landscape: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver: Bool
-    @Environment(\.verticalSizeClass) private var verticalSizeClass: UserInterfaceSizeClass?
 
     private var live: Bool { state == .live }
 
@@ -179,14 +181,17 @@ struct LiveViewer<Foot: View>: View {
                     .padding(.bottom, Space.s)
             }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
+                > proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { wide in
+            landscape = wide
+        }
         .environment(\.colorScheme, .dark)
         .statusBarHidden(!chromeShown)
         .persistentSystemOverlays(chromeShown ? .automatic : .hidden)
         .onChange(of: live) { _, isLive in if isLive { scheduleHide() } }
-        .onAppear {
-            landscape = verticalSizeClass == .compact
-            if live { scheduleHide() }
-        }
+        .onAppear { if live { scheduleHide() } }
         .onDisappear { hideTask?.cancel() }
     }
 
@@ -216,8 +221,8 @@ struct LiveViewer<Foot: View>: View {
                     ? String(localized: "Rotate to portrait", comment: "Live viewer: turns the picture upright")
                     : String(localized: "Rotate to landscape", comment: "Live viewer: turns the picture on its side, as wide as the screen")
             ) {
-                landscape.toggle()
-                rotateWindow(to: landscape)
+                // The window says which way it is once it has turned; a turn it refuses leaves the button as it was.
+                rotateWindow(to: !landscape)
             }
             if !menu.isEmpty {
                 Menu {
@@ -300,6 +305,14 @@ struct FeedPlaceholder: View {
             }
             .padding(Space.xxl)
             .accessibilityElement(children: .contain)
+        case .noPage:
+            VStack(spacing: Space.m) {
+                Image(systemName: "globe").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)
+                Text(feedLine(state, connecting: connecting, fps: 0, quality: nil))
+                    .textRole(.headline).foregroundStyle(.white)
+            }
+            .padding(Space.xxl)
+            .accessibilityElement(children: .combine)
         case .ended:
             VStack(spacing: Space.m) {
                 Image(systemName: "clock").font(.system(.title2, weight: .medium)).foregroundStyle(.white).accessibilityHidden(true)

@@ -61,6 +61,13 @@ struct LiveRunFacts: Equatable {
     let helper: String?
     /// Every run of the chat that can be followed now, the chat's own first: the full screen switches between them.
     let choices: [LiveCandidate]
+
+    /// The run is over: its last picture stays, with nothing at work and nothing to take over.
+    var ended: LiveRunFacts {
+        LiveRunFacts(
+            run: run, surface: surface, active: false, hold: .free, action: nil, workCall: nil, workWords: nil, helper: helper,
+            choices: [])
+    }
 }
 
 /// The facts of the run of the chat to follow live while it works and uses a browser or the desktop (item 2288): the
@@ -177,9 +184,7 @@ struct LiveFollowModifier: ViewModifier {
             facts = now
         } else if let last = facts, last.active {
             // Ended: the full screen, if open, keeps its last frame and offers nothing to take over.
-            facts = LiveRunFacts(
-                run: last.run, surface: last.surface, active: false, hold: .free, action: nil, workCall: nil, workWords: nil,
-                helper: last.helper, choices: [])
+            facts = last.ended
         }
         if let now, follow?.run != now.run || follow?.surface != now.surface {
             follow?.stop()

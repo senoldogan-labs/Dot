@@ -186,6 +186,21 @@ final class WatchRulesTests: XCTestCase {
         XCTAssertNil(castFrame(of: SSEMessage(event: "opening", data: "{}", id: nil)))
     }
 
+    /// Item 4203: a closed last tab is no page, while a page that stands still (keep-alives only) stays as it is.
+    func testTheCastTellsNoPageApartFromAPageThatStandsStill() {
+        func frame(_ address: String) -> SSEMessage {
+            SSEMessage(event: "frame", data: "{\"url\": \"\(address)\", \"jpeg_b64\": \"/9j/2Q==\"}", id: nil)
+        }
+        let idle: SSEMessage = SSEMessage(event: "cast_idle", data: "{}", id: nil)
+        let first: CastNews = .frame(CastFrame(url: "https://a.example/", jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9])))
+        let second: CastNews = .frame(CastFrame(url: "https://b.example/", jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9])))
+        XCTAssertEqual(castNews(of: [frame("https://a.example/")]), first)
+        XCTAssertEqual(castNews(of: []), .unchanged)
+        XCTAssertEqual(castNews(of: [idle]), .noPage)
+        XCTAssertEqual(castNews(of: [frame("https://a.example/"), idle]), .noPage)
+        XCTAssertEqual(castNews(of: [idle, frame("https://b.example/")]), second)
+    }
+
     func testTheMeterCountsTheLastTwoSeconds() {
         var meter: LiveFrameMeter = LiveFrameMeter(opened: 10)
         XCTAssertNil(meter.firstFrameMs)

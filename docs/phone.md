@@ -1941,7 +1941,8 @@ clock.
 
 Dot Next shows the Mac's screen and a run's browser live, and lets the owner take a run's page over, with these routes:
 
-- **See and use the Mac** (Settings and Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
+- **See and use the Mac** (Settings and Activity, and the Computer row of a bot's profile, which opens a run's live picture with Take over when one of its chats follows one, and follows that chat as the chat's
+  own full screen does, with its asks over the picture, item 4203): `GET /api/screen/live?quality=&notices=1` read as long as the viewer is open, in the format of
   `dotagent/desktop/live.py`, decoded by the phone's own H.264 decoder. `notices=1` (item 3779) adds frames of kind 3
   on the same 13-byte header, never decoded or metered: a black notice whose payload names why the picture is black
   (`locked`, `display_asleep`, `screensaver`, `permission`, `hidden`, `black_unknown`), which the viewer shows instead
@@ -1963,7 +1964,9 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   said in the daemon's words with Try again, and the refusal for no Screen Recording on the Mac (403 with
   `context.reason` `permission`, item 3799) in the black notice's words. The status is shown once: in the header
   while a frame is live, otherwise in the centre placeholder with the full reason; an ended run's centre says
-  "Task ended." The run viewer's menu is announced as Choose run while watched and More while its page is held, the Mac
+  "Task ended.", and a browser whose last tab closed, "No page is open." with no "Live" (the daemon's `cast_idle`; a
+  page that only stands still sends keep-alives and stays live). The rotate button offers the other way round from the
+  window as it is now, turned by hand or by the button. The run viewer's menu is announced as Choose run while watched and More while its page is held, the Mac
   viewer's as Quality, and the picture
   itself is VoiceOver's element (item 3969): it reads the title, the status and the zoom as a percentage, so
   VoiceOver can hear the status on the picture as well as in the header, its hint names the zoom only while watching

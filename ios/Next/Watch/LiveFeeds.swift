@@ -16,6 +16,8 @@ enum FeedState: Equatable, Sendable {
     case idle
     case connecting
     case live
+    /// The run's browser has no page: its last tab closed, and a new one sends pictures on the same stream (item 4203).
+    case noPage
     /// The link broke or the Mac's capture failed; it is tried again by itself.
     case reconnecting(reason: String)
     /// The daemon refused (no Screen Recording, a run that is not active): tried again only on Retry.
@@ -561,8 +563,7 @@ final class CastFeed {
             await self?.show(frame)
         }
         let idle: @Sendable () async -> Void = { [weak self] in
-            guard !Task.isCancelled else { return }
-            await self?.freshness.reset()
+            await self?.showNoPage()
         }
         task = Task { [weak self] in
             var attempt: Int = 0
@@ -623,6 +624,12 @@ final class CastFeed {
         let fps: Double
     }
 
+    private func showNoPage() {
+        guard !Task.isCancelled, task != nil else { return }
+        fps = 0
+        state = .noPage
+    }
+
     private func show(_ frame: Shown) {
         guard !Task.isCancelled, task != nil else { return }
         picture.image = frame.image
@@ -646,11 +653,14 @@ final class CastFeed {
         var meter: LiveFrameMeter = LiveFrameMeter(opened: opened)
         var noted: Double = 0
         for try await chunk in api.screencast(run: run) {
-            let messages: [SSEMessage] = parser.feed(chunk)
-            let lastIdle: Int? = messages.lastIndex { $0.event == "cast_idle" }
-            if lastIdle != nil { await idle() }
-            let frames: ArraySlice<SSEMessage> = messages.suffix(from: (lastIdle ?? -1) + 1)
-            guard let frame: CastFrame = frames.compactMap(castFrame(of:)).last else { continue }
+            let frame: CastFrame
+            switch castNews(of: parser.feed(chunk)) {
+            case .frame(let newest): frame = newest
+            case .noPage:
+                await idle()
+                continue
+            case .unchanged: continue
+            }
             guard let image: UIImage = await UIImage(data: frame.jpeg)?.byPreparingForDisplay() else { continue }
             let now: Double = ProcessInfo.processInfo.systemUptime
             meter = meter.seeing(at: now)
