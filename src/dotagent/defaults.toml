@@ -161,8 +161,8 @@ max_concurrent = 4
 # stay out). command: the opencode program, a path or a name looked up on the login PATH and in Homebrew's folders.
 command = "opencode"
 start_timeout_s = 60.0
-# The server stops once it has served nothing this long, and starts again when needed (about 2 s, 340 MB while up).
-idle_stop_s = 600.0
+# The server stops once it has served nothing this long, and starts again when needed (0.3 to 3 s, 340 MB while up).
+idle_stop_s = 30.0
 # How long the list of free models is kept without asking OpenCode again; OpenCode refreshes its own catalog hourly.
 models_ttl_s = 3600.0
 # A run whose session says nothing for silence_s seconds while no tool works for it and no permission waits on you is

@@ -481,7 +481,7 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   server's environment, when a run needs it (about 2 s), starts it afresh once when it has not
   answered in `start_timeout_s` (60 s; item 1092: a start can hang after reading its config, and the error of a second
   one says what the process was doing and what it wrote), and stops it, with what is left in its process group, after
-  `[providers.opencode] idle_stop_s` (600 s) with nothing to do. When the server ends by itself, what is left in its
+  `[providers.opencode] idle_stop_s` (30 s) with nothing to do. When the server ends by itself, what is left in its
   group is ended too, a run at work or not (item 3908). The menu lists every free model that calls tools, with
   its reasoning levels, as the server lists
   them, kept for an hour (`models_ttl_s`); a server that does not list a run's model is started again once, so that a
