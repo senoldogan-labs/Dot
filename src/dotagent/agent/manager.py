@@ -7561,6 +7561,7 @@ class RunManager:
             # A helper keeps its sends where the run that delegated it does (item 922), and leaves its checks there.
             gate.keep_sends_for(None if parent is None else parent.gate.send_parking)
             gate.leave_checks_for(None if parent is None else parent.gate.check_parking)
+            gate.keep_vault_for(None if parent is None else parent.gate.vault_parking)
             return
         schedule_id: str | None = await self._runtime.store.schedule_of_thread(thread_id)
         parking: Parking | None = parking_for(
@@ -7573,6 +7574,9 @@ class RunManager:
         if source != EVAL_SOURCE:
             gate.keep_sends_for(send_parking(thread_id, schedule_id))
             gate.leave_checks_for(check_parking(self._runtime.config.policy, thread_id, schedule_id))
+            # "May the saved key be used?" is kept too, whatever unanswered says (item 4214), for as long as a
+            # kept step waits.
+            gate.keep_vault_for(check_parking(self._runtime.config.policy, thread_id, schedule_id))
 
     async def _stored_run(self, store_run: Callable[[], Awaitable[RunRecord]]) -> RunRecord:
         """Store a new run with ``store_run`` (:meth:`Store.create_run`). A chat on which the run of a ``dotx`` command

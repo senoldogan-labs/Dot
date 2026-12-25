@@ -187,3 +187,13 @@ def test_a_one_name_card_with_a_long_title_still_has_its_field() -> None:
     fields = [(field.name, len(field.label), field.kind) for field in _card_fields(args)]
 
     assert fields == [("DEMO_TOKEN", 100, "secret")]
+
+
+def test_a_card_of_one_secret_keeps_it_under_the_words_the_card_shows() -> None:
+    """Item 4214: the phone draws such a card's title alone, and the key was kept under the field's own label."""
+    from dotagent.tools.meta import AskSecretArgs, _card_fields
+
+    hidden = {"name": "CF_TOKEN", "label": "Hidden words for other chats"}
+    (field,) = _card_fields(AskSecretArgs.model_validate({"label": "Cloudflare token", "why": "x", "fields": [hidden]}))
+
+    assert (field.name, field.label) == ("CF_TOKEN", "Cloudflare token")

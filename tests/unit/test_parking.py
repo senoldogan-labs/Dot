@@ -100,6 +100,8 @@ def test_a_question_whose_card_shows_all_of_a_step_that_reaches_nobody_may_wait_
 ) -> None:
     assert permit_parkable(_REPORT, _asked("ask", source))
     for tool, kind in (
+        # Item 4214: "may the saved key be used?" shows the whole step on its card, so it may wait too.
+        ("ask_secret", "meta"),
         ("read_file", "read"),
         ("list_dir", "read"),
         ("web_fetch", "network"),

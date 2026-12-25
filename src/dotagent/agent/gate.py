@@ -210,6 +210,11 @@ async def _shown(info: ActionInfo, decision: Decision) -> tuple[ActionInfo, Deci
     return masked_action(info, known), _masked_reason(decision, known)
 
 
+def _with_instead(refusal: str, info: ActionInfo) -> str:
+    """``refusal`` with the other way to the same end that ``info`` leaves open, where it does (item 4214)."""
+    return f"{refusal}. {info.instead}" if info.instead else refusal
+
+
 def _rejection(outcome: ApprovalOutcome) -> str:
     """Why the action did not run, with the note the user gave; an expired approval has no author to quote."""
     note: str = outcome.note.strip()
@@ -434,6 +439,9 @@ class RunGate:
         # the checks they said they are ready to pass now, by site, whose window this run may open.
         self._check_parking: Parking | None = None
         self._ready_checks: dict[str, tuple[CheckToPass, float]] = {}
+        # Where "may the saved key be used?" is kept when nobody answers it (item 4214), whatever [policy]
+        # unanswered says, as a secret card nobody answered stays (item 4040); None where nobody is asked.
+        self._vault_parking: Parking | None = None
 
     @property
     def instructions(self) -> tuple[str, ...]:
@@ -613,6 +621,26 @@ class RunGate:
         """Keep the steps the run hands to the owner that nobody answers in time, as ``parking`` says (item 482); None
         refuses them as before."""
         self._parking = parking
+
+    @property
+    def vault_parking(self) -> Parking | None:
+        """Where this run keeps an unanswered saved-key question (item 4214); a run it delegates keeps its there."""
+        return self._vault_parking
+
+    def keep_vault_for(self, parking: Parking | None) -> None:
+        """Keep "may the saved key be used?" for the owner's yes where ``parking`` says (item 4214), whatever
+        [policy] unanswered says; None for a run that asks nobody (an eval's)."""
+        self._vault_parking = parking
+
+    def _parking_for(self, info: ActionInfo, decision: Decision) -> Parking | None:
+        """Where a question about ``info`` nobody answers is kept: where [policy] unanswered says for a hand-off or a
+        question that may wait for a yes (items 482, 483), and for the use of a saved key always its own place
+        (item 4214), so that question is not dropped with no card left while a secret card stays."""
+        if self._parking is not None and (decision.verdict == "handoff" or permit_parkable(info, decision)):
+            return self._parking
+        if info.tool == "ask_secret" and "vault_fill" in info.flags and permit_parkable(info, decision):
+            return self._vault_parking
+        return None
 
     def taint(self) -> None:
         """Record that the run has read content that third parties can author. A yes the owner gave with a note is let
@@ -1016,7 +1044,10 @@ class RunGate:
             shown, said = await _shown(info, decision)
             await self._emit_policy(shown, said, tainted)
             log.warning("declined_again_refused", run_id=self._run_id, tool=info.tool)
-            raise ApprovalRejected(refusal_text(earlier), {"action": _describe(shown), "note": earlier.note})
+            raise ApprovalRejected(
+                _with_instead(refusal_text(earlier), info),
+                {"action": _describe(shown), "note": earlier.note},
+            )
 
     def _use_noted_yes(self, info: ActionInfo) -> bool:
         """Use the owner's one-time yes with a note when the run repeats that exact step after reading the note (item
@@ -1117,7 +1148,10 @@ class RunGate:
         skipped: ApprovalRecord | None = await self._approvals.skipped(digest, parking)
         if skipped is not None:
             log.warning("skipped_send_refused", run_id=self._run_id, tool=info.tool, approval_id=skipped.id)
-            raise ApprovalRejected(skipped_text(skipped.id), {"action": _describe(shown), "approval_id": skipped.id})
+            raise ApprovalRejected(
+                _with_instead(skipped_text(skipped.id), info),
+                {"action": _describe(shown), "approval_id": skipped.id},
+            )
         kept: Kept | None = await self._approvals.keep(
             self._run_id,
             info.tool,
@@ -1171,7 +1205,7 @@ class RunGate:
         unused and in time, lets this question through once, and is returned (None: neither). Only a run that keeps
         steps reads them, and only for a step it would keep: a refusal and a question the run's reading raised never
         come here. A yolo run keeps its steps too (item 2140), and the one it asks is a payment."""
-        parking: Parking | None = self._parking
+        parking: Parking | None = self._parking_for(info, decision)
         if parking is None:
             return None
         asks: bool = permit_parkable(info, decision)
@@ -1183,7 +1217,10 @@ class RunGate:
             shown, said = await _shown(info, decision)
             await self._emit_policy(shown, said, tainted)
             log.warning("skipped_step_refused", run_id=self._run_id, tool=info.tool, approval_id=skipped.id)
-            raise ApprovalRejected(skipped_text(skipped.id), {"action": _describe(shown), "approval_id": skipped.id})
+            raise ApprovalRejected(
+                _with_instead(skipped_text(skipped.id), info),
+                {"action": _describe(shown), "approval_id": skipped.id},
+            )
         if not asks:
             return None
         allowed: ApprovalRecord | None = await self._approvals.take_permit(digest, parking, time.time())
@@ -1204,14 +1241,11 @@ class RunGate:
         return allowed
 
     async def _keep(
-        self, info: ActionInfo, shown: ActionInfo, decision: Decision, summary: str, severity: str
+        self, info: ActionInfo, shown: ActionInfo, decision: Decision, summary: str, severity: str, parking: Parking
     ) -> ApprovalRejected:
         """Keep the step ``info`` for the owner (items 482, 483), and what the run is told of it: that it did not happen
         and waits for them to do it, or for their yes, or, past the caps of the kept steps, a refusal as before. What is
         kept shows the step as ``shown`` does, and ``summary`` has its secrets masked (item 551)."""
-        parking: Parking | None = self._parking
-        if parking is None:
-            raise RunConflict("this run keeps no step for the owner", {"run_id": self._run_id})
         kept: Kept | None = await self._approvals.keep(
             self._run_id,
             info.tool,
@@ -1428,9 +1462,9 @@ class RunGate:
         # A step handed to the owner, or a question whose card shows all of the step and reaches nobody, is kept for
         # them when nobody answers it (items 482, 483): at once while the owner has left the run's last kept step
         # unanswered and written nothing since, else once its question expires.
-        keeps: bool = self._parking is not None and (decision.verdict == "handoff" or permit_parkable(info, decision))
-        if keeps and self._owner_away:
-            at_once: ApprovalRejected = await self._keep(info, shown, decision, summary, severity)
+        parking: Parking | None = self._parking_for(info, decision)
+        if parking is not None and self._owner_away:
+            at_once: ApprovalRejected = await self._keep(info, shown, decision, summary, severity, parking)
             if isinstance(at_once, ApprovalParked):
                 raise at_once
             # Past the caps of the kept steps it is asked as before, and refused if nobody answers it.
@@ -1438,8 +1472,8 @@ class RunGate:
         outcome: ApprovalOutcome = await self._approvals.request(
             self._run_id, info.tool, summary, severity, self._card_args(info, shown, decision)
         )
-        if keeps and outcome.status == "expired" and outcome.decided_by == TIMEOUT_DECIDER:
-            unanswered: ApprovalRejected = await self._keep(info, shown, decision, summary, severity)
+        if parking is not None and outcome.status == "expired" and outcome.decided_by == TIMEOUT_DECIDER:
+            unanswered: ApprovalRejected = await self._keep(info, shown, decision, summary, severity, parking)
             self._owner_away = isinstance(unanswered, ApprovalParked)
             raise unanswered
         # A message, a post or a release nobody answered in time is kept with its draft for the owner's yes, in every
@@ -1459,7 +1493,9 @@ class RunGate:
             if outcome.status == "denied" and outcome.decided_by in OWNER_DECIDERS and key is not None:
                 kept: Declined = Declined(note=outcome.note.strip(), spoken=len(self._words))
                 self._declined = {**self._declined, key: kept}
-            raise ApprovalRejected(_rejection(outcome), {"action": _describe(shown), "note": outcome.note})
+            raise ApprovalRejected(
+                _with_instead(_rejection(outcome), info), {"action": _describe(shown), "note": outcome.note}
+            )
         if decision.verdict == "handoff" and outcome.payment_allowed:
             # "Allow Dot to do this payment", proven: the step goes through under its allowance (`_bind_payment`).
             return ""
