@@ -6,6 +6,8 @@ import UIKit
 /// that would wait before the pointer moves.
 struct MacTrackpad: UIViewRepresentable {
     let control: any HandControl
+    /// Whether a touch reaches the screen now.
+    let reaches: Bool
     /// The owner moved or clicked with it, so the words on it may go.
     let used: () -> Void
 
@@ -13,12 +15,14 @@ struct MacTrackpad: UIViewRepresentable {
         let view: MacTrackpadView = MacTrackpadView()
         view.control = control
         view.used = used
+        view.say(reaches: reaches)
         return view
     }
 
     func updateUIView(_ view: MacTrackpadView, context: Context) {
         view.control = control
         view.used = used
+        view.say(reaches: reaches)
     }
 }
 
@@ -38,9 +42,20 @@ final class MacTrackpadView: UIView {
         accessibilityTraits = [.allowsDirectInteraction]
         accessibilityIdentifier = "mac.trackpad"
         accessibilityLabel = String(localized: "Trackpad", comment: "VoiceOver: the area that moves the Mac's pointer")
-        accessibilityHint = String(
-            localized: "Slide to move the pointer, tap to click, hold and slide to drag. Slide two fingers to scroll, tap with two to right click.",
-            comment: "VoiceOver hint of the trackpad for the Mac: all its gestures, as the words on it say them")
+    }
+
+    /// The hint names the gestures only while a touch reaches the screen (item 4204), and is left alone while unchanged, so
+    /// that it is not rewritten under VoiceOver's finger.
+    func say(reaches: Bool) {
+        let hint: String =
+            reaches
+            ? String(
+                localized: "Slide to move the pointer, tap to click, hold and slide to drag. Slide two fingers to scroll, tap with two to right click.",
+                comment: "VoiceOver hint of the trackpad for the Mac: all its gestures, as the words on it say them")
+            : String(
+                localized: "Touches do nothing until the picture is live again.",
+                comment: "VoiceOver hint of the trackpad for the Mac while its picture stands still or is black")
+        if accessibilityHint != hint { accessibilityHint = hint }
     }
 
     @available(*, unavailable)

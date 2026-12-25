@@ -42,6 +42,7 @@ struct QueueSheet: View {
     let edit: ((QueuedMessageView) -> Void)?
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     /// The messages taken out here (removed, or started as a task of their own), hidden until the Mac's queue no longer
     /// holds them.
     @State private var leaving: Set<String> = []
@@ -134,8 +135,12 @@ struct QueueSheet: View {
             } else {
                 words(message).accessibilityIdentifier("queue.row")
             }
+            // Whole at the accessibility sizes: two tasks' titles may differ only at their ends (item 4204).
             if let task = task(of: message) {
-                Text(task.title).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(1).padding(.bottom, Space.xs)
+                Text(task.title).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, Space.xs)
             }
             WrappingRow(spacing: Space.xs) {
                 if model.offersQueuedSteer(message, listedIn: thread) { steerButton(message) }
@@ -147,7 +152,7 @@ struct QueueSheet: View {
         .padding(.vertical, Space.xs)
         .background(Tone.card, in: rounded(Radius.section))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Queued \(place + 1) of \(messages.count): \(message.text)", comment: "VoiceOver: a queued message; the arguments are its place, the count and its words"))
+        .accessibilityLabel(named(String(localized: "Queued \(place + 1) of \(messages.count): \(message.text)", comment: "VoiceOver: a queued message; the arguments are its place, the count and its words"), for: message))
         .accessibilityActions {
             if !model.steeringQueued.contains(message.id) {
                 Button(sendNowWords(message)) { model.perform(.sendQueuedNow(thread: message.threadId, message: message.id)) }
@@ -180,6 +185,9 @@ struct QueueSheet: View {
         message.threadId == thread ? nil : view?.tasks?.tasks.first { $0.threadId == message.threadId }
     }
 
+    /// `words` with the title of the task the message waits for: the same words may wait for two tasks.
+    private func named(_ words: String, for message: QueuedMessageView) -> String { namingTarget(words, task(of: message)?.title) }
+
     /// Whether what the message waits for is at work, which **Send now** stops.
     private func atWork(_ message: QueuedMessageView) -> Bool {
         if let task = task(of: message) { return taskPhase(task) == .working }
@@ -203,7 +211,7 @@ struct QueueSheet: View {
         }
         .buttonStyle(ChipButtonStyle())
         .disabled(model.steeringQueued.contains(message.id))
-        .accessibilityLabel(sendNowWords(message))
+        .accessibilityLabel(named(sendNowWords(message), for: message))
         .accessibilityIdentifier("queue.now")
     }
 
@@ -219,7 +227,7 @@ struct QueueSheet: View {
         }
         .buttonStyle(ChipButtonStyle())
         .disabled(model.steeringQueued.contains(message.id) || parting.contains(message.id))
-        .accessibilityLabel(String(localized: "Add to current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"))
+        .accessibilityLabel(named(String(localized: "Add to current task", comment: "Queue sheet: sends a queued message into the running task without stopping it"), for: message))
         .accessibilityIdentifier("queue.steer")
     }
 
@@ -230,6 +238,7 @@ struct QueueSheet: View {
         }
         .buttonStyle(ChipButtonStyle())
         .disabled(parting.contains(message.id) || model.steeringQueued.contains(message.id))
+        .accessibilityLabel(named(String(localized: "Run separately", comment: "Queue sheet: starts a queued message now as a task of its own, beside the one at work"), for: message))
         .accessibilityIdentifier("queue.apart")
         .accessibilityHint(String(localized: "Starts it now as a separate task, beside the one at work", comment: "VoiceOver hint of Run separately in the queue sheet"))
     }

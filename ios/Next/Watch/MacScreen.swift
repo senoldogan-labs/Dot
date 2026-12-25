@@ -94,7 +94,8 @@ struct WatchMacScreen: View {
     var body: some View {
         HandScreen(
             control: control, chrome: chrome, live: pictureIsLive && control.phase != .reconnecting,
-            reconnecting: control.phase == .reconnecting, pictureSize: feed.pictureSize, close: close, giveBack: control.release,
+            reconnecting: control.phase == .reconnecting, reaches: pictureIsLive && control.phase == .on, pictureSize: feed.pictureSize,
+            close: close, giveBack: control.release,
             picture: { picture }, notices: { notice },
             actions: {
                 Button(String(localized: "Spotlight", comment: "Menu while the phone controls the Mac: opens macOS search; Apple's own name")) { control.press(chord: "cmd+space") }

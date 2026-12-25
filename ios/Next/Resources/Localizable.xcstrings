@@ -15069,6 +15069,17 @@
         }
       }
     },
+    "Muted": {
+      "comment": "VoiceOver: a chat's row is muted",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessize alınmış"
+          }
+        }
+      }
+    },
     "My Chrome": {
       "comment": "Browser: the owner's Chrome",
       "localizations": {
@@ -19069,6 +19080,23 @@
         }
       }
     },
+    "Photo %lld of %lld: %@": {
+      "comment": "VoiceOver: one of several photos; the arguments are its number, how many there are and its name",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo %1$lld of %2$lld: %3$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf %lld/%lld: %@"
+          }
+        }
+      }
+    },
     "Photos": {
       "comment": "Gallery tab",
       "localizations": {
@@ -19235,7 +19263,7 @@
       }
     },
     "Pinned": {
-      "comment": "Chat list section: the chats the owner pinned, on top\nLibrary: VoiceOver on a saved file that is pinned\nMemory: a pinned note",
+      "comment": "Chat list section: the chats the owner pinned, on top\nLibrary: VoiceOver on a saved file that is pinned\nMemory: a pinned note\nVoiceOver: a chat's row is pinned",
       "localizations": {
         "tr": {
           "stringUnit": {
@@ -28189,6 +28217,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Araç çubuğu ve yazma alanı · yarı kalın"
+          }
+        }
+      }
+    },
+    "Touches do nothing until the picture is live again.": {
+      "comment": "VoiceOver hint of the trackpad for the Mac while its picture stands still or is black",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görüntü yeniden canlı olana kadar dokunuşlar bir şey yapmaz."
           }
         }
       }

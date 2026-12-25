@@ -516,8 +516,8 @@ struct RunLiveScreen: View {
     private var held: some View {
         let reconnecting: Bool = if case .reconnecting = state { true } else { false }
         return HandScreen(
-            control: follow.control, chrome: chrome, live: state == .live, reconnecting: reconnecting, pictureSize: follow.pictureSize,
-            close: close, giveBack: handBack,
+            control: follow.control, chrome: chrome, live: state == .live, reconnecting: reconnecting, reaches: true,
+            pictureSize: follow.pictureSize, close: close, giveBack: handBack,
             picture: {
                 ZStack {
                     LiveCanvasView(

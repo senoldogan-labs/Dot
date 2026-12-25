@@ -51,6 +51,8 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
     let live: Bool
     /// The link is away for a moment: the trackpad is faint.
     let reconnecting: Bool
+    /// Whether a touch on the trackpad reaches the screen now, which its VoiceOver hint promises or not (item 4204).
+    let reaches: Bool
     let pictureSize: CGSize
     let close: () -> Void
     let giveBack: () -> Void
@@ -199,7 +201,7 @@ struct HandScreen<Picture: View, Notices: View, Actions: View, Choices: View, Ta
                     .textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.center).padding(Space.m)
                     .accessibilityHidden(true)
             }
-            MacTrackpad(control: control, used: { if !padUsed { padUsed = true } })
+            MacTrackpad(control: control, reaches: reaches, used: { if !padUsed { padUsed = true } })
         }
         .overlay(alignment: .top) { notices().padding(Space.xs) }
         .padding(.horizontal, Space.s)
