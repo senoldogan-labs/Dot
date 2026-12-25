@@ -16,7 +16,7 @@ roadmap/3039.md. The aim is the least that would have caught the break, not the 
 - iPhone (:func:`ios_parts`): the parts of ios.yml's tests. A UI test class's file runs the parts that hold the class,
   a settings page's file the parts whose classes open that page (:data:`SETTINGS_PAGES`: `settings` and `rows`, with
   `controls` where it walks the page and `settings-detail` where its classes open it; every other file of Settings
-  runs all four),
+  runs all five, including the chat settings class in `chat1`),
   the chat screens the chat parts, and what the whole app shares (the model, the design, the engine, the project file)
   runs :data:`IOS_CANARY`. The compile (the job `build`) runs for any native change, as since item 3013
   (:func:`ios_build`).
@@ -60,14 +60,15 @@ IOS_PARTS: tuple[str, ...] = (
     "rows",
 )
 _IOS_CHAT: tuple[str, ...] = ("chat1", "chat2", "chat3")
-_IOS_SETTINGS: tuple[str, ...] = ("settings", "settings-detail", "controls", "rows")
-# What a change to a file of ios/Next/Settings/ runs. The four settings parts hold different tests: `settings` the unit
+_IOS_SETTINGS: tuple[str, ...] = ("settings", "settings-detail", "controls", "rows", "chat1")
+# What a change to a file of ios/Next/Settings/ runs. The five relevant parts: `chat1` includes the chat settings
+# class (including Voice), `settings` the unit
 # tests and the classes of most pages, `rows` taps every row of Settings and opens its page, `controls` walks every
 # control of twelve pages (SettingsControlsUITests: Devices, Notifications, General, Appearance, Chat, AI services,
 # Scheduled tasks, How Dot asks, Memory, Agents, Health and version, Usage), and `settings-detail` holds the classes
 # that open the pages of the scenes they name (tests/unit/test_ui_ci.py reads those from the sources). A file that
 # builds one page and no other is run by the parts that reach its page; the files below are that. Any other file (the
-# list's root and kit, the fixture, the pickers and sections that pages share, a file added since) runs all four.
+# list's root and kit, the fixture, the pickers and sections that pages share, a file added since) runs all five.
 _SETTINGS_PAGE: tuple[str, ...] = ("settings", "rows")
 _SETTINGS_PAGE_WALKED: tuple[str, ...] = ("settings", "controls", "rows")
 _SETTINGS_PAGE_DETAIL: tuple[str, ...] = ("settings", "settings-detail", "rows")
@@ -77,7 +78,7 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
     "InstalledPluginsPage.swift": _SETTINGS_PAGE,
     "UnscheduledPage.swift": _SETTINGS_PAGE,
     "VaultPages.swift": _SETTINGS_PAGE,
-    "VoicePage.swift": _SETTINGS_PAGE,
+    "VoicePage.swift": (*_SETTINGS_PAGE, "chat1"),
     # A page `controls` walks, and no class of `settings-detail` opens.
     "AccessPage.swift": _SETTINGS_PAGE_WALKED,
     "KeysPages.swift": _SETTINGS_PAGE_WALKED,
@@ -95,7 +96,7 @@ SETTINGS_PAGES: dict[str, tuple[str, ...]] = {
 # names (tests/unit/test_ui_ci.py reads them from there).
 IOS_CLASS_PARTS: dict[str, tuple[str, ...]] = {
     "ChatUITests": _IOS_CHAT,
-    "ChatSettingsUITests": ("settings",),
+    "ChatSettingsUITests": ("chat1",),
     "SettingsUITests": ("settings",),
     "VaultUITests": ("settings",),
     "AccessibilityAuditUITests": ("chat-detail",),
@@ -106,11 +107,13 @@ IOS_CLASS_PARTS: dict[str, tuple[str, ...]] = {
     "SettingsDesignUITests": ("settings-detail",),
     "ThemeUITests": ("settings-detail",),
     "ToolsSettingsUITests": ("settings-detail",),
-    "SettingsControlsUITests": ("controls", "rows"),
+    "SettingsControlsUITests": ("settings", "controls", "rows"),
     "HomeUITests": ("rows",),
 }
 # The files that declare an extension of ChatUITests.
-_CHAT_EXTENSIONS: frozenset[str] = frozenset({"ChatUITests+Open", "ChatOwnerReportUITests", "FilePreviewUITests"})
+_CHAT_EXTENSIONS: frozenset[str] = frozenset(
+    {"ChatUITests+Open", "ChatOwnerReportUITests", "ChatPictureUITests", "FilePreviewUITests"}
+)
 # What the whole app shares: two parts that hold its unit tests and one chat screen's UI tests.
 IOS_CANARY: tuple[str, ...] = ("settings", "chat1")
 _IOS_NOT_NATIVE: frozenset[str] = frozenset({"ios/README.md", "ios/Next/README.md"})
@@ -120,7 +123,8 @@ _IOS_NATIVE_FILES: frozenset[str] = frozenset(
 _IOS_CHAT_FOLDERS: tuple[str, ...] = ("ios/Next/App/", "ios/Next/Components/")
 
 # Minutes a part's job took in the full run 47970905998 (2026-12-08), with its set-up (the simulator's boot, the
-# first launch); the compile is from the same run.
+# first launch); the compile is from the same run. These are historical estimates, not measured durations for the
+# rebalanced settings and chat1 parts of item 4206; replace them with a comparable whole run when available.
 IOS_PART_MINUTES: dict[str, float] = {
     "chat3": 32.0,
     "controls": 28.0,
@@ -178,8 +182,10 @@ def ios_parts_of(path: str) -> tuple[str, ...]:
         if found is None:
             return IOS_CANARY
         return IOS_CLASS_PARTS.get(found, ())
-    if path.startswith(("ios/Next/Tests/", "ios/Next/Resources/")):
+    if path.startswith("ios/Next/Tests/"):
         return ("settings",)
+    if path.startswith("ios/Next/Resources/"):
+        return ("settings", "chat1")
     if path.startswith("ios/Next/Settings/"):
         return SETTINGS_PAGES.get(path.removeprefix("ios/Next/Settings/"), _IOS_SETTINGS)
     if path.startswith(_IOS_CHAT_FOLDERS):

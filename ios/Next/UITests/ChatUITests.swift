@@ -600,7 +600,7 @@ final class ChatUITests: XCTestCase {
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "postOpen").count, 2, name)
             XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "postCopy").firstMatch.frame.height, leastTarget, name)
             // The chat opens at its end, where the drafts' row is: the posted row is brought into sight before its swipe.
-            for _ in 0..<10 where !rows.element(boundBy: 0).isHittable { app.swipeDown() }
+            swipeUntil(10, found: { rows.element(boundBy: 0).isHittable }) { app.swipeDown() }
             rows.element(boundBy: 0).swipeLeft()
             XCTAssertLessThan(cards.element(boundBy: 0).frame.minX, first.minX, "\(name): the row scrolls sideways")
             rows.element(boundBy: 0).swipeRight()
@@ -612,7 +612,7 @@ final class ChatUITests: XCTestCase {
             // A draft has no buttons across its foot: "Use this draft" is in the card's menu.
             let more: XCUIElement = app.buttons.matching(identifier: "postMore").firstMatch
             XCTAssertTrue(more.waitForExistence(timeout: 5), name)
-            for _ in 0..<4 where !more.isHittable { app.swipeUp() }
+            swipeUntil(4, found: { more.isHittable }) { app.swipeUp() }
             XCTAssertTrue(app.staticTexts["Diego Ramos"].exists, "\(name): the reply shows the post it answers")
             XCTAssertTrue(app.staticTexts["Answers his point first"].exists, "\(name): the note is shown")
             let replyShot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -753,9 +753,7 @@ final class ChatUITests: XCTestCase {
     func testAnAnswersLinksAndFilesShowInItsWordsAndOpenInPlace() {
         let app: XCUIApplication = launch("n2-chat")
         let file: XCUIElement = app.links["ci-notes.md"]
-        for _ in 0..<8 where !(file.exists && file.isHittable) {
-            app.swipeDown()
-        }
+        swipeUntil(8, found: { file.exists && file.isHittable }) { app.swipeDown() }
         XCTAssertTrue(file.waitForExistence(timeout: 5))
         XCTAssertTrue(app.links["#1012"].exists, "the pull request by its number")
         XCTAssertTrue(app.links["Node's release notes"].exists, "a written link keeps its words")
@@ -953,7 +951,9 @@ final class ChatUITests: XCTestCase {
             row.tap()
             XCTAssertTrue(app.staticTexts["The booking page lists two free afternoons next week."].waitForExistence(timeout: 5))
             let step: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "dentist.example")).firstMatch
-            XCTAssertEqual(step.waitForExistence(timeout: 2), parentShows, "the helper's steps follow its parent's Show steps (\(parentShows))")
+            // The helper's answer above is present: the hidden setting has no step to wait for.
+            let stepShown = parentShows ? step.waitForExistence(timeout: 2) : step.exists
+            XCTAssertEqual(stepShown, parentShows, "the helper's steps follow its parent's Show steps (\(parentShows))")
             let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
             shot.name = "helper-sheet-steps-\(parentShows)"
             shot.lifetime = .keepAlways
@@ -1261,7 +1261,7 @@ final class ChatUITests: XCTestCase {
         let app: XCUIApplication = launch("n2-failed-ends", defaults: [])
         let quiet: XCUIElement = app.buttons["end.details.run_u"]
         XCTAssertTrue(quiet.waitForExistence(timeout: 10), "unverified: its Details")
-        for _ in 0..<4 where !quiet.isHittable { app.swipeDown() }
+        swipeUntil(4, found: { quiet.isHittable }) { app.swipeDown() }
         XCTAssertGreaterThanOrEqual(quiet.frame.height, leastTarget)
         let advice: XCUIElement = app.staticTexts["end.advice.run_u"]
         XCTAssertFalse(advice.exists, "unverified: one quiet line until Details")
@@ -1273,14 +1273,14 @@ final class ChatUITests: XCTestCase {
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Not verified:")).firstMatch
         XCTAssertTrue(unverified.exists, "unverified: its own title")
         let reason: XCUIElement = app.staticTexts["end.failureReason.run_b"]
-        for _ in 0..<4 where !reason.exists { app.swipeUp() }
+        swipeUntil(4, found: { reason.exists }) { app.swipeUp() }
         XCTAssertTrue(reason.waitForExistence(timeout: 10), "failed: the Mac's plain line stands")
         let failedLine = app.staticTexts.matching(identifier: "end.line")
             .matching(NSPredicate(format: "label == %@", "The task failed")).firstMatch
         XCTAssertTrue(failedLine.exists, "failed: the plain title first")
         XCTAssertFalse(app.staticTexts["end.record.run_b"].exists, "the raw record starts folded")
         let details: XCUIElement = app.buttons["end.details.run_b"]
-        for _ in 0..<6 where !details.isHittable { app.swipeUp() }
+        swipeUntil(6, found: { details.isHittable }) { app.swipeUp() }
         XCTAssertEqual(details.value as? String, "Collapsed")
         XCTAssertGreaterThanOrEqual(details.frame.height, leastTarget)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "end.details")).count, 2, "one Details fold each")
@@ -1299,7 +1299,7 @@ final class ChatUITests: XCTestCase {
     func testAFailedRunIsOnePlainRowAndTheFoldSaysOnlyHowLong() {
         let hidden: XCUIApplication = launch("n2-failed", defaults: ["-toolCallMode", "hideAll"])
         let line: XCUIElement = hidden.staticTexts["end.line"]
-        for _ in 0..<4 where !line.exists { hidden.swipeUp() }
+        swipeUntil(4, found: { line.exists }) { hidden.swipeUp() }
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertEqual(line.label, "The task failed")
         XCTAssertFalse(hidden.staticTexts["end.record.run_b"].exists, "the raw record starts folded")
@@ -1307,7 +1307,7 @@ final class ChatUITests: XCTestCase {
             hidden.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The model answered HTTP 529")).firstMatch.exists,
             "the raw text stands only behind Details")
         let details = hidden.buttons["end.details.run_b"]
-        for _ in 0..<4 where !details.isHittable { hidden.swipeUp() }
+        swipeUntil(4, found: { details.isHittable }) { hidden.swipeUp() }
         XCTAssertTrue(details.exists)
         details.tap()
         XCTAssertTrue(hidden.staticTexts["end.record.run_b"].waitForExistence(timeout: 5), "Details opens the record")
@@ -1363,7 +1363,7 @@ final class ChatUITests: XCTestCase {
         let on: XCUIApplication = launch(
             "n2-lines", defaults: ["-toolCallMode", "hideAll", "-showAutoLines", "YES", "-showWorkTime", "YES"])
         let approved: XCUIElement = on.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Allowed by review: Read the calendar")).firstMatch
-        for _ in 0..<6 where !approved.exists { on.swipeUp() }
+        swipeUntil(6, found: { approved.exists }) { on.swipeUp() }
         XCTAssertTrue(approved.waitForExistence(timeout: 5), "the approved line")
         XCTAssertTrue(
             on.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Denied by review: Delete the backups")).firstMatch.exists,
@@ -1371,7 +1371,7 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(
             on.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "List the files")).firstMatch.exists, "no yolo line")
         let fold: XCUIElement = on.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
-        for _ in 0..<6 where !fold.exists { on.swipeDown() }
+        swipeUntil(6, found: { fold.exists }) { on.swipeDown() }
         XCTAssertTrue(fold.waitForExistence(timeout: 5), "the working-time line in Hide all")
         let shot: XCTAttachment = XCTAttachment(screenshot: on.screenshot())
         shot.name = "approved-and-working-time-lines"
@@ -1381,7 +1381,7 @@ final class ChatUITests: XCTestCase {
         let off: XCUIApplication = launch(
             "n2-lines", defaults: ["-toolCallMode", "hideAll", "-showAutoLines", "NO", "-showWorkTime", "NO"])
         let denied: XCUIElement = off.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Denied by review")).firstMatch
-        for _ in 0..<6 where !denied.exists { off.swipeUp() }
+        swipeUntil(6, found: { denied.exists }) { off.swipeUp() }
         XCTAssertTrue(denied.waitForExistence(timeout: 5), "the refusal shows with the switches off")
         XCTAssertFalse(
             off.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Allowed by review")).firstMatch.exists, "no approved line")
@@ -1397,7 +1397,7 @@ final class ChatUITests: XCTestCase {
     func testFoldStepsStartsAFinishedRunsStepsFoldedAndATapOpensThem() {
         let on: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-foldSteps", "YES"])
         let fold: XCUIElement = on.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
-        for _ in 0..<6 where !fold.exists { on.swipeDown() }
+        swipeUntil(6, found: { fold.exists }) { on.swipeDown() }
         XCTAssertTrue(fold.waitForExistence(timeout: 5), "the finished run's fold")
         XCTAssertEqual(fold.value as? String, "Collapsed", "Fold steps on: the steps start folded")
         let group: XCUIElement = on.buttons.matching(NSPredicate(format: "label == %@", "Read 2 files and ran 2 commands")).firstMatch
@@ -1413,7 +1413,7 @@ final class ChatUITests: XCTestCase {
         on.terminate()
         let off: XCUIApplication = launch("n2-chat", defaults: ["-toolCallMode", "showAll", "-foldSteps", "NO"])
         let openFold: XCUIElement = off.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
-        for _ in 0..<6 where !openFold.exists { off.swipeDown() }
+        swipeUntil(6, found: { openFold.exists }) { off.swipeDown() }
         XCTAssertTrue(openFold.waitForExistence(timeout: 5), "the finished run's fold")
         XCTAssertEqual(openFold.value as? String, "Expanded", "Fold steps off: the steps start open")
         let openGroup: XCUIElement = off.buttons.matching(NSPredicate(format: "label == %@", "Read 2 files and ran 2 commands")).firstMatch
@@ -1431,7 +1431,7 @@ final class ChatUITests: XCTestCase {
         if app.navigationBars["Queued"].waitForExistence(timeout: 5) { app.buttons["Close"].firstMatch.tap() }
         // The line stands at the end of the stream: scroll to it (the stream draws only what is near the screen).
         let waiting: XCUIElement = app.buttons["waiting.line"]
-        for _ in 0..<4 where !waiting.exists { app.swipeUp() }
+        swipeUntil(4, found: { waiting.exists }) { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
         XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
         XCTAssertTrue(app.buttons["waiting.details"].exists)
@@ -1447,7 +1447,7 @@ final class ChatUITests: XCTestCase {
         let shown: XCUIApplication = launch("n2-queue", defaults: ["-toolCallMode", "showAll"])
         if shown.navigationBars["Queued"].waitForExistence(timeout: 5) { shown.buttons["Close"].firstMatch.tap() }
         let fold: XCUIElement = shown.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).firstMatch
-        for _ in 0..<6 where !fold.waitForExistence(timeout: 2) { shown.swipeDown() }
+        swipeUntil(6, finding: fold) { shown.swipeDown() }
         XCTAssertTrue(fold.waitForExistence(timeout: 5))
         fold.tap()
         let group: XCUIElement = shown.buttons["tools.group"].firstMatch
@@ -1457,7 +1457,7 @@ final class ChatUITests: XCTestCase {
         // XCUITest reads this 30 pt row as 29.67 (89 pixels at 3x); 0.01 pt does not allow that one pixel.
         XCTAssertGreaterThanOrEqual(group.frame.height, 30 - 0.5, "the group row answers over its whole pitch: \(group.frame)")
         XCTAssertLessThan(group.frame.height, 40, "a run of steps is not mostly empty")
-        for _ in 0..<3 where !group.isHittable { shown.swipeUp() }
+        swipeUntil(3, found: { group.isHittable }) { shown.swipeUp() }
         group.tap()
         let row: XCUIElement = shown.buttons["tools.row"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the group opens its steps")
@@ -1477,7 +1477,7 @@ final class ChatUITests: XCTestCase {
     func testTheWaitingLineNamesItsCommandAndOpensItInPlace() {
         let app: XCUIApplication = launch("n2-waiting", defaults: ["-DotNextWaitingOpen", "NO"])
         let waiting: XCUIElement = app.buttons["waiting.line"]
-        for _ in 0..<4 where !waiting.exists { app.swipeUp() }
+        swipeUntil(4, found: { waiting.exists }) { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: 5))
         XCTAssertTrue(waiting.label.hasPrefix("Waiting · "), waiting.label)
         XCTAssertTrue(waiting.label.contains("test -f /tmp/export.done"), waiting.label)
@@ -1623,7 +1623,7 @@ final class ChatUITests: XCTestCase {
         app.launch()
         if app.navigationBars["Queued"].waitForExistence(timeout: 5) { app.buttons["Close"].firstMatch.tap() }
         let thought: XCUIElement = app.buttons["thought.row"]
-        for _ in 0..<4 where !thought.exists { app.swipeUp() }
+        swipeUntil(4, found: { thought.exists }) { app.swipeUp() }
         XCTAssertTrue(thought.waitForExistence(timeout: 10), "the steps show first")
         app.buttons["botChat.pill"].tap()
         // The sections of This chat start folded (item 2017).
@@ -1638,7 +1638,7 @@ final class ChatUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         // The run waits in `wait_until`: its one line is the waiting line (item 1909), the live line's place.
         let line: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ["work.line", "waiting.line"])).firstMatch
-        for _ in 0..<4 where !line.exists { app.swipeUp() }
+        swipeUntil(4, found: { line.exists }) { app.swipeUp() }
         XCTAssertTrue(line.waitForExistence(timeout: 5), "one live line says the work")
         XCTAssertFalse(app.buttons["thought.row"].exists, "no step rows")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
@@ -1673,7 +1673,7 @@ final class ChatUITests: XCTestCase {
         for pass in ["ended", "reopened"] {
             let app: XCUIApplication = launch("n2-failed", defaults: off)
             let end: XCUIElement = app.descendants(matching: .any).matching(identifier: "end.line").firstMatch
-            for _ in 0..<4 where !end.exists { app.swipeUp() }
+            swipeUntil(4, found: { end.exists }) { app.swipeUp() }
             XCTAssertTrue(end.waitForExistence(timeout: 15), "\(pass): the failure that ended the run is its end line")
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Worked for")).count, 0, "\(pass): no Worked for line")
             XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "icalbuddy")).firstMatch.exists, "\(pass): no failed step row")
@@ -1692,7 +1692,7 @@ final class ChatUITests: XCTestCase {
         for defaults in [["-toolCallMode", "showAll", "-showSteps", "YES", "-stepsOverrides", "{}"], ["-showSteps", "NO", "-stepsOverrides", "{}"]] {
             let app: XCUIApplication = launch("n2-restated", defaults: defaults)
             let first: XCUIElement = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Tuesday at 14:00 with Dr. Lind")).firstMatch
-            for _ in 0..<4 where !first.exists { app.swipeUp() }
+            swipeUntil(4, found: { first.exists }) { app.swipeUp() }
             XCTAssertTrue(first.waitForExistence(timeout: 15), "\(defaults): the answer")
             for _ in 0..<3 { app.swipeUp() }
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Tuesday at 14:00 with Dr. Lind")).count, 1, "\(defaults): the answer once")
@@ -1710,19 +1710,19 @@ final class ChatUITests: XCTestCase {
             let quiet: XCUIApplication = launch("n2-first-words", defaults: defaults)
             let words: XCUIElement = quiet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", firstWords)).firstMatch
             // The chat opens at its newest words; the first words stand near the run's start, above them.
-            for _ in 0..<6 where !words.waitForExistence(timeout: 2) { quiet.swipeDown() }
-            for _ in 0..<6 where !words.exists { quiet.swipeUp() }
+            swipeUntil(6, finding: words) { quiet.swipeDown() }
+            swipeUntil(6, found: { words.exists }) { quiet.swipeUp() }
             XCTAssertTrue(words.waitForExistence(timeout: 15), "\(defaults): the first words")
             quiet.terminate()
             let spoke: XCUIApplication = launch("n2-chat", defaults: defaults)
             let said: XCUIElement = spoke.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Your Tuesday and Thursday afternoons are free")).firstMatch
-            for _ in 0..<6 where !said.waitForExistence(timeout: 2) { spoke.swipeDown() }
+            swipeUntil(6, finding: said) { spoke.swipeDown() }
             XCTAssertTrue(said.waitForExistence(timeout: 15), "\(defaults): the run's words")
             // Right under the owner's message, where the first words stood, nothing of theirs is drawn.
             let asked: XCUIElement = spoke.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You: Book me the dentist")).firstMatch
             // The message is the check's anchor, not a tap's: drawn, the first words' old place is in the transcript's
             // window. It need not be hittable; a message under the header is drawn but cannot be tapped.
-            for _ in 0..<6 where !asked.exists { spoke.swipeDown() }
+            swipeUntil(6, found: { asked.exists }) { spoke.swipeDown() }
             XCTAssertTrue(asked.exists, "\(defaults): the owner's message in the chat")
             XCTAssertTrue(spoke.frame.intersects(asked.frame), "\(defaults): the owner's message in the window: \(asked.frame) in \(spoke.frame)")
             XCTAssertFalse(spoke.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", firstWords)).firstMatch.exists, "\(defaults): no first words beside them")
@@ -1972,6 +1972,22 @@ final class ChatUITests: XCTestCase {
         return grown.exists ? grown : app.textFields["composer.field"]
     }
 
+    /// Stop searching as soon as the row is found. A Swift for-where still evaluates its predicate on every
+    /// remaining iteration, making unnecessary accessibility-tree queries even after the last swipe.
+    private func swipeUntil(_ limit: Int, found: () -> Bool, swipe: () -> Void) {
+        for _ in 0..<limit {
+            if found() { break }
+            swipe()
+        }
+    }
+
+    /// Keep the initial layout wait, then let each completed swipe reveal the off-screen row rather than
+    /// waiting for it at a scroll position where it is not drawn. The caller still waits for the final row.
+    private func swipeUntil(_ limit: Int, finding element: XCUIElement, swipe: () -> Void) {
+        if element.waitForExistence(timeout: 2) { return }
+        swipeUntil(limit, found: { element.exists }, swipe: swipe)
+    }
+
     /// Whether `condition` holds within `seconds`, read every 100 ms: as soon as it holds, not on a fixed pause.
     private func holds(within seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline: Date = Date().addingTimeInterval(seconds)
@@ -1989,7 +2005,8 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Connect everything to real data, as a Grok-like assistant would, and keep the tool calls visible")
         XCTAssertEqual(app.buttons["composer.send"].label, "Save the queued message", "a ✓ in place of Send")
         app.buttons["composer.cancelEdit"].tap()
-        XCTAssertFalse(app.staticTexts["Editing queued message"].waitForExistence(timeout: 2))
+        XCTAssertTrue(holds(within: 2) { field.value as? String == "And book the car service too" })
+        XCTAssertFalse(app.staticTexts["Editing queued message"].exists)
         XCTAssertEqual(field.value as? String, "And book the car service too", "Cancel puts the live draft back")
     }
 

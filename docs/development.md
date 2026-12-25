@@ -24,7 +24,9 @@ A guard that fails says what to do; its message is the rule. What no check holds
   target; `build` skips uploading `products.tgz` on pull requests). The external queue service counts merged PRs
   and sends a repository dispatch with `event_type=ios-ten-merges` and a unique `client_payload.batch` for
   each ten. This repository provides the receiver. A checkout without that service has no automatic batches. It tests the current main with `chat1`, `settings`
-  and two Settings navigation checks. This run cannot replace a full scheduled or manual run for deployment.
+  and two Settings navigation checks. Item 4206 runs the whole ChatSettingsUITests class in `chat1`, not `settings`,
+  using the same selectors for scheduled, manual, and ten-merge runs. A manual `part=settings` measures only that part;
+  it does not measure the completed two-job batch. This run cannot replace a full scheduled or manual run for deployment.
   Those full runs keep every part and the end-to-end walk. Set `IOS_SPLIT_WALKS=true` to run `controls` and
   `rows` on main in two slots of their own, on Dot's Macs while `DOT_MACS` is `true` (below). Enable this only after
   checking that the Macs can run the hosted build. Otherwise all eight parts share two hosted slots, leaving three

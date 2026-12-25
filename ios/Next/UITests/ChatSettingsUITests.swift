@@ -8,8 +8,13 @@ final class ChatSettingsUITests: XCTestCase {
     }
 
     private func launch(_ scene: String, defaults: [String]) -> XCUIApplication {
+        launch(scene, developerMode: true, defaults: defaults)
+    }
+
+    private func launch(_ scene: String, developerMode: Bool, defaults: [String]) -> XCUIApplication {
         let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = ["-developerMode", "YES", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-models.favourites", "()", "-models.hidden", "()"]
+        app.launchArguments = ["-developerMode", developerMode ? "YES" : "NO", "-DotNextScene", scene, "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-models.favourites", "()", "-models.hidden", "()"]
+        // These fixtures assert settled state and geometry, not the duration of a transition.
         app.launchArguments.append(contentsOf: ["-DotFastUITests"] + defaults)
         app.launch()
         return app
@@ -17,6 +22,19 @@ final class ChatSettingsUITests: XCTestCase {
 
     private func any(_ app: XCUIApplication, _ identifier: String) -> XCUIElementQuery {
         app.descendants(matching: .any).matching(identifier: identifier)
+    }
+
+    /// One settled accessibility tree, so checking several labels or frames does not fetch a fresh tree for each.
+    @MainActor
+    private func nodes(in app: XCUIApplication) throws -> [any XCUIElementSnapshot] {
+        let root = try app.snapshot()
+        var pending: [any XCUIElementSnapshot] = [root]
+        var result: [any XCUIElementSnapshot] = []
+        while let node = pending.popLast() {
+            result.append(node)
+            pending.append(contentsOf: node.children.reversed())
+        }
+        return result
     }
 
     func testTheChipOpensTheSheetWithProvidersBadgesStarsAndOptions() {
@@ -46,7 +64,10 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertTrue(sonnet.label.contains("Favourite"))
         let ollama = provider.matching(NSPredicate(format: "label == %@", "Ollama")).firstMatch
         let rail = app.scrollViews["modelCatalog.rail"]
-        for _ in 0..<3 where !ollama.isHittable { rail.swipeUp() }
+        for _ in 0..<3 {
+            if ollama.isHittable { break }
+            rail.swipeUp()
+        }
         ollama.tap()
         XCTAssertEqual(models.count, 2, "picking a provider replaces the right-hand list")
         XCTAssertFalse(sonnet.exists)
@@ -64,7 +85,7 @@ final class ChatSettingsUITests: XCTestCase {
 
         // Cancel keeps nothing of the picks.
         app.buttons["chatSettings.cancel"].tap()
-        XCTAssertFalse(app.navigationBars["Chat settings"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.navigationBars["Chat settings"].waitForNonExistence(timeout: 2))
         XCTAssertTrue(chip.label.contains("Opus 5.5"), "Cancel discards the new model choice")
     }
 
@@ -100,11 +121,13 @@ final class ChatSettingsUITests: XCTestCase {
 
         chip.tap()
         let picker: XCUIElement = app.navigationBars["Chat settings"]
-        if !picker.waitForExistence(timeout: 5) {
+        var opened = picker.waitForExistence(timeout: 5)
+        if !opened {
             print("first tap opened nothing; hittable \(chip.isHittable) frame \(chip.frame)")
             chip.tap()
+            opened = picker.waitForExistence(timeout: 5)
         }
-        XCTAssertTrue(picker.waitForExistence(timeout: 5), "the existing grouped picker")
+        XCTAssertTrue(opened, "the existing grouped picker")
         // A pick changes the chip of a new chat (no fixture keeps a chat's choice): ChatListLiveUITests picks a model there
         // and reads the chip's label.
         app.buttons["chatSettings.cancel"].tap()
@@ -115,9 +138,7 @@ final class ChatSettingsUITests: XCTestCase {
     /// capsule keeps its parts on one line each. The shots go to the result bundle for the report.
     func testTheCapsuleHoldsInDarkAndAtTheLargestAccessibilitySize() {
         for (name, extra) in [("dark", ["-colorScheme", "dark"]), ("ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
-            let app: XCUIApplication = XCUIApplication()
-            app.launchArguments = ["-developerMode", "YES", "-DotNextScene", "n2-chat", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
-            app.launch()
+            let app: XCUIApplication = launch("n2-chat", defaults: extra)
             let chip: XCUIElement = app.buttons["composer.model"]
             XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(name): the chip")
             XCTAssertGreaterThanOrEqual(chip.frame.width, leastTarget, name)
@@ -147,7 +168,10 @@ final class ChatSettingsUITests: XCTestCase {
         if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
         field.typeText("one two three four five six seven eight nine ten eleven")
         // The layout follows the typing a moment later: wait for the chip to widen.
-        for _ in 0..<50 where chip.frame.width <= oneLine + 60 { Thread.sleep(forTimeInterval: 0.1) }
+        for _ in 0..<50 {
+            if chip.frame.width > oneLine + 60 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
         XCTAssertGreaterThan(chip.frame.width, oneLine + 60, "the expanded chip names the model: \(chip.frame)")
         XCTAssertTrue(chip.label.hasPrefix("Model: Opus 5.5"), chip.label)
         XCTAssertFalse(chip.label.contains("Claude Code"), "the provider's name is not in front of the model's: \(chip.label)")
@@ -165,9 +189,7 @@ final class ChatSettingsUITests: XCTestCase {
         add(shot)
         app.terminate()
 
-        let large: XCUIApplication = XCUIApplication()
-        large.launchArguments = ["-developerMode", "YES", "-DotNextScene", "n2-chat", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"]
-        large.launch()
+        let large: XCUIApplication = launch("n2-chat", defaults: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"])
         let bigChip: XCUIElement = large.buttons["composer.model"]
         XCTAssertTrue(bigChip.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(bigChip.frame.height, leastTarget)
@@ -181,28 +203,32 @@ final class ChatSettingsUITests: XCTestCase {
 
     /// Developer mode off (item 3020, the default): the chat's settings keep the models and the approvals; the mode, goal
     /// mode, plan first, the reasoning level and fast mode are not offered.
-    func testDeveloperModeOffLeavesTheModelsAndTheApprovals() {
-        let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = ["-developerMode", "NO", "-DotNextScene", "n2-model", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+    @MainActor
+    func testDeveloperModeOffLeavesTheModelsAndTheApprovals() throws {
+        let app: XCUIApplication = launch("n2-model", developerMode: false, defaults: [])
         XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10))
         XCTAssertTrue(any(app, "chatSettings.approvals").firstMatch.waitForExistence(timeout: 5), "the approvals stay")
-        XCTAssertTrue(any(app, "modelCatalog.model").firstMatch.exists, "the models stay")
+        // Read the positive and negative evidence in the same picture of the rendered sheet, not separate AX queries.
+        let tree = try nodes(in: app)
+        let ids = Set(tree.map { $0.identifier })
+        XCTAssertTrue(ids.contains("chatSettings.approvals"), "the approvals stay in this picture")
+        XCTAssertTrue(ids.contains("modelCatalog.model"), "the models stay")
         for hidden in ["chatSettings.mode", "chatSettings.goalMode", "chatSettings.planFirst", "chatSettings.reasoning", "chatSettings.once", "chatSettings.fast"] {
-            XCTAssertFalse(any(app, hidden).firstMatch.exists, "\(hidden) is developer mode's")
+            XCTAssertFalse(ids.contains(hidden), "\(hidden) is developer mode's")
         }
-        XCTAssertFalse(app.staticTexts["How Dot works"].exists)
+        XCTAssertFalse(tree.contains { $0.elementType == .staticText && ($0.label == "How Dot works" || $0.identifier == "How Dot works") })
     }
 
     /// Mode remains a four-choice menu in Options; a chat has neither goal mode nor plan first.
     func testTheModeAndGoalModeArePickedAtTheTopOfTheChatsSettings() {
         for scheme in ["light", "dark"] {
-            let app: XCUIApplication = XCUIApplication()
-            app.launchArguments = ["-developerMode", "YES", "-DotNextScene", "n2-model", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-colorScheme", scheme]
-            app.launch()
+            let app: XCUIApplication = launch("n2-model", defaults: ["-colorScheme", scheme])
             XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10), scheme)
             let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
-            for _ in 0..<4 where !mode.isHittable { app.swipeUp() }
+            for _ in 0..<4 {
+                if mode.isHittable { break }
+                app.swipeUp()
+            }
             XCTAssertTrue(mode.waitForExistence(timeout: 3), "\(scheme): the mode's row is in Options")
             XCTAssertEqual(mode.value as? String, "Auto", "a new chat's words settle its mode")
             XCTAssertGreaterThanOrEqual(mode.frame.height, leastTarget)
@@ -246,14 +272,12 @@ final class ChatSettingsUITests: XCTestCase {
 
     /// At the largest accessibility size the mode's row stacks its value under its name and stays a 44 pt target.
     func testTheModesRowHoldsAtTheLargestAccessibilitySize() {
-        let app: XCUIApplication = XCUIApplication()
-        app.launchArguments = [
-            "-developerMode", "YES", "-DotNextScene", "n2-model", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXXXLarge",
-        ]
-        app.launch()
+        let app: XCUIApplication = launch("n2-model", defaults: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXLarge"])
         let mode: XCUIElement = any(app, "chatSettings.mode").firstMatch
-        for _ in 0..<6 where !mode.isHittable { app.swipeUp() }
+        for _ in 0..<6 {
+            if mode.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(mode.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(mode.frame.height, leastTarget)
         XCTAssertLessThanOrEqual(mode.frame.maxX, app.windows.firstMatch.frame.maxX, "nothing pushed off the edge")
@@ -271,18 +295,29 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10))
         let fast: XCUIElement = any(app, "chatSettings.fast").firstMatch
         let sonnet: XCUIElement = app.buttons.matching(NSPredicate(format: "identifier == 'modelCatalog.model' AND label BEGINSWITH %@", "Sonnet 5.5")).firstMatch
-        for _ in 0..<4 where !sonnet.isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            if sonnet.isHittable { break }
+            app.swipeUp()
+        }
         sonnet.tap()
-        XCTAssertFalse(fast.waitForExistence(timeout: 2), "Sonnet has no fast mode: the row is not there")
+        let picked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: sonnet)
+        XCTAssertEqual(XCTWaiter.wait(for: [picked], timeout: 3), .completed, "the choice has taken effect")
+        XCTAssertFalse(fast.exists, "Sonnet has no fast mode: the row is not there")
         XCTAssertFalse(app.staticTexts["This model has no fast mode."].exists)
         app.buttons.matching(NSPredicate(format: "identifier == 'modelCatalog.model' AND label BEGINSWITH %@", "Opus 5.5")).firstMatch.tap()
-        for _ in 0..<4 where !fast.isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            if fast.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(fast.waitForExistence(timeout: 3), "Opus has it")
         XCTAssertTrue(fast.isEnabled)
 
         // The level is a menu of the chosen model's own levels, each in full words.
         let reasoning: XCUIElement = any(app, "chatSettings.reasoning").firstMatch
-        for _ in 0..<4 where !reasoning.isHittable { app.swipeDown() }
+        for _ in 0..<4 {
+            if reasoning.isHittable { break }
+            app.swipeDown()
+        }
         reasoning.tap()
         let high: XCUIElement = app.buttons["High"].firstMatch
         XCTAssertTrue(high.waitForExistence(timeout: 3), "the menu of levels opened")
@@ -290,7 +325,10 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertEqual(reasoning.value as? String, "High", "the row says the level picked")
 
         let approvals: XCUIElement = any(app, "chatSettings.approvals").firstMatch
-        for _ in 0..<3 where !approvals.isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            if approvals.isHittable { break }
+            app.swipeUp()
+        }
         approvals.tap()
         let yolo: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask only to pay")).firstMatch
         XCTAssertTrue(yolo.waitForExistence(timeout: 3), "the approvals menu opened in place")
@@ -304,15 +342,13 @@ final class ChatSettingsUITests: XCTestCase {
     /// the window and every choice of its menu whole across it (the menu scrolls at AX3), one item per level with the full
     /// word. Shots of each, light and dark,
     /// go to the result bundle for the report.
-    func testNoLevelIsCutAtTheDefaultSizeOrAtAX3() {
+    @MainActor
+    func testNoLevelIsCutAtTheDefaultSizeOrAtAX3() throws {
         for (name, extra) in [
             ("default", [String]()), ("dark", ["-colorScheme", "dark"]),
             ("ax3", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]),
         ] {
-            let app: XCUIApplication = XCUIApplication()
-            app.launchArguments =
-                ["-developerMode", "YES", "-DotNextScene", "n2-model", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-models.favourites", "()", "-models.hidden", "()"] + extra
-            app.launch()
+            let app: XCUIApplication = launch("n2-model", defaults: extra)
             XCTAssertTrue(app.navigationBars["Chat settings"].waitForExistence(timeout: 10), name)
             let window: CGRect = app.windows.firstMatch.frame
             let reasoning: XCUIElement = any(app, "chatSettings.reasoning").firstMatch
@@ -345,9 +381,13 @@ final class ChatSettingsUITests: XCTestCase {
             page.lifetime = .keepAlways
             add(page)
             reasoning.tap()
+            XCTAssertTrue(app.buttons["Low"].firstMatch.waitForExistence(timeout: 3), "\(name): the level menu opened")
+            let menuTree = try nodes(in: app)
             for level in ["Low", "Medium", "High", "Extra high", "Max"] {
-                let item: XCUIElement = app.buttons[level].firstMatch
-                XCTAssertTrue(item.waitForExistence(timeout: 3), "\(name): \(level) in the menu")
+                guard let item = menuTree.first(where: { $0.elementType == .button && ($0.identifier == level || $0.label == level) }) else {
+                    XCTFail("\(name): \(level) in the menu")
+                    continue
+                }
                 XCTAssertEqual(item.label, level, "\(name): the full word")
                 // Whole across the window; at AX3 the system's menu scrolls, so a level may stand below its foot.
                 XCTAssertTrue(
@@ -393,7 +433,8 @@ final class ChatSettingsUITests: XCTestCase {
         XCTAssertGreaterThan(hidden.frame.minY, approvals.frame.maxY - 1, "hidden models are the card's last row")
         let search: XCUIElement = app.textFields["modelCatalog.search"]
         let header: XCUIElement = app.staticTexts["Options"]
-        for _ in 0..<3 where !hidden.isHittable {
+        for _ in 0..<3 {
+            if hidden.isHittable { break }
             // A short sheet scrolls as a whole: drag the card's header, not the panel's list, which scrolls by itself, nor
             // a menu's row, which keeps a finger that rests on it first.
             let from: XCUICoordinate = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -437,7 +478,10 @@ final class ChatSettingsUITests: XCTestCase {
         // The microphones are the page's last section, and the list draws only what is near the screen: the call's
         // choices above (item 3952) put the last of them below it.
         let last: XCUIElement = any(app, "voice.mic").matching(NSPredicate(format: "label BEGINSWITH %@", "CarPlay")).firstMatch
-        for _ in 0..<4 where !last.exists { app.swipeUp() }
+        for _ in 0..<4 {
+            if last.exists { break }
+            app.swipeUp()
+        }
         // The list adds a "Drag" handle of its own to each row: only the rows' own labels are compared.
         let mics: [String] = any(app, "voice.mic").allElementsBoundByIndex.map { $0.label }.filter { $0 != "Drag" }
         XCTAssertEqual(mics.map { $0.components(separatedBy: ",").first ?? "" }, ["Other wired", "Other Bluetooth", "Built-in microphone", "CarPlay"])
