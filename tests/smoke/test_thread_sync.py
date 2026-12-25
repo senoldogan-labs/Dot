@@ -688,7 +688,8 @@ async def test_a_chats_stream_carries_new_runs_and_helpers_and_goes_on_from_the_
     assert len(again_ids) == len(set(again_ids))
     assert set(missed) <= set(again_ids), "nothing stored during the break is lost"
     # What came again is what the client held already (the stream reads a little behind each cursor): kept once by id.
-    assert set(again_ids) - set(missed) <= set(ids)
+    # The event it named first as its cursor is one it held, and is not sent on that stream (item 4225).
+    assert set(again_ids) - set(missed) <= {told[1], *ids}
     stored: set[int] = {
         event.id
         for run_id in (first.id, second.id, helper.id)

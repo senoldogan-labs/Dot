@@ -1940,7 +1940,9 @@ revision, deleted}`, id 0) says the chat's revision moved: read the view again. 
 Cursors are per run because event ids are one order for all runs but not told in that order: a run of a `dotx` command
 reaches the daemon half a second late, and two runs stored at once may be told the other way round. A stream that falls
 behind, and a stream opened again from the cursors, read each run a little behind its cursor (64 ids), so an event may
-come again: keep one per id. Traffic in unrelated chats does not fill this stream’s queue (item 2987). The private
+come again: keep one per id. A stream opened again sends, of the events below a cursor, only those that may have been
+told late: stored within two seconds of the cursor's own event or of now, or all of them while a run of the chat goes on
+and for a minute after its end (item 4225). Traffic in unrelated chats does not fill this stream’s queue (item 2987). The private
 snapshots a run needs to resume are kept in the store, not sent to clients.
 
 **`GET /api/threads/stream`** is the list's: first `synchronized` with the newest revision of any chat (`runs` is
