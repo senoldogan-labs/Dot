@@ -820,11 +820,8 @@ struct HomeList: View {
             .frame(minHeight: pageRoom, alignment: .top)
             .readableColumn()
         }
-        .onScrollGeometryChange(for: CGFloat.self) { page in
-            max(page.containerSize.height - page.contentInsets.top - page.contentInsets.bottom, 0)
-        } action: { _, room in
-            pageRoom = room
-        }
+        // The container's size is what the bars leave of the page: taking its insets off again left Hidden in mid-page.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, room in pageRoom = room }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchFocusRequest) { _, _ in focusSearch() }
         // Read again when what works changes or the Mac tells of a change, and on each return from Settings, where

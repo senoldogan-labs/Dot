@@ -668,7 +668,10 @@ private struct HeaderControls<Lines: View>: View {
             }
             Menu(content: lines) {
                 glyph("ellipsis").overlay(alignment: .topTrailing) {
-                    if marked { Circle().fill(Tone.action).frame(width: 8, height: 8).padding(Space.s) }
+                    // Clear of the three dots, whose fourth it looked like.
+                    if marked {
+                        Circle().fill(Tone.action).frame(width: 8, height: 8).padding(.top, Space.xs).padding(.trailing, Space.xxs)
+                    }
                 }
             }
                 .buttonStyle(.plain)
