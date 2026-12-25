@@ -329,7 +329,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    Chats.
    A row opens the chat it describes (item 2840): the unread chat of the bot, or of the group, else its main chat (the chat
    that moved last on a Mac that names none, and an empty chat after Start fresh). The row's last line, its time and its Done
-   mark are that same chat's. A muted row points at no unread chat. A chat that waits on you has a row of its own in **All**
+   mark are that same chat's. A muted row points at no unread chat; VoiceOver says of a row that it is pinned or muted
+   (item 4204). A chat that waits on you has a row of its own in **All**
    (below), so its bot's or group's row says nothing of the wait there; in the search and on the Hidden page, where no such
    row stands, the row says **Needs you** and opens that chat (item 3907). The **Unread** chip opens the one unread list, the chats that need
    you or hold something unread (item 3127). No filter sticks: the home goes back to every chat when nothing is
@@ -729,8 +730,9 @@ A task stands in the chat it was asked in (items 4045 and 4046). Your message ke
 one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
 where the message does not say the same, and its answer comes as an ordinary bubble at the time it came. Words sent on
 to a task, or waiting for it, are your bubbles too; those whose queue is held say so, and the queue sheet lists them
-after the chat's own, where **Resume queue** lets both go on and **Add to task** puts one into its task at work. A
-task's rows in the chat take no reaction, Edit from here, New chat from here or Retry. A tap on the line opens the
+after the chat's own, where **Resume queue** lets both go on and **Add to task** puts one into its task at work. There a
+task's title wraps whole at the accessibility text sizes, and VoiceOver says it in the row's name and in its buttons'
+(item 4204). A task's rows in the chat take no reaction, Edit from here, New chat from here or Retry. A tap on the line opens the
 task's own screen in a sheet: what it did and what it asks, its cards answered there, and no message box, since answers
 go into the chat, which sends them to the waiting task. **Stop the task** stands where the box would (the dock's
 **Stop** while a question is open) and stops that task alone; ✕ closes the sheet. A quote taken there, and the words a
@@ -904,7 +906,8 @@ Two or more photos of one owner message stand as the same stack; one photo keeps
 documents of that message stay beside the stack. A tap opens one fullscreen dark photo browser at the selected
 picture: fitted pictures swipe, a zoomed picture pans, a lazy filmstrip follows the swipe, and the × or a pull down
 closes it. A tap on a picture of a stack opens that one, the front one where they overlap. Holding a stack, a made one
-too, offers **Save all**, which saves every picture of it (item 4176).
+too, offers **Save all**, which saves every picture of it (item 4176). VoiceOver says of each picture of a stack, and of
+each thumb of the filmstrip, which of how many it is, then its name (item 4204).
 
 In the work log, the small mark beside Dot's own tools is Dot's sign (item 4108): its saved shape and colour, or an ink
 circle if no look was set. Its two eyes scale with the mark. It keeps the small mark's shape and colour at every text size, in
@@ -998,7 +1001,8 @@ is lost is dropped. A run's page takes the keyboard the same way (item 4123); so
 not guard a correction yet: its Delete keys go wherever that window's keyboard is.
 
 Under the Mac's name the screen says that you are using it only over a live picture; otherwise it says what is wrong,
-and VoiceOver hears that once, and once that the picture is back. VoiceOver reads the trackpad's gestures and whether a
+and VoiceOver hears that once, and once that the picture is back. VoiceOver reads the trackpad's gestures, or, while
+the Mac's picture stands still or is black, that touches do nothing until it is live again (item 4204), and whether a
 modifier is off, down for one key or locked, and Voice Control finds **Finish** by its name. At the accessibility text
 sizes the name and status stand on a row of their own, and with Reduce Motion the pointer flashes instead of shrinking
 and the picture zooms at once (item 4124).

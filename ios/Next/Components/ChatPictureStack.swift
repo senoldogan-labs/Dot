@@ -105,6 +105,17 @@ struct ChatPhotoRef: Identifiable, Hashable {
     let name: String
 }
 
+/// What VoiceOver reads for one picture among several: which of how many, then its name, as two files may share a name
+/// (item 4204).
+func photoWords(_ name: String, place: PhotoPlace?) -> String {
+    guard let place else {
+        return String(localized: "Photo \(name)", comment: "VoiceOver: a photo the owner's message carried; the argument is its name")
+    }
+    return String(
+        localized: "Photo \(place.number) of \(place.count): \(name)",
+        comment: "VoiceOver: one of several photos; the arguments are its number, how many there are and its name")
+}
+
 /// Two or more pictures of one message or result: up to three overlapping rounded thumbs and the count underneath, on the
 /// `edge` its message stands at. A tap on a thumb or on the stack opens the photo browser at that picture.
 struct ChatPictureStack: View {
@@ -148,7 +159,7 @@ struct ChatPictureStack: View {
                         Color.clear.frame(width: side, height: side).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Photo \(photo.name)", comment: "VoiceOver: a photo the owner's message carried; the argument is its name"))
+                    .accessibilityLabel(photoWords(photo.name, place: photoPlace(of: photo.id, in: photos.map(\.id))))
                     .accessibilityIdentifier("chat.photo.stack.thumb")
                     .modifier(StackPlace(index: index, count: thumbs.count))
                 }

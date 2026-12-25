@@ -1719,7 +1719,7 @@ struct BotRowView: View {
         .frame(minHeight: row.homeHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(botLabel(bot, stand: stand))
+        .accessibilityLabel(botLabel(bot, stand: stand, pinned: pinned, muted: muted))
         .accessibilityIdentifier("home.bot.\(bot.id)")
     }
 
@@ -1733,13 +1733,22 @@ struct BotRowView: View {
 }
 
 /// What VoiceOver reads for a bot: its name, what waits, its last line.
-func botLabel(_ bot: Bot, stand: RowStand) -> String {
+func botLabel(_ bot: Bot, stand: RowStand, pinned: Bool, muted: Bool) -> String {
     var parts: [String] = [bot.record.name]
     if let words = rowStateWords(stand.state) { parts.append(words) }
     if bot.overloaded { parts.append(String(localized: "Overloaded", comment: "VoiceOver: a bot that carries too much")) }
+    parts += rowMarks(pinned: pinned, muted: muted).map(rowMarkWords)
     if stand.unread { parts.append(String(localized: "Unread", comment: "VoiceOver: a bot has unread chats")) }
     if let shown = stand.chat.row, !shown.summary.lastMessage.isEmpty { parts.append(shown.summary.lastMessage) }
     return parts.joined(separator: ", ")
+}
+
+/// What VoiceOver says for a mark a chat's row draws (item 4204).
+private func rowMarkWords(_ mark: RowMark) -> String {
+    switch mark {
+    case .pinned: String(localized: "Pinned", comment: "VoiceOver: a chat's row is pinned")
+    case .muted: String(localized: "Muted", comment: "VoiceOver: a chat's row is muted")
+    }
 }
 
 /// The chips over the search: All, Messages, Bots, Files, in a row that scrolls sideways when the words are large.
@@ -2298,7 +2307,7 @@ struct TeamRowView: View {
         .frame(minHeight: row.homeHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(groupLabel(group, stand: stand))
+        .accessibilityLabel(groupLabel(group, stand: stand, pinned: pinned, muted: muted))
     }
 
     private var preview: String {
@@ -2308,9 +2317,10 @@ struct TeamRowView: View {
 }
 
 /// What VoiceOver reads for a group chat: its name, what waits, its last line or who is in it.
-func groupLabel(_ group: GroupChat, stand: RowStand) -> String {
+func groupLabel(_ group: GroupChat, stand: RowStand, pinned: Bool, muted: Bool) -> String {
     var parts: [String] = [group.team.record.name]
     if let words = rowStateWords(stand.state) { parts.append(words) }
+    parts += rowMarks(pinned: pinned, muted: muted).map(rowMarkWords)
     if stand.unread { parts.append(String(localized: "Unread", comment: "VoiceOver: a bot has unread chats")) }
     if let shown = stand.chat.row, !shown.summary.lastMessage.isEmpty {
         parts.append(shown.summary.lastMessage)

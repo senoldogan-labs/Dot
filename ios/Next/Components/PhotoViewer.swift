@@ -1,3 +1,4 @@
+import DotEngine
 import SwiftUI
 import UIKit
 
@@ -170,7 +171,7 @@ private struct PhotoFilmstrip: View {
                             PhotoFilmThumb(page: page, selected: page.id == selected)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(page.name)
+                        .accessibilityLabel(photoWords(page.name, place: photoPlace(of: page.id, in: pages.map(\.id))))
                         .accessibilityIdentifier("photo.filmstrip.item")
                         .accessibilityAddTraits(page.id == selected ? .isSelected : [])
                         .id(page.id)
