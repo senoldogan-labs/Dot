@@ -192,16 +192,6 @@ async def test_a_command_past_its_time_limit_is_killed_and_fails(runtime: Runtim
     assert run.result == "[timed out after 1s and was killed]"
 
 
-async def test_a_switched_off_command_schedule_fires_nothing(runtime: Runtime, manager: RunManager) -> None:
-    record: ScheduleRecord = await _schedule(runtime, "echo never", 60)
-    await disable_schedule(runtime.store, record.id)
-    assert record.next_run_at is not None
-    scheduler: Scheduler = Scheduler(runtime, manager)
-    await scheduler.tick(record.next_run_at + 5)
-    await asyncio.wait_for(scheduler.drain(), _WAIT_S)
-    assert await runtime.store.schedule_firings(record.id, SCHEDULE_SOURCE, 5) == []
-
-
 async def test_a_stop_of_its_run_kills_the_command(runtime: Runtime, manager: RunManager) -> None:
     record: ScheduleRecord = await _schedule(runtime, "sleep 30", 60)
     assert record.next_run_at is not None

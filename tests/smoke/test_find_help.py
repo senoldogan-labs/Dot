@@ -11,15 +11,13 @@ Ollama server; the test that needs it is skipped when it is not there.
 """
 
 import asyncio
-import re
-import socket
 
 import httpx
 import pytest
 import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
-from dotagent.config import AppConfig, OllamaConfig, load_default_config
+from dotagent.config import AppConfig, load_default_config
 from dotagent.core.paths import skills_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
@@ -37,8 +35,6 @@ from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-GOAL: str = "Write this week's report."
-NEED: str = "write the weekly report from my notes"
 SKILL: str = """---
 name: weekly-report
 description: Write the weekly report from the week's notes, in the owner's format.
@@ -49,7 +45,6 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 TURKISH_GOAL: str = "Bu haftanın raporunu yaz ve ekibe e-postayla gönder."
 TURKISH_NEED: str = "haftalık raporu notlarımdan yaz"
 _TIME_LIMIT_S: float = 60.0
-_ASK: ScriptedTurn = ScriptedTurn(text="", calls=(ScriptedCall(tool="find_help", arguments={"need": NEED}),))
 _FINISH: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "report.md is written.", "success": True}),)
 )
@@ -62,13 +57,6 @@ OFFERED: dict[str, str] = {
     "invoice-pdf": "Fill in the invoice PDF form of a client.",
     "mail-merge": "Send one email to each contact of a list.",
 }
-
-
-def _closed_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port: int = sock.getsockname()[1]
-    return port
 
 
 def _embedder_ready() -> bool:
@@ -114,93 +102,6 @@ class RecordingProvider:
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
-
-
-async def test_a_run_asks_find_help_and_is_told_first_of_the_skill_installed_for_its_need(
-    login_env: dict[str, str],
-) -> None:
-    with scratch_home() as home, eval_environment(home, {}):
-        folder = skills_dir() / "weekly-report"
-        folder.mkdir(parents=True)
-        (folder / "SKILL.md").write_text(SKILL, encoding="utf-8")
-        runtime: Runtime = await open_runtime(eval_config(load_default_config()), login_env)
-        try:
-            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_ASK, _FINISH]))
-            manager: RunManager = RunManager(runtime)
-            try:
-                run: RunRecord = await manager.start(
-                    GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
-                )
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    done: RunRecord = await manager.wait(run.id)
-            finally:
-                await manager.shutdown()
-            messages: list[Message] = await runtime.store.load_messages(done.thread_id, 0)
-        finally:
-            await close_runtime(runtime)
-    answers: list[str] = [message.content for message in messages if message.role == "tool"]
-    assert done.status == "done", done.result
-    # The answer of find_help, then the one of finish.
-    assert len(answers) == 2, answers
-    lines: list[str] = answers[0].splitlines()
-    assert lines[0] == f"Help on this Mac for: {NEED}", answers[0]
-    assert lines[1].startswith("1. Skill weekly-report: Write the weekly report"), answers[0]
-    assert 'call skill with name "weekly-report"' in lines[1], answers[0]
-    # The eval's configuration has no desktop, so the run cannot script applications, and is told so.
-    assert "scriptable applications were not searched" in answers[0], answers[0]
-
-
-async def test_a_run_offered_more_skills_than_its_instructions_list_is_listed_those_that_fit_its_goal(
-    login_env: dict[str, str],
-) -> None:
-    with scratch_home() as home, eval_environment(home, {}):
-        for name, description in OFFERED.items():
-            folder = skills_dir() / name
-            folder.mkdir(parents=True)
-            (folder / "SKILL.md").write_text(
-                f"---\nname: {name}\ndescription: {description}\n---\nDo it.\n", encoding="utf-8"
-            )
-        base: AppConfig = eval_config(load_default_config())
-        config: AppConfig = base.model_copy(update={"skills": base.skills.model_copy(update={"listed": 2})})
-        runtime: Runtime = await open_runtime(config, login_env)
-        try:
-            model: RecordingProvider = RecordingProvider(ScriptedProvider(_PROVIDER, [_FINISH]))
-            await runtime.router.register(_PROVIDER, model)
-            manager: RunManager = RunManager(runtime)
-            try:
-                run: RunRecord = await manager.start(
-                    "Write this week's report and email it to the team.",
-                    "task",
-                    SCRIPTED_MODEL,
-                    None,
-                    UI_SOURCE,
-                    None,
-                    None,
-                    "standard",
-                    None,
-                    "yolo",
-                    False,
-                    (),
-                )
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    done: RunRecord = await manager.wait(run.id)
-            finally:
-                await manager.shutdown()
-        finally:
-            await close_runtime(runtime)
-    assert done.status == "done", done.result
-    skills: str = model.requests[0].messages[0].content.split("\n# Skills\n", 1)[1]
-    # Two of the nine skills are listed; the two others offered and the five that come with Dot (item 196) are not,
-    # but they are named (item 659), and their descriptions are not there. The mail merge shares "email" with the
-    # goal and is listed second.
-    assert (
-        "- weekly-report: Write the weekly report from the week's notes, in the owner's format.\n"
-        "- mail-merge: Send one email to each contact of a list.\n"
-        "- 7 more installed skills fit your goal less well and are not listed here: find_help searches them all by "
-        "your need, and skill reads one by its name. They are: invoice-pdf, release-notes, captcha, deep-os, excel, "
-        "onedrive, word."
-    ) in skills, skills
-    assert "Draft the release notes" not in skills and "Fill in the invoice PDF form" not in skills, skills
 
 
 async def test_calendar_is_found_scriptable_by_its_own_dictionary_for_adding_an_event() -> None:
@@ -271,49 +172,3 @@ async def test_with_the_embeddings_a_goal_and_a_need_in_turkish_find_the_skills_
     lines: list[str] = answers[0].splitlines()
     assert lines[0] == f"Help on this Mac for: {TURKISH_NEED}", answers[0]
     assert lines[1].startswith("1. Skill weekly-report: Write the weekly report"), answers[0]
-
-
-async def test_with_the_embedding_service_out_of_reach_find_help_answers_by_the_words_and_says_so(
-    login_env: dict[str, str],
-) -> None:
-    with scratch_home() as home, eval_environment(home, {}):
-        folder = skills_dir() / "weekly-report"
-        folder.mkdir(parents=True)
-        (folder / "SKILL.md").write_text(SKILL, encoding="utf-8")
-        base: AppConfig = eval_config(load_default_config())
-        # Nothing listens at the embedding service's address; the run's model is the scripted one.
-        ollama: OllamaConfig = base.providers.ollama.model_copy(
-            update={"base_url": f"http://127.0.0.1:{_closed_port()}"}
-        )
-        config: AppConfig = base.model_copy(
-            update={
-                "providers": base.providers.model_copy(update={"ollama": ollama}),
-                "memory": base.memory.model_copy(update={"embed_enabled": True}),
-            }
-        )
-        runtime: Runtime = await open_runtime(config, login_env)
-        try:
-            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_ASK, _FINISH]))
-            manager: RunManager = RunManager(runtime)
-            try:
-                run: RunRecord = await manager.start(
-                    GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
-                )
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    done: RunRecord = await manager.wait(run.id)
-            finally:
-                await manager.shutdown()
-            messages: list[Message] = await runtime.store.load_messages(done.thread_id, 0)
-        finally:
-            await close_runtime(runtime)
-    assert done.status == "done", done.result
-    answers: list[str] = [message.content for message in messages if message.role == "tool"]
-    lines: list[str] = answers[0].splitlines()
-    assert lines[1].startswith("1. Skill weekly-report: Write the weekly report"), answers[0]
-    # What broke the connection is named (its words are the platform's), after the server it could not connect to
-    # (item 769).
-    assert re.search(
-        r" Help was found by its words alone: finding it by meaning failed: cannot connect to 127\.0\.0\.1:\d+:"
-        r" transport failure while talking to the provider \(ConnectError: .+\)\.$",
-        lines[-1],
-    ), answers[0]

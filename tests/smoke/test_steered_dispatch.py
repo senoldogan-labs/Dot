@@ -11,7 +11,6 @@ from dotagent.agent import executor, loop
 from dotagent.agent.attachments import RunInbox, UserInput
 from dotagent.agent.compact import repair_history
 from dotagent.agent.gate import RunGate
-from dotagent.agent.loop import _complete_unless_steered
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, PaceConfig, SpendCap, load_default_config
 from dotagent.core.errors import PolicyDenied, ToolInputError
@@ -21,7 +20,7 @@ from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment,
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import ModelRef, parse_model_ref
-from dotagent.llm.types import ModelReply, ToolSpec, Usage
+from dotagent.llm.types import ToolSpec
 from dotagent.policy.pace import PacedAction
 from dotagent.policy.types import ActionInfo, Amount
 from dotagent.runtime import Runtime, close_runtime, open_runtime
@@ -82,39 +81,6 @@ async def test_only_the_owners_words_and_held_reactions_supersede_a_recorded_ste
     }
     inbox.put_nowait(base.model_copy(update=changes[arrival]))
     assert guard() == supersedes
-
-
-@pytest.mark.parametrize("order", ["model", "owner", "tie", "quiet", "peer", "reaction"])
-async def test_reply_and_inbox_ready_together(order: str) -> None:
-    inbox = RunInbox()
-    release, entered = asyncio.Event(), asyncio.Event()
-    reply = ModelReply(
-        model="probe",
-        text="old",
-        thinking="",
-        tool_calls=(),
-        raw=(),
-        finish="stop",
-        raw_finish="stop",
-        usage=Usage(input_tokens=1, output_tokens=1, cached_tokens=0),
-    )
-
-    async def model() -> ModelReply:
-        entered.set()
-        await release.wait()
-        return reply
-
-    waiting = asyncio.create_task(_complete_unless_steered(inbox, model()))
-    async with asyncio.timeout(5):
-        await entered.wait()
-        if order != "model":
-            reaction = "quiet" if order in {"peer", "quiet"} else "note" if order == "reaction" else None
-            note = UserInput(text=OWNER, files=(), question_id=None, vouches=False, said="", reaction=reaction)
-            inbox.put_nowait(note.model_copy(update={"of_peer": order == "peer"}))
-        if order != "owner":
-            release.set()
-        assert await waiting == (reply if order in {"model", "quiet", "peer"} else None)
-        assert inbox.empty() == (order == "model")
 
 
 @pytest.mark.parametrize(

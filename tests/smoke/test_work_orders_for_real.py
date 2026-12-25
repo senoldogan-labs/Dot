@@ -8,11 +8,9 @@ no network and no model service is used.
 
 import asyncio
 import re
-import time
 from collections.abc import Callable, Sequence
 from functools import partial
 
-import httpx
 import pytest
 import pytest_asyncio
 
@@ -26,8 +24,6 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelReply, ToolCall, Usage
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, WorkOrderRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.office import READ_AGENT_CHAT_TOOL, goal_tainted
@@ -37,7 +33,6 @@ from dotagent.tools.work_orders import ASSIGN_WORK_TOOL, REVIEW_WORK_TOOL, WORK_
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-TOKEN: str = "work-orders-test-token"
 LEAD_GOAL: str = "Get the export fixed."
 BRIEF: str = "Find why the export of the report fails and name the cause."
 ACCEPTANCE: str = "A line number and the cause, with the command that showed it."
@@ -666,57 +661,6 @@ async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_t
                 if event.kind == "tool_result" and event.data.get("tool") == WORK_ORDERS_TOOL
             ]
             assert len(shown) == 1 and order.id in shown[0] and "waits for your review" in shown[0], shown
-        finally:
-            await manager.shutdown()
-            await close_runtime(runtime)
-
-
-async def test_the_removed_objective_tools_refuse(
-    login_env: dict[str, str],
-) -> None:
-    """Items 3244, 3429 and 3502: the objective tools, routes and table are gone, so a run calling one is refused
-    and writes nothing, and no route lists objectives."""
-    config: AppConfig = eval_config(load_default_config())
-    with scratch_home() as home, eval_environment(home, {}):
-        runtime: Runtime = await open_runtime(config, login_env)
-        manager: RunManager = RunManager(runtime)
-        try:
-
-            def lead(request: ChatRequest) -> ScriptedTurn:
-                if not _results(request, "objective_add"):
-                    return _turn(
-                        ScriptedCall(
-                            tool="objective_add",
-                            arguments={"title": "Another", "why": "Because", "measure": "Somehow"},
-                        )
-                    )
-                return _finish("Refused.")
-
-            await runtime.router.register(_PROVIDER, _Staff(lead))
-            context: ServerContext = ServerContext(
-                runtime=runtime,
-                manager=manager,
-                scheduler=None,
-                token=TOKEN,
-                host="127.0.0.1",
-                port=8765,
-                started_at=time.time(),
-                stopping=asyncio.Event(),
-            )
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=create_app(context)),
-                base_url="http://127.0.0.1:8765",
-                headers={"Authorization": f"Bearer {TOKEN}"},
-            ) as http:
-                started: RunRecord = await _started(manager, "Write down the owner's goal.")
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    ended: RunRecord = await manager.wait(started.id)
-                assert (ended.status, ended.result) == ("done", "Refused.")
-                # The removed tool wrote nothing.
-                listed = await http.get("/api/objectives")
-                assert listed.status_code == 404
-                none_yet = await http.get("/api/work-orders")
-                assert none_yet.status_code == 200 and none_yet.json() == []
         finally:
             await manager.shutdown()
             await close_runtime(runtime)

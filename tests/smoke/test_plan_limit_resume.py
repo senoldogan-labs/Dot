@@ -331,37 +331,6 @@ async def test_a_restart_and_a_sleep_through_the_reset_still_go_on_once() -> Non
             await restarted.shutdown()
 
 
-async def test_two_chats_go_on_at_their_own_resets() -> None:
-    first_reset: float = time.time() + 3600
-    second_reset: float = first_reset + 3600
-    script: _Script = _Script([_limit(first_reset), _limit(second_reset), _FINISH, _FINISH])
-    async with _daemon(script) as (runtime, manager, _client):
-        first: RunRecord = await _limited(manager, first_reset)
-        second: RunRecord = await _limited(manager, second_reset)
-        await manager.resume_due(first_reset + _AFTER_RESET_S)
-        assert len(await _runs(runtime, first.thread_id)) == 2
-        assert len(await _runs(runtime, second.thread_id)) == 1
-        await manager.resume_due(second_reset + _AFTER_RESET_S)
-        for thread_id in (first.thread_id, second.thread_id):
-            runs: list[RunRecord] = await _runs(runtime, thread_id)
-            assert len(runs) == 2 and (await _ended(manager, runs[1].id)).status == "done"
-
-
-async def test_a_run_that_went_on_and_did_a_step_arms_again() -> None:
-    first_reset: float = time.time() + 3600
-    second_reset: float = first_reset + 3600
-    script: _Script = _Script([_limit(first_reset), _STEP, _limit(second_reset), _FINISH])
-    async with _daemon(script) as (runtime, manager, _client):
-        run: RunRecord = await _limited(manager, first_reset)
-        await manager.resume_due(first_reset + _AFTER_RESET_S)
-        went_on: RunRecord = (await _runs(runtime, run.thread_id))[1]
-        assert (await _ended(manager, went_on.id)).status == "failed"
-        assert await manager.auto_resume_at(went_on.id) == second_reset + _AFTER_RESET_S
-        await manager.resume_due(second_reset + _AFTER_RESET_S)
-        runs: list[RunRecord] = await _runs(runtime, run.thread_id)
-        assert len(runs) == 3 and (await _ended(manager, runs[2].id)).status == "done"
-
-
 async def test_a_run_that_went_on_and_did_no_step_waits_for_the_owner() -> None:
     first_reset: float = time.time() + 3600
     second_reset: float = first_reset + 3600

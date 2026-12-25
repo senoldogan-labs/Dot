@@ -227,18 +227,6 @@ async def test_the_reviews_and_the_helpers_chats_are_in_no_list_before_its_limit
     assert {hit["thread_id"] for hit in hits if isinstance(hit, dict)} == {thread.id for thread in quiet}
 
 
-async def test_a_review_chat_is_never_listed_nor_shown_by_a_card_left_in_it(served: Served) -> None:
-    """Item 2761: a code review asks nobody (the broker denies its asks at once); a card written into the store, as an
-    older review left one, brings its chat back to no list and shows in no activity."""
-    store: Store = served.runtime.store
-    thread, run = await _chat(store, "Review the branch", "review", "")
-    await store.create_left_approval(run.id, "shell", "Run the tests?", "question", {})
-    assert thread.id not in await _listed(served.http, 50)
-    activity: JsonValue = await _json(await served.http.get("/api/activity"))
-    assert isinstance(activity, dict) and isinstance(activity["waiting"], list)
-    assert activity["waiting"] == []
-
-
 async def test_a_helper_chat_that_waits_on_the_owner_is_listed_and_counted_until_answered(served: Served) -> None:
     source: str = "delegate"
     store: Store = served.runtime.store

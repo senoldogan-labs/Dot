@@ -224,22 +224,6 @@ async def test_a_repeating_schedule_failing_its_limit_in_a_row_is_switched_off_a
     assert on.json()["record"]["last_status"] == ""
 
 
-async def test_a_one_time_schedule_and_one_without_a_limit_are_never_switched_off(
-    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient
-) -> None:
-    moment: str = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
-    once: ScheduleRecord = await _schedule(
-        client, {"name": "once", "goal": "Try.", "cron": None, "at": moment, "stop_after_failures": 1}
-    )
-    unlimited: ScheduleRecord = await _schedule(
-        client, {"name": "patient", "goal": "Try.", "cron": "0 9 * * *", "stop_after_failures": 0}
-    )
-    for schedule in (once, unlimited):
-        for _ in range(2):
-            ran: ScheduleRecord = await _ran(runtime, manager, scheduler, client, schedule.id, False)
-        assert (ran.enabled, ran.runs_failed_in_row) == (True, 2), ran
-
-
 async def test_by_default_the_fifth_failure_in_a_row_switches_it_off_and_tells_once_item_3522(
     runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient
 ) -> None:

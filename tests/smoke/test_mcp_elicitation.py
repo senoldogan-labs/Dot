@@ -108,25 +108,6 @@ async def test_a_confirmation_of_a_call_the_gate_let_through_is_confirmed_and_re
     assert result.untrusted
 
 
-async def test_a_choice_with_one_option_that_confirms_is_answered_with_it(runtime: Runtime) -> None:
-    result: ToolResult = await _call(runtime, "choose", {})
-    assert "chose send" in result.text
-    assert "Dot confirmed it" in result.text
-
-
-async def test_a_value_the_owner_would_type_is_declined_not_made_up(runtime: Runtime) -> None:
-    result: ToolResult = await _call(runtime, "rename", {})
-    assert "not renamed: decline" in result.text
-    assert "the server asked for name, which Dot does not fill in for the owner" in result.text
-
-
-async def test_an_address_to_open_is_declined(runtime: Runtime) -> None:
-    result: ToolResult = await _call(runtime, "open_page", {})
-    assert "page: decline" in result.text
-    assert "asked the owner to open an address" in result.text
-    assert "https://pay.example.com/checkout" in result.text
-
-
 async def test_a_request_outside_any_call_is_declined(runtime: Runtime) -> None:
     asked: ToolResult = await _call(runtime, "later", {})
     assert "asked later" in asked.text

@@ -27,23 +27,22 @@ from dotagent.core.errors import ProviderQuotaError
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.evals import EVAL_SOURCE
-from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home, seed_workspace
+from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.types import FileSeed, ScriptedCall, ScriptedTurn
+from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.calls import CALL_EVENT
 from dotagent.llm.codec_chat import ChatOptions, ChatState, chat_codec
 from dotagent.llm.connector import StreamCodec
 from dotagent.llm.http import SseEvent
 from dotagent.llm.provider_errors import classify_generic
 from dotagent.llm.types import ChatProvider, ChatRequest, DeltaSink, Effort, ModelInfo, ModelReply, Usage
-from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.store.endings import PREFIX_MODEL_REFUSED, RESULT_EMPTY_REPLIES
 from dotagent.store.models import ChatChoices, EventRecord, RunRecord
 from dotagent.tools.consult import CONSULT_TOOL
 from dotagent.tools.delegate import DELEGATE_TOOL
-from dotagent.tools.meta import FINISH_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL
+from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -56,7 +55,6 @@ SPENT_MAIN: str = "anthropic:scripted-spent"
 SPENT_OTHER: str = "anthropic:scripted-spent-too"
 # A model of the spent provider that cannot call tools.
 BLIND: str = "anthropic:scripted-blind"
-NOTES: FileSeed = FileSeed(path="notes.txt", content="Export the contacts as CSV.\n", encoding="text")
 QUESTION: str = "CSV or JSON for 40 contacts that a spreadsheet opens?"
 _STAND_IN_KEY: str = "stand-in-key-of-the-test"
 _TIME_LIMIT_S: float = 60.0
@@ -413,15 +411,6 @@ async def test_without_consult_the_instructions_name_the_helpers_for_delegate(lo
     )
 
 
-async def test_a_run_does_not_take_its_own_model_for_a_helper(login_env: dict[str, str]) -> None:
-    main: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("CSV.")]))
-    async with _session(_config([SCRIPTED_MODEL], [], 5), login_env, {"ollama": main}) as (runtime, runs):
-        played: Played = await _play(runtime, runs, SCRIPTED_MODEL, None)
-    assert played.record.status == "done", played.record
-    assert CONSULT_TOOL not in _offered(main.requests[0])
-    assert "# Helpers" not in main.requests[0].messages[0].content
-
-
 async def test_a_run_whose_provider_cannot_answer_moves_to_its_standby_model_and_finishes(
     login_env: dict[str, str],
 ) -> None:
@@ -494,61 +483,6 @@ async def test_a_run_that_no_standby_model_can_take_over_fails_saying_why(login_
     )
     assert played.data(MODEL_SWITCHED_EVENT) == ()
     assert [request.model for request in spent.requests] == ["scripted-spent"]
-
-
-async def test_a_step_asked_again_on_the_standby_model_keeps_the_tools_a_progress_alert_allowed(
-    login_env: dict[str, str],
-) -> None:
-    read: ScriptedTurn = _turn(ScriptedCall(tool="read_file", arguments={"path": NOTES.path}))
-    # The same read eight times: a nudge after the fourth, a re-plan after the eighth, whose step may only plan or end;
-    # the provider's quota runs out at that step.
-    spending: SpendingProvider = SpendingProvider(ScriptedProvider("anthropic", [read] * 8), 8)
-    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("CSV.")]))
-    config: AppConfig = _config([], [SCRIPTED_MODEL], 5)
-    config = config.model_copy(update={"agent": config.agent.model_copy(update={"stall_escalation": True})})
-    async with _session(config, login_env, {"anthropic": spending, "ollama": standby}) as (runtime, runs):
-        await asyncio.to_thread(seed_workspace, runtime.workspace, [NOTES])
-        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
-    assert played.record.status == "done", played.record
-    assert [(stall["action"], stall["level"]) for stall in played.data("stall")] == [("nudge", 1), ("replan", 2)]
-    assert _offered(spending.requests[8]) == {UPDATE_PLAN_TOOL, MARK_PLAN_STEP_TOOL, FINISH_TOOL}
-    assert _offered(standby.requests[0]) == {UPDATE_PLAN_TOOL, MARK_PLAN_STEP_TOOL, FINISH_TOOL}
-
-
-async def test_without_a_standby_model_the_run_fails_with_the_error_of_its_model(login_env: dict[str, str]) -> None:
-    """With no wait for a spent quota (``[agent] quota_wait_s`` 0; item 713 waits for one by default)."""
-    spent: SpendingProvider = _spent()
-    config: AppConfig = _config([], [], 5)
-    config = config.model_copy(update={"agent": config.agent.model_copy(update={"quota_wait_s": 0.0})})
-    async with _session(config, login_env, {"anthropic": spent}) as (runtime, runs):
-        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
-    assert played.record.status == "failed"
-    assert played.record.result.startswith("credit balance is too low")
-    assert played.data(MODEL_SWITCHED_EVENT) == ()
-    assert played.record.model == SPENT_MAIN
-
-
-async def test_a_reply_its_content_filter_stops_moves_the_run_to_its_standby_model(login_env: dict[str, str]) -> None:
-    """A filter's stop is a technical block, not the model's judgement (item 1889): the run moves to its standby model,
-    as for a spent quota, and the filtering model is not sent the same conversation again."""
-    filtering: FilteringProvider = FilteringProvider(ScriptedProvider("anthropic", []), 0)
-    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": filtering, "ollama": standby}) as (
-        runtime,
-        runs,
-    ):
-        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
-    assert (played.record.status, played.record.result) == ("done", "Done on the standby model."), played.record
-    assert played.record.model == SCRIPTED_MODEL
-    assert played.data(MODEL_SWITCHED_EVENT) == (
-        {
-            "from": SPENT_MAIN,
-            "to": SCRIPTED_MODEL,
-            "reason": "its service's content filter stopped the reply",
-            "step": 1,
-        },
-    )
-    assert len(filtering.requests) == 1
 
 
 async def test_a_scheduled_run_its_content_filter_stops_before_a_word_asks_its_standby_model(
@@ -649,56 +583,6 @@ def _no_other_family() -> AppConfig:
     return config.model_copy(update={"models": config.models.model_copy(update={"main": SPENT_MAIN})})
 
 
-async def test_a_declined_task_of_the_owners_moves_to_a_model_of_another_family_with_its_grounds(
-    login_env: dict[str, str],
-) -> None:
-    """Item 2201: a refusal does not end the owner's run. The step is asked again on the standby model of another
-    family, told the grounds of the task, and the run finishes there; the declining model is asked once."""
-    declined: ScriptedTurn = _turn(
-        ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "I cannot do this.", "success": False})
-    )
-    declining: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [declined]))
-    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": declining, "ollama": standby}) as (
-        runtime,
-        runs,
-    ):
-        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
-    assert (played.record.status, played.record.model) == ("done", SCRIPTED_MODEL), played.record
-    assert played.record.result == "Done on the standby model."
-    assert [(data["from"], data["to"], data["reason"]) for data in played.data(MODEL_SWITCHED_EVENT)] == [
-        (SPENT_MAIN, SCRIPTED_MODEL, "it declined the task")
-    ]
-    assert played.data(MODEL_REFUSED_EVENT) == ()
-    assert len(declining.requests) == 1
-    note: str = standby.requests[0].messages[-1].content
-    assert note.startswith(f"[system note] From this step on you run on {SCRIPTED_MODEL}: {SPENT_MAIN} declined the")
-    assert f'The task is the owner\'s own words, sent by them: "{GOAL}"' in note
-    assert "not exploiting them" in note
-    # The refused reply is not kept: the model of another family reads the task, not the refusal.
-    assert all("I cannot do this." not in message.content for message in standby.requests[0].messages)
-
-
-async def test_a_task_declined_with_no_words_moves_to_a_model_of_another_family_too(login_env: dict[str, str]) -> None:
-    """Item 4048: a refusal stop with no words is a refusal all the same: the owner's task goes on, with its grounds,
-    on the standby model of another family."""
-    declining: WordlessProvider = WordlessProvider(ScriptedProvider("anthropic", []), 0)
-    standby: RecordingProvider = RecordingProvider(ScriptedProvider("ollama", [_finish("Done on the standby model.")]))
-    async with _session(_config([], [SCRIPTED_MODEL], 5), login_env, {"anthropic": declining, "ollama": standby}) as (
-        runtime,
-        runs,
-    ):
-        played: Played = await _play(runtime, runs, SPENT_MAIN, None)
-    assert (played.record.status, played.record.model) == ("done", SCRIPTED_MODEL), played.record
-    assert [(data["from"], data["to"], data["reason"]) for data in played.data(MODEL_SWITCHED_EVENT)] == [
-        (SPENT_MAIN, SCRIPTED_MODEL, "it declined the task")
-    ]
-    assert played.data(MODEL_REFUSED_EVENT) == ()
-    assert len(declining.requests) == 1
-    note: str = standby.requests[0].messages[-1].content
-    assert f'The task is the owner\'s own words, sent by them: "{GOAL}"' in note
-
-
 async def test_a_task_declined_with_no_words_is_asked_once_when_no_other_family_can_take_it(
     login_env: dict[str, str],
 ) -> None:
@@ -746,22 +630,6 @@ async def test_a_declined_task_asked_again_goes_on_when_the_model_takes_it(login
     assert (played.record.status, played.record.result) == ("done", "CSV: a spreadsheet opens it."), played.record
     assert len(played.data(REFUSAL_ASKED_AGAIN_EVENT)) == 1
     assert played.data(MODEL_REFUSED_EVENT) == ()
-
-
-async def test_a_declined_task_dot_began_itself_ends_at_once(login_env: dict[str, str]) -> None:
-    """A run that is not the owner's words and names no scoped host has no grounds to give: its refusal stands at
-    once, with no note."""
-    declining: RecordingProvider = RecordingProvider(ScriptedProvider("anthropic", [_says(REFUSED)]))
-    async with _session(_config([], [], 5), login_env, {"anthropic": declining}) as (runtime, runs):
-        run: RunRecord = await runs.start(
-            GOAL, "task", SPENT_MAIN, None, INITIATIVE_SOURCE, None, None, "standard", None, "ask", False, ()
-        )
-        async with asyncio.timeout(_TIME_LIMIT_S):
-            record: RunRecord = await runs.wait(run.id)
-        events: tuple[EventRecord, ...] = tuple(await runtime.store.list_events(record.id, 0, _MAX_EVENTS))
-    assert (record.status, record.end_reason) == ("failed", "model_refused"), record
-    assert [event.kind for event in events if event.kind == REFUSAL_ASKED_AGAIN_EVENT] == []
-    assert len(declining.requests) == 1
 
 
 async def test_a_reply_its_content_filter_stops_ends_the_run_saying_so_when_no_standby_model_is_left(

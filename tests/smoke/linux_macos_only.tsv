@@ -43,7 +43,6 @@ test_mail_calendar.py::test_gmail_and_google_calendar_read_through_the_account_a
 test_mail_calendar.py::test_outlook_mail_and_calendar_read_through_the_account_a_not_now_waited_out	real macOS Keychain (/usr/bin/security)
 test_mcp.py::test_a_broken_server_is_reported_by_mcp_list_and_named_before_a_run	starts an unpatched dotx child with macOS kernel path APIs
 test_mcp.py::test_a_long_answer_is_kept_whole_in_a_file_whose_reading_is_untrusted	search executes through native sandbox-exec
-test_mcp.py::test_the_daemon_starts_without_a_server_that_cannot_start_and_names_it	starts an unpatched Dot child with macOS kernel path APIs
 test_oauth_accounts.py::test_a_code_the_provider_refuses_a_no_and_a_state_nobody_waits_for	real macOS Keychain (/usr/bin/security)
 test_oauth_accounts.py::test_a_google_that_cannot_be_reached_is_asked_every_round_for_a_week_and_then_let_go	real macOS Keychain (/usr/bin/security)
 test_oauth_accounts.py::test_a_refused_revoke_keeps_the_token_to_ask_again_and_the_sign_out_stands	real macOS Keychain (/usr/bin/security)

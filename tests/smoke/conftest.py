@@ -14,30 +14,43 @@ frameworks or asks the owner's developer tools whether this Mac can write down: 
 
 The web server of Dot looks ten times a second whether it was asked to stop, and closes in steps as long; a test that
 serves Dot waited a fifth to a third of a second for that, most of what many of them take. Here it looks every 10 ms
-(:class:`_QuickTicks`).
+(:class:`_QuickTicks`). Each such test makes Dot's app anew, with its 391 routes and the schemas of its tools: what is
+the same each time, how a value is checked and what a tool's arguments are, is made once for the run
+(:func:`_kept_adapters`, :func:`_kept_schemas`), a sixth of what an ordinary test took. On a Mac each start also tries
+the profiles of the sandbox by eight starts of ``sandbox-exec``, a quarter of such a test: the first start of a run
+does, and every one of the sandbox's own tests (:func:`_sandbox_tried_at_first`).
 
-``--part k/n`` keeps the files of one part of n (item 944): the gate runs the smoke tests in two parts, on two runners
-at once, the files of the tests' folders dealt to the parts in turn by their sorted paths, so that a new file joins a
-part by itself and a retry of the failed tests alone keeps each in its part."""
+``--part k/n`` keeps the files of one part of n (item 944), ``--part j,k/n`` those of two: the gate runs the smoke tests
+on two runners at once, the files of the tests' folders dealt to the parts in turn by their sorted paths, so that a new
+file joins a part by itself and a retry of the failed tests alone keeps each in its part."""
 
 import asyncio
 import fcntl
+import functools
+import json
 import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import get_args
 
+import fastapi._compat.v2
 import pytest
 import uvicorn.server
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from dotagent import runtime
 from dotagent.connections import mac
 from dotagent.connections.mac import AutomationState
 from dotagent.core.errors import DesktopPermissionError
+from dotagent.core.types import JsonObject
 from dotagent.desktop import perms
+from dotagent.policy.sandbox import Sandbox, check_sandbox
+from dotagent.tools import base
+from dotagent.tools.schema import tool_parameters_schema
 
 from .linux_smoke import MACOS_IMPORTS, install_linux_smoke_stand_ins, macos_test_reason, needs_macos
 
@@ -63,11 +76,57 @@ class _QuickTicks(ModuleType):
         await asyncio.sleep(min(delay, 0.01))
 
 
+def _kept_adapters() -> Callable[..., TypeAdapter[object]]:
+    """The ``TypeAdapter`` FastAPI makes for each value of each route, kept for the next app under the type and the
+    words of what it is held to. A function among those has its address in its words, so another one is not taken for
+    it: what is kept keeps the function too, and its address stays its own."""
+    kept: dict[tuple[object, str, str], TypeAdapter[object]] = {}
+
+    def adapter(kind: object, *, config: ConfigDict | None = None) -> TypeAdapter[object]:
+        held, *limits = get_args(kind)
+        try:
+            key: tuple[object, str, str] = (held, repr(limits), repr(config))
+            if key not in kept:
+                kept[key] = TypeAdapter(kind, config=config)
+            return kept[key]
+        except TypeError:  # a type that cannot be a key
+            return TypeAdapter(kind, config=config)
+
+    return adapter
+
+
+def _kept_schemas() -> Callable[[type[BaseModel]], JsonObject]:
+    """``tool_parameters_schema``, worked out once for each model and handed out as a copy of the caller's own."""
+
+    @functools.cache
+    def written(model: type[BaseModel]) -> str:
+        return json.dumps(tool_parameters_schema(model))
+
+    return lambda model: json.loads(written(model))
+
+
+def _sandbox_tried_at_first() -> Callable[[Sandbox], Awaitable[None]]:
+    """``check_sandbox`` for the four profiles of the run's first start and for the tests of the sandbox."""
+    left: list[None] = [None] * 4
+
+    async def tried(sandbox: Sandbox) -> None:
+        if left or "sandbox" in os.environ.get("PYTEST_CURRENT_TEST", ""):
+            del left[-1:]
+            await check_sandbox(sandbox)
+
+    return tried
+
+
 uvicorn.server.asyncio = _QuickTicks("asyncio")
+runtime.check_sandbox = _sandbox_tried_at_first()
+fastapi._compat.v2.TypeAdapter = _kept_adapters()
+base.tool_parameters_schema = _kept_schemas()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--part", action="store", default=None, help="k/n: run only the files of part k of n (item 944)")
+    parser.addoption(
+        "--part", action="store", default=None, help="k/n, or j,k/n: run only the files of these parts of n (item 944)"
+    )
     parser.addoption("--linux-smoke", action="store_true", help="run the Linux PR subset of the offline smoke tests")
     parser.addoption(
         "--macos-smoke-only",
@@ -144,10 +203,13 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     said: str | None = config.getoption("--part")
     if said is None:
         return
-    part_text, _, parts_text = said.partition("/")
-    if not (part_text.isdigit() and parts_text.isdigit()):
-        raise pytest.UsageError(f"--part takes k/n, as 1/2, not {said!r}")
-    kept_files: set[str] = files_of_part(_test_files_beside(config, items), int(part_text), int(parts_text))
+    chosen, _, parts_text = said.partition("/")
+    if not (parts_text.isdigit() and all(part.isdigit() for part in chosen.split(","))):
+        raise pytest.UsageError(f"--part takes k/n, as 1/2, or j,k/n, as 1,3/3, not {said!r}")
+    beside: list[str] = _test_files_beside(config, items)
+    kept_files: set[str] = {
+        file for part in chosen.split(",") for file in files_of_part(beside, int(part), int(parts_text))
+    }
     kept: list[pytest.Item] = [item for item in items if item.nodeid.split("::")[0] in kept_files]
     dropped: list[pytest.Item] = [item for item in items if item.nodeid.split("::")[0] not in kept_files]
     config.hook.pytest_deselected(items=dropped)

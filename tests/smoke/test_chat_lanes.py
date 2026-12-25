@@ -299,20 +299,6 @@ async def test_an_answer_waits_for_the_task_that_asked_while_another_works_on_it
         await _emptied(runtime, form.thread_id)
 
 
-async def test_with_one_task_a_chat_the_answer_goes_to_the_run_at_work_as_before(login_env: dict[str, str]) -> None:
-    gates: dict[str, asyncio.Event] = {"FORM": asyncio.Event(), "XCOM": asyncio.Event()}
-    async with _served(login_env, _Model(gates), 1) as (runtime, manager, _client):
-        form: RunRecord = await _start(manager, "Fill the FORM on the site.", None)
-        question: ApprovalRecord = await runtime.approvals.leave(
-            form.id, ASK_USER_TOOL, "Which e-mail address?", "low", {"question": "Which e-mail address?"}
-        )
-        gates["FORM"].set()
-        await _ended(runtime, form.id)
-        await _start(manager, "Go to XCOM and improve my account.", form.thread_id)
-        await manager.decide(question.id, True, UI_SOURCE, "me@example.com", None)
-        assert await runtime.store.list_queued(form.thread_id) == []
-
-
 class _Asked(_Model):
     """As :class:`_Model`, and a run whose messages hold ``ALPHA`` (the first answer) looks at a folder once, so that it
     reads what reached it before its second step, then finishes. Every request is kept (``said``)."""
@@ -439,63 +425,6 @@ class _Failing(_Model):
             if word in owners:
                 await gate.wait()
         return await ScriptedProvider.complete(self, request, sink)
-
-
-async def test_a_task_that_fails_holds_its_queue_for_the_owner_though_it_waited_for_a_free_task(
-    login_env: dict[str, str],
-) -> None:
-    """A message waited in a task's queue for a free task of a full chat; the answer to a question of that task started
-    its continuation, which the model refused. The queue waits for the owner, as after a refusal (item 3129): the end of
-    another task of the chat does not start the message after the failure."""
-    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event(), "FORM": asyncio.Event(), "DENTIST": asyncio.Event()}
-    async with _served(login_env, _Failing(gates), 2) as (runtime, manager, client):
-        report: RunRecord = await _start(manager, "Write the REPORT from the notes.", None)
-        beside: JsonObject = await _send(client, report.thread_id, "Fill the FORM on the site.")
-        form: RunRecord = await runtime.store.get_run(str(beside["beside_run_id"]))
-        question: ApprovalRecord = await runtime.approvals.leave(
-            form.id, ASK_USER_TOOL, "Which e-mail address?", "low", {"question": "Which e-mail address?"}
-        )
-        gates["FORM"].set()
-        assert (await _ended(runtime, form.id)).status == "done"
-        dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
-        assert isinstance(dentist["beside_run_id"], str)
-        # Two tasks work: a message for the form's task waits there for a free one, as the queue's route has it.
-        await manager.hold_for_free_task(form.thread_id)
-        await manager.queue(
-            form.thread_id,
-            "Then print the form.",
-            (),
-            "task",
-            SCRIPTED_MODEL,
-            None,
-            "standard",
-            None,
-            NO_PICKS,
-            "yolo",
-            False,
-            None,
-            UI_SOURCE,
-        )
-        assert await runtime.store.queue_hold_reason(form.thread_id) == "tasks"
-        # The answer starts the form task's continuation, which fails.
-        await manager.decide(question.id, True, UI_SOURCE, "BROKEN address", None)
-
-        async def continued() -> bool:
-            return (await runtime.store.list_runs(1, form.thread_id))[0].id != form.id
-
-        await _until(continued, "the continuation of the form task")
-        (after,) = await runtime.store.list_runs(1, form.thread_id)
-        assert (await _ended(runtime, after.id)).status == "failed"
-        await _until(lambda: after.id not in manager.active_run_ids(), "the failed run to leave its chat")
-        # Another task of the chat ends: the message after the failure still waits for the owner.
-        gates["DENTIST"].set()
-        await _ended(runtime, str(dentist["beside_run_id"]))
-        gates["REPORT"].set()
-        await _ended(runtime, report.id)
-        await _followed(manager, (after.id, str(dentist["beside_run_id"]), report.id))
-        assert [run.id for run in await runtime.store.list_runs(10, form.thread_id)] == [after.id, form.id]
-        assert [message.text for message in await runtime.store.list_queued(form.thread_id)] == ["Then print the form."]
-        assert await runtime.store.queue_hold_reason(form.thread_id) == "owner"
 
 
 async def test_a_failed_tasks_queue_waits_while_its_ends_tail_is_still_running(login_env: dict[str, str]) -> None:

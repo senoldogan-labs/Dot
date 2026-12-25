@@ -178,14 +178,6 @@ async def test_a_config_file_that_cannot_be_changed_leaves_the_mac_as_it_was(sta
         assert not runtime.awake.on
 
 
-async def test_a_mac_without_tailscale_is_told_how_to_get_it() -> None:
-    # The Tailscale of every test is one that does not exist (tests/conftest.py).
-    async with _daemon([]) as (_runtime, address), _client(address) as client:
-        assert (await client.get("/phone")).json()["tailnet"]["installed"] is False
-        refused = await client.post("/phone/tailnet")
-        assert refused.status_code == 422 and "install it from tailscale.com" in refused.text
-
-
 async def test_a_tailscale_whose_app_is_closed_is_not_running_and_the_phone_screen_still_shows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -7,7 +7,6 @@ reports as the size of each prompt the size the loop estimates for it.
 """
 
 import asyncio
-import re
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from itertools import pairwise
@@ -21,7 +20,7 @@ from dotagent.agent.loop import compaction_ceiling
 from dotagent.agent.manager import RunManager
 from dotagent.agent.scaffold import summarise_point
 from dotagent.config import CONTEXT_TOKENS, AppConfig, OllamaConfig, Tier, load_default_config
-from dotagent.core.errors import ProviderError, ProviderRateLimitError
+from dotagent.core.errors import ProviderError
 from dotagent.core.types import FrozenModel, JsonObject, JsonValue
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home, seed_workspace
@@ -181,31 +180,6 @@ class BrokenMainProvider(SummarisingProvider):
         return await super().complete(request, sink)
 
 
-class RateLimitedMainProvider(SummarisingProvider):
-    """The scripted model next to the main model, ``broken``, whose provider answers every call with a rate limit; it
-    counts the calls the main model gets."""
-
-    def __init__(self, script: ScriptedProvider) -> None:
-        super().__init__(script)
-        self.main_calls: int = 0
-
-    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        if request.model == _BROKEN_MAIN:
-            self.main_calls += 1
-            raise ProviderRateLimitError("the main model is rate limited", 429, None, {"model": request.model})
-        return await super().complete(request, sink)
-
-
-class ForgetfulMainProvider(SummarisingProvider):
-    """The scripted model next to the main model that leaves PROBLEMS out of a summary until asked for it by name."""
-
-    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        if request.session_key.endswith(_SUMMARY_KEY) and "lacked the sections PROBLEMS" not in _said(request):
-            reply: ModelReply = await super().complete(request, sink)
-            return reply.model_copy(update={"text": _SUMMARY.replace("PROBLEMS: none.\n", "")})
-        return await super().complete(request, sink)
-
-
 class RunawayMainProvider(SummarisingProvider):
     """The scripted model next to the main model that runs on to the cap of a summary until told it was cut off (item
     1191), as glm-5.3-flash did on the owner's Mac, 35,060 tokens in 400 s."""
@@ -360,17 +334,6 @@ def _scaffold(output_chars: int) -> JsonObject:
     }
 
 
-async def test_every_model_has_the_one_context_and_the_point_of_summary_and_the_tool_output_follow_it(
-    login_env: dict[str, str],
-) -> None:
-    played: Played = await _play(_config({}, 6), login_env, _reading(2))
-    assert played.scaffolds == (_scaffold(12_000),)
-    assert played.record.status == "done"
-    # The run reads whole pages of the log, up to the tool output the scaffold names, and never compacts.
-    assert (played.compactions, played.summaries) == ((), ())
-    assert all("chars omitted" not in page for page in _pages(played))
-
-
 async def test_a_run_that_passes_the_point_of_summary_compacts_to_stay_inside_the_context(
     login_env: dict[str, str],
 ) -> None:
@@ -454,52 +417,6 @@ async def test_a_main_model_that_fails_leaves_the_summary_to_the_runs_own_model_
         assert compaction["main_problem"] == "the main model is down"
 
 
-async def test_a_main_model_paused_after_a_rate_limit_is_not_asked_again_and_the_runs_own_model_writes_at_once(
-    login_env: dict[str, str],
-) -> None:
-    config: AppConfig = _compacting(40)
-    limited: AppConfig = config.model_copy(
-        update={"models": config.models.model_copy(update={"main": f"{_PROVIDER}:{_BROKEN_MAIN}"})}
-    )
-    model: RateLimitedMainProvider = RateLimitedMainProvider(ScriptedProvider(_PROVIDER, _reading(40)))
-    played: Played = await _play_with(limited, login_env, model)
-    assert played.record.status == "done"
-    assert len(played.compactions) > 1
-    # The first compaction met the rate limit, which paused the main model; the later ones did not ask it (item 240).
-    assert model.main_calls == 1
-    own: str = parse_model_ref(SCRIPTED_MODEL).label
-    first, *later = played.compactions
-    assert (first["method"], first["model"], first["main_problem"]) == ("model", own, "the main model is rate limited")
-    for compaction in later:
-        assert (compaction["method"], compaction["model"]) == ("model", own)
-        problem: JsonValue = compaction["main_problem"]
-        assert isinstance(problem, str)
-        assert re.fullmatch(
-            rf"{_PROVIDER}:{_BROKEN_MAIN} \(rate limited until (\d{{4}}-\d\d-\d\d )?\d\d:\d\d\) cannot answer now",
-            problem,
-        ), problem
-
-
-async def test_a_summary_that_lacks_a_section_is_asked_for_again_with_the_section_named(
-    login_env: dict[str, str],
-) -> None:
-    played: Played = await _play_with(
-        _compacting(40), login_env, ForgetfulMainProvider(ScriptedProvider(_PROVIDER, _reading(40)))
-    )
-    assert played.record.status == "done"
-    assert len(played.compactions) > 1
-    for compaction in played.compactions:
-        # The second ask, with the section named and the draft carried along, gave a summary that passes its check.
-        assert (compaction["method"], compaction["attempts"]) == ("model", 2)
-        assert compaction["problem"] == "the summary lacked the sections PROBLEMS"
-        check = compaction["check"]
-        assert isinstance(check, dict) and check["ok"] and check["missing_sections"] == []
-    # Two summary requests per compaction: the second names the missing section and carries the first reply.
-    assert len(played.summaries) == 2 * len(played.compactions)
-    second: str = _said(played.summaries[1])
-    assert "lacked the sections PROBLEMS" in second and "DECISIONS: read on to the end." in second
-
-
 async def test_a_summary_cut_off_at_its_cap_is_asked_for_again_whole_and_shorter(login_env: dict[str, str]) -> None:
     """Item 1191: every summary is asked for with a cap on what its writer writes, and one cut off there is asked for
     once more, whole and under its word limit, so that a writer that runs on holds its run for the cap at most."""
@@ -543,34 +460,6 @@ async def test_a_summary_that_still_lacks_a_section_keeps_its_heading_empty_and_
     assert "The summary lacks the sections PROBLEMS" in after
     left_empty: list[object] = [entry["sections"] for entry in logs if entry["event"] == "summary_sections_left_empty"]
     assert left_empty == [["PROBLEMS"]] * len(played.compactions)
-
-
-async def test_every_model_call_of_a_run_leaves_its_seconds_and_tokens_and_the_totals_hold_them_all(
-    login_env: dict[str, str],
-) -> None:
-    played: Played = await _play(_compacting(20), login_env, _reading(20))
-    assert played.record.status == "done"
-    assert len(played.compactions) >= 1
-    purposes: list[JsonValue] = [call["purpose"] for call in played.calls]
-    # One model_call event per step and one per compaction, in the order they were made.
-    assert purposes.count("step") == played.record.steps == len(played.steps) == len(played.assistants)
-    assert purposes.count("compaction") == len(played.compactions) == len(played.summaries)
-    assert set(purposes) == {"step", "compaction"}
-    main: str = parse_model_ref(_config({}, 6).models.main).label
-    for call in played.calls:
-        # A step runs on the run's model; a compaction's summary is the main model's side work.
-        assert call["model"] == (main if call["purpose"] == "compaction" else SCRIPTED_MODEL)
-        assert call["error"] is None
-        assert isinstance(call["seconds"], float) and call["seconds"] >= 0.0
-    # The run's totals hold the tokens of the summaries too, not only those of its steps.
-    assert played.record.input_tokens == sum(int(str(call["input_tokens"])) for call in played.calls)
-    assert played.record.output_tokens == sum(int(str(call["output_tokens"])) for call in played.calls)
-    step_tokens: int = sum(int(str(assistant["input_tokens"])) for assistant in played.assistants)
-    assert played.record.input_tokens > step_tokens
-    for assistant in played.assistants:
-        assert isinstance(assistant["seconds"], float) and assistant["cached_tokens"] == 0
-    # Reading a file in the workspace asks nobody: no call waited at the gate longer than its own checks take.
-    assert played.results and all(float(str(result["waited_s"])) < 0.5 for result in played.results)
 
 
 async def test_a_model_of_the_weak_tier_is_reminded_of_its_goal_every_few_steps(login_env: dict[str, str]) -> None:

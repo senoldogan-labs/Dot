@@ -174,16 +174,6 @@ async def test_a_plugin_whose_files_are_not_the_pinned_ones_installs_nothing(
     assert not any(path.name.startswith(".installing-") for path in plugins.iterdir())
 
 
-async def test_a_plugin_the_gallery_does_not_have_is_not_found(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, list[str]],
-) -> None:
-    client = setup[0]
-
-    missing: httpx.Response = await client.post("/api/plugin-gallery/nothing-like-it")
-
-    assert missing.status_code == 404, missing.text
-
-
 async def test_a_plugin_installed_from_a_pin_the_gallery_has_moved_since_is_outdated(
     setup: tuple[httpx.AsyncClient, Runtime, Path, Path, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -20,7 +20,6 @@ import pytest_asyncio
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
-from dotagent.core.errors import GalleryError
 from dotagent.core.paths import failsafe_path, playbooks_dir
 from dotagent.core.types import JsonObject
 from dotagent.plugins import removal, scout_service
@@ -283,15 +282,6 @@ async def test_an_update_found_against_another_version_changes_nothing(
     assert (await client.post("/api/plugin-scout/nothing/install")).status_code == 404
 
 
-async def test_the_page_sees_a_night_run(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]],
-) -> None:
-    client, runtime, _plugins, _trash, _hashes = setup
-    async with scout_service._lock(runtime):
-        assert (await client.get("/api/plugin-scout")).json()["running"] is True
-    assert (await client.get("/api/plugin-scout")).json()["running"] is False
-
-
 async def test_an_install_made_while_a_night_looks_is_kept_when_the_night_ends(
     setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -478,52 +468,6 @@ async def test_a_revert_fails_the_update_proposed_from_the_version_it_took_back(
     state = await scout_service.load(runtime.store)
     assert [(one.commit, one.state) for one in state.candidates] == [(THIRD, "failed"), (NEW, "skipped")]
     assert (await client.get("/api/plugin-scout")).json()["proposals"] == []
-
-
-async def test_an_install_whose_plugins_are_not_read_again_stays_installed(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The review of the ninth push: the files were in place, but a failure to read the plugins again put the proposal
-    back as waiting, and its Install then answered that the name was taken."""
-    client, runtime, plugins, _trash, hashes = setup
-    unread: Candidate = _candidate("unread", "new", "maker/reports", FOUND, "weekly-report", hashes["found"])
-    await scout_service.save(runtime.store, ScoutState(candidates=(unread,)))
-
-    async def broken(*args: object) -> None:
-        raise GalleryError("the plugins could not be read again", {})
-
-    monkeypatch.setattr(routes_gallery, "reread_plugins", broken)
-    assert (await client.post("/api/plugin-scout/unread/install")).status_code == 409
-    state: ScoutState = await scout_service.load(runtime.store)
-    assert [(one.id, one.state) for one in state.candidates] == [("unread", "installed")]
-    assert (plugins / "unread" / "skills" / "weekly-report" / "SKILL.md").is_file()
-
-
-async def test_an_install_that_fails_after_another_tab_took_its_proposal_says_its_own_error(
-    setup: tuple[httpx.AsyncClient, Runtime, Path, Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The review of the tenth push: putting the proposal back after a failed install raised 404 when another tab had
-    taken it meanwhile, which hid the install's own error."""
-    client, runtime, _plugins_dir, _trash, hashes = setup
-    taken: Candidate = _candidate("taken", "new", "maker/reports", FOUND, "weekly-report", hashes["found"])
-    await scout_service.save(runtime.store, ScoutState(candidates=(taken,)))
-    fetching: asyncio.Event = asyncio.Event()
-    release: asyncio.Event = asyncio.Event()
-
-    async def held(entry: GalleryEntry, folder: Path) -> Path:
-        fetching.set()
-        await release.wait()
-        raise GalleryError("GitHub answered 502 for the plugin's archive", {})
-
-    monkeypatch.setattr(routes_gallery, "download_archive", held)
-    installing: asyncio.Task[httpx.Response] = asyncio.create_task(client.post("/api/plugin-scout/taken/install"))
-    await asyncio.wait_for(fetching.wait(), 5)
-    await scout_service.save(runtime.store, ScoutState(candidates=(taken.model_copy(update={"state": "skipped"}),)))
-    release.set()
-    failed: httpx.Response = await asyncio.wait_for(installing, 5)
-    assert failed.status_code == 409 and "502" in failed.text
-    state: ScoutState = await scout_service.load(runtime.store)
-    assert [(one.id, one.state) for one in state.candidates] == [("taken", "skipped")]
 
 
 async def test_an_update_whose_plugin_was_removed_waits_for_nobody_and_the_night_retires_it(

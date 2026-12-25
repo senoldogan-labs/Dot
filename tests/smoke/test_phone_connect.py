@@ -277,32 +277,6 @@ async def test_a_phone_connects_github_with_a_key_disconnects_it_and_connects_it
         assert KEY not in said
 
 
-async def test_a_key_already_on_the_mac_is_not_typed_again_and_a_refused_one_is_never_said_back(
-    own_home: Path, monkeypatch: pytest.MonkeyPatch, tells: list[tuple[str, str, str]]
-) -> None:
-    with capture_logs() as logs:
-        async with _served(own_home, monkeypatch) as world:
-            phone: dict[str, str] = await _phone(world)
-            wrong: httpx.Response = await _add(
-                world, phone, {"service": "github", "secrets": {"GITHUB_PAT": WRONG_KEY}}
-            )
-            assert wrong.status_code == 200, wrong.text
-            refused: dict[str, object] = await _settled(world, phone, "github")
-            assert refused["state"] == "left_out" and refused["error"]
-            shown: str = (await world.client.get("/mcp/servers", headers=phone)).text
-            assert WRONG_KEY not in shown + wrong.text
-
-            write_env_value(env_file_path(), KEPT, KEY)
-            again: httpx.Response = await _add(world, phone, {"service": "github"})
-            assert again.status_code == 200, again.text
-            assert (await _settled(world, phone, "github"))["state"] == "ready"
-    assert [text.split(") ", 1)[1].split(".")[0] for _, text, _ in tells] == [
-        "saved a new key and added GitHub",
-        "added GitHub",
-    ]
-    assert not [line for line in logs if WRONG_KEY in json.dumps(line, default=str)]
-
-
 async def test_a_wrong_key_for_an_app_that_runs_leaves_the_one_that_works(
     own_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

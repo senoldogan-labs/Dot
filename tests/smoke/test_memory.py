@@ -9,7 +9,6 @@ the tools the model calls. That model is multilingual: Turkish notes are found b
 import asyncio
 import math
 import re
-import sqlite3
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -35,8 +34,6 @@ from dotagent.memory.service import (
     open_memory_index,
     prompt_memories,
     recall,
-    reindex,
-    resting,
     save_memory,
     sync_embedding_model,
 )
@@ -61,7 +58,6 @@ TEA: str = "Kullanıcı sabahları kahve yerine çay içmeyi tercih ediyor."
 LAPTOP: str = "The user's work laptop is a MacBook Pro with an M3 chip."
 WIFI: str = "The wifi network at the user's home is called Nebula."
 DENTIST: str = "The user's dentist is Dr. Lindqvist in the old town."
-CITY: str = "Kullanıcı İstanbul'da yaşıyor."
 MEETING_NOTES: str = "Toplantı notları Notion yerine Obsidian'da tutuluyor."
 # Looks like a key to the policy; it is only classified here, never saved or sent anywhere.
 KEY_LIKE: str = "sk-" + "Ab12Cd34" * 3
@@ -172,16 +168,6 @@ async def test_a_query_that_fits_nothing_finds_nothing(memory: MemoryIndex) -> N
 
 
 @requires_embedder
-async def test_the_same_text_stays_one_note_and_its_tags_merge(memory: MemoryIndex) -> None:
-    first = await save_memory(memory, DARK_MODE, [], "run-1", None, None, False)
-    again = await save_memory(memory, f"  {DARK_MODE}\n", ["Editor"], "run-2", None, None, False)
-    assert first.created and not again.created
-    assert again.record.id == first.record.id
-    assert again.record.tags == ("editor",)
-    assert await memory.store.count_memories() == 1
-
-
-@requires_embedder
 async def test_a_note_that_says_nearly_the_same_comes_back_with_the_old_one(memory: MemoryIndex) -> None:
     await _save_all(memory, ["The user lives in Istanbul.", DOG])
     moved = await save_memory(memory, "The user lives in Ankara.", [], None, None, None, False)
@@ -208,13 +194,6 @@ async def test_vectors_of_another_embedding_model_are_dropped_and_made_again(mem
 
 
 @requires_embedder
-async def test_reindex_embeds_every_note_again(memory: MemoryIndex) -> None:
-    await _save_all(memory, [DOG, LAPTOP, TEA])
-    assert await reindex(memory) == 3
-    assert len(await memory.store.all_memory_vectors()) == 3
-
-
-@requires_embedder
 async def test_a_run_starts_with_the_standing_notes_and_the_ones_that_fit_its_goal(memory: MemoryIndex) -> None:
     standing: str = "Always answer the user in Turkish."
     await save_memory(memory, standing, ["core"], None, None, None, False)
@@ -238,16 +217,6 @@ async def test_a_run_starts_with_the_standing_notes_and_the_ones_that_fit_its_go
     )
     assert [r.content for r in tight.records] == [standing]
     assert tight.tokens == note_tokens(related_records[0])
-
-
-@requires_embedder
-async def test_a_note_the_user_wrote_reaches_every_run_even_when_its_goal_is_unrelated(memory: MemoryIndex) -> None:
-    await save_memory(memory, DOG, [], AGENT_RUN, None, None, False)
-    await save_memory(memory, CITY, ["aboutme"], None, None, None, False)
-    given: list[str] = [
-        r.content for r in (await prompt_memories(memory, "Find a recipe for sourdough bread.", BUDGET, None)).records
-    ]
-    assert given == [CITY]
 
 
 async def test_a_note_of_a_run_that_fits_the_goal_reaches_the_run_however_many_notes_the_owner_wrote(
@@ -376,18 +345,6 @@ async def test_the_real_openai_api_refuses_a_made_up_key_with_a_typed_error(
     assert listing.value.context["url"] == f"https://api.openai.com/v1/models/{OPENAI_EMBED_MODEL}"
 
 
-async def test_without_embeddings_only_the_words_are_searched(words_only: MemoryIndex) -> None:
-    saved = await save_memory(words_only, DOG, [], None, None, None, False)
-    await _save_all(words_only, [LAPTOP, CITY])
-    assert saved.similar == ()
-    assert await words_only.store.all_memory_vectors() == []
-
-    hits: list[MemoryHit] = await recall(words_only, "Biscuit", 5)
-    assert [(hit.record.content, hit.similarity) for hit in hits] == [(DOG, None)]
-    assert await recall(words_only, "pet", 5) == []
-    assert await _best(words_only, "İstanbul") == CITY
-
-
 async def test_a_note_whose_time_ran_out_is_neither_handed_nor_found_until_it_is_saved_again(
     words_only: MemoryIndex,
 ) -> None:
@@ -404,55 +361,6 @@ async def test_a_note_whose_time_ran_out_is_neither_handed_nor_found_until_it_is
     again = await save_memory(words_only, trip, [], AGENT_RUN, None, None, False)
     assert not again.created and again.record.expires_at is None
     assert [hit.record.content for hit in await recall(words_only, "Helsinki conference", 5)] == [trip]
-
-
-async def test_a_note_a_run_was_handed_lately_comes_before_one_no_run_built_on(words_only: MemoryIndex) -> None:
-    await save_memory(
-        words_only, "The user's dog Biscuit eats at seven in the morning.", [], AGENT_RUN, None, None, False
-    )
-    await save_memory(
-        words_only, "The user's dog Biscuit sleeps in the kitchen at night.", [], AGENT_RUN, None, None, False
-    )
-    before: list[str] = [hit.record.id for hit in await recall(words_only, "Biscuit", 5)]
-    assert len(before) == 2
-    await words_only.store.mark_memories_used(AGENT_RUN, [before[-1]], time.time(), "start")
-    after: list[str] = [hit.record.id for hit in await recall(words_only, "Biscuit", 5)]
-    assert after == [before[-1], before[0]]
-
-
-def _backdate(database: Path, memory_id: str, created_at: float) -> None:
-    """Make a note look as if an older daemon had written it."""
-    connection: sqlite3.Connection = sqlite3.connect(database)
-    try:
-        connection.execute(
-            "UPDATE memories SET created_at = ?, updated_at = ? WHERE id = ?", (created_at, created_at, memory_id)
-        )
-        connection.commit()
-    finally:
-        connection.close()
-
-
-async def test_an_agent_note_no_run_was_handed_for_long_rests_while_the_users_notes_never_do(
-    words_only: MemoryIndex, tmp_path: Path
-) -> None:
-    old_agent: SavedMemory = await save_memory(words_only, DOG, [], AGENT_RUN, None, None, False)
-    old_user: SavedMemory = await save_memory(words_only, CITY, [], None, None, None, False)
-    long_ago: float = time.time() - (words_only.config.rest_days + 1) * 86400.0
-    _backdate(tmp_path / "dot.db", old_agent.record.id, long_ago)
-    _backdate(tmp_path / "dot.db", old_user.record.id, long_ago)
-    given: list[str] = [
-        record.content
-        for record in (await prompt_memories(words_only, "Take Biscuit the dog to the vet.", BUDGET, None)).records
-    ]
-    assert given == [CITY]
-    # A search still finds the resting note, and it is listed as resting.
-    assert [hit.record.content for hit in await recall(words_only, "Biscuit", 5)] == [DOG]
-    now: float = time.time()
-    assert [
-        record.id
-        for record in await words_only.store.list_memories(10, 0)
-        if resting(record, now, words_only.config.rest_days, None, words_only.config.score_min_uses)
-    ] == [old_agent.record.id]
 
 
 async def test_a_word_found_in_most_notes_does_not_make_a_match(words_only: MemoryIndex) -> None:

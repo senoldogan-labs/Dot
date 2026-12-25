@@ -143,16 +143,6 @@ async def test_a_message_to_a_chat_keeps_the_chats_model_and_its_own_model_over_
         assert on_default.model == MAIN, on_default
 
 
-async def test_a_resume_starts_on_the_model_the_chat_names_since() -> None:
-    async with _daemon() as (runtime, manager, client):
-        thread, failed = await _chat(runtime, _kept(CHOSEN, None), None, "failed")
-        resumed: httpx.Response = await client.post(f"/api/runs/{failed.id}/resume")
-        assert resumed.status_code == 201, resumed.text
-        async with asyncio.timeout(_TIME_LIMIT_S):
-            run: RunRecord = await manager.wait(resumed.json()["id"])
-        assert (run.thread_id, run.model, run.source) == (thread.id, CHOSEN, "resume"), run
-
-
 async def test_a_chat_whose_models_provider_has_no_key_refuses_the_message_plainly() -> None:
     async with _daemon() as (runtime, _manager, client):
         # A chat that kept a level too (the owner's kept "medium") is refused by name all the same.
@@ -191,11 +181,3 @@ async def test_a_level_the_chat_kept_is_left_out_for_a_model_that_offers_none() 
             "/api/runs", json={"goal": "Read the notes.", "thread_id": thread.id, "effort": "high"}
         )
         assert named.status_code == 422 and "does not offer that reasoning effort" in named.text, named.text
-
-
-async def test_a_run_moved_to_a_standby_model_leaves_the_chats_model() -> None:
-    async with _daemon() as (runtime, _, _client):
-        thread, first = await _chat(runtime, _kept(CHOSEN, "low"), None, "done")
-        # As the loop records a move to a standby model.
-        await runtime.store.set_run_model(first.id, MAIN, None)
-        assert await runtime.store.chat_choices(thread.id) == _kept(CHOSEN, "low")

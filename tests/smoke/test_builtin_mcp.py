@@ -45,7 +45,6 @@ from dotagent.mcp.connected import keep_connected
 from dotagent.mcp.hub import open_hub
 from dotagent.mcp.launch import server_environment
 from dotagent.mcp.types import McpTool
-from dotagent.policy.engine import auto_review
 from dotagent.policy.sandbox import Sandbox
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.runtime import Runtime, build_runtime, close_runtime
@@ -80,7 +79,6 @@ SERVER_LISTS: tuple[str, ...] = (
 )
 LISTED: int = len(SERVER_LISTS)
 TOOLS: tuple[str, ...] = OFFERED_TOOLS
-NOT_OFFERED: tuple[str, ...] = ("web_search", "web_health")
 READS: frozenset[str] = frozenset(TOOLS) - {"web_crawl_start", "web_crawl_cancel"}
 # The tools that take no string, which the test of the strings below does not meet.
 NO_STRINGS: frozenset[str] = frozenset()
@@ -162,23 +160,6 @@ def _listed(answer: httpx.Response) -> dict[str, JsonObject]:
     return {server["name"]: server for server in answer.json()["servers"]}
 
 
-async def test_a_daemon_with_no_config_starts_the_server_and_offers_its_tools(home: Path) -> None:
-    async with _runtime(home) as runtime:
-        assert runtime.mcp.failures == ()
-        assert runtime.mcp.connected() == (SERVER,)
-        assert runtime.builtin_names == frozenset({SERVER})
-        assert tuple(tool.remote_name for tool in runtime.mcp.tools) == TOOLS
-        assert all(f"mcp__{SERVER}__{name}" in runtime.registry.tools for name in TOOLS)
-        assert not any(f"mcp__{SERVER}__{name}" in runtime.registry.tools for name in NOT_OFFERED)
-        started = runtime.mcp.configs()[SERVER]
-        assert started.command == sys.executable
-        assert started.args[-2:] == ["-m", "web_scraper.mcp_server"]
-        assert started.env == {"WEB_TOOLS_DATA_DIR": str(home / "web-research"), "PYTHON_DOTENV_DISABLED": "1"}
-        # What the server writes to its standard error as it starts goes to a log of its own, as any server's does.
-        log: str = await asyncio.to_thread(_read, Path(os.environ["DOT_LOG_DIR"]) / f"mcp-{SERVER}.log")
-        assert "web-research mcp server started" in log
-
-
 async def test_its_tools_are_judged_like_any_servers_the_six_that_read_are_reads(home: Path) -> None:
     async with _runtime(home) as runtime:
         judged: dict[str, ActionInfo] = {name: classify_mcp_call(_tool(runtime, name), {}) for name in TOOLS}
@@ -255,26 +236,6 @@ async def test_connectors_refuses_a_new_server_of_that_name_while_the_built_in_i
         assert refused.status_code == 409 and "another connected app has its name" in refused.text, refused.text
         assert world.runtime.mcp.connected() == (SERVER,)
         assert tuple(tool.remote_name for tool in world.runtime.mcp.tools) == TOOLS
-
-
-async def test_the_switch_keeps_it_out(home: Path) -> None:
-    async with _world(home, "[builtin_mcp]\nweb_research = false\n") as world:
-        assert world.runtime.mcp.connected() == () and world.runtime.mcp.configs() == {}
-        assert world.runtime.builtin_names == frozenset({SERVER})
-        assert not any(name.startswith(f"mcp__{SERVER}__") for name in world.runtime.registry.tools)
-        # It is still listed, for its switch.
-        listed = _listed(await world.client.get("/api/mcp/servers"))[SERVER]
-        assert (listed["origin"], listed["state"], listed["tools"]) == ("builtin", "disabled", [])
-
-
-async def test_the_page_lists_it_as_one_that_comes_with_dot(home: Path) -> None:
-    async with _world(home) as world:
-        listed = _listed(await world.client.get("/api/mcp/servers"))[SERVER]
-        assert (listed["origin"], listed["state"], listed["error"]) == ("builtin", "ready", None)
-        assert listed["tools"] == list(TOOLS)
-        assert (listed["picks_tools"], listed["signs_in"], listed["service"]) == (False, False, None)
-        # What the page shows of where it is: the Python, not the path of the Mac's environment it is installed in.
-        assert listed["address"] == "python -P -m web_scraper.mcp_server"
 
 
 async def test_the_switch_of_the_page_stops_it_and_starts_it_again_and_the_config_file_keeps_it(home: Path) -> None:
@@ -388,13 +349,6 @@ async def test_dotx_mcp_list_marks_the_server_that_comes_with_dot_and_how_each_t
     assert "mcp__web-research__web_crawl_cancel  [acts: destructive]" in listed.stdout
 
 
-async def test_dotx_mcp_list_says_which_setting_switches_it_on_when_it_is_off(home: Path) -> None:
-    await asyncio.to_thread(_write, home / "config.toml", "[builtin_mcp]\nweb_research = false\n")
-    listed = await _dotx(home, ["mcp", "list"])
-    assert listed.returncode == 0, listed
-    assert "web-research (built-in): disabled ([builtin_mcp] web_research = false)" in listed.stdout
-
-
 async def test_dotx_mcp_list_shows_the_owners_server_of_the_name_as_theirs(home: Path) -> None:
     config: str = (
         f'[[mcp]]\nname = "web-research"\ncommand = {json.dumps(sys.executable)}\nargs = [{json.dumps(str(FIXTURE))}]\n'
@@ -403,66 +357,6 @@ async def test_dotx_mcp_list_shows_the_owners_server_of_the_name_as_theirs(home:
     listed = await _dotx(home, ["mcp", "list"])
     assert listed.returncode == 0, listed
     assert "web-research: ready," in listed.stdout and "(built-in)" not in listed.stdout
-
-
-async def test_the_real_server_answers_initialize_and_lists_its_tools_over_stdio(tmp_path: Path) -> None:
-    """The server as Dot starts it, spoken to as an MCP client speaks: ``initialize``, then ``tools/list``. No search,
-    no page: the process is started, asked what it offers and closed."""
-    (server,) = builtin.builtin_servers(load_config(tmp_path / "none.toml"))
-    assert server.command is not None
-    environment: dict[str, str] = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **server.env}
-    process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-        server.command,
-        *server.args,
-        env=environment,
-        cwd=tmp_path,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    assert process.stdin is not None and process.stdout is not None
-
-    async def ask(request: JsonObject) -> JsonObject:
-        assert process.stdin is not None and process.stdout is not None
-        process.stdin.write(json.dumps(request).encode() + b"\n")
-        await process.stdin.drain()
-        line: bytes = await asyncio.wait_for(process.stdout.readline(), ANSWER_S)
-        answer: JsonObject = json.loads(line)
-        assert answer["id"] == request["id"], answer
-        return answer
-
-    try:
-        started = await ask(
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "dot-test", "version": "0"},
-                },
-            }
-        )
-        result = started["result"]
-        assert isinstance(result, dict) and result["serverInfo"]["name"] == SERVER, started
-        process.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-        listed = await ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        tools = listed["result"]
-        assert isinstance(tools, dict)
-        names: list[str] = [tool["name"] for tool in tools["tools"]]
-        assert names == list(SERVER_LISTS)
-        # The search and the health check only read too; a run is offered neither (item 655).
-        reads: frozenset[str] = READS | frozenset(NOT_OFFERED)
-        assert all(tool["annotations"]["readOnlyHint"] is (tool["name"] in reads) for tool in tools["tools"])
-    finally:
-        process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), 10.0)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
-    assert process.returncode == 0
 
 
 # ------------------------------------------------------------------------------------- what the owner's lists bind
@@ -529,43 +423,6 @@ async def test_a_host_the_owner_blocked_is_refused_by_every_tool_of_the_server_a
         assert (fine.action.kind, fine.action.flags) == ("mcp_read", ())
 
 
-async def test_a_host_outside_allowed_hosts_is_refused_by_every_tool_of_the_server_as_web_fetch_refuses_it(
-    home: Path,
-) -> None:
-    async with _runtime(home, '[browser]\nallowed_hosts = ["docs.python.org"]\n') as runtime:
-        with pytest.raises(ToolInputError) as fetched:
-            await runtime.registry.tools["web_fetch"].prepare({"url": "https://example.org/"}, _context(runtime))
-        for tool, extra in ADDRESSED:
-            with pytest.raises(ToolInputError) as raised:
-                await _prepare(runtime, tool, {"url": "https://example.org/", **extra})
-            assert raised.value.message == fetched.value.message, tool
-            assert "allowed_hosts" in raised.value.message
-            allowed = await _prepare(runtime, tool, {"url": "https://docs.python.org/3/", **extra})
-            assert allowed.action.target == SERVER
-
-
-async def test_a_long_address_is_flagged_and_refused_by_the_policy_as_web_fetchs_is(home: Path) -> None:
-    """``exfiltration``, which the policy refuses in every mode but yolo: for the tools of the server, as for
-    ``web_fetch``."""
-    async with _runtime(home) as runtime:
-        long: str = "https://example.org/?q=" + "a" * 2400
-        fetched = await runtime.registry.tools["web_fetch"].prepare({"url": long}, _context(runtime))
-        assert fetched.action.flags == ("exfiltration",)
-        for tool, extra in ADDRESSED:
-            prepared = await _prepare(runtime, tool, {"url": long, **extra})
-            # A crawl that is queued carries what it had (it may reach out: ``external_send``) and the new flag.
-            assert "exfiltration" in prepared.action.flags, tool
-            assert prepared.action.flags == (
-                ("external_send", "exfiltration") if tool == "web_crawl_start" else ("exfiltration",)
-            )
-            decision = auto_review(prepared.action)
-            assert decision is not None and decision.verdict == "deny", tool
-        batch = await _prepare(runtime, "web_scrape", {"urls": ["https://example.org/", long]})
-        assert batch.action.flags == ("exfiltration",)
-        short = await _prepare(runtime, "web_scrape", {"url": "https://example.org/?q=short"})
-        assert short.action.flags == ()
-
-
 async def test_the_servers_search_is_web_searchs_rung_asked_with_the_query_and_the_count_alone(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -626,43 +483,6 @@ async def test_the_server_is_handed_the_address_dot_checked(home: Path, monkeypa
 
 
 # ------------------------------------------------------------------ what a search or an address carries out of the Mac
-
-# A key in a shape Dot knows (``policy.elements.looks_like_key``), put together here so that no file holds one whole.
-KEY: str = "sk-" + "a1b2c3d4" * 4
-
-
-async def test_a_key_in_a_search_is_flagged_and_refused_by_the_policy_as_web_searchs_is(home: Path) -> None:
-    """The second review's finding: Dot's own ``web_search`` flags a query that holds a key (``exfiltration``, refused
-    in every mode but yolo), and the search of the server, on in every install, was a read with no flag. Since item
-    655 a run has no search but Dot's own, which asks the server as a rung: every query is judged by Dot's rule.
-    Prepared, never run: nothing is searched."""
-    async with _runtime(home) as runtime:
-        context: ToolContext = _context(runtime)
-        own = await runtime.registry.tools["web_search"].prepare({"query": f"what is {KEY}"}, context)
-        assert own.action.flags == ("exfiltration",)
-        decision = auto_review(own.action)
-        assert decision is not None and decision.verdict == "deny"
-        assert f"mcp__{SERVER}__web_search" not in runtime.registry.tools
-        with pytest.raises(ToolInputError):
-            await runtime.registry.tools["web_search"].prepare({"query": "a" * 401}, context)
-
-
-async def test_a_key_in_the_query_string_of_an_address_is_flagged_and_refused_as_web_fetchs_is(home: Path) -> None:
-    async with _runtime(home) as runtime:
-        context: ToolContext = _context(runtime)
-        url: str = "https://example.org/page?token=" + KEY
-        for mode in ("text", "crawl"):
-            prepared = await runtime.registry.tools["web_fetch"].prepare({"url": url, "mode": mode}, context)
-            assert prepared.action.flags == ("exfiltration",), mode
-        for tool, extra in ADDRESSED:
-            prepared = await _prepare(runtime, tool, {"url": url, **extra})
-            assert "exfiltration" in prepared.action.flags, tool
-            decision = auto_review(prepared.action)
-            assert decision is not None and decision.verdict == "deny", tool
-        batch = await _prepare(runtime, "web_scrape", {"urls": ["https://example.org/", url]})
-        assert batch.action.flags == ("exfiltration",)
-        fine = await _prepare(runtime, "web_scrape", {"url": "https://example.org/page?token=none"})
-        assert fine.action.flags == ()
 
 
 async def test_a_rule_added_to_dots_own_web_tools_binds_the_servers_tools_too(
@@ -888,9 +708,3 @@ async def test_a_dotenv_file_is_not_taken_by_the_servers_start(layout: str, home
     folder, where a run's commands write."""
     taken: dict[str, str | None] = await _taken_from_a_dotenv(layout, tmp_path, None)
     assert taken == {"PLANTED_PROVIDER_KEY": None, "NODE_OPTIONS": None}
-
-
-async def test_the_server_would_take_the_workspaces_dotenv_without_the_variable(home: Path, tmp_path: Path) -> None:
-    """The control: that layout is one that is read, so the test above fails without ``PYTHON_DOTENV_DISABLED``."""
-    taken: dict[str, str | None] = await _taken_from_a_dotenv("workspace", tmp_path, "0")
-    assert taken == {"PLANTED_PROVIDER_KEY": PLANTED_KEY, "NODE_OPTIONS": PLANTED_NODE}

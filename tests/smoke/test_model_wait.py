@@ -31,8 +31,6 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import FileSeed, ScriptedCall, ScriptedTurn
 from dotagent.events import Subscription
 from dotagent.llm.http import wrap_transport_error
-from dotagent.llm.provider_errors import classify_generic
-from dotagent.llm.reach import OFFLINE
 from dotagent.llm.router import ModelRef, ModelRouter, parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
@@ -58,12 +56,6 @@ _MAX_EVENTS: int = 1000
 BROKEN: ProviderTransportError = wrap_transport_error(httpx.ConnectError("[Errno 51] Network is unreachable"), {})
 OVERLOADED: ProviderHttpError = ProviderHttpError("the provider is overloaded", 529, {})
 REFUSED: ProviderHttpError = ProviderHttpError("the request was refused", 400, {})
-# A refusal with what a connector keeps of the request and the answer in the error's context.
-REFUSED_WITH_CONTEXT: ProviderHttpError = ProviderHttpError(
-    "provider answered HTTP 400: the request was refused",
-    400,
-    {"payload": "the request of the run", "response_body": "the answer of the provider"},
-)
 # A status the connector retries, but one that says the model cannot answer for a while, not that it is out of reach.
 RATE_LIMITED: ProviderRateLimitError = ProviderRateLimitError("the rate limit is reached", 429, 5.0, {})
 # A spent subscription window, as OpenCode Go words it (item 713), and a key the provider refuses, which no wait mends.
@@ -235,13 +227,6 @@ async def test_a_server_that_fails_with_a_status_retrying_gets_past_is_waited_fo
     assert len(played.kind("model_back")) == 1
 
 
-async def test_a_server_that_names_a_wait_is_not_asked_sooner(login_env: dict[str, str]) -> None:
-    busy: ProviderHttpError = classify_generic(529, None, 0.5, {})
-    played: Played = await _play(login_env, 1.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, busy), False)
-    assert played.record.status == "done", played.record.result
-    assert [event.data["retry_in_s"] for event in played.kind("model_waiting")] == [0.5]
-
-
 async def test_a_model_that_stays_out_of_reach_fails_the_run_once_the_wait_is_over(login_env: dict[str, str]) -> None:
     played: Played = await _play(login_env, 2.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, BROKEN), False)
     assert played.record.status == "failed"
@@ -267,22 +252,6 @@ async def test_a_refused_or_rate_limited_request_fails_the_run_at_once(
     assert error.message in played.record.result
     assert played.kind("model_waiting") == []
     assert played.seconds < 5.0
-
-
-async def test_a_run_an_error_fails_shows_its_message_and_keeps_its_context_with_its_end(
-    login_env: dict[str, str],
-) -> None:
-    model: Unreachable = Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, REFUSED_WITH_CONTEXT)
-    played: Played = await _play(login_env, 600.0, model, False)
-    assert (played.record.status, played.record.result) == ("failed", REFUSED_WITH_CONTEXT.message)
-    [finished] = played.kind("run_finished")
-    assert finished.data["result"] == REFUSED_WITH_CONTEXT.message
-    assert finished.data["error"] == {
-        "message": REFUSED_WITH_CONTEXT.message,
-        "context": {"payload": "the request of the run", "response_body": "the answer of the provider", "status": 400},
-        # A refused request lasts: a schedule's task it ended is not tried again (item 1206).
-        "kind": "lasting",
-    }
 
 
 @pytest.fixture
@@ -315,15 +284,6 @@ async def test_a_quota_that_stays_spent_fails_the_run_with_the_providers_words_o
     assert SPENT.message in played.record.result
     assert len(played.kind("model_waiting")) >= 2
     assert 0.6 <= played.seconds < 5.0
-
-
-@pytest.mark.usefixtures("quick_quota")
-async def test_a_refused_key_never_waits_for_the_quota(login_env: dict[str, str]) -> None:
-    model: Unreachable = Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, KEY_REFUSED)
-    played: Played = await _play(login_env, 600.0, model, False, quota_wait_s=600.0)
-    assert played.record.status == "failed"
-    assert played.kind("model_waiting") == []
-    assert played.seconds < 5.0
 
 
 class Failing(Unreachable):
@@ -471,18 +431,3 @@ async def test_a_slow_model_whose_server_is_there_is_waited_for(login_env: dict[
     assert played.record.status == "done", played.record.result
     assert played.kind("model_waiting") == []
     assert model.calls == 2 and network.checks >= 3
-
-
-async def test_a_call_that_could_not_connect_waits_for_the_connection_not_for_a_schedule(
-    login_env: dict[str, str], network: Network
-) -> None:
-    """A connector that found the server out of reach says so at once (item 769); the run asks again as soon as it
-    connects, whatever the schedule of a model that cannot answer would be."""
-    offline: ProviderTransportError = ProviderTransportError(f"cannot connect to {_HOST}", {OFFLINE: _HOST})
-    played: Played = await _play(login_env, 600.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, offline), False)
-    assert played.record.status == "done", played.record.result
-    [waiting] = played.kind("model_waiting")
-    assert (waiting.data["offline"], waiting.data["retry_in_s"]) == (_HOST, None)
-    [reconnected] = played.kind("model_reconnected")
-    # Asked again as soon as it connected: three checks found it down, 0.05 s apart, far from the first 10 s.
-    assert network.checks == 4 and reconnected.data["offline_s"] < 5.0

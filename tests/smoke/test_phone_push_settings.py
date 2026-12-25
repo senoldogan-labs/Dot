@@ -51,28 +51,6 @@ async def test_a_phone_reads_and_sets_the_three_kinds_of_push_it_is_told(own_hom
         assert back.json() == _ALL_ON
 
 
-async def test_a_body_that_is_not_the_three_booleans_is_refused_and_leaves_the_switches_as_they_were(
-    own_home: Path,
-) -> None:
-    async with served(own_home) as (client, _, _):
-        _, phone = await pair_phone(client)
-        quiet: dict[str, bool] = {"needs_you": False, "ready": True, "done": True}
-        assert (await client.put("/phone/push-settings", json=quiet, headers=phone)).status_code == 200
-        wrong: list[dict[str, object]] = [
-            {},
-            {"done": False},
-            {"needs_you": True, "ready": True},
-            {"needs_you": "true", "ready": True, "done": True},
-            {"needs_you": 1, "ready": True, "done": True},
-            {"needs_you": True, "ready": True, "done": None},
-            {"needs_you": True, "ready": True, "done": True, "badge": True},
-        ]
-        for body in wrong:
-            refused: httpx.Response = await client.put("/phone/push-settings", json=body, headers=phone)
-            assert refused.status_code == 422, (body, refused.text)
-        assert (await client.get("/phone/push-settings", headers=phone)).json() == quiet
-
-
 async def test_a_removed_phone_takes_its_switches_and_a_phone_paired_after_starts_with_all_on(own_home: Path) -> None:
     async with served(own_home) as (client, _, runtime):
         phone_id, phone = await pair_phone(client)

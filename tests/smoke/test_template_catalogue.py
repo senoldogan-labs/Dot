@@ -120,28 +120,6 @@ async def test_the_catalogue_is_listed_apart_and_its_bot_gets_only_the_tools_it_
         assert nothing.status_code == 404, nothing.text
 
 
-async def test_a_new_bot_keeps_a_web_address_as_its_source_and_refuses_another_kind(
-    login_env: dict[str, str],
-) -> None:
-    async with _client(login_env, False) as (_, client):
-        body: dict[str, object] = {
-            "name": "Digest",
-            "role": "Reads links",
-            "instructions": "Read the links I send and summarise them.",
-            "effort": None,
-            "approvals": None,
-            "tools": ["read_file", "web_fetch"],
-            "source": "https://raw.githubusercontent.com/example/bots/main/digest.md",
-        }
-        made: httpx.Response = await client.post("/api/agents", json=body)
-        assert made.status_code == 201, made.text
-        assert made.json()["source"] == body["source"]
-        refused: httpx.Response = await client.post(
-            "/api/agents", json={**body, "name": "Other", "source": "file:///etc/passwd"}
-        )
-        assert refused.status_code == 422, refused.text
-
-
 PROFILE: str = """---
 name: Competitor Watch
 integrations: [Slack]

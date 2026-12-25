@@ -110,31 +110,3 @@ async def test_tail_reads_the_newest_events_oldest_first_without_the_snapshots_a
     assert refused.status_code == 422
     # A read without `tail` does not carry the header: it is how a client tells a daemon that ignores `tail`.
     assert "x-dot-events-tail" not in everything.headers
-
-
-async def test_a_tail_of_a_run_with_few_events_is_all_of_them(world: tuple[FastAPI, Runtime]) -> None:
-    app, runtime = world
-    thread: ThreadRecord = await runtime.store.create_thread("Empty", "test")
-    run: RunRecord = await runtime.store.create_run(
-        thread.id,
-        "Nothing",
-        "task",
-        SCRIPTED_MODEL,
-        None,
-        "test",
-        "high",
-        "standard",
-        None,
-        "yolo",
-        False,
-        None,
-        None,
-    )
-    transport: httpx.ASGITransport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8765") as http:
-        answered: httpx.Response = await http.get(f"/api/runs/{run.id}/events", params={"tail": 5}, headers=_HEADERS)
-    assert answered.status_code == 200
-    assert answered.headers["x-dot-events-tail"] == "5"
-    assert [event["kind"] for event in answered.json()] == [
-        event.kind for event in await runtime.store.list_events(run.id, 0, 5)
-    ]

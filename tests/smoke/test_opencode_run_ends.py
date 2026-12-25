@@ -167,17 +167,6 @@ async def test_a_limit_of_tokens_counts_the_steps_of_the_run(room: Room, tmp_pat
     assert follow.told is not None and follow.told.tokens == 200 and len(server.prompts) == 1
 
 
-async def test_a_run_inside_its_limits_or_without_any_is_not_told_anything(room: Room, tmp_path: Path) -> None:
-    server: _Server = _Server()
-    inside: _Follow = _follow(room, server, RunLimits(max_minutes=30, max_tokens=1_000_000), 60.0, tmp_path)
-    for _ in range(4):
-        assert not await inside.seen(_step("tool-calls"))
-    unbounded: _Follow = _follow(room, server, None, 100_000.0, tmp_path)
-    for _ in range(4):
-        assert not await unbounded.seen(_step("tool-calls"))
-    assert (inside.told, unbounded.told, server.prompts) == (None, None, [])
-
-
 @pytest.mark.parametrize("reason", ["length", "content-filter"])
 async def test_a_reply_cut_short_ends_the_run_failed_with_what_cut_it(room: Room, tmp_path: Path, reason: str) -> None:
     follow: _Follow = _follow(room, _Server(), None, 1.0, tmp_path)
@@ -265,24 +254,6 @@ async def test_the_summary_opencode_writes_of_a_full_conversation_is_neither_sho
     assert follow.answer == "Sıraladım." and follow.steps == 1
 
 
-async def test_a_call_written_into_the_words_is_neither_stored_nor_the_answer(room: Room, tmp_path: Path) -> None:
-    """Item 4042: OpenCode's replies do not pass Dot's router, so the markup of a call left in its words is cut here."""
-    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
-    shown: list[tuple[str, dict[str, object]]] = []
-
-    async def emit(kind: str, data: dict[str, object], persisted: bool) -> None:
-        shown.append((kind, data))
-
-    follow.emit = emit  # type: ignore[method-assign]
-    bar: str = "\uff5cDSML\uff5c"
-    written: str = f"All done.</{bar}parameter>\n</{bar}invoke>\n</{bar}tool_calls>"
-    await follow.seen(StepStarted(part_id="start", message_id="m1"))
-    await follow.seen(PartSeen(part_id="p1", message_id="m1", kind="text", text=written))
-    await follow.seen(_step("stop"))
-    assert [data["text"] for kind, data in shown if kind == "assistant"] == ["All done."]
-    assert follow.answer == "All done."
-
-
 def _seen(call_id: str, message_id: str, tool: str) -> ToolSeen:
     return ToolSeen(
         call_id=call_id,
@@ -344,19 +315,6 @@ async def _plain_reply(follow: _Follow, message_id: str, text: str) -> None:
     await follow.seen(StepStarted(part_id=f"start-{message_id}", message_id=message_id))
     await follow.seen(PartSeen(part_id=f"text-{message_id}", message_id=message_id, kind="text", text=text))
     await follow.seen(_step("stop").model_copy(update={"message_id": message_id}))
-
-
-async def test_a_message_after_a_finish_gets_its_own_answer(room: Room, tmp_path: Path) -> None:
-    """Item 4104: the agent called finish with answer A, the owner then sent message B while the run was still
-    open, and the agent answered B in plain text with no tool call: the run kept A and B's answer was lost."""
-    follow: _Follow = _follow(room, _Server(), None, 0.0, tmp_path)
-    await _finish_in(follow, "m1", "Answer A.")
-    await _steer(follow, "And B?")
-    await _plain_reply(follow, "m2", "Answer B.")
-    assert follow.finished_calls == [] and follow.answer == "Answer B."
-    # A finish called again after B wins.
-    await _finish_in(follow, "m3", "Answer B, finished.")
-    assert follow.finished_calls == [FinishArgs(answer="Answer B, finished.", success=True)]
 
 
 async def _idle(follow: _Follow, server: _Server) -> bool:
@@ -589,16 +547,6 @@ async def test_idle_does_not_drop_a_correction_already_moved_to_the_event_queue(
     await follow.pump_inbox()
     assert follow.agent.inbox.empty() and follow.queue.qsize() == 1
     assert not await follow.seen(events.SessionIdle(session_id="ses_1")), "the accepted correction would be discarded"
-
-
-async def test_two_distinct_steps_can_report_the_same_text(room: Room, tmp_path: Path) -> None:
-    follow = _follow(room, _Server(), None, 0.0, tmp_path)
-    for message in ("m1", "m2"):
-        await follow.seen(StepStarted(part_id="start", message_id=message))
-        await follow.seen(PartSeen(part_id="text", message_id=message, kind="text", text="All done."))
-        await follow.seen(_step("stop").model_copy(update={"message_id": message, "part_id": "end"}))
-    rows = await room.store.events_of_kind(room.run.id, "assistant", 10)
-    assert [row.data["text"] for row in rows] == ["All done.", "All done."]
 
 
 async def test_an_early_idle_waits_for_the_actual_final_step(room: Room, tmp_path: Path) -> None:

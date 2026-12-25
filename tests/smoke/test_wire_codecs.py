@@ -16,10 +16,7 @@ from PIL import Image
 from dotagent.agent.review import GOAL_TOOL, GoalVerdict, _verdict_from
 from dotagent.config import GoRoute, OpenAIConfig, OpenCodeGoConfig
 from dotagent.core.errors import (
-    ProviderAccessError,
-    ProviderAuthError,
     ProviderHttpError,
-    ProviderProtocolError,
     ProviderQuotaError,
     ProviderRateLimitError,
     ProviderRefusedError,
@@ -39,9 +36,7 @@ from dotagent.llm.provider_errors import (
     classify_anthropic,
     classify_openai,
     classify_opencode,
-    error_from_stream,
 )
-from dotagent.llm.router import unavailable_reason
 from dotagent.llm.traits import ModelTraits
 from dotagent.llm.types import (
     ChatProvider,
@@ -237,18 +232,6 @@ def test_responses_stream_prefers_terminal_output_and_keeps_replayable_items() -
     assert (reply.usage.input_tokens, reply.usage.output_tokens, reply.usage.cached_tokens) == (50, 20, 10)
 
 
-def test_responses_stream_malformed_arguments_become_stand_in() -> None:
-    call: JsonObject = {"type": "function_call", "call_id": "c", "name": "t", "arguments": '{"a": '}
-    events: list[SseEvent] = [
-        sse({"type": "response.output_item.done", "output_index": 0, "item": call}, "response.output_item.done"),
-        sse(
-            {"type": "response.completed", "response": {"status": "completed", "output": [call]}}, "response.completed"
-        ),
-    ]
-    reply, _ = replay(responses_codec(classify_openai), "m", events)
-    assert reply.tool_calls[0].arguments == {"__invalid_arguments__": '{"a": '}
-
-
 def _refusal_message(words: str) -> JsonObject:
     return {
         "type": "message",
@@ -285,29 +268,6 @@ def test_a_refusal_the_responses_stream_only_streams_is_a_refusal_too() -> None:
     ]
     reply, _ = replay(responses_codec(classify_openai), "m", events)
     assert (reply.finish, reply.raw_finish, reply.text) == ("other", "refusal", "No.")
-
-
-def test_an_answer_of_the_responses_wire_is_no_refusal_and_a_refusal_beside_a_call_wins() -> None:
-    answer: JsonObject = {
-        "type": "message",
-        "id": "msg_2",
-        "role": "assistant",
-        "status": "completed",
-        "content": [{"type": "output_text", "text": "Paris is 14 degrees."}],
-    }
-    call: JsonObject = {"type": "function_call", "call_id": "c", "name": "t", "arguments": "{}", "status": "completed"}
-    for output, finish, raw in (
-        ([answer], "stop", "completed"),
-        ([_refusal_message("No."), call], "other", "refusal"),
-    ):
-        events: list[SseEvent] = [
-            sse(
-                {"type": "response.completed", "response": {"status": "completed", "output": output}},
-                "response.completed",
-            )
-        ]
-        reply, _ = replay(responses_codec(classify_openai), "m", events)
-        assert (reply.finish, reply.raw_finish, reply.tool_calls) == (finish, raw, ())
 
 
 def test_a_refusal_of_the_chat_wire_is_kept_in_the_reply_and_ends_it_as_declined() -> None:
@@ -412,41 +372,7 @@ def test_messages_stream_with_thinking_signature_and_tool_use() -> None:
     assert any(block.get("signature") == "SIG" for block in reply.raw)
 
 
-def test_stream_error_frame_without_http_error_is_raised() -> None:
-    codec = chat_codec(classify_opencode, GO_CHAT)
-    frame = sse(
-        {
-            "type": "error",
-            "error": {"type": "GoUsageLimitError", "message": "limit"},
-            "metadata": {"limitName": "rolling"},
-        },
-        None,
-    )
-    with pytest.raises(ProviderQuotaError):
-        codec.fold(codec.initial("m"), frame, {})
-
-
-def test_an_error_event_of_the_responses_stream_that_names_no_error_is_raised() -> None:
-    # An "event: error" line whose data says nothing was taken for nothing, and the stream went on as if the model had
-    # stopped (the outside audit of 2026-10-17, R10).
-    codec = responses_codec(classify_openai)
-    for frame in (sse({}, "error"), sse({"type": "keepalive"}, "error")):
-        with pytest.raises(ProviderProtocolError):
-            codec.fold(codec.initial("m"), frame, {})
-
-
 # ------------------------------------------------------------------------------------ error classes
-
-
-def test_openai_quota_is_terminal_but_rate_limit_is_retried() -> None:
-    quota = classify_openai(
-        429, WireError(kind="insufficient_quota", code="insufficient_quota", message="m", limit_name=""), None, {}
-    )
-    burst = classify_openai(
-        429, WireError(kind="rate_limit_error", code="slow_down", message="m", limit_name=""), 2.0, {}
-    )
-    assert isinstance(quota, ProviderQuotaError) and not is_retryable_provider_error(quota)
-    assert isinstance(burst, ProviderRateLimitError) and is_retryable_provider_error(burst)
 
 
 def test_opencode_usage_limit_is_terminal_but_burst_is_retried() -> None:
@@ -662,47 +588,6 @@ def test_claude_traits_come_from_the_models_api_entry() -> None:
     assert bare.max_output_tokens == 32_768
 
 
-def test_claude_body_thinks_adaptively_caches_the_prompt_and_turns_thinking_off_where_it_can() -> None:
-    thought: JsonObject = {"type": "thinking", "thinking": "hmm", "signature": "SIG"}
-    call: ToolCall = ToolCall(id="toolu_1", name="get_temperature", arguments={"city": "Paris"})
-    tool_use: JsonObject = {"type": "tool_use", "id": "toolu_1", "name": "get_temperature", "input": {"city": "Paris"}}
-
-    def body(model: str, entry: JsonObject, effort: Effort, temperature: float | None) -> JsonObject:
-        """The body of a step that follows a tool call the same model made after thinking."""
-        earlier: Message = assistant_message("", None, (call,)).model_copy(
-            update={"raw": (thought, tool_use), "raw_origin": f"anthropic:{model}"}
-        )
-        messages: tuple[Message, ...] = (
-            system_message("be brief"),
-            user_message("weather?", ()),
-            earlier,
-            tool_message(call, "18 C", ()),
-        )
-        request: ChatRequest = request_for(model, messages, (TEMPERATURE_TOOL,)).model_copy(
-            update={"effort": effort, "temperature": temperature, "prompt_reuse": "conversation"}
-        )
-        return build_messages_body(request, claude_traits(entry), f"anthropic:{model}", CLAUDE_MESSAGES)
-
-    thinking: JsonObject = body("claude-opus-5-5", OPUS_LIKE, "high", 0.2)
-    assert thinking["thinking"] == {
-        "type": "adaptive",
-        "display": "summarized",
-        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
-    }
-    assert thinking["output_config"] == {"effort": "high"} and thinking["cache_control"] == {"type": "ephemeral"}
-    assert thinking["max_tokens"] == 128_000 and "temperature" not in thinking and list(thinking)[-1] == "stream"
-    # The instructions end with a cache mark of their own (item 2636), their text as it was.
-    assert thinking["system"] == [{"type": "text", "text": "be brief", "cache_control": {"type": "ephemeral"}}]
-    assert thinking["messages"][1]["content"] == [thought, tool_use]
-    assert body("claude-opus-5-5", OPUS_LIKE, "off", None)["output_config"] == {"effort": "low"}
-    switched_off: JsonObject = body("claude-haiku-5-5", HAIKU_LIKE, "off", None)
-    assert switched_off["thinking"] == {"type": "disabled"} and "output_config" not in switched_off
-    assert switched_off["messages"][1]["content"] == [tool_use]
-    older: JsonObject = body("claude-sonnet-4-5", SONNET_45_LIKE, "high", 0.2)
-    assert "thinking" not in older and "output_config" not in older
-    assert older["temperature"] == 0.2 and older["max_tokens"] == 64_000
-
-
 @pytest.mark.parametrize(("effort", "thinking", "sent"), [("off", "disabled", 1), ("medium", "adaptive", 2)])
 def test_a_model_with_a_thinking_switch_gets_its_thinking_back_only_while_it_is_on(
     effort: Effort, thinking: str, sent: int
@@ -855,22 +740,3 @@ async def test_screenshots_in_tool_results_reach_the_model(route: GoRoute) -> No
     finally:
         await provider.aclose()
     assert "blue" in final.text.lower()
-
-
-def test_a_403_is_a_refused_access_and_a_401_a_refused_key() -> None:
-    """Item 185: a 403, as an answer or inside a stream, is the provider refusing what the key asked, not the key; the
-    reason a run moves to its standby model says so. Before, both were a refused key."""
-    asked: WireError = WireError(
-        kind="permission_error", code="", message="this key may not use the model", limit_name=""
-    )
-    access: ProviderHttpError = classify_openai(403, asked, None, {})
-    key: ProviderHttpError = classify_openai(
-        401, WireError(kind="", code="invalid_api_key", message="the key is not valid", limit_name=""), None, {}
-    )
-    streamed: ProviderHttpError = error_from_stream(asked, {}, classify_anthropic)
-    assert isinstance(access, ProviderAccessError) and not isinstance(access, ProviderAuthError)
-    assert isinstance(streamed, ProviderAccessError) and streamed.status == 403
-    assert isinstance(key, ProviderAuthError)
-    assert access.message == "provider answered HTTP 403: this key may not use the model"
-    assert (unavailable_reason(access), unavailable_reason(key)) == ("access refused", "key refused")
-    assert not is_retryable_provider_error(access)

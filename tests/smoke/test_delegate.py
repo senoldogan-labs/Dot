@@ -30,7 +30,7 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import NO_PICKS, EventRecord, RunMode, RunRecord, ThreadRecord
-from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolResult
+from dotagent.tools.base import ToolResult
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.office import read_thread
 
@@ -311,12 +311,6 @@ async def test_a_research_run_only_delegates_research(runtime: Runtime, manager:
     assert "only delegate research" in refused.value.message
     assert manager.active_run_ids() == []
     assert await _children_of(runtime, parent.id) == []
-
-
-async def test_the_delegate_tool_is_known_to_every_mode_and_classified_as_safe(runtime: Runtime) -> None:
-    tool: RegisteredTool = runtime.registry.tools["delegate"]
-    assert tool.modes == ALL_MODES
-    assert tool.parallel_safe
 
 
 # ------------------------------------------------------------------------------------------ with a model

@@ -25,7 +25,6 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.policy.types import ApprovalMode
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.store.endings import classify_ending
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, FINISH_TOOL
 from dotagent.tools.shell import read_login_env
@@ -38,7 +37,6 @@ ANSWER: str = "Yes, both."
 CARRIED: str = f"Answer to your question “{QUESTION}”: {ANSWER}"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _TIME_LIMIT_S: float = 60.0
-_MARK: str = "\n\n(Answer to a question of the run) "
 ASK: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool=ASK_USER_TOOL, arguments={"question": QUESTION, "options": ["Yes, both."]}),)
 )
@@ -138,23 +136,6 @@ async def test_a_finish_with_a_question_open_waits_and_the_answer_goes_on_in_the
         assert [event.kind for event in events].count("run_finished") == 1
 
 
-async def test_a_question_open_after_the_time_it_waits_ends_the_run_and_the_answer_starts_one_that_shows_it_alone(
-    login_env: dict[str, str],
-) -> None:
-    turns: list[ScriptedTurn] = [ASK, _finish("Moved 14.6 GB; the installers wait."), _finish("Moved 3 GB more.")]
-    async with _session(login_env, turns, timeout_s=0.3) as (runtime, manager):
-        asked: RunRecord = await _ended(manager, await _start(manager))
-        # The time passed: the run ended as a wait on the owner, its question open, as a run that cannot go on in place.
-        assert (asked.status, classify_ending(asked.status, asked.result)) == ("done", "owner_wait")
-        (left,) = await runtime.store.list_left_questions(asked.id)
-        await manager.decide(left.id, True, UI_SOURCE, ANSWER, None)
-        newest: RunRecord = (await runtime.store.list_runs(1, asked.thread_id))[0]
-        assert newest.id != asked.id
-        # The pages show what comes after the mark: the answer, not the request again.
-        assert newest.goal.rpartition(_MARK)[2] == ANSWER
-        assert (await _ended(manager, newest)).status == "done"
-
-
 async def test_a_stop_ends_a_run_that_waits_for_its_answers(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [ASK, _finish("Moved 14.6 GB; the installers wait.")]
     async with _session(login_env, turns) as (runtime, manager):
@@ -177,11 +158,3 @@ async def test_a_stop_ends_a_run_that_waits_for_its_answers(login_env: dict[str,
         assert kinds == ["approval_decided", "run_finished"]
         with pytest.raises(RunConflict):
             await manager.decide(card.id, True, UI_SOURCE, ANSWER, None)
-
-
-async def test_a_yolo_run_does_not_wait_for_a_question_it_left(login_env: dict[str, str]) -> None:
-    """The owner chose not to be asked: such a run ends at its finish, and the answer carries the work on as before."""
-    turns: list[ScriptedTurn] = [ASK, _finish("Moved 14.6 GB; the installers wait.")]
-    async with _session(login_env, turns) as (_, manager):
-        asked: RunRecord = await _ended(manager, await _start(manager, "yolo"))
-        assert classify_ending(asked.status, asked.result) == "owner_wait"

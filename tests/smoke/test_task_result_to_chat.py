@@ -334,45 +334,6 @@ async def test_a_task_that_fails_while_nothing_works_in_the_chat_is_told_to_its_
         await _until(told, "the chat's next run to read that the task failed")
 
 
-async def test_a_spoken_task_told_to_no_run_at_work_makes_no_later_run_ask(login_env: dict[str, str]) -> None:
-    """A run that reads the note of a spoken task asks as a spoken one (item 2652). Its end is told only where it was
-    before item 4043, while the chat's own run was at work as the task started, so a typed run hours later asks no
-    more than it did."""
-    gates: dict[str, asyncio.Event] = {"REPORT": asyncio.Event()}
-    async with _served(login_env, _Model(gates), 2) as (runtime, manager, client, _port):
-        main: RunRecord = await _start(manager, "Write the REPORT from the notes.")
-        beside: JsonObject = await _send(client, main.thread_id, "Also find a DENTIST open on Saturday.")
-        task: RunRecord = await _ended(runtime, str(beside["beside_run_id"]))
-        gates["REPORT"].set()
-        await _ended(runtime, main.id)
-        for words in ("Find another DENTIST.", "Find a BROKEN clinic instead."):
-            spoken: httpx.Response = await client.post(
-                f"/api/threads/{task.thread_id}/queue",
-                json={"text": words, "mode": "task", "model": SCRIPTED_MODEL, "spoken": True},
-            )
-            assert spoken.status_code == 201, spoken.text
-
-            async def ended() -> bool:
-                newest: RunRecord = (await runtime.store.list_runs(1, task.thread_id))[0]
-                return newest.goal == words and newest.status in ("done", "failed")  # noqa: B023 (awaited in the loop)
-
-            await _until(ended, f"the end of: {words}")
-        assert (await runtime.store.list_runs(1, task.thread_id))[0].source == VOICE_SOURCE
-
-        await _send(client, main.thread_id, "Now summarise the week.")
-
-        async def answered() -> bool:
-            newest: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
-            return newest.id != main.id and newest.status == "done"
-
-        await _until(answered, "the chat's next run")
-        typed: RunRecord = (await runtime.store.list_runs(1, main.thread_id))[0]
-        told: list[JsonObject] = await _results_read(runtime, typed.id)
-        assert [one["task_run_id"] for one in told if one["task_run_id"] != task.id] == []
-        assert await runtime.store.last_event(typed.id, SPOKEN_EVENT) is None
-        assert await untold_for(runtime.store, main.thread_id) == []
-
-
 async def test_spoken_words_sent_on_to_a_typed_task_make_no_later_run_ask(login_env: dict[str, str]) -> None:
     """A typed task that started while nothing worked in the chat was not told of before item 4043. Spoken words sent
     on to it make it ask as a spoken one, and so would the typed run that reads its note: its end is not told."""

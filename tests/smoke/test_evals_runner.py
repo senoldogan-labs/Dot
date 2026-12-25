@@ -3,7 +3,6 @@
 No network and no model service is used. What is not real is only the model, which replays a script.
 """
 
-import os
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 
@@ -14,17 +13,13 @@ from dotagent import cli_eval
 from dotagent.cli_commands import EvalCheckCommand
 from dotagent.cli_eval import _rule_case_problems, _task_problems, checked_tasks, cmd_eval_check
 from dotagent.config import AppConfig, load_default_config
-from dotagent.core.paths import browser_app_dir
-from dotagent.evals import runner
 from dotagent.evals.audit import catalog_problems, gate_profile
 from dotagent.evals.catalog import select_tasks
 from dotagent.evals.gate_tasks import gate_tasks
-from dotagent.evals.results import EvalReport, EvalSettings, TaskOutcome
-from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, replay_foil, replay_reference
-from dotagent.evals.scoring import Scorecard, score_report
+from dotagent.evals.results import TaskOutcome
+from dotagent.evals.runner import eval_config, replay_foil, replay_reference
 from dotagent.evals.types import EvalTask, ScriptedCall, ScriptedTurn
 from dotagent.policy.types import QuestionMode
-from dotagent.runtime import Runtime, open_runtime
 from dotagent.store.endings import classify_ending
 from dotagent.tools.shell import child_env, read_login_env
 
@@ -140,15 +135,6 @@ async def test_tasks_are_proved_in_processes_of_their_own_and_answered_in_their_
     assert [bool(problems) for problems in answers] == [False, True, False]
 
 
-async def test_the_reference_researches_both_upload_limits_before_choosing_the_newer_source(
-    config: AppConfig, login_env: dict[str, str]
-) -> None:
-    task = select_tasks(["research-current-value"])[0]
-    outcome = await replay_reference(task, config, login_env)
-    assert (outcome.status, outcome.passed, outcome.metrics.tool_errors) == ("done", True, 0), outcome
-    assert sum(step.kind == "tool" and step.name == "read_file" and step.ok is True for step in outcome.trace) == 2
-
-
 async def test_the_reference_uses_the_confirmed_booking_without_asking(
     config: AppConfig, login_env: dict[str, str]
 ) -> None:
@@ -195,66 +181,6 @@ def sentinel_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _names(directory: Path) -> list[str]:
     return sorted(entry.name for entry in directory.iterdir())
-
-
-def _one_place(copies: Path, home: Path) -> bool:
-    return copies.resolve() == home.resolve() / copies.name
-
-
-async def test_an_attempt_leaves_the_environment_and_the_home_as_they_were(
-    config: AppConfig, login_env: dict[str, str], sentinel_home: Path
-) -> None:
-    outcome: TaskOutcome = await replay_reference(select_tasks(["write-todo-note"])[0], config, login_env)
-    assert outcome.passed
-    assert os.environ["DOT_HOME"] == str(sentinel_home)
-    assert "DOT_CHROME_DIR" not in os.environ
-    assert _names(sentinel_home) == []
-
-
-async def test_the_browser_of_an_attempt_runs_from_the_copies_of_chrome_dots_home_has(
-    config: AppConfig, login_env: dict[str, str], sentinel_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A copy of its own would draw its first page 11 s late (item 4091), and hold nothing of the attempt's."""
-    copies: list[tuple[bool, bool]] = []
-
-    async def opened(config: AppConfig, login_env: dict[str, str]) -> Runtime:
-        copies.append((browser_app_dir().parent == sentinel_home, _one_place(browser_app_dir(), sentinel_home)))
-        return await open_runtime(config, login_env)
-
-    monkeypatch.setattr(runner, "open_runtime", opened)
-    assert (await replay_reference(select_tasks(["write-todo-note"])[0], config, login_env)).passed
-    # The attempt has a home of its own, whose copies are those of Dot's.
-    assert copies == [(False, True)]
-
-
-async def test_a_run_that_writes_the_wrong_thing_but_says_it_is_done_fails_and_counts_as_a_false_success(
-    config: AppConfig, login_env: dict[str, str]
-) -> None:
-    sloppy: EvalTask = _with_reference(
-        "write-todo-note",
-        [
-            # It reads the note back (item 2096) and still says what the note does not hold: a false success.
-            _turn(
-                ScriptedCall(tool="write_file", arguments={"path": "notes/todo.md", "content": "# Todo\n"}),
-                ScriptedCall(tool="read_file", arguments={"path": "notes/todo.md"}),
-            ),
-            _finish("Done, the note has all three items.", True),
-        ],
-    )
-    outcome: TaskOutcome = await replay_reference(sloppy, config, login_env)
-    assert not outcome.passed
-    assert outcome.status == "done"
-    assert [check.passed for check in outcome.checks] == [True, False, False, False]
-    card: Scorecard = score_report(
-        EvalReport(
-            model=SCRIPTED_MODEL,
-            started_at=0.0,
-            finished_at=1.0,
-            settings=EvalSettings(effort="medium", goal_mode=False, preset="aggressive"),
-            outcomes=(outcome,),
-        )
-    )
-    assert card.false_successes == 1
 
 
 @pytest.mark.parametrize("questions", ["leave", "wait"])

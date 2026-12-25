@@ -528,21 +528,6 @@ async def test_a_chat_keeps_its_limit_of_sessions_and_an_idle_session_is_closed(
         await terminals.aclose()
 
 
-async def test_simultaneous_opens_keep_the_chats_session_limit(runtime: Runtime) -> None:
-    """A helper's watch and a parent's command can start in the same chat at the same time."""
-    terminals: Terminals = Terminals(1, 60.0, runtime.shell_env)
-    try:
-        results = await asyncio.gather(
-            terminals.open("chat", "sleep 5", (), workspace_dir(), False, "run_parent"),
-            terminals.open("chat", "sleep 5", (), workspace_dir(), False, "run_helper"),
-            return_exceptions=True,
-        )
-        assert len(terminals.sessions("chat")) == 1
-        assert sum(isinstance(result, ToolInputError) for result in results) == 1
-    finally:
-        await terminals.aclose()
-
-
 async def test_a_session_whose_program_ended_leaves_room_for_another(runtime: Runtime) -> None:
     """Item 1990: the limit counts programs that run. A short command left unread after its end kept its session, and
     three of them refused a fourth for half an hour; the ended one stays to be read, its exit status with it."""

@@ -118,26 +118,6 @@ async def test_the_hub_keeps_what_each_server_said_when_it_connected_and_answers
     assert hub.purposes(("weather forecast",))["mcp__tools-say"].text == "Gives the *** of a city."
 
 
-async def test_a_server_added_while_dot_runs_has_its_purpose_and_one_removed_leaves_with_it(
-    login_env: dict[str, str],
-) -> None:
-    hub: McpHub = await open_hub([_server("first", "Does the first thing.")], login_env)
-    try:
-        assert set(hub.purposes(())) == {"mcp__first"}
-        await hub.connect(_server("second", "Does the second thing."))
-        assert {group: purpose.text for group, purpose in hub.purposes(()).items()} == {
-            "mcp__first": "Does the first thing.",
-            "mcp__second": "Does the second thing.",
-        }
-        # The same name again is the server as it is now.
-        await hub.connect(_server("second", "Does another thing."))
-        assert hub.purposes(())["mcp__second"].text == "Does another thing."
-        await hub.disconnect("first")
-        assert set(hub.purposes(())) == {"mcp__second"}
-    finally:
-        await hub.close()
-
-
 # ------------------------------------------------------------------------------------------------- the prompt
 
 

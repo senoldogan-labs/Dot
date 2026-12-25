@@ -46,6 +46,11 @@ def _finish(answer: str) -> ScriptedTurn:
     return _turn("finish", {"answer": answer, "success": True})
 
 
+def _done(answer: str) -> list[ScriptedTurn]:
+    """The end of an agent that may end beside another: told of the other's answer as it finishes, it is asked again."""
+    return [_finish(answer), _finish(answer)]
+
+
 def _shell(command: str) -> ScriptedTurn:
     return _turn("shell", {"command": command})
 
@@ -246,10 +251,10 @@ async def test_an_agent_reacts_to_what_another_wrote_while_both_work_and_no_run_
                 _shell(_gate("writer_at_work", "editor_at_work")),
                 _tell("Writer", "The price is 42 euro."),
                 _shell(_gate("writer_ended")),
-                _finish("Scout is done."),
+                *_done("Scout is done."),
             ],
             "Writer": _Until("The price is 42 euro.", "Writer used 42 euro.", "writer_at_work"),
-            "Editor": [_shell(f"touch editor_at_work; {_gate('writer_ended')}"), _finish("Editor is done.")],
+            "Editor": [_shell(f"touch editor_at_work; {_gate('writer_ended')}"), *_done("Editor is done.")],
         },
     )
     async with _session(login_env, cast) as (runtime, manager):
@@ -325,9 +330,9 @@ async def test_a_message_that_says_nothing_or_goes_to_an_agent_that_ended_or_pas
                 _shell(_gate("editor_ended")),
                 _tell("Editor", "Check the price in column B."),
                 _shell("touch scout_wrote"),
-                _finish("Scout is done."),
+                *_done("Scout is done."),
             ],
-            "Writer": [_shell(f"touch writer_at_work; {_gate('scout_wrote')}"), _finish("Writer is done.")],
+            "Writer": [_shell(f"touch writer_at_work; {_gate('scout_wrote')}"), *_done("Writer is done.")],
             "Editor": [_finish("Editor is done.")],
         },
     )

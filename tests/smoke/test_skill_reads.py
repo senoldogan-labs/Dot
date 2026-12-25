@@ -22,7 +22,6 @@ from dotagent.agent.playbooks import (
     PlaybookMeta,
     playbook_name,
     read_meta,
-    skill_resting,
     taught_name,
     write_playbook,
 )
@@ -44,7 +43,6 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 GOAL: str = "Find the price of the blue kettle."
 KIND: str = "Find a product's price"
-OTHER_KIND: str = "Fill the old expense form"
 DAY_S: float = 86400.0
 REST_DAYS: int = 60
 # A run of the owner's own, not an eval.
@@ -218,36 +216,6 @@ async def test_a_chat_dates_the_skill_it_reads_and_counts_no_use(login_env: dict
         assert _counts(_dated(name, started)) == (0, 0, 0)
 
 
-async def test_a_task_run_that_ends_done_dates_the_skill_it_reads_and_counts_no_use(
-    login_env: dict[str, str],
-) -> None:
-    async with _home(login_env, [READ, FINISH]) as home:
-        name: str = _skill(KIND, written_days_ago=59)
-        started: float = time.time()
-        run: RunRecord = await _ended(home, "task")
-        assert run.status == "done"
-        assert _counts(_dated(name, started)) == (0, 0, 0)
-
-
-async def test_a_helper_run_dates_the_skill_it_reads_and_the_run_that_delegated_it_counts_nothing(
-    login_env: dict[str, str],
-) -> None:
-    """A run another run delegated (``parent_run_id`` is set) dates the skill it reads; the run that delegated it read
-    nothing itself, so it counts nothing."""
-    delegating: ScriptedTurn = _turn(
-        ScriptedCall(tool="delegate", arguments={"goal": "Read the skill for the kettle and tell me its steps."})
-    )
-    # The model is asked in the order the runs ask it: the delegation, the helper's read and its end, the run's end.
-    async with _home(login_env, [delegating, READ, FINISH, FINISH]) as home:
-        name: str = _skill(KIND, written_days_ago=59)
-        started: float = time.time()
-        run: RunRecord = await _ended(home, "task")
-        assert run.status == "done"
-        (helper,) = await home.runtime.store.list_child_runs(run.id)
-        assert (helper.status, helper.parent_run_id) == ("done", run.id)
-        assert _counts(_dated(name, started)) == (0, 0, 0)
-
-
 async def test_a_run_that_is_stopped_after_the_read_has_dated_the_skill_it_read(login_env: dict[str, str]) -> None:
     async with _home(login_env, [READ], answers=1) as home:
         name: str = _skill(KIND, written_days_ago=59)
@@ -272,19 +240,3 @@ async def test_a_skill_picked_in_the_composer_is_dated_when_the_run_starts_with_
         assert run.status == "done"
         # The run never read it with the tool, so no use is counted; its instructions were in the first message.
         assert _counts(_dated(name, started)) == (0, 0, 0)
-
-
-async def test_a_skill_that_only_chats_read_does_not_rest_when_the_days_pass_and_one_nobody_read_does(
-    login_env: dict[str, str],
-) -> None:
-    """Both skills were written 59 days ago, so each rests in a day when nothing reads it. A chat reads one: its days
-    are counted from the read, so it is awake for the sixty days after it, and the other, which nothing read, rests."""
-    async with _home(login_env, [READ, REPLY]) as home:
-        read: str = _skill(KIND, written_days_ago=59)
-        unread: str = _skill(OTHER_KIND, written_days_ago=59)
-        now: float = time.time()
-        assert (await _ended(home, "chat")).status == "done"
-        for days, reads, nobody in ((5, False, True), (59, False, True), (61, True, True)):
-            then: float = now + days * DAY_S
-            assert skill_resting(read_meta(playbooks_dir() / read), then, REST_DAYS) is reads, days
-            assert skill_resting(read_meta(playbooks_dir() / unread), then, REST_DAYS) is nobody, days

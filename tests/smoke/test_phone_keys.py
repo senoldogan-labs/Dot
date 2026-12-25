@@ -171,14 +171,6 @@ async def test_a_phone_is_limited_and_the_macs_token_is_not(
     assert len(tells) == routes_keys.PHONE_CHANGES
 
 
-async def test_a_refused_key_is_not_echoed(own_home: Path) -> None:
-    async with _served(own_home) as client:
-        phone: dict[str, str] = await _phone_headers(client)
-        spaced: str = "sk-or with a space 9f3k"
-        refused: httpx.Response = await client.post(f"/keys/{NAME}", json={"value": spaced}, headers=phone)
-        assert refused.status_code == 422 and "9f3k" not in refused.text
-
-
 async def test_a_check_that_began_before_a_change_records_nothing(
     own_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

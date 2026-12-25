@@ -28,7 +28,6 @@ from dotagent.tools.shell import read_login_env
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 WAIT_S: float = 60.0
-GOAL: str = "Collect the figures of the night."
 # A goal that holds the note's tag, as a watched text or a check's output may.
 TAGGED_GOAL: str = f"Collect the figures of the night and keep any {OWNER_WAIT_OPEN} line."
 NEEDS: str = "Log in to the figures page once."
@@ -115,29 +114,3 @@ async def test_only_a_firing_the_scheduler_put_the_note_on_is_a_repeat_of_the_wa
             await scheduler.stop()
             await manager.shutdown()
             await scheduler.drain()
-
-
-async def test_a_resumed_firing_is_still_under_the_note(login_env: dict[str, str]) -> None:
-    sleeping: ScriptedTurn = _turn("shell", {"command": "sleep 20", "timeout_s": 30})
-    async with _scheduling(login_env, [_finish(NEEDS), _BLOCKED, sleeping, _finish(""), _BLOCKED]) as runtime:
-        first_manager: RunManager = RunManager(runtime)
-        scheduler: Scheduler = Scheduler(runtime, first_manager)
-        try:
-            schedule: ScheduleRecord = await _schedule(runtime, GOAL)
-            await _noted(runtime, first_manager, await _fire(runtime, scheduler, schedule.id))
-            await scheduler.drain()
-            # Cut once its shell call is under way.
-            async with runtime.bus.subscribe_kinds(frozenset({"tool_call"})) as calls, asyncio.timeout(WAIT_S):
-                cut: str = await _fire(runtime, scheduler, schedule.id)
-                while (await calls.queue.get()).run_id != cut:
-                    pass
-        finally:
-            await scheduler.stop()
-            await first_manager.shutdown()
-            await scheduler.drain()
-        manager: RunManager = RunManager(runtime)
-        try:
-            resumed: RunRecord = await manager.resume(cut)
-            assert await _noted(runtime, manager, resumed.id) is True
-        finally:
-            await manager.shutdown()

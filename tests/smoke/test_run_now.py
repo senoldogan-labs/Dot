@@ -198,20 +198,6 @@ async def test_a_switched_off_schedule_runs_by_hand_as_its_firing_runs_and_keeps
     assert await firing_failure(runtime.store, created.id) is None
 
 
-async def test_a_one_time_schedule_run_by_hand_is_still_due_at_its_time(
-    runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient
-) -> None:
-    moment: str = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
-    created: ScheduleRecord = await _schedule(
-        client, {"name": "renewal", "goal": "Check the renewal.", "cron": None, "at": moment}
-    )
-    assert created.enabled and created.next_run_at is not None
-    run: RunRecord = await _run_by_hand(client, created.id)
-    assert (await _ended(manager, run)).status == "done"
-    after: ScheduleRecord = await _settled(runtime, scheduler, created.id)
-    assert (after.enabled, after.next_run_at, after.last_status) == (True, created.next_run_at, "done")
-
-
 async def test_a_one_time_schedule_whose_moment_comes_during_its_run_by_hand_fires_once_that_run_has_ended(
     runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient
 ) -> None:

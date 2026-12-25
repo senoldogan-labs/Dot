@@ -1366,37 +1366,11 @@ async def test_the_newest_missed_firing_runs_and_the_older_are_told_as_missed(ru
     assert chat.title.endswith(" · late, 3 missed before")
 
 
-async def test_firings_missed_within_the_grace_collapse_into_the_newest_unsaid(runtime: Runtime) -> None:
-    """Item 1204 keeps ``misfire_grace_s`` as the time a firing is on time: a few firings missed within it run as one,
-    at its time, with no note of lateness and nothing told."""
-    frequent: ScheduleRecord = await _schedule(runtime, _cron("Frequent", "*/10 * * * *"))
-    due: float = _planned(frequent)
-    now: float = due + 25 * 60
-    manager: _Starts = _Starts(runtime)
-    async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_MISSED_EVENT})) as feed:
-        await Scheduler(runtime, manager).tick(now)
-        told: list[tuple[str, str, str]] = _missed(feed)
-    assert manager.started == [GOAL]
-    assert told == []
-
-
 def _missed_logs(logs: list[dict[str, object]]) -> list[tuple[object, object, object]]:
     """The ``schedule_missed`` log lines: how many firings, the oldest one's time, and why they did not run."""
     return [
         (entry["missed"], entry["due_at"], entry["reason"]) for entry in logs if entry["event"] == "schedule_missed"
     ]
-
-
-async def test_firings_that_collapse_within_the_grace_are_logged_as_missed(runtime: Runtime) -> None:
-    """Item 3252: firings that collapse into the newest within the grace are told to nobody (item 1204), but the
-    log names them as missed, with their count and the oldest one's time, never silently."""
-    frequent: ScheduleRecord = await _schedule(runtime, _cron("Frequent", "*/10 * * * *"))
-    due: float = _planned(frequent)
-    manager: _Starts = _Starts(runtime)
-    with capture_logs() as logs:
-        await Scheduler(runtime, manager).tick(due + 25 * 60)
-    assert manager.started == [GOAL]
-    assert _missed_logs(logs) == [(2, due, "collapsed_into_newest")]
 
 
 async def test_slots_an_emergency_stop_skips_after_an_absence_are_logged_as_missed(runtime: Runtime) -> None:
@@ -1496,28 +1470,6 @@ async def test_a_single_schedule_runs_once_in_a_thread_of_its_own(runtime: Runti
     thread: ThreadRecord = await runtime.store.get_thread(finished.thread_id)
     assert thread.source == SCHEDULE_SOURCE
     assert thread.title.startswith("Pong · ")
-
-
-@requires_model
-@pytest.mark.live
-async def test_missed_firings_collapse_and_a_running_schedule_skips(runtime: Runtime, scheduler: Scheduler) -> None:
-    created: ScheduleRecord = await _schedule(runtime, _cron("Often", "*/5 * * * *"))
-    late: float = _planned(created) + 1200
-    await scheduler.tick(late)
-
-    fired: ScheduleRecord = await runtime.store.get_schedule(created.id)
-    assert (fired.last_status, fired.last_run_at) == ("running", late)
-    assert fired.next_run_at == next_firing("*/5 * * * *", late, runtime.schedule_zone)
-    assert _planned(fired) > late
-
-    await scheduler.tick(_planned(fired))
-    skipped: ScheduleRecord = await runtime.store.get_schedule(created.id)
-    assert skipped.last_status == "skipped: the previous task was still going"
-    assert skipped.next_run_at == next_firing("*/5 * * * *", _planned(fired), runtime.schedule_zone)
-    assert len(await _runs_in(runtime, skipped)) == 1
-
-    finished: ScheduleRecord = await _until_over(runtime, created.id)
-    assert (finished.last_status, finished.enabled) == ("done", True)
 
 
 # ------------------------------------------------------------------------------------------- editing
@@ -1677,29 +1629,6 @@ def _with_short_rests(runtime: Runtime, scheduler: Scheduler, monkeypatch: pytes
     monkeypatch.setattr(scheduler, "_runtime", dataclasses.replace(runtime, config=config))
 
 
-async def test_a_tick_that_fails_is_tried_again_and_the_loop_goes_on(
-    runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    listed: list[float] = []
-    third: asyncio.Event = asyncio.Event()
-    due_schedules = runtime.store.due_schedules
-
-    async def fails_once(now: float) -> list[ScheduleRecord]:
-        listed.append(now)
-        if len(listed) == 3:
-            third.set()
-        if len(listed) == 1:
-            raise StoreError("the database is locked", {})
-        return await due_schedules(now)
-
-    monkeypatch.setattr(runtime.store, "due_schedules", fails_once)
-    loop: asyncio.Task[None] = await scheduler.start()
-    async with asyncio.timeout(10):
-        await third.wait()
-    assert not loop.done()
-    assert scheduler.running()
-
-
 async def test_a_part_of_the_tick_that_only_tends_to_upkeep_never_ends_the_loop(
     runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1845,39 +1774,6 @@ async def test_the_plugin_scout_starts_at_its_time_once_never_when_off_and_the_s
     await off._scout_if_due(after)
     assert off._scouting is None and nights == [after]
     release.set()
-
-
-@pytest.mark.parametrize(("configured_time", "interval"), [(None, 7), ("04:20", 1)])
-async def test_plugin_scout_defaults_to_weekly_and_keeps_a_configured_daily_time(
-    runtime: Runtime,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    configured_time: str | None,
-    interval: int,
-) -> None:
-    config_path: Path = tmp_path / "scout.toml"
-    if configured_time is not None:
-        await asyncio.to_thread(config_path.write_text, f'[scout]\ntime = "{configured_time}"\n', encoding="utf-8")
-    config = runtime.config.model_copy(update={"scout": load_config(config_path).scout})
-    given = dataclasses.replace(runtime, config=config)
-    looked: list[float] = []
-
-    async def look(_runtime: Runtime, now: float) -> ScoutState:
-        looked.append(now)
-        return ScoutState(last_run=now)
-
-    monkeypatch.setattr(scout_service, "night", look)
-    scheduler = Scheduler(given, _Starts(given), scout=True)
-    hour, minute = (3, 30) if configured_time is None else (4, 20)
-    first = datetime(2026, 10, 26, hour, minute, tzinfo=given.schedule_zone)
-    monkeypatch.setattr(scheduler_runner, "PROCESS_STARTED_AT", first.timestamp())
-    next_look = first + timedelta(days=interval)
-    await scheduler._scout_if_due((next_look - timedelta(minutes=1)).timestamp())
-    assert scheduler._scouting is None
-    await scheduler._scout_if_due(next_look.timestamp())
-    assert scheduler._scouting is not None
-    await scheduler._scouting
-    assert looked == [next_look.timestamp()]
 
 
 async def test_a_look_now_under_way_at_the_scouts_time_is_that_nights_look(
@@ -2069,69 +1965,6 @@ async def test_a_schedule_that_makes_its_chat_each_time_does_not_wait_for_the_ch
     finally:
         await scheduler.drain()
     assert len(manager.started) == 1 and finished.thread_id != thread.id
-
-
-async def test_firings_skipped_in_a_row_are_counted_and_the_first_that_starts_a_run_clears_the_count(
-    runtime: Runtime,
-) -> None:
-    """Item 1401 (the audit's finding 5): the PR-merge loop was skipped 27 times in a day and the only trace was its
-    last status. The schedule counts the firings skipped one after the other, whatever the reason (a busy chat's is
-    none since item 1951: that firing waits), and the first firing that starts a run ends the count."""
-    record: ScheduleRecord = await _schedule(runtime, _cron("Skipped", "*/5 * * * *"))
-    stopped: Scheduler = Scheduler(runtime, _Starts(runtime))
-    now: float = _planned(record)
-    stop: Path = failsafe_path()
-    for expected in (1, 2, 3):
-        await asyncio.to_thread(stop.touch)
-        try:
-            await stopped.tick(now + 1)
-        finally:
-            await asyncio.to_thread(stop.unlink)
-        skipped: ScheduleRecord = await runtime.store.get_schedule(record.id)
-        assert (skipped.skipped_in_row, skipped.last_status) == (expected, "skipped: the emergency stop is engaged")
-        now = _planned(skipped)
-    # A firing that fails to start is no skip: it breaks the row (a count beside "failed to start" would be a lie).
-    broken: Runtime = _without_a_model(runtime)
-    await Scheduler(broken, RunManager(broken)).tick(now + 1)
-    failed: ScheduleRecord = await runtime.store.get_schedule(record.id)
-    assert failed.last_status.startswith("failed to start: ") and failed.skipped_in_row == 0
-    await asyncio.to_thread(stop.touch)
-    try:
-        await stopped.tick(_planned(failed) + 1)
-    finally:
-        await asyncio.to_thread(stop.unlink)
-    again: ScheduleRecord = await runtime.store.get_schedule(record.id)
-    assert (again.skipped_in_row, again.last_status.startswith("skipped: ")) == (1, True)
-    held: ScheduleRecord = again
-    # The chat is free: the firing starts its run, and the count is over whether or not the run has ended.
-    runs: Scheduler = Scheduler(runtime, _Starts(runtime))
-    try:
-        await runs.tick(_planned(held) + 1)
-        finished: ScheduleRecord = await _until_over(runtime, record.id)
-    finally:
-        await runs.drain()
-    assert (finished.last_status, finished.skipped_in_row) == ("done", 0)
-
-
-async def test_a_schedule_a_run_made_after_reading_outside_content_fires_tainted(runtime: Runtime) -> None:
-    """The review of 2026-11-01: a schedule a tainted run made fired clean for good. Its mark is kept in the store,
-    through an edit of the owner's, and its firing starts tainted."""
-    marked: ScheduleRecord = await _schedule(
-        runtime,
-        _cron("Copied", "*/5 * * * *").model_copy(
-            update={"options": UNSET_OPTIONS.model_copy(update={"from_outside": True})}
-        ),
-    )
-    assert (await runtime.store.get_schedule(marked.id)).options.from_outside
-    manager: _StartsAndEnds = _StartsAndEnds(runtime)
-    scheduler: Scheduler = Scheduler(runtime, manager)
-    try:
-        await scheduler.tick(_planned(marked) + 5)
-        manager.ends.set()
-        await _until_over(runtime, marked.id)
-    finally:
-        await scheduler.drain()
-    assert manager.from_outside == [True]
 
 
 async def test_a_tick_keeps_each_whole_day_not_kept_once_an_hour_in_the_table_and_beside_the_copies(

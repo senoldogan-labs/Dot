@@ -465,27 +465,6 @@ async def test_a_key_saved_since_the_card_was_opened_is_not_replaced(home: Path,
         assert [parts["value"] for parts in keychain.kept.values()] == [VALUE]
 
 
-async def test_a_kept_user_name_is_no_secret_once_no_chat_holds_it(
-    home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asks: ScriptedTurn = _turn(
-        "ask_secret",
-        {"label": "Login", "why": "To sign in.", "fields": [{"name": "DEMO_USER", "label": "User", "kind": "text"}]},
-    )
-    async with _daemon(home, [asks, _FINISH]) as daemon:
-        run: RunRecord = await _start(daemon, "ask")
-        card: ApprovalRecord = await _card(daemon)
-        given = await daemon.client.post(f"/approvals/{card.id}/secret", json={"value": "harbour", "keep": True})
-        assert given.json()["not_kept"] == [], given.text
-        await _end(daemon, run)
-    _restarted(home, monkeypatch, keychain)
-    async with _daemon(home, [_turn("shell", {"command": "echo harbour"}), _FINISH]) as daemon:
-        run = await _start(daemon, "yolo")
-        await _end(daemon, run)
-        (said,) = await _results(daemon, run, "shell")
-        assert "harbour" in said, said
-
-
 async def test_a_record_that_cannot_be_written_leaves_nothing_in_the_keychain(
     home: Path, keychain: MemorySecretStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

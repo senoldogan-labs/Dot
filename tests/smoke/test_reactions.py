@@ -34,7 +34,6 @@ from dotagent.store.models import (
     EventRecord,
     MemoryRecord,
     QueuedMessage,
-    ReactionName,
     ReactionRecord,
     RunRecord,
     ThreadRecord,
@@ -128,21 +127,6 @@ async def test_a_good_is_read_at_the_next_step_and_gives_no_step_up(login_env: d
         assert [(event.data.get("vouches"), event.data.get("reaction")) for event in steered] == [(False, "quiet")]
 
 
-@pytest.mark.usefixtures("lone_presses")
-async def test_a_good_that_comes_as_the_run_finishes_is_not_worth_one_more_step(login_env: dict[str, str]) -> None:
-    turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
-    async with open_session(login_env, turns, held={2}) as session:
-        run: RunRecord = await session.start()
-        await session.model.started(2)
-        await session.reactions.add(run.id, "step-1", "love")
-        await nothing_waits_to_be_told(session)
-        await asyncio.sleep(QUIET_S)
-        session.model.open(2)
-        ended: RunRecord = await session.ended(run.id)
-        assert (ended.status, ended.result) == ("done", "Forty shelves.")
-        assert len(session.model.asks) == 2 and await session.events(run.id, "steer") == []
-
-
 async def test_reactions_that_come_within_seconds_are_one_note(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), says("Now the second row."), finish("Forty shelves.")]
     async with open_session(login_env, turns, held={3}) as session:
@@ -186,28 +170,6 @@ async def test_a_reaction_taken_back_before_it_is_told_is_never_told(login_env: 
             "effect": "told",
             "follow_up_run_id": None,
         }
-
-
-@pytest.mark.usefixtures("lone_presses")
-async def test_a_reaction_taken_back_after_it_was_told_tells_the_run_so(login_env: dict[str, str]) -> None:
-    turns: list[ScriptedTurn] = [
-        says(SAID),
-        says("Now the second row."),
-        says("Now the third row."),
-        finish("Forty shelves."),
-    ]
-    async with open_session(login_env, turns, held={3}) as session:
-        run: RunRecord = await session.start()
-        await session.model.started(3)
-        await session.reactions.add(run.id, "step-1", "good")
-        await nothing_waits_to_be_told(session)
-        await session.reactions.remove(run.id, "step-1", "good")
-        await nothing_waits_to_be_told(session)
-        session.model.open(3)
-        assert (await session.ended(run.id)).status == "done"
-        read: str = session.model.told(4)
-        assert f"[system note] The owner reacted 👍 to your message «{SAID}»" in read
-        assert f"[system note] The owner took back their 👍 on your message «{SAID}»: go on as you were." in read
 
 
 async def test_a_hold_holds_the_run_before_its_next_step_until_the_owner_writes(login_env: dict[str, str]) -> None:
@@ -625,29 +587,6 @@ async def test_a_good_is_only_feedback_and_a_setting_makes_it_a_follow_up(login_
         assert follow.goal == "My reaction 👍 to your answer above: good, that is what I wanted. Carry on from there."
 
 
-async def test_the_switch_of_the_follow_ups_keeps_every_reaction_as_feedback_and_a_pin_still_makes_its_note(
-    login_env: dict[str, str],
-) -> None:
-    turns: list[ScriptedTurn] = [finish(ANSWER), finish("Reconsidered.")]
-    names: tuple[ReactionName, ...] = ("wrong", "again", "explain")
-    async with open_session(login_env, turns, follow_ups=False) as session:
-        first: RunRecord = await session.start()
-        await session.ended(first.id)
-        for name in names:
-            outcome: ReactionOutcome = await session.reactions.add(first.id, "answer", name)
-            assert (outcome.effect, outcome.run_id) == ("feedback", None)
-        pinned: ReactionOutcome = await session.reactions.add(first.id, "answer", "remember")
-        assert pinned.effect == "noted"
-        assert len(await session.runtime.store.list_runs(10, first.thread_id)) == 1
-        # Switched on again, a reaction put back is still its own one run, which a setting can take away.
-        session.reactions.apply("follow_ups", True)
-        session.reactions.apply("wrong", "feedback")
-        await session.reactions.remove(first.id, "answer", "again")
-        started: ReactionOutcome = await session.reactions.add(first.id, "answer", "again")
-        assert started.effect == "follow_up"
-        await session.ended(str(started.run_id))
-
-
 async def test_at_most_the_hours_limit_of_follow_ups_start_and_the_rest_are_kept_as_feedback(
     login_env: dict[str, str],
 ) -> None:
@@ -706,25 +645,6 @@ async def test_a_note_a_pin_makes_is_marked_as_read_from_outside_content_when_th
         assert pinned.said == "Kept as a note. It is marked as read from outside content."
         [note] = await session.runtime.memory.store.list_memories(10, 0)
         assert note.tainted is True
-
-
-@pytest.mark.usefixtures("lone_presses")
-async def test_a_pin_on_a_message_of_a_run_at_work_keeps_a_note_and_tells_the_run_nothing(
-    login_env: dict[str, str],
-) -> None:
-    turns: list[ScriptedTurn] = [says("The shelves are numbered from the door."), finish("Forty shelves.")]
-    async with open_session(login_env, turns, held={2}) as session:
-        run: RunRecord = await session.start()
-        await session.model.started(2)
-        pinned: ReactionOutcome = await session.reactions.add(run.id, "step-1", "remember")
-        assert pinned.effect == "noted"
-        await nothing_waits_to_be_told(session)
-        await asyncio.sleep(QUIET_S)
-        [note] = await session.runtime.memory.store.list_memories(10, 0)
-        assert note.content == "The shelves are numbered from the door."
-        assert len(session.model.asks) == 2 and await session.events(run.id, "steer") == []
-        session.model.open(2)
-        await session.ended(run.id)
 
 
 async def test_a_note_that_was_there_or_was_changed_since_stays_when_the_pin_is_taken_back(

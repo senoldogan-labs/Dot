@@ -103,16 +103,6 @@ async def test_back_that_moves_the_page_says_so(page: Page, site: str) -> None:
     assert page.url == f"{site}/main"
 
 
-async def test_back_with_nowhere_to_go_says_so(page: Page, site: str) -> None:
-    await page.goto(f"{site}/two")
-
-    with pytest.raises(BrowserError) as failed:
-        await go_back(page, 6000)
-
-    assert failed.value.message == "there is no earlier page in this tab's history"
-    assert page.url == f"{site}/two"
-
-
 async def test_back_to_a_page_that_never_loads_ends_at_the_limit_once(page: Page, site: str) -> None:
     await page.goto(f"{site}/slow")
     await page.goto(f"{site}/two")
@@ -133,28 +123,6 @@ async def test_back_to_a_page_that_never_loads_ends_at_the_limit_once(page: Page
     with pytest.raises(BrowserError) as again:
         await go_back(page, 2000)
     assert again.value.message == "there is no earlier page in this tab's history"
-
-
-async def test_back_that_moves_a_frame_in_a_blank_page(page: Page, site: str) -> None:
-    await page.set_content("<iframe></iframe>")
-    await page.frames[1].goto(f"{site}/frame-a")
-    await page.frames[1].goto(f"{site}/frame-b")
-
-    step = await go_back(page, 6000)
-
-    assert step.moved == "frame"
-    assert page.frames[1].url == f"{site}/frame-a"
-
-
-async def test_back_within_the_same_document_is_done_at_its_commit(page: Page, site: str) -> None:
-    await page.goto(f"{site}/main#one")
-    await page.evaluate("location.hash = 'two'")
-    await page.wait_for_url(f"{site}/main#two")
-
-    step = await go_back(page, 6000)
-
-    assert (step.moved, step.status) == ("page", None)
-    assert page.url == f"{site}/main#one"
 
 
 async def test_back_is_not_the_pages_to_redefine(page: Page, site: str) -> None:

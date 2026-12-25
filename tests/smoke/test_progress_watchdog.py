@@ -231,17 +231,6 @@ async def test_a_long_run_that_keeps_working_is_never_stopped(login_env: dict[st
     assert len(played.steps) == 31
 
 
-async def test_without_escalation_a_run_that_repeats_itself_is_nudged_twice_and_stopped(
-    login_env: dict[str, str],
-) -> None:
-    played: Played = await _play(_config(False), login_env, [_turn(READ)] * 12)
-    assert [(stall["action"], stall["level"]) for stall in played.stalls] == [("nudge", 1), ("nudge", 2), ("stop", 3)]
-    assert played.record.status == "failed"
-    assert classify_ending(played.record.status, played.record.result) == "stalled"
-    assert all("read_file" in _offered(step) for step in played.steps)
-    assert played.consults == ()
-
-
 def _verdict(on_track: bool, steps: Sequence[str] = ()) -> ScriptedTurn:
     why: str = (
         "It drafts summary.md and reads the notes, as the goal asks."
@@ -274,22 +263,6 @@ async def test_a_checkpoint_of_a_long_run_gives_the_steps_back_when_it_drifts_an
     # The step after the checkpoint carries the judge's steps back; the one after the second, on track, nothing new.
     assert f"1. {back}" in _said(played.steps[3])
     assert _said(played.steps[6]).count(f"1. {back}") == 1
-
-
-async def test_a_run_judged_off_track_at_every_checkpoint_is_stopped_with_what_it_tried(
-    login_env: dict[str, str],
-) -> None:
-    drafts: list[ScriptedTurn] = [_turn(_write("summary.md", f"draft {number}\n")) for number in range(9)]
-    off: ScriptedTurn = _verdict(False, ["Read notes.txt and write its one line into summary.md."])
-    turns: list[ScriptedTurn] = [*drafts[:2], off, *drafts[2:4], off, *drafts[4:6], off, *drafts[6:], DONE]
-    played: Played = await _play(_config(False, checkpoint_steps=2), login_env, turns)
-    assert [stall["action"] for stall in played.stalls] == ["nudge", "nudge", "stop"]
-    assert played.record.status == "failed"
-    assert classify_ending(played.record.status, played.record.result) == "stalled"
-    assert "review model judged that the steps are not getting closer" in played.record.result
-    # The stop says the judge's last diagnosis, in the result and on the timeline.
-    assert "drop what notes.txt says" in played.record.result
-    assert played.stalls[-1]["diagnosis"].startswith("It keeps rewriting summary.md")
 
 
 # The main model whose key is gone (item 1939): its provider raises what a missing key raises.

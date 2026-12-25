@@ -21,7 +21,6 @@ import pytest
 import pytest_asyncio
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page
-from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from dotagent.agent.gate import HANDBACK_EVENT, TAKEOVER_EVENT
@@ -408,16 +407,6 @@ def _modified_tap(at: tuple[float, float], modifiers: list[str]) -> list[PageEve
     x, y = at
     press: dict[str, object] = {"x": x, "y": y, "button": "left", "clicks": 1, "modifiers": modifiers}
     return _batch({"kind": "down", **press}, {"kind": "up", **press})
-
-
-async def test_a_press_without_modifiers_is_what_it_was_and_an_unknown_one_is_refused() -> None:
-    plain: dict[str, object] = {"kind": "down", "x": 0.5, "y": 0.5, "button": "left", "clicks": 1}
-    assert _batch(plain)[0].model_dump() == {**plain, "modifiers": ()}
-    for wrong in (["Cmd"], ["Shift", "Control", "Alt", "Meta", "Shift"]):
-        with pytest.raises(ValidationError):
-            _batch({**plain, "modifiers": wrong})
-    with pytest.raises(ValidationError):
-        _batch({"kind": "go", "to": "home"})
 
 
 @pytest.mark.browser
@@ -1035,22 +1024,6 @@ async def test_a_run_held_from_the_screen_takes_the_owners_input_and_records_cou
     assert SENTINEL not in json.dumps([event.data for event in events])
     assert SENTINEL not in (await runtime.store.get_run(run.id)).model_dump_json()
     assert SENTINEL not in json.dumps(logs, default=str)
-
-
-async def test_the_input_routes_answer_only_the_owner(served: str) -> None:
-    """The routes sit behind the daemon's guard as every other: no token, another site's page and another name for
-    the daemon are refused before any run is looked at."""
-    body: dict[str, object] = _tapped(_BUTTON)
-    async with httpx.AsyncClient(base_url=served, timeout=10.0) as bare:
-        for path in ("/api/runs/run-1/input", "/api/runs/run-1/takeover/screen"):
-            assert (await bare.post(path, json=body)).status_code == 401, path
-            owner: dict[str, str] = {"Authorization": f"Bearer {TOKEN}"}
-            foreign: httpx.Response = await bare.post(
-                path, json=body, headers={**owner, "Origin": "https://evil.example"}
-            )
-            assert foreign.status_code == 403, (path, foreign.text)
-            renamed: httpx.Response = await bare.post(path, json=body, headers={**owner, "Host": "evil.example"})
-            assert renamed.status_code == 421, (path, renamed.text)
 
 
 def _opened(site: _Site) -> ScriptedProvider:

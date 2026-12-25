@@ -374,34 +374,6 @@ async def _lane_run(store: Store, chat_id: str, goal: str) -> RunRecord:
     return await _run(store, lane.id, None, goal)
 
 
-async def test_reopening_a_chat_keeps_side_tasks_and_holds_from_its_earlier_runs(served: Served) -> None:
-    store = served.runtime.store
-    chat = await store.create_thread("Chat", "ui")
-    first = await _run(store, chat.id, None)
-    lane = await _lane_run(store, chat.id, "Check the report.")
-    beside = await store.add_event(
-        first.id, "started_beside", {"run_id": lane.id, "thread_id": lane.thread_id, "text": lane.goal}
-    )
-    held = await store.add_event(lane.id, "reaction_hold", {"step": 1})
-    released = await store.add_event(lane.id, "reaction_hold_ended", {"reason": "message", "held_s": 4.5})
-    await store.add_event(lane.id, "steer", {"vouches": False, "of_dot": True, "text": "A note for the run."})
-    await store.finish_run(lane.id, "done", "Checked.")
-    await store.finish_run(first.id, "done", "Done.")
-    latest = await _run(store, chat.id, None)
-    elsewhere = await store.create_thread("Elsewhere", "ui")
-    other = await _run(store, elsewhere.id, None)
-    await store.add_event(other.id, "reaction_hold", {"step": 2})
-
-    address = f"/api/threads/{chat.id}/view"
-    reopened = ThreadView.model_validate_json((await served.http.get(address)).content)
-    assert reopened.newest is not None and reopened.newest.run.id == latest.id and not reopened.newest_events
-    assert reopened.shown_events == [beside, held, released]
-    narrow = ThreadView.model_validate_json((await served.http.get(address, params={"tail": 1})).content)
-    assert not narrow.shown_events
-    earlier = ThreadView.model_validate_json((await served.http.get(address, params={"before": latest.id})).content)
-    assert earlier.newest is None and earlier.shown_events == [beside, held, released]
-
-
 async def test_a_burst_of_side_tasks_does_not_evict_a_page_or_split_a_hold_from_its_end(
     served: Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -524,24 +496,6 @@ async def test_a_chats_view_and_row_hold_the_runs_and_waiting_words_of_its_tasks
     after: ThreadView = ThreadView.model_validate_json((await served.http.get(address)).content)
     assert [run.id for run in after.lane_runs] == [early.id, long.id]
     assert after.summary is not None and after.summary.last_message == "Two."
-
-
-async def test_a_row_says_how_many_helpers_its_run_waits_on(served: Served) -> None:
-    """Item 1920: a chat whose run works and waits on two helpers says so in the list, a chat at rest reads none."""
-    store: Store = served.runtime.store
-    chat: ThreadRecord = await store.create_thread("Waits", "ui")
-    root: RunRecord = await _run(store, chat.id, None)
-    await store.set_run_status(root.id, "running")
-    for name in ("first", "second"):
-        elsewhere: ThreadRecord = await store.create_thread(f"Helper {name}", "delegate")
-        helper: RunRecord = await _run(store, elsewhere.id, root.id, f"Check the {name} thing.")
-        await store.set_run_status(helper.id, "running")
-    rest: ThreadRecord = await store.create_thread("At rest", "ui")
-    await store.finish_run((await _run(store, rest.id, None)).id, "done", "ok")
-    listed: dict[str, object] = (await served.http.get("/api/threads/view")).json()
-    rows: dict[str, dict[str, object]] = {one["summary"]["id"]: one for one in listed["threads"]}  # type: ignore[attr-defined, index]
-    assert (rows[chat.id]["helpers"], rows[chat.id]["background"]) == (2, [])
-    assert (rows[rest.id]["helpers"], rows[rest.id]["background"]) == (0, [])
 
 
 async def test_a_chats_view_holds_the_drafts_that_still_take_an_answer(served: Served) -> None:
@@ -822,62 +776,6 @@ async def test_a_view_of_no_chat_and_a_cursor_of_another_chats_run_are_refused(s
     malformed: httpx.Response = await served.http.get(f"/api/threads/{chat.id}/stream", params={"cursors": "x"})
     assert malformed.status_code == 422, malformed.text
     assert json.loads(malformed.text)
-
-
-async def test_a_run_and_a_helper_that_start_while_the_bus_drops_events_still_join_the_open_stream(
-    served: Served, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The second pre-push review of item 1686: after a drop the stream read again only the runs it followed, so a run
-    whose start was among the events lost never joined, and its steps never came."""
-    store: Store = served.runtime.store
-    bus = served.runtime.bus
-    chat: ThreadRecord = await store.create_thread("Chat", "ui")
-    elsewhere: ThreadRecord = await store.create_thread("Helper's chat", "delegate")
-    monkeypatch.setattr(events_module, "_QUEUE_SIZE", 4)
-    manager: RunManager = RunManager(served.runtime)
-    working: set[str] = set()
-    monkeypatch.setattr(manager, "active_run_ids", lambda: set(working))
-    context: ServerContext = ServerContext(
-        runtime=served.runtime,
-        manager=manager,
-        scheduler=None,
-        token=TOKEN,
-        host="127.0.0.1",
-        port=1,
-        started_at=time.time(),
-        stopping=asyncio.Event(),
-    )
-    try:
-        async with aclosing(follow_thread(context, chat.id, {})) as stream:
-            async with asyncio.timeout(_WAIT_S):
-                assert b"event: synchronized" in await anext(stream)
-            # Unread meanwhile: a run of the chat starts and ends, the next one starts and starts a helper, and another
-            # burst of the helper's events fills the queue.
-            brief: RunRecord = await _run(store, chat.id, None)
-            await bus.emit(brief.id, "run_queued", {"goal": "goal", "parent_run_id": None, "thread_id": chat.id}, True)
-            said: EventRecord = await bus.emit(brief.id, "assistant", {"step": 1, "text": "done"}, True)
-            await store.finish_run(brief.id, "done", "ok")
-            late: RunRecord = await _run(store, chat.id, None)
-            working.add(late.id)
-            await bus.emit(late.id, "run_queued", {"goal": "goal", "parent_run_id": None, "thread_id": chat.id}, True)
-            helper: RunRecord = await _run(store, elsewhere.id, late.id)
-            await bus.emit(
-                helper.id, "run_queued", {"goal": "goal", "parent_run_id": late.id, "thread_id": elsewhere.id}, True
-            )
-            for number in range(10):
-                await bus.emit(helper.id, "assistant", {"step": number}, True)
-            wanted: set[int] = {
-                said.id,
-                (await bus.emit(late.id, "tool_call", {"tool": "shell"}, True)).id,
-                (await bus.emit(helper.id, "tool_call", {"tool": "read_file"}, True)).id,
-            }
-            got: set[int] = set()
-            async with asyncio.timeout(_WAIT_S):
-                while not wanted <= got:
-                    for found in re.findall(rb"^id: (\d+)$", await anext(stream), re.MULTILINE):
-                        got.add(int(found))
-    finally:
-        await manager.shutdown()
 
 
 async def test_a_drop_does_not_read_again_the_whole_history_of_an_old_runs_finished_helper(

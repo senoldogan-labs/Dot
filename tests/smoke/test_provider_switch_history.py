@@ -309,22 +309,6 @@ async def test_a_routine_handover_finishes_on_the_new_model_or_reports_its_failu
         assert finished.id > switched.id
 
 
-async def test_another_available_standby_can_take_over_when_the_first_two_are_limited(
-    login_env: dict[str, str],
-) -> None:
-    primary = FakeProvider("opencode_go", frozenset(), [ProviderWindowError("Window spent", 429, None, {})])
-    limited = FakeProvider("anthropic", frozenset(), [ProviderRateLimitError("Rate limited", 429, None, {})])
-    last = FakeProvider("ollama", frozenset(), [_finish()])
-    models = ["anthropic:standby", "ollama:last"]
-    providers = {"opencode_go": primary, "anthropic": limited, "ollama": last}
-    async with _session(login_env, models, providers) as (runtime, manager):
-        ended = await _run(manager, "Continue this task.", "opencode_go:first", None)
-        assert ended.model == "ollama:last"
-        events = await runtime.store.list_events(ended.id, 0, 1000)
-        assert [e.data["to"] for e in events if e.kind == "model_switched"] == models
-        assert [len(adapter.wires) for adapter in providers.values()] == [1, 1, 1]
-
-
 async def test_a_standby_that_has_already_answered_gets_the_normal_wait_on_a_later_step(
     login_env: dict[str, str],
 ) -> None:

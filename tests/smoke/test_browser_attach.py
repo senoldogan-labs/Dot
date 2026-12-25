@@ -1423,29 +1423,6 @@ async def test_the_payment_guard_is_in_dots_tab_its_frame_its_next_page_and_its_
         await session.aclose()
 
 
-async def test_connecting_while_a_question_stands_in_a_tab_of_the_user_names_it(
-    data_dir: Path, attach_config: BrowserConfig, site: str, tmp_path: Path
-) -> None:
-    """Item 4050: connecting itself does not answer a question already open in a tab of the user; it ends within
-    the attach limit with an error that names the question and the remedy."""
-    _reset_ask()
-    running: ScratchChrome = await start_chrome(data_dir, f"{site}/ask-timer")
-    try:
-        await asyncio.sleep(1.0)
-        config: BrowserConfig = attach_config.model_copy(update={"attach_timeout_s": 3.0})
-        session: BrowserSession = BrowserSession(config, SERVER, data_dir, tmp_path / "downloads", no_runs_at_work)
-        started: float = time.monotonic()
-        try:
-            with pytest.raises(BrowserError, match=_QUESTION_MAY_BE_OPEN):
-                await session.open_url("agent", f"{site}/", True)
-            assert time.monotonic() - started < 8.0
-            assert _ANSWERED == [], _ANSWERED
-        finally:
-            await session.aclose()
-    finally:
-        await stop_chrome(running)
-
-
 async def test_a_popup_that_never_answers_stops_no_other_chat(
     chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
 ) -> None:

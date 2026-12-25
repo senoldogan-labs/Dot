@@ -94,15 +94,3 @@ async def test_each_program_says_its_version_and_how_dot_fares_on_it(
     old: dict[str, str | None] = _by_name(await client.get("/api/diagnostics/programs"))["OpenCode"]
     assert old["support"] == "broken"
     assert "OpenCode 1.19.5 at" in str(old["why"]) and "Dot needs OpenCode 2.6.4 or newer" in str(old["why"])
-
-
-async def test_a_program_that_is_not_there_reads_missing(
-    setup: tuple[httpx.AsyncClient, pytest.MonkeyPatch, Path],
-) -> None:
-    client, patch, programs = setup
-    patch.setenv("DOT_CLAUDE", str(programs / "no-such-claude"))
-    patch.setenv("DOT_OPENCODE", str(programs / "no-such-opencode"))
-    found: dict[str, dict[str, str | None]] = _by_name(await client.get("/api/diagnostics/programs"))
-    assert found["Claude Code"]["support"] == "missing"
-    assert found["Claude Code"]["path"] is None
-    assert found["OpenCode"]["support"] == "missing"

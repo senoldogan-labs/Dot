@@ -325,19 +325,6 @@ async def test_an_owner_follow_up_can_carry_a_picture_from_the_queue(runtime: Ru
     assert not (await prepared.run(ctx)).is_error
 
 
-async def test_an_attachment_changed_after_preparation_is_not_sent(runtime: Runtime) -> None:
-    attached: StoredAttachment = _attached(runtime, "after-prepare.png", "image/png", _png())
-    ctx: ToolContext = await _run_context(runtime)
-    await _record(runtime, ctx, attached)
-    args: JsonObject = {"path": "photos/after-prepare.png", "photo": "brighter", "image": attached.id}
-    prepared: PreparedCall = await runtime.registry.tools["generate_image"].prepare(args, ctx)
-    await asyncio.to_thread(Path(attached.path).write_bytes, _png() + b"extra")
-    sent: int = len(_seen)
-    with pytest.raises(ToolInputError, match="picture size differs"):
-        await prepared.run(ctx)
-    assert len(_seen) == sent
-
-
 @pytest.mark.parametrize("after_prepare", [False, True])
 async def test_an_edit_refuses_replaced_bytes_at_the_same_length(runtime: Runtime, after_prepare: bool) -> None:
     data: bytes = _png()

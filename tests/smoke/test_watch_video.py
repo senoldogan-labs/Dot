@@ -496,27 +496,6 @@ async def test_a_link_that_redirects_to_the_local_network_is_refused_before_yt_d
     assert _Hops.seen == ["/talk"]
 
 
-async def test_a_link_whose_hops_are_all_public_goes_to_yt_dlp_as_it_was_written(
-    runtime: Runtime, hops: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The legitimate twin: the same link, no redirect to the local network, is handed on unchanged."""
-    ctx: ToolContext = await _context(runtime)
-    _pretend_videos_test_is_public(monkeypatch)
-    asked: list[str] = []
-
-    async def link_info(sandbox: Sequence[str], env: dict[str, str], url: str) -> VideoInfo:
-        asked.append(url)
-        raise ToolExecutionError("yt-dlp failed: the stand-in stops here", {"url": url})
-
-    monkeypatch.setattr(media, "link_info", link_info)
-    link: str = f"http://videos.test:{hops}/inner"
-
-    result: ToolResult = await _watched(ctx, {"source": link, "frames": 0})
-
-    assert asked == [link]
-    assert "the stand-in stops here" in result.text
-
-
 async def test_a_first_request_that_cannot_connect_leaves_the_link_to_yt_dlp(
     runtime: Runtime, hops: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

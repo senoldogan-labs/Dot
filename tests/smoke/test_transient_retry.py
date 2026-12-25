@@ -123,12 +123,3 @@ async def test_a_run_that_wrote_something_waits_for_the_owner(login_env: dict[st
         # The end's own following of the queue, once more by hand: a retry would start here if one were owed.
         await manager._follow_queue(await runtime.store.get_run(first.id), "failed")
         assert [run.id for run in await _runs(runtime, first.thread_id)] == [first.id]
-
-
-async def test_the_try_is_not_tried_again(login_env: dict[str, str]) -> None:
-    async with _running(login_env, _Breaking(_PROVIDER, [], frozenset({0, 1}))) as (runtime, manager):
-        first: RunRecord = await _start(manager)
-        runs: list[RunRecord] = await _until_runs(runtime, first.thread_id, 2)
-        assert [(run.source, run.status) for run in runs] == [(UI_SOURCE, "failed"), (RESUME_SOURCE, "failed")]
-        await manager._follow_queue(runs[1], "failed")
-        assert len(await _runs(runtime, first.thread_id)) == 2

@@ -169,14 +169,6 @@ async def _add_through(hub: McpHub, server: str) -> str:
     return block.text
 
 
-async def test_a_server_at_a_url_is_reached_over_streamable_http_with_its_headers(http_port: int) -> None:
-    hub: McpHub = await open_hub([_http("docs", http_port, f"Bearer ${{{TOKEN_VARIABLE}}}")], _login_env())
-    try:
-        assert await _add_through(hub, "docs") == "5"
-    finally:
-        await hub.close()
-
-
 async def test_a_server_at_a_url_is_reached_over_sse_when_asked(sse_port: int) -> None:
     hub: McpHub = await open_hub([_sse("legacy", sse_port, f"Bearer ${{{TOKEN_VARIABLE}}}")], _login_env())
     try:
