@@ -62,7 +62,7 @@ struct WatchMacScreen: View {
         if feed.blackReason != nil || control.phase == .reconnecting { return status }
         switch feed.state {
         case .reconnecting, .stopped, .ended: return status
-        case .idle, .connecting, .live: return nil
+        case .idle, .connecting, .live, .noPage: return nil
         }
     }
 

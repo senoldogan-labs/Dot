@@ -16144,6 +16144,17 @@
         }
       }
     },
+    "No page is open.": {
+      "comment": "Live picture: the run's browser has closed its last tab",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık sayfa yok."
+          }
+        }
+      }
+    },
     "No photos or files in this chat yet": {
       "comment": "Gallery empty state",
       "localizations": {

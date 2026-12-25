@@ -35,6 +35,26 @@ public func castFrame(of message: SSEMessage) -> CastFrame? {
     return CastFrame(url: wire.url, jpeg: jpeg)
 }
 
+/// What a batch of the cast's messages says of the tab.
+public enum CastNews: Equatable, Sendable {
+    /// Its newest picture.
+    case frame(CastFrame)
+    /// It has no page any more: its last tab closed (`cast_idle`).
+    case noPage
+    /// Nothing new: a page that stands still sends only keep-alives.
+    case unchanged
+}
+
+/// The last word of `messages` wins: a picture after `cast_idle` is a new page, `cast_idle` after a picture leaves none.
+/// Only the newest picture is decoded, so a slow phone shows the page as it is now.
+public func castNews(of messages: [SSEMessage]) -> CastNews {
+    for message in messages.reversed() {
+        if message.event == "cast_idle" { return .noPage }
+        if let frame: CastFrame = castFrame(of: message) { return .frame(frame) }
+    }
+    return .unchanged
+}
+
 // MARK: What a run drives
 
 /// Where a run acts that the phone can show live: its browser (the cast of its tab) or the Mac's desktop (the screen).

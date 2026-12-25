@@ -239,6 +239,7 @@ struct ComputerRow: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var live: LiveCover?
     @State private var watching: Bool = false
+    @State private var watchesMacNext: Bool = false
 
     var body: some View {
         Button(action: open) {
@@ -252,15 +253,27 @@ struct ComputerRow: View {
         .buttonStyle(RowPressStyle())
         .accessibilityIdentifier("profile.computer")
         .fullScreenCover(isPresented: $watching) { WatchMacScreen(close: { watching = false }) }
-        .fullScreenCover(item: $live) { cover in
-            LiveCoverScreen(follow: cover.follow, facts: cover.facts, close: { live = nil })
+        .fullScreenCover(
+            item: $live,
+            onDismiss: {
+                watching = watching || watchesMacNext
+                watchesMacNext = false
+            }
+        ) { cover in
+            LiveCoverScreen(
+                cover: cover,
+                showMac: {
+                    watchesMacNext = true
+                    live = nil
+                },
+                close: { live = nil })
         }
     }
 
     private func open() {
         for chat in chats {
             if let facts = liveRunFacts(model.chat(chat.id), chosen: nil) {
-                live = LiveCover(follow: LiveFollow(run: facts.run, surface: facts.surface), facts: facts)
+                live = LiveCover(thread: chat.id, follow: LiveFollow(run: facts.run, surface: facts.surface), facts: facts)
                 return
             }
         }
