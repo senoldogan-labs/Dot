@@ -159,6 +159,8 @@ from dotagent.browser.profiles import (
     write_default_zoom,
 )
 from dotagent.browser.remote_input import (
+    BACK_S,
+    Go,
     InputResult,
     PageEvent,
     Pressed,
@@ -4524,7 +4526,7 @@ class BrowserSession:
         self, thread: ThreadTabs, thread_id: str, events: Sequence[PageEvent], hold: ScreenHold
     ) -> InputResult:
         """Do ``events`` on the thread's tab, under its lock, while ``hold`` goes on; the page is given
-        :data:`_INPUT_DO_S` to measure itself and take them."""
+        :data:`_INPUT_DO_S` to measure itself and take them, and each step back :data:`BACK_S` more to get there."""
         tab: Tab | None = self._tab_of(thread_id)
         if tab is None:
             raise RunConflict("the run has no page open", {"thread_id": thread_id})
@@ -4532,8 +4534,9 @@ class BrowserSession:
             raise RunConflict("the run is not taken over", {"thread_id": thread_id})
         if with_modifier(events):
             self._owner_pressed = (tab.lineage, time.monotonic())
+        backs: int = sum(isinstance(event, Go) and event.to == "back" for event in events)
         try:
-            async with asyncio.timeout(_INPUT_DO_S):
+            async with asyncio.timeout(_INPUT_DO_S + backs * BACK_S):
                 viewport: Viewport = await self._viewport(tab)
                 corrected: bool = await dispatch(tab.page, viewport, events, hold)
         except Exception as error:  # noqa: BLE001 - raised again below without its words
@@ -4552,7 +4555,13 @@ class BrowserSession:
                 " click before typing again",
                 {"thread_id": thread_id},
             )
-        return InputResult(accepted=len(events), url=tab.page.url, width=viewport.width, height=viewport.height)
+        return InputResult(
+            accepted=len(events),
+            url=tab.page.url,
+            width=viewport.width,
+            height=viewport.height,
+            left_out=hold.left_out,
+        )
 
     async def _let_go_now(self, thread_id: str, pressed: frozenset[Pressed]) -> None:
         """Let go of ``pressed`` on the thread's tab, its lock held by the caller, giving the page :data:`_LET_GO_S`; a

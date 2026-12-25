@@ -351,11 +351,14 @@ final class WatchAPITests: XCTestCase {
         WatchStandIn.answer = (200, Data(#"{"accepted": 3, "url": "https://example.com/", "width": 1280, "height": 720}"#.utf8))
         let taken: RemoteInputResult = try await api().sendInput(run: "run_1", events: tapEvents(at: PictureFraction(x: 0.5, y: 0.5), button: .left, clicks: 1, modifiers: []))
         // A Mac from before item 4175 does not say that it takes corrections.
-        XCTAssertEqual(taken, RemoteInputResult(accepted: 3, url: "https://example.com/", width: 1280, height: 720, corrects: nil))
+        XCTAssertEqual(taken, RemoteInputResult(accepted: 3, url: "https://example.com/", width: 1280, height: 720, corrects: nil, leftOut: nil))
         XCTAssertEqual(WatchStandIn.seen, ["POST /api/runs/run_1/input"])
         WatchStandIn.answer = (200, Data(#"{"accepted": 1, "url": "https://example.com/", "width": 1280, "height": 720, "corrects": true}"#.utf8))
         let newer: RemoteInputResult = try await api().sendInput(run: "run_1", events: [.correct(erased: 1, text: "a")])
         XCTAssertEqual(newer.corrects, true)
+        WatchStandIn.answer = (200, Data(#"{"accepted": 1, "url": "https://example.com/", "width": 1280, "height": 720, "corrects": true, "left_out": true}"#.utf8))
+        let slow: RemoteInputResult = try await api().sendInput(run: "run_1", events: [.go(.back)])
+        XCTAssertEqual(slow.leftOut, true)
     }
 
     func testATakeoverTheDaemonRefusesSaysWhy() async {

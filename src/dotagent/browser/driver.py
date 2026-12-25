@@ -1438,8 +1438,16 @@ class _Evaluated(BaseModel):
     exceptionDetails: dict[str, object] | None = None
 
 
-def _sent_once(page: Page, waited_s: float) -> BrowserError:
-    return BrowserError(
+class NoEarlierPage(BrowserError):
+    """The tab stands at its first page: nothing was sent."""
+
+
+class BackStillLoading(BrowserError):
+    """The step back was sent, once, and what it goes to has not come: sent again, it would go back twice."""
+
+
+def _sent_once(page: Page, waited_s: float) -> BackStillLoading:
+    return BackStillLoading(
         "going back did not finish in time: the step back was sent once and the page is still loading; "
         "do not go back again, read the page again to see where it stands",
         {"url": page.url, "waited_s": waited_s},
@@ -1525,7 +1533,7 @@ async def go_back(page: Page, timeout_ms: int) -> BackStep:
         # A tab of Dot's starts blank before its first page: that entry is nowhere to go back to. An entry's address
         # is the page's own, so a frame's step in a blank page is blank too, and is a step back like any other.
         if before is None or (before.url.startswith("about:blank") and not page.url.startswith("about:blank")):
-            raise BrowserError("there is no earlier page in this tab's history", {"url": page.url})
+            raise NoEarlierPage("there is no earlier page in this tab's history", {"url": page.url})
         with _BackWatch(page) as watch:
             await _send_back(cdp, page, watch, deadline, timeout_ms / 1000)
         return watch.step()

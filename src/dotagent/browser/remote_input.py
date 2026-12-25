@@ -17,6 +17,7 @@ from playwright.async_api import CDPSession, ElementHandle, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field
 
+from dotagent.browser.driver import BackStillLoading, NoEarlierPage, go_back
 from dotagent.browser.types import Viewport
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
@@ -130,6 +131,9 @@ class InputResult(FrozenModel):
     height: int
     # This Mac takes ``correct`` events (item 4175), which a phone sends to no Mac that has not said so.
     corrects: Literal[True] = True
+    # What stood behind a step back was left out, as the page gone back to had not come: a phone drops what it still has
+    # waiting too, which was tapped on the page being left (item 4205).
+    left_out: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +175,8 @@ class ScreenHold:
         # What a correction may take back, until anything else moves the caret.
         self.words: FieldWords | None = None
         self.typing_blocked: bool = False
+        # Whether the batch done last left out what stood behind its step back.
+        self.left_out: bool = False
         self.over: bool = False
         self._released: bool = False
 
@@ -179,6 +185,7 @@ class ScreenHold:
         if self.over:
             return False
         self.tally = tally_after(self.tally, events)
+        self.left_out = False
         return True
 
     def end(self) -> InputTally:
@@ -355,9 +362,10 @@ async def _keyboard(page: Page, hold: ScreenHold, event: KeyPress | TextInput | 
 async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent], hold: ScreenHold) -> bool:
     """Do ``events`` on ``page``, in order, as Playwright's mouse and keyboard do them (Chrome's own input events):
     each pointer event moves to its point first. Whether every keyboard event was taken. Once a correction is refused,
-    leave later keyboard events out until a pointer press in a later batch is accepted."""
+    leave later keyboard events out until a pointer press in a later batch is accepted. What stands behind a step back
+    is done on the page gone back to, or not at all (item 4205)."""
     corrected: bool = True
-    for event in events:
+    for at, event in enumerate(events):
         match event:
             case PointerMove(x=x, y=y):
                 await page.mouse.move(*viewport_point(x, y, viewport))
@@ -376,8 +384,30 @@ async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent], 
                 corrected = await _keyboard(page, hold, event) and corrected
             case Go(to=to):
                 hold.words = None
-                await _go(page, to)
+                if not await _go(page, to) or hold.over:
+                    hold.left_out = True
+                    await let_go(page, pressed_in(events[at:]))
+                    break
     return corrected
+
+
+# How long a step back from the screen waits for what it goes to: the phone's next input waits as long.
+BACK_S: float = 3.0
+
+
+async def _back(page: Page) -> bool:
+    """One step back, as a run takes it (:func:`~dotagent.browser.driver.go_back`, item 4205): from where the tab
+    stands as it runs, so that an entry the page adds meanwhile is not skipped over. Whether the tab stands where the
+    owner asked for, its page begun. One that has not come in :data:`BACK_S` is theirs to watch and no error, since an
+    error asks for a second tap, which goes back twice. Where there is nowhere to go, nothing happens."""
+    try:
+        await go_back(page, round(BACK_S * 1000))
+    except NoEarlierPage:
+        return True
+    except BackStillLoading:
+        _log.info("browser_owner_back_still_loading")
+        return False
+    return True
 
 
 # Writes the page's own address over itself in the tab's history. From then on Chrome asks for the page by that address,
@@ -407,11 +437,19 @@ class _History(BaseModel):
     entries: list[_HistoryEntry]
 
 
-async def _go(page: Page, to: Literal["back", "forward", "reload"]) -> None:
-    """Back, Forward or Reload as the browser's own buttons do them, not waiting for the page: a tap on a link does not
-    wait either. Where there is nowhere to go, the blank page a tab starts on included, nothing happens. A page is
-    always asked for again by its address, so that a form is not sent twice (item 554): Chrome would ask before it did,
-    and this asks nobody."""
+async def _go(page: Page, to: Literal["back", "forward", "reload"]) -> bool:
+    """Back, Forward or Reload as the browser's own buttons do them; whether what stands behind it in its batch may be
+    done. Forward and Reload do not wait for the page, as a tap on a link does not either. Where there is nowhere to go,
+    nothing happens."""
+    if to == "back":
+        return await _back(page)
+    await _forward_or_reload(page, to)
+    return True
+
+
+async def _forward_or_reload(page: Page, to: Literal["forward", "reload"]) -> None:
+    """A page is always asked for again by its address, so that a form is not sent twice (item 554): Chrome would ask
+    before it did, and this asks nobody."""
     cdp: CDPSession = await page.context.new_cdp_session(page)
     try:
         history: _History = _History.model_validate(await cdp.send("Page.getNavigationHistory"))
@@ -421,8 +459,8 @@ async def _go(page: Page, to: Literal["back", "forward", "reload"]) -> None:
             else:
                 await cdp.send("Page.navigate", {"url": urldefrag(history.entries[history.currentIndex].url).url})
             return
-        index: int = history.currentIndex + (-1 if to == "back" else 1)
-        if 0 <= index < len(history.entries) and not history.entries[index].url.startswith("about:blank"):
+        index: int = history.currentIndex + 1
+        if index < len(history.entries) and not history.entries[index].url.startswith("about:blank"):
             await cdp.send("Page.navigateToHistoryEntry", {"entryId": history.entries[index].id})
     finally:
         await cdp.detach()
