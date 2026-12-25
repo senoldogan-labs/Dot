@@ -602,10 +602,10 @@ the bot's header.
 
    **Library** (items 4118 and 4149): a profile's **Library** holds the files of every
    chat and task, newest first under the day each was made: **All**, **Media**, **Links** (pages shown in a chat) and
-   **Files**, with a search by name and **Load more**. The button at the top sorts them oldest first or by name. A tap on
+   **Files**, with a search by name (case, accents and the Turkish dotted and dotless i do not matter, item 4215) and **Load more**. The button at the top sorts them oldest first or by name. A tap on
    a picture opens the pictures full screen, to swipe through; a page opens as a page; any other file opens as in
    Gallery. A row names its chat and size, and its menu is Gallery's: **Show in chat** closes the Library and opens that
-   chat at the message. A file that is gone is not listed. A helper's or a sent bot's own chat is not listed: its
+   chat at the message. A file that is gone is not listed; when none of the whole Library's files can be opened, it says so instead of showing empty (item 4215). A helper's or a sent bot's own chat is not listed: its
    pictures show under the chat that asked, its other files do not.
 
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
@@ -615,7 +615,8 @@ the bot's header.
    selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or
    file in the chat to save it without opening Gallery. Gallery shows the list it last read at once and reads the
-   newest items again every time it opens; pull down to refresh it while it is open.
+   newest items again every time it opens; pull down to refresh it while it is open. When none of the chat's files can
+   be opened any more, it says so instead of showing an empty gallery (item 4215).
    In a task shown inside its parent chat, **Save** takes the picture or attachment from that task. A file named
    in its words opens from the task too, even if the parent chat names a different file with the same name (item 4191).
    **Show in chat** reads earlier pages up to the file's message; when a page cannot be read it says so, and the same
