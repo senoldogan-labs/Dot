@@ -160,12 +160,16 @@ class OutputWindow:
         at the cut edges (item 4128), as a shell command's long output is masked (items 4058 and 4112): the result
         cuts this text again to what one result holds, and the executor masks whole values only after that, so a
         secret either cut divided would stand in the result as a piece neither pass can see."""
+        # The tool says the home folder as `~` afterwards: a value that begins with it is looked for as it stands here,
+        # a card's value too, and whether or not the window cut anything out (item 4241).
+        known = (*known, *(f"{Path.home()}{value[1:]}" for value in known if value.startswith("~/")))
+        held = (*held, *(f"{Path.home()}{value[1:]}" for value in held if value.startswith("~/")))
+        if not self.dropped:
+            # Nothing was dropped between the head and the tail, so they are decoded together: apart, a letter of
+            # two bytes at the joint reads as two replacement characters and no mask finds the value (item 4241).
+            return mask_held(bytes(self._head + self._tail).decode("utf-8", errors="replace"), known, held)
         head: str = self._head.decode("utf-8", errors="replace")
         tail: str = self._tail.decode("utf-8", errors="replace")
-        if not self.dropped:
-            return mask_held(head + tail, known, held)
-        # The tool says the home folder as `~` afterwards: a value that begins with it is looked for as it stands here.
-        known = (*known, *(f"{Path.home()}{value[1:]}" for value in known if value.startswith("~/")))
         start: str = mask_held_at_cut(head, known, held, at_start=False)
         end: str = mask_held_at_cut(tail, known, held, at_start=True)
         return f"{start}\n[... {self.dropped} bytes of output omitted ...]\n{end}"

@@ -144,6 +144,10 @@ def _word_patterns(values: frozenset[str], min_chars: int) -> tuple[tuple[str, r
     return tuple((form, re.compile(_as_word(form))) for form in _ordered(values, min_chars))
 
 
+# How many times a text goes under the masks again for a value a mask made stand there: every ordinary chain is
+# shorter (item 4241).
+_MASK_PASSES: int = 8
+
 # A run of a text, from its first character to the one after its last, and the mask it goes under.
 _Place = tuple[int, int, str]
 
@@ -176,10 +180,17 @@ def mask_words(text: str, values: Iterable[str], mask: str, min_chars: int) -> s
 
 
 def words_masked(shown: Shown, values: Iterable[str], mask: str, min_chars: int) -> Shown:
-    """:func:`mask_words` for a text whose characters are followed."""
-    for form, pattern in _word_patterns(frozenset(values), min_chars):
-        if form in shown.text:
-            shown = shown.under([(found.start(), found.end(), mask) for found in pattern.finditer(shown.text)])
+    """:func:`mask_words` for a text whose characters are followed. A mask can make a short value a word of its own
+    where the value beside it kept it from being one (``Kod12%21`` beside ``567890``, item 4241), so the pass is
+    made again while it makes the text shorter, at most :data:`_MASK_PASSES` times."""
+    patterns: tuple[tuple[str, re.Pattern[str]], ...] = _word_patterns(frozenset(values), min_chars)
+    for _ in range(_MASK_PASSES):
+        before: int = len(shown.text)
+        for form, pattern in patterns:
+            if form in shown.text:
+                shown = shown.under([(found.start(), found.end(), mask) for found in pattern.finditer(shown.text)])
+        if len(shown.text) >= before:
+            break
     return shown
 
 
@@ -409,7 +420,9 @@ def mask_values(text: str, values: Iterable[str], mask: str, min_chars: int) -> 
     make ``***suffix``), as it did when each value was masked after the one before: the pass is made again while it
     makes the text shorter. A pass that does not shorten it only found a value inside a mask
     (``vault`` in ``[filled from your vault]``), and repeating that would grow the text for good. A text with nothing to
-    hide is read once."""
+    hide is read once. The passes are bounded (:data:`_MASK_PASSES`): a mask can keep making the value stand there
+    again (``*abcdefg`` and its repeats, item 4241), a pass for every repeat, and past the bound the rest of the text
+    from the first place still found is masked instead."""
     return values_masked(Shown(text, ()), values, mask, min_chars).text
 
 
@@ -417,9 +430,12 @@ def values_masked(shown: Shown, values: Iterable[str], mask: str, min_chars: int
     """:func:`mask_values` for a text whose characters are followed."""
     held: tuple[tuple[tuple[str, ...], str], ...] = ((tuple(values), mask),)
     masked: Shown = shown.under(_places(shown.text, held, min_chars))
-    while masked.text != shown.text:
-        shown = masked
+    if masked.text == shown.text:
+        return masked
+    for _ in range(_MASK_PASSES):
         again: Shown = masked.under(_places(masked.text, held, min_chars))
-        if len(again.text) < len(masked.text):
-            masked = again
-    return masked
+        if len(again.text) >= len(masked.text):
+            return masked
+        masked = again
+    left: list[_Place] = _places(masked.text, held, min_chars)
+    return masked.under([(left[0][0], len(masked.text), mask)]) if left else masked

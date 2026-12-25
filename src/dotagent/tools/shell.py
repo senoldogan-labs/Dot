@@ -468,9 +468,11 @@ def build_shell_tool() -> RegisteredTool:
         text: str
         if not retained:
             text = header
-        elif len(header) + 1 + len(retained) <= ctx.output_chars:
+        elif not output.dropped and len(header) + 1 + len(retained) <= ctx.output_chars:
             # Short enough to show whole, and no file. (Past what ``render`` holds, the retained text itself is
-            # shown whole rather than its start, a count and its end, which is more than it showed before.)
+            # shown whole rather than its start, a count and its end, which is more than it showed before.) What
+            # the cap dropped is known from ``dropped``, not from how short the stripped text is: spaces round a
+            # held value at the cut edge make it short, and the piece is masked below all the same (item 4241).
             body: str = output.render().strip()
             text = f"{header}\n{body if len(body) >= len(retained) else retained}"
         else:
