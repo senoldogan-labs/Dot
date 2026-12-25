@@ -66,6 +66,7 @@ from dotagent.browser.driver import (
     NEVER_PRESSED,
     PAGE_TEXT_CHARS,
     SCRIPT_VALUE_CHARS,
+    BackStep,
     Navigation,
     PageLines,
     Pulse,
@@ -5871,11 +5872,19 @@ class BrowserSession:
     async def back(self, thread_id: str, hide_secrets: bool) -> PageView:
         async with self._acting(thread_id, opens=False) as thread:
             tab: Tab = await self._current_tab(thread)
-            tab.status = await go_back(tab.page, _ms(self._config.navigation_timeout_s))
-            await self._settle(tab)
+            step: BackStep = await go_back(tab.page, _ms(self._config.navigation_timeout_s))
+            if step.moved == "frame":
+                # The page itself stayed, status and all; the run is told what the step moved (item 4141).
+                add_note(tab, "went back in a frame in the page; the page itself stayed where it was")
+            else:
+                tab.status = step.status
+            # The step went through: a page that does not settle after it is said, not failed, as a run told only
+            # that the call failed went back a second time (item 4141).
+            unsettled: str | None = await self._settle_acted(tab)
             await self._enforce_landing(tab)
             capture: _Capture = await self._capture_loaded(tab, hide_secrets)
-            return await self._assemble(thread, tab, capture, capture.rendered, "full")
+            view: PageView = await self._assemble(thread, tab, capture, capture.rendered, "full")
+            return view if unsettled is None else view.model_copy(update={"notes": (*view.notes, unsettled)})
 
     async def switch_tab(self, thread_id: str, index: int, hide_secrets: bool) -> PageView:
         async with self._acting(thread_id, opens=False) as thread:

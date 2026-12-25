@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
-from playwright.async_api import CDPSession, Cookie, ElementHandle, Frame, JSHandle, Locator, Page, Response
+from playwright.async_api import CDPSession, Cookie, ElementHandle, Frame, JSHandle, Locator, Page, Request, Response
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from dotagent.browser import pointer
 from dotagent.browser.safety import element_in, key_enters_text, secret_kind, secret_selector
@@ -1314,39 +1315,228 @@ async def navigate(page: Page, url: str, timeout_ms: int, attempts: int, backoff
         await asyncio.sleep(backoff_ms / 1000)
 
 
-async def _page_before(page: Page) -> str | None:
-    """The address of the page before the one on screen in the tab's history, as Chrome keeps it; ``None`` when there
-    is none, or when it is a blank page: a tab of Dot's starts blank before its first page."""
-    cdp: CDPSession = await page.context.new_cdp_session(page)
+# How long letting go of the history session may take after a step back (item 4141).
+_BACK_DETACH_S: float = 1.0
+
+
+class _HistoryEntry(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: int
+    url: str
+
+
+class _History(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    currentIndex: int
+    entries: list[_HistoryEntry]
+
+
+@dataclass(frozen=True, slots=True)
+class BackStep:
+    """One step back in a tab's history (item 4141): whether the page itself moved or only a frame in it, and the
+    status the page gone back to answered with (``None`` for a frame's step, a page the back-forward cache brought
+    back, and a step within the same document, none of which has a response of its own)."""
+
+    moved: Literal["page", "frame"]
+    status: int | None
+
+
+class _BackWatch:
+    """What a step back commits, heard from before it is sent. The main frame committing is the page's step,
+    whenever it comes: a frame already on its way can commit first while the page's step is still loading, so a
+    frame's commit alone does not settle whose step it was (``_send_back`` asks the history). A main-frame answer
+    along the way is the page's status, the last of a redirect's answers; a main-frame navigation that fails
+    leaves the error page it lands on with no status, not the redirect's."""
+
+    def __init__(self, page: Page) -> None:
+        self._page: Page = page
+        self.committed: asyncio.Event = asyncio.Event()
+        self.page_committed: asyncio.Event = asyncio.Event()
+        self.sending()
+
+    def sending(self) -> None:
+        """The step goes out now: what committed while it was being prepared is not its doing."""
+        self._before: str = self._page.url
+        self.moved: Literal["page", "frame"] | None = None
+        self._status: int | None = None
+        self.committed.clear()
+        self.page_committed.clear()
+
+    def _note_commit(self, frame: Frame) -> None:
+        if frame.parent_frame is None:
+            self.moved = "page"
+            self.page_committed.set()
+        elif self.moved is None:
+            self.moved = "frame"
+        self.committed.set()
+
+    def _note_answer(self, response: Response) -> None:
+        if response.frame == self._page.main_frame and response.request.is_navigation_request():
+            self._status = response.status
+
+    def _note_failure(self, request: Request) -> None:
+        if request.frame == self._page.main_frame and request.is_navigation_request():
+            self._status = None
+
+    def __enter__(self) -> Self:
+        self._page.on("framenavigated", self._note_commit)
+        self._page.on("response", self._note_answer)
+        self._page.on("requestfailed", self._note_failure)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._page.remove_listener("framenavigated", self._note_commit)
+        self._page.remove_listener("response", self._note_answer)
+        self._page.remove_listener("requestfailed", self._note_failure)
+
+    def step(self) -> BackStep:
+        moved: Literal["page", "frame"] = "page" if self.moved == "page" or self._page.url != self._before else "frame"
+        return BackStep(moved=moved, status=self._status if moved == "page" else None)
+
+
+async def _history(cdp: CDPSession, page: Page) -> _History:
+    """Where the tab stands in its joint history, as Chrome keeps it: an entry for the page and for every frame
+    navigation in it, each entry's address the page's own."""
     try:
-        history: dict[str, object] = await cdp.send("Page.getNavigationHistory")
-    finally:
-        await cdp.detach()
-    index: object = history.get("currentIndex")
-    entries: object = history.get("entries")
-    if not isinstance(index, int) or not isinstance(entries, list):
+        history: _History = _History.model_validate(await cdp.send("Page.getNavigationHistory"))
+    except ValidationError:
+        raise BrowserError("Chrome did not say where the tab stands in its history", {"url": page.url}) from None
+    if not 0 <= history.currentIndex < len(history.entries):
         raise BrowserError("Chrome did not say where the tab stands in its history", {"url": page.url})
-    if index == 0:
-        return None
-    before: object = entries[index - 1]
-    url: object = before.get("url") if isinstance(before, dict) else None
-    if not isinstance(url, str) or url.startswith("about:blank"):
-        return None
-    return url
+    return history
 
 
-async def go_back(page: Page, timeout_ms: int) -> int | None:
-    """Go back one page in the tab and return the status of the page gone back to; ``None`` when Chrome brought it back
-    from its back-forward cache, with no response of its own. Done once the page is committed, as the caller settles it:
-    a page the cache brings back fires no load and no DOMContentLoaded again, so waiting for one held each Back for the
-    whole navigation timeout in a Chrome that keeps the cache (the owner's, item 339), and then failed it."""
+class _FrameId(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+
+
+class _FrameNode(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    frame: _FrameId
+
+
+class _FrameTree(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    frameTree: _FrameNode
+
+
+class _World(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    executionContextId: int
+
+
+class _Evaluated(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    exceptionDetails: dict[str, object] | None = None
+
+
+def _sent_once(page: Page, waited_s: float) -> BrowserError:
+    return BrowserError(
+        "going back did not finish in time: the step back was sent once and the page is still loading; "
+        "do not go back again, read the page again to see where it stands",
+        {"url": page.url, "waited_s": waited_s},
+    )
+
+
+async def _await_back_commit(cdp: CDPSession, page: Page, watch: _BackWatch, limit_s: float) -> None:
+    """Wait for the step's commit. A frame committing first is checked against the history, whose current entry
+    names the page the step is taking the tab to while the page on screen is still the old one; if that is a
+    different page, the page's own commit is still to come."""
+    await watch.committed.wait()
+    if watch.moved == "frame" and not watch.page_committed.is_set():
+        try:
+            history: _History = await _history(cdp, page)
+        except (BrowserError, PlaywrightError):
+            raise _sent_once(page, limit_s) from None
+        if history.entries[history.currentIndex].url != page.url:
+            await watch.page_committed.wait()
+
+
+async def _send_back(cdp: CDPSession, page: Page, watch: _BackWatch, deadline: float, limit_s: float) -> None:
+    """Send the one step back and wait for what it moves to commit, within ``deadline``. The step is relative --
+    ``history.back()`` in a world of Dot's own, where nothing the page changed counts -- so it goes one entry back
+    from wherever the tab stands when it runs. Sent to the entry a history read had named, it went two back when
+    the page added an entry (a frame navigating, a ``pushState``, a redirect) between the read and the sending:
+    the named entry was then two steps back, and the entry current at the sending was skipped. Reading the
+    history again just before sending only narrows that gap, and checking the index after the commit cannot undo
+    a page already loaded a step too far, so neither is done. The commit is what is waited for, as the history's
+    index drops as soon as the step is sent, long before the page or frame it moves has loaded. A page that never
+    loads ends here at the limit, said as sent once, so that no second step follows it; a page holding its main
+    thread can hold the step itself the same way, and the step may then run after the limit, which the same words
+    cover."""
+    sent: bool = False
     try:
-        if await _page_before(page) is None:
-            raise BrowserError("there is no earlier page in this tab's history", {"url": page.url})
-        response = await page.go_back(wait_until="commit", timeout=timeout_ms)
+        async with asyncio.timeout(max(deadline - time.monotonic(), 0.0)):
+            try:
+                tree: _FrameTree = _FrameTree.model_validate(await cdp.send("Page.getFrameTree"))
+                world: _World = _World.model_validate(
+                    await cdp.send("Page.createIsolatedWorld", {"frameId": tree.frameTree.frame.id})
+                )
+            except ValidationError:
+                raise BrowserError("going back failed", {"url": page.url}) from None
+            sent = True
+            watch.sending()
+            try:
+                said: _Evaluated = _Evaluated.model_validate(
+                    await cdp.send(
+                        "Runtime.evaluate", {"expression": "history.back()", "contextId": world.executionContextId}
+                    )
+                )
+            except ValidationError:
+                raise _sent_once(page, limit_s) from None
+            if said.exceptionDetails is not None:
+                raise BrowserError("going back failed", {"url": page.url})
+            await _await_back_commit(cdp, page, watch, limit_s)
+    except TimeoutError:
+        if not sent:
+            raise BrowserError("going back failed", {"url": page.url}) from None
+        raise _sent_once(page, limit_s) from None
+    except PlaywrightError:
+        if not sent:
+            raise
+        raise _sent_once(page, limit_s) from None
+
+
+async def go_back(page: Page, timeout_ms: int) -> BackStep:
+    """Go back one step in the tab's joint history and say what moved (item 4141). The newest entry may be a
+    frame's: ``page.go_back(wait_until="commit")`` then waited for the main frame, which never commits, so the step
+    timed out after the frame had already gone back and a run that tried again went back twice. The history is read
+    only to say whether there is anywhere to go back to; the step itself is sent once, relative to wherever the
+    tab stands when it runs (``_send_back``), and what it moves is waited for at its commit, within ``timeout_ms``
+    in all: done at the commit, as the caller settles it, since a page the back-forward cache brings back fires no
+    load and no DOMContentLoaded again (item 339). A step within the same document commits the same way and answers
+    nothing."""
+    deadline: float = time.monotonic() + timeout_ms / 1000
+    try:
+        cdp: CDPSession = await page.context.new_cdp_session(page)
     except PlaywrightError as error:
         raise _failure("going back failed", page, {}, error) from error
-    return None if response is None else response.status
+    try:
+        history: _History = await _history(cdp, page)
+        before: _HistoryEntry | None = history.entries[history.currentIndex - 1] if history.currentIndex else None
+        # A tab of Dot's starts blank before its first page: that entry is nowhere to go back to. An entry's address
+        # is the page's own, so a frame's step in a blank page is blank too, and is a step back like any other.
+        if before is None or (before.url.startswith("about:blank") and not page.url.startswith("about:blank")):
+            raise BrowserError("there is no earlier page in this tab's history", {"url": page.url})
+        with _BackWatch(page) as watch:
+            await _send_back(cdp, page, watch, deadline, timeout_ms / 1000)
+        return watch.step()
+    except PlaywrightError as error:
+        raise _failure("going back failed", page, {}, error) from error
+    finally:
+        # Letting the session go waits for a navigation still under way, so a page that never loads held the step
+        # for as long as it hung (measured); bounded, and a session left behind says nothing the step has not said.
+        with contextlib.suppress(PlaywrightError, TimeoutError):
+            async with asyncio.timeout(_BACK_DETACH_S):
+                await cdp.detach()
 
 
 async def live_locator(page: Page, ref: str, action: str) -> Locator:

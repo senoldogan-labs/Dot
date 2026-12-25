@@ -55,12 +55,15 @@ class MessagesOptions(FrozenModel):
     adaptive thinking with its summary shown and the reasoning level as ``output_config.effort``, or thinking turned
     off at the lowest level of a model that allows it; a replayed thinking block whose earlier context changed is
     dropped by the server instead of failing the request (``block_binding``, which needs the
-    ``thinking-binding-controls-2026-08-01`` beta header). ``switch`` (OpenCode Go, and an added server whose owner
-    turned ``adaptive_thinking`` on, item 4174): ``thinking: {type: adaptive}`` alone, with the chosen level as
-    ``output_config.effort`` when the model's labels offer a choice. ``plain`` (an added server by default): the
-    format's own switch, ``enabled`` with the budget it requires or ``disabled``, and no ``output_config`` a strict
-    server would refuse. ``prompt_cache``: the server caches the prompt of a
-    conversation (``ChatRequest.prompt_reuse``) up to its last block, so the next step of a run reads it back at a
+    ``thinking-binding-controls-2026-08-01`` beta header). ``switch`` (OpenCode Go): ``thinking: {type: adaptive}``
+    alone, with the chosen level as ``output_config.effort`` when the model's labels offer a choice.
+    ``added_switch`` (an added server whose owner turned ``adaptive_thinking`` on, item 4174) sends the same
+    fields, and ``plain`` (an added server by default) the format's own switch, ``enabled`` with the budget it
+    requires or ``disabled``, and no ``output_config`` a strict server would refuse. On an added server (item 4185)
+    a model's one label is used as the owner wrote it, though it offers no choice, and no temperature goes beside
+    thinking that is on, as the format takes only 1 there; a known service keeps the body it is sent today.
+    ``prompt_cache``: the server caches the prompt of a conversation (``ChatRequest.prompt_reuse``) up to its last
+    block, so the next step of a run reads it back at a
     fraction of the price; a question asked once gets no mark, as writing the cache costs more than reading the prompt
     and nothing would read it back. ``settled_mark`` (Anthropic, item 237):
     the request's ``cache_mark`` also gets a cache mark, at the end of the part of the run the next step sends
@@ -78,7 +81,7 @@ class MessagesOptions(FrozenModel):
     mark reaches (old output shortened, a compaction, a history written anew) instead of being written again whole.
     """
 
-    thinking_form: Literal["adaptive", "switch", "plain"]
+    thinking_form: Literal["adaptive", "switch", "added_switch", "plain"]
     prompt_cache: bool
     settled_mark: bool
     default_max_tokens: int | None
@@ -271,6 +274,15 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
     """The JSON object to POST. ``stream`` is the last key, which OpenCode's gateway relies on."""
     instructions, conversation = split_instructions(request.messages)
     label: str | None = choose_effort(traits.efforts, request.effort) if traits.reasoning else None
+    if (
+        traits.reasoning
+        and label is None
+        and len(traits.efforts) == 1
+        and options.thinking_form in ("plain", "added_switch")
+    ):
+        # An added server's model with one label offers no choice, and the label is still what it takes (item 4185):
+        # one that knows only ``off`` is not sent ``enabled``, and one that knows only ``max`` not the middle budget.
+        label = traits.efforts[0]
     max_tokens: int = _max_tokens(request, traits, options)
     asked_off: bool = (
         request.effort == "off" if traits.thinking_toggle else label is not None and label_rank(label) == 0
@@ -290,9 +302,9 @@ def build_messages_body(request: ChatRequest, traits: ModelTraits, origin: str, 
         body["tools"] = list(encode_tools(request.tools))
     thinking: JsonObject = _thinking_fields(traits, options, label, thinking_off, max_tokens)
     body.update(thinking)
-    # The plain format takes no temperature but its own beside thinking that is on (item 4174).
-    plain_on: bool = options.thinking_form == "plain" and bool(thinking) and not thinking_off
-    if request.temperature is not None and traits.temperature and not plain_on:
+    # The format takes no temperature but its own beside thinking that is on (items 4174 and 4185).
+    added_on: bool = options.thinking_form in ("plain", "added_switch") and bool(thinking) and not thinking_off
+    if request.temperature is not None and traits.temperature and not added_on:
         body["temperature"] = request.temperature
     body["stream"] = True
     return body
