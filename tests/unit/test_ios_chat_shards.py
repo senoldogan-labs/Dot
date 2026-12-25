@@ -169,10 +169,10 @@ def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     )
     tests = " ".join(jobs["tests"]["if"].split())
     assert "needs.build.result == 'success'" in tests
-    assert "needs.engine.result == 'success'" in tests
+    # An engine test that fails leaves the screens' tests to run (item 4232).
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in tests
     assert "pull_request" not in tests
-    assert set(jobs["tests"]["needs"]) == {"select", "build", "engine"}
+    assert set(jobs["tests"]["needs"]) == set(jobs["walks"]["needs"]) == {"select", "build"}
     assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in jobs["e2e"]["if"]
     assert jobs["ios"]["if"] == (
         "${{ always() && github.event_name != 'pull_request' && (!inputs.part || github.ref == 'refs/heads/main') }}"

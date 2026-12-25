@@ -306,12 +306,13 @@ jobs:
   tests:
     # The night's whole run or one asked for runs every part; pull requests skip the 17-33 minute UI shards (item 3485,
     # owner's <=10 minute merge goal) and compile DotNextCI in `build` only.
+    # They ask for the build alone: a test of the engine that fails turns the run red, and says nothing of the screens
+    # (item 4232: one such test left the app's screens untested for a whole night).
     if: >-
       ${{ !cancelled() && needs.build.result == 'success'
-      && needs.engine.result == 'success'
       && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     # The hosted pool keeps two slots. The long Settings walks have a separate limit.
-    needs: [select, build, engine]
+    needs: [select, build]
     runs-on: macos-26
     timeout-minutes: 65
     # Queue the slower parts first, using their median runner times in three whole runs (see the roadmap): `select`
@@ -442,7 +443,7 @@ jobs:
           if-no-files-found: ignore
 
   walks:
-    needs: [select, build, engine]
+    needs: [select, build]
     if: ${{ success() && needs.select.outputs.walks == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     # The walks run on Dot's Macs while the repository variable DOT_MACS is `true`, and on GitHub's runners otherwise.
     runs-on: >-
