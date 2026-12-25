@@ -28,7 +28,7 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.events import Subscription
 from dotagent.llm.router import parse_model_ref
-from dotagent.llm.types import Message
+from dotagent.llm.types import Message, user_message
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.endings import PREFIX_INTERNAL_ERROR, RESULT_RESTARTED, RESULT_SHUTDOWN
@@ -502,3 +502,52 @@ async def _start(manager: RunManager, goal: str) -> RunRecord:
     return await manager.start(
         goal, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
     )
+
+
+@pytest.mark.parametrize(
+    ("command", "goes_on"),
+    [
+        ("ls", True),
+        ("git push origin main", False),
+        # The event masks a secret, so what the command did cannot be told.
+        ("curl -H 'X-Key: ***' https://example.com", False),
+    ],
+)
+async def test_a_cut_call_the_events_alone_tell_of_is_judged_as_any_other(
+    login_env: dict[str, str], command: str, goes_on: bool
+) -> None:
+    """Item 4221: a run on the Claude plan puts each call in its chat with a result at once, so a push a restart cut
+    there went on by itself. The store holds such a run as the plan's harness leaves it: its step stored between the
+    call and its result."""
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime: Runtime = await open_runtime(_config(), login_env)
+        try:
+            store = runtime.store
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_turn((FINISH,))]))
+            thread = await store.create_thread(GOAL, UI_SOURCE)
+            cut: RunRecord = await store.create_run(
+                thread.id, GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, "medium", "standard", None, "yolo", False,
+                None, None,
+            )  # fmt: skip
+            await store.append_messages(thread.id, [user_message(GOAL, ())])
+            await store.add_event(
+                cut.id, "tool_call", {"call_id": "toolu_1", "tool": "shell", "args": {"command": command}}
+            )
+            await store.add_event(cut.id, "assistant", {"step": 1})
+            await store.set_run_steps(cut.id, 1)
+            await store.end_run(
+                cut.id, "failed", RESULT_RESTARTED, {"status": "failed", "result": RESULT_RESTARTED, "needs": ""}
+            )
+            manager: RunManager = RunManager(runtime)
+            try:
+                resumed: tuple[RunRecord, ...] = await manager.resume_safe()
+                assert len(resumed) == int(goes_on)
+                if goes_on:
+                    async with asyncio.timeout(_TIME_LIMIT_S):
+                        assert (await manager.wait(resumed[0].id)).status == "done"
+                    note: str = _note(await store.load_messages(thread.id, 0))
+                    assert '\n- shell {"command":"ls"}: it was cut off while it ran' in note
+            finally:
+                await manager.shutdown()
+        finally:
+            await close_runtime(runtime)

@@ -18,7 +18,6 @@ in what it runs since then is not started.
 """
 
 import hashlib
-from collections import Counter
 from collections.abc import Sequence
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -176,14 +175,12 @@ def retry_why(ending: Ending, kind: FailureKind | None) -> RetryWhy | None:
 
 
 def outward_tools(
-    steps: Sequence[ResultStep], cut: Sequence[InterruptedCall], own_open: Sequence[str], helper_open_calls: int
+    steps: Sequence[ResultStep], cut: Sequence[InterruptedCall], helper_open_calls: int
 ) -> tuple[str, ...]:
     """The tools of a task's steps that did, or may have done, something a second try would do again: a step of it or
     of a helper it delegated whose action raised one of :data:`OUTWARD_FLAGS`, a step that handed work to a run outside
-    its family (a work order, a team's task, a reply handed on), a call of its own that a cut left unfinished (its
-    ``tool_call`` event without a result, ``own_open``) unless its chat's messages hold it and its action was told
-    apart as one that raises no such flag (``cut``), and a call of a helper that has no result. A run on the Claude
-    plan or OpenCode keeps no calls in its chat's messages, so each of its unfinished calls counts."""
+    its family (a work order, a team's task, a reply handed on), a call of its own that a cut left unfinished (``cut``)
+    whose action raises such a flag or cannot be told, and a call of a helper that has no result."""
     found: list[str] = [
         step.tool
         for step in steps
@@ -194,17 +191,6 @@ def outward_tools(
         for call in cut
         if call.end == "cut_off" and (call.kind is None or OUTWARD_FLAGS.intersection(call.flags))
     )
-    # The cut calls told apart as inward, by tool: each answers for one unfinished call of that tool.
-    inward: Counter[str] = Counter(
-        call.tool
-        for call in cut
-        if call.end == "cut_off" and call.kind is not None and not OUTWARD_FLAGS.intersection(call.flags)
-    )
-    for tool in own_open:
-        if inward[tool] > 0:
-            inward[tool] -= 1
-        else:
-            found.append(tool)
     if helper_open_calls:
         found.append("a helper's unfinished call")
     return tuple(dict.fromkeys(found))
@@ -517,7 +503,8 @@ async def end_facts(runtime: Runtime, run: RunRecord, schedule_id: str, now: flo
     started: StartedRetry | None = retries.started.get(schedule_id)
     marked: bool = await store.last_event(run.id, SCHEDULE_RETRY_EVENT) is not None
     steps: list[ResultStep] = await store.result_steps(run.id)
-    own_open: list[str] = await store.calls_without_result(run.id)
+    cut: tuple[InterruptedCall, ...] = await interrupted_calls(runtime, run)
+    began: bool = bool(steps) or any(call.end == "cut_off" for call in cut)
     return EndFacts(
         run_id=run.id,
         why=why,
@@ -525,11 +512,6 @@ async def end_facts(runtime: Runtime, run: RunRecord, schedule_id: str, now: flo
         ended_at=ended_at,
         is_try=is_try_run(run, marked, started),
         tried=started is not None and started.from_run_id == run.id,
-        command_started=run.model == COMMAND_MODEL and bool(steps or own_open),
-        outward=outward_tools(
-            steps,
-            await interrupted_calls(runtime, run),
-            own_open,
-            await store.helper_calls_without_result(run.id),
-        ),
+        command_started=run.model == COMMAND_MODEL and began,
+        outward=outward_tools(steps, cut, sum(event.run_id != run.id for event in await store.open_calls(run.id))),
     )

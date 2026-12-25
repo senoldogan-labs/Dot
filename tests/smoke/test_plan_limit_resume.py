@@ -865,10 +865,16 @@ async def test_a_run_cut_while_it_may_have_sent_something_waits_for_the_owner(
         assert (await _ended(manager, by_hand.id)).status == "done"
 
 
-@pytest.mark.parametrize("ended", [True, False])
-async def test_a_helpers_call_cut_by_the_limit_holds_its_parent_and_no_later_message(ended: bool) -> None:
+@pytest.mark.parametrize(
+    ("command", "ended", "goes_on"),
+    [("git push origin main", True, True), ("git push origin main", False, False), ("ls", False, True)],
+)
+async def test_a_helpers_call_cut_by_the_limit_holds_its_parent_and_no_later_message(
+    command: str, ended: bool, goes_on: bool
+) -> None:
     """Item 4209: a run on the plan tells of a cut call in its events alone, so a push cut there, a helper's too, was
-    seen by nobody and could go out twice. The step such a run stores between a call and its result says nothing."""
+    seen by nobody and could go out twice. The step such a run stores between a call and its result says nothing. A
+    command that sends nothing holds nothing back (item 4221)."""
     resets_at: float = time.time() + 3600
     async with _daemon(_Script([_limit(resets_at), _FINISH, _FINISH, _FINISH])) as (runtime, manager, _client):
         store: Store = runtime.store
@@ -878,13 +884,13 @@ async def test_a_helpers_call_cut_by_the_limit_holds_its_parent_and_no_later_mes
             beside.id, "Push", "task", SCRIPTED_MODEL, run.id, UI_SOURCE, None, "standard", None, "yolo", False, None,
             None,
         )  # fmt: skip
-        await store.add_event(helper.id, "tool_call", {"call_id": "c1", "tool": "shell", "args": {}})
+        await store.add_event(helper.id, "tool_call", {"call_id": "c1", "tool": "shell", "args": {"command": command}})
         await store.add_event(helper.id, "assistant", {"step": 1})
         if ended:
             await store.add_event(helper.id, "tool_result", {"call_id": "c1", "tool": "shell", "ok": True})
         await store.finish_run(helper.id, "failed", "Cut")
-        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(ended)
-        if ended:
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(goes_on)
+        if goes_on:
             return
         # The helper's report, told late, does not go on with what waits for the owner.
         manager._untold[run.thread_id] = [

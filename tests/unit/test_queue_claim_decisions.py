@@ -138,8 +138,7 @@ async def test_retry_io_order_for_a_nonpassing_error():
         ("last_event", SimpleNamespace(data={"error": {"kind": "lasting"}})),
         ("newest", run.id),
         ("result_steps", ()),
-        ("calls_without_result", ()),
-        ("helper_calls_without_result", 0),
+        ("open_calls", ()),
     ):
         trace.attach_mock(AsyncMock(return_value=result), name)
     manager._newest_run_id = trace.newest
@@ -149,6 +148,5 @@ async def test_retry_io_order_for_a_nonpassing_error():
         call.last_event("ended", "run_finished"),
         call.newest("chat"),
         call.result_steps("ended"),
-        call.calls_without_result("ended"),
-        call.helper_calls_without_result("ended"),
+        call.open_calls("ended"),
     ]

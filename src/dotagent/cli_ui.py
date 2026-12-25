@@ -248,7 +248,7 @@ class ContinuedPayload(Payload):
 
 class ResumedPayload(Payload):
     """A run that goes on from where the run before it was cut off: that run, how it was cut off, whether the daemon
-    resumed it on its own, and how each call of the step it was in ended."""
+    resumed it on its own, and how each call it was in ended."""
 
     from_run_id: str
     cut_off: HandOff

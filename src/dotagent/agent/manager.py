@@ -155,12 +155,13 @@ from dotagent.agent.resume import (
     cut_by_restart,
     cut_off_by,
     handoff_of,
+    held_back,
     helper_not_resumed,
+    helpers_cut_calls,
     identities_of,
     interrupted_calls,
     origin_short_of_the_owner,
     origin_source,
-    plan_limit_held_tools,
     resume_note,
     resumes_on_start,
     retries_on_transient_end,
@@ -5314,8 +5315,8 @@ class RunManager:
         """Go on with the claimed ``entry``, marked automatic (item 4066), unless the owner took the task back
         meanwhile (read again here, and once more by the start itself). A waiting message takes nothing back: the
         queue is let go after the run. A restart that refuses puts the entry back unclaimed. A run a cut call holds
-        back (:func:`plan_limit_held_tools`), or whose history cannot be read, waits for the owner, who is told
-        (items 4155 and 4209).
+        back (:func:`dotagent.agent.resume.held_back`), its own or a helper's, or whose history cannot be read, waits
+        for the owner, who is told (items 4155, 4209 and 4221).
         Whether it went on."""
         store: Store = self._runtime.store
         calls: tuple[InterruptedCall, ...] = ()
@@ -5326,9 +5327,8 @@ class RunManager:
                 why: str | None = await self._plan_resume_taken_back(entry, old, marks)
                 if why is None:
                     calls = await interrupted_calls(self._runtime, old)
-                    held = plan_limit_held_tools(
-                        calls, await store.resume_call_events(old.id), self._runtime.registry.tools
-                    )
+                    helpers: tuple[InterruptedCall, ...] = await helpers_cut_calls(self._runtime, old)
+                    held = list(dict.fromkeys(call.tool for call in (*calls, *helpers) if held_back(call)))
                     why = await self._plan_resume_taken_back(entry, old, marks)
         except NotFoundError:
             why = "its chat was deleted"
@@ -6571,7 +6571,7 @@ class RunManager:
 
     async def _stopped_note(self, old: RunRecord) -> str:
         """The note in front of the owner's next message for ``old``, a run they stopped: how many steps it took and
-        how the calls of the step it was in ended (:func:`dotagent.agent.resume.after_stop_note`), in Dot's own words
+        how the calls it was in ended (:func:`dotagent.agent.resume.after_stop_note`), in Dot's own words
         alone."""
         return after_stop_note(old.steps, await interrupted_calls(self._runtime, old))
 
@@ -8161,7 +8161,7 @@ class RunManager:
                 await self._newest_run_id(run.thread_id),
                 kind,
                 await store.result_steps(run.id),
-                len(await store.calls_without_result(run.id)) + await store.helper_calls_without_result(run.id),
+                len(await store.open_calls(run.id)),
             ):
                 return False
             retried: RunRecord = await self._resume(ended_run, await interrupted_calls(self._runtime, ended_run), True)
