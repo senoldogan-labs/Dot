@@ -542,8 +542,9 @@ run cut in a call that reaches beyond the Mac (a payment, a message or mail, a p
 release: the set a schedule's task is never tried again for; done or not, a second try could do it twice), or in a
 call whose kind Dot cannot tell (a click the screen classifies, a browser click, whose element only the tab's snapshot
 of the daemon that ended knew, an unknown tool, OpenCode's own tools, and in a run on your Claude plan or OpenCode, whose
-cut calls are read from the run's events, a call the event shows with a masked secret or a shortened text: item 4221); a run of `dotx run`, of a
-channel, of an eval or a code review; a schedule's run, which the scheduler starts once more instead (item 1206); and a
+cut calls are read from the run's events, a call the event shows with a masked secret or a shortened text: item 4221);
+a run whose helper was cut in such a call, which the note names by its tool alone, and a report of a helper that comes
+later does not wake a chat that waits so (item 4233); a run of `dotx run`, of a channel, of an eval or a code review; a schedule's run, which the scheduler starts once more instead (item 1206); and a
 run that itself resumed another, so a run that brings the daemon down is not resumed again and again. A run whose
 record or chat history holds a row that does not decode (text that is not UTF-8, or broken JSON) is not resumed: a cut-off one is
 marked failed with the read error as its reason, any other keeps its end, and the start goes on with the others; the

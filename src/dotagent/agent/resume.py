@@ -238,6 +238,7 @@ class InterruptedCall(FrozenModel):
     end: CallEnd
     result: str
     flags: tuple[Flag, ...] = ()
+    helper_run_id: str | None = None
 
 
 class Resumption(FrozenModel):
@@ -452,6 +453,8 @@ def retries_on_transient_end(
 
 
 def _call_line(call: InterruptedCall) -> str:
+    if call.helper_run_id is not None:
+        return f"- A helper's {call.tool} call was interrupted and may already have acted; check with the helper."
     head: str = f"- {call.tool} {call.arguments}"
     match call.end:
         case "succeeded":
@@ -730,7 +733,14 @@ def _interrupted(
 
 
 async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[InterruptedCall, ...]:
-    """The calls ``run`` was in when it was cut off, with how each ended and its policy kind; empty when it was in none.
+    """The calls of the interrupted run, and its helpers' calls that hold it for the owner."""
+    calls, _ = await read_interrupted_calls(runtime, run)
+    return calls
+
+
+async def read_interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[tuple[InterruptedCall, ...], bool]:
+    """The calls ``run`` was in when it was cut off, and whether a previous restart already held it.
+    Each call is told with how it ended and its policy kind; empty when it was in none.
     First the calls of its last step without a result at the end of the thread: those that had not ended when a stop
     cut the step, every call of the step after a crash (:func:`~dotagent.agent.compact.pending_calls`). Its events tell
     which of them started and which finished: every event after the step's ``assistant`` event, since a call's id is
@@ -740,7 +750,8 @@ async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[Interrupt
 
     Then the calls its events alone tell of (item 4221): each that began, never ended and is none of those. A run on the
     Claude plan or OpenCode puts each call into its thread with a result at once, and a call a code made stands in no
-    thread. Reads the store."""
+    thread. For a cut run, a helper's unresolved call that holds it back is named without its private arguments.
+    Reads the store."""
     store: Store = runtime.store
     calls: tuple[ToolCall, ...] = pending_calls(await store.load_messages(run.thread_id, 0)) if run.steps else ()
     step: EventRecord | None = await store.last_event(run.id, _STEP_EVENT) if calls else None
@@ -756,14 +767,38 @@ async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[Interrupt
         }
     in_step: set[str] = {call.id for call in calls} & started
     context: ToolContext = _judging(runtime, run)
+    opened: list[EventRecord] = await store.open_calls(run.id)
+    helper_calls: list[InterruptedCall] = []
+    held = False
+    if cut_off_by(run) is not None:
+        held, helpers = await store.restart_cut_context(run.id, {e.run_id for e in opened if e.run_id != run.id})
+        for event in opened:
+            if event.run_id != run.id:
+                call = await _cut_in_events(runtime, helpers.get(event.run_id), event)
+                if held_back(call):
+                    # Only the classified tool label crosses the helper's chat; never its arguments or result.
+                    tool = (
+                        call.tool
+                        if call.tool in runtime.registry.tools and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", call.tool)
+                        else "unknown tool"
+                    )
+                    helper_calls.append(
+                        call.model_copy(
+                            update={"tool": tool, "arguments": "", "result": "", "helper_run_id": event.run_id}
+                        )
+                    )
     return (
-        *[_interrupted(call, await _action_of(call, context), started, results) for call in calls],
-        *[
-            await _cut_in_events(runtime, run, event)
-            for event in await store.open_calls(run.id)
-            if event.run_id == run.id
-            and not (event.data.get("call_id") in in_step and "parent_call_id" not in event.data)
-        ],
+        (
+            *[_interrupted(call, await _action_of(call, context), started, results) for call in calls],
+            *[
+                await _cut_in_events(runtime, run, event)
+                for event in opened
+                if event.run_id == run.id
+                and not (event.data.get("call_id") in in_step and "parent_call_id" not in event.data)
+            ],
+            *helper_calls,
+        ),
+        held,
     )
 
 
@@ -778,7 +813,7 @@ async def helpers_cut_calls(runtime: Runtime, run: RunRecord) -> tuple[Interrupt
     )
 
 
-async def _cut_in_events(runtime: Runtime, run: RunRecord, begun: EventRecord) -> InterruptedCall:
+async def _cut_in_events(runtime: Runtime, run: RunRecord | None, begun: EventRecord) -> InterruptedCall:
     """The call of ``run`` that its ``tool_call`` event ``begun`` tells of and no result ended, judged from the
     arguments the event keeps. Its kind cannot be told where the event does not hold them whole (:data:`_NOT_WHOLE`),
     nor for a tool that is not Dot's (OpenCode's own)."""
@@ -789,7 +824,8 @@ async def _cut_in_events(runtime: Runtime, run: RunRecord, begun: EventRecord) -
         arguments=kept if isinstance(kept, dict) else {},
     )
     whole: bool = isinstance(kept, dict) and _NOT_WHOLE.search(dumps_compact(kept)) is None
-    return _interrupted(call, await _action_of(call, _judging(runtime, run)) if whole else None, (call.id,), {})
+    action = await _action_of(call, _judging(runtime, run)) if whole and run is not None else None
+    return _interrupted(call, action, (call.id,), {})
 
 
 def _judging(runtime: Runtime, run: RunRecord) -> ToolContext:
