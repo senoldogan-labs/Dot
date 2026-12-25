@@ -155,12 +155,12 @@ from dotagent.agent.resume import (
     cut_by_restart,
     cut_off_by,
     handoff_of,
-    held_back,
     helper_not_resumed,
     identities_of,
     interrupted_calls,
     origin_short_of_the_owner,
     origin_source,
+    plan_limit_held_tools,
     resume_note,
     resumes_on_start,
     retries_on_transient_end,
@@ -2799,7 +2799,8 @@ class RunManager:
         """Whether helpers' reports wake a chat whose newest run ``newest`` did not end done (item 1669): the daemon's
         own end cut it off (:func:`~dotagent.agent.resume.cut_by_restart`), or the Claude plan's usage limit ended it
         (its ``run_finished`` error is of the kind ``plan_limit``) and the plan's window has reset. A window that resets
-        later wakes the chat at that time (:meth:`_wake_at`); a reset the plan did not name is taken as passed."""
+        later wakes the chat at that time (:meth:`_wake_at`); a reset the plan did not name is taken as passed. A run
+        that was left to the owner after the reset (:meth:`_hold_plan_resume`, item 4209) is theirs to go on with."""
         if cut_by_restart(newest):
             return True
         resets_at: float | None
@@ -2809,7 +2810,7 @@ class RunManager:
         if resets_at is not None and resets_at > time.time():
             self._wake_at(newest.thread_id, resets_at)
             return False
-        return True
+        return await self._runtime.store.last_event(newest.id, plan_limit_resumes.HELD_EVENT) is None
 
     def _wake_at(self, thread_id: str, when: float) -> None:
         """Tell the chat ``thread_id`` its helpers' reports at ``when`` (epoch seconds), once, unless the daemon ends
@@ -5313,31 +5314,35 @@ class RunManager:
         """Go on with the claimed ``entry``, marked automatic (item 4066), unless the owner took the task back
         meanwhile (read again here, and once more by the start itself). A waiting message takes nothing back: the
         queue is let go after the run. A restart that refuses puts the entry back unclaimed. A run a cut call holds
-        back (:func:`held_back`), or whose history cannot be read, waits for the owner, who is told (item 4155).
+        back (:func:`plan_limit_held_tools`), or whose history cannot be read, waits for the owner, who is told
+        (items 4155 and 4209).
         Whether it went on."""
         store: Store = self._runtime.store
         calls: tuple[InterruptedCall, ...] = ()
+        held: list[str] = []
         try:
             with _decoding(entry.run_id):
                 old: RunRecord = await store.get_run(entry.run_id)
                 why: str | None = await self._plan_resume_taken_back(entry, old, marks)
                 if why is None:
                     calls = await interrupted_calls(self._runtime, old)
+                    held = plan_limit_held_tools(
+                        calls, await store.resume_call_events(old.id), self._runtime.registry.tools
+                    )
                     why = await self._plan_resume_taken_back(entry, old, marks)
         except NotFoundError:
             why = "its chat was deleted"
         except UnreadableRowError as error:
             log.warning("plan_limit_resume_unreadable", run_id=entry.run_id, error=str(error.context["error"]))
-            await self._leave_plan_resume(entry, _PLAN_UNREADABLE)
+            await self._hold_plan_resume(entry, _PLAN_UNREADABLE)
             return False
         if why is not None:
             log.info("plan_limit_resume_dropped", run_id=entry.run_id, why=why)
             await self._forget_plan_resume(entry)
             return False
-        held: list[str] = [call.tool for call in calls if held_back(call)]
         if held:
             log.info("plan_limit_resume_held_back", run_id=entry.run_id, tools=held)
-            await self._leave_plan_resume(entry, _PLAN_HELD_BACK)
+            await self._hold_plan_resume(entry, _PLAN_HELD_BACK)
             return False
         await self._runtime.bus.emit(
             entry.run_id,
@@ -5374,6 +5379,17 @@ class RunManager:
         async with self._plan_resume_lock:
             await plan_limit_resumes.forget(self._runtime.store, entry.run_id)
         await self._runtime.store.bump_thread_revision(entry.thread_id)
+
+    async def _hold_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
+        """Leave ``entry``'s run to the owner and tell them ``why`` (item 4209). The run is marked, so that a helper's
+        late report does not wake its chat (:meth:`_wakes_after`); its queue is not held for that, which would keep a
+        message sent after the run that goes on. The start is dropped before the owner is told: a daemon cut while it
+        tells them does not start the run later."""
+        await self._runtime.bus.emit(entry.run_id, plan_limit_resumes.HELD_EVENT, {}, True)
+        async with self._plan_resume_lock:
+            await plan_limit_resumes.drop(self._runtime.store, (entry.run_id,), (), False)
+        await self._tell_not_resumed(entry, why)
+        await self._forget_plan_resume(entry)
 
     async def _leave_plan_resume(self, entry: plan_limit_resumes.PlanLimitResume, why: str) -> None:
         """Take out ``entry``, whose run does not go on by itself, and tell the owner ``why``: it waits for them."""
@@ -6615,12 +6631,20 @@ class RunManager:
         )
         return self._runtime.config.policy.approvals if own is None else own
 
+    async def _chat_approvals(self, chat_id: str) -> ApprovalMode:
+        """The approval mode in force in the chat ``chat_id``, whose mode the owner sets (item 4209): the one it keeps,
+        else what the default means there."""
+        kept: ChatChoices | None = await self._runtime.store.chat_choices(chat_id)
+        if kept is None or kept.approvals is None:
+            return await self._default_approvals(chat_id)
+        return kept.approvals
+
     async def _go_on(
         self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool, chosen: ResumeChoices
     ) -> RunRecord:
         """Launch the run that resumes ``old`` on its thread, as ``chosen``, with its settings and its newest plan: its
         first message is the note of :func:`dotagent.agent.resume.resume_note`. Its approvals are the run's, or the
-        chat's where the owner has set a stricter mode there since (item 4155). ``automatic`` is recorded in the
+        chat's where a stricter mode is in force there since (items 4155 and 4209). ``automatic`` is recorded in the
         ``resumed`` event. A run of one of the owner's agents goes on as that agent, within its bounds (item 462);
         deleting an agent clears the runs' ``agent_id``, so the one kept here is an agent that is there."""
         reason: HandOff | None = handoff_of(old)
@@ -6630,7 +6654,7 @@ class RunManager:
         picked: ApprovalMode | None = approvals_since(
             await self._runtime.store.last_event(old.id, "run_queued"),
             await self._runtime.store.chat_choices(old.thread_id),
-            await self._default_approvals(old.thread_id),
+            await self._chat_approvals(await self._chat_of(old.thread_id)),
         )
         cut_off: HandOff = reason
         run, _ = await self._launch(
@@ -7363,7 +7387,7 @@ class RunManager:
                     **({} if opening.mode_audit is None else opening.mode_audit.event_data()),
                     "model": model_ref,
                     CHAT_MODEL: None if chats is None else chats.model,
-                    CHAT_APPROVALS: None if chats is None else chats.approvals,
+                    CHAT_APPROVALS: await self._chat_approvals(await self._chat_of(run.thread_id)),
                     "effort": asked_level,
                     "speed": speed,
                     "approvals": approval_mode,

@@ -674,12 +674,15 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   on once, also after Dot restarts or the Mac sleeps through the reset. A start that fails is tried again at most
   three times, five minutes apart; then you are told once and the run waits for you. So it does, and you are told,
   when its last step was cut while it may have paid, sent or posted, as after a restart, and when a row of its chat
-  cannot be read, which holds up no other chat (item 4155). Your Resume tap, a starting message, Stop, the emergency
-  stop, or moving it to a picked model (item 4048) drops it; a tap that is refused, as while the plan's window is
-  still used up, leaves it waiting, and you are told when a run you did not start (a schedule's in the same chat)
+  cannot be read, which holds up no other chat (item 4155). A step may have done so when one of its calls, or of the
+  helpers' it started, began and has no result, unless it only read a file on the Mac (item 4209); a helper's late
+  report does not wake that chat, and your next message there starts as ever. Your Resume tap, a starting message,
+  Stop, the emergency stop, or moving it to a picked model (item 4048) drops it; a tap that is refused, as while the
+  plan's window is still used up, leaves it waiting, and you are told when a run you did not start (a schedule's in the same chat)
   takes its place. A waiting message goes on after it. A run that goes on, by itself or by your tap, takes the
-  stricter of its own approvals and those you have set for its chat since it started; one that was started freer
-  than its chat stays so. One that meets the limit again arms again only after a tool step, at most five times in a
+  stricter of its own approvals and those its chat has got since it started, by your choice there or by a new default
+  of its bot or of Dot; a task takes those of the chat it is a task of (item 4209). One that was started freer than
+  its chat stays so. One that meets the limit again arms again only after a tool step, at most five times in a
   row; no
   reset named, or `[agent] resume = "off"`, arms none. The chat's next queued message is not held by
   that failure, though: it starts on its own after a failed run, as after a done one, unless the model declined the

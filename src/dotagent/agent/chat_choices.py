@@ -7,8 +7,8 @@ three times on DeepSeek). So a message to a chat takes each choice
 it leaves out from the chat, and a choice it names, ``null`` too (the daemon's default), stays its own. A resume starts
 on the chat's model as well, when the owner picked another one there since the run started. A run started on a model
 picked for it alone (another one for a stopped task, a message's own) differs from its chat's model from the start, so
-each run's ``run_queued`` event says what its chat kept then (:data:`CHAT_MODEL`, item 4048), and its approval mode
-(:data:`CHAT_APPROVALS`, item 4155): a run that goes on takes one the owner has set for the chat since.
+each run's ``run_queued`` event says what its chat kept then (:data:`CHAT_MODEL`, item 4048), and the approval mode in
+force there (:data:`CHAT_APPROVALS`, item 4155): a run that goes on takes one the chat has got since.
 """
 
 from collections.abc import Set
@@ -22,8 +22,10 @@ from dotagent.store.models import ChatChoices, ChatMode, EventRecord, ModeAudit,
 
 # The field of a run's ``run_queued`` event that holds the model its chat kept as the run started.
 CHAT_MODEL: str = "chat_model"
-# The field that holds the approval mode it kept then.
-CHAT_APPROVALS: str = "chat_approvals"
+# The field that holds the approval mode in force in the chat then, a task's being the chat it is a task of (item 4209).
+CHAT_APPROVALS: str = "approvals_in_force"
+# What a run from before that item says instead: the mode its own thread kept, ``None`` for the default.
+_KEPT_APPROVALS: str = "chat_approvals"
 
 
 class MessageChoices(FrozenModel):
@@ -73,16 +75,18 @@ def picked_over(started: EventRecord | None) -> str | None:
     return chats if isinstance(chats, str) and chats != started.data.get("model") else None
 
 
-def approvals_since(
-    started: EventRecord | None, kept: ChatChoices | None, default: ApprovalMode
-) -> ApprovalMode | None:
-    """The approval mode the owner has set for the chat since a run started, from the run's ``run_queued`` event
-    ``started`` and what the chat keeps now (item 4155): ``default``, what that means there, where they went back to it.
-    ``None`` when the chat keeps the one from then, and for a run whose event is gone or is from before it said the
-    chat's: a mode the run itself was started in over the chat's is no change of the chat."""
-    if started is None or CHAT_APPROVALS not in started.data or kept is None:
+def approvals_since(started: EventRecord | None, own: ChatChoices | None, now: ApprovalMode) -> ApprovalMode | None:
+    """The approval mode ``now`` in force in a run's chat, where it is another one than as the run started, by the run's
+    ``run_queued`` event ``started`` (items 4155 and 4209). ``None`` while it is the same, and for a run whose event is
+    gone or says neither: a mode the run itself was started in over the chat's is no change of the chat. An event from
+    before item 4209 says what the run's own thread kept, which is held against what that thread keeps now, ``own``."""
+    if started is None:
         return None
-    return None if kept.approvals == started.data[CHAT_APPROVALS] else kept.approvals or default
+    if CHAT_APPROVALS in started.data:
+        return None if started.data[CHAT_APPROVALS] == now else now
+    if _KEPT_APPROVALS not in started.data or own is None:
+        return None
+    return None if own.approvals == started.data[_KEPT_APPROVALS] else now
 
 
 def resume_choices(

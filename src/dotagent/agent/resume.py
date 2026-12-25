@@ -33,6 +33,7 @@ from pydantic import JsonValue
 
 from dotagent.agent.compact import pending_calls
 from dotagent.agent.continuity import named_ids
+from dotagent.agent.executor import HOLD_FREE_TOOLS
 from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.owner_words import said_text
 from dotagent.agent.plan import PlanPayload, plan_lines
@@ -385,6 +386,51 @@ def held_back(call: InterruptedCall) -> bool:
     click classified by the screen or a browser snapshot the new daemon does not hold). Any other cut call is told in
     the note, which says to check what it may have changed."""
     return call.end == "cut_off" and (call.kind is None or bool(SENT_OUT_FLAGS & set(call.flags)))
+
+
+# What a call's start and its result have in common in their events.
+_CALL_IDENTITY: tuple[str, ...] = ("call_id", "tool", "via", "parent_call_id")
+
+
+def _local_file_read(event: EventRecord, tools: Mapping[str, RegisteredTool]) -> bool:
+    """Whether the started call ``event`` can only have read a file of the Mac, whatever its arguments were: they may be
+    masked in an event, so they are not judged again. Dot's executor alone writes ``timeout_s``, with the name a tool is
+    registered under; a tool of an MCP server or of another program has a prefix in its name. ``web_search`` is no such
+    tool: its query can send something out (item 4209)."""
+    tool: JsonValue = event.data.get("tool")
+    return (
+        isinstance(tool, str)
+        and tool in HOLD_FREE_TOOLS
+        and tool in tools
+        and "timeout_s" in event.data
+        and "via" not in event.data
+        and "parent_call_id" not in event.data
+    )
+
+
+def plan_limit_held_tools(
+    calls: Sequence[InterruptedCall], events: Sequence[EventRecord], tools: Mapping[str, RegisteredTool]
+) -> list[str]:
+    """The tools that hold back a run the plan's reset would go on with (item 4209): of ``calls``, the calls of its
+    last step, each that may have sent something out (:func:`held_back`), and of ``events``, the calls of the run and of
+    those it delegated as stored in order, each that started, has no result and did not only read a file. A run on the
+    Claude plan, which alone meets its limit, tells of a cut call in its events and nowhere else. A result belongs to
+    the newest start of its run with its call id, tool and origin; steps are not looked at, since such a run's step is
+    stored between a call and its result."""
+    opened: dict[int, EventRecord] = {}
+    for event in events:
+        if event.kind == "tool_call":
+            opened[event.id] = event
+            continue
+        for started in reversed(opened.values()):
+            if started.run_id == event.run_id and all(
+                started.data.get(field) == event.data.get(field) for field in _CALL_IDENTITY
+            ):
+                del opened[started.id]
+                break
+    held: list[str] = [call.tool for call in calls if held_back(call)]
+    held.extend(str(event.data.get("tool")) for event in opened.values() if not _local_file_read(event, tools))
+    return list(dict.fromkeys(held))
 
 
 def resumes_on_start(run: RunRecord, newest_run_id: str | None, calls: Sequence[InterruptedCall]) -> bool:

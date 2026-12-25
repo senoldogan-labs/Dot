@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from dotagent.agent import manager as manager_module
+from dotagent.agent.helper_reports import DetachedHelper
 from dotagent.agent.manager import RunManager
 from dotagent.agent.resume import InterruptedCall
 from dotagent.config import AppConfig, load_default_config
@@ -864,6 +865,38 @@ async def test_a_run_cut_while_it_may_have_sent_something_waits_for_the_owner(
         assert (await _ended(manager, by_hand.id)).status == "done"
 
 
+@pytest.mark.parametrize("ended", [True, False])
+async def test_a_helpers_call_cut_by_the_limit_holds_its_parent_and_no_later_message(ended: bool) -> None:
+    """Item 4209: a run on the plan tells of a cut call in its events alone, so a push cut there, a helper's too, was
+    seen by nobody and could go out twice. The step such a run stores between a call and its result says nothing."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_limit(resets_at), _FINISH, _FINISH, _FINISH])) as (runtime, manager, _client):
+        store: Store = runtime.store
+        run: RunRecord = await _limited(manager, resets_at)
+        beside = await store.create_thread("Helper", UI_SOURCE)
+        helper: RunRecord = await store.create_run(
+            beside.id, "Push", "task", SCRIPTED_MODEL, run.id, UI_SOURCE, None, "standard", None, "yolo", False, None,
+            None,
+        )  # fmt: skip
+        await store.add_event(helper.id, "tool_call", {"call_id": "c1", "tool": "shell", "args": {}})
+        await store.add_event(helper.id, "assistant", {"step": 1})
+        if ended:
+            await store.add_event(helper.id, "tool_result", {"call_id": "c1", "tool": "shell", "ok": True})
+        await store.finish_run(helper.id, "failed", "Cut")
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == int(ended)
+        if ended:
+            return
+        # The helper's report, told late, does not go on with what waits for the owner.
+        manager._untold[run.thread_id] = [
+            DetachedHelper(helper_run_id=helper.id, parent_run_id=run.id, thread_id=run.thread_id, step=None, since=1.0)
+        ]
+        assert await manager.wake_for_helpers(run.thread_id) is None
+        manager._untold.clear()
+        # Nothing holds the chat's queue: the owner goes on, and a message sent then starts by itself.
+        assert not await store.queue_held(run.thread_id)
+        assert (await _ended(manager, (await manager.resume(run.id)).id)).status == "done"
+
+
 @pytest.mark.parametrize(
     ("ran", "shows", "goes_on"),
     # The last goes back to the daemon's own mode, which asks here.
@@ -951,6 +984,24 @@ async def test_the_default_of_a_bots_chat_is_the_bots_mode(bots: ApprovalMode | 
         assert (await client.patch(f"/api/threads/{run.thread_id}", json={"choices": picked})).status_code == 204
         assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
         assert (await _runs(runtime, run.thread_id))[1].approvals == goes_on
+
+
+@pytest.mark.parametrize(("shows", "goes_on"), [("ask", "ask"), ("yolo", "yolo"), (None, "ask")])
+async def test_a_task_goes_on_no_freer_than_its_chat_was_set_since(shows: ApprovalMode | None, goes_on: str) -> None:
+    """Item 4209: the owner sets the mode of the chat, not of the hidden thread its task runs in."""
+    resets_at: float = time.time() + 3600
+    async with _daemon(_Script([_FINISH, _limit(resets_at), _FINISH])) as (runtime, manager, client):
+        chat: RunRecord = await _start(manager)
+        assert (await _ended(manager, chat.id)).status == "done"
+        lane = await runtime.store.create_lane(chat.thread_id, "Beside", 3)
+        assert lane is not None
+        await _limited(manager, resets_at, lane.id)
+        kept = await runtime.store.chat_choices(chat.thread_id)
+        assert kept is not None and kept.approvals == "yolo"
+        picked = {**kept.model_dump(), "approvals": shows}
+        assert (await client.patch(f"/api/threads/{chat.thread_id}", json={"choices": picked})).status_code == 204
+        assert await manager.resume_due(resets_at + _AFTER_RESET_S) == 1
+        assert (await _runs(runtime, lane.id))[1].approvals == goes_on
 
 
 async def test_a_run_started_freer_than_its_chat_goes_on_as_it_ran() -> None:

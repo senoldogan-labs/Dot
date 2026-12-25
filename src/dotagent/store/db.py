@@ -6077,6 +6077,16 @@ class Store:
             for row in rows
         ]
 
+    async def resume_call_events(self, run_id: str) -> list[EventRecord]:
+        """The ``tool_call`` and ``tool_result`` events of a run and of those it delegated, in stored order: what may
+        have been cut off as the Claude plan's limit ended it (item 4209)."""
+        rows = await self._all(
+            _family_of("SELECT ?") + " SELECT e.* FROM events AS e WHERE e.run_id IN (SELECT id FROM family)"
+            " AND e.kind IN ('tool_call', 'tool_result') ORDER BY e.id",
+            (run_id,),
+        )
+        return [_event(row) for row in rows]
+
     async def helper_calls_without_result(self, run_id: str) -> int:
         """How many calls of the runs ``run_id`` delegated (its family but itself) started and have no result: a
         ``tool_call`` event each, without the ``tool_result`` every call that ends gets (item 1206: a call a stop or a
