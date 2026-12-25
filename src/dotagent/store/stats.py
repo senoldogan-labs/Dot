@@ -1424,15 +1424,29 @@ _RUN_WINDOW_SQL: str = (
     " WHERE kind = 'assistant' AND run_id = ? AND json_extract(data, '$.plan_window.kind') IS NOT NULL"
     " ORDER BY ts DESC, id DESC LIMIT 1"
 )
+# A step's window kind as the index ``events_plan_window`` holds it (item 4257): a query uses the index only when it
+# says the same words. Data that is no JSON has no window, and stops neither the store's opening nor an insert. The
+# ``+`` keeps ``events_kind_ts`` out: under statistics the store has outgrown the planner takes it and reads every step.
+_WINDOW_KIND: str = "CASE WHEN json_valid(data) THEN json_extract(data, '$.plan_window.kind') END"
+_WINDOW_STEPS: str = f"+kind = 'assistant' AND {_WINDOW_KIND} IS NOT NULL"
+PLAN_WINDOW_INDEX: str = (
+    f"CREATE INDEX IF NOT EXISTS events_plan_window ON events({_WINDOW_KIND}, ts) WHERE {_WINDOW_STEPS}"
+)
 # The newest window of each kind that any step since a time recorded, the newest first: the step of the latest moment
-# of each kind, however many steps came between (a kind that only older steps saw is still there).
+# of each kind, however many steps came between (a kind that only older steps saw is still there). ``seen`` goes through
+# the index from one kind to the next, so that the steps of a kind are not read to find the one after it. The steps are
+# found first (``MATERIALIZED``) and then read by their ids: joined at once, the planner may look for them row by row.
 _NEWEST_WINDOWS_SQL: str = (
-    "SELECT json_extract(e.data, '$.plan_window.kind'), json_extract(e.data, '$.plan_window.status'),"
+    "WITH RECURSIVE seen(window_kind) AS ("
+    f"SELECT MIN({_WINDOW_KIND}) FROM events WHERE {_WINDOW_STEPS}"
+    f" UNION ALL SELECT (SELECT MIN({_WINDOW_KIND}) FROM events WHERE {_WINDOW_STEPS}"
+    f" AND {_WINDOW_KIND} > seen.window_kind) FROM seen WHERE seen.window_kind IS NOT NULL),"
+    " newest(id) AS MATERIALIZED ("
+    f"SELECT (SELECT id FROM events WHERE {_WINDOW_STEPS} AND {_WINDOW_KIND} = seen.window_kind AND ts >= ?"
+    " ORDER BY ts DESC, id DESC LIMIT 1) FROM seen)"
+    " SELECT json_extract(e.data, '$.plan_window.kind'), json_extract(e.data, '$.plan_window.status'),"
     " json_extract(e.data, '$.plan_window.utilization'), json_extract(e.data, '$.plan_window.resets_at'), e.ts"
-    " FROM events AS e JOIN (SELECT json_extract(data, '$.plan_window.kind') AS kind, MAX(ts) AS ts FROM events"
-    " WHERE kind = 'assistant' AND json_extract(data, '$.plan_window.kind') IS NOT NULL AND ts >= ?"
-    " GROUP BY 1) AS newest"
-    " ON e.kind = 'assistant' AND e.ts = newest.ts AND json_extract(e.data, '$.plan_window.kind') = newest.kind"
+    " FROM newest CROSS JOIN events AS e NOT INDEXED ON e.id = newest.id"
     " ORDER BY e.ts DESC, e.id DESC"
 )
 
@@ -1527,7 +1541,6 @@ def collect_usage(database: Path, days: int, now: float) -> Usage:
             )
         )
     newest: dict[str, PlanWindowSeen] = {}
-    # Two steps of one kind at the same moment are both selected: the first, the later step, stands.
     for window in _read_windows(database, _NEWEST_WINDOWS_SQL, (since,)):
         newest.setdefault(window.kind, window)
     return Usage(

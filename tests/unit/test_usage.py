@@ -9,7 +9,14 @@ from pathlib import Path
 
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord
-from dotagent.store.stats import PlanWindowSeen, Usage, collect_usage, local_day_start
+from dotagent.store.stats import (
+    _NEWEST_WINDOWS_SQL,
+    PlanWindowSeen,
+    Usage,
+    collect_usage,
+    local_day_start,
+    newest_plan_windows,
+)
 
 
 def _at(back: int, hour: float, today: datetime) -> float:
@@ -168,6 +175,61 @@ async def test_a_kind_of_window_that_only_older_steps_saw_is_there_after_many_ne
         ("seven_day_opus", 0.9),
     ]
     assert usage.windows[0].seen_at == now - 3000 + 649
+
+
+async def test_the_plans_windows_are_read_by_their_index_also_under_outgrown_statistics(tmp_path: Path) -> None:
+    """Item 4257: the planner reads every step, in silence, for a query that says other words than the index. Left to
+    arrange the reads itself under the statistics of a store of three steps, it read row by row, squared in time."""
+    database: Path = tmp_path / "dot.sqlite3"
+    store: Store = await Store.open(database, tmp_path / "screenshots")
+    try:
+        run: RunRecord = await _run(store, "Young", 3, 1, 1)
+        for _ in range(3):
+            await _plan_step(store, run, "five_hour", 0.1, None)
+    finally:
+        await store.close()
+    with sqlite3.connect(database) as connection:
+        for outgrown in (False, True):
+            if outgrown:
+                # The statistics of three steps, with none yet for the new index.
+                connection.execute("ANALYZE")
+                connection.execute("DELETE FROM sqlite_stat1 WHERE idx = 'events_plan_window'")
+                connection.execute("ANALYZE sqlite_schema")
+            plan: list[str] = [
+                str(row[3]) for row in connection.execute(f"EXPLAIN QUERY PLAN {_NEWEST_WINDOWS_SQL}", (0,))
+            ]
+            reads: list[str] = [line for line in plan if line.startswith(("SEARCH events", "SCAN events"))]
+            assert len(reads) == 3 and all("events_plan_window" in line for line in reads), plan
+            assert "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)" in plan, plan
+
+
+async def test_of_two_windows_at_one_moment_the_later_step_stands_and_a_broken_step_hides_none(tmp_path: Path) -> None:
+    database: Path = tmp_path / "dot.sqlite3"
+    store: Store = await Store.open(database, tmp_path / "screenshots")
+    try:
+        run: RunRecord = await _run(store, "Ties", 3, 1, 1)
+        await _plan_step(store, run, None, None, None)
+    finally:
+        await store.close()
+    assert newest_plan_windows(database, 0.0) == ()
+
+    def step(kind: str, utilization: float) -> str:
+        window: dict[str, object] = {"kind": kind, "status": "allowed", "utilization": utilization, "resets_at": None}
+        return json.dumps({"step": 1, "plan_window": window})
+
+    # A store from before the index, with a step that is no JSON: the index is made at the open all the same.
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP INDEX IF EXISTS events_plan_window")
+        connection.executemany(
+            "INSERT INTO events(run_id, ts, kind, data) VALUES(?, 100, 'assistant', ?)",
+            [(run.id, data) for data in (step("five_hour", 0.1), step("seven_day", 0.2), step("five_hour", 0.3), "{")],
+        )
+    await (await Store.open(database, tmp_path / "screenshots")).close()
+    assert [(window.kind, window.utilization) for window in newest_plan_windows(database, 100.0)] == [
+        ("five_hour", 0.3),
+        ("seven_day", 0.2),
+    ]
+    assert newest_plan_windows(database, 101.0) == ()
 
 
 async def test_a_run_says_the_window_its_newest_step_recorded_and_a_run_off_the_plan_says_none(tmp_path: Path) -> None:
