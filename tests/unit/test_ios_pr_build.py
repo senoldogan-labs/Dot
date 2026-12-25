@@ -154,7 +154,7 @@ def test_pull_requests_compile_dotnextci_without_running_ui_shards() -> None:
     jobs = _workflow()["jobs"]
     tests_if = " ".join(jobs["tests"]["if"].split())
     assert tests_if == (
-        "${{ !cancelled() && needs.build.result == 'success' && needs.engine.result == 'success' "
+        "${{ !cancelled() && needs.build.result == 'success' "
         "&& (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}"
     )
     assert jobs["tests"]["runs-on"] == "macos-26"

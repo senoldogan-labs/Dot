@@ -377,6 +377,8 @@ public actor Supervisor {
             }
         }
         readers[key] = reader
+        // The link may have gone while this was opening, when there was no reader yet for `linkChanged` to end (item 4231).
+        if !link.state.online { reader.cancel() }
         let watchdog: Task<Void, Never> = Task { [clock] in
             await Self.watch(beat: beat, clock: clock, reader: reader)
         }

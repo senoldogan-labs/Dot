@@ -586,6 +586,30 @@ final class SyncTests: XCTestCase {
         _ = try await snapshot(of: rig.store, "back") { $0.transport == .up && $0.chats["thr_1"]?.freshness == .live }
     }
 
+    /// Item 4231: the link goes while the list's stream is opening, with the Mac's status still on the wire. The answer
+    /// that comes after it opens no stream that says "connected".
+    func testALinkLostWhileTheListsStreamOpensLeavesNoStreamUp() async throws {
+        // No chat is open: the list's stream is the only one that waits.
+        await rig.supervisor.start()
+        _ = try await snapshot(of: rig.store, "the list is live") { $0.transport == .up && $0.list.freshness == .live }
+        try await daemonState(daemon, "its stream registered") { $0.openStreams(of: "/api/threads/stream") == 1 }
+        daemon.parkRequests(endingIn: ["/api/status"])
+        rig.link.report(LinkState(online: true, interface: "cellular"))
+        for _ in 0..<500 where daemon.parkedCount != 1 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(daemon.parkedCount, 1, "the list asks the status before it opens again")
+        rig.link.report(.down)
+        _ = try await snapshot(of: rig.store, "offline") { $0.transport == .offline }
+        let sleeps: Int = rig.clock.askedCount
+        daemon.releaseParked()
+        // The stream that was opening ends and waits to try again; one that stayed up would wait for nothing.
+        try await rig.clock.waitForSleep(of: 0.5, count: 1, since: sleeps)
+        let after: EngineSnapshot = await rig.store.snapshot
+        XCTAssertEqual(after.transport, .offline)
+        XCTAssertNotEqual(after.list.freshness, .live)
+        rig.link.report(.up)
+        _ = try await snapshot(of: rig.store, "back") { $0.transport == .up && $0.list.freshness == .live }
+    }
+
     /// R-f §4 #4: the view is read beside the stream's opening, not after it caught up (one round trip on a cold open).
     func testTheViewIsReadBesideTheStreamNotAfterItCaughtUp() async throws {
         daemon.holdStreamStarts = true
