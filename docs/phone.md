@@ -718,7 +718,8 @@ open the run inspector, and the round way down while you read further up. What w
 first lines of its ⋯ menu, each only while it leads somewhere: **Chats** for a bot with another chat (the number of its
 other chats that work, wait for you or are unread), **Watch live** while the run drives a screen, **Queued** with the
 number of waiting messages, and **This chat's tasks** (item 2013, only on a Mac from before item 4043). The ⋯ wears a
-small dot while another chat waits for you or ended unseen, not while one only works. The note under a queued message
+small dot while another chat, or on a Mac from before item 4043 another task of this one, waits for you or ended
+unseen, not while one only works. The note under a queued message
 opens the queue too. That the run waits for you is said by its card, the header and the chat's live line. The run's Stop
 is the composer's send while its box is empty (item 2982). What Dot asks, and the Continue of a task that was cut off,
 are cards of their own directly over the box.

@@ -16,6 +16,11 @@ public func chatQueue(_ view: ThreadView?) -> [QueuedMessageView] {
     (view?.queue.messages ?? []) + (view?.laneQueue ?? [])
 }
 
+/// The rows of the chat's queue sheet, also counted by the menu before the sheet opens.
+public func shownQueue(in view: ThreadView?, leaving: Set<String>, outbox: [OutboxItem]) -> [QueuedMessageView] {
+    shownQueue(chatQueue(view), leaving: leaving, outbox: outbox)
+}
+
 /// The threads whose waiting messages start only once the owner resumes their queue: the chat's own, and its tasks'. Pure.
 public func heldQueues(_ view: ThreadView?) -> [String] {
     guard let view else { return [] }

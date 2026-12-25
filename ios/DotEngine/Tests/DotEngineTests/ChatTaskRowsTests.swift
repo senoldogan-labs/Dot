@@ -25,12 +25,13 @@ final class ChatTaskRowsTests: XCTestCase {
     }
 
     private func view(
-        _ runs: [RunRecord], lanes: [RunRecord]?, shown: [EventRecord] = [], tasks: [ChatTaskView] = [], queue: [QueuedMessageView] = [], older: Bool = false
+        _ runs: [RunRecord], lanes: [RunRecord]?, shown: [EventRecord] = [], tasks: [ChatTaskView] = [], queue: [QueuedMessageView] = [],
+        ownQueue: [QueuedMessageView] = [], older: Bool = false
     ) -> ThreadView {
         var view: ThreadView = ThreadView(
             revision: 1, thread: ThreadRecord(id: "thr_1", title: "Chat", source: "ui", createdAt: 1, updatedAt: 1, agentId: nil), summary: nil,
             runs: runs, older: older, newest: nil, newestEvents: [], newestEventsCut: false,
-            queue: QueueView(held: false, messages: [], besideRunId: nil, besideThreadId: nil), asks: [], helpers: [], background: [], reactions: [],
+            queue: QueueView(held: false, messages: ownQueue, besideRunId: nil, besideThreadId: nil), asks: [], helpers: [], background: [], reactions: [],
             drafts: [], shownEvents: shown)
         view.laneRuns = lanes
         view.laneQueue = lanes == nil ? nil : queue
@@ -69,6 +70,35 @@ final class ChatTaskRowsTests: XCTestCase {
         XCTAssertEqual(messageTicks(of: "u:run_t", delivery: nil, in: made), .seen)
         XCTAssertTrue(isTaskRow("r:run_t", in: made))
         XCTAssertFalse(isTaskRow("r:run_a", in: made))
+    }
+
+    func testTheLegacyTasksMenuMarksOtherTasksThatWaitOnTheOwnerButNotOrdinaryWork() {
+        func marked(_ state: String, _ status: String, unread: Bool?, own: Bool = false, open: String = "chat") -> Bool {
+            let lane: ChatTaskView = ChatTaskView(
+                threadId: own ? "chat" : "lane", title: "Task", runId: "run", status: status, state: state,
+                own: own, unread: unread, agentId: nil, agentName: nil)
+            return tasksMarkMenu(TasksView(chatId: "chat", chatTitle: "Chat", cap: 2, tasks: [lane]), open: open)
+        }
+        XCTAssertTrue(marked("waits", "done", unread: false), "a question still waits even after it was read")
+        XCTAssertTrue(marked("working", "blocked", unread: nil), "an open approval on a working task")
+        XCTAssertTrue(marked("ended", "done", unread: true))
+        XCTAssertFalse(marked("working", "running", unread: false))
+        XCTAssertFalse(marked("ended", "done", unread: false))
+        XCTAssertFalse(marked("waits", "done", unread: true, own: true, open: "lane"), "not the chat's own task")
+        XCTAssertFalse(marked("working", "blocked", unread: false, open: "lane"), "not a sibling of the open lane")
+        XCTAssertFalse(tasksMarkMenu(nil, open: "chat"))
+    }
+
+    func testTheQueueInTheMenuCountsOnlyRowsThatTheOpenedSheetShows() {
+        let own: QueuedMessageView = QueuedMessageView(id: "q1", threadId: "thr_1", position: 1, text: "First", createdAt: 1, source: "ui")
+        let lane: QueuedMessageView = QueuedMessageView(id: "q2", threadId: "thr_t", position: 1, text: "Second", createdAt: 2, source: "ui")
+        let held: ThreadView = view([], lanes: [], queue: [lane], ownQueue: [own])
+        let first: OutboxItem = OutboxItem(id: "o1", action: .removeQueued(thread: own.threadId, message: own.id), createdAt: 3)
+        let second: OutboxItem = OutboxItem(id: "o2", action: .removeQueued(thread: lane.threadId, message: lane.id), createdAt: 4)
+        XCTAssertEqual(shownQueue(in: held, leaving: [], outbox: [second]).map(\.id), ["q1"], "a removal is still on its way")
+        XCTAssertTrue(shownQueue(in: held, leaving: [], outbox: [first, second]).isEmpty, "no menu line for an empty sheet")
+        XCTAssertEqual(shownQueue(in: held, leaving: [], outbox: []).map(\.id), ["q1", "q2"], "a refused removal returns")
+        XCTAssertTrue(shownQueue(in: held, leaving: [own.id], outbox: [second]).isEmpty, "the open sheet also hides its local removal")
     }
 
     func testWordsWaitingForATaskSayWhenItsQueueIsHeldAndTheChatsQueueHoldsThem() {

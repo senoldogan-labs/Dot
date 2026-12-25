@@ -2068,9 +2068,10 @@ struct ChatScreen: View {
                 ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
             openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector },
             around: AroundChat(
-                chats: chatsAttention, marked: chatsMarked, queued: chatQueue(view).count,
+                chats: chatsAttention, wearsDot: chatsMarked || (!drawsNoTaskCount && tasksMarkMenu(view?.tasks, open: thread)),
+                queued: shownQueue(in: view, leaving: [], outbox: model.outbox).count,
                 // A chat that draws its tasks, and a task's own sheet, list no tasks: there is nothing to go to.
-                tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks), unreadTasks: drawsNoTaskCount ? 0 : unreadTaskCount(view?.tasks),
+                tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks),
                 openChats: { panel = .chats }, openQueue: { panel = .queue }, openTasks: { panel = .tasks },
                 watchLive: offersLive ? { watchesLive = true } : nil))
     }

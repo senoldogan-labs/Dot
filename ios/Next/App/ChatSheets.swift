@@ -52,7 +52,7 @@ struct QueueSheet: View {
 
     private var view: ThreadView? { model.chat(thread)?.view }
     /// The chat's own messages, then those waiting for one of its tasks (item 4045).
-    private var messages: [QueuedMessageView] { shownQueue(chatQueue(view), leaving: leaving, outbox: model.outbox) }
+    private var messages: [QueuedMessageView] { shownQueue(in: view, leaving: leaving, outbox: model.outbox) }
 
     var body: some View {
         Group {
