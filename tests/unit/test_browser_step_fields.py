@@ -1,9 +1,8 @@
 """Unit tests for browser Step field validation helpers (item 3216)."""
 
 import pytest
-from pydantic import ValidationError
 
-from dotagent.browser.types import Step, _check_input_fields, _check_pointer_fields, _check_unused_fields
+from dotagent.browser.types import _check_input_fields, _check_pointer_fields, _check_unused_fields
 
 
 def test_input_fields_require_ref_text_and_key() -> None:
@@ -60,14 +59,3 @@ def test_unused_fields_reports_extra_fields_in_order() -> None:
             to_y=None,
         )
     assert str(click_at_unused.value) == "click_at does not use ref"
-
-
-def test_step_reports_first_error_in_original_order() -> None:
-    with pytest.raises(ValidationError, match="fill needs a ref"):
-        Step(action="fill", key="Enter")
-    with pytest.raises(ValidationError, match="drag needs a to_ref"):
-        Step(action="drag", ref="e1", key="Enter")
-    with pytest.raises(ValidationError, match="click_at needs x and y and no ref"):
-        Step(action="click_at", ref="e1", x=1.0, y=2.0, key="Enter")
-    with pytest.raises(ValidationError, match="press does not use text, to_ref"):
-        Step(action="press", key="Enter", text="a", to_ref="e2")

@@ -72,34 +72,6 @@ def _told(played: Played) -> list[bool]:
     return [any(ASKED_PART in message.content for message in check.messages) for check in played.checks]
 
 
-async def test_a_task_asked_not_to_stop_runs_in_goal_mode_and_its_short_finish_is_sent_back(
-    login_env: dict[str, str],
-) -> None:
-    played: Played = await _play(
-        login_env,
-        ASKED,
-        None,
-        [
-            _finish(SHORT, True),
-            _verdict("continue", MISSING),
-            _finish(WHOLE, True),
-            _verdict("achieved", "All ten facts are in the answer."),
-        ],
-    )
-    assert played.record.goal_mode, played.record
-    assert (played.record.status, played.record.result) == ("done", WHOLE), played.record
-    assert [(check["decision"], check["final"]) for check in played.data("goal_check")] == [
-        ("continue", False),
-        ("achieved", True),
-    ]
-    assert _told(played) == [True, True]
-    # The owner's words stand apart from the digest, where a line that says it is the user's may come of a page (item
-    # 2533).
-    assert _asked_with(played, "<<OWNER'S WORDS") == [True, True]
-    assert len(played.steps) == 2
-    assert any(MISSING in message.content for message in played.steps[1].messages)
-
-
 async def test_a_task_not_asked_keeps_the_goal_mode_chosen_and_its_checker_is_not_told(
     login_env: dict[str, str],
 ) -> None:

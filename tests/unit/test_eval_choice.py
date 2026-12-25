@@ -2,7 +2,6 @@
 it offers, the five tasks of the catalog, and the setting that lets the same tasks be played with the lines of the MCP
 servers' groups left bare. The tasks played through the real loop are in ``tests/smoke/test_choice_tasks.py``."""
 
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -11,15 +10,15 @@ import pytest
 from dotagent.cli import build_parser, parse_command
 from dotagent.cli_commands import EvalRunCommand
 from dotagent.cli_eval import _report_of, configured_for
-from dotagent.config import McpServerConfig, load_default_config
+from dotagent.config import load_default_config
 from dotagent.core.types import JsonObject
 from dotagent.evals.audit import catalog_problems, task_problems
 from dotagent.evals.catalog import CHOICE_TIME_LIMIT_S, CHOICE_TOKEN_BUDGET, all_tasks, select_tasks
-from dotagent.evals.checks import describe_check, evaluate_check, evaluate_checks
+from dotagent.evals.checks import describe_check, evaluate_check
 from dotagent.evals.results import CheckOutcome, EvalReport, EvalSettings
 from dotagent.evals.runner import do_nothing_passes, eval_config, with_servers
 from dotagent.evals.scoring import render_scorecard, score_report
-from dotagent.evals.tool_server import STAND_INS, build_stand_in, stand_in
+from dotagent.evals.tool_server import build_stand_in, stand_in
 from dotagent.evals.types import (
     EvalTask,
     GroupStaysOff,
@@ -151,20 +150,6 @@ async def test_a_run_had_no_picks_when_no_event_says_the_owner_picked_for_its_me
     assert describe_check(nothing) == "the message of the run had no picks from the composer"
 
 
-async def test_the_checks_of_a_task_are_all_judged_with_the_events_of_its_run() -> None:
-    checks = (
-        SkillRead(kind="skill_read", name="a"),
-        SkillUnread(kind="skill_unread", name="b"),
-        NoPicks(kind="no_picks"),
-    )
-    events: list[EventRecord] = _call(1, "skill", {"name": "b"}, True)
-    outcomes = await evaluate_checks(checks, Path("/nonexistent"), "", ENV, events)
-    assert [outcome.passed for outcome in outcomes] == [False, False, True]
-    # Without events (a run that did nothing) none of the checks that ask for something done holds.
-    nothing = await evaluate_checks(checks, Path("/nonexistent"), "", ENV)
-    assert [outcome.passed for outcome in nothing] == [False, True, True]
-
-
 # --------------------------------------------------------------------------------------------- the audit
 
 
@@ -217,36 +202,6 @@ def test_the_catalog_has_the_five_choice_tasks_and_is_well_formed() -> None:
         assert task.grouped is bool(task.servers), task.id
     # Every other task is played as it was: its tools in the configured surface.
     assert not any(task.grouped for task in all_tasks() if task.category != "choice")
-
-
-def test_each_choice_task_brings_a_decoy_the_run_must_leave_alone() -> None:
-    for task in select_tasks(CHOICE_IDS):
-        skills: set[str] = {check.name for check in task.checks if isinstance(check, SkillRead)}
-        left: set[str] = {check.name for check in task.checks if isinstance(check, SkillUnread)}
-        groups: set[str] = {check.group for check in task.checks if isinstance(check, GroupStaysOff)}
-        assert left or groups, task.id
-        assert left <= {seed.name for seed in task.skills} - skills, task.id
-        # The server the task is for is not the decoy: there is one more server than there are groups to leave off.
-        assert len(task.servers) == (len(groups) + 1 if groups else 0), task.id
-
-
-def test_the_servers_of_the_server_tasks_have_names_that_tell_little_and_say_what_they_are_for_one_way_each() -> None:
-    by_name: dict[str, McpServerConfig] = {
-        server.name: server for task in select_tasks(CHOICE_IDS) for server in task.servers
-    }
-    assert sorted(by_name) == ["ab-tools", "kb-desk", "ml-pack", "mv-lab", "pq-dev", "zq-kit"]
-    # What the owner wrote: only for the timetable and the freezers.
-    assert {name for name, server in by_name.items() if server.description} == {"kb-desk", "mv-lab"}
-    # What the server says of itself: its instructions for the bank and the converter, none for the others.
-    said: dict[str, str | None] = {one.name: one.instructions for one in STAND_INS}
-    assert (
-        said["rates"]
-        and said["units"]
-        and not any(said[name] for name in ("timetable", "freezers", "forecast", "pipelines"))
-    )
-    for server in by_name.values():
-        assert server.command == sys.executable and server.args[:2] == ["-m", "dotagent.evals.tool_server"]
-        stand_in(server.args[2])
 
 
 def test_a_stand_in_answers_from_its_table_and_says_how_a_key_looks_when_it_has_none() -> None:

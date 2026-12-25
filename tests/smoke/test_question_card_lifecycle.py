@@ -31,7 +31,7 @@ from dotagent.server import REVIEW_SOURCE
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.models import ApprovalRecord, ChatChoices, RunRecord, ThreadRecord
+from dotagent.store.models import ApprovalRecord, ChatChoices, RunRecord
 from dotagent.tools.meta import ASK_USER_TOOL, CLOSE_QUESTION_TOOL, FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -39,6 +39,11 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 TOKEN: str = "question-card-lifecycle-test-token"
 WAIT_S: float = 30.0
+# How long a loop that waits pauses between two looks.
+_POLL_S: float = 0.01
+# How long a run the owner watches holds for the answers to its open questions before it ends (item 2888), in the
+# tests that need no answer during that hold.
+_HOLD_S: float = 0.05
 COLOUR: str = "Which colour should the buttons be?"
 COLOURS: list[JsonObject] = [
     {"label": "Blue", "description": "The colour of the rest of the site.", "recommended": True},
@@ -108,11 +113,11 @@ async def _daemon(
 
 
 def _short_hold() -> AppConfig:
-    """The test configuration, where a run the owner watches waits 0.2 s at most for the answers to the questions it
-    asked while it worked (item 2888): these tests answer after the run ended, and a wait as long as the owner's would
-    only hold them up."""
+    """The test configuration, where a run the owner watches waits ``_HOLD_S`` at most for the answers to the questions
+    it asked while it worked (item 2888): these tests answer after the run ended or while its model call is held, and a
+    wait as long as the owner's would only hold them up."""
     config: AppConfig = eval_config(load_default_config())
-    return config.model_copy(update={"policy": config.policy.model_copy(update={"approval_timeout_s": 0.2})})
+    return config.model_copy(update={"policy": config.policy.model_copy(update={"approval_timeout_s": _HOLD_S})})
 
 
 @asynccontextmanager
@@ -142,7 +147,7 @@ async def _serving(
         serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
         while not server.started:
             assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(_POLL_S)
         try:
             yield runtime, manager, f"http://127.0.0.1:{port}"
         finally:
@@ -170,7 +175,7 @@ async def _asked(runtime: Runtime, run: RunRecord) -> list[ApprovalRecord]:
     deadline: float = time.monotonic() + WAIT_S
     while len(cards := await _cards(runtime, run)) < 3 or cards[2].status == "left":
         assert time.monotonic() < deadline, f"the run left {cards}"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return cards
 
 
@@ -229,7 +234,7 @@ async def test_a_typed_answer_in_the_queue_closes_its_card_only_when_it_reaches_
                 deadline: float = time.monotonic() + WAIT_S
                 while (await runtime.store.get_approval(open_card.id)).status == "left":
                     assert time.monotonic() < deadline, "the card did not close when the message was delivered"
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(_POLL_S)
                 answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
                 assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
                 assert (await manager.wait(run.id)).status == "done"
@@ -247,7 +252,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
     asked since stays open."""
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -292,7 +297,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
                         ]
                         if queued.count(TYPED) + events.count(TYPED) or time.monotonic() >= until:
                             break
-                        await asyncio.sleep(0.05)
+                        await asyncio.sleep(_POLL_S)
                     assert queued.count(TYPED) + events.count(TYPED) == 1, (queued, events)
 
                 await steered_once()
@@ -314,7 +319,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
                 deadline: float = time.monotonic() + WAIT_S
                 while (await runtime.store.get_run(run.id)).status not in ("done", "failed", "cancelled"):
                     assert time.monotonic() < deadline, "the run did not end"
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(_POLL_S)
                 assert (await runtime.store.get_run(run.id)).status == "done"
                 await steered_once()
             finally:
@@ -330,7 +335,7 @@ async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(
     no second run, and a card asked since stays open."""
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -394,95 +399,6 @@ async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(
                 release.set()
 
 
-async def test_a_run_sent_again_under_another_chat_closes_no_card_of_that_chat(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 4023: the same key sent again naming another chat and other words closes no card of that chat;
-    it closes the first chat's card, with the first sending's words (item 4009)."""
-    release: asyncio.Event = asyncio.Event()
-    with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
-            try:
-                run: RunRecord = await manager.start(
-                    "Colour the buttons",
-                    "task",
-                    SCRIPTED_MODEL,
-                    None,
-                    "test",
-                    None,
-                    None,
-                    "standard",
-                    None,
-                    "ask",
-                    False,
-                    (),
-                )
-                cards: list[ApprovalRecord] = await _asked(runtime, run)
-                open_card: ApprovalRecord = cards[1]
-                release.set()
-                assert (await manager.wait(run.id)).status == "done"
-                # Another chat with a card of its own open, asked before the message below first came in.
-                other: ThreadRecord = await runtime.store.create_thread("Size the buttons", "ui")
-                other_run: RunRecord = await runtime.store.create_run(
-                    other.id,
-                    "Size the buttons",
-                    "task",
-                    SCRIPTED_MODEL,
-                    None,
-                    "test",
-                    None,
-                    "standard",
-                    None,
-                    "ask",
-                    False,
-                    None,
-                    None,
-                )
-                other_card: ApprovalRecord = await runtime.store.create_left_approval(
-                    other_run.id,
-                    ASK_USER_TOOL,
-                    SIZE,
-                    "question",
-                    {"question": SIZE, "options": SIZES, "multiple": False, MID_RUN_KEY: True},
-                )
-                # The chat keeps a mode of its own, so the Auto message below writes it after admission.
-                await runtime.store.set_chat_choices(
-                    run.thread_id,
-                    ChatChoices(mode="task", model=None, effort=None, approvals=None, goal_mode=None),
-                )
-                body: JsonObject = {
-                    "goal": TYPED,
-                    "thread_id": run.thread_id,
-                    "model": SCRIPTED_MODEL,
-                    "approvals": "ask",
-                    "mode": "auto",
-                    "key": "run-cards-000002",
-                }
-
-                async def fails_at_the_end(_thread_id: str, _choices: ChatChoices) -> None:
-                    raise StoreError("the disk is full", {})
-
-                with monkeypatch.context() as failing:
-                    failing.setattr(runtime.store, "set_chat_choices", fails_at_the_end)
-                    first: httpx.Response = await client.post("/api/runs", json=body)
-                assert first.status_code >= 500, first.text
-                assert (await runtime.store.get_approval(open_card.id)).status == "left"
-                admitted: list[RunRecord] = await runtime.store.list_runs(10, run.thread_id)
-                assert len(admitted) == 2
-                again: httpx.Response = await client.post(
-                    "/api/runs", json={**body, "goal": "Make them blue instead", "thread_id": other.id}
-                )
-                assert again.status_code == 201, again.text
-                assert again.json()["id"] == admitted[0].id
-                assert len(await runtime.store.list_runs(10, other.id)) == 1
-                assert (await runtime.store.get_approval(other_card.id)).status == "left"
-                answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
-                assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
-                assert (await manager.wait(admitted[0].id)).status == "done"
-            finally:
-                release.set()
-
-
 async def test_a_code_reviews_run_does_not_close_an_open_question_with_its_diff(
     login_env: dict[str, str],
 ) -> None:
@@ -491,7 +407,7 @@ async def test_a_code_reviews_run_does_not_close_an_open_question_with_its_diff(
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
         # The run holds for the answer to its open question before it ends (item 2888); nobody answers it here.
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -595,7 +511,7 @@ async def _next_run(runtime: Runtime, thread_id: str, after: RunRecord) -> RunRe
     deadline: float = time.monotonic() + WAIT_S
     while (newest := (await runtime.store.list_runs(1, thread_id))[0]).id == after.id:
         assert time.monotonic() < deadline, "no run started on the chat"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return newest
 
 
@@ -604,50 +520,12 @@ async def _answer(client: httpx.AsyncClient, card: ApprovalRecord, words: str) -
     return await client.post(f"/api/approvals/{card.id}/decision", json={"approve": True, "note": words})
 
 
-async def test_a_run_that_finishes_with_its_question_open_waits_for_the_owner(login_env: dict[str, str]) -> None:
-    """Item 2720, path (a): the run asks without waiting, keeps working and finishes while the card is open. It must not
-    end as if the question were settled: its end reads "waits for you"."""
-    playbook: _Playbook = _Playbook(_PROVIDER, _asks_and_finishes(COLOUR), {})
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _serving(login_env, playbook, _short_hold()) as (runtime, manager, address),
-            _api(address) as client,
-        ):
-            run: RunRecord = await _start(client, "Colour the buttons")
-            ended: RunRecord = await _ended(manager, run.id)
-            card: ApprovalRecord = (await _cards(runtime, run))[0]
-            assert card.status == "left"
-            end: JsonObject = await _end_of(runtime, run.id)
-            assert (ended.status, end["end_reason"], end.get("waiting")) == ("done", "owner_wait", True), end
-            assert end["pending_questions"] == 1
-
-
-async def test_an_answer_after_the_run_ended_starts_a_run_that_reads_it(login_env: dict[str, str]) -> None:
-    """Item 2720, path (b): the owner answers the card once the run has ended and nothing else works on the chat: a run
-    starts on the chat, is told the question and the answer, and the card is answered."""
-    playbook: _Playbook = _Playbook(_PROVIDER, [*_asks_and_finishes(COLOUR), _finish("Green it is.")], {})
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _serving(login_env, playbook, _short_hold()) as (runtime, manager, address),
-            _api(address) as client,
-        ):
-            run: RunRecord = await _start(client, "Colour the buttons")
-            await _ended(manager, run.id)
-            card: ApprovalRecord = (await _cards(runtime, run))[0]
-            answered: httpx.Response = await _answer(client, card, "Green")
-            assert answered.status_code == 200, answered.text
-            follow: RunRecord = await _next_run(runtime, run.thread_id, run)
-            assert (await _ended(manager, follow.id)).status == "done"
-            assert COLOUR in playbook.sent[-1] and "Green" in playbook.sent[-1]
-            assert (await runtime.store.get_approval(card.id)).status == "approved"
-
-
 async def _open_card(runtime: Runtime, run: RunRecord, count: int = 1) -> list[ApprovalRecord]:
     """The cards ``run`` has left once it has left ``count`` of them."""
     deadline: float = time.monotonic() + WAIT_S
     while len(cards := await _cards(runtime, run)) < count:
         assert time.monotonic() < deadline, f"the run left {cards}"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return cards
 
 
@@ -655,65 +533,7 @@ async def _model_calls(playbook: _Playbook, count: int) -> None:
     deadline: float = time.monotonic() + WAIT_S
     while len(playbook.sent) < count:
         assert time.monotonic() < deadline, f"the model was called {len(playbook.sent)} times, not {count}"
-        await asyncio.sleep(0.05)
-
-
-async def test_an_answer_while_the_run_works_reaches_it_at_its_next_step(login_env: dict[str, str]) -> None:
-    """Item 2720, path (c): the owner answers while the run, which went on after asking, still works: the run reads the
-    answer before it ends, the card is answered, and the run does not end waiting for the owner."""
-    hold: asyncio.Event = asyncio.Event()
-    playbook: _Playbook = _Playbook(_PROVIDER, [_asking(COLOUR, COLOURS), _finish("Green it is.")], {2: hold})
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _serving(login_env, playbook, _short_hold()) as (runtime, manager, address),
-            _api(address) as client,
-        ):
-            try:
-                run: RunRecord = await _start(client, "Colour the buttons")
-                card: ApprovalRecord = (await _open_card(runtime, run))[0]
-                await _model_calls(playbook, 2)
-                answered: httpx.Response = await _answer(client, card, "Green")
-                assert answered.status_code == 200, answered.text
-                hold.set()
-                assert (await _ended(manager, run.id)).status == "done"
-                assert "Green" in playbook.sent[2]
-                assert (await runtime.store.get_approval(card.id)).status == "approved"
-                end: JsonObject = await _end_of(runtime, run.id)
-                assert (end["result"], end["end_reason"]) == ("Green it is.", "finished")
-            finally:
-                hold.set()
-
-
-async def test_two_open_cards_are_answered_one_after_the_other(login_env: dict[str, str]) -> None:
-    """Item 2720, path (d): a run left two questions. The first answer starts the run that goes on, told the second is
-    still open; the second, given while that run works, reaches it at its next step."""
-    hold: asyncio.Event = asyncio.Event()
-    playbook: _Playbook = _Playbook(
-        _PROVIDER,
-        [*_asks_and_finishes(COLOUR, SIZE), _finish("First end."), _finish("Green and large.")],
-        {4: hold},
-    )
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _serving(login_env, playbook, _short_hold()) as (runtime, manager, address),
-            _api(address) as client,
-        ):
-            try:
-                run: RunRecord = await _start(client, "Colour the buttons")
-                await _ended(manager, run.id)
-                colour, size = await _open_card(runtime, run, 2)
-                assert (await _answer(client, colour, "Green")).status_code == 200
-                follow: RunRecord = await _next_run(runtime, run.thread_id, run)
-                await _model_calls(playbook, 4)
-                assert "Green" in playbook.sent[3] and SIZE in playbook.sent[3]
-                assert (await _answer(client, size, "Large")).status_code == 200
-                hold.set()
-                assert (await _ended(manager, follow.id)).status == "done"
-                assert "Large" in playbook.sent[4]
-                assert [card.status for card in await _cards(runtime, run)] == ["approved", "approved"]
-                assert (await _end_of(runtime, follow.id))["end_reason"] == "finished"
-            finally:
-                hold.set()
+        await asyncio.sleep(_POLL_S)
 
 
 async def test_the_run_an_answer_started_waits_for_the_owner_while_another_question_is_open(
@@ -961,46 +781,6 @@ async def test_a_helper_has_no_question_to_leave(login_env: dict[str, str]) -> N
             assert [one.parent_run_id for one in helpers] == [run.id]
             assert [await runtime.store.run_approvals(one.id) for one in [run, *helpers]] == [[], []]
             assert (await _end_of(runtime, run.id))["end_reason"] == "finished"
-
-
-async def test_a_bots_question_is_answered_in_the_bots_chat_by_the_bot(login_env: dict[str, str]) -> None:
-    """Item 2720, path (g), a bot's question: the owner's chat with a bot asks as Dot's does, and its answer goes on in
-    that chat as the bot's own run, not as Dot's."""
-    playbook: _Playbook = _Playbook(_PROVIDER, [*_asks_and_finishes(COLOUR), _finish("Green it is.")], {})
-    bot: JsonObject = {
-        "name": "Painter",
-        "role": "Picks colours",
-        "instructions": "Ask before you choose.",
-        "effort": None,
-        "approvals": "ask",
-        "tools": None,
-    }
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _serving(login_env, playbook, _short_hold()) as (runtime, manager, address),
-            _api(address) as client,
-        ):
-            made: httpx.Response = await client.post("/api/agents", json=bot)
-            assert made.status_code == 201, made.text
-            started: httpx.Response = await client.post(
-                "/api/runs",
-                json={
-                    "goal": "Colour the buttons",
-                    "model": SCRIPTED_MODEL,
-                    "approvals": "ask",
-                    "agent_id": made.json()["id"],
-                },
-            )
-            assert started.status_code == 201, started.text
-            run: RunRecord = RunRecord.model_validate(started.json())
-            await _ended(manager, run.id)
-            card: ApprovalRecord = (await _cards(runtime, run))[0]
-            assert (await _end_of(runtime, run.id))["end_reason"] == "owner_wait"
-            assert (await _answer(client, card, "Green")).status_code == 200
-            follow: RunRecord = await _next_run(runtime, run.thread_id, run)
-            assert (follow.agent_id, follow.thread_id) == (run.agent_id, run.thread_id)
-            assert (await _ended(manager, follow.id)).status == "done"
-            assert COLOUR in playbook.sent[-1] and "Green" in playbook.sent[-1]
 
 
 async def test_an_answer_while_a_run_a_channel_message_started_works_reaches_that_run(

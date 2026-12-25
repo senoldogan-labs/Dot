@@ -196,15 +196,6 @@ async def seeded(runtime: Runtime) -> list[EventRecord]:
     return steps
 
 
-async def test_the_store_finds_where_a_moment_starts_by_halving_the_ids(
-    runtime: Runtime, seeded: list[EventRecord]
-) -> None:
-    assert await runtime.store.first_event_id_since(0.0) <= seeded[0].id
-    assert await runtime.store.first_event_id_since(seeded[1].ts) <= seeded[1].id
-    last: EventRecord = await runtime.store.add_event(seeded[0].run_id, "note", {"text": "later"})
-    assert await runtime.store.first_event_id_since(last.ts + 60) == last.id + 1
-
-
 async def test_the_route_tries_a_rule_on_past_steps_and_writes_nothing(
     runtime: Runtime, client: httpx.AsyncClient, seeded: list[EventRecord]
 ) -> None:

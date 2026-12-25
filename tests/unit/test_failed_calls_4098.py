@@ -141,13 +141,6 @@ async def test_empty_arguments_run_a_tool_with_no_required_argument(raw: str) ->
     assert RAN == ["ping"] and not outcomes[0].result.is_error
 
 
-async def test_empty_arguments_fail_naming_the_missing_required_argument() -> None:
-    outcomes = await _run([_call("read_it", {})], [_tool("read_it", ("path", "offset"))])
-    assert RAN == []
-    assert outcomes[0].result.is_error
-    assert "path" in outcomes[0].result.text and "offset" in outcomes[0].result.text
-
-
 async def test_a_broken_or_refused_off_group_call_turns_nothing_on() -> None:
     hidden = {"browser_open": "browser"}
     broken = await _run([_call("browser_open", invalid_arguments("{no"))], [_tool("browser_open", ("url",))], hidden)

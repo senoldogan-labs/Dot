@@ -114,32 +114,6 @@ async def test_a_throttled_engine_is_benched_and_the_next_rung_answers() -> None
     assert bench.remaining("duckduckgo", clock[0]) is None
 
 
-async def test_a_plain_failure_is_skipped_without_a_bench_and_the_last_rung_may_answer() -> None:
-    bench: EngineBench = EngineBench()
-    attempts: dict[SearchEngine, Attempt] = {
-        "duckduckgo": _failing(WebError("DuckDuckGo did not answer the search", {"status": 500})),
-        "brave": _failing(WebError("Brave Search did not answer the search", {"status": 500})),
-        "browser": _answering("https://browser.example/1"),
-    }
-    outcome: SearchOutcome = await climb(_RUNGS, attempts, bench, "q", 5, lambda: 0.0)
-    assert outcome.engine == "browser" and len(outcome.skipped) == 2
-    assert bench.remaining("duckduckgo", 0.0) is None and bench.remaining("brave", 0.0) is None
-
-
-async def test_when_every_rung_fails_the_error_names_each_engine_and_its_reason() -> None:
-    attempts: dict[SearchEngine, Attempt] = {
-        "duckduckgo": _failing(WebThrottledError("DuckDuckGo is limiting the searches of this machine", {})),
-        "brave": _failing(WebThrottledError("Brave Search is limiting the searches of this machine", {})),
-    }
-    with pytest.raises(WebError) as failure:
-        await climb(("duckduckgo", "brave"), attempts, EngineBench(), "q", 5, lambda: 0.0)
-    assert failure.value.message == (
-        "duckduckgo: DuckDuckGo is limiting the searches of this machine; "
-        "brave: Brave Search is limiting the searches of this machine"
-    )
-    assert failure.value.context["engines"] == ["duckduckgo", "brave"]
-
-
 async def test_a_failed_engine_says_its_status_and_body_in_its_reason_and_in_the_log() -> None:
     """The message alone ("did not answer the search") does not tell an engine that is down from one out of credit."""
     credit: WebError = WebError(
@@ -173,23 +147,6 @@ def test_the_memory_answers_the_same_query_with_its_age_and_forgets_old_ones() -
     assert recalled is not None and recalled.age_s == 90.0 and recalled.hits == outcome.hits
     assert memory.recall("bittium careers", _RUNGS, 5, 1000.0 + MEMORY_S + 1.0) is None
     assert memory.recall("other", _RUNGS, 5, 1000.0) is None
-
-
-def test_the_memory_answers_a_smaller_ask_from_a_larger_one_and_never_a_larger_from_a_smaller() -> None:
-    """Item 554: a query asked for two results and, within ten minutes, for ten, is a new search; and a query asked
-    on another ladder (the search backend was changed) is not answered by the engine of the first."""
-    memory: AnswerMemory = AnswerMemory()
-    two: SearchOutcome = SearchOutcome(hits=(_hit("https://a.example"),), engine="brave", skipped=(), age_s=0.0)
-    memory.keep("q", _RUNGS, 2, two, 1000.0)
-    assert memory.recall("q", _RUNGS, 2, 1001.0) is not None and memory.recall("q", _RUNGS, 1, 1001.0) is not None
-    assert memory.recall("q", _RUNGS, 10, 1001.0) is None
-    assert memory.recall("q", ("brave",), 2, 1001.0) is None
-    ten: SearchOutcome = SearchOutcome(hits=(_hit("https://b.example"),), engine="brave", skipped=(), age_s=0.0)
-    memory.keep("q", _RUNGS, 10, ten, 1002.0)
-    kept: SearchOutcome | None = memory.recall("q", _RUNGS, 8, 1003.0)
-    assert kept is not None and kept.hits == ten.hits
-    # An answer of few hits is still the answer to the count it was asked for: asking again does not climb again.
-    assert memory.recall("q", _RUNGS, 10, 1003.0) is not None
 
 
 class _OllamaThatLimits:

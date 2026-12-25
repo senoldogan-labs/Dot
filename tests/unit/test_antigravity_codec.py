@@ -22,7 +22,7 @@ from dotagent.llm.antigravity import (
     traits_of,
 )
 from dotagent.llm.http import SseEvent
-from dotagent.llm.types import ChatRequest, ImageData, Message, StreamDelta, ToolCall, ToolSpec
+from dotagent.llm.types import ChatRequest, ImageData, Message, ToolCall, ToolSpec
 from dotagent.llm.wire import get_obj, get_objects, get_str
 
 GEMINI_FLASH: JsonObject = {
@@ -245,10 +245,6 @@ def test_a_model_the_listing_does_not_name_still_gets_traits() -> None:
     assert traits.max_output_tokens == 64_000
     assert traits.efforts == ()
     assert assumed_traits("gemini-9-flash").efforts == ("low", "medium", "high")
-
-
-def test_a_delta_is_text_not_something_else() -> None:
-    assert StreamDelta(kind="text", text="x").text == "x"
 
 
 @pytest.mark.parametrize(

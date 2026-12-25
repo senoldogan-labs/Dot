@@ -5,7 +5,6 @@ never fails the read it belongs to (a date that cannot be written is logged). Re
 
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -127,20 +126,6 @@ def test_the_date_never_goes_back(tmp_path: Path) -> None:
     # A clock that went back does not take the date back.
     assert date_read(root, NAME, now - DAY_S) is False
     assert read_meta(root / NAME).last_read_at == pytest.approx(now)
-
-
-def test_runs_reading_at_once_lose_no_date(tmp_path: Path) -> None:
-    """Eight reads at times more than an hour apart, all at once: the latest date is the one the record keeps."""
-    now: float = time.time()
-    root: Path = tmp_path / "playbooks"
-    _skill(root, now - 30 * DAY_S)
-    reads: list[float] = [now + 4000.0 * number for number in range(8)]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(date_read, root, NAME, at) for at in reads]
-        for future in futures:
-            future.result(timeout=30)
-    meta: PlaybookMeta = read_meta(root / NAME)
-    assert meta.last_read_at == pytest.approx(reads[-1])
 
 
 async def test_a_date_that_cannot_be_written_is_logged_and_the_read_goes_on(

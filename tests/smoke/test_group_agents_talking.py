@@ -20,6 +20,7 @@ import pytest_asyncio
 from dotagent.agent.helper_reports import HELPER_SOURCE
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
+from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -45,8 +46,19 @@ def _finish(answer: str) -> ScriptedTurn:
     return _turn("finish", {"answer": answer, "success": True})
 
 
-def _sleep(seconds: int) -> ScriptedTurn:
-    return _turn("shell", {"command": f"sleep {seconds}"})
+def _done(answer: str) -> list[ScriptedTurn]:
+    """The end of an agent that may end beside another: told of the other's answer as it finishes, it is asked again."""
+    return [_finish(answer), _finish(answer)]
+
+
+def _shell(command: str) -> ScriptedTurn:
+    return _turn("shell", {"command": command})
+
+
+def _gate(*names: str) -> str:
+    """A command that works until every file of ``names`` is in the workspace: it outlives what it has to, however
+    slow the machine is."""
+    return "; ".join(f"while [ ! -f {name} ]; do sleep 0.05; done" for name in names)
 
 
 def _tell(agent: str, message: str) -> ScriptedTurn:
@@ -66,11 +78,13 @@ class _Model(Protocol):
 
 
 class _Until:
-    """An agent that works, a second at a time, until what its model is shown holds ``marker`` in a message that is
-    not its first, and then answers with ``answer``: it reacts to what reached it while it worked."""
+    """An agent that works, a short step at a time, each leaving the file ``at_work`` in the workspace, until what its
+    model is shown holds ``marker`` in a message that is not its first, and then answers with ``answer``: it reacts to
+    what reached it while it worked."""
 
-    def __init__(self, marker: str, answer: str) -> None:
+    def __init__(self, marker: str, answer: str, at_work: str) -> None:
         self._marker: str = marker
+        self._at_work: str = at_work
         self._answer: str = answer
         # Each step differs: the harness stops a run that repeats one step and gets the same result.
         self._steps: int = 0
@@ -79,7 +93,7 @@ class _Until:
         later: str = "\n".join(message.content for message in request.messages if message.role == "user")
         head: str = next((m.content for m in request.messages if m.role == "user"), "")
         self._steps += 1
-        waits: ScriptedTurn = _turn("shell", {"command": f"sleep 1; echo step {self._steps}"})
+        waits: ScriptedTurn = _shell(f"touch {self._at_work}; sleep 0.1; echo step {self._steps}")
         turn: ScriptedTurn = _finish(self._answer) if self._marker in later.replace(head, "") else waits
         return await ScriptedProvider(_PROVIDER, [turn]).complete(request, sink)
 
@@ -180,6 +194,35 @@ async def _runs_started_by_agents(runtime: Runtime) -> list[RunRecord]:
     return [run for run in await runtime.store.list_runs(100, None) if run.source != HELPER_SOURCE]
 
 
+async def _run_of(runtime: Runtime, name: str) -> RunRecord | None:
+    """The run of the agent ``name``, or ``None`` before it has started."""
+    for run in await runtime.store.list_runs(100, None):
+        if run.agent_id is not None and (await runtime.store.get_agent(run.agent_id)).name == name:
+            return run
+    return None
+
+
+async def _ended(runtime: Runtime, name: str) -> bool:
+    run: RunRecord | None = await _run_of(runtime, name)
+    return run is not None and run.status not in WORKING_STATUSES
+
+
+async def _read_by(runtime: Runtime, name: str, text: str) -> bool:
+    run: RunRecord | None = await _run_of(runtime, name)
+    return run is not None and text in await _thread_text(runtime, run)
+
+
+async def _team_run_let_go(
+    runtime: Runtime, manager: RunManager, check: Callable[[], Awaitable[bool]], what: str, gate: str
+) -> tuple[RunRecord, dict[str, RunRecord]]:
+    """:func:`_team_run`, with the file ``gate`` put in the workspace once ``check`` holds."""
+    async with asyncio.TaskGroup() as group:
+        team: asyncio.Task[tuple[RunRecord, dict[str, RunRecord]]] = group.create_task(_team_run(runtime, manager))
+        await _until(check, what)
+        (workspace_dir() / gate).touch()
+    return team.result()
+
+
 async def _none_working(runtime: Runtime) -> bool:
     return not any(run.status in WORKING_STATUSES for run in await runtime.store.list_runs(100, None))
 
@@ -203,13 +246,21 @@ async def test_an_agent_reacts_to_what_another_wrote_while_both_work_and_no_run_
     cast: _Cast = _Cast(
         lead=[_send_all(), _finish("Summary."), *_READ_REPORTS],
         members={
-            "Scout": [_sleep(2), _tell("Writer", "The price is 42 euro."), _sleep(3), _finish("Scout is done.")],
-            "Writer": _Until("The price is 42 euro.", "Writer used 42 euro."),
-            "Editor": [_sleep(4), _finish("Editor is done.")],
+            # Scout writes once the two others are at work, and both it and Editor work until Writer has ended.
+            "Scout": [
+                _shell(_gate("writer_at_work", "editor_at_work")),
+                _tell("Writer", "The price is 42 euro."),
+                _shell(_gate("writer_ended")),
+                *_done("Scout is done."),
+            ],
+            "Writer": _Until("The price is 42 euro.", "Writer used 42 euro.", "writer_at_work"),
+            "Editor": [_shell(f"touch editor_at_work; {_gate('writer_ended')}"), *_done("Editor is done.")],
         },
     )
     async with _session(login_env, cast) as (runtime, manager):
-        _, runs = await _team_run(runtime, manager)
+        _, runs = await _team_run_let_go(
+            runtime, manager, lambda: _ended(runtime, "Writer"), "Writer to end", "writer_ended"
+        )
         assert len(runs) == 3 and {run.status for run in runs.values()} == {"done"}
         # They overlapped in time: the last started before the first ended.
         assert max(run.created_at for run in runs.values()) < min(run.finished_at or 0.0 for run in runs.values())
@@ -230,20 +281,31 @@ async def test_an_agent_reacts_to_what_another_wrote_while_both_work_and_no_run_
         assert cast.systems["Scout"] and all("# Team" not in system for system in cast.systems["Scout"])
 
 
-async def test_an_agent_that_ends_says_its_answer_to_the_agents_still_at_work(login_env: dict[str, str]) -> None:
+async def test_an_agent_that_ends_says_its_answer_to_the_agents_still_at_work(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Scout ends with its answer; Editor, still at work and waiting on that result, reads it as a note and answers
     with it, before the lead has Scout's reply as a tool result."""
+    # The report grace is not what this checks (item 3985): a moment of it, not the product's two seconds.
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 0.05)
     cast: _Cast = _Cast(
         lead=[_send_all(), _finish("Summary."), *_READ_REPORTS],
         members={
-            # Writer ends first: Editor, which ends once it has the price, has read Writer's answer by then.
-            "Scout": [_sleep(2), _finish("Scout: the price is 42 euro.")],
-            "Writer": [_sleep(1), _finish("Writer is done.")],
-            "Editor": _Until("the price is 42 euro.", "Editor saw 42 euro."),
+            # Writer ends first, once Editor is at work, and Scout once Editor has read Writer's answer: Editor, which
+            # ends once it has the price, holds both.
+            "Scout": [_shell(_gate("writer_read")), _finish("Scout: the price is 42 euro.")],
+            "Writer": [_shell(_gate("editor_at_work")), _finish("Writer is done.")],
+            "Editor": _Until("the price is 42 euro.", "Editor saw 42 euro.", "editor_at_work"),
         },
     )
     async with _session(login_env, cast) as (runtime, manager):
-        _, runs = await _team_run(runtime, manager)
+        _, runs = await _team_run_let_go(
+            runtime,
+            manager,
+            lambda: _read_by(runtime, "Editor", "Writer is done."),
+            "Editor to read Writer's answer",
+            "writer_read",
+        )
         assert runs["Editor"].result == "Editor saw 42 euro."
         text: str = await _thread_text(runtime, runs["Editor"])
         assert "[group chat] Scout finished its part and said this in the group." in text
@@ -258,21 +320,26 @@ async def test_a_message_that_says_nothing_or_goes_to_an_agent_that_ended_or_pas
     cast: _Cast = _Cast(
         lead=[_send_all(), _finish("Summary."), *_READ_REPORTS],
         members={
+            # Scout writes to Writer while Writer is at work, and to Editor once Editor has ended.
             "Scout": [
+                _shell(_gate("writer_at_work")),
                 _tell("Writer", "ok, ready"),
                 _tell("Writer", "Use column B for the price."),
                 _tell("Writer", "And column C for the date."),
                 _tell("Writer", "And column D for the unit."),
-                _sleep(3),
+                _shell(_gate("editor_ended")),
                 _tell("Editor", "Check the price in column B."),
-                _finish("Scout is done."),
+                _shell("touch scout_wrote"),
+                *_done("Scout is done."),
             ],
-            "Writer": [_sleep(2), _sleep(2), _finish("Writer is done.")],
+            "Writer": [_shell(f"touch writer_at_work; {_gate('scout_wrote')}"), *_done("Writer is done.")],
             "Editor": [_finish("Editor is done.")],
         },
     )
     async with _session(login_env, cast) as (runtime, manager):
-        _, runs = await _team_run(runtime, manager)
+        _, runs = await _team_run_let_go(
+            runtime, manager, lambda: _ended(runtime, "Editor"), "Editor to end", "editor_ended"
+        )
         results: list[str] = [str(e.data["text"]) for e in await _results(runtime, runs["Scout"].id)]
         assert len(results) == 5
         assert "says nothing the other does not know" in results[0]

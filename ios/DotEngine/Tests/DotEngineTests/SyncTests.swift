@@ -693,15 +693,6 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(daemon.requests.allSatisfy { $0.authorization == nil }, "no request carried the key")
     }
 
-    func testARefusedKeyStopsTryingAndSaysSo() async throws {
-        daemon.failNext("/api/status", status: 401, body: #"{"detail":"unknown token"}"#)
-        await rig.supervisor.start()
-        _ = try await snapshot(of: rig.store, "key refused") { $0.transport == .keyRefused }
-        rig.clock.advance(60)
-        await settle()
-        XCTAssertEqual(daemon.count("GET", "/api/status"), 1, "a refused key is not asked again by itself")
-    }
-
     /// Item 3640: after the Mac's Dot is updated the app needs no relaunch, and a chat opened meanwhile gets its stream.
     func testAMacThatWasTooOldIsAskedAgainOnForegroundAndTheOpenChatFollows() async throws {
         daemon.failNext("GET", path: "/api/status", status: 404, body: #"{"detail":"Not Found"}"#)

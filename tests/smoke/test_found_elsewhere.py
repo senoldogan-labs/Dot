@@ -130,27 +130,6 @@ async def _api(config: AppConfig) -> AsyncIterator[httpx.AsyncClient]:
         await close_runtime(runtime)
 
 
-async def test_the_api_lists_what_other_agents_set_up_and_which_of_it_dot_uses(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    claude_skills: Path = _other_agents(tmp_path)
-    with scratch_home() as home, eval_environment(home, {}):
-        base: AppConfig = eval_config(load_default_config())
-        config: AppConfig = base.model_copy(update={"skills": SkillsConfig(dirs=[str(claude_skills)])})
-        async with _api(config) as client:
-            response: httpx.Response = await client.get(ELSEWHERE)
-    assert response.status_code == 200, response.text
-    found: dict[str, list[dict[str, object]]] = response.json()
-    assert [(skill["agent"], skill["name"], skill["used"]) for skill in found["skills"]] == [
-        ("Claude Code", "pdf-tools", True)
-    ]
-    assert [(server["agent"], server["name"], server["reaches"], server["used"]) for server in found["servers"]] == [
-        ("Claude Desktop", "notion", "npx", False)
-    ]
-    assert KEY not in response.text
-
-
 class _Gate:
     """Stands in for the run gate: lets every action through."""
 

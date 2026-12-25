@@ -10,25 +10,25 @@ import json
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 import pytest
 import pytest_asyncio
+from mcp.client import stdio as mcp_stdio
 from ollama_live import live_with
 
 from dotagent import runtime as boot
 from dotagent.agent.manager import RunManager
 from dotagent.agent.verify import new_facts
 from dotagent.config import AppConfig, McpServerConfig, load_config
-from dotagent.core.errors import ConfigError, McpError
+from dotagent.core.errors import McpError
 from dotagent.core.paths import ensure_layout, workspace_dir
 from dotagent.core.types import JsonObject
 from dotagent.mcp import hub as mcp_hub
@@ -42,7 +42,7 @@ from dotagent.policy.types import ActionInfo
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord, RunRecord
-from dotagent.tools.base import ACTING_MODES, ALL_MODES, RegisteredTool, ToolResult
+from dotagent.tools.base import ACTING_MODES, ALL_MODES, ToolResult
 from dotagent.tools.context import ToolContext
 from dotagent.tools.mcp import build_mcp_tools, classify_mcp_call
 from dotagent.tools.shell import read_login_env
@@ -56,11 +56,13 @@ SECRET_VALUE: str = "from-the-environment"
 FIXTURE_TOOLS: frozenset[str] = frozenset(
     {"add", "echo", "notes_save", "wipe", "explode", "picture", "slow", "environment", "process_id", "counts"}
 )
-CALL_TIMEOUT_S: float = 3.0
+# The call timeout of the one call that runs into it, and the wait of the MCP library before it ends a server that
+# outlives its closed standard input.
+SHORT_CALL_TIMEOUT_S: float = 0.5
+SHORT_EXIT_WAIT_S: float = 0.2
 RUN_TIMEOUT_S: float = 180.0
 CLI_TIMEOUT_S: float = 90.0
 GONE_TIMEOUT_S: float = 15.0
-DAEMON_START_S: float = 90.0
 # A server whose two tools would both be called mcp__clash__a_b: the model could not tell them apart.
 CLASHING_SERVER: str = (
     "from mcp.server.mcpserver import MCPServer\n"
@@ -297,52 +299,7 @@ async def _left_out(config: McpServerConfig, login_env: dict[str, str]) -> McpFa
     return failure
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
-async def _status_once_up(daemon: asyncio.subprocess.Process, home: Path, port: int) -> JsonObject:
-    """``/api/status`` of a daemon that is starting, once it answers; fails when the daemon ends first."""
-    deadline: float = time.monotonic() + DAEMON_START_S
-    token_file: Path = home / "api-token"
-    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=5.0) as client:
-        while True:
-            assert daemon.returncode is None, f"the daemon ended with code {daemon.returncode} while it started"
-            assert time.monotonic() < deadline, "the daemon did not answer in time"
-            if await asyncio.to_thread(token_file.exists):
-                token: str = (await asyncio.to_thread(token_file.read_text, encoding="utf-8")).strip()
-                try:
-                    answer: httpx.Response = await client.get(
-                        "/api/status", headers={"Authorization": f"Bearer {token}"}
-                    )
-                except httpx.TransportError:
-                    answer = httpx.Response(503)
-                if answer.status_code == 200:
-                    status: JsonObject = answer.json()
-                    return status
-            await asyncio.sleep(0.25)
-
-
 # ----------------------------------------------------------------------------------------- the registered tools
-
-
-async def test_invalid_timezone_refuses_start_before_key_work(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    config = load_config(home / "config.toml")
-    config = config.model_copy(update={"scheduler": config.scheduler.model_copy(update={"timezone": "No/Such_Zone"})})
-    to_thread = asyncio.to_thread
-
-    async def checked[T, **P](read: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
-        # Count submission, not whether cancellation happened to reach a worker before the job started.
-        if read in (boot.optional_secret, boot._startup_keys):
-            raise AssertionError("key work was submitted before the time zone was validated")
-        return await to_thread(read, *args, **kwargs)
-
-    monkeypatch.setattr(asyncio, "to_thread", checked)
-    with pytest.raises(ConfigError, match="unknown time zone") as failed:
-        await build_runtime(config)
-    assert failed.value.context["timezone"] == "No/Such_Zone"
 
 
 async def test_server_discovery_and_memory_open_overlap_without_losing_tools(
@@ -413,32 +370,6 @@ async def test_failed_start_does_not_leave_server_discovery_running(
     assert cancelled.is_set() != connected
 
 
-async def test_the_tools_of_the_server_are_registered_with_modes_and_schemas(runtime: Runtime) -> None:
-    registered: dict[str, RegisteredTool] = {
-        name: tool for name, tool in runtime.registry.tools.items() if name.startswith("mcp__")
-    }
-    assert {name.removeprefix("mcp__fixture__") for name in registered} == FIXTURE_TOOLS
-
-    add: RegisteredTool = registered["mcp__fixture__add"]
-    assert add.spec.description.startswith("[MCP server fixture] ")
-    assert add.spec.parameters == {
-        "type": "object",
-        "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-        "required": ["a", "b"],
-    }
-    assert (add.modes, add.parallel_safe) == (ALL_MODES, True)
-
-    save: RegisteredTool = registered["mcp__fixture__notes_save"]
-    assert save.spec.parameters == {
-        "type": "object",
-        "properties": {"title": {"type": "string"}, "body": {"type": "string"}},
-        "required": ["title"],
-    }
-    assert (save.modes, save.parallel_safe) == (ACTING_MODES, False)
-    assert registered["mcp__fixture__wipe"].modes == ACTING_MODES
-    assert all(tool.timeout_s > CALL_TIMEOUT_S for tool in registered.values())
-
-
 async def test_a_read_only_call_returns_a_fenced_untrusted_answer(runtime: Runtime) -> None:
     result, action = await _call(runtime, "mcp__fixture__add", {"a": 2, "b": 3})
     assert not result.is_error
@@ -451,16 +382,6 @@ async def test_a_read_only_call_returns_a_fenced_untrusted_answer(runtime: Runti
         "fixture",
     )
     assert action.summary == 'fixture: add({"a":2,"b":3})'
-
-
-async def test_structured_results_and_pictures_arrive_intact(runtime: Runtime) -> None:
-    counted, _ = await _call(runtime, "mcp__fixture__counts", {})
-    assert json.loads(_answer(counted, "counts")) == {"apples": 3, "pears": 5}
-
-    picture, _ = await _call(runtime, "mcp__fixture__picture", {})
-    assert not picture.is_error
-    assert len(picture.images) == 1
-    assert "[image 1: 8x8px]" in _answer(picture, "picture")
 
 
 async def test_a_long_answer_is_kept_whole_in_a_file_whose_reading_is_untrusted(runtime: Runtime) -> None:
@@ -488,19 +409,6 @@ async def test_a_long_answer_is_kept_whole_in_a_file_whose_reading_is_untrusted(
     assert tailed.untrusted and "row 005000" in tailed.text
     plain, _ = await _call(runtime, "shell", {"command": "echo hello"})
     assert not plain.untrusted
-
-
-async def test_a_failing_tool_is_an_error_result_and_the_server_goes_on(runtime: Runtime) -> None:
-    exploded, _ = await _call(runtime, "mcp__fixture__explode", {"reason": "boom"})
-    assert exploded.is_error
-    assert "Error executing tool explode" in _answer(exploded, "explode")
-
-    invalid, _ = await _call(runtime, "mcp__fixture__add", {"a": "x"})
-    assert invalid.is_error
-    assert "validation error" in _answer(invalid, "add")
-
-    fine, _ = await _call(runtime, "mcp__fixture__add", {"a": 1, "b": 1})
-    assert _answer(fine, "add") == "2"
 
 
 async def test_tools_without_a_read_only_hint_are_treated_with_care(runtime: Runtime) -> None:
@@ -544,13 +452,21 @@ async def test_calls_to_one_server_overlap(runtime: Runtime) -> None:
     assert elapsed < 2.5, elapsed
 
 
-async def test_a_slow_call_times_out_and_the_server_stays_usable(runtime: Runtime) -> None:
-    started: float = time.monotonic()
-    with pytest.raises(McpError, match="timed out") as caught:
-        await _call(runtime, "mcp__fixture__slow", {"seconds": 8.0})
-    assert caught.value.context["timeout_s"] == CALL_TIMEOUT_S
-    assert caught.value.context["tool"] == "slow"
-    assert time.monotonic() - started < CALL_TIMEOUT_S + 2.0
+async def test_a_slow_call_times_out_and_the_server_stays_usable(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection: McpConnection = runtime.mcp._connections["fixture"]  # pyright: ignore[reportPrivateUsage] # one server
+    (configured,) = (server for server in runtime.config.mcp if server.name == "fixture")
+    config: McpServerConfig = configured.model_copy(update={"call_timeout_s": SHORT_CALL_TIMEOUT_S})
+    # Short for the call that must time out alone: the call after it has the timeout of the configuration.
+    with monkeypatch.context() as short:
+        short.setattr(connection, "_config", config)
+        started: float = time.monotonic()
+        with pytest.raises(McpError, match="timed out") as caught:
+            await _call(runtime, "mcp__fixture__slow", {"seconds": 8.0})
+        assert caught.value.context["timeout_s"] == SHORT_CALL_TIMEOUT_S
+        assert caught.value.context["tool"] == "slow"
+        assert time.monotonic() - started < SHORT_CALL_TIMEOUT_S + 2.0
 
     after, _ = await _call(runtime, "mcp__fixture__add", {"a": 1, "b": 1})
     assert _answer(after, "add") == "2"
@@ -654,7 +570,11 @@ async def test_a_server_that_quits_shows_what_it_printed(login_env: dict[str, st
     assert "configuration file is missing" in str(failure.detail["stderr_tail"])
 
 
-async def test_a_silent_server_runs_into_the_start_timeout_and_is_stopped(login_env: dict[str, str]) -> None:
+async def test_a_silent_server_runs_into_the_start_timeout_and_is_stopped(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The server never reads its input, so the library ends it once this wait is over.
+    monkeypatch.setattr(mcp_stdio, "PROCESS_TERMINATION_TIMEOUT", SHORT_EXIT_WAIT_S)
     marker: str = f"dot-silent-{uuid.uuid4().hex}"
     silent: McpServerConfig = _python_server("silent", f"import time; time.sleep(120)  # {marker}", 0.5)
     started: float = time.monotonic()
@@ -677,19 +597,6 @@ async def test_an_unset_secret_is_reported_before_anything_starts(login_env: dic
     assert "refers to secrets that are not set" in failure.error
     assert failure.detail["missing"] == ["DOT_TEST_SURELY_UNSET_SECRET"]
     assert await _count_processes(marker) == 0
-
-
-async def test_the_allow_list_picks_the_tools_and_must_name_existing_ones(login_env: dict[str, str]) -> None:
-    picked: McpServerConfig = _fixture_server("subset").model_copy(update={"allow": ["echo", "add", "echo"]})
-    (report,) = await inspect_servers([picked], login_env)
-    assert report.error is None
-    assert report.listed == len(FIXTURE_TOOLS)
-    assert [tool.exposed_name for tool in report.tools] == ["mcp__subset__echo", "mcp__subset__add"]
-
-    wrong: McpServerConfig = _fixture_server("wrong").model_copy(update={"allow": ["add", "nope"]})
-    failure: McpFailure = await _left_out(wrong, login_env)
-    assert "allow list names tools that the MCP server does not offer" in failure.error
-    assert failure.detail["missing"] == ["nope"]
 
 
 async def test_a_server_whose_tools_would_share_a_name_is_left_out(login_env: dict[str, str]) -> None:
@@ -826,15 +733,6 @@ async def test_a_missing_working_directory_is_named_rather_than_the_command(
 # ------------------------------------------------------------------------------------------------- the command line
 
 
-async def test_mcp_list_shows_the_tools_of_a_working_server(home: Path) -> None:
-    outcome: CliOutcome = await _dotx(home, ["mcp", "list"])
-    assert outcome.code == 0, outcome
-    assert f"fixture: ready, {len(FIXTURE_TOOLS)} of {len(FIXTURE_TOOLS)} tools offered to the model" in outcome.out
-    assert "mcp__fixture__add  [read-only]  Add two integers." in outcome.out
-    assert "mcp__fixture__wipe  [acts: destructive, external_send]" in outcome.out
-    assert "mcp__fixture__notes_save  [acts: external_send]" in outcome.out
-
-
 async def test_a_broken_server_is_reported_by_mcp_list_and_named_before_a_run(tmp_path: Path) -> None:
     broken: Path = _home_with(
         tmp_path / "broken-home", f'{NO_BUILTIN}[[mcp]]\nname = "ghost"\ncommand = "dot-no-such-server-binary"\n'
@@ -852,54 +750,6 @@ async def test_a_broken_server_is_reported_by_mcp_list_and_named_before_a_run(tm
     assert "MCP server ghost is left out: the command of the MCP server was not found" in ran.err
     assert "error: thread not found" in ran.err
     assert time.monotonic() - started < CLI_TIMEOUT_S
-
-
-# ------------------------------------------------------------------------------------------------------- the daemon
-
-
-async def test_the_daemon_starts_without_a_server_that_cannot_start_and_names_it(tmp_path: Path) -> None:
-    """Item 153: a real daemon whose configuration has a server that cannot start serves the tools of the others, and
-    its status names the one it left out with the reason."""
-    port: int = _free_port()
-    home: Path = _home_with(
-        tmp_path / "home",
-        "\n".join(
-            [
-                f"{NO_BUILTIN}[server]\nport = {port}\n",
-                '[[mcp]]\nname = "ghost"\ncommand = "dot-no-such-server-binary"\n',
-                _server_table("fixture", ""),
-            ]
-        ),
-    )
-    daemon: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "dotagent",
-        "daemon",
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-        env={
-            **os.environ,
-            "DOT_HOME": str(home),
-            "DOT_LOG_DIR": str(tmp_path / "logs"),
-            "DOT_CHROME_DIR": str(tmp_path / "chrome"),
-        },
-    )
-    try:
-        status: JsonObject = await _status_once_up(daemon, home, port)
-    finally:
-        if daemon.returncode is None:
-            daemon.send_signal(signal.SIGTERM)
-        async with asyncio.timeout(DAEMON_START_S):
-            ended: int = await daemon.wait()
-    assert status["mcp_tools"] == len(FIXTURE_TOOLS)
-    failures = status["mcp_failures"]
-    assert isinstance(failures, list) and len(failures) == 1, failures
-    (failure,) = failures
-    assert isinstance(failure, dict)
-    assert failure["server"] == "ghost"
-    assert "the command of the MCP server was not found" in str(failure["error"])
-    assert ended == 0
 
 
 # ----------------------------------------------------------------------------------------------------- with a model

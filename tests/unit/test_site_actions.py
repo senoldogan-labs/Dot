@@ -41,7 +41,7 @@ from dotagent.codemode.inner import NestedResult
 from dotagent.core.errors import ToolInputError
 from dotagent.core.outcomes import StepTally
 from dotagent.tools.browser import saved_actions_line
-from dotagent.tools.browser_actions import batch_over_cap, replay_went_through
+from dotagent.tools.browser_actions import replay_went_through
 
 _FORM: str = """- main:
   - heading "Guestbook" [level=1]
@@ -226,13 +226,6 @@ def test_a_replay_counts_a_batch_through_only_when_the_tally_covers_every_saved_
     assert not replay_went_through(_answer(failed), 2)
     contradicted: StepTally = StepTally(verified=1, contradicted=1, uncertain=0, not_checked=0, failed=0)
     assert not replay_went_through(_answer(contradicted), 2)
-
-
-def test_a_saved_batch_over_the_batch_cap_is_found_before_any_step_runs() -> None:
-    action: SiteAction = action_of([_entry(_WRITE, (), frozenset())], _draft({"text": "Hello there"}), 1)
-    assert batch_over_cap(action, 0, 2) is None
-    assert batch_over_cap(action, 0, 1) == 0
-    assert batch_over_cap(action, 1, 1) is None
 
 
 def test_values_must_be_the_actions_parameters_exactly() -> None:

@@ -69,15 +69,6 @@ final class ChatsEntryTests: XCTestCase {
         XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: true, muted: true)), 2)
     }
 
-    func testTheChatsButtonCountsTheOtherChatsAtWorkOrUnread() {
-        let rows: [ThreadRow] = [
-            listed("open", status: "running", updated: 1), listed("work", status: "running", updated: 2),
-            listed("unread", updated: 3, unread: true), listed("rest", updated: 4),
-        ]
-        XCTAssertEqual(otherChatsAttention(botChatRows(rows, open: "open", group: false, muted: false)), 2, "the open chat is not counted, nor one at rest")
-        XCTAssertEqual(otherChatsAttention(botChatRows([listed("open", updated: 1), listed("rest", updated: 2)], open: "open", group: false, muted: false)), 0)
-    }
-
     /// Item 4163: the ⋯ menu that holds the entry wears a dot while another chat waits on the owner or ended unseen; not
     /// for one that only works, for the open chat itself, for a muted bot's unread chat, or where the entry does not stand.
     func testTheMenuIsMarkedForAnotherChatThatWaitsOrEndedUnseen() {

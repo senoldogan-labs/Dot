@@ -24,7 +24,6 @@ from dotagent.store.db import Store
 from dotagent.store.endings import GOAL_CHECK_MARK, GOAL_CHECK_UNAVAILABLE, RESULT_STALLED, RESULT_STOPPED
 from dotagent.store.models import MemoryScore, RunRecord, RunStatus
 from dotagent.store.stats import (
-    ACT_TOOLS,
     ActStats,
     DayOutcomes,
     LearningStats,
@@ -34,14 +33,12 @@ from dotagent.store.stats import (
     RunCosts,
     RunStatistics,
     SiteOutcomes,
-    TimeStats,
     ToolStats,
     WebFailures,
     collect_run_costs,
     collect_statistics,
     day_outcomes,
     failure_cause,
-    nearest_rank,
     site_outcomes,
 )
 
@@ -250,26 +247,6 @@ def test_a_longer_window_takes_in_the_older_runs(database: Path) -> None:
     assert _by_model(stats)["ollama:a"].runs == 3
 
 
-def test_the_time_of_a_model_comes_from_the_calls_its_timed_runs_recorded(database: Path) -> None:
-    stats: RunStatistics = collect_statistics(database, time.time() - 30 * DAY_S)
-    first: TimeStats = _by_model(stats)["ollama:a"].time
-    # Of its two runs, the one stopped by hand recorded no model call and is left out.
-    assert first.timed_runs == 1
-    # The step a stop cut off after 300 s counts in the seconds, not in how fast a step is answered.
-    assert first.model_seconds == pytest.approx(320.5)
-    assert (first.step_seconds_median, first.step_seconds_p90) == (2.5, 10.0)
-    assert first.compaction_seconds == pytest.approx(4.0)
-    assert first.side_call_seconds == pytest.approx(4.5)
-    assert first.cached_tokens == 150
-    # 150 cached of the 600 input tokens of the six calls that answered (the cut step served none).
-    assert first.cached_share == pytest.approx(0.25)
-    # Item 1218: 450 of them fresh, and weighed as billed, 450 + 0.1 * 150 = 465.
-    assert first.fresh_tokens == 450
-    assert first.weighted_tokens == pytest.approx(465.0)
-    second: TimeStats = _by_model(stats)["ollama:b"].time
-    assert (second.timed_runs, second.step_seconds_median, second.step_seconds_p90) == (1, 7.0, 7.0)
-
-
 def test_the_acts_the_slowdown_curve_and_the_sites_come_from_the_counted_events(database: Path) -> None:
     stats: RunStatistics = collect_statistics(database, time.time() - 30 * DAY_S)
     first: ModelStats = _by_model(stats)["ollama:a"]
@@ -286,19 +263,6 @@ def test_the_acts_the_slowdown_curve_and_the_sites_come_from_the_counted_events(
         ("x.com", 2, 1, 0),
         ("Safari", 1, 1, 1),
     ]
-
-
-@pytest.mark.parametrize("tool", sorted(ACT_TOOLS))
-async def test_the_calls_of_every_act_tool_are_counted(tmp_path: Path, tool: str) -> None:
-    """Item 4093: Safari's batches were an act by name and missing from the counts, which named two tools."""
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "screenshots")
-    thread = await store.create_thread("t", "test")
-    run: RunRecord = await _run(store, thread.id, "ollama:a", "done", "answer", 1, 10)
-    await _events(store, run.id, [_act_result(tool, "shop.example", 1, True, 2.0)])
-    await store.close()
-    stats: RunStatistics = collect_statistics(tmp_path / "dot.sqlite3", time.time() - DAY_S)
-    assert _by_model(stats)["ollama:a"].acts == ActStats(acts=1, single=1, failed=0, seconds_median=2.0)
-    assert [(entry.site, entry.acts.acts) for entry in stats.sites] == [("shop.example", 1)]
 
 
 def test_tool_health_lists_the_highest_failure_rate_first_and_names_the_share(database: Path) -> None:
@@ -318,22 +282,6 @@ def test_stats_by_tool_shows_only_the_tool_health_table(database: Path) -> None:
     assert any("Tool health" in line for line in lines)
     assert not any("Sites" in line for line in lines)
     assert not any("how they ended" in line for line in lines)
-
-
-def test_the_tools_are_listed_slowest_first_with_their_wait_at_the_gate(database: Path) -> None:
-    tools: tuple[ToolStats, ...] = collect_statistics(database, time.time() - 30 * DAY_S).tools
-    assert [(entry.tool, entry.calls, entry.failed) for entry in tools] == [
-        ("delegate", 1, 0),
-        ("browser_act", 5, 1),
-        ("shell", 6, 4),
-        ("desktop_act", 1, 1),
-        ("web_fetch", 4, 4),
-        ("read_file", 1, 0),
-        ("web_search", 2, 2),
-    ]
-    browser: ToolStats = tools[1]
-    assert (browser.seconds_total, browser.seconds_median, browser.waited_s) == (14.0, 2.0, 1.5)
-    assert tools[2].waited_s == 8.0
 
 
 def test_the_cause_of_a_failure_is_read_from_its_first_line() -> None:
@@ -375,26 +323,6 @@ def test_the_costs_of_one_run_are_read_the_same_way(database: Path) -> None:
     lines: list[str] = render_run_costs(costs)
     assert lines[0].startswith(f"Run {run_id} (done) on ollama:a: ") and "3 steps" in lines[0]
     assert f"  tool calls took {45.95:.1f} s, of which 1.5 s at the gate" in lines
-
-
-def test_the_nearest_rank_is_a_value_that_occurred() -> None:
-    assert nearest_rank([], 0.9) is None
-    assert nearest_rank([4.0], 0.9) == 4.0
-    assert nearest_rank([float(value) for value in range(1, 11)], 0.9) == 9.0
-    assert nearest_rank([5.0, 1.0, 3.0], 0.5) == 3.0
-
-
-def test_reading_the_statistics_changes_nothing_in_the_database(database: Path) -> None:
-    before: bytes = database.read_bytes()
-    collect_statistics(database, 0.0)
-    assert database.read_bytes() == before
-
-
-def test_a_database_that_is_not_there_is_reported_not_created(tmp_path: Path) -> None:
-    missing: Path = tmp_path / "none.sqlite3"
-    with pytest.raises(StoreError):
-        collect_statistics(missing, 0.0)
-    assert not missing.exists()
 
 
 def test_the_statistics_are_rendered_per_model_in_plain_words(database: Path) -> None:

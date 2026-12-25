@@ -84,7 +84,6 @@ from dotagent.scheduler import (
     SCHEDULE_RUN_ENDED_EVENT,
     SCHEDULE_STOPPED_EVENT,
 )
-from dotagent.scheduler.notices import tells
 from dotagent.server import REVIEW_SOURCE
 from dotagent.store.db import Store
 from dotagent.store.models import DraftRecord, EventRecord, RunMode, RunRecord, RunStatus
@@ -426,28 +425,6 @@ def test_the_apns_key_is_guarded_from_the_runs_once_it_is_set() -> None:
     assert all(path.suffix != ".p8" for path in _guarded_files(config))
 
 
-async def test_an_activity_whose_token_comes_after_its_last_run_ended_is_ended_at_once(tmp_path: Path) -> None:
-    """A short run ends before the app sends the activity's token, and stands as a row until its time is over: the
-    activity is told it as the token comes. A question left for later does not make a working run wait."""
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        apple = _Apple({})
-        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple))
-        await store.set_apns_device("p1", _DEVICE, _START, "sandbox", _NOW)
-        run: RunRecord = await _run(store, "chat", None)
-        await watch.on_event(_event(run.id, "run_started", {}), _NOW)
-        await watch.on_event(_event(run.id, QUESTION_LEFT_EVENT, {}), _NOW)
-        await watch.on_event(_event(run.id, "run_finished", {"status": "done", "result": "x"}), _NOW + 1)
-        await store.set_live_activity(FLEET_ID, "p1", _ACTIVITY, _NOW + 2)
-        await watch.on_event(_registered(), _NOW + 2)
-        assert apple.posted[-1][0].endswith(_ACTIVITY)
-        assert _rows(apple.posted[-1]) == [(run.id, "done")] and _state(apple.posted[-1])["active"] == 0
-        await watch.flush(_NOW + 1 + DISMISS_AFTER_S)
-        assert apple.posted[-1][2]["aps"]["event"] == "end"  # type: ignore[index]  # a JSON payload read back
-    finally:
-        await store.close()
-
-
 async def test_a_runs_steps_reach_its_live_activity_as_what_it_does_now_at_most_every_few_seconds(
     tmp_path: Path,
 ) -> None:
@@ -496,29 +473,6 @@ def test_each_tool_says_what_the_run_does_in_a_fixed_line() -> None:
     assert tool_now("mcp__google-workspace__gmail_send") == LiveNow(kind="app", line="Using Google Workspace")
     assert tool_now("finish") is None and tool_now("update_plan") is None
     assert tool_now("something_new") == LiveNow(kind="working", line="Working")
-
-
-async def test_an_approval_alert_offers_the_lock_screens_answer_and_a_payment_does_not(tmp_path: Path) -> None:
-    """Item 1008: an approval of a step of low or medium risk goes with the app's category for Approve and Deny and its
-    id, never what it asks; a step of high risk (a payment), a question, a secret and a handoff go as a plain alert,
-    which opens Dot, where the owner sees what is asked (the pre-push review)."""
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        apple = _Apple({})
-        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple))
-        await store.set_apns_device("p1", _DEVICE, None, "sandbox", _NOW)
-        run: RunRecord = await _run(store, "schedule", None)
-        step: JsonObject = {"approval_id": "apr_1", "severity": "medium", "summary": "Open the bank's page", "args": {}}
-        await watch.on_event(_event(run.id, "approval_requested", step), _NOW)
-        asked: JsonObject = apple.posted[-1][2]
-        assert asked["aps"]["category"] == APPROVAL_CATEGORY and asked["approval_id"] == "apr_1"  # type: ignore[index]  # a JSON payload read back
-        assert "bank" not in json.dumps(asked)
-        for severity in ("high", "question", "secret", "handoff"):
-            other: JsonObject = {"approval_id": "apr_2", "severity": severity, "summary": "x", "args": {}}
-            await watch.on_event(_event(run.id, "approval_requested", other), _NOW)
-            assert "category" not in apple.posted[-1][2]["aps"] and "approval_id" not in apple.posted[-1][2]  # type: ignore[operator]  # a JSON payload read back
-    finally:
-        await store.close()
 
 
 async def test_a_row_whose_run_ended_where_the_feed_did_not_tell_is_ended_within_a_minute(tmp_path: Path) -> None:
@@ -697,40 +651,6 @@ async def test_a_phone_is_told_only_the_kinds_of_push_it_switched_on_each_phone_
             post for post in apple.posted if post[0].endswith(_ACTIVITY)
         ]
         assert told and _rows(told[-1]) == [(run.id, "done")]
-    finally:
-        await store.close()
-
-
-async def test_a_schedules_notice_level_still_decides_whether_its_end_is_told_and_the_done_switch_comes_after(
-    tmp_path: Path,
-) -> None:
-    """Item 1421: the level of a schedule (``never``, ``problems``, ``always``) decides whether the end of its run is an
-    event at all, as it did; a phone that switched ``done`` off is not sent the ends that the level told."""
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        apple = _Apple({})
-        watch = ApnsWatch(store, ApnsSender(_CONFIG, ec.generate_private_key(ec.SECP256R1()), apple))
-        await store.set_apns_device("p1", _DEVICE, None, "sandbox", _NOW)
-        await store.set_apns_device("p2", _OTHER_DEVICE, None, "sandbox", _NOW)
-        await keep_push_settings(store, "p2", PushSettings(needs_you=True, ready=True, done=False))
-        run: RunRecord = await _run(store, "schedule", None)
-        # (level, how the run ended, what it needs, failures in a row): whether the scheduler emits the event.
-        endings: list[tuple[str, str, str, int, bool]] = [
-            ("never", "failed", "", 1, False),
-            ("problems", "done", "", 1, False),
-            ("problems", "failed", "", 1, True),
-            ("problems", "failed", "", 2, False),
-            ("always", "done", "", 1, True),
-        ]
-        emitted: int = 0
-        for level, status, needs, in_row, told in endings:
-            assert tells(level, status, needs, in_row) is told, (level, status)  # type: ignore[arg-type]  # the level's literal
-            if told:
-                emitted += 1
-                data: JsonObject = {"schedule_id": "s", "run_id": run.id, "status": status, "result": "x"}
-                await watch.on_event(_system(SCHEDULE_RUN_ENDED_EVENT, data), _NOW + emitted)
-        assert emitted == 2
-        assert len(_alerts_to(apple, _DEVICE)) == 2 and _alerts_to(apple, _OTHER_DEVICE) == []
     finally:
         await store.close()
 

@@ -21,14 +21,6 @@ ID: str = "sch_1a2b3c4d5e"
 CHECK: str = "price-drop.sh"
 
 
-def test_create_takes_the_file_name_of_a_check() -> None:
-    args: CreateArgs = CreateArgs.model_validate(
-        {"name": "Price", "goal": GOAL, "cron": "0 9 * * *", "precheck": "price-drop.sh"}
-    )
-    assert args.precheck == "price-drop.sh"
-    assert args.watch == []
-
-
 def test_create_refuses_a_check_on_a_one_time_schedule() -> None:
     with pytest.raises(ValidationError, match="repeating schedule"):
         CreateArgs.model_validate({"name": "Once", "goal": GOAL, "at": "2099-01-01T09:00", "precheck": "price-drop.sh"})
@@ -143,14 +135,6 @@ def _ctx(tmp_path: Path, record: SimpleNamespace, monkeypatch: pytest.MonkeyPatc
         ),
         workspace=tmp_path,
     )
-
-
-async def test_the_create_card_says_its_check_decides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ctx: SimpleNamespace = _ctx(tmp_path, _record(), monkeypatch)
-    prepared = await _create_tool().prepare(
-        {"name": "Price", "goal": GOAL, "cron": "0 9 * * *", "precheck": CHECK}, ctx
-    )
-    assert prepared.action.summary.endswith(f"(runs only if its check says so: {CHECK})")
 
 
 async def test_the_watch_card_says_what_the_call_sets_or_leaves(

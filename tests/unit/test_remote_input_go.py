@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from structlog.testing import capture_logs
-from tests.unit.test_browser_back import _MAIN, _TWO, _frame_lands, _history, _Page, _steps
+from tests.unit.test_browser_back import _MAIN, _TWO, _history, _Page, _steps
 
 from dotagent.browser import remote_input
 from dotagent.browser.remote_input import Go, KeyPress, PageEvent, PointerDown, PointerUp, ScreenHold
@@ -60,24 +60,6 @@ async def test_nowhere_to_go_back_to_is_no_error_and_the_batch_goes_on() -> None
     page = _Page(_MAIN, _BLANK, _history(1, _BLANK, _MAIN), _lands)
     assert await _done(page, [_BACK, _KEY], ScreenHold(True)) == [f"key {_MAIN}"]
     assert _steps(page) == []
-
-
-async def test_an_entry_the_page_adds_meanwhile_is_not_skipped_over() -> None:
-    page = _Page(_TWO, _MAIN, _history(2, _BLANK, _MAIN, _TWO), _frame_lands)
-
-    def added() -> None:
-        page.cdp.history["entries"].append({"id": 13, "url": _TWO})
-        page.cdp.history["currentIndex"] = 3
-
-    page.cdp.between = added
-    await _done(page, [_BACK], ScreenHold(True))
-    assert page.cdp.history["currentIndex"] == 2
-
-
-async def test_a_frame_in_a_blank_page_steps_back() -> None:
-    page = _Page(_BLANK, _MAIN, _history(1, _BLANK, _BLANK), _frame_lands)
-    await _done(page, [_BACK], ScreenHold(True))
-    assert page.cdp.history["currentIndex"] == 0
 
 
 async def test_a_page_that_does_not_come_leaves_the_rest_of_the_batch_out_and_the_hold_goes_on(

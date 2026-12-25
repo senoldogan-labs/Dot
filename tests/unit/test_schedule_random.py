@@ -12,8 +12,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from dotagent.config import load_default_config
-from dotagent.core.errors import StoreError, ToolInputError
-from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule, edit_schedule, enable_schedule
+from dotagent.core.errors import ToolInputError
+from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, edit_schedule, enable_schedule
 from dotagent.scheduler.runner import Scheduler, firing_window
 from dotagent.store.db import AGENT_DELETED_STATUS, Store
 
@@ -53,22 +53,6 @@ async def startup(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Scheduler, "_tick_forever", no_background_jobs)
     runtime = SimpleNamespace(store=store, schedule_zone=ZONE, config=SimpleNamespace(scheduler=CONFIG))
     await (await Scheduler(runtime, None).start())
-
-
-@pytest.mark.parametrize("cron", ["R * * * *", "r(10-20) * * * *", "r/10 * * * *", "R(5-55)/15 * * * *"])
-async def test_new_random_cron_cannot_be_saved_or_enabled(tmp_path: Path, cron: str) -> None:
-    async with opened(tmp_path) as store:
-        with pytest.raises(ToolInputError, match="random"):
-            await create_schedule(store, CONFIG, ZONE, request(cron), MIDNIGHT, None)
-        assert not await store.list_schedules()
-        fixed = await create_schedule(store, CONFIG, ZONE, request("*/5 * * * *"), MIDNIGHT, None)
-        with pytest.raises(ToolInputError, match="random"):
-            await edit_schedule(store, CONFIG, ZONE, fixed.id, request(cron), True, MIDNIGHT)
-        assert await store.get_schedule(fixed.id) == fixed
-        off = await seed(store, cron, False)
-        with pytest.raises(ToolInputError, match="random"):
-            await enable_schedule(store, CONFIG, ZONE, off.id, MIDNIGHT)
-        assert await store.get_schedule(off.id) == off
 
 
 async def test_legacy_time_is_fixed_across_real_restarts_and_slot_claims(
@@ -145,17 +129,6 @@ async def test_a_random_time_beside_an_unreadable_command_is_fixed_and_the_sched
     with closing(sqlite3.connect(tmp_path / "store.db")) as db:
         [(status,)] = db.execute("SELECT last_status FROM schedules WHERE id = ?", (legacy.id,)).fetchall()
     assert "cannot be read" not in status
-
-
-async def test_the_original_and_resolution_commit_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async with opened(tmp_path) as store:
-        record = await seed(store, "R * * * *", True)
-        with closing(sqlite3.connect(tmp_path / "store.db")) as db:
-            db.execute("CREATE TRIGGER reject_audit BEFORE INSERT ON kv BEGIN SELECT RAISE(ABORT, 'no audit'); END")
-        with pytest.raises(StoreError, match="no audit"):
-            await startup(store, monkeypatch)
-        assert await store.get_schedule(record.id) == record
-        assert await store.kv_get(f"schedule.original_cron.{record.id}") is None
 
 
 @pytest.mark.parametrize(

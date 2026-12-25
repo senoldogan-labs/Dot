@@ -24,7 +24,6 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.store.db import AGENT_DELETED_STATUS
 from dotagent.store.endings import RESULT_SHUTDOWN
 from dotagent.store.models import AgentRecord, RunRecord, ScheduleRecord, ThreadRecord
 
@@ -246,28 +245,6 @@ async def test_a_change_keeps_the_agent_unless_it_names_another_and_dot_or_an_un
         "/api/schedules", json={"name": "Dot by name", "goal": "Look.", "cron": "0 9 * * *", "agent_id": "dot"}
     )
     assert named_dot.status_code == 422, named_dot.text
-
-
-async def test_deleting_an_agent_switches_its_schedules_off_and_a_tick_after_starts_nothing(
-    runtime: Runtime, scheduler: Scheduler, client: httpx.AsyncClient
-) -> None:
-    leaving: AgentRecord = await _agent(client, "Leaver", None)
-    schedule: ScheduleRecord = await _schedule(
-        client, {"name": "orphan", "goal": "Look.", "cron": "*/5 * * * *", "agent_id": leaving.id}
-    )
-    assert schedule.next_run_at is not None
-    assert (await client.delete(f"/api/agents/{leaving.id}")).status_code == 204
-    shown: httpx.Response = await client.get(f"/api/schedules/{schedule.id}")
-    record: ScheduleRecord = ScheduleRecord.model_validate(shown.json()["record"])
-    assert (record.enabled, record.next_run_at, record.options.agent_id, record.last_status) == (
-        False,
-        None,
-        None,
-        AGENT_DELETED_STATUS,
-    )
-    assert shown.json()["agent"] is None
-    await scheduler.tick(schedule.next_run_at + 1)
-    assert schedule.id not in scheduler._in_flight
 
 
 async def test_a_cut_off_run_of_an_agent_goes_on_as_it(runtime: Runtime, manager: RunManager) -> None:

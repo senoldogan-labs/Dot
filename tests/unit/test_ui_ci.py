@@ -441,13 +441,21 @@ def test_only_the_first_part_of_mains_gate_asks_for_the_main_runner() -> None:
 
 
 def test_the_night_runs_what_mains_gate_runs_on_an_intel_mac_on_apple_silicon() -> None:
-    """Item 4070: main's gate asks for an Intel Mac, so the night alone shows its unit tests and `dotx eval check` on
-    the owner's kind of Mac. Never on Dot's own, where the check fails (item 3410)."""
+    """Item 4070: main's gate asks for an Intel Mac, so the night alone shows its unit tests on the owner's kind of Mac,
+    with those the gate leaves to Linux's stand-ins (item 4239), and `dotx eval check`, which no push to main
+    runs. Never on Dot's own, where the check fails (item 3410)."""
     jobs = yaml.safe_load((_WORKFLOWS / "smoke-macos.yml").read_text(encoding="utf-8"))["jobs"]
     gate = yaml.safe_load((_WORKFLOWS / "gate.yml").read_text(encoding="utf-8"))["jobs"]
     ran = {step["name"]: step["run"] for step in jobs["gate-parts"]["steps"] if "run" in step}
-    for part, name in (("gate", "Unit tests that need macOS"), ("smoke", "Eval references")):
-        assert ran[name] == next(step["run"] for step in gate[part]["steps"] if step.get("name") == name)
+    [units] = [step["run"] for step in gate["gate"]["steps"] if step.get("name") == "Unit tests that need macOS"]
+    assert ran["Unit tests that need macOS"] == units.replace("$UNIT_SCOPE", "--macos-only --kernel-paths")
+    # A release waits for no night: the gate that calls it runs them too, and main's push alone leaves them to Linux.
+    scope: str = " ".join(gate["gate"]["env"]["UNIT_SCOPE"].split())
+    assert scope == gate["gate"]["env"]["SMOKE_SCOPE"].replace("\n", " ").strip().replace(
+        "'--macos-smoke-only' || ''", "'--macos-only' || '--macos-only --kernel-paths'"
+    )
+    [check] = [step for step in gate["smoke"]["steps"] if step.get("name") == "Eval references"]
+    assert ran["Eval references"] == check["run"] and check["if"] == "${{ env.SMOKE_SCOPE == '' }}"
     assert jobs["gate-parts"]["runs-on"] == "macos-26"
     assert "github.event_name != 'pull_request'" in jobs["gate-parts"]["if"]
     # A hang ends its step, which fails the job, before the job's own limit ends it as cancelled, which says nothing.
@@ -563,8 +571,16 @@ def test_a_pair_change_runs_its_swift_tests_in_the_gate_and_the_night_runs_them_
     pair_step = steps["swift test (Dot Pair)"]
     assert pair_step["working-directory"] == "pair" and pair_step["run"] == "swift test"
     assert "needs.changes.outputs.pair == 'true'" in pair_step["if"]
-    for name in ("swift test", "DotLook for the iPhone", "swift test (DotLook)"):
-        assert "needs.changes.outputs.engine == 'true'" in steps[name]["if"], name
+    # DotLook's steps have a selection of their own (item 4239): the engine reads nothing of it.
+    for name, asked in (("swift test", "engine"), ("DotLook for the iPhone", "look"), ("swift test (DotLook)", "look")):
+        assert f"needs.changes.outputs.{asked} == 'true'" in steps[name]["if"], name
+    assert gate["changes"]["outputs"]["look"] == "${{ steps.decide.outputs.look }}"
+    look = re.search(r"look=false\n\s*if [^\n]*grep -qE \\\n\s*'([^']+)'", decide)
+    assert look is not None, decide
+    assert re.search(look.group(1), "ios/DotLook/Package.swift") and re.search(
+        look.group(1), ".github/workflows/gate.yml"
+    )
+    assert not re.search(look.group(1), "ios/DotEngine/Package.swift")
     ios = yaml.safe_load((_WORKFLOWS / "ios.yml").read_text(encoding="utf-8"))["jobs"]
     night = {step.get("name"): step for step in ios["engine"]["steps"]}["swift test (Dot Pair)"]
     assert night["working-directory"] == "pair" and night["run"] == "swift test"

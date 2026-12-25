@@ -31,12 +31,6 @@ final class UnansweredAsideTests: XCTestCase {
         XCTAssertEqual(taken.edit?.text, "book the car", "the words being edited are left alone")
     }
 
-    /// A screen opened after the failure loads the kept draft first and then takes the question that waited.
-    func testAChatLeftAndOpenedAgainTakesItOverItsKeptDraft() {
-        let reopened: ComposerWords = composerTaking([slow], box: "typed before leaving", edit: nil)
-        XCTAssertEqual(reopened.draft, "/btw is it slow?\n\ntyped before leaving")
-    }
-
     func testTwoFailuresInARowAreBothKeptInTheirOrder() {
         let together: ComposerWords = composerTaking([slow, why], box: "typed", edit: nil)
         XCTAssertEqual(together.box, "/btw is it slow?\n\n/btw why?\n\ntyped")

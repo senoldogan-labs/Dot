@@ -18,6 +18,7 @@ import pytest_asyncio
 from dotagent.agent.helper_reports import HELPER_SOURCE
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_default_config
+from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -33,7 +34,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 WAIT_S: float = 40.0
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _NAMES: tuple[str, ...] = ("Scout", "Writer", "Editor")
-_WORKS_S: int = 3
+# An agent's command: it works until the test lets it end (:func:`_let_them_end`), so the agent is still at work for
+# whatever the test does meanwhile, however slow the machine is.
+_WORKS: str = "while [ ! -f go ]; do sleep 0.05; done"
 
 
 def _turn(tool: str, arguments: dict[str, object], text: str = "") -> ScriptedTurn:
@@ -48,11 +51,16 @@ def _send(name: str) -> ScriptedCall:
     return ScriptedCall(tool="message_agent", arguments={"agent": name, "message": f"Do the {name} part."})
 
 
-def _member(name: str, works_s: int = _WORKS_S) -> list[ScriptedTurn]:
-    """An agent's part: it works ``works_s`` seconds, then finishes. An agent that ends says its answer to those still
+def _member(name: str) -> list[ScriptedTurn]:
+    """An agent's part: it runs ``_WORKS``, then finishes. An agent that ends says its answer to those still
     at work (item 2895), which read it before they end and finish once more for each of the others."""
     done: ScriptedTurn = _finish(f"{name} is done.")
-    return [_turn("shell", {"command": f"sleep {works_s}"}), *(done for _ in _NAMES)]
+    return [_turn("shell", {"command": _WORKS}), *(done for _ in _NAMES)]
+
+
+def _let_them_end() -> None:
+    """Let every agent's command end (``_WORKS``)."""
+    (workspace_dir() / "go").touch()
 
 
 class _Cast:
@@ -151,9 +159,13 @@ async def _results(runtime: Runtime, run_id: str) -> list[str]:
     return [str(e.data["text"]) for e in events if e.kind == "tool_result" and e.data["tool"] == "message_agent"]
 
 
-async def test_three_agents_the_lead_sends_one_step_at_a_time_work_side_by_side(login_env: dict[str, str]) -> None:
+async def test_three_agents_the_lead_sends_one_step_at_a_time_work_side_by_side(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The lead sends the parts in three steps; each call returns at once, so the agents' runs overlap in time, and the
     reports of agents that end together reach the lead in one run that is told who still works."""
+    # The three are let end at one moment, so a second of the report grace gathers their reports.
+    monkeypatch.setattr("dotagent.agent.manager.GROUP_REPORT_GRACE_S", 1.0)
     cast: _Cast = _Cast(
         lead=[
             ScriptedTurn(text="Plan: @Scout finds, @Writer writes, @Editor edits.", calls=(_send("Scout"),)),
@@ -174,6 +186,7 @@ async def test_three_agents_the_lead_sends_one_step_at_a_time_work_side_by_side(
         assert len(results) == 3 and all("started on its part" in text for text in results)
         members: list[RunRecord] = await _members(runtime, lead)
         assert len(members) == 3
+        _let_them_end()
 
         # The reports are held a moment for the agents that end beside it, then one run of the lead is started.
         async def told() -> bool:
@@ -218,6 +231,7 @@ async def test_a_part_sent_twice_starts_its_agent_once(
         assert sum("started on its part" in text for text in results) == 1
         assert sum("is still working on a part you sent it" in text for text in results) == 2
         assert len(await _members(runtime, lead)) == 1
+        _let_them_end()
         await _settled(runtime, thread.id)
 
 
@@ -228,7 +242,7 @@ async def test_the_owners_stop_of_the_chat_ends_the_agents_the_lead_left_at_work
             ScriptedTurn(text="", calls=(_send("Scout"), _send("Writer"))),
             _finish("Sent."),
         ],
-        members={"Scout": _member("Scout", 60), "Writer": _member("Writer", 60)},
+        members={"Scout": _member("Scout"), "Writer": _member("Writer")},
     )
     async with _session(login_env, cast) as (runtime, manager):
         thread, _ = await _team_chat(runtime)

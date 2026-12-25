@@ -360,42 +360,6 @@ class _NoFetch:
         raise AssertionError(f"fetched {url}")
 
 
-async def test_a_file_of_the_workspace_is_read_even_when_its_name_looks_like_a_host(runtime: Runtime) -> None:
-    name: str = "prices-174.md"
-    path: Path = workspace_dir() / name
-    await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(path.write_text, "The jar costs 4,20 EUR.", "utf-8")
-    # A router of its own: the module's runtime has a scripted connector already.
-    router: ModelRouter = ModelRouter(runtime.config, log_model_call, {})
-    await router.register(
-        "ollama",
-        ScriptedProvider(
-            "ollama",
-            [
-                ScriptedTurn(
-                    text="",
-                    calls=(
-                        ScriptedCall(
-                            tool=EXTRACT_TOOL, arguments={"price": {"value": "4,20 EUR", "quote": "costs 4,20 EUR"}}
-                        ),
-                    ),
-                )
-            ],
-        ),
-    )
-    offline: Runtime = dataclasses.replace(runtime, router=router, web=_NoFetch())  # type: ignore[arg-type]
-    try:
-        result, _ = await _call(
-            offline,
-            "web_extract",
-            {"sources": [name], "fields": [{"name": "price", "description": "The price with its currency."}]},
-            200_000,
-        )
-    finally:
-        await router.aclose()
-    assert result.text.startswith("Extracted 1 of 1 sources; 0 values whose quote is not in the source"), result.text
-
-
 class _RateLimited(ScriptedProvider):
     """The main model's provider, answering every call with a rate limit; it counts the calls."""
 

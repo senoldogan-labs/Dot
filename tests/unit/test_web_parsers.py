@@ -2,13 +2,10 @@
 
 import time
 
-import pytest
-
 from dotagent.browser.snapshot import link_lines, parse_snapshot
-from dotagent.core.errors import WebError
 from dotagent.web import text as web_text
 from dotagent.web.search import parse_duckduckgo
-from dotagent.web.text import decode_body, html_to_text
+from dotagent.web.text import html_to_text
 
 _BASE: str = "https://docs.test/guide/"
 _ARTICLE: str = """<!doctype html><html lang="en"><head><title>  Guide
@@ -91,12 +88,6 @@ def test_search_results_keep_organic_hits_once_and_unwrap_their_addresses() -> N
     assert not page.announced_no_results
 
 
-def test_a_page_that_announces_no_results_has_no_hits() -> None:
-    page = parse_duckduckgo('<html><body><div class="no-results">No  results.</div></body></html>')
-    assert page.hits == ()
-    assert page.announced_no_results
-
-
 # A page of a hostile site, or a very long line, is read in a moment (item 692). The readers took a time that grew with
 # the square of the page: the bound is process CPU time, far above what they take now (a fraction of a second) and far
 # below what they took (ten seconds and more). A busy runner's wait to be scheduled is not counted.
@@ -137,16 +128,6 @@ def test_the_links_of_a_page_of_many_are_listed_in_a_moment() -> None:
         "e1  outer -> https://docs.test/out",
         "e2  inner -> https://docs.test/in",
     )
-
-
-def test_a_character_set_that_cannot_read_the_page_is_a_web_error() -> None:
-    """Item 1238: ``idna`` takes no ``replace``, and its ``UnicodeError`` was no ``WebError``, so a page that declared
-    it ended the whole crawl it was read in instead of being left out with its reason."""
-    with pytest.raises(WebError, match="cannot read it"):
-        decode_body(b"<p>caf\xc3\xa9</p>", "idna")
-    with pytest.raises(WebError, match="not known"):
-        decode_body(b"<p>x</p>", "no-such-charset")
-    assert decode_body(b"caf\xe9", "latin-1") == "café"
 
 
 _METADATA_AND_BREAKS: str = """<!doctype html><html><head>

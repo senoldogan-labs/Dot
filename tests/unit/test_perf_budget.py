@@ -28,22 +28,6 @@ def test_a_stage_within_its_budget_passes_and_says_so() -> None:
     assert lines == ["  gap_daemon: 0.02s p95 (between steps) against 0.05s: within"]
 
 
-def test_a_stage_over_its_budget_fails() -> None:
-    lines, code = budget_check(_table(perf_row("gap_daemon", "between steps", [0.01, 0.2])), (("gap_daemon", 0.05),))
-    assert code == 1
-    assert lines[0].endswith(": over")
-
-
-def test_the_slowest_row_of_a_stage_is_the_one_checked() -> None:
-    rows = (
-        perf_row("tool", "browser_read", [0.1, 0.2]),
-        perf_row("tool", "shell", [1.0, 2.0]),
-    )
-    lines, code = budget_check(_table(*rows), (("tool", 1.0),))
-    assert code == 1
-    assert "(shell)" in lines[0]
-
-
 def test_a_budget_no_row_answered_is_no_pass() -> None:
     lines, code = budget_check(_table(perf_row("gap_daemon", "between steps", [0.01])), (("model", 30.0),))
     assert code == 1

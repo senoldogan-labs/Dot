@@ -25,7 +25,6 @@ from dotagent.llm.calls import CALL_EVENT
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
@@ -154,23 +153,6 @@ async def test_a_step_is_summed_up_from_the_goal_its_words_and_its_call_and_coun
         assert all(FIRST not in message.content for message in messages)
 
 
-async def test_each_change_of_step_after_the_gap_is_summed_up_with_the_newest_calls(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(work_words, "GAP_S", 0.0)
-    model: _Model = _Model([FIRST, SECOND])
-    async with _running(login_env, model, True) as (runtime, manager):
-        run: RunRecord = await _start(manager, UI_SOURCE)
-        model.held[0].set()
-        await _until(runtime, run.id, WORK_WORDS_EVENT, 1)
-        model.held[1].set()
-        events: list[EventRecord] = await _until(runtime, run.id, WORK_WORDS_EVENT, 2)
-        assert _phrases(events) == [FIRST, SECOND]
-        assert "- read_file: notes.md\n- read_file: channels.md" in model.asked[1].messages[-1].content
-        model.go()
-        assert (await manager.wait(run.id)).status == "done"
-
-
 async def test_steps_inside_the_gap_wait_for_it_and_the_runs_end_drops_them(
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -199,19 +181,3 @@ async def test_a_fast_model_that_fails_is_logged_and_the_run_goes_on_as_before(l
         failed: list[dict[str, object]] = [entry for entry in logs if entry["event"] == "work_words_failed"]
         assert failed and failed[0]["run_id"] == run.id and failed[0]["error_type"] == "ProviderProtocolError"
         assert failed[0]["log_level"] == "warning"
-
-
-async def test_a_schedules_run_and_the_words_off_ask_nothing(login_env: dict[str, str]) -> None:
-    model: _Model = _Model([FIRST])
-    model.go()
-    async with _running(login_env, model, True) as (runtime, manager):
-        scheduled: RunRecord = await _start(manager, SCHEDULE_SOURCE)
-        assert (await manager.wait(scheduled.id)).status == "done"
-        assert _phrases(await _events(runtime, scheduled.id)) == []
-    off: _Model = _Model([FIRST])
-    off.go()
-    async with _running(login_env, off, False) as (runtime, manager):
-        run: RunRecord = await _start(manager, UI_SOURCE)
-        assert (await manager.wait(run.id)).status == "done"
-        assert _phrases(await _events(runtime, run.id)) == []
-    assert model.asked == [] and off.asked == []

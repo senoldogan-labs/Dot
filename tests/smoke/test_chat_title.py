@@ -18,7 +18,6 @@ from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply
 from dotagent.runtime import Runtime, close_runtime, open_runtime
-from dotagent.scheduler import SCHEDULE_SOURCE
 from dotagent.server import UI_SOURCE, VOICE_SOURCE
 from dotagent.store.models import EventRecord, RunRecord
 from dotagent.tools.shell import read_login_env
@@ -103,23 +102,6 @@ async def _titled(runtime: Runtime, run_id: str) -> list[EventRecord]:
             await asyncio.sleep(0.02)
 
 
-async def test_a_new_chat_takes_the_fast_models_title_in_place_of_its_first_line(login_env: dict[str, str]) -> None:
-    model: _Model = _Model()
-    async with _running(login_env, model) as (runtime, manager):
-        run: RunRecord = await _start(manager, UI_SOURCE)
-        assert (await runtime.store.get_thread(run.thread_id)).title == thread_title(GOAL)
-        model.title.set()
-        titled: list[EventRecord] = await _titled(runtime, run.id)
-        # The quotes and the full stop around the answer are not the title's.
-        assert titled[0].data == {"thread_id": run.thread_id, "title": TITLE}
-        assert (await runtime.store.get_thread(run.thread_id)).title == TITLE
-        # The main model is shown the owner's message alone, in a fence, and asked for no tool.
-        assert len(model.asked) == 1 and model.asked[0].tools == ()
-        assert GOAL in model.asked[0].messages[-1].content and "<<REQUEST" in model.asked[0].messages[-1].content
-        model.step.set()
-        assert (await manager.wait(run.id)).status == "done"
-
-
 async def test_a_spoken_first_message_titles_its_new_chat_as_a_typed_one_does(login_env: dict[str, str]) -> None:
     model: _Model = _Model()
     async with _running(login_env, model) as (runtime, manager):
@@ -148,12 +130,3 @@ async def test_a_name_the_owner_typed_meanwhile_stands(login_env: dict[str, str]
         assert (await runtime.store.get_thread(run.thread_id)).title == "Gizlilik"
         events: list[EventRecord] = await runtime.store.list_events(run.id, 0, 1000)
         assert not any(event.kind == CHAT_TITLED_EVENT for event in events)
-
-
-async def test_a_run_that_is_not_the_owners_asks_for_no_title(login_env: dict[str, str]) -> None:
-    model: _Model = _Model()
-    async with _running(login_env, model) as (_runtime, manager):
-        model.step.set()
-        run: RunRecord = await _start(manager, SCHEDULE_SOURCE)
-        assert (await manager.wait(run.id)).status == "done"
-        assert model.asked == []

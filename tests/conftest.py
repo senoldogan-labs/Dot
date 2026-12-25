@@ -68,6 +68,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+import structlog
 from pydantic import JsonValue
 
 from dotagent import config as config_module
@@ -88,6 +89,17 @@ _NEEDS_KEYS: tuple[str, ...] = ("hosted", "internet", "live")
 _THIS_MAC: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 # The Tailscale command line of every test unless it names a stand-in of its own (item 2975): one that does not exist.
 MISSING_TAILSCALE: str = "/nonexistent/dot-tests/tailscale"
+# A little web server of a test looks every half second whether it was asked to stop, and the test that stops it waits
+# for that look: every 20 ms is soon enough (item 4239).
+socketserver.BaseServer.serve_forever.__defaults__ = (0.02,)
+# An error that is logged is printed plainly: drawn with the locals of every frame, as the library does by itself, each
+# one took up to a second or two (item 4239). Dot sets up its own logs, and a test that reads a line captures it.
+structlog.configure(
+    processors=[
+        *structlog.get_config()["processors"][:-1],
+        structlog.dev.ConsoleRenderer(colors=False, exception_formatter=structlog.dev.plain_traceback),
+    ]
+)
 # The name the package of the web-research server is found under, read before any fixture changes it (item 583).
 _REAL_WEB_RESEARCH_PACKAGE: str = builtin.WEB_RESEARCH_PACKAGE
 

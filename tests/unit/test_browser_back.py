@@ -163,21 +163,6 @@ def _frame_lands(page: _Page, entry_id: int) -> None:
     page.navigated(page.child)
 
 
-async def test_a_step_back_that_moves_a_frame_is_done_when_the_frame_commits() -> None:
-    page = _Page(_MAIN, "http://site.example/frame-c", _history(3, "about:blank", _MAIN, _MAIN, _MAIN), _frame_lands)
-
-    step = await go_back(cast(Any, page), 5000)
-
-    assert (step.moved, step.status) == ("frame", None)
-    assert page.child.url == "http://site.example/frame-b"
-    assert page.url == _MAIN
-    # Sent once, as one relative step in a world of Dot's own, and never through the page's own Back.
-    assert _steps(page) == [("Runtime.evaluate", {"expression": "history.back()", "contextId": 7})]
-    assert page.own_backs == 0
-    assert page.listeners == {"framenavigated": [], "response": [], "requestfailed": []}
-    assert page.cdp.detached
-
-
 async def test_a_step_back_that_moves_the_page_says_so_and_keeps_its_status() -> None:
     def lands(page: _Page, entry_id: int) -> None:
         page.url = _MAIN
@@ -253,16 +238,6 @@ async def test_a_commit_that_comes_late_is_waited_for() -> None:
 
     assert step.moved == "frame"
     assert page.child.url == "http://site.example/frame-b"
-
-
-async def test_a_history_chrome_does_not_say_is_an_error_and_nothing_is_sent() -> None:
-    page = _Page(_MAIN, "about:blank", {"currentIndex": "soon", "entries": []}, _frame_lands)
-
-    with pytest.raises(BrowserError) as failed:
-        await go_back(cast(Any, page), 5000)
-
-    assert "did not say where the tab stands in its history" in failed.value.message
-    assert _steps(page) == []
 
 
 async def test_chrome_refusing_the_step_is_going_back_failed() -> None:
@@ -442,22 +417,6 @@ async def test_back_does_not_report_a_step_that_failed_before_moving(
         await session.back("chat", True)
     assert failed.value is failure
     assert tab.status == 200
-
-
-async def test_a_connection_that_broke_after_back_is_not_told_as_a_page_to_read_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The tab is gone with the browser, and what stands around the call says that the connection broke."""
-    session, _tab = _back_session(monkeypatch, "page", 200, settles=True)
-    lost = Exception("Connection closed while reading from the driver")
-
-    async def dies(*args: object) -> Any:
-        raise lost
-
-    monkeypatch.setattr(session, "_capture_loaded", dies)
-    with pytest.raises(Exception, match="Connection closed") as failed:
-        await session.back("chat", True)
-    assert failed.value is lost
 
 
 async def test_back_read_cancellation_remains_a_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:

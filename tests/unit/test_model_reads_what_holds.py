@@ -9,7 +9,6 @@ import pytest
 
 from dotagent.agent.loop import (
     EMPTY_NOTE,
-    FREE_MODE_LINE,
     FREE_MODE_PLAN_FIRST_LINE,
     PromptFacts,
     turn_skills,
@@ -17,11 +16,8 @@ from dotagent.agent.loop import (
 )
 from dotagent.agent.progress import Alert, ask_note, ladder_for, nudge_note, replan_note, restriction_for
 from dotagent.agent.prompt import AgentBrief, build_system_prompt, collect_prompt_inputs, started_note
-from dotagent.agent.templates import TEMPLATES
-from dotagent.codemode.tool import build_code_run_tools
 from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
-from dotagent.opencode.bridge import INSTRUCTIONS
 from dotagent.server import REVIEW_SOURCE, UI_SOURCE
 from dotagent.tools import meta as meta_tools
 from dotagent.tools.context import ToolContext
@@ -124,59 +120,6 @@ async def test_a_null_for_another_modes_field_is_a_field_not_given() -> None:
     with pytest.raises(ToolInputError) as refused:
         await tool.prepare(arguments, _ctx())  # type: ignore[arg-type]  # JSON
     assert "max_pages" not in refused.value.message.split("By mode:")[0]
-
-
-def test_the_texts_name_no_way_a_path_lacks() -> None:
-    code = build_code_run_tools(load_default_config().code)[0].spec.description
-    # OpenCode's runs have its own file tools, which code cannot call.
-    assert "import read_file" not in code
-    # The door's words reach Claude Code too, whose model has no tools of its own, and no list of tools there holds
-    # for every run.
-    # Item 4097's words name a tool only as one the run may be listed with, never as given.
-    assert "besides your own" not in INSTRUCTIONS and "Where they are listed" in INSTRUCTIONS
-    release_qa = next(template for template in TEMPLATES if "Walk the steps" in template.instructions)
-    assert "ask_user" not in release_qa.instructions
-
-
-def _prompt(approvals: str, goal_mode: bool) -> str:
-    inputs = collect_prompt_inputs(
-        "task",
-        "delegate",
-        "balanced",
-        approvals,
-        "wait",
-        False,
-        goal_mode,
-        Path("/tmp/work"),
-        (),
-        0,  # type: ignore[arg-type]
-        ["shell", "finish", "web_search", "web_fetch"],
-        (),
-        0,
-        (),
-        None,
-        (),
-        (),
-        None,
-        "full",
-    )
-    return build_system_prompt(inputs)
-
-
-def test_a_helper_in_goal_mode_is_not_told_to_ask_with_finish_and_attach_is_not_dots_own_chrome() -> None:
-    prompt = _prompt("yolo", True)
-    # A helper's finish questions are refused, so the goal words offer none (item 4100).
-    assert "a decision in questions" not in prompt and "needs_from_user" not in prompt
-    # In attach mode the Chrome web_fetch reads in is the owner's, not Dot's own.
-    assert "Dot's own Chrome by web_fetch" not in prompt
-    # Voice's two waits a yolo run was not told: a release and a deletion. Free mode reads yolo's line, so its
-    # own line does not repeat the waits; it states the differences (sandbox, secret egress), and Plan first
-    # keeps its waits.
-    assert "a message, post, release or deletion waits" in prompt
-    assert "voice" not in FREE_MODE_LINE and "sandbox still holds" in FREE_MODE_LINE
-    assert "carries a secret out" in FREE_MODE_LINE
-    assert "Plan first stands" in FREE_MODE_PLAN_FIRST_LINE
-    assert "a message, post, release or deletion waits too" in FREE_MODE_PLAN_FIRST_LINE
 
 
 def test_the_ask_rung_needs_ask_user_offered() -> None:

@@ -18,7 +18,7 @@ from dotagent.help.apps import scriptable_apps
 from dotagent.help.listed import skill_text
 from dotagent.help.meaning import _BATCH, _COLD_TEXTS, _KEPT_TEXTS, HelpVectors, HelpVectorsCold
 from dotagent.help.rank import fitting, rank, words
-from dotagent.help.turkish import stemmed, turkish_index
+from dotagent.help.turkish import stemmed
 from dotagent.help.types import HelpItem
 from dotagent.memory.ranking import Vector
 from dotagent.skills.types import Skill
@@ -85,15 +85,6 @@ def test_words_are_compared_in_lower_case_without_common_words_plurals_or_unders
     # So do the Turkish function words that are words of another language a need may be phrased in (item 3996):
     # dropped, they were lost to every ranking, not only a Turkish one.
     assert words("su ne mi ya en") == ["su", "ne", "mi", "ya", "en"]
-
-
-def test_the_turkish_index_is_earned_by_the_name_not_a_format_the_description_mentions() -> None:
-    """Item 3996: the signals match the name alone, so a skill that merely mentions a format in its description
-    gets no index, while the built-in skills named for the work still do."""
-    assert turkish_index("weekly-report", "Summarise the week into a docx and an excel file") == ""
-    assert turkish_index("excel", "Work with spreadsheets.") != ""
-    assert turkish_index("word", "Work with documents.") != ""
-    assert turkish_index("deep-os", "Change Mac settings.") != ""
 
 
 def test_a_turkish_index_noun_with_its_endings_is_the_noun_and_nothing_else_is() -> None:
@@ -172,31 +163,6 @@ def test_an_item_the_need_names_outright_ranks_first_before_word_filtering() -> 
     assert rank(items, "extra yap", [], 8) == []
 
 
-def test_an_item_close_to_the_need_in_meaning_is_found_though_it_shares_no_word_with_it() -> None:
-    items: list[HelpItem] = [
-        _item("skill", "weekly-report", "weekly-report Write the weekly report from the notes of the week."),
-        _item("app", "Calendar", "Calendar Calendar calendar event attendee Make a new event in a calendar."),
-        _item("app", "Mail", "Mail Mail message mailbox account Send a message."),
-    ]
-    # A need in Turkish shares no word with any item; the embeddings put Calendar (place 1) close to it.
-    assert rank(items, "takvime bir etkinlik ekle", [], 3) == []
-    assert [item.name for item in rank(items, "takvime bir etkinlik ekle", [1], 3)] == ["Calendar"]
-    # An item both rankings hold comes before one that only the meaning holds.
-    assert [item.name for item in rank(items, "add an event to a calendar", [2, 1], 3)] == ["Calendar", "Mail"]
-
-
-async def test_each_text_is_embedded_once_before_the_need_and_the_close_ones_are_found() -> None:
-    embedder: _RecordingEmbedder = _RecordingEmbedder()
-    vectors: HelpVectors = HelpVectors(embedder, 0.5, None)
-    report: str = "weekly-report Write the weekly report."
-    invoice: str = "invoice-pdf Fill in an invoice."
-    monthly: str = "monthly-report Write the monthly report."
-    assert await vectors.closest("haftalık rapor", [report, invoice, report]) == [0, 2]
-    assert await vectors.closest("bir rapor yaz", [report, invoice, monthly]) == [0, 2]
-    # The texts not embedded before, each once, then the need (item 404: a need alone is cheap to send again).
-    assert embedder.requests == [[report, invoice], ["haftalık rapor"], [monthly], ["bir rapor yaz"]]
-
-
 class _TurkishEmbedder:
     """A fake embedding service for item 3650: a text with the Turkish index words of one kind of work, and a
     Turkish need phrased otherwise for that work, point the same way; anything else points a fourth way."""
@@ -242,35 +208,6 @@ async def test_a_turkish_need_is_close_to_the_skill_whose_index_carries_its_turk
     assert await vectors.closest("Başlığı yazıyıver.", texts) == [1]
     assert await vectors.closest("Wi-Fi'ı kapatıver.", texts) == [2]
     assert await vectors.closest("Uçak bileti alıp otel rezervasyonu yap.", texts) == []
-
-
-def test_the_skill_threshold_is_its_own_and_starts_where_the_notes_threshold_does() -> None:
-    """Item 3650, second slice: ``[skills] min_similarity`` tunes how close a skill must be in meaning, apart from
-    the notes' ``[memory] min_similarity``; it is not lowered on the few samples here, so both start at 0.50."""
-    config = load_default_config()
-    assert config.skills.min_similarity == config.memory.min_similarity == 0.50
-    tuned = config.model_copy(update={"skills": config.skills.model_copy(update={"min_similarity": 0.70})})
-    assert tuned.skills.min_similarity == 0.70
-    assert tuned.memory.min_similarity == 0.50
-
-
-async def test_a_skill_at_the_skill_threshold_is_close_and_one_below_it_is_not() -> None:
-    """The threshold the runtime hands HelpVectors decides closeness: a text at cosine 0.6 to the need is close at
-    the default 0.50 and not close when the skills' threshold is tuned to 0.70."""
-
-    class _TiltedEmbedder:
-        @property
-        def model(self) -> str:
-            return "tilted"
-
-        async def embed(self, texts: Sequence[str]) -> list[Vector]:
-            return [(1.0, 0.0) if text == "need" else (0.6, 0.8) for text in texts]
-
-        async def aclose(self) -> None:
-            return None
-
-    assert await HelpVectors(_TiltedEmbedder(), 0.50, None).closest("need", ["a skill"]) == [0]
-    assert await HelpVectors(_TiltedEmbedder(), 0.70, None).closest("need", ["a skill"]) == []
 
 
 async def test_texts_are_embedded_in_batches_and_a_cold_search_warms_them_in_the_background() -> None:

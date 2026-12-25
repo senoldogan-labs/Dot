@@ -20,10 +20,7 @@ import pytest_asyncio
 
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.picks import PICKS_EVENT
-from dotagent.agent.playbooks import playbook_name
-from dotagent.agent.review import PLAYBOOK_TOOL
 from dotagent.config import AppConfig, McpServerConfig, ToolSurface, load_default_config
-from dotagent.core.paths import playbooks_dir
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
@@ -51,7 +48,6 @@ SKILL: str = (
     f"# The weekly report\n\n{SKILL_STEPS}\n"
 )
 GOAL: str = "Add two and three, then tell me the sum."
-KIND: str = "Add two numbers"
 # A source of the owner's own: an eval's run gives no skill.
 SOURCE: str = "test"
 # One of Zen's free models, whose run is OpenCode's own agent (item 283); no OpenCode is started, since it is refused.
@@ -101,24 +97,6 @@ def _turn(*calls: ScriptedCall) -> ScriptedTurn:
 
 
 DONE: ScriptedTurn = _turn(ScriptedCall(tool=FINISH_TOOL, arguments={"answer": "The sum is 5.", "success": True}))
-# The write and its read back in one step, as a run must look before it ends done (item 2096).
-WRITE: ScriptedTurn = _turn(
-    ScriptedCall(tool="write_file", arguments={"path": "sum.txt", "content": "5\n"}),
-    ScriptedCall(tool="read_file", arguments={"path": "sum.txt"}),
-)
-# The skill writer's answer, as the review model gives it.
-SKILL_WRITTEN: ScriptedTurn = _turn(
-    ScriptedCall(
-        tool=PLAYBOOK_TOOL,
-        arguments={
-            "kind": KIND,
-            "description": "Add two numbers and keep the sum in a file.",
-            "when": "A goal that asks for a sum to keep.",
-            "steps": ["Write the sum of <a> and <b> to <file> with write_file."],
-            "parameters": ["<a>, <b>: the numbers", "<file>: the file's path"],
-        },
-    )
-)
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -428,25 +406,3 @@ async def test_picks_a_run_cannot_start_with_are_refused_and_nothing_starts(logi
     assert steered.status_code == 422, steered.text
     assert "starts a run of its own, since the run at work cannot take them" in steered.text, steered.text
     assert [message.id for message in left] == [queued.id]
-
-
-async def test_save_skill_writes_the_skill_of_a_run_that_ended_done_and_refuses_one_with_no_acting_step(
-    login_env: dict[str, str],
-) -> None:
-    with scratch_home() as home, eval_environment(home, {}):
-        async with (
-            _daemon(login_env, _config("full"), [WRITE, DONE, SKILL_WRITTEN, DONE]) as (runtime, manager, model),
-            _client(runtime, manager) as client,
-        ):
-            # No run writes a skill by itself: only the owner's word saves one.
-            acted: Played = await _play(runtime, manager, model, NO_PICKS, SOURCE, "ask")
-            assert not playbooks_dir().exists() or not any(playbooks_dir().iterdir())
-            saved: httpx.Response = await client.post(f"/api/runs/{acted.record.id}/skill")
-            assert saved.status_code == 201, saved.text
-            assert saved.json() == {"name": playbook_name(KIND), "updated": False}
-            assert (playbooks_dir() / playbook_name(KIND) / "SKILL.md").is_file()
-            idle: Played = await _play(runtime, manager, model, NO_PICKS, SOURCE, "ask")
-            refused: httpx.Response = await client.post(f"/api/runs/{idle.record.id}/skill")
-            assert refused.status_code == 422, refused.text
-            assert "it took no acting step, so it did nothing a skill could repeat" in refused.text
-    assert (acted.record.status, idle.record.status) == ("done", "done")

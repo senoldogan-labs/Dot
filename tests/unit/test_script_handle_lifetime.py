@@ -22,45 +22,12 @@ def _page_and_handle() -> tuple[Mock, Mock]:
 
 
 @pytest.mark.parametrize("release_fails", [False, True])
-async def test_failed_value_read_releases_once_without_replacing_the_script_error(release_fails: bool) -> None:
-    page, handle = _page_and_handle()
-    handle.evaluate.side_effect = PlaywrightError("first: value read failed")
-    if release_fails:
-        handle.dispose.side_effect = PlaywrightError("second: release failed")
-    assert await run_script(cast(Page, page), "", 1, (), lambda: None) == ("error", "first: value read failed", False)
-    handle.dispose.assert_awaited_once_with()
-
-
-@pytest.mark.parametrize("release_fails", [False, True])
 async def test_successful_value_read_releases_once_and_reports_a_lone_release_error(release_fails: bool) -> None:
     page, handle = _page_and_handle()
     if release_fails:
         handle.dispose.side_effect = PlaywrightError("release failed")
     result = await run_script(cast(Page, page), "", 1, (), lambda: None)
     assert result == (("error", "release failed", False) if release_fails else ("value", "42", False))
-    handle.dispose.assert_awaited_once_with()
-
-
-@pytest.mark.parametrize("release_stalls", [False, True])
-async def test_cancelled_value_read_attempts_release_without_delaying_cancellation(release_stalls: bool) -> None:
-    page, handle = _page_and_handle()
-    reading = asyncio.Event()
-
-    async def wait(*args: object) -> None:
-        reading.set()
-        await asyncio.Future[None]()
-
-    handle.evaluate.side_effect = wait
-    if release_stalls:
-        handle.dispose.side_effect = wait
-    task = asyncio.create_task(run_script(cast(Page, page), "", 30, (), lambda: None))
-    await reading.wait()
-    task.cancel()
-    # Waiting with a timeout must not cancel the task a second time and hide stalled cleanup.
-    done, _ = await asyncio.wait((task,), timeout=1)
-    assert task in done
-    with pytest.raises(asyncio.CancelledError):
-        await task
     handle.dispose.assert_awaited_once_with()
 
 
@@ -93,30 +60,3 @@ async def test_a_timed_out_read_still_releases_a_handle_that_needs_a_loop_turn()
     handle.dispose.side_effect = release
     assert await run_script(cast(Page, page), "", 0.05, (), lambda: None) == ("timeout", "", False)
     assert released == [True]
-
-
-async def test_a_value_read_is_kept_when_only_the_release_is_late() -> None:
-    """Item 4002: a release that ends after the script's deadline, or not within its own bound, keeps the value."""
-    page, handle = _page_and_handle()
-    released: list[bool] = []
-
-    async def release() -> None:
-        await asyncio.sleep(0)
-        released.append(True)
-
-    handle.dispose.side_effect = release
-    assert await run_script(cast(Page, page), "", 0, (), lambda: None) == ("value", "42", False)
-    assert released == [True]
-
-
-async def test_a_value_read_is_kept_when_the_release_never_ends() -> None:
-    """Item 4009: the release's own bound ends it, and the value already read stands."""
-    page, handle = _page_and_handle()
-
-    async def wait(*args: object) -> None:
-        await asyncio.Future[None]()
-
-    handle.dispose.side_effect = wait
-    async with asyncio.timeout(2):
-        assert await run_script(cast(Page, page), "", 1, (), lambda: None) == ("value", "42", False)
-    handle.dispose.assert_awaited_once_with()

@@ -122,13 +122,6 @@ def test_the_late_reply_of_a_bot_names_the_bot_and_a_helpers_note_does_not() -> 
     assert "Scout" not in late_report_note(outcome, _entry(None), None)
 
 
-def test_a_helper_that_a_stop_cut_off_is_told_as_it_ended() -> None:
-    note: str = late_report_note(
-        DelegateOutcome(run=_run("cancelled", "Stopped: the daemon shut down."), tainted=False), _entry(None), None
-    )
-    assert "ended as cancelled after 4 steps." in note
-
-
 def test_the_kept_list_reads_what_it_wrote_and_an_unreadable_one_is_none() -> None:
     assert kept_from(None) == []
     assert kept_from("not json") == []

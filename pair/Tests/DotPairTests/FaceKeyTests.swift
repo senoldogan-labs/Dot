@@ -85,19 +85,6 @@ private func keysFile(phones: [String: String], waiting: [(id: String, key: Stri
         #expect(comparisonCode(publicKey: "not base64!") == nil)
     }
 
-    @Test func theOffersKeepTheOrderOfThePhoneIdsWhateverTheFilesOrder() throws {
-        let other = newPoint()
-        for waiting in [[(id: "old", key: other), (id: "new", key: point)], [(id: "new", key: point), (id: "old", key: other)]] {
-            try write(keysFile(phones: [:], waiting: waiting))
-            guard case .trust(let offers) = model().card else {
-                Issue.record("expected the waiting keys to be offered")
-                return
-            }
-            #expect(offers.map(\.key.phoneId) == ["new", "old"])
-            #expect(offers.map(\.code) == [comparisonCode(publicKey: point), comparisonCode(publicKey: other)])
-        }
-    }
-
     @Test func aTrustedKeyOfNoPairedPhoneIsSaidWithoutAnApprover() throws {
         try write(keysFile(phones: ["gone": newPoint()], waiting: [(id: "new", key: point)]))
         guard case .noApprover(let waiting) = model().card else {

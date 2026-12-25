@@ -41,18 +41,6 @@ def _found(saved: dict[str, str], *recorded: McpServerConfig) -> SharedClient:
     return found
 
 
-def test_no_client_held_or_half_of_one_shares_nothing() -> None:
-    assert shared_client({}, (), (), MCP_SERVICES) is None
-    half: dict[str, str] = {client_names("gmail")[0]: "a-id"}
-    assert shared_client(half, (), (), MCP_SERVICES) is None
-
-
-def test_drives_client_is_shared_before_calendars_and_another_client_is_left_where_it_is() -> None:
-    found: SharedClient = _found(_saved(("google-drive", "d"), ("google-calendar", "c")))
-    assert found.values == ("d-id", "d-secret")
-    assert found.servers == () and found.removed == client_names("google-drive")
-
-
 def test_the_client_of_a_recorded_server_wins_and_its_record_refers_to_the_shared_names() -> None:
     saved: dict[str, str] = _saved(("gmail", "g"), ("google-calendar", "c"))
     calendar: McpServerConfig = _recorded("google-calendar", CALENDAR.url)

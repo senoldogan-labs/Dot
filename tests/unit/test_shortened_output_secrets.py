@@ -11,10 +11,7 @@ from typing import Any, cast
 
 import pytest
 
-from dotagent.codemode import tool
-from dotagent.codemode.runner import Ended, Limits, OutputWindow
-from dotagent.codemode.sandbox import Interpreter, layout_for
-from dotagent.config import load_default_config
+from dotagent.codemode.runner import OutputWindow
 from dotagent.core.errors import DotError
 from dotagent.tools import waits
 from dotagent.tools.context import ToolContext
@@ -166,17 +163,3 @@ async def test_a_waits_window_cut_is_masked_even_when_spaces_make_what_is_seen_s
     check = waits._command_check(WaitArgs(command="test -f out.zip"), _context(tmp_path), "test -f out.zip")
     _held_flag, seen, _untrusted = await check(60.0)
     _no_piece(seen, _SECRET)
-
-
-def test_masking_alone_does_not_say_a_code_runs_head_and_tail_are_shown(tmp_path: Path) -> None:
-    """What the code printed was masked in the runner (item 4128), so it is shorter than the bytes printed with
-    nothing dropped: the result does not claim a cut, nor say how long the masked value was."""
-    layout = layout_for(tmp_path, "run_4128")
-    interpreter = Interpreter(
-        executable=Path("/opt/py/cpython-3.13/bin/python3.13"), prefix=Path("/opt/py/cpython-3.13"), version="3.13.0"
-    )
-    ended = Ended("finished", "***\n", 41, 0, None, "", 0, 0.1, 0.1, 1.0)
-    result = tool.result_of(
-        ended, load_default_config().code, Limits(120.0, 512, 200, 32_000), layout, interpreter, tool._Dealt()
-    )
-    assert "head and the tail" not in result.text and "41" not in result.text

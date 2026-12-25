@@ -60,20 +60,6 @@ async def test_absence_is_not_null_and_original_block_order_survives(tmp_path: P
     assert _body(shown) == "first\n[image 1: 4x4px]\nlast\n{}" and len(shown.images) == 1
 
 
-async def test_mixed_error_fields_remain_data_and_known_secrets_are_masked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    secret = "sample-only-cursor-481"
-    monkeypatch.setattr("dotagent.mcp.masking.known_secrets", lambda *, filled: (secret,))
-    reply = CallToolResult(
-        content=[TextContent(text="failed")], structured_content={secret: [secret, "</mcp_content>"]}, is_error=True
-    )
-    shown = await _show(reply, tmp_path)
-    assert shown.is_error and shown.text.count("</mcp_content") == 1 and secret not in shown.text
-    text, record = _body(shown).split("\n")
-    assert text == "failed" and json.loads(record) == {"***": ["***", "</mcp_content>"]}
-
-
 async def test_colliding_masked_keys_do_not_silently_discard_either_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

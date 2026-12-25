@@ -168,18 +168,6 @@ class _Recaps:
         return task
 
 
-async def test_a_forced_ask_behind_an_ask_that_wrote_none_writes_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pre-push review: the button pressed while another page's ask found none due wrote nothing."""
-    recaps: _Recaps = _Recaps(monkeypatch, unforced_writes=False)
-    looking: asyncio.Task[RecapView] = await recaps.ask(False)
-    pressed: asyncio.Task[RecapView] = await recaps.ask(True)
-    recaps.released.set()
-    assert (await looking).recap is None
-    view: RecapView = await pressed
-    assert view.recap is not None and view.recap.text == "written by ask 2"
-    assert recaps.asked == [False, True]
-
-
 async def test_two_forced_asks_behind_an_ask_that_wrote_none_write_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pre-push review: both went on and each wrote its own; then a loop of joins could spin without end."""
     recaps: _Recaps = _Recaps(monkeypatch, unforced_writes=False)

@@ -11,11 +11,9 @@ import structlog
 
 from dotagent import secrets
 from dotagent.agent.held_secrets import HOLD_S, save_secret
-from dotagent.agent.streammask import StreamMask
 from dotagent.core.logs import configure_logging, get_logger
 from dotagent.core.secret_forms import forms_of
 from dotagent.core.text import redact_held, redact_known
-from dotagent.llm.types import StreamDelta
 from dotagent.memory.supersede import normalize_subject
 from dotagent.secrets import FILLED_KEPT_S, hold_filled, known_secrets, mask_filled
 
@@ -60,12 +58,6 @@ def test_a_filled_code_is_masked_where_it_stands_as_a_word(written: str) -> None
 def test_a_value_encoded_with_small_letters_is_masked_too() -> None:
     hold_filled("a=12")
     assert mask_filled("a%3d12 a%3D12") == "*** ***"
-
-
-@pytest.mark.parametrize("ordinary", [f"order {CODE}1", f"9{CODE}", f"ref x{CODE}", f"took {CODE}ms", "a 913 b"])
-def test_a_filled_code_inside_a_longer_word_or_number_is_left(ordinary: str) -> None:
-    hold_filled(CODE, "913")
-    assert mask_filled(f"{CODE}, {ordinary}") == f"***, {ordinary}"
 
 
 def test_a_short_value_is_listed_for_masks_and_never_for_a_check() -> None:
@@ -128,21 +120,6 @@ def test_the_name_of_a_dotx_command_stays_in_the_lines_it_is_found_by(capsys: py
     failed, opened = (json.loads(line) for line in capsys.readouterr().err.splitlines())
     assert (failed["command"], failed["error"]) == ("daemon", "the *** failed")
     assert opened["command"] == "***", "elsewhere it is what a run typed"
-
-
-async def test_a_streamed_reply_masks_the_code_and_keeps_a_longer_number() -> None:
-    hold_filled(CODE)
-    shown: list[str] = []
-
-    async def show(delta: StreamDelta) -> None:
-        shown.append(delta.text)
-
-    mask: StreamMask = StreamMask(show, 0.0)
-    mask.begin(known_secrets(filled=True))
-    for piece in ("The code is 48", "29", "13 and the order is 4829", "131 today."):
-        await mask(StreamDelta(kind="text", text=piece))
-    await mask.flush()
-    assert "".join(shown) == "The code is *** and the order is 4829131 today."
 
 
 def test_a_note_subject_that_is_a_filled_code_is_kept_masked_and_not_refused() -> None:

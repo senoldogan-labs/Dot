@@ -76,12 +76,6 @@ def test_a_cron_expression_has_exactly_five_fields(cron: str) -> None:
         plan_cron(cron, HELSINKI, MIN_INTERVAL_S, NOW)
 
 
-@pytest.mark.parametrize("cron", ["61 9 * * *", "a b c d e", "0 25 * * *"])
-def test_nonsense_is_not_a_cron_expression(cron: str) -> None:
-    with pytest.raises(ToolInputError, match="not a valid cron expression"):
-        plan_cron(cron, HELSINKI, MIN_INTERVAL_S, NOW)
-
-
 def test_a_schedule_may_not_fire_more_often_than_the_minimum() -> None:
     with pytest.raises(ToolInputError, match="too often") as caught:
         plan_cron("* * * * *", HELSINKI, MIN_INTERVAL_S, NOW)

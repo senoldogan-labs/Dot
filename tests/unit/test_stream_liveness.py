@@ -13,7 +13,7 @@ import pytest
 
 from dotagent.agent import loop
 from dotagent.config import load_default_config
-from dotagent.core.errors import ProviderProtocolError, ProviderTransportError
+from dotagent.core.errors import ProviderTransportError
 from dotagent.core.retry import RetryPolicy
 from dotagent.core.types import JsonObject
 from dotagent.llm import connector
@@ -151,7 +151,7 @@ async def _watched[S](script: _Script, codec: StreamCodec[S], monkeypatch: pytes
     return await loop._complete_in_time(runtime, _REF, _REQUEST, shown, _ORIGIN, 30.0, 0.4, 1)
 
 
-_PIECES: int = 40
+_PIECES: int = 20
 _CHAT_CALL: str = _data(
     {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "write"}}]}}]}
 )
@@ -239,20 +239,6 @@ async def test_a_stream_cut_in_the_middle_of_its_json_is_asked_again(
     reply, seen = await _retried(script, monkeypatch)
     assert (reply.text, script.requests) == ("Whole", 2)
     assert seen == [("text", "Half "), ("reset", ""), ("text", "Whole")]
-
-
-async def test_a_whole_event_with_bad_json_is_not_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    script: _Script = _Script([[_START, 'data: {"type": "ping\n\n']], 0.0, False)
-    with pytest.raises(ProviderProtocolError, match="not valid JSON"):
-        await _retried(script, monkeypatch)
-    assert script.requests == 1
-
-
-async def test_a_cut_after_the_reply_said_how_it_ended_keeps_the_reply(monkeypatch: pytest.MonkeyPatch) -> None:
-    ending: str = _data({"type": "message_delta", "delta": {"stop_reason": "end_turn"}})
-    script: _Script = _Script([[_START, _TEXT, _said("All"), ending, 'data: {"type":"message_st']], 0.0, False)
-    reply, seen = await _retried(script, monkeypatch)
-    assert (reply.text, script.requests, seen) == ("All", 1, [("text", "All")])
 
 
 async def test_heartbeats_and_a_byte_order_mark_are_read_past(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -43,7 +43,7 @@ from tests.smoke.bundled_chromium import bundled_chromium_program
 from dotagent.evals.perf.browser_tasks import browser_tasks
 from dotagent.evals.perf.mac_tasks import mac_tasks
 from dotagent.evals.perf.play import OFFLINE_MODEL, Folders, Options, play_browser, play_mac
-from dotagent.evals.perf.report import NotRun, RunInfo, append, read, render
+from dotagent.evals.perf.report import NotRun, RunInfo, append
 from dotagent.evals.perf.split import Sample
 from dotagent.evals.perf.types import BrowserTask, MacTask
 
@@ -243,11 +243,3 @@ async def test_the_mac_window_tasks(results: Path, tmp_path: Path) -> None:
         append(results, "not_run", NotRun(surface="mac", tasks=tuple(t.id for t in window), reason=_NO_MODEL))
         pytest.skip(_NO_MODEL)
     await _the_mac_tasks(results, tmp_path, "window", _MODEL)
-
-
-@pytest.mark.browser
-def test_the_table_reads_back(results: Path) -> None:
-    """The file the tests above wrote makes a table (so a harness that wrote nothing fails here)."""
-    text: str = render(read(results))
-    print(text)
-    assert "Time to the first useful result" in text

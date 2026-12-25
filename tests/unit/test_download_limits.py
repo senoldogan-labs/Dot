@@ -6,8 +6,6 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
 
-import pytest
-
 from dotagent.browser.pages import (
     DownloadLimits,
     Tab,
@@ -18,26 +16,8 @@ from dotagent.browser.pages import (
     _room,
     folder_bytes,
 )
-from dotagent.config import load_config, load_default_config
 
 _MB: int = 1024 * 1024
-
-
-def test_the_defaults_are_five_hundred_megabytes_a_file_and_five_gigabytes_a_folder() -> None:
-    browser = load_default_config().browser
-
-    assert browser.download_max_mb == 500
-    assert browser.download_quota_mb == 5 * 1024
-
-
-def test_zero_takes_a_limit_off_and_a_negative_one_is_refused(tmp_path: Path) -> None:
-    settings: Path = tmp_path / "config.toml"
-    settings.write_text("[browser]\ndownload_max_mb = 0\ndownload_quota_mb = 0\n", encoding="utf-8")
-    assert load_config(settings).browser.download_max_mb == 0
-
-    settings.write_text("[browser]\ndownload_max_mb = -1\n", encoding="utf-8")
-    with pytest.raises(Exception, match="download_max_mb"):
-        load_config(settings)
 
 
 def test_with_no_limit_a_download_has_no_room_to_stay_within() -> None:

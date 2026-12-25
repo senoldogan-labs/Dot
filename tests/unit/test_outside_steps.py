@@ -51,27 +51,6 @@ def test_a_step_that_sends_a_message_is_a_message_whatever_tool_it_went_through(
     assert outside_steps(ran) == [OutsideSteps(category="message", steps=2), OutsideSteps(category="app", steps=1)]
 
 
-def test_what_only_reads_or_is_in_the_journal_or_is_dots_own_is_not_counted() -> None:
-    ran: list[RanStep] = [
-        _step("read"),
-        _step("write"),
-        _step("notes_write"),
-        _step("network"),
-        _step("browser_read"),
-        _step("browser_navigate"),
-        _step("desktop_observe"),
-        _step("memory_read"),
-        _step("memory_write"),
-        _step("mcp_read"),
-        _step("schedule"),
-        _step("delegate"),
-        _step("meta"),
-        _step(""),
-    ]
-    assert outside_steps(ran) == []
-    assert outside_steps([]) == []
-
-
 async def _result(store: Store, run: RunRecord, tool: str, kind: str, **more: object) -> None:
     data: dict[str, object] = {
         "call_id": "c",

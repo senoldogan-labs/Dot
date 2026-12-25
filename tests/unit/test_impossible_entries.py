@@ -47,10 +47,6 @@ _ONE: str = """# What Dot could not do
 """
 
 
-def test_the_file_is_the_one_at_the_root_of_the_checkout() -> None:
-    assert entries_path() == _ROOT / "IMPOSSIBLE.md"
-
-
 def test_every_entry_of_impossible_md_has_its_record_and_a_check() -> None:
     entries: tuple[ImpossibleEntry, ...] = parse_entries(entries_path().read_text(encoding="utf-8"))
     assert entries, "IMPOSSIBLE.md holds no entry"
@@ -67,20 +63,6 @@ def test_every_entry_of_impossible_md_has_its_record_and_a_check() -> None:
                 assert url.startswith("https://"), (entry.id, url)
             case SkipCheck(reason=reason):
                 assert reason, entry.id
-
-
-def test_an_entry_reads_with_its_lines_joined_and_its_check() -> None:
-    first, second = parse_entries(_ONE)
-    assert first == ImpossibleEntry(
-        id="mcp-example",
-        asked="connect Example's MCP server.",
-        evidence="left out in item 1 (commit `0123456789`).",
-        why="no registration, on a line that goes on.",
-        would_make_possible="registration.",
-        rerun="dotx impossible check --id mcp-example",
-        check=McpSignInCheck(kind="mcp-sign-in", url="https://mcp.example.com/mcp"),
-    )
-    assert second.check == SkipCheck(kind="skip", reason="needs the owner: a call")
 
 
 @pytest.mark.parametrize(

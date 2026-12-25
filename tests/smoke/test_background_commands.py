@@ -24,7 +24,7 @@ import pytest_asyncio
 from dotagent.agent.manager import BACKGROUND_SOURCE, QUEUE_CHANGED_EVENT, TERMINALS_CHANGED_EVENT, RunManager
 from dotagent.config import load_default_config
 from dotagent.core.errors import RunConflict
-from dotagent.core.paths import failsafe_path
+from dotagent.core.paths import failsafe_path, workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -44,11 +44,14 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 GOAL: str = "Run the long check and tell me how it went."
 WAIT_S: float = 30.0
 TOKEN: str = "background-test-token"
-# A command that outlives the run that opens it: the open waits 2 s for its first output, and the run ends after it.
-_SHORT: str = "sleep 4; echo mark-$((40 + 2))"
+# A command that works until the test lets it end (:func:`_let_it_end`), so it outlives whatever the test waits for,
+# however slow the machine is. It prints at once: the call that opens it waits for a first output.
+_SHORT: str = "echo begun; while [ ! -f go ]; do sleep 0.05; done; echo mark-$((40 + 2))"
+# How long a test waits to see that something does not happen: what would happen comes at once.
+_QUIET_S: float = 0.5
 # What it prints, which the message of its end does not carry.
 _PRINTED: str = "mark-42"
-_LONG: str = "sleep 30"
+_LONG: str = "echo begun; sleep 30"
 _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 _FINISH: ScriptedTurn = ScriptedTurn(
     text="", calls=(ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),)
@@ -139,6 +142,18 @@ async def _ended(manager: RunManager, run_id: str) -> RunRecord:
         return await manager.wait(run_id)
 
 
+async def _let_it_end() -> None:
+    """The command ``_SHORT`` ends now: the file it waits for is there, in the workspace it runs in."""
+    await asyncio.to_thread((workspace_dir() / "go").touch)
+
+
+async def _asked(model: "_Recording", times: int) -> None:
+    """Wait until the model was asked ``times`` times: the step after the one before is under way."""
+    async with asyncio.timeout(WAIT_S):
+        while len(model.asked) < times:  # noqa: ASYNC110 - the model's list has nothing to wait on
+            await asyncio.sleep(0.02)
+
+
 async def _started(changes: asyncio.Queue[EventRecord], runtime: Runtime, run: RunRecord) -> RunRecord:
     """The run the chat of ``run`` started from its queue after it."""
     async with asyncio.timeout(WAIT_S):
@@ -165,6 +180,7 @@ async def test_a_command_in_the_background_outlives_its_run_and_its_end_starts_t
         # The run has ended, and its command runs on.
         [session] = runtime.terminals.sessions(first.thread_id)
         assert (session.command, session.background, session.ended) == (_SHORT, True, False)
+        await _let_it_end()
         told: RunRecord = await _started(changes, runtime, first)
         assert told.source == BACKGROUND_SOURCE
         said, then = told.goal.split("\n", 1)
@@ -350,7 +366,7 @@ async def test_a_command_the_run_read_to_its_end_tells_the_chat_nothing(
     more, in no message of its queue and in no run started for it (item 427)."""
     release: Path = tmp_path / "release"
     model: _Recording = _Recording(
-        _PROVIDER, [_open(f"{_gate(release)}; echo mark-$((40 + 2))"), _read("t1", 20.0), _FINISH, _FINISH]
+        _PROVIDER, [_open(f"echo begun; {_gate(release)}; echo mark-$((40 + 2))"), _read("t1", 20.0), _FINISH, _FINISH]
     )
     async with (
         _session(login_env, model) as (runtime, manager),
@@ -364,8 +380,8 @@ async def test_a_command_the_run_read_to_its_end_tells_the_chat_nothing(
         # It read the command's end: the exit, and the closing of the session.
         events = await runtime.store.events_of_kind(run.id, "tool_result", 10)
         assert any("the program ended with exit 0" in str(event.data) for event in events), [e.data for e in events]
-        # The chat was told nothing, however long it is waited for: no run started from it.
-        await asyncio.sleep(3.0)
+        # The chat was told nothing: no run started from it.
+        await asyncio.sleep(_QUIET_S)
         assert await runtime.store.list_queued(run.thread_id) == []
         started: list[object] = []
         while not changes.empty():
@@ -393,6 +409,8 @@ async def test_a_run_at_work_when_its_command_ends_is_told_at_its_next_step_and_
     ):
         run: RunRecord = await _start(manager)
         held.append(await _session_of(runtime, run))
+        await _asked(model, 2)
+        await _let_it_end()
         assert (await _ended(manager, run.id)).status == "done"
         # The step before the command ended knows nothing of it; the step after it opens with the note.
         [opening, working, after] = model.asked
@@ -409,7 +427,7 @@ async def test_a_run_at_work_when_its_command_ends_is_told_at_its_next_step_and_
         [session] = runtime.terminals.sessions(run.thread_id)
         assert (session.exit_status, session.told, session.closing) == (0, True, False)
         # No run follows it, and the end is not told again.
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(_QUIET_S)
         assert [r.id for r in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
 
 
@@ -428,7 +446,7 @@ async def test_the_end_of_a_command_in_the_last_step_of_a_run_starts_the_run_tha
             ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),
         ),
     )
-    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_SHORT), last, _FINISH])
+    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), last, _FINISH])
     async with (
         _session(login_env, model) as (runtime, manager),
         _heard(runtime, QUEUE_CHANGED_EVENT) as changes,
@@ -438,6 +456,8 @@ async def test_the_end_of_a_command_in_the_last_step_of_a_run_starts_the_run_tha
     ):
         first: RunRecord = await _start(manager)
         held.append(await _session_of(runtime, first))
+        await _asked(model, 2)
+        await _let_it_end()
         ended: RunRecord = await _ended(manager, first.id)
         assert ended.status == "done" and ended.finished_at is not None
         told: RunRecord = await _started(changes, runtime, first)
@@ -461,10 +481,12 @@ async def test_a_stop_after_the_end_of_a_command_holds_no_queue_and_the_next_run
         _nothing_queued(runtime),
     ):
         run: RunRecord = await _start(manager)
+        await _asked(model, 2)
+        await _let_it_end()
         session: TerminalSession = await _command_ended(runtime, changes, run)
         manager.cancel(run.id)
         assert (await _ended(manager, run.id)).status == "cancelled"
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(_QUIET_S)
         assert await runtime.store.list_queued(run.thread_id) == []
         assert not await runtime.store.queue_held(run.thread_id)
         assert [r.id for r in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
@@ -518,8 +540,9 @@ async def test_a_command_that_ends_after_the_owner_stopped_the_chat_starts_no_ru
         held.append(session)
         manager.cancel(run.id)
         assert (await _ended(manager, run.id)).status == "cancelled"
+        await _let_it_end()
         await _command_over(session)
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(_QUIET_S)
         assert [r.id for r in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
         assert session.told is False and not await runtime.store.queue_held(run.thread_id)
         owners: RunRecord = await _message(manager, run.thread_id)
@@ -545,7 +568,7 @@ async def test_the_end_of_a_command_starts_no_run_while_the_emergency_stop_is_en
             ScriptedCall(tool="finish", arguments={"answer": "Done.", "success": True}),
         ),
     )
-    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_SHORT), last, _FINISH])
+    model: _Recording = _Recording(_PROVIDER, [_open(_SHORT), last, _FINISH])
     async with (
         _session(login_env, model) as (runtime, manager),
         _nothing_queued(runtime),
@@ -559,9 +582,11 @@ async def test_the_end_of_a_command_starts_no_run_while_the_emergency_stop_is_en
         session: TerminalSession = await _command_at_work(runtime, first)
         held.append(session)
         await asyncio.to_thread(failsafe_path().touch)
+        await _asked(model, 2)
+        await _let_it_end()
         assert (await _ended(manager, first.id)).status == "done"
         await _command_over(session)
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(_QUIET_S)
         assert [r.id for r in await runtime.store.list_runs(10, first.thread_id)] == [first.id]
         assert session.told is False
 
@@ -583,7 +608,7 @@ async def test_a_command_closed_while_the_chat_is_being_told_tells_it_nothing(
     by a read of its end, the owner's Stop or the run's own ``terminal_close``: nothing is left to tell, and no run
     starts for it (item 437)."""
     release: Path = tmp_path / "release"
-    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(_gate(release)), _FINISH, _FINISH])
+    model: ScriptedProvider = ScriptedProvider(_PROVIDER, [_open(f"echo begun; {_gate(release)}"), _FINISH, _FINISH])
     async with _session(login_env, model) as (runtime, manager), _nothing_queued(runtime):
         held = runtime.store.queue_held
         arrived: asyncio.Event = asyncio.Event()
@@ -606,7 +631,7 @@ async def test_a_command_closed_while_the_chat_is_being_told_tells_it_nothing(
                 await arrived.wait()
             await runtime.terminals.close(first.thread_id, "t1")
             proceed.set()
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(_QUIET_S)
         finally:
             runtime.store.queue_held = held  # type: ignore[method-assign]
             proceed.set()
@@ -627,12 +652,13 @@ async def test_a_run_that_started_first_is_left_to_tell_the_end_at_its_first_ste
 
         first: RunRecord = await _start(manager)
         assert (await _ended(manager, first.id)).status == "done"
-        # The command ends two seconds after the run did: the start is refused before it does.
+        # The start is refused from before the command ends.
         manager.start_picked = refused  # type: ignore[method-assign]
         try:
+            await _let_it_end()
             async with asyncio.timeout(WAIT_S):
                 await beaten.wait()
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(_QUIET_S)
         finally:
             manager.start_picked = started  # type: ignore[method-assign]
         [session] = runtime.terminals.sessions(first.thread_id)
@@ -664,6 +690,6 @@ async def test_a_chats_sessions_are_listed_and_one_stopped_by_hand_tells_nothing
             assert again.status_code == 404, again.text
             assert (await client.get("/api/threads/thread_nobody/terminals")).status_code == 404
         # A command stopped by hand tells nothing: no run follows, and the chat's queue stays empty.
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(_QUIET_S)
         assert [run.id for run in await runtime.store.list_runs(10, first.thread_id)] == [first.id]
         assert await runtime.store.list_queued(first.thread_id) == []

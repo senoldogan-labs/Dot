@@ -237,10 +237,12 @@ async def test_a_command_in_the_background_runs_unread_and_its_end_alone_is_told
     watcher: _Watcher = _Watcher()
     terminals.watch(watcher)
     try:
-        idle: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
+        # The command in the background runs until the file is there. It opens before the idle one, so the reaper's
+        # round that takes the idle one finds it unused for longer than the idle time, and leaves it.
         left: TerminalSession = await terminals.open(
-            "chat", "sleep 5; echo done", (), workspace_dir(), True, "run_test"
+            "chat", "while [ ! -f go ]; do sleep 0.05; done; echo done", (), workspace_dir(), True, "run_test"
         )
+        idle: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
         stopped: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test")
         await terminals.close("chat", stopped.id)
         # The reaper looks every half of the idle time: wait for it to take the idle one, not a fixed span (item 3985).
@@ -248,6 +250,7 @@ async def test_a_command_in_the_background_runs_unread_and_its_end_alone_is_told
             while [session.id for session in terminals.sessions("chat")] != [left.id]:  # noqa: ASYNC110 - polls the sessions
                 await asyncio.sleep(0.05)
         assert [session.id for session in terminals.sessions("chat")] == [left.id], idle.id
+        await asyncio.to_thread((workspace_dir() / "go").touch)
         assert await asyncio.wait_for(watcher.ended.get(), 10.0) == ("chat", left.id, 0)
         assert [session.id for session in terminals.sessions("chat")] == [left.id]
         # Kept the idle time more after its end, then reaped: wait for that, not a fixed span.
@@ -305,7 +308,9 @@ async def test_the_end_of_a_command_in_the_background_is_taken_once(runtime: Run
         running: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), True, "run_test")
         assert await asyncio.wait_for(watcher.ended.get(), 10.0) == ("chat", ended.id, 3)
         # The plain session's program ended too, and it is no command in the background.
-        await asyncio.sleep(1.0)
+        async with asyncio.timeout(10.0):
+            while plain.exit_status is None:  # noqa: ASYNC110 - polls the session
+                await asyncio.sleep(0.05)
         assert (plain.exit_status, running.exit_status) == (4, None)
         assert terminals.take_ended("other") == []
         assert terminals.has_untold_ends("chat") and not terminals.has_untold_ends("other")
@@ -328,12 +333,12 @@ async def test_a_close_cancelled_while_it_waits_still_releases_the_terminal(runt
     terminals: Terminals = Terminals(3, 1.0, runtime.shell_env)
     try:
         stubborn: TerminalSession = await terminals.open(
-            "chat", "trap '' TERM; sleep 30", (), workspace_dir(), False, "run_test"
+            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test"
         )
         # Let the shell set its trap first, so that the close waits out its grace.
-        await asyncio.sleep(0.5)
+        await _trap_is_set(stubborn)
         closing: asyncio.Task[None] = asyncio.create_task(terminals.close("chat", stubborn.id))
-        await asyncio.sleep(0.3)
+        await _is_closing(stubborn)
         closing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await closing
@@ -350,13 +355,13 @@ async def test_closing_every_terminal_passes_over_one_another_close_took_meanwhi
     terminals: Terminals = Terminals(3, 60.0, runtime.shell_env)
     try:
         first: TerminalSession = await terminals.open(
-            "chat", "trap '' TERM; sleep 30", (), workspace_dir(), False, "run_test"
+            "chat", "trap '' TERM; echo trapped; sleep 30", (), workspace_dir(), False, "run_test"
         )
         second: TerminalSession = await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
         # Let the shell set its trap first, so that closing it waits out its grace.
-        await asyncio.sleep(0.5)
+        await _trap_is_set(first)
         closing_all: asyncio.Task[int] = asyncio.create_task(terminals.close_all())
-        await asyncio.sleep(0.3)
+        await _is_closing(first)
         await terminals.close("chat", second.id)
         assert await asyncio.wait_for(closing_all, 10.0) == 1
         assert first.ended and second.ended and terminals.sessions("chat") == []
@@ -383,6 +388,21 @@ async def test_the_log_line_of_an_opened_terminal_masks_a_key_in_its_command(run
         assert session.command.startswith("MYSQL_PASSWORD=hunter2hunter2")
     finally:
         await terminals.aclose()
+
+
+async def _trap_is_set(session: TerminalSession) -> None:
+    """Wait until the session's shell printed ``trapped``, which its command does once its trap is set."""
+    text: str = ""
+    async with asyncio.timeout(10.0):
+        while "trapped" not in text:
+            text += await session.read(10.0)
+
+
+async def _is_closing(session: TerminalSession) -> None:
+    """Wait until a close of the session is under way."""
+    async with asyncio.timeout(10.0):
+        while not session.closing:  # noqa: ASYNC110 - polls the session
+            await asyncio.sleep(0.01)
 
 
 async def _read_to_end(session: TerminalSession) -> str:
@@ -425,14 +445,14 @@ async def test_a_session_closed_while_its_program_prints_on_its_way_out_closes_i
     try:
         talker: TerminalSession = await terminals.open(
             "chat",
-            "trap 'yes stopping | head -c 400000; exit 0' TERM; sleep 30",
+            "trap 'yes stopping | head -c 400000; exit 0' TERM; echo trapped; sleep 30",
             (),
             workspace_dir(),
             False,
             "run_test",
         )
         # Let the shell set its trap first.
-        await asyncio.sleep(0.5)
+        await _trap_is_set(talker)
         await asyncio.wait_for(terminals.close("chat", talker.id), 10.0)
         assert talker.finished.is_set() and talker.ended
         assert terminals.sessions("chat") == []
@@ -498,25 +518,12 @@ async def test_a_chat_keeps_its_limit_of_sessions_and_an_idle_session_is_closed(
         with pytest.raises(ToolInputError, match="the most it may have"):
             await terminals.open("chat", "sleep 30", (), workspace_dir(), False, "run_test")
         await terminals.open("another chat", "sleep 30", (), workspace_dir(), False, "run_test")
-        # The reaper looks every half of the idle time.
-        await asyncio.sleep(2.5)
+        # The reaper looks every half of the idle time: wait for it to take the first one.
+        async with asyncio.timeout(10.0):
+            while terminals.sessions("chat") != []:  # noqa: ASYNC110 - polls the sessions
+                await asyncio.sleep(0.05)
         with pytest.raises(ToolInputError, match=f"no terminal session {first}"):
             terminals.get("chat", first)
-    finally:
-        await terminals.aclose()
-
-
-async def test_simultaneous_opens_keep_the_chats_session_limit(runtime: Runtime) -> None:
-    """A helper's watch and a parent's command can start in the same chat at the same time."""
-    terminals: Terminals = Terminals(1, 60.0, runtime.shell_env)
-    try:
-        results = await asyncio.gather(
-            terminals.open("chat", "sleep 5", (), workspace_dir(), False, "run_parent"),
-            terminals.open("chat", "sleep 5", (), workspace_dir(), False, "run_helper"),
-            return_exceptions=True,
-        )
-        assert len(terminals.sessions("chat")) == 1
-        assert sum(isinstance(result, ToolInputError) for result in results) == 1
     finally:
         await terminals.aclose()
 

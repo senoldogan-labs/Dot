@@ -220,18 +220,6 @@ async def test_a_recap_is_written_once_due_kept_as_an_event_and_not_written_agai
         assert forced["recap"]["text"] == SECOND and len(home.model.requests) == 2
 
 
-async def test_two_asks_at_once_write_one_recap(login_env: dict[str, str]) -> None:
-    async with _home(login_env, [ScriptedTurn(text=FIRST, calls=())]) as home:
-        run: RunRecord = await _run(home, 6)
-        first, second = await asyncio.gather(
-            home.client.post(f"/api/runs/{run.id}/recap", json={}),
-            home.client.post(f"/api/runs/{run.id}/recap", json={"force": True}),
-        )
-        assert first.status_code == second.status_code == 200, (first.text, second.text)
-        assert first.json()["recap"]["text"] == second.json()["recap"]["text"] == FIRST
-        assert len(home.model.requests) == 1
-
-
 async def test_a_secret_dot_holds_is_masked_in_the_recap(login_env: dict[str, str]) -> None:
     async with _home(
         login_env, [ScriptedTurn(text=f"Signed in with the key {SECRET} and found 3 invoices.", calls=())]

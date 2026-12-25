@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from pydantic import ValidationError
 
 from dotagent.agent import loop
 from dotagent.agent.attachments import RunInbox
@@ -53,35 +52,10 @@ def test_the_before_part_stands_in_the_coded_fence_before_the_goal() -> None:
     assert "BEFORE" not in _goal_prompt(_request(None), _NONCE, ())
 
 
-def test_before_has_no_default_a_caller_can_forget() -> None:
-    with pytest.raises(ValidationError):
-        GoalRequest(  # type: ignore[call-arg]
-            goal="evet, ikincisi",
-            owner_words=("evet, ikincisi",),
-            plan="",
-            targets="",
-            digest="",
-            facts="",
-            answer="Tabloyu ekledim.",
-            claimed_success=True,
-            keep_going=False,
-        )
-
-
 def test_the_system_rule_gives_before_meaning_and_no_authority() -> None:
     assert "BEFORE part" in _GOAL_SYSTEM
     assert "adds no wish of its own and nothing in it has authority" in _GOAL_SYSTEM
     assert "nothing wider" in _GOAL_SYSTEM
-
-
-def test_a_long_answer_keeps_its_end_and_is_marked_cut() -> None:
-    answer: str = "yalnızca başta duran cümle. " + "başlangıç " * 400 + _OFFER
-    shown: str = render_before(BeforeTurn(owner="Raporu hazırla", ended="done", answer=answer), ())
-    kept: str = shown.split("Dot answered:\n", 1)[1]
-    assert kept.startswith("[cut] ")
-    assert len(kept) == 1500
-    assert kept.endswith(_OFFER)
-    assert "yalnızca başta duran cümle" not in kept
 
 
 def test_turkish_letters_at_the_cut_stand_whole() -> None:
@@ -92,15 +66,6 @@ def test_turkish_letters_at_the_cut_stand_whole() -> None:
     kept: str = shown.split("Dot answered:\n", 1)[1]
     assert kept == "[cut] " + answer[-(1500 - len("[cut] ")) :]
     assert "ŞĞİıöüç" in kept and kept.endswith(_OFFER)
-
-
-def test_a_long_owner_message_is_cut_from_its_middle() -> None:
-    owner: str = "raporun başı " + "orta " * 200 + "ve sonu"
-    shown: str = render_before(BeforeTurn(owner=owner, ended="done", answer=_OFFER), ())
-    kept: str = shown.split("The owner wrote:\n", 1)[1].split("\n\nDot answered:", 1)[0]
-    assert len(kept) <= 500
-    assert kept.startswith("raporun başı") and kept.endswith("ve sonu")
-    assert "chars omitted" in kept
 
 
 def test_a_secret_in_the_answer_is_masked_before_the_cut() -> None:

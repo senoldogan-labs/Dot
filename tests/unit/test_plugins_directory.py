@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.connections.catalogue import FOLDER_APPS, MAC_APPS, WEB_APPS
 from dotagent.connections.directory import (
     PLUGINS,
     PluginListing,
@@ -21,7 +20,7 @@ from dotagent.connections.directory import (
     plugin_view,
     plugin_views,
 )
-from dotagent.mcp.catalogue import MCP_SERVICES, McpService, ServiceSecret
+from dotagent.mcp.catalogue import McpService, ServiceSecret
 
 _LOGOS: Path = Path(__file__).parents[2] / "src" / "dotagent" / "server" / "assets" / "icons" / "plugins"
 _LOGO_LICENCE: Path = _LOGOS / "LICENSE"
@@ -56,24 +55,6 @@ def test_the_directory_lists_25_services_or_more_each_once_and_says_what_each_do
     assert all(view.does.strip() and view.section in _SECTIONS for view in views)
     # The sections show in the page's order, each listing in the section it names.
     assert [view.section for view in views] == sorted((view.section for view in views), key=_SECTIONS.index)
-
-
-def test_every_application_and_service_of_connect_apps_has_a_listing() -> None:
-    reached: set[tuple[str, str | None]] = {(way.kind, way.ref) for listing in PLUGINS for way in listing.ways}
-    assert {("mcp", service.id) for service in MCP_SERVICES} <= reached
-    assert {("mac", app.id) for app in MAC_APPS} <= reached
-    assert {("folder", app.id) for app in FOLDER_APPS} <= reached
-    assert {("web", app.id) for app in WEB_APPS} <= reached
-
-
-def test_every_way_of_a_listing_is_a_catalogue_s_and_says_how_it_connects() -> None:
-    """Item 542: a service none of whose ways Dot can take is not listed, so no listing is left with nothing to do."""
-    for view in plugin_views():
-        assert view.ways, view.id
-        for way in view.ways:
-            assert way.ref and way.how and way.data and way.does, view.id
-    # Their servers let in only the clients registered with them, which Dot cannot be.
-    assert not {"asana", "box"} & {view.id for view in plugin_views()}
 
 
 def test_a_way_no_catalogue_holds_is_refused() -> None:

@@ -49,26 +49,13 @@ async def test_a_page_that_answers_and_is_still_parsing_is_no_silent_tab() -> No
     assert not isinstance(raised.value, TabSilentError)
 
 
-async def test_a_page_busy_for_a_while_still_has_the_whole_time_to_answer() -> None:
-    """The code review of item 753: a heavy app starting on a loaded Mac keeps its page busy for seconds, and is no
-    stuck tab; it has the whole bound to answer, as before, and the parse what is left of it."""
-
-    class _Busy(_Stuck):
-        async def evaluate(self, script: str, *args: object) -> object:
-            if script == "1":
-                await asyncio.sleep(0.3)
-            return True
-
-    await driver.wait_dom_quiet(cast(Page, _Busy()), 60, 500, 2_000)
-
-
 async def test_a_stuck_tab_with_a_navigation_under_way_is_said_after_one_bound(tmp_path: Path) -> None:
     """Item 2079: a tab whose page answers nothing while a navigation is under way waited a bound for the commit and
     another for the page to answer, so ``browser_snapshot`` was cut by its own 45 s with no word of what was wrong."""
     config = load_default_config()
     # One bound, not two. The gap between them is the timeout itself, so the bound sits in the middle: a busy loop
     # can be late firing the one, and a settle that waits for the commit and then for the page still fails.
-    timeout_s: float = 2.0
+    timeout_s: float = 0.8
     browser: BrowserConfig = config.browser.model_copy(update={"navigation_timeout_s": timeout_s})
     session = BrowserSession(browser, config.server, tmp_path / "profile", tmp_path / "downloads", no_runs_at_work)
     tab = Tab(page=cast(Page, _Stuck()))

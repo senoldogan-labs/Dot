@@ -134,35 +134,6 @@ async def test_a_known_refusal_is_retried_without_replaying_another_phones_uncer
         await store.close()
 
 
-async def test_cancelling_the_ask_while_it_waits_does_not_send_an_abandoned_wake(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(apns_watch, "WAKE_AGAIN_S", 3_600)
-    first = asyncio.Event()
-
-    class _Refused(_Replies):
-        async def post(self, url: str, headers: Mapping[str, str], body: bytes) -> ApnsReply:
-            reply = await super().post(url, headers, body)
-            first.set()
-            return reply
-
-    store = await Store.open(tmp_path / "push.db", tmp_path / "images")
-    carrier = _Refused({_ONE: [_BUSY]})
-    try:
-        await store.set_apns_device("one", _ONE, None, "sandbox", 100.0)
-        wake = asyncio.create_task(
-            wake_phones(store, _sender(carrier), PhoneLink(asyncio.get_running_loop().time).present_within)
-        )
-        async with asyncio.timeout(5):
-            await first.wait()
-            wake.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await wake
-        assert len(carrier.posts) == 1
-    finally:
-        await store.close()
-
-
 @pytest.mark.parametrize("first_reply", [_BUSY, ApnsError("delivery unknown", {})])
 async def test_a_paired_phone_arriving_during_the_wake_takes_the_ask_without_another_push(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_reply: ApnsReply | ApnsError

@@ -36,7 +36,15 @@ runs:
           OPENSSL_DIR="$(brew --prefix openssl@3)"
           export OPENSSL_DIR
         fi
-        uv sync --frozen
+        # A download that failed is asked for again: what came before it is kept (item 4239).
+        for attempt in 1 2 3; do
+          if uv sync --frozen; then
+            exit 0
+          fi
+          echo "uv sync failed, attempt $attempt of 3"
+          sleep $((attempt * 5))
+        done
+        exit 1
     # The archive's own checksum, from the same release. Brew is not asked: it updates itself first, which some
     # runs spent a minute on, for a binary that does not change.
     - name: Ripgrep cache

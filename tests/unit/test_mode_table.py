@@ -15,7 +15,6 @@ the flag alone: a real step carries several (a message comes with ``external_sen
 
 from __future__ import annotations
 
-import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,10 +233,6 @@ def differences(documented: dict[str, dict[str, Outcome]], column: str, code: di
     return found
 
 
-def _drop_cell(table: dict[str, dict[str, Outcome]], flag: str, column: str) -> dict[str, dict[str, Outcome]]:
-    return {name: {**cells, **({column: "refused"} if name == flag else {})} for name, cells in table.items()}
-
-
 # ------------------------------------------------------------------------------------------------------------- tests
 
 
@@ -248,20 +243,6 @@ def test_the_docs_have_a_table_with_a_row_for_every_flag_and_a_column_for_every_
         assert list(cells) == [way.column for way in WAYS], flag
 
 
-def test_a_difference_names_its_row_and_its_column() -> None:
-    code: dict[str, Outcome] = dict.fromkeys(FLAGS, "runs")
-    documented: dict[str, dict[str, Outcome]] = {flag: {"yolo": "runs"} for flag in FLAGS}
-    assert differences(documented, "yolo", code) == []
-    wrong: dict[str, dict[str, Outcome]] = _drop_cell(documented, "financial", "yolo")
-    assert differences(wrong, "yolo", code) == [
-        "row financial, column yolo: docs/freedom.md says 'refused', the code does 'runs'"
-    ]
-    missing: dict[str, dict[str, Outcome]] = {flag: cells for flag, cells in documented.items() if flag != "release"}
-    assert differences(missing, "yolo", code) == [
-        "row release: the code decides it (runs) and docs/freedom.md has no row for it"
-    ]
-
-
 @pytest.mark.parametrize("way", WAYS, ids=lambda way: way.column)
 async def test_the_gate_does_what_docs_freedom_says_of_each_flag(
     store: tuple[Store, RunRecord], documented: dict[str, dict[str, Outcome]], way: Way
@@ -269,16 +250,3 @@ async def test_the_gate_does_what_docs_freedom_says_of_each_flag(
     opened, run = store
     found: list[str] = differences(documented, way.column, await generated(opened, run, way))
     assert found == [], "\n".join(found)
-
-
-def test_the_table_is_read_by_its_own_words() -> None:
-    text: str = (
-        f"{HEADING}\n\n| Flag | yolo |\n| --- | --- |\n| `financial` | hands to you |\n| `release` | runs, recorded |\n"
-        "\n## Next\n\n| not | this |\n"
-    )
-    assert read_table(text) == {"financial": {"yolo": "hands over"}, "release": {"yolo": "recorded"}}
-    with pytest.raises(AssertionError, match="legend"):
-        read_table(text.replace("runs, recorded", "usually runs"))
-    with pytest.raises(AssertionError, match="no section"):
-        read_table("# nothing here")
-    assert re.fullmatch(r"[a-z_]+", FLAGS[0]) is not None

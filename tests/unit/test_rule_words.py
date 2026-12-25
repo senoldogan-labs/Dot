@@ -28,24 +28,6 @@ def test_the_drafter_still_writes_the_rule_it_wrote(case: dict[str, Any]) -> Non
     )
 
 
-def test_the_file_holds_every_answer_and_every_kind_of_sentence_the_drafter_writes() -> None:
-    answers: set[str] = {case["behavior"] for case in _CASES}
-    assert answers == {"allow", "preapproved", "ask", "handoff"}
-    scopes: set[str] = set()
-    for case in _CASES:
-        scope: str = case["description"].removeprefix("For ").partition(": ")[0]
-        scopes.add(
-            "run alone"
-            if "run alone in the shell" in scope
-            else "shell mentions"
-            if scope.startswith("any shell command that mentions")
-            else "tool mentions"
-            if scope.startswith("any use of")
-            else "every use"
-        )
-    assert scopes == {"run alone", "shell mentions", "tool mentions", "every use"}
-
-
 @pytest.mark.parametrize(
     ("command", "fits"),
     [

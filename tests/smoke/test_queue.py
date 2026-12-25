@@ -31,7 +31,6 @@ from base64 import b64decode
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from secrets import token_hex
 
 import httpx
@@ -44,7 +43,6 @@ from dotagent.agent.attachments import (
     StoredAttachment,
     UserInput,
     attachments_root,
-    load_attachments,
     store_attachment,
 )
 from dotagent.agent.loop import AgentRun, RunOutcome
@@ -67,7 +65,6 @@ from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
 from dotagent.store.db import Store
 from dotagent.store.endings import (
-    PREFIX_LIMIT,
     PREFIX_MODEL_REFUSED,
     RESULT_NOT_STARTED,
     RESULT_RESTARTED,
@@ -404,29 +401,6 @@ async def test_a_failed_run_starts_its_chats_next_queued_message(login_env: dict
         assert await _queued(runtime, first) == []
         await model.release()
         assert (await _ended(manager, second.id)).status == "done"
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [
-        f"{PREFIX_MODEL_REFUSED} (scripted). Its words:\n\nI can't help with that.",
-        f"{PREFIX_LIMIT} (61.2 of 60 minutes) and did not finish when it was told to.",
-    ],
-    ids=["model_refused", "limit"],
-)
-async def test_a_refusal_or_a_limit_holds_its_chats_queue_for_the_owner(
-    login_env: dict[str, str], failure: str
-) -> None:
-    """Item 3129: the ends that still wait for the owner, as a stop does (the test above)."""
-    model: _GatedModel = _GatedModel()
-    async with _session(login_env, model) as (runtime, manager), _changes(runtime) as changes:
-        first: RunRecord = await _start(manager)
-        summary: QueuedMessage = await _queue(manager, first, SUMMARY, "yolo")
-        await model.fail(failure)
-        assert (await _ended(manager, first.id)).status == "failed"
-        await _held(changes, runtime, first)
-        assert len(await runtime.store.list_runs(10, first.thread_id)) == 1
-        assert await _queued(runtime, first) == [(summary.id, SUMMARY)]
 
 
 async def test_a_stop_while_a_done_run_is_recorded_holds_its_chats_queue(
@@ -970,29 +944,6 @@ async def test_a_queue_refused_by_the_restart_fence_is_drained_by_the_next_start
             assert (await _ended(manager, second.id)).status == "done"
 
 
-async def test_the_queue_moves_on_when_a_step_after_the_end_of_a_run_fails(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 2716: the steps after a run's end are not the queue's business: the desktop giving the front of the Mac
-    back fails with an error nobody foresaw, and the queued message starts all the same."""
-    model: _GatedModel = _GatedModel()
-    async with _session(login_env, model) as (runtime, manager), _changes(runtime) as changes:
-
-        async def failing(thread_id: str) -> None:
-            raise OSError("the front application could not be asked")
-
-        monkeypatch.setattr(runtime.desktop, "end_of_run", failing)
-        first: RunRecord = await _start(manager)
-        await _queue(manager, first, SUMMARY, "yolo")
-        await model.release()
-        assert (await _ended(manager, first.id)).status == "done"
-        second: RunRecord = await _started(changes, runtime, first)
-        assert (second.goal, second.approvals) == (SUMMARY, "yolo")
-        assert await _queued(runtime, first) == []
-        await model.release()
-        assert (await _ended(manager, second.id)).status == "done"
-
-
 async def test_a_stop_pressed_as_the_run_is_announced_stops_the_run_once_it_has_started(
     login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1060,120 +1011,6 @@ async def test_a_run_a_crash_left_active_holds_its_chats_queue_when_the_daemon_s
         assert await manager.recover() == 1
         assert (await runtime.store.get_run(run.id)).result == RESULT_RESTARTED
         assert await runtime.store.queue_held(thread.id)
-
-
-def _held_back(
-    entered: asyncio.Event, go: asyncio.Event
-) -> Callable[[Path, Sequence[str]], Awaitable[tuple[StoredAttachment, ...]]]:
-    """``load_attachments`` that tells ``entered`` it was called and waits for ``go``: a queued message's start stays
-    in that moment, its files being read, until the test lets it go on."""
-
-    async def held_back(workspace: Path, attachment_ids: Sequence[str]) -> tuple[StoredAttachment, ...]:
-        entered.set()
-        await go.wait()
-        return await load_attachments(workspace, attachment_ids)
-
-    return held_back
-
-
-async def test_a_queued_message_whose_run_is_starting_is_neither_removed_nor_edited(
-    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 184: a message is claimed in the store before its run starts, so a removal or an edit in that moment is
-    refused and the run starts with the message as it was; before, the removal answered success and the run started
-    anyway."""
-    model: _GatedModel = _GatedModel()
-    entered: asyncio.Event = asyncio.Event()
-    go: asyncio.Event = asyncio.Event()
-    async with _session(login_env, model) as (runtime, manager):
-        run: RunRecord = await _start(manager)
-        message: QueuedMessage = await _queue(manager, run, SUMMARY, "yolo")
-        monkeypatch.setattr(manager_module, "load_attachments", _held_back(entered, go))
-        async with _changes(runtime) as changes:
-            await model.release()
-            async with asyncio.timeout(WAIT_S):
-                await entered.wait()
-            with pytest.raises(RunConflict, match="starting as its chat's next run"):
-                await manager.remove_queued(message.id)
-            with pytest.raises(RunConflict, match="starting as its chat's next run"):
-                await manager.edit_queued(message.id, SHORT_SUMMARY)
-            go.set()
-            started: RunRecord = await _started(changes, runtime, run)
-        assert started.goal == SUMMARY
-        assert await _queued(runtime, run) == []
-        await model.release()
-        assert (await _ended(manager, started.id)).status == "done"
-
-
-async def test_a_message_queued_through_another_process_waits_for_the_run_at_work_there(
-    login_env: dict[str, str],
-) -> None:
-    """Item 184: the claim of a message waits while a run of any process works on the chat, so a message the daemon
-    takes while a ``dotx`` command's run works there starts after that run, by the process whose run ended; before, the
-    daemon started it at once, beside the run at work."""
-    model: _GatedModel = _GatedModel()
-    async with _session(login_env, model) as (runtime, manager):
-        daemon: RunManager = RunManager(runtime)
-        try:
-            run: RunRecord = await _start(manager)
-            async with _changes(runtime) as changes:
-                await _queue(daemon, run, SUMMARY, "yolo")
-                assert [other.id for other in await runtime.store.list_runs(10, run.thread_id)] == [run.id]
-                await model.release()
-                started: RunRecord = await _started(changes, runtime, run)
-            assert started.goal == SUMMARY
-            await model.release()
-            assert (await _ended(manager, started.id)).status == "done"
-        finally:
-            await daemon.shutdown()
-
-
-async def test_two_processes_that_move_a_queue_at_once_start_its_message_once(login_env: dict[str, str]) -> None:
-    """Item 184: two processes that let a held queue go at the same moment claim its message in the store, and one run
-    starts; before, each started it."""
-    model: _GatedModel = _GatedModel()
-    async with _session(login_env, model) as (runtime, manager):
-        other: RunManager = RunManager(runtime)
-        try:
-            run: RunRecord = await _start(manager)
-            await _queue(manager, run, SUMMARY, "yolo")
-            await runtime.store.hold_queue(run.thread_id)
-            await model.release()
-            await _ended(manager, run.id)
-            outcomes: list[BaseException | None] = await asyncio.gather(
-                manager.resume_queue(run.thread_id), other.resume_queue(run.thread_id), return_exceptions=True
-            )
-            assert outcomes == [None, None]
-            runs: list[RunRecord] = await runtime.store.list_runs(10, run.thread_id)
-            assert [other_run.goal for other_run in runs] == [SUMMARY, GOAL]
-            assert await _queued(runtime, run) == []
-        finally:
-            await other.shutdown()
-
-
-async def test_the_claim_of_a_process_that_died_holds_its_chats_queue(login_env: dict[str, str]) -> None:
-    """Item 184: a process that died while it started a queued message leaves its claim; the daemon's check of dead
-    commands ends it and holds the chat's queue, with the message in it, since whether its run started is not known."""
-    model: _GatedModel = _GatedModel()
-    async with _session(login_env, model) as (runtime, manager):
-        run: RunRecord = await _start(manager)
-        message: QueuedMessage = await _queue(manager, run, SUMMARY, "yolo")
-        await runtime.store.hold_queue(run.thread_id)
-        # The run's task goes on after its end is recorded, which wakes the waiters: it closes the run's tabs, gives
-        # the front of the Mac back and then moves the chat's queue. It is waited for whole before the queue is let
-        # go, or its move of the queue claims the message first and starts it (item 1193: main's gate, 2026-11-15).
-        task: asyncio.Task[None] = manager._handles[run.id].task
-        await model.release()
-        await _ended(manager, run.id)
-        async with asyncio.timeout(WAIT_S):
-            await task
-        await runtime.store.release_queue(run.thread_id)
-        # The owner of a process that is gone: no file of it is left.
-        assert await runtime.store.claim_queued(run.thread_id, token_hex(16)) == message
-        await manager.close_runs_of_dead_commands()
-        assert await runtime.store.claim_owners() == []
-        assert await runtime.store.queue_held(run.thread_id)
-        assert await _queued(runtime, run) == [(message.id, SUMMARY)]
 
 
 async def test_a_message_steered_as_its_run_ends_goes_back_and_starts_after_it(

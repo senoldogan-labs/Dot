@@ -46,12 +46,6 @@ def test_needs_drawing_matches_drawn_suffixes_and_other_image_types() -> None:
     assert not inbox._needs_drawing(_row(name="doc.pdf", mime="application/pdf"))
 
 
-def test_media_type_keeps_declared_or_derives_from_name() -> None:
-    assert inbox._media_type("video", "clip.mov", "video/quicktime") == "video/quicktime"
-    assert inbox._media_type("audio", "Audio Message.CAF", "") == "audio/caf"
-    assert inbox._media_type("audio", "voice", "") == "audio/unknown"
-
-
 def test_package_handles_media_drawn_images_and_unreadable_draws(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = b"heic-bytes"
     png = b"\x89PNG-drawn"

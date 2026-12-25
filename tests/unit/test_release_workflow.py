@@ -112,7 +112,11 @@ def test_nothing_is_published_unless_the_tag_and_the_gate_passed() -> None:
         for step in job["steps"]
         if "--part " in str(step.get("run", ""))
     ]
-    assert sorted(re.findall(r"--part (\S+)", str(step["run"]))[0] for step in halves) == ["1/2", "2/2"]
+    dealt: list[str] = [re.findall(r"--part (\S+)", str(step["run"]))[0] for step in halves]
+    # The two jobs together run every part once.
+    [count] = {text.split("/")[1] for text in dealt}
+    parts: list[str] = sorted(part for text in dealt for part in text.split("/")[0].split(","))
+    assert len(halves) == 2 and parts == [str(part) for part in range(1, int(count) + 1)]
     assert all("if" not in step and "continue-on-error" not in step for step in halves)
     tokened: list[str] = [
         name

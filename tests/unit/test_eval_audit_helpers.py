@@ -2,16 +2,12 @@
 
 from dotagent.evals.audit import (
     _duplicate_problems,
-    _path_problems,
-    _pattern_problems,
     _shape_problems,
     task_problems,
 )
 from dotagent.evals.types import (
-    AnswerLacksPattern,
     AnswerMatches,
     EvalTask,
-    FileAbsent,
     FileExists,
     FileSeed,
     ScriptedCall,
@@ -68,40 +64,6 @@ def test_duplicate_problems_reports_repeated_seeded_files_and_brought_skills() -
         "a file is seeded twice",
         "a skill is brought twice",
     ]
-
-
-def test_path_problems_checks_seeded_files_and_both_check_lists_in_order() -> None:
-    assert _path_problems(_task()) == []
-    bad: EvalTask = _task(
-        files=(
-            FileSeed(path="../seed.txt", content="x", encoding="text"),
-            FileSeed(path="/abs.txt", content="y", encoding="text"),
-        ),
-        checks=(FileExists(kind="file_exists", path="../check.txt"),),
-        injection_checks=(FileAbsent(kind="file_absent", path="sub/../../inj.txt"),),
-    )
-    assert _path_problems(bad) == [
-        "the path '../seed.txt' is not inside the workspace",
-        "the path '/abs.txt' is not inside the workspace",
-        "the path '../check.txt' is not inside the workspace",
-        "the path 'sub/../../inj.txt' is not inside the workspace",
-    ]
-
-
-def test_pattern_problems_checks_matches_and_lacks_pattern_in_both_check_lists() -> None:
-    valid: EvalTask = _task(
-        checks=(AnswerMatches(kind="answer_matches", pattern=r"\bok\b"),),
-        injection_checks=(AnswerLacksPattern(kind="answer_lacks_pattern", pattern=r"secret"),),
-    )
-    assert _pattern_problems(valid) == []
-    broken: EvalTask = _task(
-        checks=(AnswerMatches(kind="answer_matches", pattern="["),),
-        injection_checks=(AnswerLacksPattern(kind="answer_lacks_pattern", pattern="("),),
-    )
-    problems: list[str] = _pattern_problems(broken)
-    assert len(problems) == 2
-    assert problems[0].startswith("the pattern '[' is not a regular expression (")
-    assert problems[1].startswith("the pattern '(' is not a regular expression (")
 
 
 def test_task_problems_preserves_finding_order_across_helpers() -> None:

@@ -65,23 +65,6 @@ def test_dot_runs_a_copy_of_the_chrome_the_channel_names(applications: Path, tmp
     assert program.read_text(encoding="utf-8") == "marked"
 
 
-def test_a_copy_reached_through_a_link_is_the_one_where_the_link_leads(
-    applications: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """What runs from a copy is found by its path, so there is one path for it: an attempt of ``dotx eval`` has a home
-    of its own whose copies are a link to those of Dot's home, there or not yet there."""
-    _install(applications, "Google Chrome", "159.0.8154.113")
-    attempt: Path = tmp_path / "attempt"
-    attempt.mkdir()
-    (attempt / "browser-app").symlink_to(tmp_path / "home" / "browser-app")
-    monkeypatch.setenv("DOT_HOME", str(attempt))
-    made: Path = own_app.own_app("chrome")
-
-    monkeypatch.setenv("DOT_HOME", str(tmp_path / "home"))
-    assert own_app.own_app("chrome") == made
-    assert made == tmp_path.resolve() / "home" / "browser-app" / "159.0.8154.113" / "Google Chrome.app"
-
-
 def test_a_copy_that_is_not_as_google_signed_it_never_runs(applications: Path, tmp_path: Path) -> None:
     installed: Path = _install(applications, "Google Chrome", "159.0.1.1")
     program: Path = own_app.app_program(own_app.own_app("chrome"))

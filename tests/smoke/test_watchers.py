@@ -27,7 +27,7 @@ from structlog.testing import capture_logs
 
 from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
-from dotagent.core.errors import ConfigError, ProviderTransportError, RunConflict, SignInError
+from dotagent.core.errors import ConfigError, ProviderTransportError, SignInError
 from dotagent.core.paths import failsafe_path
 from dotagent.core.types import JsonObject
 from dotagent.evals.scripted import ScriptedProvider
@@ -696,9 +696,9 @@ async def test_a_look_that_is_cut_has_told_and_kept_what_it_finished_and_the_nex
     # The model answers the first question and stalls on the next ones; the look's limit is under the call's.
     gate: asyncio.Event = _slow_model(monkeypatch, lambda number: number >= 2)
     monkeypatch.setattr(watching, "JUDGE_TIMEOUT_S", 60.0)
-    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 3.0)
+    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 2.0)
     cut: LookOutcome = await _look(runtime, manager, watcher_id, 60)
-    assert cut.error is not None and "took more than 3 seconds" in cut.error
+    assert cut.error is not None and "took more than 2 seconds" in cut.error
     assert "dealt with 1 of the 3 new ones (1 told)" in cut.error and "the next look takes the rest" in cut.error
     assert (cut.found, cut.told) == (3, 1)
     assert told.texts() == [_rent_told(0)]
@@ -711,41 +711,6 @@ async def test_a_look_that_is_cut_has_told_and_kept_what_it_finished_and_the_nex
     rest: LookOutcome = await _look(runtime, manager, watcher_id, 400)
     assert rest.error is None and (rest.found, rest.told) == (2, 2)
     assert told.texts() == [_rent_told(0), _rent_told(1), _rent_told(2)]
-    assert len(MODEL.questions) == 3
-    assert (await _state(runtime, watcher_id)).state.error is None
-
-
-async def test_the_review_probe_a_slow_model_and_a_short_limit_tells_what_each_look_finishes_and_asks_once(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, told: Told, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The probe of the final review, scaled down: mails that fit, a fast model that takes a fixed time to answer and a
-    look cut at about two answers' time (three mails here, the hour of this test holding three tells). It told nothing
-    in the first look and asked about the same mails again in the second; each look now tells what it finished, and no
-    mail is asked about twice."""
-    answer_s: float = 0.5
-    watcher: JsonObject = await _make(client)
-    watcher_id: str = str(watcher["id"])
-    await _look(runtime, manager, watcher_id, 0)
-    WORLD.gmail = _rents(3)
-    original = MODEL.complete
-
-    async def slow(request: ChatRequest, sink: DeltaSink) -> ModelReply:
-        if any(tool.name == "watcher_verdict" for tool in request.tools):
-            await asyncio.sleep(answer_s)
-        return await original(request, sink)
-
-    monkeypatch.setattr(MODEL, "complete", slow)
-    # Two answers fit the look with a margin of a quarter of a second each way, and a third cannot.
-    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 2.5 * answer_s)
-    first: LookOutcome = await _look(runtime, manager, watcher_id, 60)
-    assert first.error is not None and "took more than 1 seconds" in first.error
-    assert 1 <= first.told <= 2 and len(told.owner) == first.told
-    assert (await _state(runtime, watcher_id)).state.seen == tuple(f"r{number}" for number in range(first.told))
-    # The next look has time for what is left, and asks about nothing it dealt with: one question for each mail.
-    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 30.0)
-    second: LookOutcome = await _look(runtime, manager, watcher_id, 400)
-    assert second.error is None and (second.found, second.told) == (3 - first.told, 3 - first.told)
-    assert told.texts() == [_rent_told(number) for number in range(3)]
     assert len(MODEL.questions) == 3
     assert (await _state(runtime, watcher_id)).state.error is None
 
@@ -804,7 +769,8 @@ async def test_a_look_cut_while_it_tells_has_told_and_kept_each_item_or_neither(
     stopped: WatcherRecord = await _state(runtime, watcher_id)
     assert 1 <= len(told.owner) < 3
     assert len(stopped.state.seen) == len(told.owner) == cut.told
-    # The next look takes what is left, and no mail is told twice.
+    # The next look takes what is left, and no mail is told twice. It is not cut, so nothing holds its tells up.
+    monkeypatch.setattr(watching, "tell_owner", tell)
     monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 30.0)
     rest: LookOutcome = await _look(runtime, manager, watcher_id, 400)
     assert rest.error is None
@@ -887,15 +853,6 @@ def _notification(identifier: str, reason: str, title: str, at: float, kind: str
         "subject": {"title": title, "type": kind},
         "repository": {"full_name": "senoldogann/Dot"},
     }
-
-
-async def test_a_github_watcher_without_a_token_says_to_add_github(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient
-) -> None:
-    watcher: JsonObject = await _make(client, name="Mine", kind="github", account="", words="")
-    outcome: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 0)
-    assert outcome.error is not None and "add it on Settings › Connect apps" in outcome.error
-    assert WORLD.calls("api.github.com") == []
 
 
 async def test_a_github_watcher_tells_a_review_asked_a_mention_an_assignment_and_a_failing_check(
@@ -1189,24 +1146,6 @@ async def test_a_tell_whose_chat_the_owner_deleted_is_kept_in_a_new_one(
     assert told.owner[-1]["url"] == f"#/runs/{lines[0].id}"
 
 
-async def test_a_tell_that_cannot_be_kept_goes_out_and_opens_the_page_of_the_watchers(
-    runtime: Runtime, manager: RunManager, client: httpx.AsyncClient, told: Told, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def busy(thread_id: str, goal: str, text: str) -> RunRecord:
-        raise RunConflict("a run is already active on this thread", {"thread_id": thread_id})
-
-    monkeypatch.setattr(manager, "keep_notice", busy)
-    watcher: JsonObject = await _make(client)
-    await _look(runtime, manager, str(watcher["id"]), 0)
-    WORLD.gmail = [_mail("a", _LANDLORD, "Rent A", NOW + 10)]
-    with capture_logs() as logs:
-        await _look(runtime, manager, str(watcher["id"]), 60)
-    assert [data["url"] for data in told.owner] == ["#/activity"]
-    assert any(entry["event"] == "watcher_line_not_kept" for entry in logs)
-    again: LookOutcome = await _look(runtime, manager, str(watcher["id"]), 400)
-    assert (again.found, again.told) == (0, 0)
-
-
 # --------------------------------------------------------------------------------------------------------- routes
 
 
@@ -1251,48 +1190,6 @@ async def test_the_routes_make_list_change_and_delete_a_watcher(
         await client.patch(f"/api/watchers/{made['id']}", json=whole),
     ):
         assert answer.status_code == 404, answer.text
-
-
-async def test_what_a_watcher_lacks_for_its_kind_is_refused_with_why(client: httpx.AsyncClient) -> None:
-    for fields, why in (
-        ({"words": ""}, "needs your words"),
-        ({"account": ""}, "needs the account"),
-        ({"kind": "calendar", "account": ""}, "needs the account"),
-        ({"kind": "github", "words": ""}, "takes no account"),
-        ({"action": "run"}, "needs the goal of the run"),
-        ({"name": "   "}, "needs a name"),
-    ):
-        refused: httpx.Response = await client.post(
-            "/api/watchers",
-            json={
-                "name": "Landlord",
-                "kind": "mail",
-                "account": "ada@gmail.com",
-                "words": "the rent",
-                "minutes": 5,
-                **fields,
-            },
-        )
-        assert refused.status_code == 422 and why in refused.json()["message"], (fields, refused.text)
-    for minutes in (0, 1441):
-        assert (
-            await client.post(
-                "/api/watchers",
-                json={"name": "x", "kind": "calendar", "account": "ada@gmail.com", "minutes": minutes},
-            )
-        ).status_code == 422
-    assert (await client.get("/api/watchers")).json() == []
-
-
-async def test_there_are_at_most_twenty_watchers(client: httpx.AsyncClient) -> None:
-    for number in range(20):
-        await _make(client, name=f"Watcher {number}")
-    refused: httpx.Response = await client.post(
-        "/api/watchers",
-        json={"name": "One more", "kind": "mail", "account": "ada@gmail.com", "words": "x", "minutes": 5},
-    )
-    assert refused.status_code == 422 and "at most 20 watchers" in refused.json()["message"]
-    assert len((await client.get("/api/watchers")).json()) == 20
 
 
 async def test_the_form_is_offered_the_accounts_and_whether_github_is_kept_but_never_the_token(

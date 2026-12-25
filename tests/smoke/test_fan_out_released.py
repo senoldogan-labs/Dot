@@ -25,6 +25,7 @@ from test_helper_wake import (
 
 from dotagent.agent.plan import PLAN_EVENT, plan_from_event
 from dotagent.config import load_default_config
+from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import WORKING_STATUSES, EventRecord, RunRecord
@@ -33,6 +34,8 @@ from dotagent.tools.shell import read_login_env
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 _HELPER_GOAL: str = "HELPER-JOB"
+# A helper works until the test puts the file in the workspace.
+_WORK: str = "while [ ! -f go_on ]; do sleep 0.05; done"
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -59,8 +62,8 @@ async def test_a_message_of_the_owner_ends_the_wait_for_the_helpers_of_a_plans_f
             _finish("Told."),
         ],
         helpers=[
-            _turn("shell", {"command": "sleep 4"}),
-            _turn("shell", {"command": "sleep 4"}),
+            _turn("shell", {"command": _WORK}),
+            _turn("shell", {"command": _WORK}),
             _finish(_report("a")),
             _finish(_report("b")),
         ],
@@ -91,6 +94,7 @@ async def test_a_message_of_the_owner_ends_the_wait_for_the_helpers_of_a_plans_f
         ]
         assert len(in_progress) >= 2, "the steps stay in progress after the fan-out, the plan's readiness leaves them"
         assert "do not wait for them" in await _thread_text(runtime, parent.thread_id)
+        (workspace_dir() / "go_on").touch()
         async with asyncio.timeout(WAIT_S):
             await _settled(runtime, manager, parent.thread_id)
         text: str = await _thread_text(runtime, parent.thread_id)

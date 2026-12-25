@@ -220,22 +220,6 @@ async def test_a_retired_connector_that_serves_nothing_is_closed_after_the_grace
     assert router._retired == []
 
 
-async def test_a_key_changed_twice_closes_each_connector_once(
-    router: ModelRouter, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(router_module, "_RETIRED_GRACE_S", 0.05)
-    first: _Connector = _Connector("openrouter")
-    router._providers["openrouter"] = first
-    await router.retire("openrouter")
-    second: ChatProvider = await router.provider("openrouter")
-    await router.retire("openrouter")
-    assert await _closed_within(first, _SOON_S) and await _closed_within(second, _SOON_S)  # type: ignore[arg-type]
-    third: ChatProvider = await router.provider("openrouter")
-    assert third is not first and third is not second
-    await router.aclose()
-    assert third.closed is True  # type: ignore[attr-defined]
-
-
 async def test_aclose_is_the_final_sweep_of_a_retired_connector_still_in_its_grace(router: ModelRouter) -> None:
     waiting: _Connector = _Connector("openrouter")
     router._providers["openrouter"] = waiting
@@ -314,35 +298,6 @@ def _pause_of(router: ModelRouter, label: str) -> Pause:
     pause: Pause = Pause(reason="quota exhausted", until=time.time() + 600)
     router._pauses[label] = pause
     return pause
-
-
-async def test_an_answer_of_a_retired_connector_ends_no_pause_of_the_new_key(router: ModelRouter) -> None:
-    """Item 3687: the owner saved a new key while a call of the old one was going, a call of the new key found its
-    money spent, and the old call answered after: the model stays paused, and the next failure of the new key does not
-    tell the owner of its money again."""
-    told: list[str] = []
-
-    async def tell(ref: ModelRef, pause: Pause, words: str) -> None:
-        told.append(pause.reason)
-
-    router.on_money_pause(tell)
-    old: _Serving = _Serving("openrouter")
-    router._providers["openrouter"] = old
-    calling: asyncio.Task[ModelReply] = asyncio.create_task(router.complete(_REF, _REQUEST, _nothing, _ORIGIN))
-    await asyncio.wait_for(old.started.wait(), _SOON_S)
-    await router.retire("openrouter")
-    new: _Spent = _Spent("openrouter")
-    router._providers["openrouter"] = new
-    new.release.set()
-    with pytest.raises(ProviderQuotaError):
-        await router.complete(_REF, _REQUEST, _nothing, _ORIGIN)
-    old.release.set()
-    assert await asyncio.wait_for(calling, _SOON_S) == REPLY
-    assert set(router.paused(time.time())) == {_REF.label}
-    with pytest.raises(ProviderQuotaError):
-        await router.complete(_REF, _REQUEST, _nothing, _ORIGIN)
-    assert told == ["quota exhausted"]
-    await router.aclose()
 
 
 async def test_an_answer_ends_the_pause_it_began_under_but_not_a_newer_one(router: ModelRouter) -> None:

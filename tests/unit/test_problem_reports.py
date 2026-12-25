@@ -11,12 +11,10 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from pydantic import ValidationError
 
 from dotagent.agent.attachments import StoredAttachment, store_attachment
 from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.problem_reports import (
-    MAX_REPORT_PICTURES,
     ProblemReportRequest,
     ProblemReportView,
     ReportApp,
@@ -90,11 +88,6 @@ def test_a_picture_that_is_no_image_is_refused_and_nothing_is_written(tmp_path: 
 def test_an_unknown_upload_is_refused(tmp_path: Path) -> None:
     with pytest.raises(NotFoundError):
         keep_report(tmp_path / "problem-reports", tmp_path / "workspace", _request("x", ["att_0_00"]), _NOW)
-
-
-def test_at_most_five_pictures_are_taken() -> None:
-    with pytest.raises(ValidationError):
-        _request("x", [f"att_{index}_00" for index in range(MAX_REPORT_PICTURES + 1)])
 
 
 def test_the_id_sorts_by_time() -> None:

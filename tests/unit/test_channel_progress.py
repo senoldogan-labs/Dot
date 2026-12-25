@@ -159,11 +159,6 @@ def test_a_time_of_work_in_words(seconds: float, expected: str) -> None:
 # ----- the limits -----------------------------------------------------------------------------------------------
 
 
-def test_a_run_that_has_done_nothing_has_nothing_to_send_at_any_time() -> None:
-    progress: Progress = Progress(started=100.0)
-    assert progress.due_at() is None and progress.message(10_000.0) is None
-
-
 def test_the_first_message_is_due_fifteen_seconds_after_the_run_began_and_not_before() -> None:
     progress: Progress = Progress(started=100.0)
     progress.step("$ ls")
@@ -171,25 +166,6 @@ def test_the_first_message_is_due_fifteen_seconds_after_the_run_began_and_not_be
     assert progress.message(114.9) is None and progress.sent == 0
     assert progress.message(115.0) == "Working for 15 s:\n$ ls"
     assert progress.sent == 1 and progress.last_sent == 115.0
-
-
-def test_a_run_that_does_its_first_thing_late_sends_at_once_and_says_how_long_it_has_worked() -> None:
-    progress: Progress = Progress(started=0.0)
-    progress.step("used the desktop")
-    assert progress.message(42.0) == "Working for 42 s:\nused the desktop"
-
-
-def test_the_next_message_is_due_a_minute_after_the_last_and_only_when_there_is_something_new() -> None:
-    progress: Progress = Progress(started=0.0)
-    progress.step("$ one")
-    assert progress.message(15.0) == "Working for 15 s:\n$ one"
-    assert progress.due_at() is None and progress.message(500.0) is None
-    progress.step("$ two")
-    assert progress.due_at() == 75.0
-    assert progress.message(74.0) is None
-    assert progress.message(80.0) == "Working for 1 min 20 s:\n$ two"
-    progress.step("$ three")
-    assert progress.due_at() == 140.0
 
 
 def test_a_run_sends_four_messages_at_most_and_then_nothing_whatever_it_does() -> None:

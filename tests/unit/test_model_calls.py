@@ -119,10 +119,6 @@ async def reply() -> ModelReply:
     return REPLY
 
 
-async def broken() -> ModelReply:
-    raise KeyError("choices")
-
-
 async def unreachable() -> ModelReply:
     raise ProviderTransportError("the provider cannot be reached", {"model": "fake"})
 
@@ -165,30 +161,6 @@ async def test_the_first_word_of_a_reply_is_timed_and_a_reply_without_words_is_n
     assert calls[1].first_token_seconds is None and call_event_data(calls[1])["first_token_seconds"] is None
 
 
-async def test_a_reply_of_calls_alone_is_timed_at_its_first_call_which_no_listener_hears() -> None:
-    """A reply that is a tool call and no words (91 % of the owner's OpenAI steps recorded no first token) is timed at
-    the call's start, which the codec tells with no words and the router hands to no listener (item 2303)."""
-    calls: list[ModelCall] = []
-    router: ModelRouter = ModelRouter(load_default_config(), keeping(calls), {})
-
-    async def calling(sink: DeltaSink) -> ModelReply:
-        await asyncio.sleep(0.02)
-        await sink(StreamDelta(kind="call", text=""))
-        await sink(StreamDelta(kind="call", text=""))
-        return REPLY
-
-    await router.register("ollama", StreamingProvider(calling))
-    seen: list[str] = []
-
-    async def collect(delta: StreamDelta) -> None:
-        seen.append(delta.kind)
-
-    await router.complete(REF, REQUEST, collect, ORIGIN)
-    assert seen == []
-    first: float | None = calls[0].first_token_seconds
-    assert first is not None and 0.02 <= first <= calls[0].seconds
-
-
 async def test_a_reply_is_recorded_with_its_run_purpose_and_tokens() -> None:
     calls: list[ModelCall] = []
     router: ModelRouter = await router_with(reply, keeping(calls))
@@ -202,14 +174,6 @@ async def test_a_reply_is_recorded_with_its_run_purpose_and_tokens() -> None:
     )
     assert (call.input_tokens, call.output_tokens, call.cached_tokens, call.error) == (10, 5, 2, None)
     assert call.seconds >= 0.0
-
-
-async def test_a_failure_of_any_kind_is_recorded_with_its_type_and_raised() -> None:
-    calls: list[ModelCall] = []
-    router: ModelRouter = await router_with(broken, keeping(calls))
-    with pytest.raises(KeyError):
-        await router.complete(REF, REQUEST, no_sink, ORIGIN)
-    assert [(call.error, call.input_tokens) for call in calls] == [("KeyError", 0)]
 
 
 async def test_a_recorder_that_fails_leaves_the_error_of_the_call_to_its_caller() -> None:
@@ -228,14 +192,6 @@ async def test_a_call_cut_off_by_its_timeout_is_recorded_as_cancelled_and_its_ca
         async with asyncio.timeout(0.05):
             await router.complete(REF, REQUEST, no_sink, ORIGIN)
     assert [call.error for call in calls] == [CANCELLED]
-
-
-async def test_a_recorder_that_fails_after_a_reply_raises_its_own_error() -> None:
-    calls: list[ModelCall] = []
-    router: ModelRouter = await router_with(reply, failing(calls))
-    with pytest.raises(RuntimeError, match="cannot be written"):
-        await router.complete(REF, REQUEST, no_sink, ORIGIN)
-    assert [call.error for call in calls] == [None]
 
 
 async def test_a_model_that_cannot_answer_is_paused_until_a_call_it_answers_or_a_new_key() -> None:

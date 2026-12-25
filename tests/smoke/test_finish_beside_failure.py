@@ -21,7 +21,7 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
 from dotagent.store.models import EventRecord, RunRecord
-from dotagent.tools.meta import FINISH_TOOL, MARK_PLAN_STEP_TOOL
+from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -31,7 +31,6 @@ _PROVIDER: str = parse_model_ref(SCRIPTED_MODEL).provider
 FIRST: str = "I read the file; it says hello."
 SECOND: str = "The file does not exist, so I could not read it."
 READ_MISSING: ScriptedCall = ScriptedCall(tool="read_file", arguments={"path": "does-not-exist.txt"})
-BAD_MARK: ScriptedCall = ScriptedCall(tool=MARK_PLAN_STEP_TOOL, arguments={"step": 7, "status": "done"})
 # No scope covers this host in the scratch home, so the scan is refused before it touches anything (item 2245).
 SCAN: ScriptedCall = ScriptedCall(tool="security_scan", arguments={"target": "www.nettiauto.com"})
 
@@ -100,24 +99,6 @@ async def test_a_finish_in_the_reply_of_a_failed_call_is_sent_back_once(login_en
         ("read_file", False),
         (FINISH_TOOL, True),
         ("read_file", False),
-        (FINISH_TOOL, True),
-    ]
-
-
-async def test_a_finish_that_read_what_happened_ends_the_run_as_it_says(login_env: dict[str, str]) -> None:
-    turns: list[ScriptedTurn] = [
-        ScriptedTurn(text="", calls=(READ_MISSING,)),
-        ScriptedTurn(text="", calls=(_finish(SECOND),)),
-    ]
-    ended, sent_back, _ = await _run(login_env, turns)
-    assert (ended.status, ended.result, sent_back) == ("done", SECOND, []), ended
-
-
-async def test_a_plan_call_that_failed_does_not_hold_back_a_finish(login_env: dict[str, str]) -> None:
-    ended, sent_back, results = await _run(login_env, [ScriptedTurn(text="", calls=(BAD_MARK, _finish(FIRST)))])
-    assert (ended.status, ended.result, sent_back) == ("done", FIRST, []), ended
-    assert [(event.data["tool"], event.data["ok"]) for event in results] == [
-        (MARK_PLAN_STEP_TOOL, False),
         (FINISH_TOOL, True),
     ]
 

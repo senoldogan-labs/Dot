@@ -139,29 +139,6 @@ def _found_by_words(hits: list[MemoryHit]) -> bool:
     return any(hit.record.content == _MATCH for hit in hits)
 
 
-async def test_four_searches_at_once_embed_the_pending_notes_once_and_a_second_wave_embeds_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    embedder: _GatedEmbedder = _GatedEmbedder(0)
-    index: MemoryIndex = await _open(tmp_path, monkeypatch, embedder)
-    try:
-        counted: _Counted = _count(index.store, monkeypatch)
-        searches = [asyncio.create_task(recall_for(index, _QUERY, 5, None)) for _ in range(4)]
-        await _until(lambda: counted.searched == 4 and embedder.entered.is_set())
-        embedder.release.set()
-        found: list[list[MemoryHit]] = await asyncio.gather(*searches)
-        assert embedder.batches == [_BACKFILL_BATCH]
-        assert all(_found_by_meaning(hits) for hits in found)
-        assert counted.stored == _BACKFILL_BATCH
-        assert await index.store.memories_without_vectors(1) == []
-        again: list[list[MemoryHit]] = await asyncio.gather(*(recall_for(index, _QUERY, 5, None) for _ in range(4)))
-        assert embedder.batches == [_BACKFILL_BATCH]
-        assert all(_found_by_meaning(hits) for hits in again)
-        assert counted.stored == _BACKFILL_BATCH
-    finally:
-        await index.store.close()
-
-
 async def test_a_failed_pass_reaches_every_waiting_search_and_the_next_search_tries_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

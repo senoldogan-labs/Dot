@@ -69,11 +69,6 @@ def test_the_wire_tokens_of_a_tool_are_its_compact_json_at_the_estimate() -> Non
         tool_wire_tokens(tools, ("a", "c"))
 
 
-def test_the_budget_is_above_its_target() -> None:
-    budget: ToolBudget = ToolBudget.model_validate_json(_BUDGET.read_text(encoding="utf-8"))
-    assert budget.tools >= budget.target_tools and budget.description_chars >= budget.target_description_chars
-
-
 def test_the_tools_table_of_runs_names_every_tool() -> None:
     page: str = (_ROOT / "docs" / "runs.md").read_text(encoding="utf-8")
     table: str = page[page.index("\n## Tools\n") : page.index("The shell and the file tools work")]

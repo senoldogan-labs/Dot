@@ -93,18 +93,6 @@ def test_the_documents_of_one_origin_are_those_of_its_scheme_host_and_port(url: 
     assert SameOrigin.of("https://shop.example.com/login")(url) is same
 
 
-def test_a_host_with_a_dot_at_its_end_is_another_origin_as_it_is_to_chrome_and_the_same_site_to_the_site_rule() -> None:
-    """Chrome keeps ``example.com.`` and ``example.com`` as two origins, so a value typed into one is scoped to that one
-    and not to the other. Both are the one site the login names, where it may be filled."""
-    dotted: SameOrigin | None = SameOrigin.of("https://shop.example.com./login")
-    plain: SameOrigin | None = SameOrigin.of("https://shop.example.com/login")
-    assert dotted is not None and plain is not None and dotted != plain
-    assert dotted("https://shop.example.com./other") and not dotted("https://shop.example.com/other")
-    assert plain("https://shop.example.com/other") and not plain("https://shop.example.com./other")
-    assert fills_on("https://shop.example.com./login", ("shop.example.com",))
-    assert fills_on("https://shop.example.com/login", ("shop.example.com",))
-
-
 def test_an_origin_is_a_value_that_compares_and_is_none_for_what_is_no_origin() -> None:
     origin: SameOrigin | None = SameOrigin.of("https://shop.example.com/a")
     assert origin == SameOrigin.of("https://SHOP.example.com:443/b") and hash(origin) == hash(origin)

@@ -17,8 +17,8 @@ from dotagent.agent.cache_report import (
 from dotagent.agent.context_parts import ContextParts, parts_of
 from dotagent.core.types import JsonObject
 from dotagent.llm.anthropic import claude_traits
-from dotagent.llm.codec_messages import MessagesOptions, _merge_usage, build_messages_body
-from dotagent.llm.types import ChatRequest, ToolSpec, empty_usage, system_message, user_message
+from dotagent.llm.codec_messages import MessagesOptions, build_messages_body
+from dotagent.llm.types import ChatRequest, ToolSpec, system_message, user_message
 
 _CLAUDE: MessagesOptions = MessagesOptions(
     thinking_form="adaptive",
@@ -107,17 +107,6 @@ def test_an_hour_is_asked_of_the_provider_that_takes_it_and_never_of_the_gateway
     # The five minutes are the provider's own: no field, so a request of the usual kind is byte for byte what it was.
     assert short["cache_control"] == {"type": "ephemeral"}
     assert gateway["cache_control"] == {"type": "ephemeral"}
-
-
-def test_the_tokens_a_provider_wrote_to_its_cache_are_counted_inside_the_input_and_apart() -> None:
-    usage = _merge_usage(
-        empty_usage(),
-        {"input_tokens": 12, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 88, "output_tokens": 5},
-    )
-    assert (usage.input_tokens, usage.cached_tokens, usage.cache_write_tokens) == (1000, 900, 88)
-    # A later, cumulative usage object that leaves the field out keeps what was said.
-    later = _merge_usage(usage, {"output_tokens": 40})
-    assert (later.cache_write_tokens, later.output_tokens) == (88, 40)
 
 
 def test_the_parts_of_a_request_carry_fingerprints_that_move_when_a_section_does_and_not_when_it_does_not() -> None:

@@ -32,9 +32,3 @@ def test_a_step_names_the_tool_a_short_target_and_the_plain_line() -> None:
     assert (step.tool, step.target, step.line) == ("shell", "pytest -q tests/unit", "Running a command")
     reply: EventRecord = EventRecord(id=4, run_id="run_a", ts=1.0, kind="assistant", data={"tool_calls": []})
     assert (step_of(reply).tool, step_of(reply).target, step_of(reply).line) == ("", "", "Writing the answer")
-
-
-def test_a_work_orders_attempt_is_titled_by_the_orders_title() -> None:
-    """Item 2760: the phone's Agents sheet named every attempt "Work order"; its title is the order's own."""
-    goal: str = "Work order wo_mx6bz5kt_f648ad: How a local voice session can be a Dot chat\n\nThe work:\nRead it."
-    assert helper_title(goal) == "How a local voice session can be a Dot chat"

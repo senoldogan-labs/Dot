@@ -23,6 +23,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from dotagent.agent.manager import RunManager
 from dotagent.agent.owner_words import typed_words
 from dotagent.config import VoiceConfig, load_config
+from dotagent.core.paths import workspace_dir
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
@@ -44,6 +45,7 @@ from dotagent.store.models import (
     ThreadRecord,
 )
 from dotagent.tools.context import ChatNote
+from dotagent.voice import talk_session
 from dotagent.voice.talk_choice import TalkChoice
 from dotagent.voice.talk_session import MOST_FRAME, Conversation, ConversationFactory, SendBytes, SendText, Work
 from dotagent.voice.talk_words import TURKISH, TalkWords
@@ -53,6 +55,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 TOKEN: str = "talk-token"
 _WAIT_S: float = 30.0
 SENDMAIL: str = "/nonexistent/talk-test/sendmail owner@example.invalid"
+# A command that works until the test lets it end (:func:`_let_it_end`), so it outlives whatever it has to, however
+# slow the machine is. It prints at once: a call that opens it in the background waits for a first output.
+_HELD: str = "echo begun; while [ ! -f go ]; do sleep 0.05; done"
 
 
 class ScriptedConversation:
@@ -215,6 +220,16 @@ async def _settled(manager: RunManager) -> None:
         await manager.wait(run_id)
 
 
+def _hold() -> None:
+    """The next command ``_HELD`` waits: the file an earlier test let it end with is gone."""
+    (workspace_dir() / "go").unlink(missing_ok=True)
+
+
+def _let_it_end() -> None:
+    """The commands ``_HELD`` end now: the file they wait for is there, in the workspace they run in."""
+    (workspace_dir() / "go").touch()
+
+
 @needs_the_voice
 async def test_a_spoken_request_is_a_run_of_the_chat_and_its_answer_is_said(
     served: tuple[RunManager, int], runtime: Runtime, replies: Replies
@@ -288,12 +303,13 @@ async def test_a_run_that_carries_on_a_spoken_task_keeps_its_tap(
     """A spoken task leaves a command in the background and ends; the run its end starts in the chat carries the task
     on with no message of the owner's, and its mail waits for the tap in yolo as the spoken run's would (the security
     review of item 2652)."""
-    _, port = served
+    manager, port = served
     thread: ThreadRecord = await _chat(runtime, "yolo")
     replies.clear()
+    _hold()
     replies.push(
         ScriptedTurn(
-            text="", calls=(ScriptedCall(tool="terminal_open", arguments={"command": "sleep 4", "background": True}),)
+            text="", calls=(ScriptedCall(tool="terminal_open", arguments={"command": _HELD, "background": True}),)
         ),
         finish("Started."),
         ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": SENDMAIL}),)),
@@ -305,6 +321,10 @@ async def test_a_run_that_carries_on_a_spoken_task_keeps_its_tap(
         await ws.recv()
         await ws.send(b"work:Disari aktar, bitince Ayseye mail at")
         await _captions_until(ws, "answer: ")
+        # The command ends only once the spoken run has, so its end starts a run of its own.
+        async with asyncio.timeout(_WAIT_S):
+            await _settled(manager)
+        _let_it_end()
         async with asyncio.timeout(_WAIT_S):
             event = await asked.queue.get()
     carried: RunRecord = await runtime.store.get_run(event.run_id)
@@ -324,8 +344,9 @@ async def test_a_spoken_request_steered_into_a_typed_run_makes_it_tap(
     thread: ThreadRecord = await _chat(runtime, "yolo")
     await _settled(manager)
     replies.clear()
+    _hold()
     replies.push(
-        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)),
+        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": _HELD}),)),
         ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": SENDMAIL}),)),
         finish("Not sent."),
     )
@@ -349,6 +370,7 @@ async def test_a_spoken_request_steered_into_a_typed_run_makes_it_tap(
     )
     async with runtime.bus.subscribe_kinds(frozenset({"approval_requested"})) as asked:
         await manager.steer_queued(queued.id)
+        _let_it_end()
         async with asyncio.timeout(_WAIT_S):
             event = await asked.queue.get()
     assert event.run_id == typed.id
@@ -369,7 +391,8 @@ async def test_words_said_in_a_call_the_iphone_hears_wait_for_a_tap(
     await _settled(manager)
     replies.clear()
     if into_a_typed_run:
-        replies.push(ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)))
+        _hold()
+        replies.push(ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": _HELD}),)))
     else:
         replies.push(finish("Hi."))
     replies.push(
@@ -388,6 +411,8 @@ async def test_words_said_in_a_call_the_iphone_hears_wait_for_a_tap(
                 json={"text": "Bitince Ayseye mail at", "steer": into_a_typed_run, "spoken": True},
             )
         assert sent.status_code == 201, sent.text
+        if into_a_typed_run:
+            _let_it_end()
         async with asyncio.timeout(_WAIT_S):
             event = await asked.queue.get()
     asking: RunRecord = await runtime.store.get_run(event.run_id)
@@ -407,8 +432,9 @@ async def test_a_spoken_request_moved_onto_a_typed_run_makes_it_tap(
     thread: ThreadRecord = await _chat(runtime, "yolo")
     await _settled(manager)
     replies.clear()
+    _hold()
     replies.push(
-        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)),
+        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": _HELD}),)),
         ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": SENDMAIL}),)),
         finish("Not sent."),
     )
@@ -432,6 +458,7 @@ async def test_a_spoken_request_moved_onto_a_typed_run_makes_it_tap(
     )
     async with runtime.bus.subscribe_kinds(frozenset({"approval_requested"})) as asked:
         moved = await manager.move_queued(queued.id, thread.id)
+        _let_it_end()
         async with asyncio.timeout(_WAIT_S):
             event = await asked.queue.get()
     assert (moved.kind, event.run_id) == ("steered", typed.id)
@@ -451,9 +478,10 @@ async def test_a_note_of_a_spoken_run_makes_its_reader_tap(
     typed_chat: ThreadRecord = await _chat(runtime, "yolo")
     await _settled(manager)
     replies.clear()
+    _hold()
     replies.push(
-        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)),
-        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": "sleep 2"}),)),
+        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": _HELD}),)),
+        ScriptedTurn(text="", calls=(ScriptedCall(tool="shell", arguments={"command": _HELD}),)),
         finish("Done."),
         finish("Done."),
     )
@@ -474,6 +502,7 @@ async def test_a_note_of_a_spoken_run_makes_its_reader_tap(
     )
     assert told == typed.id
     assert await runtime.store.events_of_kind(typed.id, SPOKEN_EVENT, 1)
+    _let_it_end()
     for run in (spoken, typed):
         assert (await manager.wait(run.id)).status == "done"
 
@@ -661,12 +690,14 @@ async def test_a_paired_phone_opens_a_session_with_its_own_key(
 
 @needs_the_voice
 async def test_a_page_that_sends_too_much_or_a_switch_turned_off_ends_the_session(
-    served: tuple[RunManager, int], runtime: Runtime
+    served: tuple[RunManager, int], runtime: Runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A frame larger than the microphone ever sends closes the session (Cadence's speech gate runs on the daemon's
     loop: the security review); switching Talk off ends an open session, said in its last line."""
     _, port = served
     thread: ThreadRecord = await _chat(runtime, "ask")
+    # The session looks at the switch once a tick: a shorter one says the same sooner.
+    monkeypatch.setattr(talk_session, "_TICK_S", 0.1)
     async with _socket(port) as ws:
         await ws.send(await _ticket(port, thread.id))
         await ws.recv()

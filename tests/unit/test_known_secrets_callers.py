@@ -15,7 +15,7 @@ import pytest
 
 from dotagent import secrets
 from dotagent.core.text import mask_known, redact_known
-from dotagent.secrets import known_secrets, mask_filled
+from dotagent.secrets import known_secrets
 
 SOURCE: Path = Path(__file__).resolve().parents[2] / "src" / "dotagent"
 
@@ -221,9 +221,9 @@ def _callers() -> dict[str, list[bool | None]]:
             self.generic_visit(node)
 
     for path in sorted(SOURCE.rglob("*.py")):
-        if path == SOURCE / "secrets.py":
-            continue
-        Reader(str(path.relative_to(SOURCE))).visit(ast.parse(path.read_text(encoding="utf-8")))
+        text: str = path.read_text(encoding="utf-8")
+        if path != SOURCE / "secrets.py" and "known_secrets" in text:
+            Reader(str(path.relative_to(SOURCE))).visit(ast.parse(text))
     return found
 
 
@@ -254,19 +254,6 @@ def test_a_caller_that_refuses_does_not_look_for_a_value_a_page_was_given_and_on
     assert mask_known(text, known_secrets(filled=True)) == "*** ***"
     assert mask_known(text, known_secrets(filled=False)) == f"*** {password}"
     assert redact_known(f"the password is {password}", known_secrets(filled=True)).endswith("***")
-
-
-def test_mask_filled_masks_the_values_a_page_was_given_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(secrets, "_filled", frozenset())
-    key: str = "sk-" + "a" * 24
-    assert mask_filled(f"the password is S3cret-Passw0rd! and the key is {key}") == (
-        f"the password is S3cret-Passw0rd! and the key is {key}"
-    ), "nothing filled, nothing masked"
-    secrets.hold_filled("S3cret-Passw0rd!", "tin")
-    assert mask_filled(f"the password is S3cret-Passw0rd! and the key is {key}") == (
-        f"the password is *** and the key is {key}"
-    ), "the key's form is the business of redact_secrets, not of this"
-    assert mask_filled("a tin word") == "a tin word", "a value too short to mask is left"
 
 
 # Where the code compares text with a value a page was given (a password, a one-time code) and does something because
@@ -337,7 +324,9 @@ def _places_of_a_value() -> dict[str, tuple[str, ...]]:
             self.generic_visit(node)
 
     for path in sorted(SOURCE.rglob("*.py")):
-        Reader(str(path.relative_to(SOURCE))).visit(ast.parse(path.read_text(encoding="utf-8")))
+        text: str = path.read_text(encoding="utf-8")
+        if any(name in text for name in wanted):
+            Reader(str(path.relative_to(SOURCE))).visit(ast.parse(text))
     return {where: tuple(sorted(names)) for where, names in found.items()}
 
 

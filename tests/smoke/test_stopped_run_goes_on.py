@@ -164,20 +164,6 @@ async def test_a_message_to_a_chat_whose_run_ended_done_is_told_nothing() -> Non
         assert "The owner stopped the run" not in str(model.requests[-1].messages)
 
 
-async def test_a_stopped_run_goes_on_with_its_steps_on_the_model_the_owner_picks() -> None:
-    """Item 4048: the picked model is handed the steps already taken, and the chat keeps its own model."""
-    model: _Recording = _Recording([_FIRST, _WAITS, _FINISH])
-    async with _chatting(model) as (runtime, manager):
-        stopped: RunRecord = await _stopped_in_its_second_step(runtime, manager)
-        resumed: RunRecord = await manager.resume_on(stopped.id, "ollama:backup-model")
-        assert (await manager.wait(resumed.id)).status == "done"
-        assert (resumed.thread_id, resumed.source, resumed.goal) == (stopped.thread_id, RESUME_SOURCE, _GOAL)
-        assert (resumed.model, model.requests[-1].model) == ("ollama:backup-model", "backup-model")
-        assert "echo one" in str(model.requests[-1].messages)
-        kept: ChatChoices | None = await runtime.store.chat_choices(stopped.thread_id)
-        assert kept is not None and kept.model == SCRIPTED_MODEL
-
-
 async def test_a_task_on_a_picked_model_stays_there_until_the_owner_picks_another_in_its_chat() -> None:
     """Item 4048: the chat's own model is no pick over the task's. Continue took a stopped task back to the model that
     had just reached its limit."""

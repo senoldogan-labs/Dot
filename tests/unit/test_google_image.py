@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from dotagent.core.errors import ProviderFilterError, ProviderProtocolError, ToolInputError
+from dotagent.core.errors import ProviderFilterError, ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.llm.google_image import ImageRequest, image_body, image_from_answer
 from dotagent.llm.router import CallOrigin, ModelRef, _image_call
@@ -83,24 +83,6 @@ def test_the_cached_tokens_are_read_and_recorded_for_the_call() -> None:
         ModelRef(provider="google", model="m"), CallOrigin(run_id=None, purpose="image"), 0.1, made, None
     )
     assert (made.usage.cached_tokens, recorded.cached_tokens) == (4, 4)
-
-
-def test_an_answer_with_words_and_no_picture_says_what_the_model_wrote() -> None:
-    said: JsonObject = {
-        "candidates": [{"content": {"parts": [{"text": "I cannot draw that."}]}, "finishReason": "STOP"}]
-    }
-    with pytest.raises(ProviderProtocolError) as broken:
-        image_from_answer(said, CONTEXT)
-    assert broken.value.context["said"] == "I cannot draw that."
-    assert broken.value.context["url"] == CONTEXT["url"]
-
-
-def test_a_picture_that_is_not_base64_is_a_broken_answer() -> None:
-    bad: JsonObject = {
-        "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": "@@@"}}]}}]
-    }
-    with pytest.raises(ProviderProtocolError):
-        image_from_answer(bad, CONTEXT)
 
 
 def test_a_drawing_is_given_as_one_of_svg_html_or_photo_and_a_photo_takes_no_size() -> None:

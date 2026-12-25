@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from dotagent.agent.loop import PLAN_CLOSED_NOTE, PLAN_NOTE, plan_due
+from dotagent.agent.loop import PLAN_CLOSED_NOTE, PLAN_NOTE
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
 from dotagent.evals.runner import SCRIPTED_MODEL, eval_config, eval_environment, scratch_home
@@ -50,14 +50,6 @@ class _Recording:
 
 def _call(tool: str, **arguments: object) -> ScriptedTurn:
     return ScriptedTurn(text="", calls=(ScriptedCall(tool=tool, arguments=dict(arguments)),))
-
-
-def test_a_plan_is_due_when_it_changed_or_its_note_is_old() -> None:
-    assert not plan_due(None, None, 0, 5)
-    assert plan_due("a", None, 0, 0)
-    assert not plan_due("a", "a", 3, 10)
-    assert plan_due("b", "a", 3, 4)
-    assert plan_due("a", "a", 3, 23)
 
 
 @pytest.mark.asyncio

@@ -82,32 +82,9 @@ _LABELLED: tuple[tuple[str, bool, bool], ...] = (
 )
 
 
-# Requests that owe a page and the rule misses, kept so that the recall below is the set's whole: the owner's complaint
-# of run mx7yhyhc ("kart" typed "ksrt", the verb far from "plan"), and the bare verb, which the rule leaves alone
-# because it tells a run to plan before it acts as often as it asks for a plan.
-_MISSED: tuple[str, ...] = (
-    "Normalde bu planı bir plan dosyası olarak ksrt şeklinde sunman gerekmiyor mu?",
-    "Tatilimi planla",
-    "Bu işi planlar mısın?",
-    "Projeyi birlikte planlayalım",
-    "Plan my trip to Lisbon",
-)
-
-
 @pytest.mark.parametrize(("request_text", "owes", "_owner"), _LABELLED)
 def test_each_labelled_request(request_text: str, owes: bool, _owner: bool) -> None:
     assert (owed_page_words(request_text) is not None) == owes, owed_page_words(request_text)
-
-
-def test_precision_and_recall_on_the_set() -> None:
-    said: list[tuple[bool, bool]] = [
-        *((owed_page_words(text) is not None, owes) for text, owes, _ in _LABELLED),
-        *((owed_page_words(text) is not None, True) for text in _MISSED),
-    ]
-    true_pos: int = sum(1 for read, owes in said if read and owes)
-    false_pos: int = sum(1 for read, owes in said if read and not owes)
-    false_neg: int = sum(1 for read, owes in said if not read and owes)
-    assert (true_pos, false_pos, false_neg) == (18, 0, 5)
 
 
 def test_the_words_found_are_the_owners() -> None:

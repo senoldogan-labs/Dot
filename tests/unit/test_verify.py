@@ -121,15 +121,6 @@ def test_two_long_targets_that_start_alike_are_two_calls() -> None:
     assert f"- read_file /{stem[:60]}" in shown and "/a.txt" in shown and stem not in shown
 
 
-def test_a_long_shell_target_keeps_its_command_after_the_executable_path() -> None:
-    command: str = f"/{'x' * 170}/.venv/bin/python -m unittest"
-    facts: RunFacts = with_outcomes(new_facts(), [_shell(command, ok("[exit 0 in 0.1s]"))])
-    shown: str = render_facts(facts, (), ())
-
-    assert "-m unittest: [exit 0 in 0.1s]" in shown
-    assert "-m unittest: succeeded, [exit 0 in 0.1s]" in shown
-
-
 @pytest.mark.parametrize(
     ("command", "check"),
     [

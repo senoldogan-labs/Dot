@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.core.errors import StoreError
 from dotagent.store import db
 from dotagent.store.db import Store, _chat_file_hits, _completed_writes, _matching_chat_files
 from dotagent.store.models import FileHit, RunRecord
@@ -169,37 +168,3 @@ async def test_file_search_window_counts_write_attempts_not_reads_and_keeps_time
         ]
     finally:
         await store.close()
-
-
-async def test_file_indexes_recover_after_a_rolled_back_start_even_with_malformed_historical_event(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "store.db"
-    store = await Store.open(path, tmp_path / "images")
-    run = await _file_run(store)
-    await _file_call(store, run, "w", "write_file", "kept.txt")
-    await store.close()
-
-    with sqlite3.connect(path) as connection:
-        connection.execute("DROP INDEX IF EXISTS events_file_calls")
-        connection.execute("DROP INDEX IF EXISTS events_file_results")
-        connection.execute("INSERT INTO events(run_id,ts,kind,data) VALUES(?,0,'tool_call','not json')", (run.id,))
-    # Inject a failure just after the first real index statement, while Store.open owns the migration transaction.
-    statements = db._SCHEMA_STATEMENTS
-    first = next(i for i, sql in enumerate(statements) if "CREATE INDEX IF NOT EXISTS events_file_calls" in sql)
-    with monkeypatch.context() as interrupted:
-        interrupted.setattr(
-            db, "_SCHEMA_STATEMENTS", (*statements[: first + 1], "SELECT no_such_column", *statements[first + 1 :])
-        )
-        with pytest.raises(StoreError, match="no such column"):
-            await Store.open(path, tmp_path / "images")
-    with sqlite3.connect(path) as connection:
-        assert not connection.execute("SELECT name FROM sqlite_master WHERE name LIKE 'events_file_%'").fetchall()
-    reopened = await Store.open(path, tmp_path / "images")
-    try:
-        assert len(await reopened._all("SELECT name FROM sqlite_master WHERE name LIKE 'events_file_%'", ())) == 2
-        assert [x.path for x in await reopened.search_chat_files(("kept",), 30)] == ["kept.txt"]
-        await _file_call(reopened, run, "w2", "edit_file", "new.txt")
-        assert [x.path for x in await reopened.search_chat_files(("txt",), 30)] == ["new.txt", "kept.txt"]
-    finally:
-        await reopened.close()

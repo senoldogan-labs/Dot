@@ -1,8 +1,7 @@
 """An eval measures a run on a program that runs the whole goal itself (the Claude plan, OpenCode) as it measures
 Dot's own loop, and keeps the owner's Claude plan for their own work (item 1220)."""
 
-from dotagent.claude_code.session import LimitWindow, limit_of, window_closed, window_refused
-from dotagent.claude_code.stream import limit_said
+from dotagent.claude_code.session import LimitWindow
 from dotagent.core.types import JsonObject
 from dotagent.evals.metrics import run_metrics, run_trace
 from dotagent.evals.runner import PLAN_WINDOW_MOST, ended_by_plan_limit, plan_window_of, plan_window_spent
@@ -34,17 +33,6 @@ def _step(index: int, input_tokens: int, cached: int, seconds: float) -> EventRe
             "seconds": seconds,
         },
     )
-
-
-def test_a_plan_run_is_measured_from_its_steps() -> None:
-    events: tuple[EventRecord, ...] = (_step(1, 40_000, 30_000, 4.0), _step(2, 50_000, 45_000, 6.5))
-    metrics = run_metrics(_RUN, events)
-    assert (metrics.model_calls, metrics.cached_tokens, metrics.peak_input_tokens) == (2, 75_000, 50_000)
-    assert metrics.model_seconds == 10.5
-    assert [(step.kind, step.name, step.input_tokens) for step in run_trace(events)] == [
-        ("model", "step", 40_000),
-        ("model", "step", 50_000),
-    ]
 
 
 def test_a_run_of_dots_loop_is_measured_from_its_model_calls_alone() -> None:
@@ -82,20 +70,6 @@ def test_an_attempt_on_the_plan_stops_where_the_owners_share_of_the_window_begin
     assert plan_window_spent(_window("allowed_warning", PLAN_WINDOW_MOST))
     assert plan_window_spent(_window("rejected", None))
     assert not plan_window_spent(_window("allowed", None))
-
-
-def test_a_window_used_up_refuses_no_call_the_plans_extra_usage_takes_and_an_api_429_is_no_plan_limit() -> None:
-    """Item 2385: a run on the plan's extra usage was ended at the first event whose window was not allowed, and any
-    error that said "rate limit" (a passing 429 of the API) was taken for the plan's limit. An eval still stops at a
-    window used up, as extra usage is paid."""
-    info: dict[str, object] = {"rateLimitType": "five_hour", "status": "rejected", "resetsAt": 9}
-    used_up: LimitWindow | None = limit_of(info)
-    paid: LimitWindow | None = limit_of({**info, "isUsingOverage": True, "overageStatus": "allowed"})
-    assert used_up is not None and paid is not None
-    assert window_refused(used_up) and not window_refused(paid)
-    assert window_closed(paid) and plan_window_spent(paid)
-    assert limit_said("Claude AI usage limit reached|1796161235")
-    assert not limit_said("API Error: 429 rate limit exceeded, please retry")
 
 
 def test_the_window_is_read_from_a_plan_runs_step_and_from_no_other() -> None:

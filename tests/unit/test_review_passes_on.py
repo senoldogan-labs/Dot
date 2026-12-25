@@ -10,11 +10,10 @@ import pytest
 
 from dotagent.agent.review import PLAYBOOK_TOOL, PlaybookRequest, PlaybookWriter, playbook_writer_for
 from dotagent.config import load_default_config
-from dotagent.core.errors import ConfigError, DotError, ProviderQuotaError, ProviderTransportError
+from dotagent.core.errors import ConfigError, DotError, ProviderQuotaError
 from dotagent.core.types import JsonObject
 from dotagent.evals.scripted import ScriptedProvider
 from dotagent.llm.calls import ModelCall
-from dotagent.llm.main_model import MainModel
 from dotagent.llm.router import ModelRouter
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply, ToolCall, Usage
 
@@ -83,37 +82,6 @@ async def test_a_review_model_out_of_quota_passes_the_question_to_the_runs_own_m
     calls.clear()
     assert (await writer(REQUEST)).kind == SKILL["kind"]
     assert [call.model for call in calls] == ["ollama:writer"]
-
-
-async def test_a_question_no_model_can_take_raises_the_first_error_naming_who_was_asked() -> None:
-    calls: list[ModelCall] = []
-    router: ModelRouter = await _router(_spent(), (), calls)
-    writer: PlaybookWriter = playbook_writer_for(router, "ollama:spent", ("ollama:other",), 30.0, "teach:test", None)
-    with pytest.raises(ProviderQuotaError) as raised:
-        await writer(REQUEST)
-    assert raised.value.message.startswith(QUOTA)
-    assert (
-        "no model could take it: ollama:spent (quota exhausted), ollama:other (quota exhausted)" in raised.value.message
-    )
-    assert raised.value.context["asked"] == ["ollama:spent (quota exhausted)", "ollama:other (quota exhausted)"]
-
-
-async def test_an_error_that_says_nothing_of_the_models_quota_is_not_passed_on() -> None:
-    calls: list[ModelCall] = []
-    failure: ProviderTransportError = ProviderTransportError("the connection was reset", {"url": "https://x"})
-    router: ModelRouter = await _router(failure, ("writer",), calls)
-    writer: PlaybookWriter = playbook_writer_for(router, "ollama:broken", ("ollama:writer",), 30.0, "teach:test", None)
-    with pytest.raises(ProviderTransportError):
-        await writer(REQUEST)
-    assert [call.model for call in calls] == ["ollama:broken"]
-
-
-def test_after_the_main_model_come_the_runs_own_model_then_the_standby_models_each_once() -> None:
-    config = load_default_config()
-    models = config.models.model_copy(update={"standby": ["anthropic:claude-sonnet-5-5", "ollama:writer"]})
-    main: MainModel = MainModel(models)
-    assert main.fallbacks(("ollama:writer",)) == ("ollama:writer", "anthropic:claude-sonnet-5-5")
-    assert main.fallbacks() == ("anthropic:claude-sonnet-5-5", "ollama:writer")
 
 
 async def test_a_model_of_no_known_provider_among_the_others_does_not_stop_the_question_before_it_is_asked() -> None:

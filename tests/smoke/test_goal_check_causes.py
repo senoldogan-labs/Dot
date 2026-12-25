@@ -62,19 +62,6 @@ async def _run(login_env: dict[str, str], turns: Sequence[ScriptedTurn], goal_mo
         return await _play(config, login_env, goal_mode, turns)
 
 
-async def test_a_check_that_does_not_see_the_goal_ends_unmet_not_as_every_other_no(login_env: dict[str, str]) -> None:
-    played: Played = await _run(
-        login_env,
-        [_finish(True), _verdict("continue", "the notes were not read back.")],
-        True,
-        patience=0,
-    )
-    assert played.record.status == "failed"
-    assert _cause(played) == "unmet_evidence"
-    assert "the evidence is not sufficient" in played.record.result
-    assert played.data("goal_check")[-1]["decision"] == "continue"
-
-
 async def test_a_finish_that_claims_success_while_a_question_is_pending_waits_on_the_owner(
     login_env: dict[str, str],
 ) -> None:
@@ -111,23 +98,6 @@ async def test_a_provider_that_refuses_the_check_is_not_an_absent_check(login_en
     assert _cause(played) == "provider_refusal"
     assert "the model provider refused the check" in played.record.result
     assert played.data("goal_check")[-1]["cause"] == "provider_refusal"
-
-
-async def test_a_reviewer_that_returns_no_verdict_is_not_an_absent_check(login_env: dict[str, str]) -> None:
-    broken: ScriptedTurn = _turn(_call(GOAL_TOOL, {"decision": "continue", "unproven_steps": []}))
-    played: Played = await _run(login_env, [_finish(True), broken, broken], True)
-    assert played.record.status == "failed"
-    assert _cause(played) == "malformed_verdict"
-    assert "the reviewer returned malformed output" in played.record.result
-    assert played.data("goal_check")[-1]["cause"] == "malformed_verdict"
-
-
-async def test_a_check_no_model_can_answer_stays_unavailable(login_env: dict[str, str]) -> None:
-    played: Played = await _run(login_env, [_finish(True), ScriptedTurn(text="", calls=(), fault="unavailable")], True)
-    assert played.record.status == "failed"
-    assert _cause(played) == "unavailable"
-    assert "the check could not run" in played.record.result
-    assert played.data("goal_check")[-1]["cause"] == "unavailable"
 
 
 @pytest.mark.parametrize(

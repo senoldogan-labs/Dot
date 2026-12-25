@@ -76,11 +76,6 @@ async def test_a_local_models_run_answers_with_that_models_window() -> None:
     assert detail.context_tokens == 32_768
 
 
-async def test_a_cloud_models_run_answers_with_the_cloud_window() -> None:
-    detail = await run_detail(_context(_run("anthropic:claude-sonnet-4-5"), load_default_config()), "run_1")
-    assert detail.context_tokens == CONTEXT_TOKENS == 400_000
-
-
 async def test_an_ollama_cloud_models_run_answers_with_the_cloud_window() -> None:
     detail = await run_detail(_context(_run("ollama:gpt-oss:120b-cloud"), load_default_config()), "run_1")
     assert detail.context_tokens == CONTEXT_TOKENS

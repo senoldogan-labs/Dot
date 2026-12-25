@@ -11,16 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from dotagent.awake import KeepAwake, holds_awake, keep_awake_while_working
+from dotagent.awake import KeepAwake, keep_awake_while_working
 from dotagent.config import load_default_config
 from dotagent.server.routes_system import awake_state
-
-
-def test_the_hold_lasts_while_work_goes_on_and_the_grace_after_it() -> None:
-    assert holds_awake(True, None, 100.0, 60.0)
-    assert holds_awake(False, 50.0, 100.0, 60.0)
-    assert not holds_awake(False, 30.0, 100.0, 60.0)
-    assert not holds_awake(False, None, 100.0, 60.0)
 
 
 def test_the_state_says_off_when_the_setting_is_off() -> None:

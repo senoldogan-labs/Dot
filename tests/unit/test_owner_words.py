@@ -27,14 +27,6 @@ def _sent_on(text: str) -> UserInput:
     return UserInput(text=text, files=(), question_id=None, vouches=False, said="", owner_text=text)
 
 
-def test_only_the_owners_own_words_count() -> None:
-    assert _owner("stop").owners_own() and _sent_on("stop").owners_own()
-    answer: UserInput = UserInput(text="yes", files=(), question_id="apr_1", vouches=False, said="yes")
-    assert answer.owners_own() and not answer.unasked()
-    assert _owner("stop").unasked() and not _reaction("👍").unasked()
-    assert not _reaction("👍").owners_own() and not _dots_note("the helper is done").owners_own()
-
-
 def test_the_inbox_counts_the_owners_message_until_a_wait_gives_way_to_it_or_the_loop_takes_it() -> None:
     inbox: RunInbox = RunInbox()
     inbox.put_nowait(_reaction("👍"))

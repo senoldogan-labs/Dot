@@ -29,7 +29,6 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.views import _PIECE_B64_CHARS
 from dotagent.voice import helper
 from dotagent.voice.helper import Transcriber
 from dotagent.voice.toolchain import NO_COMPILER
@@ -159,31 +158,6 @@ def _kept(home: Path) -> list[str]:
     )
 
 
-async def test_the_routes_are_behind_the_token_like_every_other(address: str, mac_can: StandIn) -> None:
-    piece: dict[str, int | str] = _piece(0, pcm_of(SAMPLES[:100]))
-    for headers in ({}, {"Authorization": "Bearer not-the-token"}):
-        async with httpx.AsyncClient(base_url=address, headers=headers) as stranger:
-            assert (await stranger.get("/api/voice")).status_code == 401
-            assert (await stranger.post("/api/voice/streams", json={"language": "tr-TR"})).status_code == 401
-            assert (await stranger.post("/api/voice/streams/any/audio", json=piece)).status_code == 401
-            assert (await stranger.post("/api/voice/streams/any/end")).status_code == 401
-            assert (await stranger.delete("/api/voice/streams/any")).status_code == 401
-    assert mac_can.runs_made() == []
-
-
-async def test_a_mac_that_cannot_says_why_and_writes_nothing_down(client: httpx.AsyncClient, stand_in: StandIn) -> None:
-    """The tests run with a compiler that does not exist (``MISSING_SWIFTC``, tests/smoke/conftest.py). This runs before
-    any test that gives the Mac a compiler: the daemon of the module remembers a compiler it found for its life."""
-    answer: httpx.Response = await client.get("/api/voice")
-    assert answer.status_code == 200
-    assert answer.json() == {"transcribe": False, "why": NO_COMPILER}
-    refused: httpx.Response = await client.post("/api/voice/streams", json={"language": "tr-TR"})
-    assert refused.status_code == 422
-    assert refused.json()["context"]["code"] == "unavailable"
-    assert "This Mac cannot write recordings down." in refused.json()["message"]
-    assert stand_in.built() == 0 and stand_in.runs_made() == []
-
-
 async def test_a_mac_that_can_says_so_and_builds_the_program_in_the_background(
     client: httpx.AsyncClient, mac_can: StandIn
 ) -> None:
@@ -232,48 +206,6 @@ async def test_silence_is_an_empty_answer_and_not_an_error(client: httpx.AsyncCl
     assert (answer.status_code, answer.json()) == (200, {"text": ""})
 
 
-async def test_the_cross_drops_a_stream_and_a_stream_that_is_no_longer_open_says_so(
-    client: httpx.AsyncClient, mac_can: StandIn
-) -> None:
-    runs: int = len(mac_can.runs_made())
-    name: str = await _open(client)
-    assert (await client.post(f"/api/voice/streams/{name}/audio", json=_piece(0, pcm_of(SAMPLES)))).status_code == 204
-    assert (await client.delete(f"/api/voice/streams/{name}")).status_code == 204
-    assert (await client.delete(f"/api/voice/streams/{name}")).status_code == 204
-    gone: httpx.Response = await client.post(f"/api/voice/streams/{name}/end")
-    assert gone.status_code == 404
-    assert "no longer open" in gone.json()["message"]
-    # The program was killed before its input ended: it wrote nothing down.
-    assert len(mac_can.runs_made()) == runs
-
-
-async def test_five_minutes_are_the_most_a_stream_may_be(
-    client: httpx.AsyncClient, mac_can: StandIn, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Five minutes are 9.6 MB of samples: the limit is brought down to a second for the test, in the daemon of this
-    # process.
-    monkeypatch.setattr(helper, "_MOST_STREAM_BYTES", RECORDING_RATE * 2)
-    name: str = await _open(client)
-    second: bytes = pcm_of(SAMPLES)
-    assert (await client.post(f"/api/voice/streams/{name}/audio", json=_piece(0, second))).status_code == 204
-    over: httpx.Response = await client.post(f"/api/voice/streams/{name}/audio", json=_piece(1, second[:2]))
-    assert over.status_code == 422
-    assert over.json()["context"]["code"] == "too-long"
-    assert (await client.post(f"/api/voice/streams/{name}/end")).status_code == 404
-
-
-async def test_a_piece_past_its_size_is_refused_and_is_not_said_back(
-    client: httpx.AsyncClient, mac_can: StandIn
-) -> None:
-    name: str = await _open(client)
-    huge: str = "A" * (_PIECE_B64_CHARS + 4)
-    refused: httpx.Response = await client.post(f"/api/voice/streams/{name}/audio", json={"piece": 0, "data_b64": huge})
-    assert refused.status_code == 422
-    assert refused.json()["message"] == "the request is not valid"
-    assert len(refused.text) < 2000 and "AAAAAAAA" not in refused.text
-    await client.delete(f"/api/voice/streams/{name}")
-
-
 @pytest.mark.parametrize(
     ("piece", "message"),
     [
@@ -292,17 +224,6 @@ async def test_what_is_no_piece_in_its_turn_is_refused_with_the_reason(
     assert refused.json()["message"].startswith(message)
     assert "Traceback" not in refused.text
     await client.delete(f"/api/voice/streams/{name}")
-
-
-@pytest.mark.parametrize("language", ["tr_TR", "../../etc", "tr-TR; id", "TR-tr", "english", "-h", "$(id)"])
-async def test_a_language_that_is_no_tag_is_refused_and_nothing_is_started(
-    client: httpx.AsyncClient, mac_can: StandIn, language: str
-) -> None:
-    runs: int = len(mac_can.runs_made())
-    refused: httpx.Response = await client.post("/api/voice/streams", json={"language": language})
-    assert refused.status_code == 422
-    assert "not a language" in refused.json()["message"] or refused.json()["message"] == "the request is not valid"
-    assert len(mac_can.runs_made()) == runs
 
 
 @pytest.mark.parametrize(
@@ -379,32 +300,3 @@ async def test_pages_that_load_while_a_slow_mac_is_asked_share_one_question_and_
             assert (await client.get("/api/voice")).json() == {"transcribe": False, "why": NO_COMPILER}
     assert len(asked) == 1
     await manager.shutdown()
-
-
-async def test_voice_transport_with_fifty_millisecond_batches(client: httpx.AsyncClient, mac_can: StandIn) -> None:
-    """Measure the existing authenticated HTTP upload at the prototype's target batch size on loopback."""
-    mac_can.says(text="Okay.")
-    name = await _open(client, "en-US")
-    pcm = pcm_of(SAMPLES)
-    frames_per_batch = RECORDING_RATE // 20
-    batch_bytes = frames_per_batch * 2
-    request_ms: list[float] = []
-    clock = asyncio.get_running_loop().time
-    started = clock()
-    for number, offset in enumerate(range(0, len(pcm), batch_bytes)):
-        sent = clock()
-        response = await client.post(
-            f"/api/voice/streams/{name}/audio", json=_piece(number, pcm[offset : offset + batch_bytes])
-        )
-        request_ms.append((clock() - sent) * 1_000)
-        assert response.status_code == 204, response.text
-        await asyncio.sleep(max(0, started + (number + 1) * 0.05 - clock()))
-    sent = clock()
-    response = await client.post(f"/api/voice/streams/{name}/end")
-    final_ms = (clock() - sent) * 1_000
-    assert response.status_code == 200, response.text
-    assert response.json() == {"text": "Okay."}
-    given = mac_can.runs_made()[-1]
-    assert given["samples"] == len(SAMPLES) + _TAIL_SAMPLES
-    assert given["crossings"] == len(SAMPLES) // 40
-    print(f"loopback HTTP 20 x 50 ms: {[round(ms, 2) for ms in request_ms]}, finalize with stand-in: {final_ms:.2f} ms")

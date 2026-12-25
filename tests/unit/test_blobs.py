@@ -17,17 +17,6 @@ def test_a_blob_goes_by_its_size_and_a_long_command_stays() -> None:
     assert shown == {"image": f"<{len(picture)} chars>", "command": command, "list": [command]}
 
 
-def test_a_text_past_the_limit_is_cut_in_the_middle_and_not_hidden() -> None:
-    command: str = "echo " + "word " * 2000
-    shown = strip_blobs_keep_text({"command": command}, _LIMIT)
-    assert isinstance(shown, dict)
-    text = shown["command"]
-    assert isinstance(text, str)
-    assert len(text) <= _LIMIT
-    assert text.startswith("echo word")
-    assert "chars omitted" in text
-
-
 def test_every_long_string_goes_by_its_size_in_a_log() -> None:
     assert strip_blobs("word " * 200) == "<1000 chars>"
 

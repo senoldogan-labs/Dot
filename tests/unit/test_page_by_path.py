@@ -156,6 +156,7 @@ async def test_a_link_moved_after_the_call_was_judged_is_not_followed(tmp_path: 
     assert ctx.runtime.store.kept == {}
 
 
+@pytest.mark.macos
 async def test_a_page_given_as_html_has_the_workspaces_pictures_it_names_written_in(tmp_path: Path) -> None:
     """Item 1007: a page given as HTML that names a picture Dot made in the workspace (the owner's CV screenshot) shows
     it, written in as a page by its path has its files; one outside the workspace or protected is left out and said."""

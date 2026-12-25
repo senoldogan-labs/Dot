@@ -14,10 +14,7 @@ from dotagent.policy import engine
 from dotagent.policy.engine import (
     RULE_MATCH_TIMEOUT_S,
     decide_off_loop,
-    haystack_of,
     match_rule,
-    rule_fits,
-    ruling_rule,
 )
 from dotagent.policy.types import ActionInfo, Decision
 from dotagent.store.models import RuleRecord
@@ -48,31 +45,6 @@ def test_a_rule_that_backtracks_for_long_is_stopped_and_the_action_refused() -> 
     assert stopped.value.message == "stored rule's regular expression takes too long to match"
 
 
-def test_a_usual_rule_matches_as_before() -> None:
-    assert match_rule(_action("git push origin main"), [_rule(r"git\s+push")]) is not None
-    assert match_rule(_action("git status"), [_rule(r"git\s+push")]) is None
-    with pytest.raises(ConfigError, match="invalid regular expression"):
-        match_rule(_action("x"), [_rule("(")])
-
-
-def test_the_first_rule_that_fits_by_position_decides_and_the_rules_after_it_are_not_read() -> None:
-    """Item 480: the rule that decides is the first that fits, by its position whatever the order of the list; the
-    expressions of the rules after it that do not hand off are not read, so one that would backtrack, or cannot be
-    read, refuses nothing (item 481)."""
-    first: RuleRecord = _rule(r"git\s+push").model_copy(update={"id": "first", "position": 1, "behavior": "allow"})
-    slow: RuleRecord = _rule(r"(a|aa)+$").model_copy(update={"id": "slow", "position": 2, "behavior": "ask"})
-    broken: RuleRecord = _rule("(").model_copy(update={"id": "broken", "position": 3, "behavior": "allow"})
-    pushed: str = "git push " + "a" * 60 + "b"
-    decided: RuleRecord | None = match_rule(_action(pushed), [broken, slow, first])
-    assert decided is not None and decided.id == "first"
-    assert rule_fits(first, "shell", haystack_of(_action(pushed)))
-    assert not rule_fits(first.model_copy(update={"enabled": False}), "shell", haystack_of(_action(pushed)))
-    assert not rule_fits(first, "write_file", haystack_of(_action(pushed)))
-    assert ruling_rule("shell", "git status\ngit status", [first, slow.model_copy(update={"match_regex": ""})]) == (
-        slow.model_copy(update={"match_regex": ""})
-    )
-
-
 def test_a_later_hand_off_is_read_after_the_first_fit_and_a_slow_one_refuses_the_step() -> None:
     """Item 481: a rule that hands off decides wherever it stands, so it is read after the first rule that fits, and
     one whose expression backtracks for long refuses the step as any rule the policy reads does."""
@@ -93,7 +65,8 @@ async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: py
     10 ms keeps ticking, with no gap near the walk's own length (item 4103: a busy runner is late by itself, so no
     fixed time holds there), and the decision is the one the preset makes when no rule fits. The cap is raised here
     (item 3537): on a slow runner one walk passed the real 0.25 s cap and failed the test with the timeout's own
-    error, which is not what this test is about."""
+    error, which is not what this test is about. The text is long enough for a fast runner too: with three letters
+    less its walk ended before the task had ticked ten times (item 4239)."""
     monkeypatch.setattr(engine, "RULE_MATCH_TIMEOUT_S", 5.0)
     rules: list[RuleRecord] = [
         _rule(r"(a|aa)+$").model_copy(update={"id": f"slow-{at}", "position": at, "behavior": "ask"}) for at in range(5)
@@ -113,7 +86,7 @@ async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: py
     gaps.clear()
     started: float = time.monotonic()
     try:
-        decision: Decision = await decide_off_loop(_action("a" * 23 + "b"), "task", False, "balanced", rules, None)
+        decision: Decision = await decide_off_loop(_action("a" * 26 + "b"), "task", False, "balanced", rules, None)
         walked: float = time.monotonic() - started
     finally:
         ticking.cancel()

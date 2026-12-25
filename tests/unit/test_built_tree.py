@@ -105,6 +105,16 @@ def test_a_green_engine_job_that_ran_dot_pair_alone_tested_no_engine(monkeypatch
     assert _needed(monkeypatch, _github([_PULL], _BUILD, pair_alone, {_IOS_RUN, _GATE_RUN})) == (False, True)
 
 
+@pytest.mark.parametrize(("look", "needed"), [("skipped", False), ("failure", True)])
+def test_an_engine_job_that_passed_over_dotlook_tested_the_engine(
+    monkeypatch: pytest.MonkeyPatch, look: str, needed: bool
+) -> None:
+    """Item 4239: DotLook's tests stand aside for a pull request that changed nothing of DotLook."""
+    engine_alone = _job("engine", "success", {"swift test": "success", "swift test (DotLook)": look})
+
+    assert _needed(monkeypatch, _github([_PULL], _BUILD, engine_alone, {_IOS_RUN, _GATE_RUN})) == (False, needed)
+
+
 def test_a_failed_job_is_run_again(monkeypatch: pytest.MonkeyPatch) -> None:
     failed = _github([_PULL], _job("build", "failure", {}), _job("engine", "failure", {}), {_IOS_RUN, _GATE_RUN})
 
@@ -174,10 +184,11 @@ def test_the_gates_engine_job_tests_all_that_a_push_would() -> None:
         runs[workflow] = {
             step["name"]: (step.get("working-directory", ""), step["run"]) for step in steps if "run" in step
         }
-    for step in built_tree.ENGINE_STEPS:
+    both: tuple[str, str] = (built_tree.ENGINE_STEP, built_tree.LOOK_STEP)
+    for step in both:
         assert runs["ios.yml"][step] == runs["gate.yml"][step], step
     # Dot Pair's tests run in the night's whole run alone (item 4110), never on a push.
-    assert set(runs["ios.yml"]) == {"Xcode", *built_tree.ENGINE_STEPS, "swift test (Dot Pair)"}
+    assert set(runs["ios.yml"]) == {"Xcode", *both, "swift test (Dot Pair)"}
 
 
 @pytest.mark.parametrize(

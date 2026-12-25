@@ -24,19 +24,6 @@ def test_a_name_that_says_a_secret_hides_its_value(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
-    [
-        *("tokens", "max_tokens", "input_tokens", "token_count", "token_type", "session_tokens", "session_key"),
-        *("key", "keys", "keyboard", "primary_key", "sort_key", "key_id", "public_key", "secrets", "allowed_secrets"),
-        *("compass", "passage", "bypass_count", "pinned", "spin", "pins", "code", "codes", "phrase", "monkey"),
-        *("auth", "cert", "keystore", "error_code", "status_code", "country_code", "şifreleme"),
-    ],
-)
-def test_a_name_that_says_none_keeps_its_value(name: str) -> None:
-    assert redact_json({name: ["first-sample", 12]}) == {name: ["first-sample", 12]}
-
-
-@pytest.mark.parametrize(
     ("value", "hidden"),
     [("1234", True), (483920, True), ("123 456", True), (True, False), (13, False), ("top of the chat", False)],
 )

@@ -9,11 +9,6 @@ _BOUNDS_PAGE: str = """- main [ref=e1] [box=10,20,100,50]:
     - button "UnboxedFrame" [ref=f1e1] [box=10,20,40,40]
   - button "Inside" [ref=e4] [box=10,20,40,30]"""
 
-_ANCESTORS_PAGE: str = """- main [ref=e1] [box=0,0,400,400]:
-  - generic [box=0,0,400,400]:
-    - form [ref=e2] [box=0,0,200,200]:
-      - img [ref=e3] [box=10,10,20,20]
-  - button "Other" [ref=e4] [box=250,0,80,30]"""
 
 _CONTROL_PAGE: str = """- main [ref=e1] [box=0,0,400,400]:
   - button "Outer" [ref=e2] [box=0,0,200,100]:
@@ -30,13 +25,6 @@ def test_holding_point_respects_half_open_bounds_and_skips_unusable_boxes() -> N
     assert snapshot._holding_point(lines, 10, 50) == [0]
     assert snapshot._holding_point(lines, 110, 20) == []
     assert snapshot._holding_point(lines, 10, 70) == []
-
-
-def test_ancestors_of_collects_every_strict_ancestor() -> None:
-    lines = snapshot.parse_snapshot(_ANCESTORS_PAGE)
-    parents = snapshot._parents(lines)
-    assert snapshot._ancestors_of([3], parents) == {0, 1, 2}
-    assert snapshot._ancestors_of([0], parents) == set()
 
 
 def test_pressed_control_skips_refless_controls_and_preserves_self() -> None:

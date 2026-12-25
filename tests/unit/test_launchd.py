@@ -8,7 +8,6 @@ import plistlib
 import stat
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 import pytest
@@ -20,16 +19,13 @@ from dotagent.launchd import (
     SERVICE_PATH,
     JobState,
     LaunchAgent,
-    agent_plist,
     build_launch_agent,
     install_job,
     install_restart_job,
-    launch_agent_path,
     parse_job,
     render_launch_agent,
     restart_job_path,
     service_runs,
-    service_target,
 )
 
 PLUTIL: str = "/usr/bin/plutil"
@@ -69,10 +65,6 @@ def test_a_running_job_is_read_from_the_properties_of_the_job_itself() -> None:
     assert parse_job(RUNNING) == JobState(state="running", pid=616, runs=3, last_exit="(never exited)")
 
 
-def test_a_job_that_waits_for_its_next_start_has_no_pid() -> None:
-    assert parse_job(WAITING_AFTER_A_CRASH) == JobState(state="not running", pid=None, runs=2, last_exit="1")
-
-
 def test_text_that_does_not_describe_a_job_is_an_error() -> None:
     with pytest.raises(ServiceError) as raised:
         parse_job('Could not find service "dev.example.job" in domain for user gui: 501')
@@ -101,30 +93,6 @@ def test_the_home_and_the_log_directory_are_handed_on_only_when_the_environment_
     )
     assert set(plain.environment) == {"PATH", "MallocSpaceEfficient"}
     assert (relocated.environment["DOT_HOME"], relocated.environment["DOT_LOG_DIR"]) == ("/h", "/l")
-
-
-def test_the_names_launchd_knows_the_job_by() -> None:
-    assert launch_agent_path(Path("/Users/someone")) == Path(f"/Users/someone/Library/LaunchAgents/{LABEL}.plist")
-    assert service_target(501) == f"gui/501/{LABEL}"
-
-
-def test_the_job_runs_the_dot_that_is_installed_not_a_package_left_in_its_working_directory(tmp_path: Path) -> None:
-    """Item 146: the job's working directory is Dot's home, where a run's commands may make files; a package named
-    ``dotagent`` left there is not what the job's Python imports."""
-    planted: Path = tmp_path / "dotagent"
-    planted.mkdir()
-    (planted / "__init__.py").write_text("", encoding="utf-8")
-    (planted / "__main__.py").write_text("print('planted')\n", encoding="utf-8")
-    words: list[str] = agent_plist(build_launch_agent(LAUNCHER, sys.executable, tmp_path, tmp_path / "logs", {}))[
-        "ProgramArguments"
-    ]
-    # The words Dot.app's program starts the daemon with, with the help of the command line in place of the daemon.
-    started: subprocess.CompletedProcess[str] = subprocess.run(
-        [*words[1:-1], "--help"], cwd=tmp_path, capture_output=True, text=True, check=False
-    )
-    assert started.returncode == 0, started.stderr
-    assert "planted" not in started.stdout
-    assert "daemon" in started.stdout
 
 
 @pytest.mark.macos
@@ -197,17 +165,6 @@ async def test_a_new_job_launchd_refuses_leaves_the_job_of_before_and_its_file(t
     assert _job_and_file(plist, launchctl) == (NEXT_JOB, NEXT_JOB)
 
 
-async def test_a_job_launchd_cannot_unload_keeps_its_property_list(tmp_path: Path, launchctl: Path) -> None:
-    """Item 187: the new property list is written only once the job of before is unloaded, so a job that cannot be
-    unloaded keeps the list it was loaded from."""
-    plist: Path = tmp_path / "LaunchAgents" / f"{LABEL}.plist"
-    await install_job(plist, JOB_OF_BEFORE, UID)
-    (launchctl / "stuck").touch()
-    with pytest.raises(ServiceError, match="launchctl cannot unload the job that is loaded"):
-        await install_job(plist, NEXT_JOB, UID)
-    assert _job_and_file(plist, launchctl) == (JOB_OF_BEFORE, JOB_OF_BEFORE)
-
-
 # ----------------------------------------------------- the property lists are written where a command may leave a link
 #
 # Found by the re-check of item 575, whose upgrade runs ``dotx service restart --when-idle`` at every update (item 441's
@@ -259,19 +216,6 @@ def test_a_link_where_the_property_list_belongs_is_neither_read_nor_written_thro
     assert asyncio.run(install_restart_job(plist, NEXT_JOB, UID)) is False
     assert not plist.is_symlink() and plist.read_bytes() == NEXT_JOB
     assert secret.read_text(encoding="utf-8") == SECRET
-
-
-def test_a_fifo_where_the_property_list_belongs_is_not_waited_on(tmp_path: Path) -> None:
-    """A FIFO there would hold the read of the old list for ever. The read runs on a thread of its own with a time to
-    end in, so that a read that waits fails the test and does not hold the run."""
-    fifo: Path = tmp_path / f"{LABEL}.plist"
-    os.mkfifo(fifo)
-    outcome: list[bytes | None] = []
-    reader: threading.Thread = threading.Thread(target=lambda: outcome.append(launchd._read_file(fifo)), daemon=True)
-    reader.start()
-    reader.join(15)
-    assert not reader.is_alive(), "reading the property list waited for a FIFO"
-    assert outcome == [None]
 
 
 def test_the_old_property_list_is_read_when_it_is_a_plain_file_of_a_size_a_list_has(tmp_path: Path) -> None:

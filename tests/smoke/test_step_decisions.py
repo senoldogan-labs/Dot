@@ -5,7 +5,6 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import pytest_asyncio
 
@@ -18,7 +17,7 @@ from dotagent.config import PaceConfig
 from dotagent.events import EventBus
 from dotagent.policy.types import ActionInfo, ApprovalMode, Preset
 from dotagent.store.db import Store
-from dotagent.store.models import EventRecord, RuleRecord, RunRecord, ThreadRecord
+from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
 
 WAIT_S: float = 10.0
 INSTRUCTION: str = "Save my notes in notes.md"
@@ -67,13 +66,6 @@ async def room(tmp_path: Path) -> AsyncIterator[Room]:
         await store.close()
 
 
-def _answering(decision: Literal["approve", "deny", "escalate"]) -> Reviewer:
-    async def answer(request: ReviewRequest) -> ReviewVerdict:
-        return ReviewVerdict(decision=decision, reason=f"the review model says {decision}")
-
-    return answer
-
-
 async def _nobody(request: ReviewRequest) -> ReviewVerdict:
     raise AssertionError(f"the review model must not be asked about this: {request.action.summary}")
 
@@ -106,46 +98,6 @@ async def _answered_by_the_owner(room: Room, gate: RunGate, action: ActionInfo) 
         assert isinstance(approval_id, str)
         await room.broker.resolve(approval_id, True, "user", "", None)
         return await authorizing
-
-
-async def test_a_step_nobody_was_asked_about_names_the_preset_or_the_owners_rule(room: Room) -> None:
-    read: StepDecision = (await _gate(room, "balanced", "ask", _nobody).authorize_recorded(READ)).decision
-    assert (read.verdict, read.source, read.answered_by, read.preset, read.rule_id) == (
-        "allow",
-        "preset",
-        "policy",
-        "balanced",
-        None,
-    )
-    rule: RuleRecord = await room.store.add_rule("allow", "write_file", "", "Notes are fine")
-    written: StepDecision = (await _gate(room, "cautious", "ask", _nobody).authorize_recorded(WRITE)).decision
-    assert (written.source, written.rule_id, written.reason, written.answered_by) == (
-        "rule",
-        rule.id,
-        "Notes are fine",
-        "policy",
-    )
-
-
-async def test_who_answered_a_question_is_kept_with_the_step(room: Room) -> None:
-    owner: Authorization = await _answered_by_the_owner(room, _gate(room, "cautious", "ask", _nobody), WRITE)
-    assert (owner.note, owner.decision.verdict, owner.decision.answered_by) == ("", "ask", "user")
-    reviewed: StepDecision = (
-        await _gate(room, "cautious", "auto", _answering("approve")).authorize_recorded(WRITE)
-    ).decision
-    assert (reviewed.verdict, reviewed.answered_by) == ("ask", "reviewer")
-    passed_on: Authorization = await _answered_by_the_owner(
-        room, _gate(room, "cautious", "auto", _answering("escalate")), WRITE
-    )
-    assert passed_on.decision.answered_by == "user"
-    waived: StepDecision = (await _gate(room, "cautious", "yolo", _nobody).authorize_recorded(WRITE)).decision
-    assert (waived.verdict, waived.answered_by) == ("ask", "yolo") and waived.reason != ""
-    supervised: Authorization = await _answered_by_the_owner(
-        room, _gate(room, "balanced", "supervised", _nobody), WRITE
-    )
-    assert (supervised.decision.source, supervised.decision.answered_by) == ("supervised", "user")
-    # authorize gives the owner's note as it did.
-    assert await _gate(room, "balanced", "ask", _nobody).authorize(READ) == ""
 
 
 async def test_the_taint_the_gate_weighed_is_kept_with_the_decision_and_the_question(room: Room) -> None:

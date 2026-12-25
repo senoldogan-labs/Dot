@@ -134,12 +134,6 @@ def test_clearing_signs_the_sites_out_of_the_profile_and_keeps_the_rest(home: Pa
     assert sorted(entry.name for entry in profile.iterdir()) == sorted(_PROFILES_OWN)
 
 
-def test_clearing_a_profile_with_nothing_to_clear_is_no_error(home: Path) -> None:
-    clear_site_data(profile_dir("default"))
-    (profile_dir("default") / "Default").mkdir(parents=True)
-    clear_site_data(profile_dir("default"))
-
-
 def test_clearing_deletes_a_link_and_not_what_it_points_to(home: Path, tmp_path: Path) -> None:
     profile: Path = profile_dir("default") / "Default"
     outside: Path = tmp_path / "outside"

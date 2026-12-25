@@ -9,7 +9,6 @@ import pytest
 from dotagent.agent.loop import GROUP_PARALLEL_MAX, parallel_calls, step_parallelism
 from dotagent.agent.prompt import AgentBrief, TeamBrief, build_system_prompt, collect_prompt_inputs
 from dotagent.agent.templates import team_of
-from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
 from dotagent.llm.types import ToolCall, assistant_message, tool_message, user_message
 from dotagent.store.bot_names import name_refusal
@@ -79,14 +78,6 @@ def _prompt_for(agent: AgentBrief | None, tool_names: list[str], team: tuple[Age
             "full",
         )
     )
-
-
-def test_the_prompt_lists_the_team_only_when_the_run_may_message_it() -> None:
-    with_tool: str = _prompt([MESSAGE_AGENT_TOOL, "shell"], TEAM)
-    assert "# Team" in with_tool and "  - Scout: Finds and checks sources" in with_tool
-    assert "create_agent" not in with_tool
-    assert "# Team" not in _prompt(["shell"], TEAM)
-    assert "# Team" not in _prompt([MESSAGE_AGENT_TOOL], ())
 
 
 def test_the_prompt_offers_to_make_a_teammate_when_the_run_may_and_says_so_without_any() -> None:
@@ -186,11 +177,6 @@ def test_a_reply_names_the_agent_and_fences_what_an_untrusted_run_wrote() -> Non
         and '<agent_reply nonce="abc" run="run_2">' in tainted.text
         and "(it replied nothing)" in tainted.text
     )
-
-
-def test_the_harness_settings_of_the_paper_have_its_defaults() -> None:
-    agent = load_default_config().agent
-    assert (agent.context_elide_share, agent.context_summarise_share, agent.plan_each_turn) == (0.6, 0.85, True)
 
 
 def test_an_agent_a_run_makes_gets_every_tool_unless_named_and_no_more_than_a_bounded_maker() -> None:

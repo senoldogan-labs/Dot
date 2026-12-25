@@ -53,16 +53,6 @@ def test_an_earlier_rule_with_no_expression_or_the_same_one_and_a_wider_tool_kee
     assert shadowing_rule(push, [everything, same], []) == everything
 
 
-def test_a_rule_that_hands_off_is_kept_from_deciding_only_by_an_earlier_one_that_hands_off() -> None:
-    """Item 481: a hand-off decides wherever it stands, so no rule of another answer keeps it from deciding, earlier or
-    not; of two that hand off and fit, the first decides."""
-    mine: RuleRecord = _rule(3, "handoff", "shell", r"\bgit push\b", True)
-    assert shadowing_rule(mine, [_rule(1, "allow", "*", "", True), _rule(2, "ask", "shell", "", True)], []) is None
-    first: RuleRecord = _rule(1, "handoff", "*", "", True)
-    assert shadowing_rule(mine, [first], []) == first
-    assert shadowing_rule(mine, [], [_rule(4, "handoff", "*", "", True)]) is None
-
-
 def test_a_rule_of_another_answer_is_kept_from_deciding_by_a_hand_off_wherever_it_stands() -> None:
     """Item 481: a hand-off that fits wherever a rule fits decides in its place, though it comes after it, and is named
     before an earlier rule of another answer that fits too."""

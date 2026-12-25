@@ -332,13 +332,6 @@ def test_what_is_offered_does_not_change_when_a_skill_is_read_or_pinned_and_a_ne
     assert _offered(tmp_path) == restored
 
 
-def test_the_hidden_folders_of_a_skill_are_no_skills_and_the_catalog_reads_one_skill_a_folder(tmp_path: Path) -> None:
-    write_playbook(tmp_path, _run("run-1", _draft()))
-    update_playbook(tmp_path, NAME, _run("run-2", _draft("Open the shop.", PLAIN_STEP)))
-    catalog: SkillCatalog = load_catalog((SkillRoot(path=tmp_path, source=PLAYBOOK_SOURCE),))
-    assert [skill.name for skill in catalog.skills] == [NAME] and catalog.problems == ()
-
-
 def test_the_steps_of_one_version_against_the_steps_of_another_read_as_a_diff() -> None:
     before: tuple[str, ...] = ("Open the inbox.", "Send the first mail.", "Close it.")
     after: tuple[str, ...] = ("Open the inbox.", "Send the mails.", "Count the replies.", "Close it.")

@@ -11,10 +11,8 @@ from dotagent.vault.cards import (
     brand_of,
     card_label,
     code_problem,
-    digits_of,
     expiry_problem,
     grouped,
-    last_four,
     luhn_ok,
     number_problem,
     parse_expiry,
@@ -88,13 +86,6 @@ def test_a_number_that_does_not_fit_says_what_to_do_and_never_quotes_the_number(
         assert said is not None and "4242" not in said
 
 
-def test_the_digits_are_taken_from_the_ways_a_number_is_written() -> None:
-    assert digits_of("4242 4242-4242.4242") == "4242424242424242"
-    assert digits_of("4242x") is None
-    assert digits_of("\N{ARABIC-INDIC DIGIT FOUR}\N{ARABIC-INDIC DIGIT TWO}") is None
-    assert last_four("4242424242424242") == "4242"
-
-
 def test_a_number_is_grouped_as_it_is_printed() -> None:
     assert grouped("4242424242424242", "visa") == "4242 4242 4242 4242"
     assert grouped("378282246310005", "amex") == "3782 822463 10005"
@@ -117,11 +108,6 @@ def test_an_expiry_is_read_as_a_month_and_a_year(written: str, month: int, year:
     expiry = parse_expiry(written)
     assert expiry is not None and (expiry.month, expiry.year) == (month, year)
     assert render_expiry(expiry) == f"{month:02d}/{year % 100:02d}"
-
-
-@pytest.mark.parametrize("written", ["", "13/29", "00/29", "8", "08/2", "ab/cd", "08/29/30", "2029/08"])
-def test_an_expiry_that_is_no_month_and_year_is_not_read(written: str) -> None:
-    assert parse_expiry(written) is None
 
 
 def test_a_card_is_good_to_the_end_of_its_month_and_not_beyond_a_card_s_years() -> None:

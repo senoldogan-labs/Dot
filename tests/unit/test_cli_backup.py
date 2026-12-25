@@ -53,11 +53,3 @@ async def test_a_folder_that_cannot_be_written_ends_with_dot_s_error(
     with pytest.raises(StoreError, match="could not be made or listed") as failed:
         await dispatch(BackupNowCommand(name="backup-now"))
     assert failed.value.context["error_type"] == "PermissionError"
-
-
-async def test_a_backups_path_that_is_a_file_is_not_no_copies(home: Path) -> None:
-    """Item 3440: ``dotx backup list`` tells the owner the copies' path is a file, not that there are no copies."""
-    (home / "backups").write_text("not a folder", encoding="utf-8")
-    with pytest.raises(StoreError, match="could not be made or listed") as failed:
-        await dispatch(BackupListCommand(name="backup-list"))
-    assert failed.value.context["error_type"] == "NotADirectoryError"

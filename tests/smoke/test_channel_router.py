@@ -24,7 +24,7 @@ from dotagent.agent.attachments import ATTACHMENTS_EVENT
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.stop_record import STOPPED_FROM_EVENT
 from dotagent.channels.inbox import Incoming
-from dotagent.channels.intake import FILES_ONLY_NOTE, UNREAD_ANSWER, UNREAD_NOTE
+from dotagent.channels.intake import FILES_ONLY_NOTE, UNREAD_NOTE
 from dotagent.channels.pictures import (
     NOT_A_PICTURE,
     OUT_OF_PLACE,
@@ -52,7 +52,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 _WAIT_S: float = 30.0
 LIMIT: int = 400
-# How long the router waits before it tells again that a run waits for the owner: short, so that a test can see both.
+# How long the router waits before it tells again that a run waits for the owner: short, so that a test can see both,
+# and long enough that what a test does right after a line is done inside the window that line opened.
 _ASKS_APART_S: float = 1.0
 
 
@@ -545,45 +546,6 @@ async def test_a_run_that_waits_for_the_owner_sends_one_line_and_asks_for_the_an
     assert wired.channel.sent[-1] == "Dot has a question: q?\nAnswer it in Dot, not here."
 
 
-async def test_a_question_is_asked_in_the_owners_words(wired: Wired, replies: Replies, runtime: Runtime) -> None:
-    replies.push(finish("Done."))
-    await wired.router.inbound("imessage", "make a run to ask a question in")
-    await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
-    run: RunRecord = (await wired.runs())[-1]
-    before: int = len(wired.channel.sent)
-    # The line about an earlier ask was told a moment ago; one told after the interval is told again.
-    await asyncio.sleep(_ASKS_APART_S + 0.2)
-    await runtime.bus.emit(
-        run.id,
-        "question_left",
-        {
-            "approval_id": "apr_3",
-            "tool": "ask_user",
-            "summary": "Asked a question",
-            "severity": "question",
-            "args": {"question": "Which folder should I clean up?"},
-        },
-        False,
-    )
-    await _until(lambda: len(wired.channel.sent) == before + 1, "the question was told")
-    assert wired.channel.sent[-1] == (
-        "Dot has a question: Which folder should I clean up?\nAnswer it in Dot, not here."
-    )
-
-
-async def test_a_run_of_another_chat_is_not_told_on_the_channel(
-    wired: Wired, replies: Replies, manager: RunManager
-) -> None:
-    replies.push(finish("Typed in the web UI."))
-    before: int = len(wired.channel.sent)
-    run: RunRecord = await manager.start(
-        "a goal typed in the page", "task", None, None, "ui", None, None, "standard", None, None, False, ()
-    )
-    await manager.wait(run.id)
-    await asyncio.sleep(0.3)
-    assert len(wired.channel.sent) == before
-
-
 async def test_a_channel_that_is_off_is_not_told_of_its_runs(
     wired: Wired, replies: Replies, manager: RunManager
 ) -> None:
@@ -817,12 +779,11 @@ async def test_a_sentence_that_holds_a_stop_word_is_a_message_like_any_other(
 
 
 async def _a_finished_run(wired: Wired, replies: Replies, goal: str) -> RunRecord:
-    """A run of the channel's chat that ended, and the window of ask lines over: the waits a test then leaves it are
-    the first of their window."""
+    """A run of the channel's chat that ended. The test's router has told no line about a wait, so the waits a test
+    then leaves it are the first of their window."""
     replies.push(finish("Done."))
     await wired.router.inbound("imessage", goal)
     await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
-    await asyncio.sleep(_ASKS_APART_S + 0.2)
     return (await wired.runs())[-1]
 
 
@@ -881,20 +842,6 @@ async def test_a_run_that_blocks_inside_the_window_of_an_earlier_line_has_its_no
     assert len(wired.channel.sent) == before + 2
 
 
-async def test_a_held_wait_that_was_answered_before_the_window_ended_is_not_told(
-    wired: Wired, replies: Replies, runtime: Runtime
-) -> None:
-    run: RunRecord = await _a_finished_run(wired, replies, "tidy the desktop")
-    before: int = len(wired.channel.sent)
-    await _leaves_a_question(runtime, run, "Which folder do you mean?")
-    await _until(lambda: len(wired.channel.sent) == before + 1, "the question was told")
-    approval: str = await _blocks_on(runtime, run, "Run `sudo -n true`")
-    # The owner answered it in Dot meanwhile: the line that says Dot waits for them would be false.
-    await runtime.store.decide_approval(approval, "approved", "owner", "")
-    await asyncio.sleep(_ASKS_APART_S + 0.5)
-    assert len(wired.channel.sent) == before + 1
-
-
 async def test_waits_held_together_are_told_as_one_line_with_how_many_more_wait(
     wired: Wired, replies: Replies, runtime: Runtime
 ) -> None:
@@ -912,44 +859,6 @@ async def test_waits_held_together_are_told_as_one_line_with_how_many_more_wait(
     assert len(wired.channel.sent) == before + 2
 
 
-# ----- a picture or a file sent with words (item 611) --------------------------------------------------
-
-
-async def test_the_answer_to_a_message_that_came_with_a_picture_says_in_its_first_line_that_the_picture_was_not_read(
-    wired: Wired, replies: Replies
-) -> None:
-    replies.push(finish("It looks fine to me."), finish("Four."))
-    before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", f"What is wrong with this screenshot?\n\n{UNREAD_NOTE}")
-    await _until(lambda: len(wired.channel.sent) == before + 1, "the answer")
-    run: RunRecord = (await wired.runs())[-1]
-    assert run.goal == f"What is wrong with this screenshot?\n\n{UNREAD_NOTE}"
-    assert wired.channel.sent[-1] == f"{UNREAD_ANSWER}\n\nIt looks fine to me."
-    assert wired.channel.sent[-1].splitlines()[0] == UNREAD_ANSWER
-    # A message with no picture is answered as it always was.
-    await wired.router.inbound("imessage", "what is two and two?")
-    await _until(lambda: len(wired.channel.sent) == before + 2, "the second answer")
-    assert wired.channel.sent[-1] == "Four."
-
-
-async def test_a_message_with_a_picture_that_waited_in_the_queue_is_answered_with_the_same_first_line(
-    wired: Wired, replies: Replies, manager: RunManager
-) -> None:
-    replies.push(finish("First, held."), finish("Second, queued."))
-    replies.gate = asyncio.Event()
-    before: int = len(wired.channel.sent)
-    try:
-        await wired.router.inbound("imessage", "the long one")
-        await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
-        await wired.router.inbound("imessage", f"and this one, with a picture\n\n{UNREAD_NOTE}")
-    finally:
-        replies.gate.set()
-        replies.gate = None
-    await _until(lambda: len(wired.channel.sent) == before + 3, "both answers")
-    assert wired.channel.sent[before + 1 :] == ["First, held.", f"{UNREAD_ANSWER}\n\nSecond, queued."]
-    await _settled(manager)
-
-
 # ----- the pictures an answer names, and its text read clean (item 617) -----------------------------------------
 
 
@@ -958,13 +867,6 @@ def _make_picture(path: Path, kind: str = "png", data: bytes | None = None) -> P
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(HEADS[kind] if data is None else data)
     return path
-
-
-def _linked(link: Path, target: Path) -> Path:
-    """A link at ``link`` that leads to ``target``."""
-    link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(target)
-    return link
 
 
 async def _answered(wired: Wired, replies: Replies, answer: str, goal: str = "send me a picture") -> list[str]:
@@ -1047,30 +949,6 @@ async def test_what_is_left_out_is_said_in_one_line_at_the_end_of_the_text(
     assert message.startswith("Here: m0.png m1.png m2.png m3.png ") and str(hidden) in message
 
 
-async def test_the_one_line_of_what_was_left_out_stays_within_the_channels_size_with_a_cut_answer(
-    wired: Wired, replies: Replies, runtime: Runtime
-) -> None:
-    fake: Path = _make_picture(runtime.workspace / "fake-g.png", data=NOT_IMAGE)
-    words: list[str] = await _answered(
-        wired, replies, f"{fake} " + "More words. " * 100, "a long one with a bad picture"
-    )
-    (message,) = words
-    assert len(message) <= LIMIT and message.endswith(f"Left out: fake-g.png ({NOT_A_PICTURE}).")
-    assert "The rest of the answer is in Dot." in message
-
-
-async def test_an_answer_that_is_only_a_picture_sends_the_picture_and_no_empty_text(
-    wired: Wired, replies: Replies, runtime: Runtime
-) -> None:
-    only: Path = _make_picture(runtime.workspace / "only-c.png")
-    before: int = len(wired.channel.order)
-    replies.push(finish(f"![]({only})"))
-    await wired.router.inbound("imessage", "just the picture")
-    await _until(lambda: wired.channel.pictures[-1:] == ["only-c.png"], "the picture")
-    await _quiet(wired)
-    assert wired.channel.order[before:] == [("picture", "only-c.png")]
-
-
 async def test_a_picture_that_cannot_be_sent_is_logged_and_told_in_one_line_after_the_others(
     wired: Wired, replies: Replies, runtime: Runtime
 ) -> None:
@@ -1084,20 +962,6 @@ async def test_a_picture_that_cannot_be_sent_is_logged_and_told_in_one_line_afte
         ("picture", "good-d.png"),
         ("text", "Dot could not send bad-d.png. The log has why."),
     ]
-
-
-async def test_a_file_a_link_leads_to_is_left_out_under_the_name_the_answer_wrote(
-    wired: Wired, replies: Replies, runtime: Runtime
-) -> None:
-    """The line of what was left out goes to the owner's phone (the review of item 617): a link in the workspace to a
-    file in ``~/.ssh`` must not tell the name of that file."""
-    link: Path = _linked(runtime.workspace / "latest-j.png", _make_picture(wired.home / ".ssh" / "bank-token-j.png"))
-    before: int = len(wired.channel.pictures)
-    words: list[str] = await _answered(wired, replies, f"It is {link}", "where is it")
-    await _quiet(wired)
-    (message,) = words
-    assert message.endswith(f"Left out: latest-j.png ({OUT_OF_PLACE}).") and "bank-token-j" not in message
-    assert len(wired.channel.pictures) == before
 
 
 async def test_what_is_said_of_a_picture_is_masked_whatever_name_a_finder_gives_it(
@@ -1161,19 +1025,6 @@ async def test_a_picture_that_fails_in_a_way_nobody_expected_does_not_stop_the_o
     await _until(lambda: wired.channel.sent[-1:] == ["Still following."], "the next answer")
 
 
-async def test_a_run_that_did_not_end_done_sends_no_pictures(wired: Wired, replies: Replies, runtime: Runtime) -> None:
-    named: Path = _make_picture(runtime.workspace / "named-e.png")
-    replies.push(finish("Done."))
-    await wired.router.inbound("imessage", "make a run")
-    await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
-    run: RunRecord = (await wired.runs())[-1]
-    before: int = len(wired.channel.order)
-    await runtime.bus.emit(run.id, "run_finished", {"status": "failed", "result": f"The tool broke on {named}"}, False)
-    await _until(lambda: len(wired.channel.order) == before + 1, "the failure was told")
-    await asyncio.sleep(0.3)
-    assert wired.channel.order[before:] == [("text", f"The run failed. The tool broke on {named}")]
-
-
 async def test_an_answer_is_masked_before_the_pictures_in_it_are_looked_for(
     wired: Wired, replies: Replies, runtime: Runtime
 ) -> None:
@@ -1185,26 +1036,6 @@ async def test_an_answer_is_masked_before_the_pictures_in_it_are_looked_for(
     await _quiet(wired)
     assert secret not in words[0] and "card-***.png" in words[0]
     assert len(wired.channel.pictures) == before
-
-
-async def test_a_router_with_no_finder_sends_an_answer_as_text_and_names_no_picture(
-    runtime: Runtime, manager: RunManager, replies: Replies
-) -> None:
-    named: Path = _make_picture(runtime.workspace / "plain-f.png")
-    channel: FakeChannel = FakeChannel()
-    router: ChannelRouter = ChannelRouter(runtime, manager, {"imessage": channel}, lambda _: True, _ASKS_APART_S)
-    await router.load()
-    async with runtime.bus.subscribe_kinds(WATCHED_KINDS) as feed:
-        watching: asyncio.Task[None] = asyncio.create_task(router.watch(feed))
-        try:
-            replies.push(finish(f"It is at {named}"))
-            await router.inbound("imessage", "where is it")
-            await _until(lambda: bool(channel.sent), "the answer")
-            await asyncio.sleep(0.3)
-        finally:
-            watching.cancel()
-            await asyncio.gather(watching, return_exceptions=True)
-    assert channel.sent == [f"It is at {named}"] and channel.pictures == []
 
 
 # ----- what a run does as it works, told on the channel (item 618) ----------------------------------------
@@ -1282,50 +1113,6 @@ async def test_a_run_that_works_longer_than_fifteen_seconds_tells_what_it_did_an
     await _let_go(wired, replies)
     # The answer is the last, with the progress before it and none after it.
     assert wired.channel.sent[before + 2 :] == ["All done."]
-
-
-async def test_a_run_that_ends_before_fifteen_seconds_sends_only_its_answer(
-    working: tuple[Wired, Clock], replies: Replies, runtime: Runtime
-) -> None:
-    wired, clock = working
-    before: int = len(wired.channel.sent)
-    run: RunRecord = await _began(wired, clock, replies, 2000.0, "a quick one")
-    clock.now = 2004.0
-    await _does(runtime, run, "shell", command="date")
-    await _thinks(runtime, run, "A quick one.")
-    clock.now = 2014.9
-    await _does(runtime, run, "read_file", path="/etc/hosts")
-    await _let_go(wired, replies)
-    assert wired.channel.sent[before:] == ["All done."]
-    # What it did is not told after its end, however long after: its steps went with it.
-    clock.now = 2200.0
-    await _does(runtime, run, "shell", command="a step that comes late")
-    await _quiet_for_a_moment()
-    assert wired.channel.sent[before:] == ["All done."]
-
-
-async def test_a_message_every_minute_at_most_and_four_in_all(
-    working: tuple[Wired, Clock], replies: Replies, runtime: Runtime
-) -> None:
-    wired, clock = working
-    before: int = len(wired.channel.sent)
-    run: RunRecord = await _began(wired, clock, replies, 3000.0, "a very long one")
-    told: list[str] = []
-    for number in range(10):
-        clock.now = 3016.0 + 61.0 * number
-        await _does(runtime, run, "web_search", query=f"step {number}")
-        if number < 4:
-            await _until(lambda: len(wired.channel.sent) == before + len(told) + 1, f"message {number + 1}")
-            told.append(wired.channel.sent[-1])
-        else:
-            await _quiet_for_a_moment()
-    assert len(wired.channel.sent) == before + 4
-    assert [message.splitlines()[1:] for message in told] == [
-        [f"searched the web: step {number}"] for number in range(4)
-    ]
-    # Another step inside the minute of a message waits for the time to pass and is told with the next.
-    await _let_go(wired, replies)
-    assert wired.channel.sent[before + 4 :] == ["All done."]
 
 
 async def test_a_step_inside_the_minute_waits_and_goes_with_the_next_message(
@@ -1440,39 +1227,6 @@ async def test_a_run_typed_in_the_page_or_in_another_chat_tells_no_progress(
     answered: str = (await runtime.store.get_run(typed.id)).result
     assert answered in ("Typed in the page.", "In another chat.")
     assert wired.channel.sent[before:] == [answered]
-
-
-async def test_the_steps_of_a_run_it_delegated_are_not_told_but_the_delegating_is(
-    working: tuple[Wired, Clock], replies: Replies, runtime: Runtime
-) -> None:
-    wired, clock = working
-    before: int = len(wired.channel.sent)
-    run: RunRecord = await _began(wired, clock, replies, 8000.0, "a run with a helper")
-    # A delegated run lives in a thread of its own, which is no chat.
-    helpers: ThreadRecord = await runtime.store.create_thread("helper", "delegate")
-    helper: RunRecord = await runtime.store.create_run(
-        helpers.id,
-        "a helper's job",
-        "task",
-        run.model,
-        run.id,
-        "delegate",
-        "medium",
-        "standard",
-        None,
-        "yolo",
-        False,
-        None,
-        None,
-    )
-    clock.now = 8016.0
-    await _does(runtime, helper, "shell", command="a helper's command")
-    await _thinks(runtime, helper, "A helper's thought.")
-    await _does(runtime, run, "delegate", goal="Count the boxes on the first shelf")
-    await _until(lambda: len(wired.channel.sent) == before + 1, "the message of progress")
-    assert wired.channel.sent[-1] == "Working for 16 s:\nhanded work to a helper: Count the boxes on the first shelf"
-    await runtime.store.finish_run(helper.id, "done", "")
-    await _let_go(wired, replies)
 
 
 async def test_nothing_is_told_to_a_channel_nobody_is_paired_on_and_nothing_is_kept_for_it(

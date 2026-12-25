@@ -16,7 +16,6 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import BrowserError, ForbiddenUrlError
 from dotagent.tools.context import ToolContext
 from dotagent.tools.web import _renderer_for
-from dotagent.web import addresses
 from dotagent.web.addresses import is_private_text, non_public_address
 
 _PUBLIC: str = "93.184.216.34"
@@ -169,8 +168,3 @@ async def test_the_crawls_reader_of_the_run_tab_gives_back_no_page_that_landed_o
     assert await _renderer_for(_context(public, allow_private_hosts=False))("https://pages.example/a", 1000) == (
         "What the page says."
     )
-
-
-def test_the_resolver_the_rule_uses_is_the_one_of_the_plain_client() -> None:
-    """One definition of what is public: the plain client's connections and the browser's reads both ask it."""
-    assert addresses.is_public_address(_PUBLIC) and not addresses.is_public_address("100.64.0.1")

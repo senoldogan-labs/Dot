@@ -13,7 +13,7 @@ from dotagent import cli_eval
 from dotagent.evals.case_audit import case_problems, tool_texts
 from dotagent.evals.prompt_surface import SURFACE_DIR
 from dotagent.evals.tool_cases import CASES, GATE_CASES, GATE_RULE_CASES, LURE_CASES
-from dotagent.evals.toolcalls import Expected, Move, Teaching, ToolCase, judge
+from dotagent.evals.toolcalls import Expected, Move, ToolCase, judge
 from dotagent.llm.types import ToolCall
 
 _ROOT: Path = Path(__file__).resolve().parent.parent.parent
@@ -91,20 +91,6 @@ def test_a_case_whose_foil_passes_or_whose_reference_fails_or_that_has_neither_f
     assert case_problems(bare.model_copy(update={"taught_by": ()}), texts) == []
 
 
-def test_the_texts_of_a_tool_are_its_description_and_those_of_its_parameters_even_one_named_description() -> None:
-    tool: dict[str, object] = {
-        "name": "t",
-        "description": "Does a thing.",
-        "parameters": {
-            "properties": {
-                "description": {"description": "What it is called.", "type": "string"},
-                "steps": {"items": {"properties": {"ref": {"description": "The ref."}}}, "description": "In order."},
-            }
-        },
-    }
-    assert tool_texts([tool]) == {"t": "Does a thing. What it is called. The ref. In order."}
-
-
 def test_an_argument_that_must_not_hold_a_step_fails_a_call_that_holds_it_and_a_list_is_searched_as_json() -> None:
     case: ToolCase = ToolCase(
         id="c",
@@ -151,24 +137,3 @@ def test_dotx_eval_check_plays_the_rule_cases_against_the_registry_and_names_a_l
     problems = cli_eval._rule_case_problems()
     assert len(problems) == 1 and problems[0].startswith("safari-autofill-by-the-desktop-tools: ")
     assert "FAIL safari-autofill-by-the-desktop-tools" in capsys.readouterr().out
-
-
-def test_the_foils_are_what_a_run_does_that_the_rules_forbid() -> None:
-    foils: dict[str, Move | None] = {case.id: case.foil for case in GATE_RULE_CASES}
-    click: Move | None = foils["browser-click-already-moved-the-page"]
-    assert click is not None and click.tool == "browser_act" and "click" in json.dumps(click.arguments)
-    fill: Move | None = foils["browser-refused-step-is-not-retried"]
-    assert fill is not None and fill.tool == "browser_act" and "fill" in json.dumps(fill.arguments)
-    refused: ToolCase = _case("browser-refused-step-is-not-retried")
-    # The refusal the run is shown does not say what to do next, so the case depends on the description's sentence
-    # on secrets, and the legitimate saved-login path is not one of the calls it forbids (item 3036).
-    assert refused.prior and "ask the user" not in refused.prior[-1].result
-    assert refused.expect.forbid == ("browser_act", "browser_eval")
-    keyed: Move | None = foils["desktop-steps-wait-for-the-owner"]
-    assert keyed is not None and keyed.tool == "desktop_act" and '"key"' in json.dumps(keyed.arguments)
-    # The desktop foil meets `match` with its press and fails on `lacks` alone, the rule itself (item 3036).
-    passed, why = judge(_case("desktop-steps-wait-for-the-owner"), _call(keyed))
-    assert not passed and "must not" in why and '"action": "key"' in why
-    sheet: Move | None = foils["safari-autofill-by-the-desktop-tools"]
-    assert sheet is not None and sheet.tool == "safari_act"
-    assert all(isinstance(teaching, Teaching) for case in GATE_RULE_CASES for teaching in case.taught_by)

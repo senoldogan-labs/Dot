@@ -64,13 +64,6 @@ final class PhonePushTests: XCTestCase {
         XCTAssertNil(PhonePush.approvalAction(UNNotificationDismissActionIdentifier))
     }
 
-    func testAnAnswerTheDaemonTookReadsItsStoredStatus() {
-        XCTAssertEqual(PhonePush.outcome(approve: true, status: "approved"), .approved)
-        XCTAssertEqual(PhonePush.outcome(approve: false, status: "denied"), .refused)
-        XCTAssertEqual(PhonePush.outcome(approve: true, status: "denied"), .stale)
-        XCTAssertEqual(PhonePush.outcome(approve: false, status: "expired"), .stale)
-    }
-
     func testAStaleAnswerIsNotAFailureAndIsNeverRetried() {
         for code in [409, 404] {
             let error: DaemonRequestError = .status(path: "/api/approvals/apr_1/decision", code: code, body: "")

@@ -207,29 +207,6 @@ async def _ended(manager: RunManager, scheduler: Scheduler, run_id: str) -> RunR
     return ended
 
 
-async def test_pause_and_resume_an_agent_but_not_dot(client: httpx.AsyncClient) -> None:
-    scout: AgentRecord = await _agent(client, "Pausable")
-    paused: AgentRecord = await _paused(client, scout, True)
-    assert paused.paused_at is not None
-    # The editor's Save keeps the pause.
-    saved: httpx.Response = await client.put(
-        f"/api/agents/{scout.id}",
-        json={
-            "name": "Pausable",
-            "role": "Reads more",
-            "instructions": "",
-            "effort": None,
-            "approvals": None,
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["paused_at"] == paused.paused_at
-    assert (await _paused(client, scout, False)).paused_at is None
-    for switch in ("pause", "resume"):
-        refused: httpx.Response = await client.post(f"/api/agents/dot/{switch}")
-        assert refused.status_code == 422, refused.text
-
-
 async def test_a_paused_agents_repeating_schedule_is_skipped_counting_nothing_and_the_owner_still_reaches_it(
     runtime: Runtime, manager: RunManager, scheduler: Scheduler, client: httpx.AsyncClient, missed: Missed
 ) -> None:

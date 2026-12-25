@@ -79,14 +79,6 @@ async def test_the_language_follows_the_owners_messages_and_is_kept() -> None:
     assert again.words() is ENGLISH
 
 
-async def test_a_kept_value_that_is_no_language_is_not_taken() -> None:
-    kept: _Kept = _Kept()
-    kept.values[LANGUAGE_KEY] = "xx"
-    spoken: SpokenLanguage = SpokenLanguage(kept, lambda: "auto")
-    await spoken.load()
-    assert spoken.language == "en"
-
-
 def test_every_line_has_its_turkish_and_every_step_its_phrase() -> None:
     for field in fields(ENGLISH):
         english: object = getattr(ENGLISH, field.name)

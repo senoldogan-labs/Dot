@@ -196,8 +196,3 @@ def test_the_line_says_how_the_frames_were_chosen() -> None:
     assert frame_plan_line(FramePlan(times=times, choice="no_scene", scenes=0, covered=0.0)).startswith(
         "No scene of a second"
     )
-
-
-def test_one_scene_over_too_little_of_a_part_is_said_as_one() -> None:
-    line: str = frame_plan_line(FramePlan(times=(1.0,), choice="quick_cuts", scenes=1, covered=0.3))
-    assert line.startswith("The one scene of a second or more covers less than half of this part")

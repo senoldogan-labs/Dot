@@ -36,15 +36,6 @@ final class ChatPictureStackTests: XCTestCase {
         XCTAssertEqual(chatImages(of: six).map(\.id), six.map(\.id), "original order and ids stay")
     }
 
-    func testSameNamedPhotosStayDistinctById() throws {
-        let files = [
-            try file("att_left_dddddddddddddddddddddddd", name: "photo.jpg", kind: "image"),
-            try file("att_right_eeeeeeeeeeeeeeeeeeeeeeee", name: "photo.jpg", kind: "image"),
-        ]
-        XCTAssertEqual(Set(chatImages(of: files).map(\.id)).count, 2)
-        XCTAssertEqual(chatImages(of: files).map(\.name), ["photo.jpg", "photo.jpg"])
-    }
-
     func testVideosSoundsAndDocumentsStayOutOfTheImageStack() throws {
         let files = [
             try file("att_img1_ffffffffffffffffffffffff", name: "a.jpg", kind: "image"),

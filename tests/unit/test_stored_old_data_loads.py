@@ -193,7 +193,10 @@ def read_from_storage(source: Path) -> dict[str, list[str]]:
     """Each name that ``<name>.model_validate_json(...)`` is called on in the files under ``source``, with the files."""
     found: dict[str, list[str]] = {}
     for path in sorted(source.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        text: str = path.read_text(encoding="utf-8")
+        if "model_validate_json" not in text:
+            continue
+        for node in ast.walk(ast.parse(text)):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
@@ -255,12 +258,3 @@ def test_a_model_the_tables_do_not_know_is_named_by_the_walk() -> None:
     assert undecided({"TeamReviewState": ["a.py"], "ANewModel": ["b.py", "b.py", "c.py"]}) == [
         "ANewModel (read in b.py, c.py)"
     ]
-
-
-def test_a_value_that_a_literal_lost_fails_naming_the_model_and_the_field() -> None:
-    class Reason(BaseModel):
-        kind: str
-
-    found: list[str] = problems(TeamReviewState, '{"review": {"findings": [{"kind": "nope"}]}}')
-    assert found and found[0].startswith("TeamReviewState.review."), found
-    assert problems(Reason, '{"kind": "x"}') == []

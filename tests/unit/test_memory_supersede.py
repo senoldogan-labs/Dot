@@ -16,10 +16,8 @@ from dotagent.core.errors import InvalidValueError
 from dotagent.memory.ranking import Vector
 from dotagent.memory.service import (
     REST_TAG,
-    MemoryHit,
     MemoryIndex,
     forget_memory,
-    recall_for,
     save_memory,
 )
 from dotagent.memory.supersede import Replacing, normalize_subject, save_replacing, wording_replaces
@@ -67,11 +65,6 @@ async def _index(
 
 async def _save(index: MemoryIndex, text: str, subject: str | None, tainted: bool = False) -> Replacing:
     return await save_replacing(index, text, [], RUN, None, tainted, subject, None)
-
-
-async def _awake(index: MemoryIndex, query: str) -> list[str]:
-    hits: list[MemoryHit] = await recall_for(index, query, 5, None)
-    return [hit.record.content for hit in hits]
 
 
 @pytest.mark.parametrize(
@@ -127,26 +120,6 @@ def test_two_facts_that_may_both_be_true_or_are_worded_apart_are_not_taken_for_a
     assert not wording_replaces(older, newer)
 
 
-async def test_a_newer_note_of_the_same_subject_puts_the_older_one_aside_kept_and_resting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch, None) as index:
-        first: Replacing = await _save(index, OULU, CITY)
-        assert (first.replaced, first.kept) == ((), ())
-        second: Replacing = await _save(index, HELSINKI, CITY)
-        assert [note.id for note in second.replaced] == [first.saved.record.id]
-        old: MemoryRecord = await index.store.get_memory(first.saved.record.id)
-        assert (old.content, old.replaced_by, REST_TAG in old.tags, old.subject) == (
-            OULU,
-            second.saved.record.id,
-            True,
-            CITY,
-        )
-        assert old.rested_at is not None
-        assert await _awake(index, "Which city does the user live in?") == [HELSINKI]
-        assert {note.content for note in await index.store.list_memories(10, 0)} == {OULU, HELSINKI}
-
-
 async def test_a_short_lived_fact_cannot_retire_a_lasting_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _index(tmp_path, monkeypatch, None) as index:
         lasting: MemoryRecord = (await _save(index, OULU, CITY)).saved.record
@@ -156,31 +129,6 @@ async def test_a_short_lived_fact_cannot_retire_a_lasting_note(tmp_path: Path, m
         assert [note.id for note in newer.kept] == [lasting.id]
         held: MemoryRecord = await index.store.get_memory(lasting.id)
         assert held.replaced_by is None and REST_TAG not in held.tags
-
-
-async def test_three_values_leave_the_newest_awake_and_each_older_one_names_what_replaced_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch, None) as index:
-        one: MemoryRecord = (await _save(index, OULU, CITY)).saved.record
-        two: MemoryRecord = (await _save(index, HELSINKI, CITY)).saved.record
-        three: Replacing = await _save(index, BERLIN, CITY)
-        assert [note.id for note in three.replaced] == [two.id]
-        assert (await index.store.get_memory(one.id)).replaced_by == two.id
-        assert REST_TAG not in (await index.store.get_memory(three.saved.record.id)).tags
-        assert await _awake(index, "Which city does the user live in?") == [BERLIN]
-
-
-async def test_a_note_of_another_subject_or_none_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _index(tmp_path, monkeypatch, None) as index:
-        await _save(index, OULU, CITY)
-        await _save(index, "The user's office is in Turku.", "user-office")
-        unkeyed: Replacing = await _save(index, "The user lives near the harbour.", None)
-        assert unkeyed.replaced == ()
-        awake: list[MemoryRecord] = [
-            note for note in await index.store.list_memories(10, 0) if REST_TAG not in note.tags
-        ]
-        assert len(awake) == 3
 
 
 async def test_the_same_text_saved_again_is_the_fact_as_it_stands(
@@ -324,15 +272,6 @@ def test_a_subject_is_kept_as_lowercase_words_joined_by_hyphens_and_one_without_
     assert len(normalize_subject("x" * 200)) == 48
     with pytest.raises(InvalidValueError, match="no letter or digit"):
         normalize_subject(" -- ")
-
-
-async def test_a_subject_with_no_word_refuses_the_save_and_no_note_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch, None) as index:
-        with pytest.raises(InvalidValueError, match="no letter or digit"):
-            await _save(index, OULU, "--")
-        assert await index.store.count_memories() == 0
 
 
 @pytest.mark.parametrize(

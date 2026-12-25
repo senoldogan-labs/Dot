@@ -640,7 +640,8 @@ def test_a_pathological_page_of_a_page_of_characters_is_written_in_in_a_moment(t
     html: str = page_of(480_000)  # type: ignore[operator]
     started: float = time.process_time()
     files: PageFiles = with_its_files(html, page, workspace, (), ())
-    assert time.process_time() - started < 5.0
+    # A fifth of a second on the owner's Mac; one of GitHub's Intel Macs took 6.5, and main was red for nothing.
+    assert time.process_time() - started < 15.0
     assert len(files.html) <= PAGE_MAX_CHARS and files.cut == ""
 
 

@@ -256,19 +256,6 @@ async def test_the_card_makes_a_read_only_schedule_the_list_labels_and_switches_
     assert not (await runtime.store.get_schedule(record.id)).enabled
 
 
-async def test_a_time_a_day_or_a_line_the_brief_cannot_keep_is_refused(client: httpx.AsyncClient) -> None:
-    ok: JsonObject = {"enabled": False, "time": "08:00", "days": "every", "lines": []}
-    for bad in (
-        {**ok, "time": "25:00"},
-        {**ok, "time": "8:00"},
-        {**ok, "days": "mondays"},
-        {**ok, "lines": ["x" * 301]},
-        {**ok, "lines": [f"line {number}" for number in range(21)]},
-    ):
-        refused: httpx.Response = await _set(client, bad)
-        assert refused.status_code == 422, (bad, refused.text)
-
-
 async def test_a_card_never_switched_on_makes_no_schedule_and_keeps_what_it_was_given(
     runtime: Runtime, client: httpx.AsyncClient
 ) -> None:

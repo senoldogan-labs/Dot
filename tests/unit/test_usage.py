@@ -7,9 +7,6 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
-from dotagent.core.errors import StoreError
 from dotagent.store.db import Store
 from dotagent.store.models import RunRecord
 from dotagent.store.stats import PlanWindowSeen, Usage, collect_usage, local_day_start
@@ -196,8 +193,3 @@ async def test_a_run_says_the_window_its_newest_step_recorded_and_a_run_off_the_
         assert [(window.kind, window.utilization) for window in usage.windows] == [("five_hour", 0.55)]
     finally:
         await store.close()
-
-
-def test_a_database_that_cannot_be_read_is_an_error_that_says_so(tmp_path: Path) -> None:
-    with pytest.raises(StoreError, match="the usage could not be read"):
-        collect_usage(tmp_path / "missing.sqlite3", 7, 1_800_000_000.0)

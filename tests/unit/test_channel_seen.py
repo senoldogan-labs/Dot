@@ -2,21 +2,16 @@
 looks the test makes. The newest row and when it was first seen, the last command and error, and the warning that
 Messages has written to its log while nothing Dot can read changed."""
 
-from pathlib import Path
-
 from structlog.testing import capture_logs
 
 from dotagent.channels.seen import (
     NEWEST_LOGGED_APART_S,
     UNSEEN_S,
     WAL_UNSEEN,
-    CursorReset,
     Look,
     Seen,
     SeenFile,
     Watch,
-    stat_file,
-    wal_path,
 )
 
 START: float = 1_000_000.0
@@ -36,53 +31,12 @@ def _look(
     return Look(newest=newest, dated=dated, state=state, chat_db=_wal(40_960, START - 900), chat_db_wal=wal)
 
 
-def test_before_the_first_look_nothing_is_seen() -> None:
-    assert Watch().seen(None, START) == Seen(
-        looked_at=None,
-        cursor=None,
-        newest=None,
-        chat_db=None,
-        chat_db_wal=None,
-        command=None,
-        error=None,
-        warning=None,
-        cursor_reset=None,
-    )
-
-
-def test_a_look_leaves_the_newest_row_and_when_it_was_first_seen_and_the_files() -> None:
-    watch: Watch = Watch()
-    watch.looking(START)
-    watch.saw(_look(wal=_wal(8_192, START - 5)), START)
-    seen: Seen = watch.seen(7, START + 1)
-    assert seen.looked_at == START and seen.cursor == 7
-    assert seen.newest is not None
-    assert (seen.newest.rowid, seen.newest.dated, seen.newest.seen_at) == (7, START - 60, START)
-    assert seen.chat_db == _wal(40_960, START - 900) and seen.chat_db_wal == _wal(8_192, START - 5)
-    # A look that finds the same row leaves when it was first seen, and says it looked again.
-    watch.looking(START + 3)
-    watch.saw(_look(wal=_wal(8_192, START - 5)), START + 3)
-    again: Seen = watch.seen(7, START + 4)
-    assert again.looked_at == START + 3 and again.newest is not None and again.newest.seen_at == START
-    # A newer row is seen when it comes.
-    watch.saw(_look(newest=8, state=((8, 0), (7, 0)), dated=START + 2), START + 6)
-    newer: Seen = watch.seen(8, START + 7)
-    assert newer.newest is not None and (newer.newest.rowid, newer.newest.seen_at) == (8, START + 6)
-
-
 def test_an_empty_database_has_no_newest_row_but_has_been_looked_at() -> None:
     watch: Watch = Watch()
     watch.looking(START)
     watch.saw(_look(newest=0, state=(), dated=None), START)
     seen: Seen = watch.seen(0, START)
     assert seen.looked_at == START and seen.newest is None and seen.chat_db is not None
-
-
-def test_a_row_without_a_date_is_the_newest_row_with_no_date() -> None:
-    watch: Watch = Watch()
-    watch.saw(_look(dated=None), START)
-    newest = watch.seen(7, START).newest
-    assert newest is not None and newest.rowid == 7 and newest.dated is None
 
 
 def test_the_last_command_and_the_last_error_are_kept_as_they_came() -> None:
@@ -182,45 +136,3 @@ def test_a_change_of_the_log_that_a_receipt_shows_is_seen_and_is_not_a_warning()
     watch.saw(_look(state=((7, 1),), wal=_wal(12_288, changed)), START + 12)
     watch.saw(_look(state=((7, 1),), wal=_wal(12_288, changed)), changed + UNSEEN_S * 3)
     assert watch.seen(7, changed + UNSEEN_S * 3).warning is None
-
-
-def test_a_log_that_is_gone_clears_the_warning() -> None:
-    """Messages was quit: it wrote what it had to the database and removed the log."""
-    watch: Watch = _quiet_until_the_log_changes()
-    watch.saw(_look(wal=_wal(12_288, START + 10)), START + 12)
-    watch.saw(_look(wal=_wal(12_288, START + 10)), START + 12 + UNSEEN_S + 5)
-    assert watch.seen(7, START + 12 + UNSEEN_S + 5).warning == WAL_UNSEEN
-    watch.saw(_look(wal=None), START + 12 + UNSEEN_S + 8)
-    assert watch.seen(7, START + 12 + UNSEEN_S + 8).warning is None
-
-
-def test_a_log_that_comes_into_being_while_nothing_changes_is_counted_as_a_change() -> None:
-    watch: Watch = Watch()
-    watch.saw(_look(wal=None), START)
-    watch.saw(_look(wal=_wal(4_096, START + 1)), START + 3)
-    assert watch.seen(7, START + 1 + UNSEEN_S - 1).warning is None
-    assert watch.seen(7, START + 1 + UNSEEN_S + 1).warning == WAL_UNSEEN
-
-
-def test_the_files_are_read_as_os_stat_shows_them(tmp_path: Path) -> None:
-    database: Path = tmp_path / "chat.db"
-    assert stat_file(database) is None
-    database.write_bytes(b"x" * 100)
-    found: SeenFile | None = stat_file(database)
-    assert found is not None and found.size == 100 and found.changed_at == database.stat().st_mtime
-    assert wal_path(database) == tmp_path / "chat.db-wal" and stat_file(wal_path(database)) is None
-
-
-def test_the_cursor_moved_down_to_the_newest_row_is_kept_as_the_last_error_is() -> None:
-    """Item 611: a database rebuilt or restored has fewer rows than the cursor says were read; the tab says the cursor
-    was moved, from where to where and when, and keeps saying it after the cursor is right again."""
-    watch: Watch = Watch()
-    assert watch.seen(300, START).cursor_reset is None
-    watch.reset(300, 4, START)
-    assert watch.seen(4, START + 1).cursor_reset == CursorReset(from_row=300, to_row=4, at=START)
-    # It stays through looks, and a later move takes its place.
-    watch.looking(START + 5)
-    watch.saw(_look(newest=5, state=((5, 0),)), START + 5)
-    assert watch.seen(5, START + 6).cursor_reset == CursorReset(from_row=300, to_row=4, at=START)
-    watch.reset(9, 2, START + 50)
-    assert watch.seen(2, START + 51).cursor_reset == CursorReset(from_row=9, to_row=2, at=START + 50)

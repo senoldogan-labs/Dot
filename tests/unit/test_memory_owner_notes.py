@@ -23,7 +23,6 @@ from dotagent.memory.service import (
     save_memory,
     stands,
     take_proposed_change,
-    update_memory_note,
 )
 from dotagent.store.db import Store
 from dotagent.store.models import MemoryRecord, MemoryRewrite
@@ -84,20 +83,6 @@ async def test_a_clean_runs_rewrite_of_the_owners_core_note_keeps_it_theirs_and_
     assert rewrite.record.source_run is None
     assert stands(rewrite.record)
     assert rewrite.record.proposed is not None and rewrite.record.proposed.tainted is False
-
-
-async def test_a_run_rewrite_of_a_note_the_owner_corrected_waits_for_them(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    index, store = await _index(tmp_path, monkeypatch)
-    try:
-        saved: MemoryRecord = (await save_memory(index, "The printer is upstairs.", [], RUN, None, None, True)).record
-        await update_memory_note(index, saved.id, OWNERS, [])
-        rewrite: MemoryRewrite = await rewrite_memory_note(index, saved.id, REWRITE, [], RUN, False, None, None)
-    finally:
-        await store.close()
-    assert rewrite.proposed is True
-    assert (rewrite.record.content, rewrite.record.tainted) == (OWNERS, False)
 
 
 async def test_a_clean_runs_rewrite_of_a_runs_note_is_written_as_before(

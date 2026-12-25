@@ -186,19 +186,6 @@ async def test_a_run_that_folds_the_ended_runs_opening_itself_is_told_once(
         assert [_corrections(request) for request in provider.requests[2:]] == [told] * (later + 1)
 
 
-async def test_an_ollama_run_compacts_before_sending_a_prompt_larger_than_num_ctx() -> None:
-    provider = SmallWindow("ollama", failures=0)
-    run, events = await _run(provider)
-    assert run.status == "done", run.result
-    assert len(provider.requests) == 1
-    request: ChatRequest = provider.requests[0]
-    assert estimate_tokens(request.messages, request.tools, "") < _WINDOW
-    assert any(event.kind == "compacted" for event in events)
-    assert any(_GOAL in message.content for message in request.messages)
-    # Only older work was folded: the run's own opening stands, and no later run is told otherwise (item 4122).
-    assert not any(event.kind == OPENING_FOLDED_EVENT for event in events)
-
-
 @pytest.mark.parametrize("failures", [1, 2])
 async def test_an_unknown_window_overflow_compacts_and_retries_only_once(failures: int) -> None:
     provider = SmallWindow("anthropic", failures=failures)

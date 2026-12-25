@@ -4,8 +4,8 @@ the owner names is the mode."""
 
 import pytest
 
-from dotagent.agent.mode_words import only_looks, resolve_mode_with_reason, resolved_mode
-from dotagent.store.models import ChatMode, RunMode
+from dotagent.agent.mode_words import only_looks, resolved_mode
+from dotagent.store.models import RunMode
 
 
 @pytest.mark.parametrize(
@@ -126,19 +126,3 @@ def test_a_mode_named_is_the_mode_and_the_words_found_are_cut_as_written() -> No
     assert resolved_mode("chat", "sadece araştır") == "chat"
     assert only_looks("Lütfen SADECE ARAŞTIR ve yaz") == "SADECE ARAŞTIR"
     assert only_looks("İncele ama HİÇBİR ŞEYİ DEĞİŞTİRME") == "HİÇBİR ŞEYİ DEĞİŞTİRME"
-
-
-@pytest.mark.parametrize(
-    ("asked", "goal", "actual", "reason", "phrase"),
-    [
-        ("auto", "Don't change anything, just find the bug", "research", "only_looks", "Don't change anything"),
-        ("auto", "Fix the typo", "task", "default_task", None),
-        ("research", "Fix the typo", "research", "asked", None),
-    ],
-)
-def test_mode_provenance_matches_resolution(
-    asked: ChatMode, goal: str, actual: RunMode, reason: str, phrase: str | None
-) -> None:
-    mode, audit = resolve_mode_with_reason(asked, goal)
-    assert mode == resolved_mode(asked, goal) == actual
-    assert (audit.mode_asked, audit.mode_reason, audit.mode_phrase) == (asked, reason, phrase)

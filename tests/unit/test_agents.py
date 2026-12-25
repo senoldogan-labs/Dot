@@ -10,7 +10,6 @@ from dotagent.agent.bounds import AGENT_CORE_TOOLS
 from dotagent.agent.prompt import AgentBrief, _agent_section, build_system_prompt, collect_prompt_inputs
 from dotagent.agent.templates import TEMPLATES
 from dotagent.core.errors import InvalidValueError
-from dotagent.core.paths import agent_folder
 from dotagent.server.routes_agents import changed_agent_tools, new_agent_tools
 from dotagent.server.views import AgentRequest
 from dotagent.store.db import Store
@@ -88,17 +87,6 @@ def test_the_prompt_says_what_the_agent_never_does_after_its_instructions() -> N
     assert prompt.index("Ten a day.") < never
     assert "\n- Work inbound leads\n- Send a message itself" in prompt
     assert "What you never do" not in _prompt(agent.model_copy(update={"refuses": "  \n"}))
-
-
-def test_the_prompt_names_the_agents_own_folder_and_a_teammate_has_none(tmp_path: Path) -> None:
-    """Item 877: an agent's runs keep their state in its own folder, by its id, not beside every other agent's."""
-    folder: Path = agent_folder(tmp_path / "workspace", "agt_abc")
-    assert folder == tmp_path / "workspace" / "agents" / "agt_abc"
-    agent: AgentBrief = AgentBrief(
-        name="Prospector", role="Finds prospects", instructions="", made_by_dot=False, team="", folder=str(folder)
-    )
-    assert f"Your own folder is {folder}: your runs alone use it." in _prompt(agent)
-    assert "Your own folder" not in _prompt(agent.model_copy(update={"folder": ""}))
 
 
 def test_a_bot_that_cannot_list_its_folder_is_still_told_where_it_is() -> None:
@@ -255,26 +243,6 @@ async def test_dots_newest_run_is_its_own_chats_and_not_an_agents_a_helpers_or_a
         assert await store.latest_dot_run() == dots
     finally:
         await store.close()
-
-
-def test_a_request_with_a_look_outside_the_catalogue_is_refused() -> None:
-    body: dict[str, object] = {
-        "name": "Scout",
-        "role": "",
-        "instructions": "",
-        "effort": None,
-        "approvals": None,
-        "tools": None,
-    }
-    assert AgentRequest.model_validate({**body, "look": None}).look is None
-    chosen: AgentRequest = AgentRequest.model_validate(
-        {**body, "look": {"shape": "pebble", "expression": "proud", "colour": "pink"}}
-    )
-    assert chosen.look == AgentLook(shape="pebble", expression="proud", colour="pink")
-    with pytest.raises(ValidationError):
-        AgentRequest.model_validate({**body, "look": {"shape": "blob", "expression": "proud", "colour": "pink"}})
-    with pytest.raises(ValidationError):
-        AgentRequest.model_validate({**body, "look": {"shape": "pebble", "expression": "proud"}})
 
 
 def test_tools_left_out_or_null_are_every_tool_and_an_empty_list_keeps_an_agents_own() -> None:

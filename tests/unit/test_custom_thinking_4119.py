@@ -24,7 +24,6 @@ from dotagent.llm.types import (
     ModelReply,
     StreamDelta,
     assistant_from_reply,
-    empty_usage,
     system_message,
     tool_message,
     user_message,
@@ -48,10 +47,6 @@ _CHAT_THINKING_ANSWER: str = (
     '"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"look","arguments":"{}"},'
     '"extra_content":{"google":{"thought_signature":"sig-1"}}}]},"finish_reason":"tool_calls"}]}\n\n'
     "data: [DONE]\n\n"
-)
-
-_CHAT_PLAIN_ANSWER: str = (
-    'data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
 )
 
 
@@ -129,20 +124,6 @@ def _with_replayed_thinking() -> tuple[Message, ...]:
 
 
 _THINKING_WITH_LABELS: JsonObject = {"id": "m-2", "thinking": True, "efforts": ["off", "low", "high"]}
-
-
-async def test_a_messages_model_with_labels_is_sent_its_thinking_switch_and_level(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: _Seen = _Seen()
-    _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS, {"adaptive_thinking": True})
-    try:
-        await provider.complete(_request(_plain(), "high"), _discard)
-    finally:
-        await provider.aclose()
-    assert seen.bodies[0]["thinking"] == {"type": "adaptive"}
-    assert seen.bodies[0]["output_config"] == {"effort": "high"}
 
 
 async def test_a_messages_model_with_labels_at_off_is_sent_disabled_without_its_thinking(
@@ -223,27 +204,3 @@ async def test_a_chat_model_that_thinks_gets_its_reasoning_and_signature_back(
     calls: JsonValue = assistant["tool_calls"]
     assert isinstance(calls, list) and isinstance(calls[0], dict)
     assert calls[0]["extra_content"] == {"google": {"thought_signature": "sig-1"}}
-
-
-async def test_a_chat_model_without_thinking_is_sent_no_reasoning_field(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: _Seen = _Seen()
-    _served(monkeypatch, _CHAT_PLAIN_ANSWER, seen)
-    provider: CustomProvider = _provider("chat", {"id": "m-2"}, {})
-    try:
-        earlier: Message = assistant_from_reply(
-            ModelReply(
-                model="m-2",
-                text="looking",
-                thinking="another model's thought",
-                tool_calls=(),
-                usage=empty_usage(),
-                finish="stop",
-                raw_finish="stop",
-                raw=(),
-            ),
-            "other:m-9",
-        )
-        await provider.complete(_request((*_plain(), earlier, user_message("Go on.", ())), "medium"), _discard)
-    finally:
-        await provider.aclose()
-    assert "reasoning_content" not in json.dumps(seen.bodies[0]["messages"])

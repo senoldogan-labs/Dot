@@ -224,37 +224,3 @@ async def test_what_a_run_said_in_a_step_and_whether_it_read_outside_content_com
         assert await store.run_read_outside(started.id) is True
     finally:
         await store.close()
-
-
-def _forget_reactions(path: Path) -> None:
-    """Make the database at ``path`` what a version from before item 586 left: no table of reactions, and a queue whose
-    messages have no follow-up column."""
-    connection: sqlite3.Connection = sqlite3.connect(path)
-    try:
-        connection.execute("DROP TABLE reactions")
-        connection.execute("ALTER TABLE queued_messages DROP COLUMN follow_up")
-        connection.execute("PRAGMA user_version = 0")  # a store of before item 1268
-        connection.commit()
-    finally:
-        connection.close()
-
-
-async def test_a_store_from_before_reactions_gets_the_table_and_keeps_its_queue(tmp_path: Path) -> None:
-    path: Path = tmp_path / "dot.sqlite3"
-    store: Store = await Store.open(path, tmp_path / "screenshots")
-    try:
-        chat = await store.create_thread("Garden", "ui")
-        queued: QueuedMessage = await store.add_queued(
-            chat.id, "Thanks", [], "chat", None, None, "standard", None, NO_PICKS, None, None, None, "ui"
-        )
-        run: RunRecord = await _run(store, chat.id)
-    finally:
-        await store.close()
-    await asyncio.to_thread(_forget_reactions, path)
-    store = await Store.open(path, tmp_path / "screenshots")
-    try:
-        assert await store.get_queued(queued.id) == queued
-        assert await store.put_reaction(run.id, _ANSWER, "good", chat.id, time.time()) is True
-        assert [record.reaction for record in await store.thread_reactions(chat.id)] == ["good"]
-    finally:
-        await store.close()

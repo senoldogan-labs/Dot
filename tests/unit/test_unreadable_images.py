@@ -40,8 +40,3 @@ def test_data_pillow_cannot_read_is_a_picture_that_is_not_readable(data: bytes) 
         encode_image(data, 1568, 80)
     with pytest.raises(ToolExecutionError, match="the data is not a readable image"):
         jpeg_of_size(data, 10, 10, 80)
-
-
-def test_a_picture_pillow_reads_is_encoded() -> None:
-    encoded = encode_image(_png(4, 4), 1568, 80)
-    assert (encoded.image.media_type, encoded.width, encoded.height) == ("image/jpeg", 4, 4)

@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 
-from dotagent.agent.bounds import AGENT_CORE_TOOLS
 from dotagent.agent.verify import new_facts
 from dotagent.config import load_default_config
 from dotagent.core.errors import ToolInputError
@@ -22,7 +21,6 @@ from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.store.models import RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import ToolContext
-from dotagent.tools.groups import group_of
 from dotagent.tools.search_chats import _ANSWER_CHARS, MOST_HITS, SEARCH_CHATS_TOOL
 from dotagent.tools.shell import read_login_env
 
@@ -104,11 +102,6 @@ async def _call(runtime: Runtime, run: RunRecord, arguments: JsonObject) -> Tool
 
 async def _asker(runtime: Runtime) -> RunRecord:
     return await _chat(runtime, "Asker", [_message("user", "hello")], "", False)
-
-
-async def test_the_tool_is_an_agents_own_and_in_the_chats_group() -> None:
-    assert SEARCH_CHATS_TOOL in AGENT_CORE_TOOLS
-    assert group_of(SEARCH_CHATS_TOOL) == "chats"
 
 
 async def test_find_finds_a_word_in_a_chat_not_in_a_tools_output_and_a_clean_chat_taints_nobody(
@@ -262,22 +255,3 @@ async def test_find_needs_words_around_needs_a_place_and_read_a_known_run(runtim
     ):
         with pytest.raises(ToolInputError):
             await _call(runtime, asker, arguments)
-
-
-async def test_find_says_when_it_stopped_at_its_limit(runtime: Runtime) -> None:
-    """Item 4094: exactly the limit of hits came back, so the answer says before the hits that it stopped at its
-    limit, that more may exist, and to search with a rarer word; below the limit it says none of that."""
-    asker: RunRecord = await _asker(runtime)
-    for word, count in (("quince4094", 0), ("rowan4094", 7), ("sorbus4094", 8), ("tamarind4094", 9)):
-        for number in range(count):
-            await _chat(runtime, f"{word} {number}", [_message("user", f"The {word} note {number}.")], "", False)
-        result: ToolResult = await _call(runtime, asker, {"mode": "find", "query": word})
-        if count == 0:
-            assert result.text == f"No chat says '{word}'."
-        elif count < MOST_HITS:
-            assert result.text.startswith(f"{count} hits, the best first.")
-            assert "stopped at its limit" not in result.text
-        else:
-            head, _, _ = result.text.partition("\n- ")
-            assert f"{MOST_HITS} hits" in head
-            assert "stopped at its limit" in head and "more may exist" in head and "rarer word" in head

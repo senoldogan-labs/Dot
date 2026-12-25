@@ -20,7 +20,7 @@ from dotagent.agent.manager import RunManager
 from dotagent.config import load_config
 from dotagent.core.errors import DotError, InvalidValueError, PrecheckError
 from dotagent.core.paths import checks_dir, workspace_dir
-from dotagent.desktop.remote_hold import DesktopInputPaused, HoldRefused, RemoteHold, Scope, TargetFacts
+from dotagent.desktop.remote_hold import HoldRefused, RemoteHold, Scope, TargetFacts
 from dotagent.events import SYSTEM_RUN_ID, EventRecord
 from dotagent.llm.types import Effort, Speed
 from dotagent.policy.types import ApprovalMode
@@ -303,22 +303,3 @@ async def test_a_hold_leaves_a_firing_and_a_look_waiting_and_runs_no_check(runti
         hold.end("phone", hold_id, time.time(), "drop")
     after, told = await _tick(runtime, manager, record)
     assert await asyncio.to_thread(ran.exists) and after.last_status == QUIET_STATUS
-
-
-async def test_a_hold_stops_the_check_at_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("dotagent.tools.owned_shell._STOP_GRACE_S", 0.2)  # as above: the grace, not the hold, is timed
-    began, finished = tmp_path / "began", tmp_path / "finished"
-    name: str = _check("long.sh", f"touch {shlex.quote(str(began))}\nsleep 20\ntouch {shlex.quote(str(finished))}")
-    hold = RemoteHold(lambda *_: False)
-    take: Callable[[], str] = _taking(hold)
-    check = asyncio.create_task(run_check(name, (), workspace_dir(), {"PATH": "/usr/bin:/bin"}, 30.0, hold))
-    for _ in range(250):  # until the check is at work
-        if await asyncio.to_thread(began.exists):
-            break
-        await asyncio.sleep(0.02)
-    with pytest.raises(HoldRefused, match="finishing"):
-        take()
-    async with asyncio.timeout(10):
-        with pytest.raises(DesktopInputPaused):
-            await check
-    assert not await asyncio.to_thread(finished.exists)

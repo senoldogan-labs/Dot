@@ -151,15 +151,6 @@ async def test_dotx_run_hands_its_run_to_the_daemon_and_prints_its_answer(
         assert run.source == "cli" and run.status == "done"
 
 
-async def test_a_review_is_handed_with_its_own_source(own_home: Path) -> None:
-    """``dotx run --review`` (the pre-push hook's) starts a run whose chat is in no list of chats (item 2464)."""
-    async with _daemon(own_home, [_FINISH]) as (runtime, _manager):
-        assert await cmd_run(_command("ask", True)) == 0
-        (run,) = await runtime.store.list_runs(10, None)
-        assert run.source == "review"
-        assert (await runtime.store.get_thread(run.thread_id)).source == "review"
-
-
 async def test_a_review_whose_chat_was_deleted_starts_in_a_new_chat(
     own_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

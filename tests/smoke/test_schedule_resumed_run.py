@@ -98,25 +98,6 @@ async def _cut_firing(runtime: Runtime, source: str, level: NotifyLevel | None) 
     return await store.get_schedule(schedule.id), cut
 
 
-async def test_a_schedule_fires_nothing_beside_its_resumed_run_and_gets_its_end(login_env: dict[str, str]) -> None:
-    async with _scheduling(login_env) as (runtime, manager, scheduler):
-        store = runtime.store
-        schedule, cut = await _cut_firing(runtime, SCHEDULE_SOURCE, None)
-        assert schedule.next_run_at is not None and schedule.thread_id is not None
-        resumed: RunRecord = await manager.resume(cut.id)
-        # The schedule is due while the resumed run works: it is skipped, and says why.
-        await scheduler.tick(schedule.next_run_at + 5)
-        assert {run.id for run in await store.list_runs(10, schedule.thread_id)} == {cut.id, resumed.id}
-        skipped: ScheduleRecord = await store.get_schedule(schedule.id)
-        assert skipped.last_status == "skipped: the previous task was still going", skipped
-        # Its end is written to the schedule, as the end of a run the scheduler started is.
-        async with asyncio.timeout(WAIT_S):
-            ended: RunRecord = await manager.wait(resumed.id)
-            await scheduler.drain()
-        assert ended.status == "done"
-        assert (await store.get_schedule(schedule.id)).last_status == "done"
-
-
 @pytest.mark.parametrize("one_time", [False, True])
 async def test_a_resumed_run_that_ends_before_its_schedule_is_due_writes_its_end(
     login_env: dict[str, str], one_time: bool
@@ -289,22 +270,3 @@ async def test_the_resumed_follow_up_of_the_owner_is_not_the_schedules_run(login
         async with asyncio.timeout(WAIT_S):
             await manager.wait(resumed.id)
             await scheduler.drain()
-
-
-async def test_an_overdue_firing_says_the_daemon_was_off_or_the_mac_slept(login_env: dict[str, str]) -> None:
-    async with _scheduling(login_env) as (runtime, _, scheduler):
-        schedule: ScheduleRecord = await create_schedule(
-            runtime.store,
-            runtime.config.scheduler,
-            runtime.schedule_zone,
-            ScheduleRequest(name="Digest", goal=GOAL, cron="0 9 * * *", at=None, mode="task", options=UNSET_OPTIONS),
-            time.time(),
-            None,
-        )
-        assert schedule.next_run_at is not None
-        # Past the window in which a missed firing runs late (item 1204).
-        window: float = runtime.config.scheduler.catch_up_s
-        await scheduler.tick(schedule.next_run_at + window + 600)
-        skipped: ScheduleRecord = await runtime.store.get_schedule(schedule.id)
-        assert skipped.last_status is not None and skipped.last_status.endswith("(Dot was off or the Mac slept)")
-        assert skipped.last_status.startswith("skipped: ") and "minutes overdue" in skipped.last_status

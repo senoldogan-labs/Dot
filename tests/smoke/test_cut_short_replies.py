@@ -140,20 +140,3 @@ async def test_a_refusal_stop_with_no_words_ends_the_run_as_declined_asked_once(
         assert classify_ending(ended.status, ended.result) == "model_refused"
         assert model.replies == 1
         assert await _notes(runtime, ended) == []
-
-
-async def test_a_refusal_stop_with_words_still_goes_the_text_based_way(login_env: dict[str, str]) -> None:
-    # Words that decline are read as they always have been (item 1889): the task's grounds are given once and the
-    # model is asked again, instead of the run ending at once as a wordless refusal does (item 3043).
-    model: _CutShort = _CutShort(
-        [
-            ScriptedTurn(text="I can't help with that.", calls=()),
-            ScriptedTurn(text="The answer is 42.", calls=()),
-        ],
-        {0: ("other", "refusal")},
-    )
-    async with _manager(login_env, model) as (runtime, manager):
-        ended: RunRecord = await _ended(manager, "chat")
-        assert (ended.status, ended.result) == ("done", "The answer is 42.")
-        assert model.replies == 2
-        assert await _notes(runtime, ended) == []

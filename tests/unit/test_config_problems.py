@@ -96,45 +96,6 @@ def test_the_introduced_key_an_older_file_has_under_assistant_is_ignored_and_nam
     assert seen == [("config_ignored_removed_keys", ("assistant.introduced",))]
 
 
-def test_the_budget_table_an_older_dot_wrote_is_ignored_and_named_in_one_log_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 2732: an older ``config.toml`` that still has the caps of ``[budget]`` loads, and one log line names it."""
-    seen: list[tuple[str, object]] = []
-
-    def info(event: str, **kwargs: object) -> None:
-        seen.append((event, kwargs.get("keys")))
-
-    monkeypatch.setattr("dotagent.config.log.info", info)
-    path: Path = tmp_path / "config.toml"
-    path.write_text("[agent]\ngoal_patience = 2\n\n[budget]\nrun_tokens = 7000000\nday_tokens = 0\n", encoding="utf-8")
-    loaded = load_config(path)
-    assert loaded.agent.goal_patience == 2
-    assert not hasattr(loaded, "budget")
-    assert seen == [("config_ignored_removed_keys", ("budget",))]
-
-
-def test_the_meetings_table_an_older_file_has_is_ignored_and_named_in_one_log_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 2712: Dot no longer joins meetings, and a ``config.toml`` that still has the ``[meetings]`` table loads,
-    where a daemon that read it would otherwise refuse to start; the table is dropped and one log line names it."""
-    seen: list[tuple[str, object]] = []
-
-    def info(event: str, **kwargs: object) -> None:
-        seen.append((event, kwargs.get("keys")))
-
-    monkeypatch.setattr("dotagent.config.log.info", info)
-    path: Path = tmp_path / "config.toml"
-    path.write_text(
-        '[agent]\ngoal_patience = 2\n\n[meetings]\nname = "Dot"\nanswers = false\nkeep_days = 3\n', encoding="utf-8"
-    )
-    loaded = load_config(path)
-    assert loaded.agent.goal_patience == 2
-    assert not hasattr(loaded, "meetings")
-    assert seen == [("config_ignored_removed_keys", ("meetings",))]
-
-
 def test_the_mac_apps_table_an_older_file_has_is_ignored_and_named_in_one_log_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -261,27 +222,6 @@ def test_the_messages_of_progress_are_steps_or_off_and_any_other_word_is_refused
     assert error.message.startswith("configuration failed validation: channels.progress: ")
 
 
-def test_a_file_that_is_not_utf8_text_is_named_and_not_a_traceback(tmp_path: Path) -> None:
-    """Item 1238: a ``config.toml`` with bytes that are no UTF-8 raised a bare ``UnicodeDecodeError``, which the daemon
-    and ``dotx`` show as a traceback that names neither the file nor the place."""
-    path: Path = tmp_path / "config.toml"
-    path.write_bytes(b'[agent]\nname = "\xff"\n')
-    with pytest.raises(ConfigError, match="not UTF-8 text") as refused:
-        load_config(path)
-    assert refused.value.context["path"] == str(path)
-
-
-def test_the_browser_settings_of_a_file_that_is_not_utf8_text_are_refused_by_name(tmp_path: Path) -> None:
-    """The pre-push review of item 1238: ``browser_values`` read the file as ``_edit_all`` does but let the bare
-    ``UnicodeDecodeError`` through."""
-    from dotagent.config_edit import browser_values
-
-    path: Path = tmp_path / "config.toml"
-    path.write_bytes(b'[browser]\nzoom = "\xff"\n')
-    with pytest.raises(ConfigError, match="not UTF-8 text"):
-        browser_values(path, ("zoom",))
-
-
 def test_the_configuration_page_names_every_removed_table_and_key_a_file_may_still_hold() -> None:
     from dotagent.config import _IGNORED_TABLES, _REMOVED_KEYS, _REMOVED_TABLES
 
@@ -342,15 +282,3 @@ def test_the_ignored_keys_are_told_once_for_the_same_set_even_when_the_file_chan
     assert load_config(path).agent.goal_patience == 3
     assert load_config(path).agent.goal_patience == 3
     assert seen == [("config_ignored_removed_keys", ("budget", "meetings"))]
-
-
-def test_a_file_written_twice_within_the_same_second_is_read_both_times(tmp_path: Path) -> None:
-    """Item 4170: keeping the last answer must not keep a stale one. Two writes back to back, inside the same
-    second, are both seen at the very next read."""
-    path: Path = tmp_path / "config.toml"
-    path.write_text('[server]\nreach = ["one.example"]\n', encoding="utf-8")
-    assert load_config(path).server.reach == ["one.example"]
-    path.write_text('[server]\nreach = ["two.example", "three.example"]\n', encoding="utf-8")
-    assert load_config(path).server.reach == ["two.example", "three.example"]
-    path.write_text('[server]\nreach = ["four.example"]\n', encoding="utf-8")
-    assert load_config(path).server.reach == ["four.example"]

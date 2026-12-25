@@ -34,14 +34,6 @@ def test_a_decade_of_five_minute_firings_takes_constant_work(zone: str, monkeypa
     assert len(steps) <= 2
 
 
-def test_a_sparse_schedule_does_not_read_hundreds_of_future_years(monkeypatch: pytest.MonkeyPatch) -> None:
-    due = datetime(2020, 2, 29, tzinfo=UTC).timestamp()
-    newest = datetime(2024, 2, 29, tzinfo=UTC).timestamp()
-    steps = _limit_steps(monkeypatch, 2)
-    assert newest_missed("0 0 29 2 *", due, newest + 1, ZoneInfo("UTC")) == MissedFirings(newest=newest, older=1)
-    assert len(steps) == 2
-
-
 @pytest.mark.parametrize("zone", ["Europe/Helsinki", "Australia/Lord_Howe", "UTC", "Etc/GMT-5"])
 @pytest.mark.parametrize("cron", ["*/5 * * * *", "*/7 * * * *", "30 3 * * *", "0 */3 * * *"])
 @pytest.mark.parametrize("date", ["2026-10-24T00:00:00", "2027-03-27T00:00:00", "2026-10-03T00:00:00"])

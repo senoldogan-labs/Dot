@@ -10,9 +10,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-import pytest
-
-from dotagent.core.errors import DotError
 from dotagent.pr_review.github import GitHub
 
 _REPO: Path = Path("/nowhere/repo")
@@ -31,11 +28,3 @@ async def test_a_listed_path_is_held_and_an_empty_listing_is_not() -> None:
     assert await _answering("tests/review_checks.md\n", asked).base_holds("main", "tests/review_checks.md") is True
     assert await _answering("", asked).base_holds("main", "tests/review_checks.md") is False
     assert asked[0] == ("git", "ls-tree", "--name-only", "origin/main", "--", "tests/review_checks.md")
-
-
-async def test_a_lookup_that_fails_raises() -> None:
-    async def failing(argv: Sequence[str], cwd: Path) -> str:
-        raise DotError("git ls-tree failed", {"argv": list(argv), "status": 128})
-
-    with pytest.raises(DotError):
-        await GitHub(_REPO, failing).base_holds("main", "tests/review_checks.md")

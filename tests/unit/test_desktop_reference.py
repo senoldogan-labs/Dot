@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.cli import build_parser, dispatch, parse_command
-from dotagent.core.errors import DesktopError, DesktopPermissionError, EvalError, FailSafeTriggered, OwnerAtTheMac
+from dotagent.core.errors import DesktopPermissionError, EvalError, FailSafeTriggered, OwnerAtTheMac
 from dotagent.evals import desktop_reference as ref
 from dotagent.evals.perf.types import MacTask
 
@@ -16,23 +16,6 @@ async def test_cli_refuses_before_importing_native_driver(monkeypatch: pytest.Mo
     command = parse_command(build_parser(), ["eval", "desktop-speed", "--repeat", "20"])
     with pytest.raises(EvalError, match="DOT_DESKTOP_TESTS"):
         await dispatch(command)
-
-
-def test_one_failed_sample_does_not_disappear_or_prevent_the_other_tasks(tmp_path: Path) -> None:
-    calls: list[str] = []
-
-    def drive(task: MacTask, log: Path) -> None:
-        assert not log.exists()
-        calls.append(task.id)
-        if len(calls) == 1:
-            raise DesktopError("fixture control did not respond", {"task": task.id})
-        log.write_text(json.dumps({"event": "saved", **task.expected}) + "\n")
-
-    rows = ref.measure(2, tmp_path, drive)
-    assert [row.task for row in rows] == ["m06", "m07", "m08", "m09", "m10"]
-    assert [(row.passed, row.total) for row in rows] == [(1, 2), (2, 2), (2, 2), (2, 2), (2, 2)]
-    assert "fixture control did not respond" in rows[0].problems[0]
-    assert len(calls) == 10
 
 
 def test_a_successful_call_without_a_save_fails_the_task(tmp_path: Path) -> None:

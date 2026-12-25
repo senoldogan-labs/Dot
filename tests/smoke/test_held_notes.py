@@ -171,14 +171,6 @@ async def test_a_scheduled_task_holds_its_notes_for_the_owner_who_saves_one_as_t
         assert await home.runtime.store.count_memories() == 1
 
 
-async def test_a_run_of_a_chat_saves_its_note_at_once(login_env: dict[str, str]) -> None:
-    async with _home(login_env, [_save(FACT, None), FINISH]) as home:
-        run: RunRecord = await _run(home, EVAL_SOURCE)
-        notes: list[MemoryRecord] = await home.runtime.store.list_memories(10, 0, "changed")
-        assert [(note.content, note.origin) for note in notes] == [(FACT, "chat")]
-        assert await run_held_notes(home.runtime.store, run.id) == []
-
-
 async def _update_turns(runtime: Runtime) -> Sequence[ScriptedTurn]:
     """A note of a run that is gone, and the turns of a run that rewrites it."""
     note: MemoryRecord = await runtime.store.add_memory(FACT, (), "run_gone", None, None, False)

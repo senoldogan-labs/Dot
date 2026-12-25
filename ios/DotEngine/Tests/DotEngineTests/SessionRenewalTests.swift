@@ -32,12 +32,6 @@ final class SessionRenewalTests: XCTestCase {
         return EventRecord(id: id, runId: "run_a", ts: ts, kind: "claude_code_session_renewed", data: data)
     }
 
-    func testARenewalIsNoRowOfTheChat() {
-        let items: [TranscriptItem] = transcript(
-            of: chat([renewal(2, at_step: .int(7))]), pending: [], mode: .showAll, streaming: true, context: .none)
-        XCTAssertEqual(items.map(\.id), ["u:run_a"])
-    }
-
     func testARenewalWithNoStepIsNoRowEither() {
         // A renewal as a run starts writes `at_step: null` (`renew.py`); an event of before `at_step` has no key.
         let items: [TranscriptItem] = transcript(

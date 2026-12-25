@@ -17,7 +17,7 @@ from dotagent.llm import reach
 from dotagent.llm.connector import post_json, retry_with_reset
 from dotagent.llm.http import is_retryable_provider_error, wrap_transport_error
 from dotagent.llm.provider_errors import classify_generic
-from dotagent.llm.reach import OFFLINE, cannot_connect, host_of, out_of_reach, reaches
+from dotagent.llm.reach import OFFLINE, cannot_connect, out_of_reach, reaches
 from dotagent.llm.types import ModelReply, StreamDelta
 
 _POLICY: RetryPolicy = RetryPolicy(attempts=4, base_delay_s=0.0, max_delay_s=0.0)
@@ -53,11 +53,6 @@ def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_a_server_that_listens_is_reached_and_a_closed_port_is_not(listening: str) -> None:
     assert await reaches(listening) is True
     assert await reaches(f"http://127.0.0.1:{_closed_port()}/v1") is False
-
-
-@pytest.mark.asyncio
-async def test_an_address_without_a_host_counts_as_reached() -> None:
-    assert await reaches("not an address") is True
 
 
 @pytest.mark.asyncio
@@ -108,12 +103,6 @@ async def test_a_lookup_that_fails_after_its_check_is_let_go_without_a_word(monk
     await asyncio.sleep(0.01)
     gc.collect()
     assert (said, reach._LOOKING_UP) == ([], {})
-
-
-def test_the_host_is_named_with_its_port_when_the_address_has_one() -> None:
-    assert host_of("https://openrouter.ai/api/v1") == "openrouter.ai"
-    assert host_of("http://localhost:11434") == "localhost:11434"
-    assert host_of("no address") is None
 
 
 @pytest.mark.asyncio

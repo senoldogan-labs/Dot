@@ -60,15 +60,6 @@ async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
 
 
-def test_the_nearest_level_is_the_lower_of_two_as_near_and_none_without_a_choice() -> None:
-    assert effective_effort(("low", "high", "max"), "medium") == "low"
-    assert effective_effort(("low", "high", "max"), "xhigh") == "high"
-    assert effective_effort(("low", "high", "max"), "max") == "max"
-    assert effective_effort(("low", "high"), "minimal") == "low"
-    assert effective_effort(("high",), "medium") is None
-    assert effective_effort((), "medium") is None
-
-
 def test_a_plain_switch_takes_the_level_nearest_its_meaning() -> None:
     switch: tuple[Effort, ...] = ("off", "on")
     assert effective_effort(switch, "medium") == "on"

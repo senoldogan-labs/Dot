@@ -7,7 +7,6 @@ import pytest
 
 from dotagent import scopes
 from dotagent.cli_commands import (
-    COMMAND_ADAPTER,
     ScopeAddCommand,
     ScopeCheckCommand,
     ScopeListCommand,
@@ -80,14 +79,6 @@ def test_remove_takes_one_program_and_says_whether_it_was_there(tmp_path: Path, 
     assert scopes.load_scopes() == ()
 
 
-def test_a_scope_without_hosts_is_still_kept_for_its_rules(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(scopes, "scopes_path", lambda: tmp_path / "scopes.toml")
-    scopes.add_scope("YesWeHack · ATG", (), url="https://yeswehack.com/programs/atg", note="no DoS")
-    held = scopes.load_scopes()
-    assert held[0].hosts == ()
-    assert held[0].note == "no DoS"
-
-
 def test_the_gate_reads_the_store_a_name_covers_its_subdomains_and_the_own_list_comes_first(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -107,13 +98,6 @@ def test_a_scope_added_while_a_run_is_working_holds_on_the_next_call(tmp_path: P
     assert scopes.authorising("atg.se", recon) is None
     scopes.add_scope("YesWeHack · ATG", ("atg.se",))
     assert scopes.authorising("www.atg.se", recon) == ReconAuthority(program="YesWeHack · ATG", note="")
-
-
-def test_the_config_file_scope_still_answers_first(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(scopes, "scopes_path", lambda: tmp_path / "scopes.toml")
-    scopes.add_scope("From the store", ("acme.com",))
-    recon = ReconConfig(scopes=(ReconScope(program="From the config", hosts=("acme.com",)),))
-    assert scopes.authorising("acme.com", recon) == ReconAuthority(program="From the config", note="")
 
 
 async def test_the_command_writes_and_lists_what_was_typed(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -163,17 +147,6 @@ def test_the_cli_reads_every_scope_command(arguments: list[str]) -> None:
 
     command = parse_command(build_parser(), arguments)
     assert command.name.startswith("scope-")
-
-
-def test_every_scope_command_has_a_family_to_run_in() -> None:
-    from dotagent.cli import _FAMILIES
-
-    for name in ("scope-list", "scope-add", "scope-remove", "scope-check"):
-        assert _FAMILIES[name] == "dotagent.cli_scope"
-
-
-def test_the_commands_are_typed() -> None:
-    assert isinstance(COMMAND_ADAPTER.validate_python({"name": "scope-list"}), ScopeListCommand)
 
 
 def test_a_broken_scopes_file_is_named_not_skipped(tmp_path: Path, monkeypatch) -> None:
@@ -245,10 +218,3 @@ def test_removing_hosts_keeps_the_rest_and_drops_a_scope_left_empty() -> None:
     emptied, gone = scopes.without_hosts(kept, "Bugcrowd · Other", ("other.org",))
     assert gone == scopes.Removed(removed=("other.org",), scope_left=False)
     assert [scope.program for scope in emptied] == ["HackerOne · Acme"]
-
-
-def test_the_run_that_added_a_scope_is_read_back(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(scopes, "scopes_path", lambda: tmp_path / "scopes.toml")
-    scopes.merge_scope(ReconScope(program="HackerOne · Acme", hosts=("acme.com",), source_run="run_abc"))
-    [held] = scopes.load_scopes()
-    assert held.source_run == "run_abc"

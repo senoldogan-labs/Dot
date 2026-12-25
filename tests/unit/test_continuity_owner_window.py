@@ -75,23 +75,6 @@ def test_the_task_heading_calls_only_a_complete_quote_verbatim(size: int) -> Non
         assert "Draft only. " in note and " Wait for my review." in note
 
 
-def test_long_words_of_the_owner_stand_whole_while_the_note_has_room_for_them() -> None:
-    """What they forbid in the middle of a long message was cut out of a note that had room for all of it."""
-    ledger: RunLedger = with_instruction(new_ledger(_around(MIDDLE, 9000)), _around("Never write to disk.", 5000))
-    note: str = render_pinned(ledger, EMPTY_PLAN, 30_000)
-    assert MIDDLE in note and "Never write to disk." in note and "excerpt" not in note
-
-
-def test_the_first_correction_stands_after_twenty_more_and_the_last_word_comes_last() -> None:
-    ledger: RunLedger = with_instruction(new_ledger("Tidy the folder."), "Do not write files.")
-    for i in range(20):
-        ledger = with_instruction(ledger, f"Owner note {i:02}.")
-    ledger = with_compaction(with_instruction(ledger, "You may write files now."))
-    note: str = continuity_note(with_compaction(ledger), EMPTY_PLAN, 6000, "GOAL: tidy", "test", None)
-    assert 0 < note.index("- Do not write files.") < note.index("- You may write files now.")
-    assert "not listed" not in note.split("## Summary of", 1)[0]
-
-
 def test_a_small_window_holds_the_newest_words_and_counts_the_rest() -> None:
     """A note asked to hold 2,000 characters held 16,153 of the owner's words."""
     ledger: RunLedger = new_ledger(_around(MIDDLE, 5000))

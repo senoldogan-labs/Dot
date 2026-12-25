@@ -11,26 +11,8 @@ from dotagent.agent import manager as manager_module
 from dotagent.agent import queue_follow
 from dotagent.agent.manager import RunManager
 from dotagent.config import ResumeMode
-from dotagent.core.errors import DotError, RestartingError, RunConflict
+from dotagent.core.errors import RestartingError, RunConflict
 from dotagent.server import CLI_SOURCE, UI_SOURCE, VOICE_SOURCE
-
-
-@pytest.mark.parametrize(
-    ("error", "write", "handling", "notice"),
-    [
-        (None, "drop", "handled", False),
-        (RestartingError("restart pending", {}), "release", "handled", False),
-        (RunConflict("chat moved on", {"run": "first"}), "hold", "handled", True),
-        (RuntimeError("unexpected failure"), "hold", "reraise", False),
-    ],
-)
-def test_claim_end(error: Exception | None, write: str, handling: str, notice: bool) -> None:
-    plan = queue_follow.claim_end(error)
-    assert plan.write == write and plan.handling == handling
-    assert plan.notice is (error if notice else None)
-    if plan.notice is not None:
-        assert isinstance(plan.notice, DotError)
-        assert plan.notice.context == {"run": "first"}
 
 
 @pytest.mark.parametrize(

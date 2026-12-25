@@ -8,8 +8,9 @@ of their own checkout. ios.yml's `select` job asks on a push, and only then:
 - the pushed commit's tree, and the one pull request merged to main as that commit;
 - the pull request runs of ios.yml and gate.yml for that pull request's head that left the record of that tree;
 - `build` is not needed when a job `build` of such a run ended in success, `engine` when a job `engine` of the gate did
-  with both of :data:`ENGINE_STEPS` run and passed (the job is green too when it ran Dot Pair's tests alone). A run of
-  the same tree that ended otherwise (but skipped or cancelled, which say nothing) makes it needed again.
+  with the engine's own tests run and passed (the job is green too when it ran Dot Pair's tests alone). DotLook's stand
+  aside in it when the pull request changed nothing of DotLook (item 4239), and the push then has nothing of it either.
+  A run of the same tree that ended otherwise (but skipped or cancelled, which say nothing) makes it needed again.
 
 Whatever cannot be told (no pull request or two, no record, an API that fails) is needed. Stdlib only: the select job
 installs nothing. Reads ``GITHUB_TOKEN`` (the job's read-only token), ``REPO`` and ``SHA``; prints ``build=true|false``
@@ -29,7 +30,8 @@ RECORD_PREFIX: str = "checked-tree-"
 IOS: str = ".github/workflows/ios.yml"
 GATE: str = ".github/workflows/gate.yml"
 # The steps of the gate's `engine` job that test what ios.yml's `engine` job tests (a unit test holds them to it).
-ENGINE_STEPS: tuple[str, ...] = ("swift test", "swift test (DotLook)")
+ENGINE_STEP: str = "swift test"
+LOOK_STEP: str = "swift test (DotLook)"
 # How a job ends without saying anything of the files it checked.
 _SILENT: frozenset[str] = frozenset({"", "skipped", "cancelled"})
 _ATTEMPTS: int = 4
@@ -141,12 +143,12 @@ def build_ended(run: Run) -> list[tuple[int, str]]:
 
 
 def engine_ended(run: Run) -> list[tuple[int, str]]:
-    """How the engine's tests of a gate run ended: a green job that did not run every one of them skipped them."""
+    """How the engine's tests of a gate run ended: a green job that did not run them skipped them."""
     ended: list[tuple[int, str]] = []
     for job in run.jobs:
         if job.name != "engine":
             continue
-        tested: bool = all(job.steps.get(step) == "success" for step in ENGINE_STEPS)
+        tested: bool = job.steps.get(ENGINE_STEP) == "success" and job.steps.get(LOOK_STEP) in ("success", "skipped")
         ended.append((run.run_id, "skipped" if job.conclusion == "success" and not tested else job.conclusion))
     return ended
 

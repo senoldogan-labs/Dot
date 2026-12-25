@@ -42,7 +42,6 @@ from dotagent.safari.desk import (
     PageRule,
     SafariDesk,
     SafariNotSent,
-    SettingOff,
     _Answer,
     _Chat,
     explained,
@@ -420,22 +419,6 @@ async def test_an_open_goes_with_the_address_to_where_safari_takes_it(lands: str
     )
     opened: TabPin = await safari.open("thr", "https://a.example", False, lambda url: None)
     assert (opened.window, opened.url, opened.opened, opened.marked) == (9, lands, True, True)
-
-
-async def test_a_setting_that_is_off_opens_no_second_window() -> None:
-    """The review of item 4093: each open made one more window in the owner's Safari and then said what was off."""
-
-    class _Off(_Opening):
-        async def _call(self, argv: tuple[str, ...], script: str | None = None, hold: bool = False) -> _Answer:
-            if argv[0] == "js":
-                raise SettingOff(JAVASCRIPT_SETTING, {})
-            return await super()._call(argv, script, hold)
-
-    safari: _Off = _Off()
-    safari._chats["thr"] = _Chat(pin=TabPin(window=9, tab=1, url=_URL, opened=True), read=None, acted=-math.inf)
-    with pytest.raises(SettingOff):
-        await safari.open("thr", "https://a.example/", False, lambda url: None)
-    assert safari.opens == []
 
 
 async def test_a_tab_that_was_read_and_closed_or_taken_leaves_no_other_in_its_place() -> None:

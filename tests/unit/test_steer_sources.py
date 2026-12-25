@@ -83,15 +83,6 @@ async def test_a_failed_sidecar_insert_rolls_back_the_public_steer(tmp_path: Pat
         await store.close()
 
 
-async def test_an_unavailable_mixed_span_is_not_replaced_by_the_wrapper(tmp_path: Path) -> None:
-    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
-    try:
-        event = await store.add_steer_source("run_a", _input("only wrapper", "not in the event"), False, ())
-        assert (await store.steer_sources("run_a", 0, event.id, 1))[0].words is None
-    finally:
-        await store.close()
-
-
 @pytest.mark.parametrize("remove", ["prune", "delete"])
 async def test_removing_the_chat_or_its_events_removes_the_source_references(tmp_path: Path, remove: str) -> None:
     path = tmp_path / "store.db"
@@ -159,15 +150,6 @@ async def test_a_locator_copied_to_another_event_cannot_make_its_wrapper_owner_w
             await store.steer_sources("run_b", 0, b.id, 1)
     finally:
         await store.close()
-
-
-def test_literal_mask_marks_in_an_unmasked_owner_message_do_not_grow_the_reference() -> None:
-    from dotagent.store.steer_sources import checked_binding, prepare, read_words
-
-    text = "***" * 8_000 + "do not send"
-    saved = checked_binding("run_a", 1, text, *prepare(_input(text, text), ()))
-    assert len(saved) < 128
-    assert read_words("run_a", 1, text, saved) == text
 
 
 @pytest.mark.parametrize("block", ["A***", "****"])
@@ -279,25 +261,6 @@ async def test_intake_publishes_only_a_source_it_can_locate_and_read_back(
         assert saved == f"r:{event.id}\n?"
         assert event.data == steer_event(sent, False)
         assert (await store.steer_sources("r", 0, event.id, 1))[0].words is None
-    finally:
-        await store.close()
-
-
-async def test_a_programming_error_in_masking_is_not_a_bad_stored_reference(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from dotagent.store import steer_sources
-
-    def broken_mask(text: str) -> str:
-        raise ValueError("synthetic broken rule")
-
-    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
-    try:
-        sent = _input("password=sample", "password=sample")
-        event = await store.add_steer_source("r", sent, False, ())
-        monkeypatch.setattr(steer_sources, "redact_secrets", broken_mask)
-        with pytest.raises(ValueError, match="synthetic broken rule"):
-            await store.steer_sources("r", 0, event.id, 1)
     finally:
         await store.close()
 

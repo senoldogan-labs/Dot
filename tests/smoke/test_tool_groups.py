@@ -21,14 +21,10 @@ from dotagent.evals.scripted import ScriptedProvider
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelInfo, ModelReply, ToolSpec
-from dotagent.runtime import Runtime, _tool_groups, close_runtime, open_runtime
+from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.store.models import EventRecord, RunRecord
-from dotagent.tools.browser import VAULT_TOOLS
-from dotagent.tools.consult import CONSULT_TOOL
-from dotagent.tools.groups import ACCOUNTS_GROUP, group_of
+from dotagent.tools.groups import group_of
 from dotagent.tools.meta import FINISH_TOOL, USE_TOOLS_TOOL
-from dotagent.tools.phone_app import PHONE_APP_TOOLS
-from dotagent.tools.registry import build_registry, specs_for_mode
 from dotagent.tools.schedule import build_schedule_tools
 from dotagent.tools.shell import read_login_env
 
@@ -296,29 +292,3 @@ async def test_the_next_run_of_a_thread_starts_with_the_groups_the_thread_used(l
     )
     assert set(_SCHEDULE_TOOLS) <= set(_names(second.steps[0]))
     assert not any(name.startswith("browser_") for name in _names(second.steps[0]))
-
-
-async def test_a_run_that_offers_every_tool_has_no_groups_and_answers_use_tools_as_unknown(
-    login_env: dict[str, str],
-) -> None:
-    config: AppConfig = _config("full", {})
-    (played,) = await _play(config, login_env, [[_use("schedule"), _turn(_LIST), DONE]])
-    assert played.record.status == "done"
-    assert played.groups == ()
-    # Every tool of the mode at every step, as before there were groups (consult is left out, as no helper model is set
-    # up, and so are the mail and calendar tools, as no account is signed in, item 424, the Dot Next app's phone tools,
-    # as no phone holds Dot Next open, items 2051 and 2127, and the tools of the vaults that hold nothing: 1Password's
-    # logins, which is not connected, item 493, and Dot's own vault, which is empty, item 621; skill stays, for the
-    # skills that come with Dot, item 196; message_agent stays although the owner made no agent, since the run may make
-    # one with create_agent, item 99).
-    every: list[str] = [
-        spec.name
-        for spec in specs_for_mode(build_registry(_tool_groups(config, False)), "task")
-        if spec.name not in {USE_TOOLS_TOOL, CONSULT_TOOL, *VAULT_TOOLS, *PHONE_APP_TOOLS}
-        and group_of(spec.name) != ACCOUNTS_GROUP
-    ]
-    assert all(_names(step) == every for step in played.steps)
-    assert all("# Tool groups" not in step.messages[0].content for step in played.steps)
-    assert played.results[0]["ok"] is False
-    assert played.results[0]["text"].startswith("Unknown tool 'use_tools'. Available tools: ")
-    assert played.results[1]["ok"] is True

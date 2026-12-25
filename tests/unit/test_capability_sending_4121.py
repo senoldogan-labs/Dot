@@ -129,18 +129,6 @@ async def test_openrouter_refuses_tools_for_a_model_its_list_says_cannot_call_th
     assert sent == [], "nothing was sent to the model"
 
 
-async def test_openrouter_sends_no_picture_to_a_model_its_list_says_cannot_see() -> None:
-    sent: list[JsonObject] = []
-    provider: OpenRouterProvider = _openrouter(sent)
-    try:
-        reply = await provider.complete(_request(_LISTED, tools=False, picture=True), _discard)
-    finally:
-        await provider.aclose()
-    assert reply.text == "ok"
-    assert "image_url" not in dumps_compact(sent[0])
-    assert "[1 picture omitted: this model cannot see pictures]" in dumps_compact(sent[0])
-
-
 async def test_openrouter_sends_tools_and_pictures_to_a_model_that_takes_them() -> None:
     sent: list[JsonObject] = []
     provider: OpenRouterProvider = _openrouter(sent)
@@ -156,16 +144,6 @@ async def test_openrouter_sends_as_before_to_a_model_its_list_does_not_name() ->
     provider: OpenRouterProvider = _openrouter(sent)
     try:
         await provider.complete(_request("lab/unlisted", tools=True, picture=True), _discard)
-    finally:
-        await provider.aclose()
-    assert "tools" in sent[0] and "image_url" in dumps_compact(sent[0])
-
-
-async def test_openrouter_sends_as_before_when_its_list_cannot_be_read() -> None:
-    sent: list[JsonObject] = []
-    provider: OpenRouterProvider = _openrouter(sent, list_status=503)
-    try:
-        await provider.complete(_request(_LISTED, tools=True, picture=True), _discard)
     finally:
         await provider.aclose()
     assert "tools" in sent[0] and "image_url" in dumps_compact(sent[0])

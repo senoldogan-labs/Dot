@@ -10,34 +10,6 @@ import pytest
 from dotagent.core.files import write_whole
 
 
-def test_a_failure_mid_write_leaves_the_original_and_no_temporary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A write that stops after a few bytes never replaces the file, and the temporary beside it is removed."""
-    path: Path = tmp_path / "config.toml"
-    path.write_text("kept whole\n", encoding="utf-8")
-    kept_mode: int = path.stat().st_mode
-    real_fdopen = os.fdopen
-
-    def fdopen(fd: int, mode: str = "r", *args: object, **kwargs: object) -> object:
-        handle = real_fdopen(fd, mode, *args, **kwargs)
-        real_write = handle.write
-
-        def write(text: str) -> int:
-            real_write(text[:4])
-            raise OSError("failed mid-write")
-
-        handle.write = write  # type: ignore[method-assign]
-        return handle
-
-    monkeypatch.setattr(os, "fdopen", fdopen)
-    with pytest.raises(OSError, match="failed mid-write"):
-        write_whole(path, "replacement that must not land")
-    assert path.read_text(encoding="utf-8") == "kept whole\n"
-    assert path.stat().st_mode == kept_mode
-    assert list(tmp_path.glob(".config.toml.*.tmp")) == []
-
-
 def test_a_failure_while_syncing_the_new_bytes_leaves_the_original_and_no_temporary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

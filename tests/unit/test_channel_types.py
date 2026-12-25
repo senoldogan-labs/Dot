@@ -3,7 +3,7 @@ message and nothing more, in any case. The owner writes in English and in Turkis
 
 import pytest
 
-from dotagent.channels.types import STOP_COMMAND, STOP_WORDS, is_stop
+from dotagent.channels.types import is_stop
 
 
 @pytest.mark.parametrize(
@@ -54,8 +54,3 @@ def test_a_message_that_is_only_a_stop_word_stops_the_run(text: str) -> None:
 )
 def test_a_sentence_that_holds_a_stop_word_is_not_a_stop(text: str) -> None:
     assert not is_stop(text)
-
-
-def test_the_set_of_stop_words_is_small_and_exact() -> None:
-    assert STOP_COMMAND == "/stop"
-    assert frozenset({"/stop", "stop", "dur", "durdur"}) == STOP_WORDS

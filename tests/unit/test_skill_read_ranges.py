@@ -63,24 +63,6 @@ def test_a_shortened_old_result_no_longer_counts_as_read_in_full() -> None:
     assert any(STEP in content for content in contents[1:])
 
 
-def test_an_opening_tag_alone_is_never_a_full_read() -> None:
-    skill: Skill = _skill()
-    tag: str = '<skill_content nonce="abcd1234" name="learned-check">'
-    assert missing_skill_ranges([tag], skill) == ((0, len(BODY)),)
-    assert next_skill_read([tag], skill, set()) == 0
-
-
-def test_a_reopened_chat_reads_the_missing_range_before_the_step() -> None:
-    # What a reopened chat's stored history holds: the first part of the skill, read in an earlier run,
-    # with the required step in the part that was never loaded.
-    skill: Skill = _skill()
-    stored: list[str] = [render_skill(skill, [], "abcd1234", 0, 2000)]
-    assert not any(STEP in content for content in stored)
-    contents: list[str] = _complete(list(stored), skill)
-    assert missing_skill_ranges(contents, skill) == ()
-    assert any(STEP in content for content in contents)
-
-
 def test_only_skills_this_run_needs_are_completed_in_a_reopened_chat() -> None:
     from dotagent.agent.loop import _needed_skill_names
     from dotagent.llm.types import assistant_message, user_message

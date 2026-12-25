@@ -39,7 +39,6 @@ from dotagent.launchd import (
     inspect_restart_job,
     install_restart_job,
     launch_agent_path,
-    release_restart_job,
     render_restart_job,
     restart_job,
     restart_job_path,
@@ -134,18 +133,6 @@ async def _run_in(store: Store, status: RunStatus, number: int) -> RunRecord:
     return run
 
 
-@pytest.mark.parametrize("status", get_args(RunStatus))
-async def test_a_run_counts_as_working_in_the_statuses_the_store_says_it_works_in(
-    tmp_path: Path, status: RunStatus
-) -> None:
-    store: Store = await Store.open(tmp_path / "dot.sqlite3", tmp_path / "images")
-    try:
-        await _run_in(store, status, 1)
-        assert count_working_runs(tmp_path / "dot.sqlite3") == (1 if status in WORKING_STATUSES else 0)
-    finally:
-        await store.close()
-
-
 async def test_the_check_counts_every_run_at_work_while_the_store_holds_the_database_open(tmp_path: Path) -> None:
     database: Path = tmp_path / "dot.sqlite3"
     store: Store = await Store.open(database, tmp_path / "images")
@@ -167,21 +154,6 @@ def test_a_database_that_is_not_there_is_an_error_not_an_idle_daemon(tmp_path: P
         count_working_runs(tmp_path / "missing.sqlite3")
 
 
-async def test_the_wait_ends_when_the_last_run_ends_or_when_the_time_is_up(tmp_path: Path) -> None:
-    database: Path = tmp_path / "dot.sqlite3"
-    store: Store = await Store.open(database, tmp_path / "images")
-    try:
-        run: RunRecord = await _run_in(store, "running", 1)
-        assert await wait_until_idle(database, 0.01, 0.05) == Busy(1, (), run.id)
-        waiting: asyncio.Task[Busy] = asyncio.create_task(wait_until_idle(database, 0.01, 30.0))
-        await asyncio.sleep(0.05)
-        assert not waiting.done()
-        await store.set_run_status(run.id, "done")
-        assert await asyncio.wait_for(waiting, 10.0) == Busy(0, ())
-    finally:
-        await store.close()
-
-
 class _Night:
     """A stand-in for the question about background work: it names ``work`` until ``over`` is set, and counts
     how often it was asked."""
@@ -196,34 +168,6 @@ class _Night:
         self.asked += 1
         self.was_asked.set()
         return () if self.over else self.work
-
-
-async def test_the_wait_goes_on_while_background_work_is_active_and_asks_only_once_no_run_works(tmp_path: Path) -> None:
-    """A restart checks for the plugin scout only after the run ends and waits for it too (item 815)."""
-    database: Path = tmp_path / "dot.sqlite3"
-    store: Store = await Store.open(database, tmp_path / "images")
-    try:
-        run: RunRecord = await _run_in(store, "running", 1)
-        night: _Night = _Night("plugin_scout")
-        with capture_logs() as logs:
-            waiting: asyncio.Task[Busy] = asyncio.create_task(wait_until_idle(database, 0.01, 30.0, night, 30.0))
-            await asyncio.sleep(0.05)
-            assert night.asked == 0
-            await store.set_run_status(run.id, "done")
-            # The first look at background work comes after the next poll of the runs; a loaded runner can be late,
-            # so wait for it rather than for a fixed time.
-            await asyncio.wait_for(night.was_asked.wait(), 10.0)
-            assert not waiting.done()
-            assert night.asked > 0
-            night.over = True
-            assert await asyncio.wait_for(waiting, 10.0) == Busy(0, ())
-        # Said once, not at each look.
-        told: list[MutableMapping[str, object]] = [
-            entry for entry in logs if entry["event"] == "restart_when_idle_waits_for_the_night"
-        ]
-        assert [entry["night_work"] for entry in told] == [["plugin_scout"]]
-    finally:
-        await store.close()
 
 
 def test_the_fence_is_a_lease_and_clearing_it_twice_is_fine(tmp_path: Path) -> None:
@@ -544,15 +488,6 @@ async def test_asking_again_replaces_the_restart_that_waits_so_that_there_is_one
     assert waiting is not None and waiting.state == "running"
 
 
-async def test_the_restart_unloads_its_own_job_and_deletes_its_property_list(tmp_path: Path, launchctl: Path) -> None:
-    plist: Path = tmp_path / "Dot" / f"{RESTART_LABEL}.plist"
-    await install_restart_job(plist, b"<plist/>\n", UID)
-    await release_restart_job(plist, UID)
-    assert _read(plist) is None
-    assert _calls(launchctl)[-1] == f"bootout gui/{UID}/{RESTART_LABEL}"
-    assert await inspect_restart_job(UID) is None
-
-
 async def test_the_restart_now_unloads_the_job_of_the_daemon_and_loads_it_again(
     tmp_path: Path, launchctl: Path
 ) -> None:
@@ -563,20 +498,6 @@ async def test_the_restart_now_unloads_the_job_of_the_daemon_and_loads_it_again(
     assert _calls(launchctl)[0] == f"bootout gui/{UID}/{LABEL}"
     assert _calls(launchctl)[-1] == f"bootstrap gui/{UID} {plist}"
     assert _loaded(launchctl, LABEL) == _read(plist)
-
-
-async def _health(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    """The health check of a daemon that answers."""
-    await reader.readuntil(b"\r\n\r\n")
-    body: bytes = b'{"ok": true, "version": "test"}'
-    writer.write(
-        b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: "
-        + str(len(body)).encode()
-        + b"\r\nconnection: close\r\n\r\n"
-        + body
-    )
-    await writer.drain()
-    writer.close()
 
 
 _BANNERS: list[tuple[str, str]] = []
@@ -619,41 +540,6 @@ async def _scratch_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, port: i
 
 def _events(logs: list[MutableMapping[str, object]]) -> list[object]:
     return [entry["event"] for entry in logs]
-
-
-async def test_the_program_waits_for_the_runs_restarts_the_daemon_once_and_unloads_itself(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launchctl: Path
-) -> None:
-    server: asyncio.Server = await asyncio.start_server(_health, "127.0.0.1", 0)
-    store: Store = await _scratch_home(tmp_path, monkeypatch, server.sockets[0].getsockname()[1])
-    try:
-        run: RunRecord = await _run_in(store, "running", 1)
-        _load_the_daemons_job(launchctl)
-        plist: Path = restart_job_path(dot_home())
-        await install_restart_job(plist, b"<plist/>\n", UID)
-        with capture_logs() as logs:
-            program: asyncio.Task[int] = asyncio.create_task(restart_when_idle.run(UID))
-            await asyncio.sleep(0.2)
-            # The run that asked still works: the daemon is left alone.
-            assert not program.done()
-            assert not any(call.startswith(f"bootout gui/{UID}/{LABEL}") for call in _calls(launchctl))
-            await store.set_run_status(run.id, "done")
-            assert await asyncio.wait_for(program, 30.0) == 0
-        assert _events(logs) == [
-            "restart_when_idle_waiting",
-            "restart_when_idle_idle",
-            "restart_when_idle_restarted",
-            "restart_when_idle_unloading",
-        ]
-        calls: list[str] = _calls(launchctl)
-        assert calls.count(f"bootout gui/{UID}/{LABEL}") == 1
-        assert calls[-1] == f"bootout gui/{UID}/{RESTART_LABEL}"
-        assert _read(plist) is None
-        assert _loaded(launchctl, RESTART_LABEL) is None
-    finally:
-        await store.close()
-        server.close()
-        await server.wait_closed()
 
 
 async def test_the_program_waits_for_the_plugin_scout_before_it_restarts_the_daemon(

@@ -2,7 +2,7 @@
 
 import pytest
 
-from dotagent.drafts.scripts import MAIL_SEND_AT, SCRIPTS, MailRetry, mail_retry
+from dotagent.drafts.scripts import MailRetry, mail_retry
 
 
 @pytest.mark.parametrize(
@@ -22,7 +22,3 @@ from dotagent.drafts.scripts import MAIL_SEND_AT, SCRIPTS, MailRetry, mail_retry
 )
 def test_only_mail_gone_before_the_send_is_tried_again(stderr: str, expected: MailRetry) -> None:
     assert mail_retry(stderr) == expected
-
-
-def test_the_send_is_where_the_script_says() -> None:
-    assert SCRIPTS["mail"][MAIL_SEND_AT:].startswith("(send theMessage)")

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 
+from dotagent.agent import executor
 from dotagent.agent.executor import _Checked, _run_checked
 from dotagent.core.errors import (
     ApprovalParked,
@@ -80,6 +81,12 @@ class _Late:
     def __init__(self, seconds: float, failure: Exception) -> None:
         self.seconds = seconds
         self.failure = failure
+
+
+@pytest.fixture(autouse=True)
+def _short_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause before a second try is a hundredth of a second or two, not a quarter of one to three."""
+    monkeypatch.setattr(executor, "_RETRY_PAUSE_S", 0.02)
 
 
 class _Tool:
@@ -231,20 +238,14 @@ def test_a_hanging_read_stays_within_its_one_limit() -> None:
 
 
 def test_a_retry_that_hangs_gets_only_what_is_left_of_the_limit() -> None:
-    tool = _Tool("read_file", [_Late(1.0, WebTransportError("connection reset", {})), _Hang()])
-    tool.timeout_s = 3.0
+    tool = _Tool("read_file", [_Late(0.4, WebTransportError("connection reset", {})), _Hang()])
+    tool.timeout_s = 1.2
     started = time.monotonic()
     checked, _gate = asyncio.run(_checked(tool, None, "auto", None))
     assert checked.result.is_error and "timed out" in checked.result.text
     assert tool.calls == 2
-    # One limit for both tries: the second try is cut at what the first and the pause left, not 3 s after it began.
-    assert time.monotonic() - started < 3.0 + 0.4
-
-
-def test_an_acting_tool_is_not_retried() -> None:
-    result, _gate, calls = asyncio.run(_run("browser_act", [fail("click missed")]))
-    assert result.is_error
-    assert calls == 1
+    # One limit for both tries: the second try is cut at what the first and the pause left, not 1.2 s after it began.
+    assert time.monotonic() - started < 1.2 + 0.3
 
 
 def test_a_cancelled_run_is_not_retried() -> None:

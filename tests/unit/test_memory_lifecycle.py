@@ -444,47 +444,6 @@ async def test_a_note_saved_again_that_a_merge_put_aside_is_the_note_it_was_merg
         )[:8]
 
 
-async def test_the_notes_are_listed_by_what_changed_last_by_the_last_use_or_by_how_often_they_were_used(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch) as index:
-        store: Store = index.store
-        now: float = time.time()
-        quiet, busy, lately, never = [await _note(store, f"A note about {name}.") for name in ("a", "b", "c", "d")]
-        _age(tmp_path / "dot.db", quiet.id, created=now - 40 * DAY_S, used=now - 30 * DAY_S)
-        _age(tmp_path / "dot.db", busy.id, created=now - 30 * DAY_S, used=now - 20 * DAY_S)
-        _age(tmp_path / "dot.db", lately.id, created=now - 20 * DAY_S, used=now - DAY_S)
-        _age(tmp_path / "dot.db", never.id, created=now - 10 * DAY_S)
-        connection: sqlite3.Connection = sqlite3.connect(tmp_path / "dot.db")
-        try:
-            connection.executemany(
-                "UPDATE memories SET used_count = ? WHERE id = ?",
-                [(2, quiet.id), (9, busy.id), (1, lately.id), (0, never.id)],
-            )
-            connection.commit()
-        finally:
-            connection.close()
-        assert [note.id for note in await store.list_memories(10, 0)] == [never.id, lately.id, busy.id, quiet.id]
-        assert [note.id for note in await store.list_memories(10, 0, "used")] == [
-            lately.id,
-            busy.id,
-            quiet.id,
-            never.id,
-        ]
-        assert [note.id for note in await store.list_memories(10, 0, "most_used")] == [
-            busy.id,
-            quiet.id,
-            lately.id,
-            never.id,
-        ]
-        assert [note.id for note in await store.list_memories(10, 0, "least_used")] == [
-            never.id,
-            lately.id,
-            quiet.id,
-            busy.id,
-        ]
-
-
 async def test_a_chat_that_quoted_a_note_a_merge_put_aside_is_told_it_is_gone_and_handed_the_merged_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

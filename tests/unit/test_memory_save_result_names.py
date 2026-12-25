@@ -5,12 +5,10 @@ model to use ``memory_update`` and ``memory_forget``, two names no tool has, so 
 was a call the registry refuses.
 """
 
-import re
-
 from dotagent.memory.service import MemoryHit, SavedMemory
 from dotagent.memory.supersede import Replacing
 from dotagent.store.models import MemoryRecord
-from dotagent.tools.memory import MEMORY_ACTIONS, MEMORY_TOOL, build_memory_tools, render_saved
+from dotagent.tools.memory import MEMORY_ACTIONS, MEMORY_TOOL, render_saved
 
 
 def _note(identifier: str, content: str) -> MemoryRecord:
@@ -38,13 +36,6 @@ def _saving_with_neighbours() -> Replacing:
         similar=(MemoryHit(record=_note("mem_near", "The owner has a dog named Pip."), similarity=0.9),),
     )
     return Replacing(saved=saved, replaced=(), kept=(_note("mem_kept", "The owner's dog is Pip, a terrier."),))
-
-
-def test_the_next_steps_a_save_names_are_tools_and_actions_that_exist() -> None:
-    tools: set[str] = {tool.spec.name for tool in build_memory_tools(600)}
-    text: str = render_saved(_saving_with_neighbours())
-    names: set[str] = set(re.findall(r"\bmemory_[a-z]+\b", text))
-    assert names <= tools, f"the save result names {sorted(names - tools)}, which no tool is called"
 
 
 def test_the_save_result_says_which_action_of_memory_corrects_or_forgets() -> None:

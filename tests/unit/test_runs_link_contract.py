@@ -73,7 +73,10 @@ def _emitted_shapes_by_file() -> dict[str, set[str]]:
     by_file: dict[str, set[str]] = {}
     for path in sorted(_SRC_ROOT.rglob("*.py")):
         rel: str = path.relative_to(_ROOT).as_posix()
-        shapes: set[str] = _file_runs_shapes(rel, ast.parse(path.read_text(encoding="utf-8"), filename=rel))
+        text: str = path.read_text(encoding="utf-8")
+        if "/runs" not in text:
+            continue
+        shapes: set[str] = _file_runs_shapes(rel, ast.parse(text, filename=rel))
         if shapes:
             by_file[rel] = shapes
     return by_file

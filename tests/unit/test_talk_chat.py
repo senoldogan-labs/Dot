@@ -20,6 +20,7 @@ from dotagent.core.errors import RunConflict
 from dotagent.events import EventBus, Subscription
 from dotagent.store.db import Store
 from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
+from dotagent.voice import talk_chat
 from dotagent.voice.talk_chat import HEARD_EVENT, TalkChat, joined, line_of
 
 
@@ -217,8 +218,9 @@ async def test_the_end_of_the_call_ends_the_open_run(rig: Rig) -> None:
     assert [(run.goal, run.status) for run in runs] == [("are you there", "done")]
 
 
-async def test_feeding_the_chat_never_waits_for_it() -> None:
+async def test_feeding_the_chat_never_waits_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
     """The call's captions go to the page first and to the chat beside it: a chat whose store is stuck holds nothing."""
+    monkeypatch.setattr(talk_chat, "HAND_OVER_S", 0.1)
     writing: asyncio.Event = asyncio.Event()
 
     async def stalled_open(_thread: str, _words: str) -> RunRecord:
@@ -238,6 +240,6 @@ async def test_feeding_the_chat_never_waits_for_it() -> None:
         # A task the voice hands over waits no longer than its bound for a chat that does not answer.
         waited: float = time.monotonic()
         await chat.hand_over()
-        assert time.monotonic() - waited < 3
+        assert time.monotonic() - waited < 1
     finally:
         await chat.finish()

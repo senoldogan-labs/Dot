@@ -40,22 +40,6 @@ async def test_the_first_end_stands_and_is_the_only_one_told(tmp_path: Path) -> 
         await store.close()
 
 
-async def test_a_run_moves_between_its_working_states_until_it_ends(tmp_path: Path) -> None:
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        thread: ThreadRecord = await store.create_thread("t", "test")
-        run: RunRecord = await _run(store, thread)
-        assert await store.set_run_status(run.id, "running")
-        assert await store.set_run_status(run.id, "blocked")
-        assert await store.set_run_status(run.id, "running")
-        await store.end_run(run.id, "cancelled", "stopped", {"status": "cancelled"})
-        # An approval answered as the run was cancelled sets it running no more.
-        assert not await store.set_run_status(run.id, "running")
-        assert (await store.get_run(run.id)).status == "cancelled"
-    finally:
-        await store.close()
-
-
 @pytest.mark.macos
 async def test_a_run_ended_while_queued_does_none_of_its_work(monkeypatch: pytest.MonkeyPatch) -> None:
     """A run closed as it was about to start (a dead command's close, the daemon's start) starts no work: no

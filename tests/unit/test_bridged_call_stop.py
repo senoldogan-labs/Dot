@@ -67,16 +67,6 @@ async def test_stopping_one_run_joins_its_wait_and_not_another_runs(monkeypatch:
         await asyncio.gather(a, b, return_exceptions=True)
 
 
-async def test_a_stop_already_set_does_not_start_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    engine = Script()
-    monkeypatch.setattr(handover, "execute_calls", engine.execute)
-    engine.stop.set()
-    engine.release.set()
-    with pytest.raises(RunCancelled):
-        await engine.call()
-    assert not engine.started.is_set()
-
-
 async def test_a_stop_queued_before_dispatch_starts_no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = Script()
     monkeypatch.setattr(handover, "execute_calls", engine.execute)

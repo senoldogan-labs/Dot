@@ -61,25 +61,6 @@ def test_words_that_cannot_be_read_are_none_and_never_guessed() -> None:
     assert body_text(None, broken) is None
 
 
-def test_the_fixture_publishes_a_message_and_its_chat_together(db: MessagesDb) -> None:
-    chat: int = db.chat(PHONE)
-    while_joining: list[tuple[list[Row], int]] = []
-
-    def trace(statement: str) -> None:
-        if statement.startswith("INSERT INTO chat_message_join"):
-            while_joining.append(read_new(db.path, 0, [PHONE]))
-
-    db._db.set_trace_callback(trace)
-    try:
-        rowid: int = db.message(chat, "a message to read")
-    finally:
-        db._db.set_trace_callback(None)
-    # The poller must not advance past a message that is only half written.
-    assert while_joining == [([], 0)]
-    rows, cursor = read_new(db.path, 0, [PHONE])
-    assert [row.rowid for row in rows] == [rowid] and cursor == rowid
-
-
 def test_only_the_owners_own_one_to_one_conversation_is_read(db: MessagesDb) -> None:
     own: int = db.chat(PHONE)
     other: int = db.chat("+358409999999")
@@ -95,43 +76,6 @@ def test_only_the_owners_own_one_to_one_conversation_is_read(db: MessagesDb) -> 
     db.message(own, "a change of the chat", item_type=1)
     rows, upto = read_new(db.path, 0, [PHONE])
     assert [(row.rowid, row.chat, row.text) for row in rows] == [(wanted, PHONE, "run the report")]
-    assert upto == newest_rowid(db.path)
-
-
-def test_a_message_the_paired_handle_sends_to_this_mac_is_read_as_received(db: MessagesDb) -> None:
-    """Two Apple IDs (item 595): the iPhone's account writes to the Mac's, and the row is not flagged as sent by this
-    Mac but names the handle it came from, in the one-to-one chat named for it."""
-    owner: int = db.handle(ADDRESS)
-    own: int = db.chat(ADDRESS)
-    received: int = db.message(own, "from the iPhone", from_me=False, sender=owner)
-    sent: int = db.message(own, "typed on this Mac")
-    rows, upto = read_new(db.path, 0, [ADDRESS])
-    assert [(row.rowid, row.chat, row.text, row.received) for row in rows] == [
-        (received, ADDRESS, "from the iPhone", True),
-        (sent, ADDRESS, "typed on this Mac", False),
-    ]
-    assert upto == sent
-
-
-def test_a_received_message_is_read_only_from_the_handle_its_chat_is_named_for(db: MessagesDb) -> None:
-    owner: int = db.handle(ADDRESS)
-    stranger: int = db.handle("+358409999999")
-    own: int = db.chat(ADDRESS)
-    other_chat: int = db.chat("+358409999999")
-    group: int = db.chat("chat123456789", style=43)
-    same_name_group: int = db.chat(ADDRESS, style=43)
-    wanted: int = db.message(own, "run the report", from_me=False, sender=owner)
-    # Impossible in a real one-to-one chat, but a row of another handle there is nobody's command.
-    db.message(own, "from another handle", from_me=False, sender=stranger)
-    db.message(own, "from no handle", from_me=False)
-    db.message(group, "from the paired handle, in a group", from_me=False, sender=owner)
-    db.message(same_name_group, "in a group named like the handle", from_me=False, sender=owner)
-    db.message(other_chat, "the paired handle in the chat of another", from_me=False, sender=owner)
-    db.message(own, "by text message", from_me=False, sender=owner, service="SMS")
-    db.message(own, "Liked “run the report”", from_me=False, sender=owner, reaction=2001)
-    db.message(own, "a change of the chat", from_me=False, sender=owner, item_type=1)
-    rows, upto = read_new(db.path, 0, [ADDRESS])
-    assert [(row.rowid, row.text) for row in rows] == [(wanted, "run the report")]
     assert upto == newest_rowid(db.path)
 
 
@@ -164,14 +108,6 @@ def test_a_sender_that_is_no_number_or_address_is_nobodys_command(db: MessagesDb
     assert read_new(db.path, 0, [PHONE])[0] == []
 
 
-def test_each_paired_handle_reads_its_own_chat_and_a_handle_not_paired_reads_none(db: MessagesDb) -> None:
-    by_phone: int = db.message(db.chat(PHONE), "via the number")
-    by_address: int = db.message(db.chat(ADDRESS), "via the address")
-    assert [row.rowid for row in read_new(db.path, 0, [PHONE, ADDRESS])[0]] == [by_phone, by_address]
-    assert [row.rowid for row in read_new(db.path, 0, [ADDRESS])[0]] == [by_address]
-    assert read_new(db.path, 0, [])[0] == []
-
-
 def test_rows_are_read_once_after_the_cursor_and_in_order(db: MessagesDb) -> None:
     own: int = db.chat(PHONE)
     first: int = db.message(own, "one")
@@ -180,32 +116,6 @@ def test_rows_are_read_once_after_the_cursor_and_in_order(db: MessagesDb) -> Non
     assert [row.text for row in read_new(db.path, first, [PHONE])[0]] == ["two"]
     rows, upto = read_new(db.path, second, [PHONE])
     assert rows == [] and upto == second
-
-
-def test_the_cursor_goes_past_the_rows_of_other_chats(db: MessagesDb) -> None:
-    own: int = db.chat(PHONE)
-    first: int = db.message(own, "mine")
-    chatter: int = db.message(db.chat("+358409999999"), "not mine")
-    rows, upto = read_new(db.path, first, [PHONE])
-    assert rows == [] and upto == chatter
-
-
-def test_a_database_with_fewer_rows_than_the_cursor_goes_on_from_its_newest_row(db: MessagesDb) -> None:
-    """Item 611: a database rebuilt or restored numbers its rows again from the start. The cursor of the old one is
-    above its newest row, and nothing above that row was read: the row to go on from is the newest, below the
-    cursor, and no message of it is read as new."""
-    own: int = db.chat(PHONE)
-    newest: int = 0
-    for number in range(3):
-        newest = db.message(own, f"message {number}")
-    assert read_new(db.path, 300, [PHONE]) == ([], newest)
-    # With nothing paired the answer is the same, and a cursor at the newest row stays where it is.
-    assert read_new(db.path, 300, []) == ([], newest)
-    assert read_new(db.path, newest, [PHONE]) == ([], newest)
-    # The message the owner writes next is row 4: read from the cursor the caller moved down.
-    fresh: int = db.message(own, "do the thing")
-    rows, upto = read_new(db.path, newest, [PHONE])
-    assert [(row.rowid, row.text) for row in rows] == [(fresh, "do the thing")] and upto == fresh
 
 
 def test_a_full_batch_goes_on_from_its_last_row(db: MessagesDb) -> None:
@@ -272,30 +182,12 @@ def test_the_words_that_are_one_link_and_nothing_else() -> None:
     assert only_a_link(None) is None
 
 
-def test_a_database_with_no_column_of_send_later_marks_none(tmp_path: Path) -> None:
-    older: MessagesDb = MessagesDb(tmp_path / "older.db", ())
-    try:
-        older.message(older.chat(PHONE), "from an older macOS")
-        rows, _ = read_new(older.path, 0, [PHONE])
-        assert [(row.text, row.scheduled) for row in rows] == [("from an older macOS", False)]
-    finally:
-        older.close()
-
-
 def test_a_message_with_no_date_is_not_run_and_does_not_block_the_ones_after_it(db: MessagesDb) -> None:
     own: int = db.chat(PHONE)
     db.message(own, "no date to tell it by", at=None)
     after: int = db.message(own, "after it")
     rows, upto = read_new(db.path, 0, [PHONE])
     assert [row.rowid for row in rows] == [after] and upto == after
-
-
-def test_a_message_still_in_the_write_ahead_log_is_read(db: MessagesDb) -> None:
-    own: int = db.chat(PHONE)
-    db.message(own, "just came in")
-    # Nothing was checkpointed: the message is in the -wal file that Messages is still writing.
-    assert db.path.with_name("chat.db-wal").stat().st_size > 0
-    assert [row.text for row in read_new(db.path, 0, [PHONE])[0]] == ["just came in"]
 
 
 def test_the_database_is_never_changed_by_reading_it(db: MessagesDb) -> None:

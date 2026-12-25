@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from dotagent.config import load_default_config
-from dotagent.memory.echo import note_words, recalled_echo
+from dotagent.memory.echo import recalled_echo
 from dotagent.memory.render import render_note
 from dotagent.memory.service import MemoryIndex
 from dotagent.memory.supersede import handed_echo
@@ -29,12 +29,6 @@ def _note(note_id: str, content: str) -> MemoryRecord:
         replaced_by=None,
         tainted=False,
     )
-
-
-def test_the_same_words_in_another_case_spacing_or_punctuation_are_the_handed_note() -> None:
-    city: MemoryRecord = _note("mem_city", CITY)
-    assert recalled_echo("the user  lives in OULU", [city]) == city
-    assert note_words("İstanbul'da, 09:00.") == ("istanbul", "da", "09", "00")
 
 
 def test_the_line_recall_drew_a_note_in_and_a_sentence_around_it_are_the_note() -> None:

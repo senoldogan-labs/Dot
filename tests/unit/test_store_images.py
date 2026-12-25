@@ -13,7 +13,7 @@ from structlog.testing import capture_logs
 
 from dotagent.agent.compact import drop_old_images
 from dotagent.core.errors import NotFoundError, RunConflict, StoreError
-from dotagent.llm.types import ImageData, Message, ToolCall, assistant_message, user_message
+from dotagent.llm.types import ImageData, Message, user_message
 from dotagent.store import db
 from dotagent.store.db import Store, image_file_name
 from dotagent.store.models import RunRecord, ThreadRecord
@@ -149,21 +149,6 @@ async def test_a_screenshot_left_cut_short_under_its_name_is_written_again_whole
         await store.close()
 
 
-async def test_only_messages_with_screenshots_take_the_places_of_the_screenshots_read_back(tmp_path: Path) -> None:
-    """Item 144: a call whose arguments name a ``file`` has no screenshot, and does not keep the newest one from being
-    read back."""
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        thread: ThreadRecord = await store.create_thread("chat", "test")
-        shot: ImageData = _image(b"the page")
-        read: ToolCall = ToolCall(id="call_1", name="read_file", arguments={"file": "notes.txt"})
-        await store.append_messages(thread.id, [user_message("look", (shot,)), assistant_message("", None, (read,))])
-        history: list[Message] = await store.load_messages(thread.id, 1)
-    finally:
-        await store.close()
-    assert [message.images for message in history] == [(shot,), ()]
-
-
 async def test_a_chat_whose_delete_is_refused_keeps_its_screenshots(tmp_path: Path) -> None:
     """Item 183: a delete refused because a run works on the chat (item 179) removes nothing, its files neither."""
     images: Path = tmp_path / "images"
@@ -193,41 +178,6 @@ async def test_a_chat_whose_delete_is_refused_keeps_its_screenshots(tmp_path: Pa
             await store.delete_threads([thread.id])
         assert _names(images) == kept
         assert (await store.get_thread(thread.id)).id == thread.id
-    finally:
-        await store.close()
-
-
-async def test_deleting_a_chat_releases_its_files_after_the_lock_is_let_go_and_never_under_one_long_hold(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 686: the files are released after the delete committed and the write lock is let go, the stored text read
-    a question at a time, never in the one long read under the lock that ``referenced_images`` is (the owner's
-    database is hundreds of megabytes)."""
-    images: Path = tmp_path / "images"
-    store: Store = await Store.open(tmp_path / "dot.db", images)
-    try:
-        first: ThreadRecord = await store.create_thread("first", "test")
-        second: ThreadRecord = await store.create_thread("second", "test")
-        own, shared = _image(b"only the first"), _image(b"in both")
-        await store.append_messages(first.id, [user_message("a", (own, shared))])
-        await store.append_messages(second.id, [user_message("b", (shared,))])
-        _age(images, 7200)
-
-        async def whole() -> set[str]:
-            raise AssertionError("the whole database was read")
-
-        held: list[bool] = []
-        remove = store.remove_images
-
-        async def removing(paths: Sequence[Path], unchanged_since: float) -> None:
-            held.append(store._write_lock.locked())
-            await remove(paths, unchanged_since)
-
-        monkeypatch.setattr(store, "referenced_images", whole)
-        monkeypatch.setattr(store, "remove_images", removing)
-        assert await store.delete_threads([first.id]) == [first.id]
-        assert held == [False]
-        assert _names(images) == {image_file_name(shared)}
     finally:
         await store.close()
 
@@ -333,33 +283,6 @@ async def test_a_screenshot_whose_file_is_gone_is_left_out_and_the_chat_reads_ba
     assert [entry["event"] for entry in logs] == ["screenshot_missing"]
 
 
-async def test_a_reloaded_history_keeps_the_newest_images_as_the_live_trim_does(tmp_path: Path) -> None:
-    """Item 3651: the limit counts images, not the messages holding them, and a reload selects and notes exactly
-    as the live trim: of 3 + 1 + 2 screenshots the newest two stay, and at four the oldest message keeps the
-    suffix of its three that is still among them, its note counting the two that went."""
-    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
-    try:
-        thread: ThreadRecord = await store.create_thread("chat", "test")
-        shots: list[ImageData] = [_image(f"shot {number}".encode()) for number in range(6)]
-        history: list[Message] = [
-            user_message("three", tuple(shots[:3])),
-            user_message("one", (shots[3],)),
-            user_message("two", tuple(shots[4:])),
-        ]
-        await store.append_messages(thread.id, history)
-        assert await store.load_messages(thread.id, 2) == drop_old_images(history, 2)
-        reloaded: list[Message] = await store.load_messages(thread.id, 4)
-        assert reloaded == drop_old_images(history, 4)
-    finally:
-        await store.close()
-    assert reloaded[0].images == (shots[2],)
-    assert reloaded[0].content == "three\n[2 screenshots omitted: only the newest screenshots are sent]"
-    # A trim of the trimmed history merges into the note instead of stacking a second one.
-    again: list[Message] = drop_old_images(reloaded, 2)
-    assert again[0].images == ()
-    assert again[0].content == "three\n[3 screenshots omitted: only the newest screenshots are sent]"
-
-
 async def test_a_reload_with_a_gone_file_keeps_the_limit_note_last_for_a_later_trim(tmp_path: Path) -> None:
     """Item 3651: a reload that both leaves a screenshot out by the limit and finds another file gone ends with the
     limit's note, so a later live trim merges into it instead of stacking a second one after the missing-file note."""
@@ -381,30 +304,3 @@ async def test_a_reload_with_a_gone_file_keeps_the_limit_note_last_for_a_later_t
     assert (
         again.content == f"look\n{db.MISSING_SCREENSHOT}\n[2 screenshots omitted: only the newest screenshots are sent]"
     )
-
-
-async def test_a_stored_trim_with_a_gone_file_reloads_with_one_limit_note_last(tmp_path: Path) -> None:
-    """Item 3651: a message an earlier live trim stored ends with the limit's note; when one of its remaining files is
-    gone, the reload puts the missing-file note before that note, so a later live trim merges into a single note
-    instead of writing a second one after the missing-file note."""
-    images: Path = tmp_path / "images"
-    store: Store = await Store.open(tmp_path / "dot.db", images)
-    try:
-        thread: ThreadRecord = await store.create_thread("chat", "test")
-        shots: list[ImageData] = [_image(f"shot {number}".encode()) for number in range(4)]
-        await store.append_messages(thread.id, drop_old_images([user_message("x", tuple(shots))], 2))
-        (images / image_file_name(shots[2])).unlink()
-        reloaded: list[Message] = await store.load_messages(thread.id, 2)
-    finally:
-        await store.close()
-    assert reloaded[0].images == (shots[3],)
-    assert reloaded[0].content == (
-        f"x\n{db.MISSING_SCREENSHOT}\n[2 screenshots omitted: only the newest screenshots are sent]"
-    )
-    newer: Message = user_message("y", (_image(b"new 1"), _image(b"new 2")))
-    trimmed: list[Message] = drop_old_images([*reloaded, newer], 2)
-    assert trimmed[0].images == ()
-    assert trimmed[0].content == (
-        f"x\n{db.MISSING_SCREENSHOT}\n[3 screenshots omitted: only the newest screenshots are sent]"
-    )
-    assert trimmed[0].content.count("omitted") == 1

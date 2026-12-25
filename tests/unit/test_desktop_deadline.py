@@ -3,6 +3,7 @@ has a deadline of its own, an AppleScript's keys through System Events are Dot's
 return, and the wait for the owner to step away is short. Fakes stand in for accessibility, the events and macOS's
 clock of the last input, so nothing reaches the screen."""
 
+import threading
 import time
 from pathlib import Path
 
@@ -98,6 +99,20 @@ async def _allow(review: StepReview) -> None:
     return None
 
 
+class _Hung:
+    """A read of a window that does not answer, on the desktop's one worker thread, for ``_HANG_S`` or until the test
+    lets it go: what is behind it then need not be waited for."""
+
+    def __init__(self) -> None:
+        self._gone: threading.Event = threading.Event()
+
+    def read(self) -> None:
+        self._gone.wait(_HANG_S)
+
+    def let_go(self) -> None:
+        self._gone.set()
+
+
 async def _click(held: DesktopSession) -> tuple[ActOutcome, float]:
     began: float = time.monotonic()
     outcome: ActOutcome = await held.act(
@@ -120,11 +135,13 @@ async def test_a_window_that_never_settles_does_not_hold_the_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held: DesktopSession = _session(tmp_path, monkeypatch)
-    monkeypatch.setattr(ax, "wait_until_quiet", lambda pid, quiet_s, max_s: time.sleep(_HANG_S))
+    hung: _Hung = _Hung()
+    monkeypatch.setattr(ax, "wait_until_quiet", lambda pid, quiet_s, max_s: hung.read())
     try:
         outcome, took = await _click(held)
         _assert_sent_and_unread(outcome, took)
     finally:
+        hung.let_go()
         await held.close()
 
 
@@ -132,17 +149,18 @@ async def test_a_read_of_the_window_that_blocks_does_not_hold_the_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held: DesktopSession = _session(tmp_path, monkeypatch)
+    hung: _Hung = _Hung()
     monkeypatch.setattr(ax, "wait_until_quiet", lambda pid, quiet_s, max_s: None)
 
     async def blocked_look(self: DesktopSession, state: object, app: object, request: object) -> object:
-        # The accessibility walk of a window that does not answer, on the desktop's one worker thread.
-        return await self._call(lambda: time.sleep(_HANG_S))
+        return await self._call(hung.read)
 
     monkeypatch.setattr(DesktopSession, "_look", blocked_look)
     try:
         outcome, took = await _click(held)
         _assert_sent_and_unread(outcome, took)
     finally:
+        hung.let_go()
         await held.close()
 
 
@@ -158,12 +176,13 @@ async def test_a_read_that_blocks_while_chrome_wakes_its_accessibility_does_not_
     rested: list[object] = []
     monkeypatch.setattr(ax, "rest_accessibility", rested.append)
     monkeypatch.setattr(session, "_WAKE_POLL_S", 0.01)
+    hung: _Hung = _Hung()
     reads: list[int] = []
 
     def walk(*args: object) -> session._Walk:
         reads.append(len(reads))
         if len(reads) > 1:
-            time.sleep(_HANG_S)  # the read during the wake does not answer
+            hung.read()  # the read during the wake does not answer
         bare = Snapshot(pid=_CHROME.pid, nodes=(), elements={}, next_ref=1, truncated=False, elapsed_ms=0.0, skipped={})
         return session._Walk(snapshot=bare, windows=(), scale=1.0)
 
@@ -173,6 +192,7 @@ async def test_a_read_that_blocks_while_chrome_wakes_its_accessibility_does_not_
         _assert_sent_and_unread(outcome, took)
         assert len(reads) == 2 and rested == [], "the rest waits behind the read that does not answer"
     finally:
+        hung.let_go()
         await held.close()
     assert rested == ["app-element"], "the rest the wake owed ran once the read let go"
 

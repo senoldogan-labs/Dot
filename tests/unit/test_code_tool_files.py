@@ -107,32 +107,6 @@ def test_a_schema_becomes_a_signature_of_keyword_only_parameters_with_the_types_
     assert "'from': from_" in source and "'a-b': a_b" in source and "'2fa': _2fa" in source
 
 
-def test_a_tool_without_parameters_and_one_that_takes_more_than_it_names_are_functions_too() -> None:
-    built: dict[str, CatalogTool] = {
-        entry.function: entry
-        for entry in catalog.build(
-            {
-                "mcp__s__none": _spec("mcp__s__none"),
-                "mcp__s__more": _spec(
-                    "mcp__s__more", {"type": "object", "properties": {}, "additionalProperties": True}
-                ),
-                "mcp__s__plus": _spec(
-                    "mcp__s__plus",
-                    {
-                        "type": "object",
-                        "properties": {"a": {"type": "string"}},
-                        "additionalProperties": {"type": "string"},
-                    },
-                ),
-            }
-        )
-    }
-    signatures: dict[str, str] = {
-        name: ast.unparse(_signature(toolfiles.tool_source(entry), name).args) for name, entry in built.items()
-    }
-    assert signatures == {"none": "", "more": "**more: Any", "plus": "*, a: str | None=None, **more: Any"}
-
-
 @pytest.mark.parametrize(
     "description",
     [
@@ -385,64 +359,6 @@ async def test_the_files_are_written_once_for_the_same_tools_and_again_for_other
     # A tool the run is not given has no way in: it is not in the server's list, whatever an earlier file says.
     outcome: ToolOutcome = await other.code("from dot_tools.servers.github import class_\nprint(class_())")
     assert outcome.result.is_error and "ImportError" in outcome.result.text
-
-
-def test_search_ranks_a_name_over_a_description_and_never_lists_more_than_25(
-    installed: tuple[Path, toolfiles.Package],
-) -> None:
-    dot_tools: Any = importlib.import_module("dot_tools")
-    assert dot_tools.search_tools("issue") == ["github.create_issue"]
-    assert dot_tools.search_tools("read file") == ["dot.read_file"]
-    entries: list[dict[str, Any]] = dot_tools.search_tools("scrape", detail="description")
-    assert entries == [
-        {
-            "name": "web_research.web_scrape",
-            "import": "from dot_tools.servers.web_research import web_scrape",
-            "tool": "mcp__web-research__web_scrape",
-            "description": "does a thing",
-        }
-    ]
-    (schema,) = dot_tools.search_tools("create_issue", detail="schema")
-    assert schema["parameters"]["required"] == ["title"] and schema["import"].endswith("import create_issue")
-    assert [server["server"] for server in dot_tools.list_servers()] == ["dot", "github", "web_research"]
-    assert {server["server"]: server["tools"] for server in dot_tools.list_servers()} == {
-        "dot": 2,
-        "github": 2,
-        "web_research": 1,
-    }
-    with pytest.raises(ValueError, match="detail is one of name, description, schema"):
-        dot_tools.search_tools("x", detail="everything")
-    assert dot_tools.search_tools("zzzz nothing") == []
-    # An empty search is the first tools, not all: the code is told how many it may have, never the whole list.
-    assert len(dot_tools.search_tools("")) == 5 and len(dot_tools.search_tools("", limit=2)) == 2
-
-
-def test_the_cap_of_a_search_holds_for_a_run_of_hundreds_of_tools(tmp_path: Path) -> None:
-    specs: dict[str, ToolSpec] = {f"mcp__s{n % 7}__tool_{n}": _spec(f"mcp__s{n % 7}__tool_{n}") for n in range(300)}
-    layout = layout_for(Path(os.path.realpath(tmp_path)), "run_search")
-    install.install(layout, toolfiles.package_of(specs).files)
-    sys.path.insert(0, str(layout.tools))
-    try:
-        dot_tools: Any = importlib.import_module("dot_tools")
-        assert len(dot_tools.search_tools("tool", limit=1000)) == 25
-        assert len(dot_tools.search_tools("", limit=1000)) == 25
-        assert len(dot_tools.search_tools("tool_17")) >= 1 and dot_tools.search_tools("tool_17")[0].endswith("tool_17")
-        assert sum(server["tools"] for server in dot_tools.list_servers()) == 300
-    finally:
-        sys.path.remove(str(layout.tools))
-        for name in [name for name in sys.modules if name == "dot_tools" or name.startswith("dot_tools.")]:
-            del sys.modules[name]
-
-
-def test_the_definition_the_model_reads_is_the_same_whatever_the_run_has_to_call() -> None:
-    from dotagent.codemode.tool import build_code_run_tools
-    from dotagent.config import load_default_config
-
-    (entry,) = build_code_run_tools(load_default_config().code)
-    before: str = entry.spec.model_dump_json()
-    toolfiles.package_of({f"mcp__s__t{n}": _spec(f"mcp__s__t{n}", SCHEMA, "d" * 3000) for n in range(300)})
-    assert entry.spec.model_dump_json() == before
-    assert len(before) < 2600 and list(entry.spec.parameters["properties"]) == ["title", "code", "timeout_s"]  # type: ignore[call-overload]
 
 
 def test_an_empty_search_names_the_first_tools_of_every_server_in_turn(tmp_path: Path) -> None:

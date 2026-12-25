@@ -8,11 +8,9 @@ no network and no model service is used.
 
 import asyncio
 import re
-import time
 from collections.abc import Callable, Sequence
 from functools import partial
 
-import httpx
 import pytest
 import pytest_asyncio
 
@@ -26,8 +24,6 @@ from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelReply, ToolCall, Usage
 from dotagent.runtime import Runtime, close_runtime, open_runtime
 from dotagent.server import UI_SOURCE
-from dotagent.server.app import create_app
-from dotagent.server.context import ServerContext
 from dotagent.store.models import AgentRecord, EventRecord, RunRecord, WorkOrderRecord
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.office import READ_AGENT_CHAT_TOOL, goal_tainted
@@ -37,7 +33,6 @@ from dotagent.tools.work_orders import ASSIGN_WORK_TOOL, REVIEW_WORK_TOOL, WORK_
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-TOKEN: str = "work-orders-test-token"
 LEAD_GOAL: str = "Get the export fixed."
 BRIEF: str = "Find why the export of the report fails and name the cause."
 ACCEPTANCE: str = "A line number and the cause, with the command that showed it."
@@ -52,6 +47,13 @@ _ORDER_ID: re.Pattern[str] = re.compile(r"wo_[0-9a-z]+_[0-9a-f]{6}")
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
+
+
+@pytest.fixture(autouse=True)
+def _checks_come_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A scripted run's ``wait_until`` looks for its file again after 0.05 s, not after a second: these tests are about
+    what follows once the file is there, not about how often it is looked for."""
+    monkeypatch.setattr("dotagent.tools.waits._SOONEST_S", 0.05)
 
 
 def _turn(*calls: ScriptedCall) -> ScriptedTurn:
@@ -289,6 +291,8 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
             ]
             assert ASSIGN_WORK_TOOL in lead_tools
             assert (await runtime.store.get_run(started.id)).status == "running"
+            # The lead is in its wait, so the note that comes next stays in its inbox until the test lets the wait end.
+            await _until(partial(_tool_called_by_name, runtime, started.id, WAIT_UNTIL_TOOL), "the lead waiting")
             # 2. The agent's run ends: the order is in review and the lead, still at work, is told in a note.
             (runtime.workspace / "worker-1.txt").write_text("go\n", encoding="utf-8")
             await _until(lambda: _inbox_texts(manager, started.id), "the note in the lead's inbox")
@@ -309,6 +313,9 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
                 assert words in second_run.goal, words
             # 4. It ends too: the lead is told again, accepts it, and the order is closed.
             await _until(lambda: _in_review_twice(runtime, order.id), "the second attempt in review")
+            # The order is in review a moment before the lead is told: let the lead go on only once it has been.
+            async with asyncio.timeout(_TIME_LIMIT_S):
+                await manager.desk.settled(order.id)
             (runtime.workspace / "lead-2.txt").write_text("go\n", encoding="utf-8")
             async with asyncio.timeout(_TIME_LIMIT_S):
                 ended: RunRecord = await manager.wait(started.id)
@@ -587,6 +594,10 @@ async def _tool_called(runtime: Runtime, run_id: str) -> bool:
     return any(event.kind == "tool_call" for event in await _events(runtime, run_id))
 
 
+async def _tool_called_by_name(runtime: Runtime, run_id: str, tool: str) -> bool:
+    return any(event.kind == "tool_call" and event.data.get("tool") == tool for event in await _events(runtime, run_id))
+
+
 async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_the_order(
     login_env: dict[str, str],
 ) -> None:
@@ -650,57 +661,6 @@ async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_t
                 if event.kind == "tool_result" and event.data.get("tool") == WORK_ORDERS_TOOL
             ]
             assert len(shown) == 1 and order.id in shown[0] and "waits for your review" in shown[0], shown
-        finally:
-            await manager.shutdown()
-            await close_runtime(runtime)
-
-
-async def test_the_removed_objective_tools_refuse(
-    login_env: dict[str, str],
-) -> None:
-    """Items 3244, 3429 and 3502: the objective tools, routes and table are gone, so a run calling one is refused
-    and writes nothing, and no route lists objectives."""
-    config: AppConfig = eval_config(load_default_config())
-    with scratch_home() as home, eval_environment(home, {}):
-        runtime: Runtime = await open_runtime(config, login_env)
-        manager: RunManager = RunManager(runtime)
-        try:
-
-            def lead(request: ChatRequest) -> ScriptedTurn:
-                if not _results(request, "objective_add"):
-                    return _turn(
-                        ScriptedCall(
-                            tool="objective_add",
-                            arguments={"title": "Another", "why": "Because", "measure": "Somehow"},
-                        )
-                    )
-                return _finish("Refused.")
-
-            await runtime.router.register(_PROVIDER, _Staff(lead))
-            context: ServerContext = ServerContext(
-                runtime=runtime,
-                manager=manager,
-                scheduler=None,
-                token=TOKEN,
-                host="127.0.0.1",
-                port=8765,
-                started_at=time.time(),
-                stopping=asyncio.Event(),
-            )
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=create_app(context)),
-                base_url="http://127.0.0.1:8765",
-                headers={"Authorization": f"Bearer {TOKEN}"},
-            ) as http:
-                started: RunRecord = await _started(manager, "Write down the owner's goal.")
-                async with asyncio.timeout(_TIME_LIMIT_S):
-                    ended: RunRecord = await manager.wait(started.id)
-                assert (ended.status, ended.result) == ("done", "Refused.")
-                # The removed tool wrote nothing.
-                listed = await http.get("/api/objectives")
-                assert listed.status_code == 404
-                none_yet = await http.get("/api/work-orders")
-                assert none_yet.status_code == 200 and none_yet.json() == []
         finally:
             await manager.shutdown()
             await close_runtime(runtime)

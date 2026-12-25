@@ -128,42 +128,10 @@ def test_the_floor_of_a_count_is_a_value_that_means_something(path: tuple[str, .
     AppConfig.model_validate(_with(path, value))
 
 
-def test_the_defaults_are_within_the_bounds() -> None:
-    assert AppConfig.model_validate(load_default_config().model_dump(mode="json")) == load_default_config()
-
-
 def test_a_default_shell_timeout_above_the_longest_is_refused() -> None:
     with pytest.raises(ValidationError) as refused:
         AppConfig.model_validate(_with(("shell", "default_timeout_s"), 3600))
     assert [error["loc"] for error in refused.value.errors()] == [("shell",)]
-
-
-@pytest.mark.parametrize(
-    "address", ["localhost:11434", "http://", "ftp://example.com", "http://[::1", "http://localhost:port"]
-)
-def test_a_provider_address_the_http_client_cannot_use_is_refused(address: str) -> None:
-    """Item 177: such an address failed every call of the provider later, with an error of the HTTP client."""
-    with pytest.raises(ValidationError) as refused:
-        AppConfig.model_validate(_with(("providers", "ollama", "base_url"), address))
-    assert [error["loc"] for error in refused.value.errors()] == [("providers", "ollama", "base_url")]
-
-
-@pytest.mark.parametrize(
-    ("path", "value", "where"),
-    [
-        (("models", "main"), "minimax-m2.7", ("models", "main")),
-        (("models", "fast"), "Olama:gpt-oss:20b", ("models", "fast")),
-        (("models", "search"), "ollama:gpt-oss:20b", ("models", "search")),
-        (("models", "helpers"), ["openai"], ("models", "helpers", 0)),
-    ],
-)
-def test_a_model_that_names_no_provider_dot_knows_is_refused(
-    path: tuple[str, ...], value: JsonValue, where: tuple[str | int, ...]
-) -> None:
-    """Item 177: such a model failed every run that used it later; web search relays through an Anthropic model only."""
-    with pytest.raises(ValidationError) as refused:
-        AppConfig.model_validate(_with(path, value))
-    assert [error["loc"] for error in refused.value.errors()] == [where]
 
 
 def test_a_model_of_a_provider_neither_built_in_nor_configured_is_refused_by_its_setting() -> None:

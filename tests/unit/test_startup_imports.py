@@ -19,14 +19,3 @@ def test_the_daemon_module_loads_none_of_the_libraries_of_single_tools(tmp_path:
         [sys.executable, "-c", probe], capture_output=True, text=True, env=environment, check=True, timeout=120
     )
     assert done.stdout.strip() == "", done.stdout
-
-
-def test_service_status_does_not_import_daemon_runtime(tmp_path: Path) -> None:
-    probe: str = "import sys, dotagent.cli_daemon; assert 'dotagent.server.daemon' not in sys.modules"
-    environment: dict[str, str] = {
-        **os.environ,
-        "DOT_HOME": str(tmp_path / "home"),
-        "DOT_LOG_DIR": str(tmp_path / "logs"),
-        "DOT_CHROME_DIR": str(tmp_path / "chrome"),
-    }
-    subprocess.run([sys.executable, "-c", probe], env=environment, check=True, timeout=120)

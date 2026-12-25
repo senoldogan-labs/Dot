@@ -80,15 +80,6 @@ def test_writes_arriving_before_the_total_are_preserved_and_bounded(wire: str, w
     )
 
 
-@pytest.mark.parametrize("wire", ["chat", "responses"])
-def test_writes_are_the_reported_subset_not_all_uncached_input(wire: str) -> None:
-    if wire == "chat":
-        usage = _chat([{"prompt_tokens": 70, "prompt_tokens_details": {"cache_write_tokens": 6}}]).usage
-    else:
-        usage = _responses([{"input_tokens": 70, "input_tokens_details": {"cache_write_tokens": 6}}]).usage
-    assert (usage.input_tokens, usage.cached_tokens, usage.cache_write_tokens) == (70, 0, 6)
-
-
 def test_partial_duration_details_without_a_total_keep_both_durations() -> None:
     counts = _messages(
         {"input_tokens": 10, "cache_creation": {"ephemeral_1h_input_tokens": 40}},

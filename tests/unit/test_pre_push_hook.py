@@ -30,12 +30,14 @@ def _commit(repo: Path, name: str, text: str, message: str) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A clone of a bare remote, on a branch `feature` that has one change of its own and has been pushed."""
-    remote: Path = tmp_path / "remote.git"
+@pytest.fixture(scope="module")
+def made_once(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The folder of a bare remote and its clone, on a branch `feature` that has one change of its own and has been
+    pushed: made once for the file, as the twelve commands of git took longer than most of its tests."""
+    folder: Path = tmp_path_factory.mktemp("made-once")
+    remote: Path = folder / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
-    work: Path = tmp_path / "work"
+    work: Path = folder / "work"
     subprocess.run(["git", "clone", "-q", str(remote), str(work)], check=True, capture_output=True)
     _git(work, "config", "user.email", "test@example.com")
     _git(work, "config", "user.name", "Test")
@@ -48,7 +50,18 @@ def repo(tmp_path: Path) -> Path:
     _git(work, "checkout", "-q", "-b", "feature")
     _commit(work, "feature.txt", "its own change\n", "the change")
     _git(work, "push", "-q", "origin", "feature")
-    return work
+    return folder
+
+
+@pytest.fixture
+def repo(made_once: Path, tmp_path: Path) -> Path:
+    """A copy of the clone of :func:`made_once` for one test, whose remote is the copy beside it."""
+    for name in ("remote.git", "work"):
+        shutil.copytree(made_once / name, tmp_path / name)
+    settings: Path = tmp_path / "work" / ".git" / "config"
+    said: str = settings.read_text(encoding="utf-8")
+    settings.write_text(said.replace(str(made_once / "remote.git"), str(tmp_path / "remote.git")), encoding="utf-8")
+    return tmp_path / "work"
 
 
 def _run_hook(

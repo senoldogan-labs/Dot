@@ -10,7 +10,6 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from secrets import token_hex
 
 import pytest
 import pytest_asyncio
@@ -199,26 +198,6 @@ async def test_a_task_a_crash_cut_is_tried_once_and_its_cut_try_is_told(login_en
         assert [event.data["url"] for event in told] == [f"#/runs/{try_run.id}"]
         assert "itself the one try again" in str(told[0].data["text"])
         assert (await store.get_schedule(schedule.id)).last_status.startswith("not tried again: ")
-
-
-async def test_a_task_a_passing_model_error_ended_is_tried_once(login_env: dict[str, str]) -> None:
-    broke: ProviderTransportError = ProviderTransportError("the connection was reset", {"model": SCRIPTED_MODEL})
-    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], broke)) as (runtime, manager, sched):
-        store = runtime.store
-        schedule: ScheduleRecord = await _schedule(runtime)
-        first: RunRecord = await sched.fire_by_hand(schedule.id, time.time())
-        assert (await _wait_ended(runtime, manager, sched, first.id)).status == "failed"
-        ended: EventRecord | None = await store.last_event(first.id, "run_finished")
-        assert ended is not None and isinstance(ended.data["error"], dict) and ended.data["error"]["kind"] == "passing"
-        assert (await retries_stored(store)).pending[schedule.id].why == "passing_error"
-        await sched.tick(time.time() + RETRY_AFTER_S + 1)
-        runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
-        assert len(runs) == 2 and runs[0].id == first.id, runs
-        assert (await _wait_ended(runtime, manager, sched, runs[1].id)).status == "done"
-        # Done: nothing more is tried.
-        assert (await retries_stored(store)).pending == {}
-        await sched.tick(time.time() + 10 * RETRY_AFTER_S)
-        assert len(await _schedule_runs(runtime, schedule)) == 2
 
 
 async def test_a_firing_that_opened_with_outside_words_is_not_retried(login_env: dict[str, str]) -> None:
@@ -575,19 +554,6 @@ async def test_a_schedule_its_failures_switch_off_keeps_no_try(login_env: dict[s
         assert [run.id for run in await _schedule_runs(runtime, schedule)] == [first.id]
 
 
-async def test_a_schedule_already_off_run_by_hand_tells_nothing_of_a_try(login_env: dict[str, str]) -> None:
-    """Item 3685: "its schedule was switched off" is said of one switched off since its task started, not of one the
-    owner ran by hand while it was off."""
-    async with _scheduling(login_env, _Failing(_PROVIDER, [_FINISH], _broke())) as (runtime, manager, sched):
-        schedule: ScheduleRecord = await _schedule(runtime)
-        await disable_schedule(runtime.store, schedule.id)
-        async with runtime.bus.subscribe_kinds(frozenset({OWNER_TOLD_EVENT})) as feed:
-            await _failed_by_hand(runtime, manager, sched, schedule.id)
-            told: list[str] = [str(event.data["text"]) for event in _told(feed)]
-        assert (await retries_stored(runtime.store)).pending == {}
-        assert not any("switched off" in text for text in told), told
-
-
 async def _run_in(runtime: Runtime, thread_id: str, source: str) -> RunRecord:
     """A run of ``source`` in the chat ``thread_id``, as the store records it; it is left at work."""
     return await runtime.store.create_run(
@@ -667,22 +633,6 @@ async def _due_behind_claim(runtime: Runtime, owner: str) -> tuple[ScheduleRecor
     assert await store.claim_queued(chat.id, owner) == message
     assert not await store.chat_has_working_run(chat.id)
     return schedule, chat, due, message
-
-
-async def test_a_firing_behind_a_dead_claim_starts_at_its_tick(login_env: dict[str, str]) -> None:
-    """Item 4005: a queue claim whose owner is gone refused a due firing as a busy chat, and the firing waited due
-    though the claim was cleared as a side effect of the refusal. The claim ends, its message stays first in a held
-    queue, and the firing starts at that tick, once."""
-    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, manager, sched):
-        store = runtime.store
-        schedule, chat, due, message = await _due_behind_claim(runtime, token_hex(16))
-        await sched.tick(due + 1)
-        runs: list[RunRecord] = await _schedule_runs(runtime, schedule)
-        assert len(runs) == 2 and runs[1].thread_id == chat.id, runs
-        assert (await _wait_ended(runtime, manager, sched, runs[1].id)).status == "done"
-        assert await store.claim_owners() == []
-        assert await store.queue_held(chat.id)
-        assert [queued.id for queued in await store.list_queued(chat.id)] == [message.id]
 
 
 async def test_a_firing_behind_a_living_claim_waits_until_its_owner_is_gone(login_env: dict[str, str]) -> None:

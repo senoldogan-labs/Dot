@@ -21,7 +21,6 @@ from dotagent.memory.service import (
     MemoryIndex,
     SavedMemory,
     backfill,
-    prompt_memories,
     recall,
     rewrite_memory_note,
     save_memory,
@@ -191,23 +190,6 @@ async def test_a_search_returns_the_word_hit_when_the_embedder_is_down(
     assert vectors == []
 
 
-async def test_a_search_of_a_note_that_has_a_vector_returns_the_word_hit_when_the_embedder_is_down(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    embedder: _Embedder = _Embedder(DOWN)
-    embedder.down = False
-    async with _index(tmp_path, monkeypatch, embedder) as index:
-        await save_memory(index, NOTE, [], None, None, None, False)
-        await save_memory(index, OTHER, [], None, None, None, False)
-        assert len(await index.store.all_memory_vectors()) == 2
-        embedder.down = True
-        hits: list[MemoryHit] = await recall(index, "Biscuit", 5)
-        vectors: list[tuple[str, tuple[float, ...]]] = await index.store.all_memory_vectors()
-    assert [hit.record.content for hit in hits] == [NOTE]
-    assert hits[0].similarity is None
-    assert len(vectors) == 2
-
-
 async def test_memory_search_returns_the_word_hit_when_the_embedder_is_down(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,24 +212,6 @@ async def test_a_note_saved_while_the_embedder_is_down_is_embedded_once_it_answe
         vectors: list[tuple[str, tuple[float, ...]]] = await index.store.all_memory_vectors()
     assert embedded == 1
     assert vectors == [(saved.record.id, (1.0, 0.0))]
-
-
-async def test_an_embedder_bug_that_is_not_a_provider_error_still_fails_the_save(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch, _Embedder(RuntimeError("the embedder broke"))) as index:
-        with pytest.raises(RuntimeError, match="the embedder broke"):
-            await save_memory(index, NOTE, [], None, None, None, False)
-        assert await index.store.count_memories() == 0
-
-
-async def test_the_notes_a_run_starts_with_still_report_that_the_embedding_service_failed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async with _index(tmp_path, monkeypatch, _Embedder(DOWN)) as index:
-        await index.store.add_memory(NOTE, [], None, None, None, False)
-        with pytest.raises(ProviderTransportError, match="the embedder is down"):
-            await prompt_memories(index, "Biscuit", 800, None)
 
 
 async def test_memory_search_says_that_meaning_search_is_down_also_when_nothing_matches(

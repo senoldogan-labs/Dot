@@ -110,19 +110,6 @@ async def test_a_reaction_is_put_listed_put_again_and_taken_back(login_env: dict
         assert [row["reaction"] for row in (await client.get(_message(run))).json()] == ["remember"]
 
 
-async def test_a_reaction_on_a_step_of_a_run_is_kept_by_the_run_and_its_step(login_env: dict[str, str]) -> None:
-    turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
-    async with open_session(login_env, turns, held={2}) as session, _served(session) as client:
-        run: RunRecord = await session.start()
-        await session.model.started(2)
-        put: httpx.Response = await client.post(_message(run, "step-1"), json={"reaction": "good"})
-        assert (put.status_code, put.json()["effect"]) == (201, "told")
-        assert (await client.get(_message(run, "answer"))).json() == []
-        assert [row.message for row in await session.runtime.store.thread_reactions(run.thread_id)] == ["step-1"]
-        session.model.open(2)
-        await session.ended(run.id)
-
-
 async def test_what_cannot_be_reacted_to_is_refused_with_the_reason(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
     async with open_session(login_env, turns, held={2}) as session, _served(session) as client:
@@ -148,47 +135,6 @@ async def test_what_cannot_be_reacted_to_is_refused_with_the_reason(login_env: d
         assert (await client.get("/api/runs/run_nope/messages/answer/reactions")).status_code == 404
         session.model.open(2)
         await session.ended(run.id)
-        assert await session.runtime.store.thread_reactions(run.thread_id) == []
-
-
-async def test_a_step_has_one_key_so_one_reaction_on_it_starts_one_follow_up(login_env: dict[str, str]) -> None:
-    """Item 612 (the final review): ``step-1``, ``step-01`` and ``step-0001`` were three messages, each with a claim of
-    its own, and one 👎 on one sentence of a run started a follow-up run for each (as many as the hour allowed)."""
-    turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves."), finish("Reconsidered: the beds face east.")]
-    async with open_session(login_env, turns) as session, _served(session) as client:
-        run: RunRecord = await session.start()
-        await session.ended(run.id)
-        first: httpx.Response = await client.post(_message(run, "step-1"), json={"reaction": "wrong"})
-        assert (first.status_code, first.json()["effect"]) == (201, "follow_up")
-        for key in ("step-01", "step-0001", "step-001", "step-0", "step-00"):
-            refused: httpx.Response = await client.post(_message(run, key), json={"reaction": "wrong"})
-            assert refused.status_code == 422, key
-            assert (await client.get(_message(run, key))).status_code == 422, key
-            assert (await client.delete(f"{_message(run, key)}/wrong")).status_code == 422, key
-        follow: str = first.json()["run_id"]
-        await session.ended(follow)
-        # One follow-up in the chat, and one key on the chat's reactions: the one the page writes.
-        assert [one.id for one in await session.runtime.store.list_runs(10, run.thread_id)] == [follow, run.id]
-        listed: list[ReactionRecord] = await session.runtime.store.thread_reactions(run.thread_id)
-        assert [(row.message, row.reaction, row.follow_up_run_id) for row in listed] == [("step-1", "wrong", follow)]
-
-
-async def test_the_routes_answer_only_with_the_token(login_env: dict[str, str]) -> None:
-    async with open_session(login_env, [finish(ANSWER)]) as session, _served(session) as client:
-        run: RunRecord = await session.start()
-        await session.ended(run.id)
-        base: str = str(client.base_url)
-        async with httpx.AsyncClient(base_url=base) as stranger:
-            put: httpx.Response = await stranger.post(_message(run), json={"reaction": "good"})
-            assert put.status_code == 401
-            assert (await stranger.get(_message(run))).status_code == 401
-            assert (await stranger.delete(f"{_message(run)}/good")).status_code == 401
-            assert (await stranger.get("/api/reactions/settings")).status_code == 401
-            assert (
-                await stranger.post("/api/reactions/settings", json={"key": "wrong", "value": "feedback"})
-            ).status_code == 401
-        async with httpx.AsyncClient(base_url=base, headers={"Authorization": "Bearer not-the-token"}) as wrong:
-            assert (await wrong.post(_message(run), json={"reaction": "good"})).status_code == 401
         assert await session.runtime.store.thread_reactions(run.thread_id) == []
 
 

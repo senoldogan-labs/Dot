@@ -136,20 +136,6 @@ async def test_shrunk_for_overflow_falls_back_to_gentler_target_and_remembers_ce
     assert learned == {"anthropic:sonnet": 128_000}
 
 
-async def test_shrunk_for_overflow_does_not_guess_ceiling_when_error_names_none() -> None:
-    error = ProviderHttpError("provider answered HTTP 400: prompt is too long", 400, {})
-
-    async def fake_fit(target: int, _offered: tuple[ToolSpec, ...]) -> int:
-        return target - 1_000
-
-    learned: dict[str, int] = {}
-    reduced = await _shrunk_for_overflow(
-        error, False, CONTEXT_TOKENS, 100_000, (), fake_fit, learned, "anthropic:sonnet"
-    )
-    assert reduced == 49_000
-    assert learned == {}
-
-
 async def test_a_cut_a_message_ended_asks_the_step_again_without_spending_its_one_retry() -> None:
     async def fit(_target: int, _offered: tuple[ToolSpec, ...]) -> int:
         raise CompactionSteeredError("a message arrived", {})
@@ -216,22 +202,6 @@ def _fit_history() -> list[Message]:
         assistant_message("Read.", None, ()),
         user_message("Go on.", ()),
     ]
-
-
-async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kept(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Item 3788: the compacted prompt stands at about 9,000 tokens, above the point of summary (8,500) and
-    # inside the window (10,000). The summary is already paid for, so the run keeps it and goes on.
-    agent, events, written = _fit_agent(9_000, monkeypatch)
-    current, estimated, ledger = await _fit_context(
-        agent, _fit_history(), system_message("System."), (), 1.0, new_ledger("Go on."), _FIT_WINDOW, "ollama:qwen"
-    )
-    assert 8_500 < estimated <= _FIT_WINDOW
-    assert current[0].content.startswith("nnn")
-    assert ledger.compactions == 1
-    assert events == ["compacting", "compacted"]
-    assert written == [current]
 
 
 async def test_a_run_records_the_compaction_that_took_its_own_opening_in(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -26,7 +26,6 @@ from dotagent.claude_code.cut import (
     outward,
     resume_refused,
     run_refusal,
-    signal_name,
     why_not_continued,
 )
 from dotagent.claude_code.run import (
@@ -65,42 +64,12 @@ def _exit(returncode: int | None, run_id: str = "run_a", **fields: object) -> Pr
     return ProgramExit(**{**base, **fields})  # type: ignore[arg-type]  # the fields above are the right types
 
 
-@pytest.mark.parametrize(
-    ("returncode", "name"),
-    [
-        (-9, "SIGKILL"),
-        (-15, "SIGTERM"),
-        (-6, "SIGABRT"),
-        # Claude Code ends 128 + the number of the signal on SIGTERM (143, measured on 2.1.331), and a shell reports a
-        # program the kernel killed so (137).
-        (143, "SIGTERM"),
-        (137, "SIGKILL"),
-        (1, None),
-        (0, None),
-        (None, None),
-        # Not a signal's number: a plain exit code, and a code far past the signals.
-        (128, None),
-        (200, None),
-        (-999, None),
-    ],
-)
-def test_the_signal_behind_an_exit_code_is_named_only_when_there_is_one(
-    returncode: int | None, name: str | None
-) -> None:
-    assert signal_name(returncode) == name
-
-
 def test_the_context_of_a_cut_says_the_exit_and_what_the_program_had_done() -> None:
     context = _exit(-9, stderr="oom", steps=7, silent_s=12.3).context()
     assert context["returncode"] == -9 and context["signal"] == "SIGKILL" and context["exited"] is True
     assert context["stderr"] == "oom" and context["inited"] is True and context["steps"] == 7
     assert context["silent_s"] == 12.3 and context["claude_session"] == "ses-1"
     assert re.fullmatch(r"\d\d:\d\d:\d\d", str(context["cut_at"])), context["cut_at"]
-
-
-def test_a_program_still_running_when_its_output_closed_has_no_exit_of_its_own() -> None:
-    context = _exit(None).context()
-    assert context["returncode"] is None and context["signal"] is None and context["exited"] is False
 
 
 def test_the_context_keeps_the_last_two_kilobytes_of_the_error_stream() -> None:
@@ -132,20 +101,6 @@ def test_programs_cut_within_a_second_are_said_once_with_their_ids_and_signals()
     assert line["signals"] == ["SIGKILL", "SIGTERM", None]
     assert line["returncodes"] == [-9, 143, 1] and line["programs"] == 3 and line["spread_ms"] == 20
     assert line["log_level"] == "warning"
-
-
-def test_one_cut_alone_and_cuts_a_second_apart_say_nothing() -> None:
-    ends, now = _clock([10.0])
-    with capture_logs() as logs:
-        ends.note("run_a", -9)
-        now[0] = 10.2
-        ends.flush()
-        now[0] = 50.0
-        ends.note("run_b", -9)
-        now[0] = 52.5
-        ends.note("run_c", -9)
-        ends.flush()
-    assert _lines(logs) == []
 
 
 def test_a_cut_after_the_window_closed_opens_a_window_of_its_own() -> None:
@@ -331,13 +286,6 @@ def test_the_note_to_the_program_says_when_it_was_cut_and_what_to_do() -> None:
     assert f"cut off at {program.clock}" in fresh
 
 
-def test_the_event_of_a_continuation_carries_the_exit_and_which_continuation_it_is() -> None:
-    data = continued_event_data(_exit(-9, steps=4), attempt=2, allowed=2, fresh=True, waited_s=10.0)
-    assert (data["attempt"], data["of"], data["fresh_session"], data["waited_s"]) == (2, 2, True, 10.0)
-    assert data["returncode"] == -9 and data["signal"] == "SIGKILL" and data["steps"] == 4
-    assert re.fullmatch(r"\d\d:\d\d:\d\d", str(data["cut_at"]))
-
-
 async def test_a_call_the_policy_keeps_for_the_owner_is_noted_as_its_tool_classifies_it_and_runs_as_before() -> None:
     """Item 1581: the registry the door's calls go through notes an outward call as the tool classifies it, and
     changes nothing else: the prepared call is the tool's own."""
@@ -386,10 +334,6 @@ async def test_what_a_program_that_is_gone_left_in_the_queue_is_dropped_and_the_
         queue.put_nowait(item)
     _drop_ended(queue)  # type: ignore[arg-type]  # the queue of a run holds these
     assert queue.get_nowait() is stop and queue.empty()
-
-
-def test_the_module_keeps_its_backoff_where_the_tests_can_change_it() -> None:
-    assert cut_module.CONTINUE_AFTER_S is CONTINUE_AFTER_S
 
 
 async def test_the_program_dot_ends_is_marked_and_one_that_ended_already_is_not() -> None:

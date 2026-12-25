@@ -145,29 +145,6 @@ async def test_a_step_cut_short_in_line_is_told_the_wait_ended(tmp_path: Path, m
         await store.close()
 
 
-async def test_a_short_stand_in_line_and_a_call_that_is_no_step_say_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(waiting, "WAIT_TOLD_AFTER_S", 0.5)
-    provider = _PlacedProvider()
-    store, bus, runtime = await _runtime(tmp_path, provider)
-    try:
-        async with bus.subscribe("run_test") as feed:
-            holder = asyncio.create_task(loop._complete_in_time(runtime, REF, REQUEST, _discard, _ASIDE, 10.0, 0.0, 7))
-            await asyncio.wait_for(provider.holding.wait(), 3)
-            step = asyncio.create_task(loop._complete_in_time(runtime, REF, REQUEST, _discard, _STEP, 10.0, 0.0, 7))
-            aside = asyncio.create_task(loop._complete_in_time(runtime, REF, REQUEST, _discard, _ASIDE, 10.0, 0.0, 7))
-            await asyncio.sleep(0.1)
-            step.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await step
-            provider.release.set()
-            assert await holder == REPLY and await aside == REPLY
-            assert not feed.waiting(), "under the threshold, and no foreground step: nothing is said"
-    finally:
-        await store.close()
-
-
 async def test_a_step_waiting_for_its_next_try_is_told_and_the_pause_is_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

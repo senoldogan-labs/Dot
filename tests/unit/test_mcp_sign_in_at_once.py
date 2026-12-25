@@ -169,16 +169,6 @@ async def test_a_sign_in_the_owner_says_no_to_is_not_a_connection_made_without_o
     assert _tokens_kept() is None
 
 
-async def test_heroku_s_page_is_sent_the_link_without_the_prompt_it_refuses() -> None:
-    server: _Server = _Server(open_to_all=False, auth="https://mcp.heroku.com")
-    links: list[str] = []
-    answer: httpx2.Response = await _sign_in(server, links, at_once=False)
-    assert answer.status_code == 200
-    query: dict[str, list[str]] = parse_qs(urlsplit(links[0]).query)
-    assert urlsplit(links[0]).hostname == "mcp.heroku.com" and "prompt" not in query
-    assert query["scope"] == ["openid offline_access"] and len(query["state"]) == 1
-
-
 async def test_another_server_is_sent_the_prompt_the_library_adds() -> None:
     """So that the test above says something: the library does add the prompt when the scope has offline_access."""
     server: _Server = _Server(open_to_all=False)

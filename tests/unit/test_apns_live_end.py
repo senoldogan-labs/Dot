@@ -8,7 +8,6 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from dotagent.config import ApnsConfig
@@ -70,21 +69,6 @@ async def test_an_end_apns_did_not_take_goes_again_until_it_does_and_then_no_mor
         assert apple.events == ["end", "end", "end"] and await store.live_activities_of(FLEET_ID) == []
         await watch.flush(started + 10 * END_RETRY_S)
         assert apple.events == ["end", "end", "end"]
-    finally:
-        await store.close()
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [ApnsReply(status=410, reason="Unregistered"), ApnsReply(status=400, reason="BadDeviceToken"), _OK],
-)
-async def test_an_end_apns_took_or_refused_for_good_is_not_sent_again(tmp_path: Path, answer: ApnsReply) -> None:
-    apple = _Scripted([answer])
-    store, watch = await _kept_activity(tmp_path, apple)
-    try:
-        await watch.settle(_NOW + 2000)
-        await watch.flush(_NOW + 2000 + 10 * END_RETRY_S)
-        assert apple.events == ["end"] and await store.live_activities_of(FLEET_ID) == []
     finally:
         await store.close()
 

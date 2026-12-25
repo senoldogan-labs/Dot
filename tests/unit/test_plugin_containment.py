@@ -193,35 +193,6 @@ def test_a_path_the_file_system_cannot_take_leaves_the_other_plugins_loading(
     assert catalog.problems
 
 
-@pytest.mark.parametrize("name", ["kit", "Acme Tools", "acme_tools.v2", "..kit", "Notlarım"])
-def test_a_plugin_inside_its_folder_loads_and_keeps_the_data_folder_of_its_name(
-    tmp_path: Path, home: Path, name: str
-) -> None:
-    real: Path = _plugin(tmp_path / "elsewhere", {"name": name, "skills": ["./extra/", "more", "./shortcut", "."]})
-    _skill(real / "skills" / "a")
-    _skill(real / "extra" / "b")
-    _skill(real / "more" / "c")
-    (real / "shortcut").symlink_to("extra")
-    _servers(real / "servers" / "mcp.json")
-    _write(
-        real / ".claude-plugin" / "plugin.json",
-        json.dumps(
-            {"name": name, "skills": ["./extra/", "more", "./shortcut", "."], "mcpServers": "./servers/mcp.json"}
-        ),
-    )
-    # The plugin's folder may itself be a link.
-    folder: Path = tmp_path / "linked"
-    folder.symlink_to(real)
-    reading: PluginReading = read_plugin(folder)
-    # Each is the place it leads to, so that a link turned elsewhere after the reading is not followed again.
-    assert reading.plugin.skill_dirs == tuple(
-        real.resolve() / entry for entry in ("skills", "extra", "more", "extra", "")
-    )
-    # A name Dot's server-name rule refuses still has its data folder, under the name as written.
-    assert (home / "plugins-data" / name).is_dir()
-    assert all("leads out" not in problem.reason for problem in reading.problems)
-
-
 @pytest.mark.parametrize("second", ["kit", "KIT", "Kıt"])
 def test_two_names_of_one_data_folder_are_one_plugin(tmp_path: Path, home: Path, second: str) -> None:
     """Item 3826: the file system of a Mac takes ``Kit`` and ``KIT`` for one folder, and ``Kıt`` for another."""

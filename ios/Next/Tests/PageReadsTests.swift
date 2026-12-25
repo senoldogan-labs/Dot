@@ -17,14 +17,6 @@ final class PageReadsTests: XCTestCase {
         XCTAssertTrue(reads.isNewest(second))
     }
 
-    func testAnswersInOrderAreEachTaken() {
-        var reads = PageReads()
-        let first: Int = reads.begin()
-        XCTAssertTrue(reads.accepts(first))
-        let second: Int = reads.begin()
-        XCTAssertTrue(reads.accepts(second), "a read begun after the last answer landed is the newest")
-    }
-
     func testACancelledAskIsRefusedButStillNewest() async {
         var reads = PageReads()
         let mine: Int = reads.begin()

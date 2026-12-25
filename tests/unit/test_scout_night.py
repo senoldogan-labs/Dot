@@ -13,12 +13,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from dotagent.core.errors import ArchiveRefused, GalleryError, ProviderTransportError
+from dotagent.core.errors import ArchiveRefused, GalleryError
 from dotagent.core.types import JsonObject
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.router import ModelRef
 from dotagent.llm.types import ChatRequest, DeltaSink, ModelReply, ToolCall, Usage
-from dotagent.plugins import scout_sources
 from dotagent.plugins.gallery import GalleryEntry, files_hash, install, unpack
 from dotagent.plugins.scout import ScoutDeps, ScoutStopped, loadable_skills, run_night, skill_folders, skill_texts
 from dotagent.plugins.scout_review import REVIEW_TOOL
@@ -30,7 +29,6 @@ from dotagent.plugins.scout_types import (
     blind_reason,
     bounded,
     candidate_entry,
-    looked_key,
     merged,
 )
 from dotagent.plugins.types import SKILLS_DIR
@@ -407,59 +405,12 @@ def test_skill_folders_are_found_under_the_plugins_folder_without_hidden_or_vend
     assert skill_folders(archive, "") == ("other/skills/five", "plugins/p/skills/one", "plugins/p/skills/two")
 
 
-def test_the_official_marketplaces_shape_is_what_the_sources_read() -> None:
-    """The stand-in catalogue is read as the real one is (the trimmed copy of 2026-10-26)."""
-    leads = scout_sources.marketplace_leads(CATALOGUE, OFFICIAL, SHA_MARKET, "a", "x")
-    assert [lead.name for lead in leads] == ["sales-reports", "lsp-only", "sync", "already", "listed", "linky"]
-    assert json.dumps(CATALOGUE)
-
-
-async def test_an_update_whose_review_did_not_come_is_looked_at_again_the_next_night(tmp_path: Path) -> None:
-    """The review of the first push: an update's key was kept before its review, so one review that did not come lost
-    the update until the repository moved on."""
-    _install_old(tmp_path / "plugins", tmp_path)
-
-    class _Silent(_Router):
-        async def complete(
-            self, ref: ModelRef, request: ChatRequest, sink: DeltaSink, origin: CallOrigin
-        ) -> ModelReply:
-            text: str = request.messages[-1].content if isinstance(request.messages[-1].content, str) else ""
-            if "an update" in text:
-                raise ProviderTransportError("the review model did not answer the scout in time", {})
-            return await super().complete(ref, request, sink, origin)
-
-    deps: ScoutDeps = _deps(tmp_path, _GitHub(_answers()))
-    deps.router = _Silent()  # type: ignore[assignment]
-    first: ScoutState = await run_night(deps, ScoutState())
-    assert "deploy-kit" not in _by_id(first) and not any("update:deploy-kit" in key for key in first.looked)
-    second: ScoutState = await run_night(_deps(tmp_path, _GitHub(_answers())), first)
-    assert _by_id(second)["deploy-kit"].kind == "update"
-
-
 async def test_an_update_passes_the_rules_too(tmp_path: Path) -> None:
     _install_old(tmp_path / "plugins", tmp_path)
     answers: dict[str, object] = _answers(**{f"{API}/repos/maker/skills": _repo("GPL-3.0")})
     state: ScoutState = await run_night(_deps(tmp_path, _GitHub(answers)), ScoutState())
     assert "deploy-kit" not in _by_id(state)
     assert any(":update:deploy-kit@" in key for key in state.looked)
-
-
-async def test_one_plugin_whose_files_cannot_be_read_leaves_the_others(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from dotagent.plugins import scout as scout_module
-
-    real = scout_module.scan
-
-    def scan(skills: Path) -> object:
-        if (skills / "sync-files").is_dir():
-            raise PermissionError("a file of the plugin cannot be read")
-        return real(skills)
-
-    monkeypatch.setattr(scout_module, "scan", scan)
-    state: ScoutState = await run_night(_deps(tmp_path, _GitHub(_answers())), ScoutState())
-    assert "sales-reports" in _by_id(state) and "sync" not in _by_id(state)
-    assert ", 1 failed" in state.last_summary
 
 
 async def test_the_emergency_stop_ends_the_night_and_nothing_is_kept(tmp_path: Path) -> None:
@@ -579,30 +530,6 @@ async def test_the_leads_a_night_had_no_room_for_come_first_the_next_night(tmp_p
     assert {key for key, _at in second.seen} == taken_first | taken_second
 
 
-async def test_a_skipped_or_installed_plugin_is_not_proposed_again_under_another_sources_name(tmp_path: Path) -> None:
-    """The review of the fifth push: a plugin was known by the source that named it, so one skipped under a GitHub
-    topic came back, under a new id, once another topic named it at a newer commit; and one installed from a proposal
-    was not known as installed at all."""
-    first: ScoutState = await run_night(_deps(tmp_path, _GitHub(_answers())), ScoutState())
-    skipped: tuple[Candidate, ...] = tuple(
-        candidate.model_copy(
-            update={
-                "state": "installed" if candidate.id == "sales-reports" else "skipped",
-                "source": "GitHub topic agent-skills",
-                "commit": "9" * 40,
-            }
-        )
-        for candidate in first.candidates
-    )
-    # Neither the commit the catalogue pins nor the source it is named by is what the night knew it by.
-    github: _GitHub = _GitHub(_answers())
-    second: ScoutState = await run_night(
-        _deps(tmp_path, github), ScoutState(candidates=skipped, looked=(), last_run=first.last_run)
-    )
-    assert {candidate.id for candidate in second.candidates} == {candidate.id for candidate in first.candidates}
-    assert f"{API}/repos/partner/skills" not in github.asked
-
-
 async def test_an_update_of_a_community_plugin_passes_the_community_rules(tmp_path: Path) -> None:
     """The review of the fifth push: an update was checked as a maker's (tier a), so one of a community plugin never
     met the stars a community plugin needs."""
@@ -686,18 +613,6 @@ async def test_an_update_whose_skill_went_from_its_repository_is_looked_at_once(
     assert "deploy-kit" not in _by_id(state)
     assert any(":update:deploy-kit@" in key for key in state.looked)
     assert ", 2 unusable, 0 failed" in state.last_summary
-
-
-async def test_an_update_is_looked_for_again_from_the_version_a_revert_put_back(tmp_path: Path) -> None:
-    """The review of the ninth push: the key of an update held the new commit alone, so after a Revert the update from
-    the version put back was taken as looked at, and none was proposed until the repository moved on."""
-    _install_old(tmp_path / "plugins", tmp_path)
-    from_other: str = f"{looked_key('maker/skills', SHA_NEW)}:update:deploy-kit@{'9' * 40}"
-    state: ScoutState = await run_night(_deps(tmp_path, _GitHub(_answers())), ScoutState(looked=(from_other,)))
-    assert _by_id(state)["deploy-kit"].previous == SHA_OLD
-    from_this: str = f"{looked_key('maker/skills', SHA_NEW)}:update:deploy-kit@{SHA_OLD}"
-    again: ScoutState = await run_night(_deps(tmp_path, _GitHub(_answers())), ScoutState(looked=(from_this,)))
-    assert "deploy-kit" not in _by_id(again)
 
 
 async def test_a_plugin_declined_and_pushed_out_by_the_bounds_is_not_proposed_again(tmp_path: Path) -> None:

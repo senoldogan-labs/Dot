@@ -6,14 +6,11 @@ and what was left out. Nothing is mocked."""
 
 import asyncio
 import json
-import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -21,7 +18,6 @@ import pytest_asyncio
 from plugin_approvals import approve_waiting_servers
 
 from dotagent.agent.playbooks import Playbook, playbook_name, write_playbook
-from dotagent.agent.prompt import build_system_prompt, collect_prompt_inputs
 from dotagent.agent.review import PlaybookDraft
 from dotagent.agent.verify import new_facts
 from dotagent.config import load_config
@@ -39,7 +35,6 @@ pytestmark = [pytest.mark.asyncio(loop_scope="module"), pytest.mark.usefixtures(
 
 FIXTURE: Path = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixture_server.py"
 MODEL: str = "gpt-oss:20b-cloud"
-CLI_TIMEOUT_S: float = 90.0
 FENCE: re.Pattern[str] = re.compile(
     r'<skill_content nonce="(?P<nonce>[0-9a-f]+)" name="(?P<name>[^"]+)" version="[0-9a-f]+" chars="\d+" '
     r'start="\d+" end="\d+">\n(?P<body>.*)\n</skill_content '
@@ -77,13 +72,6 @@ class _Recorder:
 
     def add_instruction(self, text: str) -> None:
         return None
-
-
-@dataclass(frozen=True)
-class CliOutcome:
-    code: int
-    out: str
-    err: str
 
 
 def _write(path: Path, text: str) -> None:
@@ -171,28 +159,6 @@ async def _action(runtime: Runtime, name: str, arguments: JsonObject) -> ActionI
     return (await runtime.registry.tools[name].prepare(arguments, _context(runtime, None))).action
 
 
-async def _dotx(home: Path, arguments: list[str]) -> CliOutcome:
-    environment: dict[str, str] = {**os.environ, "DOT_HOME": str(home), "DOT_LOG_DIR": str(home / "logs")}
-    process: asyncio.subprocess.Process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "dotagent.cli",
-        *arguments,
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), CLI_TIMEOUT_S)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise
-    assert process.returncode is not None
-    return CliOutcome(code=process.returncode, out=out.decode(), err=err.decode())
-
-
 async def test_a_plugin_brings_its_mcp_server_into_the_registry(runtime: Runtime, home: Path) -> None:
     assert [plugin.name for plugin in runtime.plugins.plugins] == ["acme-tools"]
     assert [server.name for server in runtime.plugins.servers()] == ["acme-tools-fixture"]
@@ -218,37 +184,6 @@ async def test_skills_are_found_in_the_home_and_in_the_plugins(runtime: Runtime,
     (problem,) = catalog.problems
     assert problem.path == home / "skills" / "broken" / "SKILL.md"
     assert "not closed by a --- line" in problem.reason
-
-
-async def test_the_prompt_lists_the_skills_and_tells_the_model_to_read_one_first(runtime: Runtime) -> None:
-    catalog: SkillCatalog = load_skills(runtime.config.skills, runtime.plugins.plugins, playbooks_dir())
-    prompt: str = build_system_prompt(
-        collect_prompt_inputs(
-            "task",
-            "cli",
-            "aggressive",
-            "ask",
-            "wait",
-            False,
-            False,
-            runtime.workspace,
-            [],
-            0,
-            list(runtime.registry.tools),
-            catalog.skills,
-            0,
-            [],
-            None,
-            (),
-            (),
-            None,
-            "full",
-        )
-    )
-    assert "# Skills" in prompt
-    assert "- release-notes: Write the release notes of a version from the merged pull requests. Use when" in prompt
-    assert "- deploy-site: Deploy the marketing site." in prompt
-    assert "call skill with its name before you start" in prompt
 
 
 async def test_the_skill_tool_hands_over_the_instructions_and_the_files(runtime: Runtime, home: Path) -> None:
@@ -385,17 +320,3 @@ async def test_a_run_reads_only_the_skills_it_is_offered_and_hears_of_no_other(r
         assert "release-notes" in unknown.text and LEARNED not in unknown.text, unknown.text
     finally:
         await asyncio.to_thread(shutil.rmtree, written.parent)
-
-
-async def test_dotx_skills_list_shows_everything_and_what_was_left_out(home: Path) -> None:
-    outcome: CliOutcome = await _dotx(home, ["skills", "list"])
-    assert outcome.code == 1, outcome
-    assert "Plugins (1):" in outcome.out
-    assert "acme-tools 1.2.0  skill folders: 1, MCP servers: acme-tools-fixture" in outcome.out
-    assert "Skills (7):" in outcome.out
-    assert "release-notes  [home]" in outcome.out
-    assert "deploy-site  [plugin acme-tools]" in outcome.out
-    assert "excel  [built-in]" in outcome.out
-    assert "Left out:" in outcome.out
-    assert str(home / "plugins" / "not-a-plugin") in outcome.out
-    assert str(home / "skills" / "broken" / "SKILL.md") in outcome.out

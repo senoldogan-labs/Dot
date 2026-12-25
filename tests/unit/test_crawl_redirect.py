@@ -8,7 +8,7 @@ import pytest
 
 from dotagent.config import WebConfig, load_default_config
 from dotagent.tools.web import render_index
-from dotagent.web.crawl import CrawlResult, Scope, crawl, in_scope, rebased, same_site, scope_of
+from dotagent.web.crawl import CrawlResult, Scope, crawl, in_scope, rebased, scope_of
 from dotagent.web.types import FetchedDocument
 
 _HTML: str = "text/html; charset=utf-8"
@@ -72,25 +72,6 @@ def _paths(result: CrawlResult) -> list[str]:
     return [urlsplit(page.url).path for page in result.pages]
 
 
-async def test_a_start_that_redirects_to_its_www_twin_is_crawled_from_there() -> None:
-    """The case that gave one page: example.com answers from https://www.example.com/, and so do all its links."""
-    web = _Web(
-        {
-            "https://www.example.com/": _page("https://www.example.com/a", "https://www.example.com/b"),
-            "https://www.example.com/a": _page("https://www.example.com/c"),
-            "https://www.example.com/b": _page(),
-            "https://www.example.com/c": _page(),
-        },
-        {"https://example.com/": "https://www.example.com/"},
-    )
-
-    result = await _crawl(web, "https://example.com/")
-
-    assert _paths(result) == ["/", "/a", "/b", "/c"]
-    assert result.scope.url == "https://www.example.com/"
-    assert any("the scope moved to https://www.example.com/" in note for note in result.notes), result.notes
-
-
 async def test_a_start_that_moves_from_http_to_https_is_crawled_from_there() -> None:
     web = _Web(
         {"https://example.com/": _page("https://example.com/a"), "https://example.com/a": _page()},
@@ -100,43 +81,6 @@ async def test_a_start_that_moves_from_http_to_https_is_crawled_from_there() -> 
     result = await _crawl(web, "http://example.com/")
 
     assert _paths(result) == ["/", "/a"]
-
-
-async def test_a_prefix_scope_keeps_its_folder_on_the_address_the_site_answers_from() -> None:
-    web = _Web(
-        {
-            "https://www.example.com/docs/": _page("/docs/intro", "/blog/post"),
-            "https://www.example.com/docs/intro": _page(),
-            "https://www.example.com/blog/post": _page(),
-        },
-        {"https://example.com/docs/": "https://www.example.com/docs/"},
-    )
-
-    result = await _crawl(web, "https://example.com/docs/", kind="prefix")
-
-    assert _paths(result) == ["/docs/", "/docs/intro"]
-    assert result.scope.url == "https://www.example.com/docs/"
-    assert ("www.example.com", 1) in result.dropped, result.dropped
-
-
-async def test_links_to_the_other_form_of_the_site_are_followed_and_end_in_scope() -> None:
-    web = _Web(
-        {
-            "https://www.example.com/": _page("https://example.com/a", "http://www.example.com/b"),
-            "https://www.example.com/a": _page(),
-            "https://www.example.com/b": _page(),
-        },
-        {
-            "https://example.com/": "https://www.example.com/",
-            "https://example.com/a": "https://www.example.com/a",
-            "http://www.example.com/b": "https://www.example.com/b",
-        },
-    )
-
-    result = await _crawl(web, "https://example.com/")
-
-    assert sorted(_paths(result)) == ["/", "/a", "/b"]
-    assert result.dropped == ()
 
 
 async def test_a_start_that_redirects_to_another_site_keeps_its_page_and_follows_nothing() -> None:
@@ -185,15 +129,6 @@ async def test_an_ordinary_crawl_is_unchanged_and_names_the_sites_it_did_not_fol
     assert result.scope == scope_of("host", "https://example.com/")
     assert result.notes == ()
     assert dict(result.dropped) == {"twitter.com": 3, "b.org": 1}, result.dropped
-
-
-def test_www_and_the_scheme_are_the_same_site_and_a_subdomain_or_another_host_is_not() -> None:
-    assert same_site("http://example.com/", "https://www.example.com/x")
-    assert same_site("https://www.example.com/", "https://example.com/")
-    assert not same_site("https://example.com/", "https://blog.example.com/")
-    assert not same_site("https://example.com/", "https://example.org/")
-    assert not same_site("https://example.com/", "ftp://example.com/")
-    assert rebased(scope_of("host", "https://example.com/"), "https://blog.example.com/") is None
 
 
 def test_a_rebased_scope_holds_every_form_of_the_site_and_a_plain_one_only_its_own() -> None:

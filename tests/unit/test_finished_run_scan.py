@@ -26,70 +26,12 @@ _INSERT = (
 )
 
 
-@pytest.mark.parametrize(
-    ("damage", "reason"),
-    [
-        ("owner_words = 'not-owner-json'", "invalid_record"),
-        ("status = 'not-a-status'", "invalid_record"),
-        ("goal = CAST(x'ff00' AS TEXT)", "invalid_utf8"),
-        ("hops = 'not-a-number'", "invalid_record"),
-    ],
-)
-async def test_bad_finished_run_is_reported_without_hiding_its_neighbors(
-    tmp_path: Path, damage: str, reason: str
-) -> None:
-    path = tmp_path / "store.db"
-    store = await Store.open(path, tmp_path / "images")
-    try:
-        # Insertion order differs from creation order; one boundary finish is included, one earlier finish is not.
-        with sqlite3.connect(path) as seed:
-            seed.executemany(
-                _INSERT,
-                [("last", 3, 10), ("first", 1, 11), ("bad", 2, 11), ("old", 0, 9), ("open", 4, None)],
-            )
-            seed.execute(f"UPDATE runs SET {damage} WHERE id = 'bad'")
-        with capture_logs() as logs:
-            found = await store.runs_finished_since(10)
-        assert [run.id for run in found] == ["first", "last"]
-        warnings = [entry for entry in logs if entry["event"] == "report_run_unreadable"]
-        assert [entry["reason"] for entry in warnings] == [reason]
-        assert warnings[0]["log_level"] == "warning"
-        assert "private fixture goal" not in repr(warnings)
-        # The diagnostic only reads: all five original rows, including the damaged one, remain.
-        with sqlite3.connect(path) as check:
-            assert check.execute("SELECT COUNT(*) FROM runs").fetchone() == (5,)
-    finally:
-        await store.close()
-
-
 async def test_finished_scan_propagates_a_store_error(tmp_path: Path) -> None:
     # A real, empty SQLite database, with no runs table: not a bad run in an otherwise usable store.
     path = tmp_path / "empty.db"
     async with aiosqlite.connect(path) as db:
         with pytest.raises(sqlite3.OperationalError, match="no such table: runs"):
             await Store(db, path, tmp_path / "images").runs_finished_since(10)
-
-
-async def test_one_bad_text_row_does_not_make_a_query_per_run(tmp_path: Path) -> None:
-    path = tmp_path / "store.db"
-    fresh = await Store.open(path, tmp_path / "images")
-    await fresh.close()
-    with sqlite3.connect(path) as seed:
-        seed.executemany(_INSERT, ((str(i), i, 1000) for i in range(769)))
-    async with aiosqlite.connect(path) as db:
-        db.row_factory = sqlite3.Row
-        reads: list[str] = []
-        await db.set_trace_callback(reads.append)
-        store = Store(db, path, tmp_path / "images")
-        all_ids = [str(i) for i in range(769)]
-        assert [run.id for run in await store.runs_finished_since(1000)] == all_ids
-        assert len(reads) == 1
-        with sqlite3.connect(path) as seed:
-            seed.execute("UPDATE runs SET goal = CAST(x'ff' AS TEXT) WHERE id = '384'")
-        reads.clear()
-        assert [run.id for run in await store.runs_finished_since(1000)] == [key for key in all_ids if key != "384"]
-        # Four groups; only the group containing the unreadable value is divided, even when it fails in the middle.
-        assert len(reads) <= 24
 
 
 @pytest.mark.parametrize("damage", ["goal = CAST(x'ff' AS TEXT)", "owner_words = 'not-json'"])

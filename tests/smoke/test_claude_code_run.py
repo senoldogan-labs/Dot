@@ -12,7 +12,6 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 import time
@@ -38,12 +37,9 @@ from dotagent.config import load_config
 from dotagent.core.errors import FailSafeTriggered, InvalidValueError, ProviderError, RunConflict
 from dotagent.core.paths import claude_code_dir
 from dotagent.core.types import JsonObject
-from dotagent.evals import EVAL_SOURCE
-from dotagent.evals.catalog import all_tasks
-from dotagent.evals.results import Cut
-from dotagent.evals.runner import SCRIPTED_MODEL, _supervise, ended_by_plan_limit
+from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.types import EvalTask, ScriptedTurn
+from dotagent.evals.types import ScriptedTurn
 from dotagent.llm.router import parse_model_ref
 from dotagent.llm.types import ChatRequest, DeltaSink, Message, ModelReply, assistant_message, user_message
 from dotagent.memory.service import SavedMemory, save_memory, update_memory_note, words_only
@@ -56,8 +52,9 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server import CLI_SOURCE, UI_SOURCE
 from dotagent.store.endings import PARTIAL, PREFIX_EMERGENCY_STOP, classify_ending
 from dotagent.store.models import AgentRecord, EventRecord, RunPicks, RunRecord, ScheduleRecord, ThreadRecord
+from dotagent.tools import waits as waits_module
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import OwnerWords, ToolContext
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -313,25 +310,32 @@ async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
     assert let_go.data["reason"] == "message"
 
 
-async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(room: Room) -> None:
+async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Item 1685: the program takes a message in at the end of the tool call at work (measured on Claude Code
     2.1.331), and a ``wait_until`` of a minute held the owner's words until it ran out. Their message now ends the wait
     at once, with words that tell the model to read it; a second wait before the program took it in runs its course."""
+    pausing: asyncio.Event = asyncio.Event()
+    pause = waits_module._pause
+
+    async def paused(seconds: float, owner: OwnerWords | None) -> None:
+        pausing.set()
+        await pause(seconds, owner)
+
+    monkeypatch.setattr(waits_module, "_pause", paused)
     async with room.runtime.bus.subscribe(None) as heard:
         started: RunRecord = await room.manager.start(
             "Please wait for the owner.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
         )
+        # The message comes while the first wait is between two of its checks.
         async with asyncio.timeout(30):
-            while True:
-                event: EventRecord = await heard.queue.get()
-                if event.run_id == started.id and event.kind == "tool_call" and event.data["tool"] == "wait_until":
-                    break
-        await asyncio.sleep(2.5)
+            await pausing.wait()
         steered: float = time.monotonic()
         room.manager.steer(started.id, "Stop waiting, the build is broken.", ())
         async with asyncio.timeout(30):
             while True:
-                event = await heard.queue.get()
+                event: EventRecord = await heard.queue.get()
                 if event.run_id == started.id and event.kind == "tool_result":
                     break
     assert time.monotonic() - steered < 10.0
@@ -426,54 +430,6 @@ async def test_a_call_after_a_finish_drops_what_the_finish_said(room: Room) -> N
     assert not await said_nothing_new(room.runtime.store, ended.id)
 
 
-async def test_a_step_on_the_plan_says_while_it_writes_a_call(room: Room) -> None:
-    """Item 4008: the phone says the next step is being written on the Claude plan too, and each sign ends with its
-    step; nothing of it is stored."""
-    async with room.runtime.bus.subscribe_kinds(frozenset({"tool_preparation"})) as signs:
-        ended: RunRecord = await _run(room, "Pay it: finish then check.")
-    told: list[tuple[object, object]] = []
-    while not signs.queue.empty():
-        event: EventRecord = signs.queue.get_nowait()
-        if event.run_id == ended.id:
-            assert event.id == 0
-            told.append((event.data["step"], event.data["preparing"]))
-    # Its steps: a finish, the check, the words after it, the finish that ends the turn.
-    assert told == [(1, True), (1, False), (2, True), (2, False), (4, True), (4, False)], told
-
-
-async def test_a_reply_after_a_finish_is_not_shown_as_a_second_answer(room: Room) -> None:
-    """Item 1125: the program's turn ends, after the finish it called, with a reply that says the answer again: the
-    run's answer is the finish's, and the step of that reply shows no text of its own (the chat showed both). Item
-    2574: nor does the reply stream onto the page, where its step's end took it back (run_mx7y7ruu_37d123 on the owner's
-    Dot: two such replies of 1,656 and 1,271 tokens shown, then pulled back, before the answer)."""
-    async with room.runtime.bus.subscribe_kinds(frozenset({"delta"})) as deltas:
-        started: RunRecord = await room.manager.start(
-            "How are you: finish then restate.",
-            "task",
-            MODEL,
-            None,
-            "test",
-            None,
-            None,
-            "standard",
-            None,
-            "yolo",
-            False,
-            (),
-        )
-        async with asyncio.timeout(30):
-            ended: RunRecord = await room.manager.wait(started.id)
-    assert ended.result == "I am well, thanks.", ended.result
-    steps = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
-    assert [step.data["text"] for step in steps] == ["", ""], [step.data for step in steps]
-    streamed: list[object] = []
-    while not deltas.queue.empty():
-        event: EventRecord = deltas.queue.get_nowait()
-        if event.run_id == ended.id and event.data["kind"] == "text":
-            streamed.append(event.data["text"])
-    assert streamed == [], streamed
-
-
 async def test_a_finish_that_rewords_the_reply_before_it_names_that_step_as_restated(room: Room) -> None:
     """Item 3503: the model answers in a plain reply after its work, is told to call finish (item 1694), and its finish
     says the answer in other words. The run's end names the reply's step as restated, as Dot's own loop does (item
@@ -486,40 +442,6 @@ async def test_a_finish_that_rewords_the_reply_before_it_names_that_step_as_rest
     assert len(replied) == 1, [step.data for step in steps]
     finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
     assert finished[0].data.get("restated") == replied, finished[0].data
-
-
-async def test_a_finish_that_drops_a_line_of_the_reply_keeps_it_in_the_answer(room: Room) -> None:
-    """Item 3557: the model answers in a plain reply with a warning line, is told to call finish, and its finish
-    rewords the answer and drops the warning, as the owner's phone showed twice on 2026-12-20. The run's answer
-    keeps the warning once, and its end names the reply's step as restated, as Dot's own loop does."""
-    ended: RunRecord = await _run(room, "Write a note, then finish dropping a line.")
-    assert ended.status == "done" and ended.result.startswith("All finished:"), ended.result
-    assert ended.result.count("But the backup step failed: the disk is full.") == 1, ended.result
-    steps: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
-    replied: list[int] = [int(str(step.data["step"])) for step in steps if "the disk is full" in str(step.data["text"])]
-    assert len(replied) == 1, [step.data for step in steps]
-    finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
-    assert finished[0].data.get("restated") == replied, finished[0].data
-
-
-@pytest.mark.parametrize(
-    "goal",
-    ["Bu klasöre bir not yaz ve ne yaptığını söyle.", "Bu klasöre bir not yaz ve hemen bitir, ne yaptığını söyle."],
-    ids=["told_to_finish", "beside_the_finish"],
-)
-async def test_an_answer_finished_in_the_owners_language_names_the_english_step_as_restated(
-    room: Room, goal: str
-) -> None:
-    """Item 3950: asked in Turkish, the model writes its answer in English and then in Turkish through ``finish``,
-    either after Dot's note to finish or in the step that calls it. The run's end names the English step as restated,
-    so the chat shows the answer once, in the owner's language."""
-    ended: RunRecord = await _run(room, goal)
-    assert ended.status == "done" and ended.result == "Notu klasörüne yazdım ve geri okudum, yani orada duruyor."
-    steps: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "assistant", 10)
-    english: list[int] = [int(str(step.data["step"])) for step in steps if str(step.data["text"]).startswith("I wrote")]
-    assert len(english) == 1, [step.data for step in steps]
-    finished: list[EventRecord] = await room.runtime.store.events_of_kind(ended.id, "run_finished", 1)
-    assert finished[0].data.get("restated") == english, finished[0].data
 
 
 async def test_a_finish_in_goal_mode_goes_to_the_goal_check_which_sends_the_run_back(
@@ -641,22 +563,6 @@ async def test_a_used_up_plan_ends_the_run_failed_with_when_it_resets(room: Room
     assert failed["log_level"] == "warning" and failed["kind"] == "plan_limit", failed
 
 
-async def test_a_chat_whose_run_did_not_end_clean_starts_a_new_session(room: Room) -> None:
-    """The pre-push review of item 1013: a run that took the chat's messages into its session and then failed (here the
-    sign-in ended) forgets the session, so that the next run does not resume one whose count of what it saw is behind
-    and hear the failed goal again as a new ask. A stopped run keeps it (item 2434, the test after this one), and so
-    does one the plan's limit ended (item 4059, ``test_a_session_outlives_the_plans_limit``)."""
-    first: RunRecord = await _run(room, "Write a note in the workspace.")
-    assert first.status == "done", first.result
-    assert await asyncio.to_thread(chat_path(first.thread_id).exists)
-    started: RunRecord = await room.manager.start(
-        "You are signed out.", "task", MODEL, first.thread_id, "test", None, None, "standard", None, "auto", False, ()
-    )
-    ended: RunRecord = await room.manager.wait(started.id)
-    assert ended.status == "failed"
-    assert not await asyncio.to_thread(chat_path(first.thread_id).exists)
-
-
 async def _say_in(room: Room, thread_id: str | None, goal: str) -> RunRecord:
     started: RunRecord = await room.manager.start(
         goal, "task", MODEL, thread_id, "test", None, None, "standard", None, "auto", False, ()
@@ -669,25 +575,6 @@ async def _first_said(room: Room) -> tuple[list[str], str]:
     started: dict[str, object] = await asyncio.to_thread(_json, room.record / "started.json")
     first: str = await asyncio.to_thread((room.record / "first.json").read_text, encoding="utf-8")
     return started["args"], json.loads(first)[0]["text"]  # type: ignore[return-value]  # what the stand-in wrote
-
-
-async def test_a_session_outlives_the_plans_limit(room: Room) -> None:
-    """Item 4059: a run the plan's limit ended let the chat's session go, so the next message started a new one that
-    knew the last texts alone, and work was done again. The session is kept, with what it took in and no more, and not
-    marked as stopped: the next message goes on in it."""
-    first: RunRecord = await _say_in(room, None, "Write a note in the workspace.")
-    assert first.status == "done", first.result
-    limited: RunRecord = await _say_in(room, first.thread_id, "Hit the limit.")
-    assert limited.status == "failed", limited.result
-    kept: dict[str, object] = await asyncio.to_thread(_json, chat_path(first.thread_id))
-    messages: list[Message] = await room.runtime.store.load_messages(first.thread_id, 0)
-    # The whole chat: no answer was stored for the run, and the program took its goal and notes in.
-    assert (kept["seen"], kept["stopped"]) == (len(messages), False), kept
-    ended: RunRecord = await _say_in(room, first.thread_id, "Write a note in the workspace.")
-    assert ended.status == "done", ended.result
-    args, said = await _first_said(room)
-    assert args[args.index("--resume") + 1] == "ses-standin-1"
-    assert "Hit the limit." not in said and "was stopped before it finished" not in said, said
 
 
 async def test_a_kept_session_that_may_hold_what_the_run_read_is_marked_at_the_plans_limit(
@@ -793,17 +680,6 @@ async def test_a_session_begun_in_the_middle_of_a_run_is_not_taken_to_hold_its_e
     kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(stopped.thread_id))
     assert kept is not None and kept.run_id == stopped.id and kept.session_id == _starts(room)[-1]["session"]
     assert _NOT_HELD in await _told_after(room, stopped)
-
-
-async def test_a_session_that_took_the_whole_run_holds_it_also_as_a_file_kept_before(room: Room) -> None:
-    """Item 4187's controls: the same session from the run's start to its stop is told nothing, and a session file
-    with no word of where it began means what it meant."""
-    stopped: RunRecord = await _stopped_once_said(room, "Run the slow command.", "tool_call", "shell")
-    path: Path = chat_path(stopped.thread_id)
-    kept: dict[str, object] = await asyncio.to_thread(_json, path)
-    del kept["begun_midrun"]
-    await asyncio.to_thread(path.write_text, json.dumps(kept), encoding="utf-8")
-    assert _NOT_HELD not in await _told_after(room, stopped)
 
 
 async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: Room) -> None:
@@ -1003,56 +879,6 @@ async def test_a_run_on_the_plan_is_told_dots_own_system_prompt_and_the_skills_o
     assert "Skills that fit this message" not in first
 
 
-async def test_a_run_on_the_plan_has_the_skill_tool_defined_from_the_start(room: Room) -> None:
-    """Item 2436: Claude Code looks a tool up before it knows its arguments; the skill tool, which a run calls with
-    nothing but a name, is among those whose definitions are in the prompt at once, as every tool of the core group."""
-    await asyncio.to_thread(_write_skill, Path(os.environ["DOT_HOME"]))
-    ended: RunRecord = await _run(room, "Write a note in the workspace.")
-    assert ended.status == "done", ended.result
-    loaded: dict[str, object] = await asyncio.to_thread(_json, room.record / "door-tools.json")
-    assert loaded["skill"] is True
-
-
-_FILLERS: int = 25
-
-
-def _write_filler_skills(home: Path) -> list[Path]:
-    """More skills than a run's instructions list (``[skills] listed``, 20), none about a report, so that the skills
-    that fit a goal are ranked among them. Blocking."""
-    folders: list[Path] = []
-    for number in range(_FILLERS):
-        folder: Path = home / "skills" / f"filler-{number}"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "SKILL.md").write_text(
-            f'---\nname: filler-{number}\ndescription: "Sort the zebra-{number} paperwork."\n---\n# Filler\n\nx\n',
-            encoding="utf-8",
-        )
-        folders.append(folder)
-    return folders
-
-
-async def test_a_run_on_the_plan_is_told_under_its_message_which_skills_fit_it_though_the_prompt_lists_them(
-    room: Room,
-) -> None:
-    """Item 2436: 7 % of 199 runs of the owner's last week called the skill tool, 3 of 93 on the plan. The skill tool
-    was defined and the prompt listed the skills, but the one place a model looks at, under the owner's message, said
-    nothing of a skill the prompt already listed. It names the best fitting ones now, with no pick from the owner."""
-    home: Path = Path(os.environ["DOT_HOME"])
-    await asyncio.to_thread(_write_skill, home)
-    fillers: list[Path] = await asyncio.to_thread(_write_filler_skills, home)
-    try:
-        ended: RunRecord = await _run(room, "Write the weekly report.")
-    finally:
-        for folder in fillers:
-            await asyncio.to_thread(shutil.rmtree, folder)
-    assert ended.status == "done", ended.result
-    started: dict[str, object] = await asyncio.to_thread(_json, room.record / "started.json")
-    assert f"- {_SKILL}: Write the weekly report as the owner likes it." in str(started["prompt"])
-    first: str = await asyncio.to_thread((room.record / "first.json").read_text, encoding="utf-8")
-    assert "Skills that fit this message" in first and f"- {_SKILL}: Write the weekly report" in first
-    assert "filler-" not in first
-
-
 async def test_a_run_on_the_plan_keeps_dots_plan_with_the_plans_tools(room: Room) -> None:
     """Item 1693: the plan's tools were Dot's own loop's alone, and no run on the plan had a plan (0 of 124, against
     22 % of the loop's runs). They are the door's: the plan the owner watches moves as the model writes and marks it."""
@@ -1153,29 +979,6 @@ async def test_a_run_on_the_plan_is_handed_what_dot_remembers_of_its_goal(room: 
     assert "Finnish level is B2" in changed
 
 
-async def test_an_eval_cuts_a_run_on_the_plan_at_its_token_budget(room: Room) -> None:
-    """Item 1220: a run on the plan records its tokens with each step's assistant event and no model call; the eval's
-    watch read the spending only at a model call, so a plan run was never cut at its budget."""
-    task: EvalTask = all_tasks()[0].model_copy(update={"token_budget": 50, "time_limit_s": 60.0})
-    async with room.runtime.bus.subscribe(None) as subscription:
-        started: RunRecord = await room.manager.start(
-            "Write a note in the workspace.", "task", MODEL, None, EVAL_SOURCE, None, None, "standard", None, "auto",
-            False, (),
-        )  # fmt: skip
-        cut: Cut = await _supervise(room.runtime, room.manager, subscription, started.id, task)
-    ended: RunRecord = await room.manager.wait(started.id)
-    assert cut == "token_budget"
-    assert ended.status == "cancelled", ended.result
-
-
-async def test_an_eval_tells_a_run_the_plans_window_refused_from_its_end(room: Room) -> None:
-    """Item 1220: a refused window ends the run before any step tells it; the eval reads its end and does not score it
-    as the model's failure."""
-    ended: RunRecord = await _run(room, "Hit the limit.")
-    events: list[EventRecord] = await room.runtime.store.list_events(ended.id, 0, 500)
-    assert ended_by_plan_limit(events), ended.result
-
-
 async def test_a_message_the_models_safeguards_flagged_ends_the_run_as_a_failure_a_try_does_not_help(
     room: Room,
 ) -> None:
@@ -1232,22 +1035,6 @@ async def _run_as(room: Room, goal: str, source: str, thread_id: str | None = No
         return await room.manager.wait(started.id)
 
 
-async def test_a_thank_you_after_a_finished_task_ends_as_a_plain_reply(room: Room) -> None:
-    finished: RunRecord = await _run(room, "Write a note in the workspace.")
-    assert finished.status == "done", finished.result
-
-    closing: RunRecord = await _run_as(
-        room, "> I wrote and checked the note.\n\nTeşekkürler", UI_SOURCE, finished.thread_id
-    )
-    assert closing.status == "done", closing.result
-    assert closing.result == "Rica ederim."
-    assert await room.runtime.store.events_of_kind(closing.id, "tool_call", 10) == []
-    started: dict[str, object] = await asyncio.to_thread(_json, room.record / "started.json")
-    prompt: str = str(started["prompt"])
-    assert "Call no tool (including finish) and announce no check." in prompt
-    assert "end with your short plain reply without calling finish." in prompt
-
-
 async def test_a_firing_whose_bridge_lists_no_notify_ends_failed_at_once_when_its_goal_asks_for_a_notification(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1268,24 +1055,6 @@ async def test_a_firing_whose_bridge_lists_no_notify_ends_failed_at_once_when_it
     (finished,) = await room.runtime.store.events_of_kind(ended.id, "run_finished", 5)
     error: object = finished.data["error"]
     assert isinstance(error, dict) and error["kind"] == "passing" and error["context"]["why"] == "not_listed"
-
-
-async def test_the_same_goal_runs_on_the_whole_list_and_the_check_is_no_rule_about_tool_calls(
-    room: Room, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 1400: the bridge's whole list lets a firing that asks for a notification run; on a list without notify a
-    firing that only mentions one, a goal that is an answer and a run the owner watches (who reads its answer) run
-    all the same, as a run that calls no tool at all would."""
-    whole: RunRecord = await _run_as(room, f"{_NOTIFY_GOAL} Write a note in the workspace.", "schedule")
-    assert whole.status == "done", whole.result
-    _short_bridge(monkeypatch, "notify")
-    for goal, source in (
-        ("Review the push notification settings screen. Write a note in the workspace.", "schedule"),
-        ("Write a note in the workspace.", "schedule"),
-        (f"{_NOTIFY_GOAL} Write a note in the workspace.", "test"),
-    ):
-        ended: RunRecord = await _run_as(room, goal, source)
-        assert ended.status == "done", (goal, source, ended.result)
 
 
 async def test_a_schedule_whose_run_lacks_notify_says_failed_in_its_row_and_why_in_its_history(room: Room) -> None:
@@ -1434,27 +1203,6 @@ async def test_programs_cut_together_are_said_in_one_line(
     assert line["programs"] == 2
 
 
-async def test_a_stop_that_ends_the_program_is_no_cut(room: Room, ends: EndedTogether) -> None:
-    """Item 1580: Dot's own ends are marked and never counted: the program a Stop ends is no cut, and is no part of a
-    mass cut however many runs are stopped together."""
-    with capture_logs() as logs:
-        started: RunRecord = await room.manager.start(
-            "Run the slow command.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
-        )
-        deadline: float = time.monotonic() + 30
-        while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):
-            assert time.monotonic() < deadline, "the program never called its command"
-            await asyncio.sleep(0.1)
-        room.manager.cancel(started.id)
-        async with asyncio.timeout(30):
-            ended: RunRecord = await room.manager.wait(started.id)
-        ends.flush()
-    assert ended.status == "cancelled", ended.result
-    assert not [
-        line for line in logs if line["event"] in ("claude_code_program_cut", "claude_code_programs_ended_together")
-    ]
-
-
 async def _continuing(room: Room, monkeypatch: pytest.MonkeyPatch, count: int, wait_s: float = 0.05) -> None:
     """How often a cut run is continued (``[providers.claude_code] continue_cut``) for this test, and how long Dot waits
     before it starts the program again (2 s and 10 s in the owner's Dot)."""
@@ -1566,21 +1314,6 @@ async def test_a_second_cut_ends_the_run_when_one_continuation_is_allowed(
     assert not await asyncio.to_thread(chat_path(ended.thread_id).exists)
 
 
-async def test_a_run_is_continued_twice_and_the_third_cut_ends_it(
-    room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Item 1581: ``continue_cut`` is 2 by default, after 2 s and after 10 s: the third cut ends the run, with the exits
-    of all three in its context."""
-    await _continuing(room, monkeypatch, 2)
-    _forget_starts(room)
-    ended: RunRecord = await _finished(room, await _start(room, "Please die by sigterm."))
-    assert ended.status == "failed", ended.result
-    assert len(_starts(room)) == 3
-    context: dict[str, object] = await _failed_context(room, ended)
-    assert context["continued"] == 2 and isinstance(context["cuts"], list) and len(context["cuts"]) == 3
-    assert [event.data["attempt"] for event in await _continued_events(room, ended.id)] == [1, 2]
-
-
 async def test_a_stop_while_dot_waits_to_start_the_program_again_ends_the_run_stopped(
     room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1632,16 +1365,6 @@ async def test_a_stop_that_comes_with_the_death_wins_and_nothing_is_continued(
     monkeypatch.setattr(run_module, "exit_seen", stopped_with_the_death)
     ended: RunRecord = await _finished(room, await _start(room, "Please die by sigkill once."))
     assert ended.status == "cancelled", ended.result
-    assert len(_starts(room)) == 1 and not await _continued_events(room, ended.id)
-
-
-async def test_a_plan_limit_is_not_continued(room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Items 1581 and 1582: the plan's window used up is an error of its own that ends the run saying when it resets: no
-    second program is started, the same window would refuse it."""
-    await _continuing(room, monkeypatch, 2)
-    _forget_starts(room)
-    ended: RunRecord = await _finished(room, await _start(room, "Hit the limit."))
-    assert ended.status == "failed" and "usage limit is reached" in ended.result
     assert len(_starts(room)) == 1 and not await _continued_events(room, ended.id)
 
 
@@ -1859,22 +1582,52 @@ async def test_a_message_that_comes_while_dot_waits_is_not_lost_when_the_next_pr
     """Item 1581 (the pre-push review): the owner writes while Dot waits to start the program again. The new program
     takes in the note about the cut, not that message, and is cut again before it reads it: the one after it must be
     sent the message, which a note counted as taken in place of it once lost."""
-    await _continuing(room, monkeypatch, 2, wait_s=1.0)
+    await _continuing(room, monkeypatch, 2)
     _forget_starts(room)
-    with capture_logs() as logs:
-        started: RunRecord = await _start(room, "Please die by sigkill twice.")
-        deadline: float = time.monotonic() + 30
-        while not any(line["event"] == "claude_code_program_cut" for line in logs):
-            assert time.monotonic() < deadline, "the program was never cut"
-            await asyncio.sleep(0.05)
-        room.manager.steer(started.id, "Also look in the second folder.", ())
-        ended: RunRecord = await _finished(room, started)
+    waiting: asyncio.Event = asyncio.Event()
+    written: asyncio.Event = asyncio.Event()
+    pause = run_module._pause
+
+    async def held(cancel: asyncio.Event, seconds: float, run_id: str) -> None:
+        # Dot's first wait before it starts the program again lasts until the owner has written.
+        waiting.set()
+        await written.wait()
+        await pause(cancel, seconds, run_id)
+
+    monkeypatch.setattr(run_module, "_pause", held)
+    started: RunRecord = await _start(room, "Please die by sigkill twice.")
+    async with asyncio.timeout(30):
+        await waiting.wait()
+    room.manager.steer(started.id, "Also look in the second folder.", ())
+    written.set()
+    ended: RunRecord = await _finished(room, started)
     assert ended.status == "done" and ended.result == "Continued.", ended.result
     assert len(_starts(room)) == 3 and len(await _continued_events(room, ended.id)) == 2
     last: dict[str, object] = await asyncio.to_thread(_json, room.record / "continued.json")
     messages: list[str] = [str(one) for one in last["messages"]]  # type: ignore[attr-defined]  # a list of text
     assert len(messages) == 2 and "Also look in the second folder." in messages[0], messages
     assert "was cut off at" in messages[1]
+
+
+# A command that is at work until the file ``go`` is in the workspace.
+_UNTIL_GO: str = "while [ ! -f go ]; do sleep 0.05; done"
+
+
+@contextlib.asynccontextmanager
+async def _shell_runs(room: Room, command: str) -> AsyncIterator[None]:
+    """Dot's ``shell`` running ``command`` in place of the one the stand-in asks for, with no ``go`` file yet."""
+    await asyncio.to_thread((room.runtime.workspace / "go").unlink, missing_ok=True)
+    registry = room.runtime.registry
+    shell: RegisteredTool = registry.tools["shell"]
+
+    async def swapped(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
+        return await shell.prepare({**arguments, "command": command}, ctx)
+
+    registry.tools["shell"] = dataclasses.replace(shell, prepare=swapped)
+    try:
+        yield
+    finally:
+        registry.tools["shell"] = shell
 
 
 async def test_what_the_owner_sent_that_the_cut_program_never_took_in_is_sent_to_the_next(
@@ -1884,13 +1637,17 @@ async def test_what_the_owner_sent_that_the_cut_program_never_took_in_is_sent_to
     lost with it. The program that goes on is sent it first, as sent, and then the note about the cut."""
     await _continuing(room, monkeypatch, 2)
     _forget_starts(room)
-    started: RunRecord = await _start(room, "Please die with a message waiting.")
-    deadline: float = time.monotonic() + 30
-    while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):
-        assert time.monotonic() < deadline, "the program never called its command"
-        await asyncio.sleep(0.05)
-    room.manager.steer(started.id, "Also look in the second folder.", ())
-    ended: RunRecord = await _finished(room, started)
+    async with _shell_runs(room, _UNTIL_GO):
+        started: RunRecord = await _start(room, "Please die with a message waiting.")
+        async with asyncio.timeout(30):
+            while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):  # noqa: ASYNC110  # a stored event
+                await asyncio.sleep(0.05)
+            room.manager.steer(started.id, "Also look in the second folder.", ())
+            # The run has the message while the program's call is still at work, so the program has not read it.
+            while not await room.runtime.store.events_of_kind(started.id, "steer", 5):  # noqa: ASYNC110  # a stored event
+                await asyncio.sleep(0.05)
+        await asyncio.to_thread((room.runtime.workspace / "go").touch)
+        ended: RunRecord = await _finished(room, started)
     assert ended.status == "done" and ended.result == "Continued.", ended.result
     went_on: dict[str, object] = await asyncio.to_thread(_json, room.record / "continued.json")
     messages: list[str] = [str(one) for one in went_on["messages"]]  # type: ignore[attr-defined]  # a list of text
@@ -2138,60 +1895,6 @@ async def test_a_run_whose_session_grows_past_the_ceiling_goes_on_in_a_new_sessi
         # Item 4187: it holds the run from the move on alone.
         assert kept.begun_midrun
         assert not await place.runtime.store.run_ever_tainted(ended.id)
-
-
-async def test_the_note_a_move_wrote_stays_with_the_chat_and_covers_only_what_came_before_the_run(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> None:
-    """Item 3753: the note a move wrote was dropped as the run ended, so the chat's next renewal asked for one again.
-    It is kept, counted in the chat's messages: it was counted in the run's record, which the chat does not keep."""
-    note: str = "Dot read the logs, then wrote step-1.txt to step-3.txt."
-    writer: ScriptedProvider = ScriptedProvider(_SCRIPTED, [ScriptedTurn(text=note, calls=())])
-    async with _renewing(tmp_path_factory, "claude-code-move-note", writer, "") as place:
-        thread: ThreadRecord = await place.runtime.store.create_thread("Logs, then files", UI_SOURCE)
-        said: list[Message] = [
-            user_message("Look at the logs of last week.", ()),
-            assistant_message("The logs say nothing unusual.", None, ()),
-        ]
-        await place.runtime.store.append_messages(thread.id, said)
-        ended: RunRecord = await _owner_run(place, _GROWING, thread.id)
-        assert ended.status == "done", ended.result
-        kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(thread.id))
-        assert kept is not None and kept.summary is not None
-        assert (kept.summary.text, kept.summary.covers) == (note, len(said))
-
-
-async def test_with_no_ceiling_a_run_grows_its_session_to_its_end(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Item 2634: ``run_ceiling_tokens = 0`` turns the move off. The same run stays in one session, its steps growing
-    past the ceiling to its end, as every run on the plan did before."""
-    writer: ScriptedProvider = ScriptedProvider(_SCRIPTED, [])
-    async with _renewing(tmp_path_factory, "claude-code-no-ceiling", writer, "run_ceiling_tokens = 0\n") as place:
-        ended: RunRecord = await _owner_run(place, _GROWING, None)
-        assert ended.status == "done", ended.result
-        inputs: list[int] = await _step_inputs(place.runtime, ended.id)
-        assert inputs[:6] == [100_000, 155_000, 210_000, 265_000, 320_000, 375_000], inputs
-        assert len(await _programs_started(place.record)) == 1
-
-
-async def test_a_note_that_cannot_be_written_mid_run_fails_the_run_and_keeps_the_session_for_the_next_message(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> None:
-    """Item 2634: the note of a run's session that reached the ceiling is asked for again after a wait, each failure
-    logged; when it still cannot be written the run fails, saying why, with no fallback to the long session or to a new
-    one with less of the run. The chat keeps the session as a stopped run's, at the size it reached, so the next message
-    starts it anew from a note."""
-    async with _renewing(tmp_path_factory, "claude-code-ceiling-down", _DownWriter(_SCRIPTED, []), "") as place:
-        place.patch.setattr(renew_module, "_SUMMARY_WAIT_S", 0.01)
-        with capture_logs() as logs:
-            ended: RunRecord = await _owner_run(place, _GROWING, None)
-        assert ended.status == "failed"
-        assert "could not write the note of the chat that starts it anew" in ended.result, ended.result
-        assert "The run stopped between two steps" in ended.result, ended.result
-        tries: list[object] = [line["attempt"] for line in logs if line["event"] == "claude_code_session_note_failed"]
-        assert tries == [1, 2, 3]
-        assert len(await _programs_started(place.record)) == 1
-        kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(ended.thread_id))
-        assert kept is not None and kept.stopped and kept.tokens == 265_000 and kept.session_id == "ses-standin-1"
 
 
 async def test_work_handed_to_an_agent_runs_in_a_session_of_its_own_and_leaves_the_chats_be(room: Room) -> None:

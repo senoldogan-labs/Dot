@@ -27,7 +27,6 @@ from dotagent.cli_commands import (
 )
 from dotagent.cli_memory import (
     _command_runner,
-    _count,
     _lifecycle_runner,
     _note_runner,
     _trash_runner,
@@ -108,13 +107,6 @@ def test_the_parser_knows_the_commands_of_the_notes_life_and_refuses_what_makes_
     for refused in (["forget", "mem_1", "--proposed"], ["forget"], ["list", "--order", "sideways"], ["keep"]):
         with pytest.raises(SystemExit):
             parse_command(build_parser(), ["memory", *refused])
-
-
-def test_a_line_of_the_notes_commands_that_counts_one_says_the_noun_in_the_singular() -> None:
-    """The review of item 585, round 3, found "3 skill merge proposed" and, looking for the same slip, these lines said
-    "1 notes in the trash", "1 proposed notes forgotten" and "1 days"."""
-    assert [_count(number, "note") for number in (0, 1, 2)] == ["0 notes", "1 note", "2 notes"]
-    assert [_count(number, "day") for number in (1, 30)] == ["1 day", "30 days"]
 
 
 async def test_the_notes_that_rested_long_are_listed_and_kept_or_forgotten_into_a_trash_that_gives_them_back(

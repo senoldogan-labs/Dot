@@ -51,11 +51,12 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `Fixes-main-red:` pull request with a `Local-checks:` line merges without its own full CI (`scripts/fast_lane.py`
   says when). After a merge, look at main's run of the gate before the next one, and never cancel it: a pull request
   runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
-  files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads and
-  Dot Pair's when it changes `pair/` (the gate's `engine` job, items 2971 and 4110, each package's steps only
-  for its own selection; the night's `ios.yml` whole run runs Dot Pair's too; on an Intel Mac of GitHub's,
-  as is the iPhone build, since its Apple silicon ones run out, item 3936; a push to `main`, which holds no merge, builds on those and leaves the Intel ones to the pull
-  requests, item 4034), and no browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
+  files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads,
+  DotLook's when it changes `ios/DotLook/` and Dot Pair's when it changes `pair/` (the gate's `engine` job, items 2971,
+  4110 and 4239, each package's steps only for its own selection; the night's `ios.yml` whole run runs Dot Pair's too;
+  on an Intel Mac of GitHub's, as is the iPhone build, a push's to `main` too, since its Apple silicon ones run out,
+  items 3936 and 4239), and no
+  browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke
   runs are the two UI workflows' own, above, outside the gate). It runs only the unit and smoke test files its
   change can reach (item 2740, `scripts/test_impact.py`): those whose tests ran code of, or read, a changed file in
   main's last full run, which the gate records and keeps as a map in the Actions cache only when that run succeeded
@@ -82,8 +83,10 @@ A guard that fails says what to do; its message is the rule. What no check holds
   macOS smoke job prepares bundled browsers only for full runs. Pull requests run the native offline selection
   without downloading browsers, on an Intel Mac of GitHub's (item 3939), whose locked environment `intel-cache.yml`
   keeps in the Actions cache (item 3945); a pull request's job ends after 25 minutes, and a test that goes on for five
-  prints where it stands (item 4034). The night runs on Apple silicon, with the unit tests that need macOS and
-  `dotx eval check`, which main's push runs on Intel. The smoke tests that open a voice session of Talk to Dot skip
+  prints where it stands (item 4034). The night runs on Apple silicon, with the unit tests that need macOS, which
+  main's push runs on Intel; with those that need of macOS only the way its kernel names a path, which every pull
+  request runs on Linux with a stand-in (`KERNEL_PATHS` in `tests/unit/conftest.py`, item 4239); and with
+  `dotx eval check`, which no push to main runs. The smoke tests that open a voice session of Talk to Dot skip
   themselves on an Intel Mac, which the voice has no build for; Linux and the night run them. Tests that launch a
   browser carry the `browser` mark and run in `browser.yml`.
   The repository variable `DOT_MACS` says whether jobs ask for Dot's own Macs (item 3865). While it is `true`, the

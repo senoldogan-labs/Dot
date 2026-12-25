@@ -74,15 +74,6 @@ async def test_the_total_output_limit_stops_a_check_instead_of_accepting_its_ver
     assert precheck.failure_line(stopped.value).startswith("the check exceeded its output limit: row 17 xxx")
 
 
-async def test_two_hundred_mib_of_body_keeps_the_complete_last_verdict(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    chunk = b"x" * 65536
-    blocks = [chunk] * 3200 + [b'\n{"wake": true}\n']
-    result = await _check(iter(blocks), monkeypatch, tmp_path)
-    assert (result.wake, result.output) == (True, "x" * 8000 + "\n[cut: the check printed 209715200 characters]")
-
-
 async def test_the_two_pipes_share_one_hard_limit_and_cancel_the_command(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

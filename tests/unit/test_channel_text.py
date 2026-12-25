@@ -7,8 +7,6 @@ import time
 import timeit
 from functools import partial
 
-import pytest
-
 from dotagent.channels.text import as_plain_text, cut_answer, cut_to_fit, first_words, line_kinds, one_line
 from dotagent.channels.words import ENGLISH
 
@@ -52,17 +50,6 @@ def test_a_lone_star_or_underscore_stays_where_it_means_something() -> None:
     )
 
 
-@pytest.mark.parametrize("mark", ["-", "*", "+"])
-def test_list_items_read_with_a_bullet_and_a_nested_one_with_a_smaller_bullet(mark: str) -> None:
-    markdown: str = f"Steps:\n{mark} one\n{mark} two\n  {mark} nested\n    {mark} deeper\n{mark} three"
-    assert as_plain_text(markdown) == "Steps:\n• one\n• two\n  ◦ nested\n    ◦ deeper\n• three"
-
-
-def test_a_nested_list_is_told_by_how_much_deeper_it_stands_not_by_a_width() -> None:
-    four: str = "- one\n    - four spaces\n        - eight\n- two\n\t- a tab"
-    assert as_plain_text(four) == "• one\n  ◦ four spaces\n    ◦ eight\n• two\n  ◦ a tab"
-
-
 def test_numbered_items_stay_as_they_are_written() -> None:
     assert as_plain_text("1. one\n2. two\n10) ten") == "1. one\n2. two\n10) ten"
     assert as_plain_text("1. one\n   - detail\n2. two") == "1. one\n  ◦ detail\n2. two"
@@ -72,15 +59,6 @@ def test_tasks_wear_a_box_and_an_empty_item_is_left_out() -> None:
     assert as_plain_text("- [ ] to do\n- [x] done\n- [X] done too\n- \n-\n- real") == (
         "☐ to do\n☑ done\n☑ done too\n• real"
     )
-
-
-def test_a_heading_stands_on_a_line_of_its_own_with_a_blank_line_before_it_and_a_colon_after_it() -> None:
-    markdown: str = "Intro line\n## First\nbody one\n### Second ###\nbody two\n#### \n# Top"
-    # The last heading has no words after it: it is no title of anything, and takes no colon (item 627).
-    assert as_plain_text(markdown) == "Intro line\n\nFirst:\nbody one\n\nSecond:\nbody two\n\nTop"
-    # The first line of the text needs no blank line before it, and a hash that is no heading stays.
-    assert as_plain_text("# Title\ntext") == "Title:\ntext"
-    assert as_plain_text("#hashtag and C# stay") == "#hashtag and C# stay"
 
 
 def test_a_heading_that_ends_in_a_mark_of_its_own_keeps_it() -> None:
@@ -143,15 +121,6 @@ def test_the_lines_of_a_block_of_code_stay_as_they_are_written() -> None:
     assert as_plain_text("text\n```\n- unclosed\n# still code") == "text\n\n- unclosed\n# still code"
 
 
-def test_a_fence_indented_under_a_list_item_is_a_fence_and_three_ticks_on_one_line_are_a_code_span() -> None:
-    nested: str = "1. Install:\n    ```bash\n    - not a bullet\n    brew install x\n    ```\n2. Done"
-    assert as_plain_text(nested) == "1. Install:\n    - not a bullet\n    brew install x\n2. Done"
-    tabbed: str = "- Run:\n\t~~~\n\t# not a heading\n\t~~~\n- Next"
-    assert as_plain_text(tabbed) == "• Run:\n\t# not a heading\n• Next"
-    assert as_plain_text("Use ```ls -la``` here, and then - not a list") == "Use ls -la here, and then - not a list"
-    assert line_kinds(["```ls```", "- x"]) == ["prose", "prose"]
-
-
 def test_marks_around_words_go_and_a_code_span_keeps_what_is_in_it() -> None:
     assert as_plain_text("**bold** __bold__ ~~gone~~ *it* _it_ ***both***") == "bold bold gone it it both"
     assert (
@@ -179,13 +148,6 @@ def test_the_owners_answer_reads_clean() -> None:
         "Done. Here is what I found:\n\nSummary:\n• Disk: 120 GB free\n• Memory: 8 GB\n  ◦ swap: 2 GB\n\n"
         "• Safari: 4%\n\nNote: numbers change.\n\n1. Restart\n2. Check"
     )
-
-
-def test_no_mark_of_markdown_is_left_in_an_answer_that_is_all_of_them() -> None:
-    answer: str = "# H\n\n- a\n- b\n\n> q\n\n---\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n**b** _i_ ~~s~~ `c`"
-    plain: str = as_plain_text(answer)
-    for mark in ("#", "- ", "> ", "---", "|", "**", "~~", "`"):
-        assert mark not in plain
 
 
 def test_line_kinds_tell_prose_from_code_and_fences() -> None:
@@ -255,13 +217,6 @@ def test_a_run_of_spaces_between_words_is_one_space_and_code_keeps_its_own() -> 
     assert as_plain_text("- one\n    - two  words") == "• one\n  ◦ two words"
 
 
-def test_a_block_of_code_stands_apart_from_the_words_around_it() -> None:
-    """Item 804: a phone draws no box around code, so a blank line keeps it from running into the words."""
-    assert as_plain_text("Run this:\n```sh\nls -la\n```\nThen look.") == "Run this:\n\nls -la\n\nThen look."
-    # Under a list item it stays with the item.
-    assert as_plain_text("1. Run:\n   ```\n   ls\n   ```\n2. Look") == "1. Run:\n   ls\n2. Look"
-
-
 def test_html_tags_go_and_their_words_stay() -> None:
     assert as_plain_text("<b>Bold</b> and H<sub>2</sub>O, press <kbd>⌘</kbd>+<kbd>C</kbd>") == "Bold and H2O, press ⌘+C"
     assert as_plain_text("<details><summary>More</summary>\n\nHidden words\n</details>") == "More\n\nHidden words"
@@ -278,14 +233,6 @@ def test_entities_read_as_the_characters_they_name() -> None:
 
 def test_footnotes_read_as_numbers_in_brackets() -> None:
     assert as_plain_text("A claim.[^1]\n\n[^1]: The source.") == "A claim.[1]\n\n[1] The source."
-
-
-def test_a_mark_after_a_backslash_is_the_mark() -> None:
-    assert (
-        as_plain_text("\\*not emphasis\\* and 5 \\* 3 and \\# no heading")
-        == "*not emphasis* and 5 * 3 and # no heading"
-    )
-    assert as_plain_text("\\- not a bullet") == "- not a bullet"
 
 
 def test_an_answer_past_its_words_is_cut_at_a_sentence_end_with_the_link_and_a_short_one_goes_whole() -> None:

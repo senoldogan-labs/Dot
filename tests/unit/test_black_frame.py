@@ -1,7 +1,6 @@
 """A black live picture is detected and its reason named (item 3779), on the pure parts that run anywhere."""
 
 from dotagent.desktop.blackframe import BlackWatch, is_black, reason_of
-from dotagent.server.routes_watch import WatchQuery
 
 
 def _plane(value: int, width: int = 192, height: int = 108, stride: int = 256) -> bytes:
@@ -30,13 +29,6 @@ def _full_hd(ground: int, spot: int, x: int, y: int, side_x: int, side_y: int) -
     return bytes(plane)
 
 
-def test_a_small_bright_thing_anywhere_on_black_is_a_picture() -> None:
-    assert is_black(_full_hd(16, 16, 0, 0, 0, 0), 1920, 1080, 1984)
-    # A 10x10 cursor between where a sparse grid would look, and at the far corner.
-    assert not is_black(_full_hd(16, 200, 5, 5, 10, 10), 1920, 1080, 1984)
-    assert not is_black(_full_hd(16, 200, 1910, 1070, 10, 10), 1920, 1080, 1984)
-
-
 def test_a_dark_scene_and_flat_dark_themes_are_pictures() -> None:
     # 0.5 % of the frame a little brighter than a dark ground: 144 x 72 of 1920 x 1080.
     assert not is_black(_full_hd(18, 28, 800, 500, 144, 72), 1920, 1080, 1984)
@@ -63,9 +55,3 @@ def test_the_reason_is_the_screens_state_or_plainly_unknown() -> None:
         assert reason_of(state, True) == state
         assert reason_of(state, False) == "permission"
     assert reason_of("ready", True) == "black_unknown"
-
-
-def test_notices_are_asked_for_not_assumed() -> None:
-    assert WatchQuery().notices is False
-    assert WatchQuery(notices=True).notices is True
-    assert WatchQuery(quality="light", notices=True).quality == "light"

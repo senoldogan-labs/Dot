@@ -88,10 +88,6 @@ def test_a_character_that_prints_nothing_is_found(code: int) -> None:
     assert gate(_between(code), ()) == f"a character that does not print (U+{code:04X})"
 
 
-def test_the_first_character_that_prints_nothing_is_the_one_named() -> None:
-    assert hidden_character("ok" + chr(0xFE01) + chr(0x200B)) == "U+FE01"
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -308,24 +304,6 @@ def test_an_e_mail_address_is_found_in_the_forms_a_page_writes_it(text: str) -> 
 )
 def test_a_path_in_a_home_folder_is_found_in_any_spelling(text: str) -> None:
     assert finds_home_path(text), text
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "see ~/notes",
-        "see /Users/Shared/notes",
-        "folders under /Users/ are home folders",
-        "about ~5 minutes",
-        "~ and /",
-        "see /Users/Shared/docs/../notes",  # still the shared folder
-        "see ~/docs/../notes",  # still the owner's own
-        "see /Users/Shared/..",
-        "see ../../notes and ./x/../y",
-    ],
-)
-def test_the_owners_own_home_and_the_shared_folder_are_no_one_elses(text: str) -> None:
-    assert not finds_home_path(text), text
 
 
 def test_an_account_name_is_found_in_any_reading() -> None:

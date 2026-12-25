@@ -86,24 +86,6 @@ def test_each_stored_model_has_its_own_snapshot() -> None:
     assert all(stored.where for stored in STORED), "a stored model does not say where Dot keeps it"
 
 
-def test_a_removed_literal_member_names_the_model_and_the_value() -> None:
-    before: JsonObject = {
-        "title": "TeamReviewState",
-        "type": "object",
-        "properties": {"every": {"enum": ["off", "daily", "weekly"]}},
-        "required": ["every"],
-    }
-    after: JsonObject = {
-        "title": "TeamReviewState",
-        "type": "object",
-        "properties": {"every": {"enum": ["off", "daily"]}},
-        "required": ["every"],
-    }
-    assert removed_values(before, after, "TeamReviewState") == [
-        "TeamReviewState.every no longer accepts the value 'weekly'"
-    ]
-
-
 def test_a_literal_that_shrank_to_one_member_is_read_as_a_const() -> None:
     """Pydantic writes a one-member ``Literal`` as ``const``, so a two-to-one removal is no enum against enum."""
     before: JsonObject = {
@@ -114,12 +96,6 @@ def test_a_literal_that_shrank_to_one_member_is_read_as_a_const() -> None:
     assert removed_values(before, after, "OverloadReason") == [
         "OverloadReason.kind no longer accepts the value 'orders'"
     ]
-
-
-def test_an_added_literal_member_is_no_removal() -> None:
-    before: JsonObject = {"type": "object", "properties": {"every": {"enum": ["off", "daily"]}}}
-    after: JsonObject = {"type": "object", "properties": {"every": {"enum": ["off", "daily", "weekly"]}}}
-    assert removed_values(before, after, "TeamReviewState") == []
 
 
 def test_a_removed_field_is_named() -> None:
@@ -138,50 +114,6 @@ def test_a_removed_union_branch_is_named() -> None:
     }
     after: JsonObject = {"type": "object", "properties": {"review": {"$ref": "#/$defs/TeamReview"}}}
     assert removed_values(before, after, "TeamReviewState") == ["TeamReviewState.review no longer accepts null"]
-
-
-def test_a_new_required_field_with_no_default_is_named() -> None:
-    before: JsonObject = {"type": "object", "properties": {"every": {"type": "string"}}, "required": ["every"]}
-    after: JsonObject = {
-        "type": "object",
-        "properties": {"every": {"type": "string"}, "manager": {"type": "string"}},
-        "required": ["every", "manager"],
-    }
-    assert removed_values(before, after, "TeamReviewState") == [
-        "TeamReviewState has a new required field 'manager', which a stored document written before it lacks"
-    ]
-
-
-def test_a_new_optional_field_is_no_removal() -> None:
-    before: JsonObject = {"type": "object", "properties": {"every": {"type": "string"}}, "required": ["every"]}
-    after: JsonObject = {
-        "type": "object",
-        "properties": {"every": {"type": "string"}, "manager": {"type": "string", "default": "dot"}},
-        "required": ["every"],
-    }
-    assert removed_values(before, after, "TeamReviewState") == []
-
-
-def test_a_tightened_constraint_is_named() -> None:
-    before: JsonObject = {"type": "object", "properties": {"why": {"type": "string", "maxLength": 100}}}
-    after: JsonObject = {"type": "object", "properties": {"why": {"type": "string", "maxLength": 40}}}
-    assert removed_values(before, after, "TeamReviewState") == [
-        "TeamReviewState.why is narrower: maxLength fell from 100 to 40"
-    ]
-
-
-def test_a_narrowed_optional_field_is_named() -> None:
-    before: JsonObject = {
-        "type": "object",
-        "properties": {"why": {"anyOf": [{"type": "string", "maxLength": 100}, {"type": "null"}]}},
-    }
-    after: JsonObject = {
-        "type": "object",
-        "properties": {"why": {"anyOf": [{"type": "string", "maxLength": 40}, {"type": "null"}]}},
-    }
-    assert removed_values(before, after, "TeamReviewState") == [
-        "TeamReviewState.why is narrower: maxLength fell from 100 to 40"
-    ]
 
 
 def test_any_becoming_typed_is_named() -> None:

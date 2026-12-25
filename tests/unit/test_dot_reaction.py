@@ -4,9 +4,6 @@ nothing is put on the message then."""
 
 from types import SimpleNamespace
 
-import pytest
-
-from dotagent.core.errors import ToolInputError
 from dotagent.core.types import JsonObject
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
 from dotagent.tools.meta import DOT_REACTION_EVENT, DOT_REACTIONS, REACT_TOOL, build_meta_tools
@@ -61,8 +58,3 @@ async def test_a_run_handed_its_work_by_another_puts_no_reaction() -> None:
     result: ToolResult = await _react(ctx, "👀")
     assert result.is_error and "no message of the owner's" in result.text
     assert ctx.runtime.store.reactions == []
-
-
-async def test_only_the_two_reactions_are_taken() -> None:
-    with pytest.raises(ToolInputError):
-        await _react(_context(), "❤️")

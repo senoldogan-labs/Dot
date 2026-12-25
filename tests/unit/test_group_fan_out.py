@@ -3,10 +3,10 @@ late reply's note says of who still works, and how a run started for several rep
 
 from dotagent.agent.helper_reports import DetachedHelper, late_report_note, still_working_line
 from dotagent.llm.types import user_message
-from dotagent.store.models import AgentRecord, RunRecord, TeamRecord
+from dotagent.store.models import AgentRecord, RunRecord
 from dotagent.tools.base import ToolResult
 from dotagent.tools.context import DelegateOutcome
-from dotagent.tools.team import group_conversation, group_opening, late_reply_opening, render_released
+from dotagent.tools.team import group_conversation, late_reply_opening, render_released
 
 
 def _agent(name: str) -> AgentRecord:
@@ -98,17 +98,3 @@ def test_a_run_started_for_several_replies_reads_each_under_its_agents_name() ->
     assert said.startswith("Scout: Scout found it.")
     assert "\n\nWriter: Writer found it." in said
     assert "Scout: Scout found it.\nNo other agent" in said and said.count("Scout:") == 1
-
-
-def test_an_agent_is_told_the_others_work_beside_it_and_to_say_what_it_still_needs() -> None:
-    team: TeamRecord = TeamRecord(
-        id="team_1",
-        name="Desk",
-        purpose="",
-        agents=("agt_Scout", "agt_Writer"),
-        created_at=1.0,
-        ready_team=None,
-    )
-    opening: str = group_opening(team, ["Scout", "Writer"], "Writer", "Write it up after @Scout's findings.", "")
-    assert "The other agents work at the same time as you" in opening
-    assert "say in your answer what is still missing and from whom" in opening

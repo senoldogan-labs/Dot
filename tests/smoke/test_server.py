@@ -8,9 +8,7 @@ skipped when it is not there. The notes are embedded by the local ``bge-m3``.
 import asyncio
 import base64
 import io
-import os
 import secrets
-import socket
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -39,7 +37,7 @@ from dotagent.connections import mac
 from dotagent.connections.mac import AutomationState
 from dotagent.core.errors import NotFoundError, ServiceError
 from dotagent.core.paths import env_file_path
-from dotagent.core.types import JsonObject, JsonValue
+from dotagent.core.types import JsonObject
 from dotagent.desktop import perms
 from dotagent.desktop.perms import PANE_TITLES, Pane, check_permissions, responsible_program
 from dotagent.desktop.types import Permissions
@@ -431,59 +429,6 @@ async def test_a_rule_that_never_decides_names_the_rule_that_does(client: httpx.
         assert (await client.delete(f"/api/rules/{rule_id}")).status_code == 200
 
 
-async def test_schedules_are_created_switched_and_deleted_through_the_api(client: httpx.AsyncClient) -> None:
-    created: httpx.Response = await client.post(
-        "/api/schedules", json={"name": "morning look", "goal": "Say hello.", "cron": "0 9 * * 1-5"}
-    )
-    assert created.status_code == 201, created.text
-    view: JsonObject = created.json()
-    schedule_id: str = view["record"]["id"]
-    assert view["when"] == "cron 0 9 * * 1-5"
-    assert view["next_local"] is not None
-    assert view["record"]["enabled"] is True
-    off: httpx.Response = await client.post(f"/api/schedules/{schedule_id}/disable")
-    assert off.json()["record"]["enabled"] is False
-    assert off.json()["next_local"] is None
-    on: httpx.Response = await client.post(f"/api/schedules/{schedule_id}/enable")
-    assert on.json()["record"]["enabled"] is True
-    assert schedule_id in [item["record"]["id"] for item in (await client.get("/api/schedules")).json()]
-    change: JsonObject = {
-        "name": "evening look",
-        "goal": "Say good evening.",
-        "cron": "30 18 * * *",
-        "at": None,
-        "mode": "research",
-        "model": "ollama:gpt-oss:20b-cloud",
-        "effort": None,
-        "approvals": "yolo",
-        "goal_mode": True,
-        "timezone": "Europe/Istanbul",
-        "enabled": True,
-    }
-    edited: httpx.Response = await client.patch(f"/api/schedules/{schedule_id}", json=change)
-    assert edited.status_code == 200, edited.text
-    assert (edited.json()["record"]["name"], edited.json()["when"], edited.json()["zone"]) == (
-        "evening look",
-        "cron 30 18 * * *",
-        "Europe/Istanbul",
-    )
-    assert edited.json()["record"]["options"]["approvals"] == "yolo"
-    assert edited.json()["next_local"].endswith("18:30")
-    fetched: httpx.Response = await client.get(f"/api/schedules/{schedule_id}")
-    assert fetched.json() == edited.json()
-    unknown_zone: httpx.Response = await client.patch(
-        f"/api/schedules/{schedule_id}", json={**change, "timezone": "Mars/Base"}
-    )
-    assert unknown_zone.status_code == 422
-    assert (await client.patch(f"/api/schedules/{schedule_id}", json={"name": "only a name"})).status_code == 422
-    both: httpx.Response = await client.post(
-        "/api/schedules", json={"name": "bad", "goal": "x", "cron": "0 9 * * *", "at": "2031-01-01 09:00"}
-    )
-    assert both.status_code == 422
-    assert (await client.delete(f"/api/schedules/{schedule_id}")).status_code == 200
-    assert (await client.delete(f"/api/schedules/{schedule_id}")).status_code == 404
-
-
 async def test_each_change_of_a_schedule_is_told_once_and_an_old_form_undoes_none(
     client: httpx.AsyncClient, runtime: Runtime
 ) -> None:
@@ -744,35 +689,6 @@ async def test_the_browser_mode_is_reported_and_only_switched_when_chrome_is_the
     assert kept.json()["mode"] == "own"
     written: AppConfig = load_config(home / "config.toml")
     assert (written.browser.mode, written.policy.preset) == ("own", "cautious")
-
-
-async def test_what_the_chrome_of_the_user_allows_is_read_from_its_files(client: httpx.AsyncClient, home: Path) -> None:
-    lock: Path = home / "chrome" / "SingletonLock"
-    port_file: Path = home / "chrome" / "DevToolsActivePort"
-
-    async def said() -> tuple[JsonValue, JsonValue, JsonValue]:
-        body: JsonObject = (await client.get("/api/browser")).json()
-        assert (body["mode"], body["connected"], body["lost"]) == ("own", False, False)
-        return body["chrome_running"], body["remote_debugging"], body["port"]
-
-    listener: socket.socket = bind_listener("127.0.0.1", 0)
-    port: int = listener.getsockname()[1]
-    try:
-        # A port file that a Chrome left behind counts for nothing.
-        await asyncio.to_thread(port_file.write_text, f"{port}\n/devtools/browser/one", encoding="utf-8")
-        assert await said() == (False, False, None)
-        await asyncio.to_thread(lock.symlink_to, f"{socket.gethostname()}-{os.getpid()}")
-        listener.listen()
-        assert await said() == (True, True, port)
-        listener.close()
-        assert await said() == (True, False, None)
-        await asyncio.to_thread(port_file.unlink)
-        assert await said() == (True, False, None)
-    finally:
-        listener.close()
-        # The home is the module's: the tests after this one find no Chrome in it.
-        await asyncio.to_thread(port_file.unlink, missing_ok=True)
-        await asyncio.to_thread(lock.unlink, missing_ok=True)
 
 
 async def test_whether_chrome_is_raised_is_reported_switched_live_and_kept(

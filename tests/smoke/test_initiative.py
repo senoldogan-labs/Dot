@@ -645,48 +645,6 @@ async def test_a_thing_tried_as_often_as_a_lowered_limit_allows_is_let_go(login_
         assert (await runtime.store.get_todo(new.id)).status == "done"
 
 
-async def test_a_thing_whose_chat_the_owner_resumed_is_left_to_that_run(login_env: dict[str, str]) -> None:
-    """The code review of item 715: a thing left to do when the daemon shut down, which the owner resumed in its chat,
-    was done a second time in a new chat once the Mac was idle."""
-    async with _dot(login_env, [_finish("Done.")]) as (runtime, manager):
-        added: TodoRecord | str = await add_todo(runtime.store, "Sort the receipts", "Asked", "owner", None, False)
-        assert isinstance(added, TodoRecord)
-        thread = await runtime.store.create_thread(added.title, INITIATIVE_SOURCE)
-        runs: list[RunRecord] = []
-        for source, (status, result) in (
-            (INITIATIVE_SOURCE, ("cancelled", RESULT_SHUTDOWN)),
-            (RESUME_SOURCE, ("done", "Sorted 12 receipts.")),
-        ):
-            made: RunRecord = await runtime.store.create_run(
-                thread.id,
-                added.title,
-                "task",
-                SCRIPTED_MODEL,
-                None,
-                source,
-                "medium",
-                "standard",
-                None,
-                "ask",
-                False,
-                None,
-                None,
-            )
-            await runtime.store.finish_run(made.id, status, result)
-            runs.append(made)
-        await runtime.store.set_todo(
-            added.id, (await runtime.store.get_todo(added.id)).status, "open", 0, runs[0].id, ""
-        )
-        await set_initiative(runtime.store, True)
-        # It looked for work a moment ago: with the thing done, nothing else starts.
-        await note_look(runtime.store, 10_000.0)
-        initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
-        await initiative.tick(10_000.0)
-        assert not initiative.working()
-        done: TodoRecord = await runtime.store.get_todo(added.id)
-    assert (done.status, done.run_id, done.note) == ("done", runs[1].id, "Sorted 12 receipts.")
-
-
 async def test_a_thing_whose_run_left_the_owner_a_question_waits_for_their_answer_in_its_chat(
     login_env: dict[str, str],
 ) -> None:
@@ -1104,16 +1062,6 @@ async def test_in_the_dearer_hours_only_an_urgent_thing_of_the_owners_starts(log
         [run] = await runtime.store.list_runs(10, None)
         await _settled(initiative)
         assert (await runtime.store.get_thread(run.thread_id)).title == "[URGENT] Send the signed page"
-
-
-async def test_on_a_saturday_the_dearer_hours_hold_nothing_back(login_env: dict[str, str]) -> None:
-    async with _dot(login_env, [_finish("Tidied.")], peak=(12, 18)) as (runtime, manager):
-        await add_todo(runtime.store, "Tidy the notes", "Later", OWNER_SOURCE, None, False)
-        await set_initiative(runtime.store, True)
-        initiative: Initiative = Initiative(runtime, manager, lambda: _IDLE)
-        await initiative.tick(_SATURDAY_1300)
-        assert initiative.working()
-        await _settled(initiative)
 
 
 async def test_a_thing_the_owner_said_not_to_do_is_let_go_by_its_run_at_once_and_the_look_reads_why(

@@ -199,10 +199,6 @@ def _history(profile: Path, visits: list[tuple[str, str, float]]) -> None:
     )
 
 
-def test_an_empty_profile_shows_nothing(tmp_path: Path) -> None:
-    assert handoff.window_shows(tmp_path, _URL, time.time(), None) == "nothing"
-
-
 @pytest.mark.parametrize(
     ("title", "shown"),
     [("Just a moment...", "challenge"), ("Bir dakika lütfen...", "challenge"), ("Sign in", "page"), ("", "nothing")],

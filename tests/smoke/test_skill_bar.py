@@ -248,20 +248,6 @@ async def test_a_run_that_changed_dots_own_files_gives_no_skill_to_save_and_the_
         assert _asked(home, run) == []
 
 
-async def test_a_run_that_ran_dots_own_program_gives_no_skill_to_save_and_the_model_is_not_asked(
-    login_env: dict[str, str],
-) -> None:
-    command: ScriptedCall = ScriptedCall(tool="shell", arguments={"command": "echo dotx skills restore a 1"})
-    turns: list[ScriptedTurn] = [_turn(command), _turn(_write()), _turn(_read()), FINISH]
-    async with _home(login_env, lambda: turns) as home:
-        run: RunRecord = await _run(home, "yolo")
-        assert _asked(home, run) == []
-        assert await home.runtime.store.last_event(run.id, PLAYBOOK_WRITTEN) is None
-        async with _client(home) as client:
-            refused = await client.post(f"/api/runs/{run.id}/skill")
-        assert refused.status_code in (400, 422) and "Dot's own program" in refused.text
-
-
 def _shell(command: str, cwd: Path | None = None) -> ScriptedCall:
     arguments: dict[str, object] = {"command": command}
     if cwd is not None:

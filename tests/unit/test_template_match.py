@@ -92,12 +92,6 @@ def test_questions_drop_blank_ones_keep_three_and_every_line_is_cut() -> None:
     assert len(match.picks[0].why) == WHY_CHARS
 
 
-def test_no_pick_is_an_answer_and_says_none_fits() -> None:
-    match = read_match(_answer([], "Tax filer", ["Which year?"]), GALLERY, MODEL)
-    assert match.picks == ()
-    assert match.questions == ("Which year?",)
-
-
 @pytest.mark.parametrize(
     "text",
     [

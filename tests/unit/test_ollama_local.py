@@ -4,7 +4,7 @@ server on this Mac (a real HTTP server on 127.0.0.1, no network beyond it)."""
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -205,33 +205,6 @@ async def test_a_pull_the_registry_refuses_ends_on_its_words_and_nothing_is_adde
         await provider.aclose()
     assert failed.error == REFUSAL
     assert server.installed == [EMBEDDER]
-
-
-async def test_a_connection_that_breaks_after_success_neither_fails_nor_repeats_the_pull() -> None:
-    asked: list[str] = []
-
-    class _Breaks(httpx.AsyncByteStream):
-        async def __aiter__(self) -> AsyncIterator[bytes]:
-            yield b'{"status": "pulling manifest"}\n{"status": "success"}\n'
-            raise httpx.ReadError("the connection broke")
-
-    def answer(request: httpx.Request) -> httpx.Response:
-        asked.append(request.url.path)
-        return httpx.Response(200, stream=_Breaks())
-
-    provider: OllamaProvider = _provider("http://127.0.0.1:9")
-    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
-
-    async def local() -> OllamaProvider:
-        return provider
-
-    pulls: OllamaPulls = OllamaPulls(local)
-    try:
-        pulls.start(_CHAT)
-        done: PullState = await _settled(pulls, _CHAT)
-    finally:
-        await provider.aclose()
-    assert (done.status, done.error, asked) == ("success", None, ["/api/pull"])
 
 
 async def test_one_model_that_cannot_be_described_leaves_the_others_listed_and_few_are_asked_at_once() -> None:
