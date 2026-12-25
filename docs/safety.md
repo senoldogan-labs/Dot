@@ -1379,9 +1379,11 @@ checks hold for such a run, and neither asks you:
 - **A page script presses no control that pays** (item 2976), in every mode, `yolo` and free mode too: a script's
   press passes no payment's ask and no allowance, which bind to a named button of `browser_act`. Before a chat's
   script runs, Dot puts a guard into every document of the chat's tabs, their frames too, and from the first script on
-  among the init scripts of its browser context, so every document loaded after it has the guard from its start (a
-  frame or a window the script opens, the next page); a document keeps it for its life, and a script whose
-  `document.open()` erased it has it put back by the next. The guard listens, before the page's own listeners, for
+  among the init scripts of each such tab, so every document loaded after it has the guard from its start (a
+  frame and the next page; in Dot's own Chrome a window a script opens has it from its blank document, and its
+  opener wakes it as the loaded document arrives, before a handler the script added for that arrival); a document
+  keeps it for its life, and a script whose `document.open()`
+  erased its listeners has them put back as the call returns. The guard listens, before the page's own listeners, for
   the events a press is made of (a click, a pointer, mouse or touch press, a key) and for a form's submit. A press a
   script made (an event the page did not get from real input: `el.click()`, `dispatchEvent`, `requestSubmit()`) on a
   control whose label calls to pay as `browser_act` judges a click (the same words, carried to the page; an amount is
@@ -1399,13 +1401,29 @@ checks hold for such a run, and neither asks you:
   lower case, the Turkish dotted İ too. A script can still read such a page: a read pays nothing. What the guard
   cannot see, as no check of a script's text could either: a press that never reaches the window as an event (an
   element taken out of the page or moved into a document without the guard, `form.submit()`, the page's handler or its
-  API called directly), a press inside a closed shadow root (the window sees the event with its host as the target),
-  a `document.open()` inside a single script (it erases the guard's listeners, and they are put back only by the next
-  call of `browser_eval`, so a press later in the same script passes), a control renamed
+  API called directly), a press inside a closed shadow root (the window sees the event with its host as the target), a link a script presses while it is out of the page, whose click reaches no window,
+  a press in some windows of your own Chrome before Dot has taken them in (below), a press a window
+  opened at an address in Dot's own Chrome makes of its own before it has loaded (its own inline script, or one
+  waiting for the document to be read), a press an inline script makes in what `document.write`
+  wrote before the guard's listeners are put back as the call returns, a press a script makes in a window it opened
+  while that window's page still loads, when it looks for the button more often than every 10 ms, a control renamed
   before its press, and a document of another chat's tab that was open before the first script and that a script
   reaches by its window's name. A script runs with the page's whole power, so one that sets out to hide a payment
   can; the guard keeps an ordinary script, and what it leaves behind, from paying unasked. In your own Chrome
-  (`attach`) the guard is in the documents Dot's connection loads while it lasts, yours too; it stops no real press.
+  (`attach`) the guard is in Dot's tabs alone, never in yours (item 4050), and in a tab of Dot's only once a script
+  has run in the connection: before any script no tab of Dot's has it, so a page's own late submit after a press
+  you approved is not stopped; a tab taken in after the first script is given it as it is taken in, its current
+  document too, and a tab that does not answer is left without it until the next script, which fails until it is
+  in, while other chats work on. A window a script opens there (`window.open`, `document.open` with three arguments)
+  opens as it was asked for, and the page that opens it puts the guard into it before the script has it back and wakes
+  it as it loads its page, until Dot has taken the window in as a tab of the chat. In the moments before that a press
+  is not seen in a window that a link or a form opened, in a frame a script puts into the new window, or in a second
+  page a script sends it on to. A stopped press is told on a console the guard took before the page could silence it; a
+  page that silenced its console before the guard reached it is stopped untold. It stops no real press. A question a page of
+  yours asks waits for you in your own Chrome, with one exception: a question Chrome names no page for while a
+  popup of one of Dot's tabs is still loading and not yet reported as a page is answered by Dot, as a question
+  that popup raises is Dot's to answer, and a question your own popup raises in that same while is answered too,
+  a leave-site question apart.
 - The clipboard can hold a password you have just copied from your password manager. Outside a `yolo` run the sandbox
   refuses the clipboard's service to every process of a run (below), so no command, terminal session or AppleScript of a
   run can read it itself, whatever the line says; what another application does for a run is outside the sandbox (Apple

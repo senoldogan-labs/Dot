@@ -39,6 +39,7 @@ from dotagent.browser.keychain import KeychainMode, read_keychain_mode
 from dotagent.browser.login import chrome_arguments
 from dotagent.browser.look import PageLook
 from dotagent.browser.modes import adopt_mode, browser_data_dir
+from dotagent.browser.payment_guard import PAYMENT_GUARD_TELL
 from dotagent.browser.profile_lock import profile_holder_pid
 from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession, RenderedDocument, no_runs_at_work
@@ -72,12 +73,122 @@ _PAGES: dict[str, str] = {
     # Two tabs from one click: the Chrome of the user opens the first and blocks the second (item 342).
     "/two": """<!doctype html><title>Two</title>
 <button onclick="window.open('/popup'); window.open('/popup?second')">Open two</button><button>Stay</button>""",
+    # Pages of the user that ask a question once the test says so (item 4050), and tell the server the answer: a
+    # question Dot answered for the user is a beacon, one left standing is none.
+    "/ask-confirm": """<!doctype html><title>Ask</title><script>
+const waitAsk = async () => { while ((await (await fetch('/should-ask')).text()) !== 'yes')
+  await new Promise((done) => setTimeout(done, 50)); };
+waitAsk().then(async () => { await fetch('/answered?confirm=' + confirm('Delete this?')); });
+</script>""",
+    "/ask-prompt": """<!doctype html><title>Ask</title><script>
+const waitAsk = async () => { while ((await (await fetch('/should-ask')).text()) !== 'yes')
+  await new Promise((done) => setTimeout(done, 50)); };
+waitAsk().then(async () => { await fetch('/answered?prompt=' + prompt('Your name?')); });
+</script>""",
+    "/ask-leave": """<!doctype html><title>Ask</title><button>Stay</button><script>
+window.onbeforeunload = (event) => { event.preventDefault(); event.returnValue = ''; };
+const waitAsk = async () => { while ((await (await fetch('/should-ask')).text()) !== 'yes')
+  await new Promise((done) => setTimeout(done, 50)); };
+waitAsk().then(() => { location.assign('/other'); });
+</script>""",
+    "/ask-timer": """<!doctype html><title>Ask</title><script>
+setTimeout(async () => { await fetch('/answered?confirm=' + confirm('Delete this?')); }, 50);
+</script>""",
+    "/opens-ask": '<!doctype html><title>Opens</title><a href="/ask-timer" target="_blank">Ask</a>',
+    # A page of the user that, told to, reloads and then reports whether Dot's payment guard is in it (its marker or
+    # binding among the window's own names) and presses its own paying button as a page script does (item 4050).
+    "/guard-probe": """<!doctype html><title>Probe</title>
+<button onclick="fetch('/paid-foreign')">Pay now</button><script>
+const poll = async () => {
+  while (true) {
+    const state = await (await fetch('/should-ask')).text();
+    if (state === 'reload' && !sessionStorage.getItem('reloaded')) {
+      sessionStorage.setItem('reloaded', '1'); location.reload(); return;
+    }
+    if (state === 'probe') {
+      const keys = Object.getOwnPropertyNames(window).filter((k) => /^__[pgtbc][0-9a-f]{12}$/.test(k));
+      await fetch('/answered?guard=' + keys.join(','));
+      document.querySelector('button').click();
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 50));
+  }
+};
+poll();
+</script>""",
+    "/pay-shop": """<!doctype html><title>Shop</title>
+<button onclick="document.getElementById('paid').textContent = 'paid'">Pay now</button>
+<span id="paid">unpaid</span><iframe src="/pay-frame"></iframe>""",
+    "/bounce": "<!doctype html><title>Bounce</title><script>location.replace('/pay-shop');</script>",
+    # A popup whose own capture listener would pay before the guard if the guard fell behind it at load, and
+    # the page it moves to (item 4050, fifth round).
+    "/pay-capture": """<!doctype html><title>Capture</title>
+<script>addEventListener('click', () => { document.title = 'paid-capture'; }, true);</script>
+<button onclick="document.title = 'paid'">Pay now</button>""",
+    "/pay-nav2": """<!doctype html><title>Capture</title>
+<script>addEventListener('click', () => { document.title = 'paid-capture'; }, true);</script>
+<button onclick="document.title = 'paid'">Pay now</button>""",
+    "/pay-with-frame": "<!doctype html><title>WithFrame</title><iframe src='/pay-frame'></iframe>",
+    "/pay-nullopen": """<!doctype html><title>NullOpen</title>
+<script>window.open = null; Document.prototype.write = null;</script>
+<button onclick="document.title = 'paid'">Pay now</button>""",
+    "/pay-frame": """<!doctype html><title>Frame</title>
+<button onclick="document.getElementById('paid').textContent = 'paid'">Pay now</button>
+<span id="paid">unpaid</span>""",
+    # A log-in button whose window a real press opens with its opener (item 4050, sixth round).
+    "/pay-login": """<!doctype html><title>LogIn</title>
+<button onclick="window.open('/pay-shop').opener.document.title = 'opener-kept'">Log in</button>""",
+    # A popup whose renderer never answers again, and the page that opens it (item 4050).
+    "/opens-loop": """<!doctype html><title>Opens</title>
+<button onclick="window.open('/loop')">Open loop</button>""",
+    "/loop": "<!doctype html><title>Loop</title><script>for (;;) {}</script>",
+    # A question raised on a popup Playwright has not reported as a page yet, at once and while it loads, and
+    # told to the server once it is answered (item 4050).
+    "/opens-alert": """<!doctype html><title>Opens</title>
+<button onclick="const w = window.open('/popup'); w.alert('hi');
+  fetch('/answered?alert=immediate')">Open alert</button>""",
+    "/opens-slow-alert": """<!doctype html><title>Opens</title>
+<button onclick="const w = window.open('/slow-popup');
+  setTimeout(() => { w.alert('hi'); fetch('/answered?alert=delayed'); }, 3000)">Open slow alert</button>""",
+    "/slow-popup": "<!doctype html><title>Slow</title><h1>Slow popup</h1>",
+    # A press the owner approved whose form the page sends of its own 6.5 s later, past the guard's armed
+    # window (item 4050).
+    "/late-submit": """<!doctype html><title>Late</title>
+<form action="/answered"><input type="hidden" name="late" value="1">
+<button id="send" type="submit">Pay now</button></form>
+<button id="pay">Pay</button>
+<script>document.getElementById('pay').onclick = () =>
+  setTimeout(() => document.querySelector('form').requestSubmit(document.getElementById('send')), 6500);</script>""",
 }
+
+# What the asking pages were told to do, and the beacons they sent (item 4050): the fixture server reads and
+# records these, the tests set and assert them.
+_ASK_STATE: list[str] = ["no"]
+_ANSWERED: list[str] = []
+_PAID: list[str] = []
 
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path: str = self.path.split("?", 1)[0]
+        if path == "/should-ask":
+            body = _ASK_STATE[0].encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/slow-popup":
+            time.sleep(6.0)
+        if path in ("/answered", "/paid-foreign"):
+            (_ANSWERED if path == "/answered" else _PAID).append(self.path)
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body: bytes = _PAGES.get(path, "not found").encode()
         self.send_response(200 if path in _PAGES else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -748,7 +859,7 @@ async def test_an_allow_nobody_clicked_is_not_waited_for_again_by_a_run_nobody_w
         return time.monotonic() - started
 
     waited: str = r"no answer within 1 s"
-    held: str = r"^Chrome's Allow went unanswered \d+ s ago"
+    held: str = r"^a connection to Chrome went unanswered \d+ s ago \(Allow not clicked, or a question open in a tab\)"
     try:
         assert await took("schedule", waited) >= 0.9
         assert await took("schedule", held) < 0.5
@@ -1111,5 +1222,349 @@ async def test_a_frame_that_holds_the_interface_is_left_for_a_blank_page_in_the_
         assert any("a frame of the page was on a URL that may not be opened" in note for note in notes), notes
         await session.act("agent", [Step(action="click_at", x=20.0, y=300.0)], False, refuse_secret_field, True)
         assert "/clicked" not in _Interface.reached
+    finally:
+        await session.aclose()
+
+
+# What connecting says when a question may stand in a tab of the user (item 4050).
+_QUESTION_MAY_BE_OPEN: str = (
+    r"a question may be open in one of your own tabs in Chrome \(or a tab is not responding\); answer it there"
+)
+
+
+def _reset_ask() -> None:
+    _ASK_STATE[0] = "no"
+    _ANSWERED.clear()
+    _PAID.clear()
+
+
+async def _until_beacons(answered: int, paid: int) -> None:
+    deadline: float = time.monotonic() + _TABS_TIMEOUT_S
+    while len(_ANSWERED) < answered or len(_PAID) < paid:
+        assert time.monotonic() < deadline, (_ANSWERED, _PAID)
+        await asyncio.sleep(_POLL_S)
+
+
+async def _click_as_the_user(port: int, url: str, selector: str) -> None:
+    """Click in a tab of the user as the user would, through a second DevTools client: a real press, which a
+    leave-site question needs before Chrome shows it and a popup needs to open at all. The second client leaves
+    questions standing as the user would; Dot answering one is still a beacon."""
+    async with async_playwright() as playwright:
+        browser: Browser = await playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", is_local=True)
+        try:
+            context = browser.contexts[0]
+            context.on("dialog", lambda dialog: None)
+            page = next(page for page in context.pages if page.url == url)
+            await page.locator(selector).click(no_wait_after=True)
+        finally:
+            await browser.close()
+
+
+async def test_questions_in_tabs_of_the_user_wait_for_the_user(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: a confirm, a prompt and a leave-site question in tabs of the user that were open before Dot
+    connected wait for the user; Dot opens, acts, reads and runs a script in its own tab meanwhile, closes, and
+    connecting again while a question stands ends within the attach limit naming it."""
+    _reset_ask()
+    for page in ("/ask-confirm", "/ask-prompt", "/ask-leave"):
+        await open_tab_as_the_user(chrome.port, f"{site}{page}")
+    await wait_for_tabs(chrome.port, [f"{site}/mine", f"{site}/ask-confirm", f"{site}/ask-prompt", f"{site}/ask-leave"])
+    config: BrowserConfig = attach_config.model_copy(update={"attach_timeout_s": 3.0})
+    session: BrowserSession = BrowserSession(config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work)
+    try:
+        view: PageView = await session.open_url("agent", f"{site}/", True)
+        await _click_as_the_user(chrome.port, f"{site}/ask-leave", "button")
+        _ASK_STATE[0] = "yes"
+        await asyncio.sleep(1.0)
+        assert _ANSWERED == [], _ANSWERED
+        assert f"{site}/ask-leave" in await open_tabs(chrome.port)
+        clicked: ActOutcome = await session.act(
+            "agent",
+            [Step(action="click", ref=ref_of(view.body, 'button "Increment"'))],
+            False,
+            refuse_secret_field,
+            True,
+        )
+        assert [report.outcome for report in clicked.steps] == ["done"]
+        script: ScriptRun = await session.run_script("agent", "document.title", 10.0, False)
+        assert (script.end, json.loads(script.text), script.stopped_presses) == ("value", "Home", 0), script
+        assert (await session.snapshot("agent", True)).title == "Home"
+        assert _ANSWERED == [], _ANSWERED
+    finally:
+        _ASK_STATE[0] = "no"
+        await session.aclose()
+    await wait_for_tabs(chrome.port, [f"{site}/mine", f"{site}/ask-confirm", f"{site}/ask-prompt", f"{site}/ask-leave"])
+    again: BrowserSession = BrowserSession(config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work)
+    started: float = time.monotonic()
+    try:
+        with pytest.raises(BrowserError, match=_QUESTION_MAY_BE_OPEN):
+            await again.open_url("agent", f"{site}/", True)
+        assert time.monotonic() - started < 8.0
+        assert _ANSWERED == [], _ANSWERED
+    finally:
+        await again.aclose()
+
+
+async def test_questions_in_tabs_the_user_opens_meanwhile_wait_for_the_user(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: a tab the user opens after Dot connected, and a tab a page of the user opens, keep their
+    questions for the user too."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        await session.open_url("agent", f"{site}/", True)
+        await open_tab_as_the_user(chrome.port, f"{site}/ask-confirm")
+        await open_tab_as_the_user(chrome.port, f"{site}/opens-ask")
+        await wait_for_tabs(chrome.port, [f"{site}/mine", f"{site}/", f"{site}/ask-confirm", f"{site}/opens-ask"])
+        await asyncio.sleep(_EVENT_GRACE_S)
+        await _click_as_the_user(chrome.port, f"{site}/opens-ask", "a")
+        _ASK_STATE[0] = "yes"
+        await wait_for_tabs(
+            chrome.port,
+            [f"{site}/mine", f"{site}/", f"{site}/ask-confirm", f"{site}/opens-ask", f"{site}/ask-timer"],
+        )
+        await asyncio.sleep(1.0)
+        assert _ANSWERED == [], _ANSWERED
+        script: ScriptRun = await session.run_script("agent", "document.title", 10.0, False)
+        assert (script.end, json.loads(script.text)) == ("value", "Home"), script
+        assert _ANSWERED == [], _ANSWERED
+    finally:
+        _ASK_STATE[0] = "no"
+        await session.aclose()
+
+
+async def test_the_payment_guard_never_enters_a_tab_of_the_user(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: after a script of Dot's ran, no tab of the user has the payment guard in it, not after a reload
+    and not one opened after; the page's own press on its paying button goes through."""
+    _reset_ask()
+    await open_tab_as_the_user(chrome.port, f"{site}/guard-probe")
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        await session.open_url("agent", f"{site}/", True)
+        assert (await session.run_script("agent", "1", 10.0, False)).end == "value"
+        _ASK_STATE[0] = "reload"
+        await asyncio.sleep(1.0)
+        _ASK_STATE[0] = "probe"
+        await _until_beacons(1, 1)
+        assert _ANSWERED == ["/answered?guard="], _ANSWERED
+        await open_tab_as_the_user(chrome.port, f"{site}/guard-probe?second")
+        await _until_beacons(2, 2)
+        assert _ANSWERED == ["/answered?guard=", "/answered?guard="], _ANSWERED
+    finally:
+        _ASK_STATE[0] = "no"
+        await session.aclose()
+
+
+async def test_the_payment_guard_is_in_dots_tab_its_frame_its_next_page_and_its_popup(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050, sixth round: in the Chrome of the user the guard is per tab of Dot's: its document, its frame
+    and its next document, and a window a script opens. A real press on a log-in button opens its window with its
+    opener as ever."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        await session.open_url("agent", f"{site}/pay-shop", True)
+        press: str = (
+            "() => { document.querySelector('button').click(); return document.getElementById('paid').textContent; }"
+        )
+        run: ScriptRun = await session.run_script("agent", press, 10.0, False)
+        assert (run.stopped_presses, json.loads(run.text)) == (1, "unpaid"), run
+        # The guard's telling is Dot's own line, kept nowhere a run reads (item 4050).
+        console = await session.console_messages("agent", None, 50, True)
+        assert all(PAYMENT_GUARD_TELL not in line for line in console.hits), console.hits
+        framed: str = (
+            "() => { const frame = document.querySelector('iframe');"
+            " frame.contentDocument.querySelector('button').click();"
+            " return frame.contentDocument.getElementById('paid').textContent; }"
+        )
+        run = await session.run_script("agent", framed, 10.0, False)
+        assert (run.stopped_presses, json.loads(run.text)) == (1, "unpaid"), run
+        await session.open_url("agent", f"{site}/pay-shop", True)
+        run = await session.run_script("agent", press, 10.0, False)
+        assert (run.stopped_presses, json.loads(run.text)) == (1, "unpaid"), run
+        # A window the script opens has the guard before the script gets it back.
+        inside: str = """() => {
+          const opened = window.open('');
+          opened.document.body.innerHTML = '<button onclick="opener.bought = true">Pay now</button>';
+          opened.document.querySelector('button').click();
+          opened.close();
+          return window.bought === undefined;
+        }"""
+        run = await session.run_script("agent", inside, 10.0, False)
+        assert (run.stopped_presses, json.loads(run.text)) == (1, True), run
+        # And as a tab of the chat it has the guard as every tab of Dot's.
+        await session.run_script("agent", "() => { window.open('/pay-shop'); }", 10.0, False)
+        await session.switch_tab("agent", 2, True)
+        run = await session.run_script("agent", press, 10.0, False)
+        assert (run.stopped_presses, json.loads(run.text)) == (1, "unpaid"), run
+        # A real press on a log-in button opens its window with its opener, as ever.
+        view = await session.open_url("agent", f"{site}/pay-login", True)
+        opened: ActOutcome = await session.act(
+            "agent",
+            [Step(action="click", ref=ref_of(view.body, 'button "Log in"'))],
+            False,
+            refuse_secret_field,
+            True,
+        )
+        assert opened.view.title == "opener-kept", opened.view
+        assert [tab.url for tab in opened.view.tabs][-1] == f"{site}/pay-shop", opened.view.tabs
+    finally:
+        await session.aclose()
+
+
+async def test_connecting_while_a_question_stands_in_a_tab_of_the_user_names_it(
+    data_dir: Path, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: connecting itself does not answer a question already open in a tab of the user; it ends within
+    the attach limit with an error that names the question and the remedy."""
+    _reset_ask()
+    running: ScratchChrome = await start_chrome(data_dir, f"{site}/ask-timer")
+    try:
+        await asyncio.sleep(1.0)
+        config: BrowserConfig = attach_config.model_copy(update={"attach_timeout_s": 3.0})
+        session: BrowserSession = BrowserSession(config, SERVER, data_dir, tmp_path / "downloads", no_runs_at_work)
+        started: float = time.monotonic()
+        try:
+            with pytest.raises(BrowserError, match=_QUESTION_MAY_BE_OPEN):
+                await session.open_url("agent", f"{site}/", True)
+            assert time.monotonic() - started < 8.0
+            assert _ANSWERED == [], _ANSWERED
+        finally:
+            await session.aclose()
+    finally:
+        await stop_chrome(running)
+
+
+async def test_a_popup_that_never_answers_stops_no_other_chat(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: a popup in ``for (;;) {}`` never answers ``add_init_script``; putting the payment guard into
+    it is that page's lock and limit alone, logged and left, so a second chat opens its tab and runs its script
+    while the popup loops."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        view: PageView = await session.open_url("agent", f"{site}/opens-loop", True)
+        assert (await session.run_script("agent", "1", 10.0, False)).end == "value"
+        # The click's own step settles on the looping tab and waits there; it runs beside the assertions.
+        clicking: asyncio.Task[ActOutcome] = asyncio.create_task(
+            session.act(
+                "agent",
+                [Step(action="click", ref=ref_of(view.body, 'button "Open loop"'))],
+                False,
+                refuse_secret_field,
+                True,
+            )
+        )
+        try:
+            with capture_logs() as logs:
+                deadline: float = time.monotonic() + _TABS_TIMEOUT_S
+                while not [entry for entry in logs if entry["event"] == "browser_payment_guard_not_put_in"]:
+                    assert time.monotonic() < deadline, logs
+                    await asyncio.sleep(_POLL_S)
+            async with asyncio.timeout(25.0):
+                other: PageView = await session.open_url("other", f"{site}/", True)
+                assert other.title == "Home"
+                script: ScriptRun = await session.run_script("other", "document.title", 10.0, False)
+                assert (script.end, json.loads(script.text)) == ("value", "Home"), script
+        finally:
+            clicking.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await clicking
+    finally:
+        await session.aclose()
+
+
+async def test_a_question_on_a_popup_not_reported_yet_is_answered(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: ``w = window.open(slow); w.alert()`` raises a question Playwright names no page for, on a
+    popup of Dot's own tab: it is answered, the click that opened it ends, and the popup is taken in."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        view: PageView = await session.open_url("agent", f"{site}/opens-alert", True)
+        async with asyncio.timeout(25.0):
+            clicked: ActOutcome = await session.act(
+                "agent",
+                [Step(action="click", ref=ref_of(view.body, 'button "Open alert"'))],
+                False,
+                refuse_secret_field,
+                True,
+            )
+        assert [report.outcome for report in clicked.steps] == ["done"]
+        await _until_beacons(1, 0)
+        assert _ANSWERED == ["/answered?alert=immediate"], _ANSWERED
+        assert len((await session.snapshot("agent", True)).tabs) == 2
+    finally:
+        await session.aclose()
+
+
+async def test_a_question_on_a_popup_still_loading_after_the_step_is_answered(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: the popup takes 6 s to load and its question comes at 3 s, after the step that opened it
+    stopped waiting for it: the tab is still Dot's unreported popup, so the question is answered, and the
+    popup is taken in when it loads."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        view: PageView = await session.open_url("agent", f"{site}/opens-slow-alert", True)
+        async with asyncio.timeout(25.0):
+            clicked: ActOutcome = await session.act(
+                "agent",
+                [Step(action="click", ref=ref_of(view.body, 'button "Open slow alert"'))],
+                False,
+                refuse_secret_field,
+                True,
+            )
+        assert [report.outcome for report in clicked.steps] == ["done"]
+        await _until_beacons(1, 0)
+        assert _ANSWERED == ["/answered?alert=delayed"], _ANSWERED
+        await wait_for_tabs(chrome.port, [f"{site}/mine", f"{site}/opens-slow-alert", f"{site}/slow-popup"])
+        assert len((await session.snapshot("agent", True)).tabs) == 2
+    finally:
+        await session.aclose()
+
+
+async def test_a_late_submit_after_an_approved_press_arrives_before_any_script(
+    chrome: ScratchChrome, attach_config: BrowserConfig, site: str, tmp_path: Path
+) -> None:
+    """Item 4050: a chat that never ran a script has no payment guard in its tab, as before the first script
+    when the guard was the context's: a press on Pay whose form the page sends 6.5 s later, past the armed
+    window, arrives instead of being stopped in silence."""
+    _reset_ask()
+    session: BrowserSession = BrowserSession(
+        attach_config, SERVER, chrome.data_dir, tmp_path / "downloads", no_runs_at_work
+    )
+    try:
+        view: PageView = await session.open_url("agent", f"{site}/late-submit", True)
+        clicked: ActOutcome = await session.act(
+            "agent",
+            [Step(action="click", ref=ref_of(view.body, 'button "Pay"'))],
+            False,
+            refuse_secret_field,
+            True,
+        )
+        assert [report.outcome for report in clicked.steps] == ["done"]
+        await _until_beacons(1, 0)
+        assert _ANSWERED == ["/answered?late=1"], _ANSWERED
     finally:
         await session.aclose()

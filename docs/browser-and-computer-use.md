@@ -88,6 +88,16 @@ Dot works with are the ones of your Chrome, so nothing is copied and nothing goe
   the background. The window closes with the tab. Making a window takes about 30 ms more than a tab, once per chat
   and for each quiet read. Dot never minimizes it (a minimized window is throttled); a window covered by others runs
   at full speed.
+- A question a page of yours asks ("Delete this?", "Leave site?") waits for you: Dot does not answer it, in a tab
+  that was open before it connected, one you open while it works, or one your page opens, and it works on in its own
+  tabs meanwhile (item 4050). The one exception is a question Chrome names no page for while a popup of one of
+  Dot's tabs is still loading and not yet reported as a page: Dot answers it, as a question that popup raises is
+  Dot's to answer, and a question your own popup raises in that same while is answered too, a leave-site question
+  apart. Connecting while such a question is already up cannot finish, as the tab does not answer a new
+  connection: the step ends within `attach_timeout_s` saying that if you already clicked Allow, a question may be
+  open in one of your own tabs in Chrome (or a tab is not responding), and to answer it there. The payment guard
+  that stops a script pressing a control that pays is in Dot's tabs alone, never in yours, and in a tab of Dot's
+  only once a script has run in the connection (item 4050).
 - Downloads go to the download folder of Chrome, not to Dot's `downloads/`, and `[browser] download_max_mb` and
   `download_quota_mb` do not apply to them (item 1298).
 - Dot closes the tabs it opened as a chat's do (below). If Dot itself does not end cleanly (a crash, a kill), the next

@@ -227,8 +227,8 @@ async def test_a_popup_of_a_tab_of_the_owners_is_left_alone(
     attached: BrowserSession, chrome: ScratchChrome, site: str
 ) -> None:
     """The owner's popup whose opener closed, and a tab of theirs, open before Dot connected or after: none taken or
-    closed, while Dot holds a tab of its own in the same Chrome. A question of theirs does not stay up, since it would
-    hold up the scripts Dot puts into the whole browser."""
+    closed, while Dot holds a tab of its own in the same Chrome. A question of theirs stays up for them (item 4050):
+    the titles never turn into an answer."""
     await attached.open_url("working", f"{site}/", True)
     async with _as_the_owner(chrome.port) as owners:
         mine: Page = next(page for page in owners.pages if page.url == f"{site}/mine")
@@ -243,8 +243,8 @@ async def test_a_popup_of_a_tab_of_the_owners_is_left_alone(
         async with asyncio.timeout(_LISTED_WITHIN_S):
             while f"{site}/slow" not in (titles := await _titles(chrome.port)):  # noqa: ASYNC110 - Chrome's own list
                 await asyncio.sleep(0.1)
-        assert titles[f"{site}/asks"] == "answered:false", titles
-        assert titles[f"{site}/mine"] == "answered:false", titles
+        assert titles[f"{site}/asks"] == "asks", titles
+        assert titles[f"{site}/mine"] == "Mine", titles
         assert _urls(attached, "working") == [f"{site}/"]
 
 

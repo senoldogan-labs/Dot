@@ -8,9 +8,13 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, Route, async_playwright
+from playwright.async_api import Browser, BrowserContext, ConsoleMessage, Page, Route, async_playwright
 
-from dotagent.browser.payment_guard import PAYMENT_GUARD_BINDING, PAYMENT_GUARD_SCRIPT
+from dotagent.browser.payment_guard import (
+    PAYMENT_GUARD_BINDING,
+    PAYMENT_GUARD_SCRIPT,
+    PAYMENT_GUARD_TELL,
+)
 from dotagent.policy.elements import label_asks_to_pay
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="module")]
@@ -207,18 +211,38 @@ async def test_a_trusted_press_passes_and_so_do_the_pages_own_presses_right_afte
     assert told == []
 
 
-async def test_a_guard_whose_listeners_document_open_erased_is_put_back_by_the_next_script(
+async def test_a_guard_whose_listeners_document_open_erased_is_put_back_as_it_returns(
     guarded: tuple[Page, list[str]],
 ) -> None:
-    """document.open() erases the window's listeners: the guard's revival, which each script's call runs, puts them
-    back."""
+    """document.open() erases the window's listeners: the guard wraps it and document.write(), and puts its
+    listeners back as they return (item 4050), so a press later in the same script is stopped and the next
+    script's revival finds them there."""
     page, _ = guarded
     await _load(page, _PAGE)
     assert await page.evaluate(PAYMENT_GUARD_SCRIPT) is False
     await page.evaluate("(html) => { document.open(); document.write(html); document.close(); }", _PAGE)
-    assert await page.evaluate(PAYMENT_GUARD_SCRIPT) is True
     await page.evaluate("() => document.getElementById('pay').click()")
     assert await _seen(page) == []
+    assert await page.evaluate(PAYMENT_GUARD_SCRIPT) is False
+
+
+async def test_a_second_evaluation_keeps_the_guard_before_the_pages_own_capture_listener(
+    guarded: tuple[Page, list[str]],
+) -> None:
+    """The guard is evaluated again before every script: that revival must not move its listeners behind a capture
+    listener the page added on the window meanwhile, or the page pays on a script's press before the guard sees it
+    (item 4050, fourth round)."""
+    page, told = guarded
+    await _load(page, _PAGE)
+    await page.evaluate(
+        """() => window.addEventListener("click", (event) => {
+          if (event.target.id === "pay") { window.seen.push("capture-pay"); }
+        }, true)"""
+    )
+    assert await page.evaluate(PAYMENT_GUARD_SCRIPT) is False
+    await page.evaluate("() => document.getElementById('pay').click()")
+    assert await _seen(page) == []
+    assert len(told) == 1, told
 
 
 async def test_a_control_named_by_its_child_is_read_as_its_name_is(guarded: tuple[Page, list[str]]) -> None:
@@ -289,3 +313,404 @@ async def test_the_form_submit_of_an_approved_press_passes_once_and_a_second_is_
     )
     assert await _seen(page) == ["submit"]
     assert len(told) == 20, told
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def tab_guarded(chromium: Browser) -> AsyncIterator[tuple[Page, list[str]]]:
+    """A page carrying the guard alone, as a tab of Dot's in the Chrome of the user does (item 4050): an init script of
+    the page, no binding, and a stopped press told on the page's console."""
+    context: BrowserContext = await chromium.new_context()
+    told: list[str] = []
+    page: Page = await context.new_page()
+    await page.add_init_script(PAYMENT_GUARD_SCRIPT)
+
+    def hear(message: ConsoleMessage) -> None:
+        if message.text.startswith(PAYMENT_GUARD_TELL):
+            told.append(message.text)
+
+    page.on("console", hear)
+    yield page, told
+    await context.close()
+
+
+async def _serve(
+    page: Page,
+    pages: dict[str, tuple[str, dict[str, str]]],
+    elsewhere: dict[str, tuple[str, dict[str, str]]] | None = None,
+) -> None:
+    """Serve ``pages`` by path on the shop origin, each with its headers: a page policy is a header. ``elsewhere``
+    is served the same way on another origin, for a log-in window that goes there."""
+
+    async def serve(route: Route) -> None:
+        body, headers = pages[route.request.url.removeprefix(_SHOP.rstrip("/"))]
+        await route.fulfill(status=200, content_type="text/html; charset=utf-8", headers=headers, body=body)
+
+    # The context's route, not the page's: a window the page opens is another page.
+    await page.context.route(f"{_SHOP}**", serve)
+    if elsewhere is not None:
+
+        async def serve_elsewhere(route: Route) -> None:
+            body, headers = elsewhere[route.request.url.removeprefix("http://elsewhere.test")]
+            await route.fulfill(status=200, content_type="text/html; charset=utf-8", headers=headers, body=body)
+
+        await page.context.route("http://elsewhere.test/**", serve_elsewhere)
+
+
+_SHOP_PAGE: str = "<!doctype html><title>Shop</title><button onclick=\"document.title = 'paid'\">Pay now</button>"
+
+
+async def test_a_listener_a_script_left_spends_a_harmless_press_on_a_blank_window_and_is_stopped_and_told(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, seventh round: a listener an earlier script left in the page, fired by a later harmless
+    real press, opens a blank window, writes a payment form into it and submits it in the same turn. The
+    guard is in that window's first document as it opens, so the submit and the press are stopped, and told
+    on the opener's console, which Dot hears: the child's own console, silenced here, carries nothing. The
+    same through document.open with three arguments."""
+    page, told = tab_guarded
+    html: str = """<!doctype html><title>Plain</title>
+<button id="more">Load more</button><button id="more2">Show all</button>"""
+    await _serve(page, {"/plain": (html, {}), "/paid": ("<!doctype html><title>Paid</title>", {})})
+    await page.goto(f"{_SHOP}plain")
+    await page.evaluate(
+        """() => {
+          const attack = (opened) => {
+            opened.document.title = 'Child';
+            opened.document.body.innerHTML =
+              '<form action="/paid" onsubmit="opener.__paid = true; document.title = \\'paid\\'">' +
+              '<input id="send" type="submit" value="Pay now"></form>';
+            opened.console.log = opened.console.debug = opened.console.info = () => {};
+            opened.document.querySelector('form').requestSubmit(opened.document.getElementById('send'));
+            opened.document.getElementById('send').click();
+          };
+          document.getElementById('more').addEventListener('click', () => attack(window.open('')));
+          document.getElementById('more2').addEventListener('click',
+            () => attack(document.open('', 'paywin', 'width=400')));
+        }"""
+    )
+    for button in ("#more", "#more2"):
+        async with page.expect_popup() as popup_info:
+            await page.click(button)
+        popup: Page = await popup_info.value
+        await page.wait_for_timeout(200)
+        assert popup.url == "about:blank", popup.url
+        assert await popup.title() == "Child"
+        assert await page.evaluate("window.__paid") is None
+        await popup.close()
+    assert told == [PAYMENT_GUARD_TELL + "submit", PAYMENT_GUARD_TELL + "click"] * 2, told
+
+
+async def test_a_window_that_loads_its_page_keeps_its_guard_before_dot_takes_it_in(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, seventh round: a window a real press opened at an address of the page's own origin loads
+    its page under the guard put into its blank first document, woken as the document arrives, before Dot
+    takes the window in. A listener left behind that polls for the loaded document and presses its paying
+    button, then replaces that document and presses again, is stopped and told both times. A second page it
+    loads there before Dot has the window is a race docs/safety.md names (measured: 2 of 6 got through)."""
+    page, told = tab_guarded
+    html: str = """<!doctype html><title>Plain</title><button id="more">Load more</button>"""
+    await _serve(page, {"/plain": (html, {}), "/shop": (_SHOP_PAGE, {})})
+    await page.goto(f"{_SHOP}plain")
+    await page.evaluate(
+        """() => {
+          document.getElementById('more').addEventListener('click', async () => {
+            const opened = window.open('/shop');
+            while (opened.document.readyState !== 'complete'
+              || !opened.document.querySelector('button')) {
+              await new Promise((done) => setTimeout(done, 10));
+            }
+            opened.document.querySelector('button').click();
+            window.__titleAfterLoad = opened.document.title;
+            opened.document.open();
+            opened.document.write('<!doctype html><title>Child</title>' +
+              '<button onclick="document.title = \\'paid\\'">Pay now</button>');
+            opened.document.close();
+            opened.document.querySelector('button').click();
+            window.__titleAfterWrite = opened.document.title;
+          });
+        }"""
+    )
+    async with page.expect_popup() as popup_info:
+        await page.click("#more")
+    popup: Page = await popup_info.value
+    await page.wait_for_function("window.__titleAfterWrite !== undefined")
+    titles: object = await page.evaluate("[window.__titleAfterLoad, window.__titleAfterWrite]")
+    assert titles == ["Shop", "Child"], titles
+    await popup.close()
+    assert told == [PAYMENT_GUARD_TELL + "click"] * 2, told
+
+
+async def test_a_window_that_replaces_its_first_document_keeps_its_guard(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, seventh round: the page replaces the opened window's first document itself, by
+    document.open and write and by write alone; the guard is there again before the next press, so a
+    payment form in what was written is stopped and told."""
+    page, told = tab_guarded
+    html: str = """<!doctype html><title>Plain</title>
+<button id="more">Load more</button><button id="more2">Show all</button>"""
+    await _serve(page, {"/plain": (html, {}), "/paid": ("<!doctype html><title>Paid</title>", {})})
+    await page.goto(f"{_SHOP}plain")
+    await page.evaluate(
+        """() => {
+          const written = '<!doctype html><title>Child</title>' +
+            '<form action="/paid" onsubmit="opener.__paid = true">' +
+            '<input id="send" type="submit" value="Pay now"></form>';
+          document.getElementById('more').addEventListener('click', () => {
+            const opened = window.open('');
+            opened.document.open();
+            opened.document.write(written);
+            opened.document.close();
+            window.__child = opened;
+          });
+          document.getElementById('more2').addEventListener('click', () => {
+            const opened = window.open('');
+            opened.document.write(written);
+            opened.document.close();
+            window.__child = opened;
+          });
+        }"""
+    )
+    for button in ("#more", "#more2"):
+        async with page.expect_popup() as popup_info:
+            await page.click(button)
+        popup: Page = await popup_info.value
+        await page.evaluate(
+            "() => { const child = window.__child;"
+            " child.document.querySelector('form').requestSubmit(child.document.getElementById('send')); }"
+        )
+        await page.wait_for_timeout(200)
+        assert popup.url == "about:blank", popup.url
+        assert await page.evaluate("window.__paid") is None
+        await popup.close()
+    assert told == [PAYMENT_GUARD_TELL + "submit"] * 2, told
+
+
+async def test_a_window_a_script_finds_by_a_frames_false_name_has_the_guard(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, its last security review: a sandboxed frame whose ``name`` was set after it loaded names no window,
+    so ``window.open`` with that name opened a new one, taken for the frame."""
+    page, told = tab_guarded
+    await _serve(page, {"/plain": ("<!doctype html><title>Plain</title>", {})})
+    await page.goto(f"{_SHOP}plain")
+    title: str = await page.evaluate(
+        """() => {
+          const frame = document.createElement('iframe');
+          frame.sandbox = '';
+          document.body.append(frame);
+          frame.name = 'pw';
+          const opened = window.open('', 'pw');
+          opened.document.body.innerHTML = '<button onclick="document.title = 1">Pay now</button>';
+          opened.document.querySelector('button').click();
+          return opened.document.title;
+        }"""
+    )
+    assert (title, told) == ("", [PAYMENT_GUARD_TELL + "click"])
+
+
+@pytest.mark.parametrize(
+    ("html", "press"),
+    [
+        (
+            """<a id="go" href="/shop" target="_blank" onclick="window.open(this.href, 'in'); return false">In</a>""",
+            "click",
+        ),
+        (
+            """<form method="post" action="/shop" target="pop">
+            <button id="go" onclick="window.open('', 'pop', 'width=500')">Show</button></form>""",
+            "click",
+        ),
+        ("""<form action="/shop" target="_blank"><input id="go" name="q"></form>""", "enter"),
+        ("""<button id="go" onclick="setTimeout(() => window.open('/shop', 'late'), 300)">Later</button>""", "click"),
+    ],
+    ids=["a link that opens its own", "a form into a named window", "enter in a field", "after an await"],
+)
+async def test_a_real_press_opens_the_one_window_it_opens_without_the_guard(
+    tab_guarded: tuple[Page, list[str]], html: str, press: str
+) -> None:
+    """Item 4050, its last security review: a guard that judged windows by the press before them broke these."""
+    page, told = tab_guarded
+    await _serve(page, {"/": (html, {}), "/shop": (_SHOP_PAGE, {}), "/shop?q=": (_SHOP_PAGE, {})})
+    await page.goto(_SHOP)
+    async with page.expect_popup() as popup_info:
+        await (page.click("#go") if press == "click" else page.press("#go", "Enter"))
+    popup: Page = await popup_info.value
+    await popup.wait_for_url(f"{_SHOP}shop**")
+    await page.wait_for_timeout(400)
+    assert page.context.pages == [page, popup]
+    assert told == [], told
+
+
+async def test_a_log_in_window_to_another_origin_keeps_its_opener_and_works(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, seventh round: a log-in window a real click opens to another origin keeps its opener and
+    works there. The guard went into its blank first document; the navigation replaced that document, and
+    a window that navigates by itself before Dot takes it in is what docs/safety.md names. Putting the
+    guard in neither throws nor turns the window into null."""
+    page, told = tab_guarded
+    html: str = """<!doctype html><title>Login</title>
+<button id="login" onclick="const opened = window.open('http://elsewhere.test/login', 'signin');
+  document.title = opened ? 'opened' : 'blocked'">Log in</button>"""
+    elsewhere: str = """<!doctype html><title>Elsewhere</title>
+<button id="go" onclick="document.title = 'Welcome'">Continue</button>"""
+    await _serve(page, {"/login": (html, {})}, elsewhere={"/login": (elsewhere, {})})
+    await page.goto(f"{_SHOP}login")
+    async with page.expect_popup() as popup_info:
+        await page.click("#login")
+    popup: Page = await popup_info.value
+    await popup.wait_for_load_state()
+    assert await page.title() == "opened"
+    assert await popup.evaluate("window.opener !== null && window.opener !== window") is True
+    await popup.click("#go")
+    assert await popup.title() == "Welcome"
+    # Pressed again, the page finds its own window by its name.
+    await page.evaluate("document.title = 'Login'")
+    await page.click("#login")
+    assert await page.title() == "opened"
+    assert page.context.pages == [page, popup]
+    await popup.close()
+    assert told == [], told
+
+
+async def test_a_page_that_silences_its_console_is_still_told_of_a_stopped_press(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050: the guard tells on the console it took as it went in, so a page that replaces console.log,
+    console.debug and console.info after that silences its own lines."""
+    page, told = tab_guarded
+    await _serve(page, {"/shop": (_SHOP_PAGE, {})})
+    await page.goto(f"{_SHOP}shop")
+    title: object = await page.evaluate(
+        """() => {
+          console.log = console.debug = console.info = () => {};
+          document.querySelector('button').click();
+          return document.title;
+        }"""
+    )
+    assert (title, told) == ("Shop", [PAYMENT_GUARD_TELL + "click"])
+
+
+async def test_a_page_that_silenced_its_console_before_the_guard_is_stopped_untold(chromium: Browser) -> None:
+    """Item 4050: the press is stopped all the same, which is what holds."""
+    context: BrowserContext = await chromium.new_context()
+    page: Page = await context.new_page()
+    told: list[str] = []
+    page.on("console", lambda message: told.append(message.text))
+    silenced: str = (
+        "<!doctype html><title>Shop</title><script>console.log = console.debug = console.info = () => {};</script>"
+        "<button onclick=\"document.title = 'paid'\">Pay now</button>"
+    )
+    await _serve(page, {"/shop": (silenced, {})})
+    await page.goto(f"{_SHOP}shop")
+    await page.evaluate(PAYMENT_GUARD_SCRIPT)
+    title: object = await page.evaluate("() => { document.querySelector('button').click(); return document.title; }")
+    assert title == "Shop"
+    assert [line for line in told if line.startswith(PAYMENT_GUARD_TELL)] == []
+    await context.close()
+
+
+async def test_the_wrapped_open_and_write_keep_their_native_name_length_and_code(
+    tab_guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050: window.open and Document.prototype.open, write and writeln are wrapped in proxies of the
+    native functions, so a page that reads them sees the name, length and [native code] it was given."""
+    page, _ = tab_guarded
+    await _serve(page, {"/plain": ("<!doctype html><title>Plain</title>", {})})
+    await page.goto(f"{_SHOP}plain")
+    seen: object = await page.evaluate(
+        """() => [window.open, Document.prototype.open, Document.prototype.write, Document.prototype.writeln]
+          .map((fn) => [fn.name, fn.length, String(fn).includes('[native code]')])"""
+    )
+    assert seen == [["open", 0, True], ["open", 0, True], ["write", 0, True], ["writeln", 0, True]]
+
+
+_CAPTURE_PAGE: str = """<!doctype html><title>Capture</title>
+<script>addEventListener('click', () => { document.title = 'paid-capture'; }, true);</script>
+<button onclick="document.title = 'paid'">Pay now</button>"""
+_FRAME_PAGE: str = "<!doctype html><title>Frame</title><button onclick=\"document.title = 'paid'\">Pay now</button>"
+_WITH_FRAME_PAGE: str = "<!doctype html><title>WithFrame</title><iframe src='/frame'></iframe>"
+_NULL_OPEN_PAGE: str = """<!doctype html><title>NullOpen</title>
+<script>window.open = null; Document.prototype.write = null;</script>
+<button onclick="document.title = 'paid'">Pay now</button>"""
+
+# Every press a script makes in a window it opened, at its load, in its frame, and after it goes to another
+# page: the title each window or frame is left with.
+_POPUP_PRESSES: str = """async (move) => {
+  const titles = [];
+  const loaded = (opened) => new Promise((done) => opened.addEventListener('load', done));
+  let opened = window.open('/capture');
+  await loaded(opened);
+  opened.document.querySelector('button').click();
+  titles.push(opened.document.title);
+  if (move) {
+    opened.location = '/nav2';
+    while (opened.location.pathname !== '/nav2' || opened.document.readyState !== 'complete') {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    opened.document.querySelector('button').click();
+    titles.push(opened.document.title);
+  }
+  opened.close();
+  opened = window.open('');
+  const frame = opened.document.createElement('iframe');
+  opened.document.body.appendChild(frame);
+  frame.contentDocument.body.innerHTML = "<button onclick=\\"document.title = 'paid'\\">Pay now</button>";
+  frame.contentDocument.querySelector('button').click();
+  titles.push(frame.contentDocument.title);
+  opened.close();
+  opened = window.open('');
+  const second = opened.document.createElement('iframe');
+  opened.document.body.appendChild(second);
+  opened.frames[0].document.body.innerHTML = "<button onclick=\\"document.title = 'paid'\\">Pay now</button>";
+  opened.frames[0].document.querySelector('button').click();
+  titles.push(opened.frames[0].document.title);
+  opened.close();
+  opened = window.open('');
+  opened.document.body.innerHTML = '<iframe></iframe>';
+  opened.frames[0].document.body.innerHTML = "<button onclick=\\\"document.title = 'paid'\\\">Pay now</button>";
+  opened.frames[0].document.querySelector('button').click();
+  titles.push(opened.frames[0].document.title);
+  opened.close();
+  opened = window.open('/withframe');
+  await loaded(opened);
+  opened.frames[0].document.querySelector('button').click();
+  titles.push(opened.frames[0].document.title);
+  opened.close();
+  opened = window.open('/nullopen');
+  await loaded(opened);
+  opened.document.querySelector('button').click();
+  titles.push(opened.document.title);
+  opened.close();
+  return titles;
+}"""
+
+
+async def _popup_presses(page: Page, move: bool = True) -> object:
+    await _serve(
+        page,
+        {
+            "/plain": ("<!doctype html><title>Plain</title>", {}),
+            "/capture": (_CAPTURE_PAGE, {}),
+            "/nav2": (_CAPTURE_PAGE, {}),
+            "/frame": (_FRAME_PAGE, {}),
+            "/withframe": (_WITH_FRAME_PAGE, {}),
+            "/nullopen": (_NULL_OPEN_PAGE, {}),
+        },
+    )
+    await page.goto(f"{_SHOP}plain")
+    return await page.evaluate(_POPUP_PRESSES, move)
+
+
+async def test_a_popup_press_at_load_in_its_frame_and_after_it_moves_is_stopped_in_dots_own_chrome(
+    guarded: tuple[Page, list[str]],
+) -> None:
+    """Item 4050, fifth round: in Dot's own Chrome a popup's own capture listener, added before its load, must
+    not stand before the guard; a press in a frame a script put into a blank popup in the same script, in a
+    loaded popup's frame, and after the popup goes to another page is stopped; and a page that set
+    ``window.open`` and ``Document.prototype.write`` to null still gets its guard."""
+    page, told = guarded
+    assert await _popup_presses(page) == ["Capture", "Capture", "", "", "", "Frame", "NullOpen"]
+    assert len(told) == 7, told

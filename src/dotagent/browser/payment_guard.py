@@ -2,10 +2,14 @@
 
 ``browser_eval`` runs JavaScript with the page's full power, and its click passes no payment's ask: the policy judges a
 click of ``browser_act`` by its control's name before it happens, and a script's ``el.click()`` is no such click. So,
-before the first script of a chat runs, :data:`PAYMENT_GUARD_SCRIPT` goes into every document of Dot's browser context,
-the ones already open (each script's tabs and their frames) and every one loaded after (an init script: a frame, a
-window the script opens, the next page). It stays there for the document's life, so a timer, an observer or a listener a
-script leaves behind meets it too.
+before the first script of a chat runs, the guard goes into every document of the chat's tabs, the ones already open
+(their frames too) and every one loaded after (an init script of the tab: a frame, the next page). In Dot's own
+Chrome it is an init script of the whole browser context. In the Chrome of the user (attach, item 4050) nothing of it
+goes into a tab of the owner's: each tab of Dot's carries it alone, given it as it is taken in once a script has run in
+the connection, its current document too. A window that a script opens there (``window.open``, ``document.open`` with
+three arguments) is given it by the page that opens it, before the script has the window back, and is woken as it loads
+its page: a press in the turn that opened it paid. The window opens as it was asked for whatever comes of that. The
+guard stays in a document for its life, so a timer, an observer or a listener a script leaves behind meets it too.
 
 In a document it watches the events that press a control (a click, a pointer or mouse press, a touch, a key, a form's
 submit), in the capture phase of the window, before the page's own listeners. An event a page script dispatched
@@ -27,14 +31,24 @@ page (:func:`js_source`), and the amount it needs is found by a looser pattern t
 up to the first control (a button, a link, a field, an element with a role, ``onclick`` or ``tabindex``), at most
 :data:`_PATH_ELEMENTS` elements.
 
-Each stopped press is told through :data:`PAYMENT_GUARD_BINDING`, so a script that tried one fails.
+Each stopped press is told through :data:`PAYMENT_GUARD_BINDING`, so a script that tried one fails. In the Chrome of
+the user there is no binding: putting one in waits on every tab of the context, a tab of the owner's with a question
+up among them (measured, item 4050), so there the guard tells by a console line that begins with
+:data:`PAYMENT_GUARD_TELL`, which Dot hears on its own tabs alone. A document that silenced its console before the
+guard reached it is stopped untold.
 
 What it does not see: a press inside a closed shadow root (the event reaches the window with the host as its target),
-a ``document.open()`` inside a single script (it erases the window's listeners, and nothing puts them back before the
-next call of ``browser_eval``), a press that never reaches the window as an event (an element taken out of the page or
-into a document the guard is not in, ``form.submit()``, the page's handler or its API called directly) and a control
-renamed before its press. A script runs with the page's whole power, so one that sets out to hide a payment can; as
-before (``docs/safety.md``), a script that calls a payment API is not read as a payment.
+a press that never reaches the window as an event (an element taken out of the page or into a document the guard is
+not in, ``form.submit()``, the page's handler or its API called directly) and a control renamed before its press. A
+``document.open()`` or ``document.write()`` erases the window's listeners; the guard wraps both and puts its
+listeners back as they return, so a press later in the same script meets it, though a press an inline script
+makes in what was written, before the call returns, is not seen. Nor is a press a script makes in a window it opened
+while that window's page still loads, when the script looks for the control more often than the guard's own watch of
+the window does (every 10 ms). In the Chrome of the user, what a script does in a
+window before Dot has taken it in is seen in the documents the guard above reaches and not in a frame put into one, nor
+in a second page it is sent on to within those moments, nor in a window that a link or a form opened.
+A script runs with the page's whole power, so one that sets out to hide a payment can; as before, a script that
+calls a payment API is not read as a payment.
 """
 
 import json
@@ -50,6 +64,8 @@ from dotagent.policy.spend import CURRENCY_CODES, CURRENCY_SIGNS
 # rest of a browser driven over the DevTools protocol.
 PAYMENT_GUARD_BINDING: Final[str] = f"__p{secrets.token_hex(6)}"
 _GUARD_MARKER: Final[str] = f"__g{secrets.token_hex(6)}"
+# What the console line of a stopped press begins with, where there is no binding (the Chrome of the user, item 4050).
+PAYMENT_GUARD_TELL: Final[str] = f"__t{secrets.token_hex(6)}"
 # How long after a trusted press on a paying control the page's own presses and submits pass: Chrome's transient
 # user activation lasts as long.
 ARMED_MS: Final[int] = 5000
@@ -94,53 +110,101 @@ def _amount_source() -> str:
 
 _GUARD_TEMPLATE: Final[str] = """
 (() => {
-  const SETTINGS = __SETTINGS__;
+  const install = function install(SETTINGS, target, tellFromOpener) {
+  const win = target || globalThis;
   // A document that has the guard keeps its revival under this name, a property nothing can replace (it is not
   // enumerable, but getOwnPropertyNames lists it): document.open() erases the window's listeners, and the next
   // script's call puts them back.
   const ON = SETTINGS.marker;
-  if (Object.prototype.hasOwnProperty.call(window, ON)) { return window[ON](); }
-  // What the guard reads with is taken now, before any script of the run: one that replaces a prototype's method
-  // later changes nothing here.
-  const apply = Reflect.apply;
+  // Every global and prototype the guard reads with is this window's, taken now, before any script of the
+  // run: one that replaces a prototype's method later changes nothing here.
+  const Object = win.Object;
+  const JSON = win.JSON;
+  const Math = win.Math;
+  const RegExp = win.RegExp;
+  const String = win.String;
+  const apply = win.Reflect.apply;
   const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+  const existing = Object.prototype.hasOwnProperty.call(win, ON) ? win[ON] : null;
+  if (existing) {
+    // Dot taking this window in evaluates the guard here itself: the telling moves from the opener's console to
+    // this window's own, which Dot hears by then, so it does not end with the opener (item 4050).
+    if (!tellFromOpener && existing.setTell) {
+      const consoleNow = win.console;
+      const debugNow = consoleNow ? consoleNow.debug : undefined;
+      if (typeof debugNow === "function" && String(debugNow).includes("[native code]")) {
+        existing.setTell((words) => { apply(debugNow, consoleNow, [SETTINGS.tell + words]); return true; });
+      }
+    }
+    return [existing, existing()];
+  }
   const exec = RegExp.prototype.exec;
-  const replaceAll = RegExp.prototype[Symbol.replace];
+  const replaceAll = RegExp.prototype[win.Symbol.replace];
   const trim = String.prototype.trim;
   const slice = String.prototype.slice;
   const split = String.prototype.split;
-  const getAttribute = Element.prototype.getAttribute;
-  const hasAttribute = Element.prototype.hasAttribute;
-  const querySelector = Element.prototype.querySelector;
-  const querySelectorAll = Element.prototype.querySelectorAll;
-  const listLength = getter(NodeList.prototype, "length");
-  const listItem = NodeList.prototype.item;
-  const getElementById = Document.prototype.getElementById;
   const isPrototypeOf = Object.prototype.isPrototypeOf;
-  const elementProto = Element.prototype;
-  const htmlProto = HTMLElement.prototype;
-  const inputProto = HTMLInputElement.prototype;
-  const formProto = HTMLFormElement.prototype;
-  const textContent = getter(Node.prototype, "textContent");
-  const ownerDocument = getter(Node.prototype, "ownerDocument");
-  const innerText = getter(HTMLElement.prototype, "innerText");
-  const inputValue = getter(HTMLInputElement.prototype, "value");
-  const inputType = getter(HTMLInputElement.prototype, "type");
-  const tagName = getter(Element.prototype, "tagName");
-  const childCount = getter(Element.prototype, "childElementCount");
-  const eventType = getter(Event.prototype, "type");
-  const eventTarget = getter(Event.prototype, "target");
-  const submitter = getter(SubmitEvent.prototype, "submitter");
-  const composedPath = Event.prototype.composedPath;
-  const preventDefault = Event.prototype.preventDefault;
-  const stopImmediatePropagation = Event.prototype.stopImmediatePropagation;
-  const addEventListener = EventTarget.prototype.addEventListener;
-  const clock = performance;
-  const now = Performance.prototype.now;
-  const binding = window[SETTINGS.binding];
+  const setIntervalFn = win.setInterval;
+  const clearIntervalFn = win.clearInterval;
+  const WeakSet = win.WeakSet;
+  const weakHas = WeakSet.prototype.has;
+  const weakAdd = WeakSet.prototype.add;
+  // What the guard reads a document with. It is taken again as this window goes to another document (item 4050): the
+  // elements there are of another realm, and with the first one's functions the guard judged nothing (measured).
+  let Proxy, getAttribute, hasAttribute, querySelector, querySelectorAll, listLength, listItem, getElementById,
+    elementProto, htmlProto, inputProto, formProto, textContent, ownerDocument, innerText, inputValue,
+    inputType, tagName, childCount, eventType, eventTarget, submitter, composedPath, preventDefault,
+    stopImmediatePropagation, addEventListener, clock, now, submitEventProto, dispatchEvent, PlainEvent,
+    binding;
+  const takeRealm = () => {
+    Proxy = win.Proxy;
+    getAttribute = win.Element.prototype.getAttribute;
+    hasAttribute = win.Element.prototype.hasAttribute;
+    querySelector = win.Element.prototype.querySelector;
+    querySelectorAll = win.Element.prototype.querySelectorAll;
+    listLength = getter(win.NodeList.prototype, "length");
+    listItem = win.NodeList.prototype.item;
+    getElementById = win.Document.prototype.getElementById;
+    elementProto = win.Element.prototype;
+    htmlProto = win.HTMLElement.prototype;
+    inputProto = win.HTMLInputElement.prototype;
+    formProto = win.HTMLFormElement.prototype;
+    textContent = getter(win.Node.prototype, "textContent");
+    ownerDocument = getter(win.Node.prototype, "ownerDocument");
+    innerText = getter(win.HTMLElement.prototype, "innerText");
+    inputValue = getter(win.HTMLInputElement.prototype, "value");
+    inputType = getter(win.HTMLInputElement.prototype, "type");
+    tagName = getter(win.Element.prototype, "tagName");
+    childCount = getter(win.Element.prototype, "childElementCount");
+    eventType = getter(win.Event.prototype, "type");
+    eventTarget = getter(win.Event.prototype, "target");
+    submitter = getter(win.SubmitEvent.prototype, "submitter");
+    composedPath = win.Event.prototype.composedPath;
+    preventDefault = win.Event.prototype.preventDefault;
+    stopImmediatePropagation = win.Event.prototype.stopImmediatePropagation;
+    addEventListener = win.EventTarget.prototype.addEventListener;
+    clock = win.performance;
+    now = win.Performance.prototype.now;
+    submitEventProto = win.SubmitEvent.prototype;
+    dispatchEvent = win.EventTarget.prototype.dispatchEvent;
+    PlainEvent = win.Event;
+    binding = win[SETTINGS.binding];
+  };
+  takeRealm();
+  // The console a stopped press is told on, taken now: a page that silences its console after the guard is in
+  // silences its own lines, not the guard's telling.
+  let tellConsole = win.console;
+  let tellDebug = tellConsole ? tellConsole.debug : undefined;
   const make = (source) => new RegExp(source, "iu");
-  const pays = SETTINGS.pays.map(make);
-  const offers = SETTINGS.offers.map(make);
+  // By index, not by map: the settings are the opener's objects when this guard goes into a window it opened, and
+  // a page that replaced Array.prototype.map must not bend the child's (item 4050).
+  const compiled = (sources) => {
+    const patterns = [];
+    for (let index = 0; index < sources.length; index += 1) { patterns[index] = make(sources[index]); }
+    return patterns;
+  };
+  const pays = compiled(SETTINGS.pays);
+  const offers = compiled(SETTINGS.offers);
   const amount = make(SETTINGS.amount);
   const blanks = /\\s+/gu;
   // The `iu` flags do not fold the Turkish capital dotted İ (and a dotless ı) to i as Python's ignore-case does, so
@@ -225,7 +289,6 @@ _GUARD_TEMPLATE: Final[str] = """
     return apply(isPrototypeOf, htmlProto, [element]) && asksToPay(apply(innerText, element, []));
   };
   const SUBMIT_BUTTON = "button:not([type]), button[type=submit], input[type=submit], input[type=image]";
-  const submitEventProto = SubmitEvent.prototype;
   // A script's own submit event may be a plain Event, which has no submitter: its form's button is the one judged.
   const submitButton = (event) => {
     const named = apply(isPrototypeOf, submitEventProto, [event]) ? apply(submitter, event, []) : null;
@@ -255,10 +318,23 @@ _GUARD_TEMPLATE: Final[str] = """
   // was pressed, whose own press by a script (a timer's) never passes.
   let armedUntil = -Infinity;
   let armedFor = null;
+  // Whether the console taken at install can tell at all: a page that silenced it before the guard reached it
+  // left a function of its own there, and calling that tells nothing. The native debug is the one that tells.
+  let tellNative = typeof tellDebug === "function" && String(tellDebug).includes("[native code]");
+  const ownTell = (words) => {
+    if (!tellNative) { return false; }
+    apply(tellDebug, tellConsole, [SETTINGS.tell + words]);
+    return true;
+  };
+  // A guard its opener put into a window tells on the opener's console, which Dot hears: the window's own has no
+  // listener of Dot's until Dot takes the window in.
+  let tellOwn = tellFromOpener || ownTell;
   const tell = (type) => {
-    const told = typeof binding === "function" ? binding : window[SETTINGS.binding];
-    // Only the telling depends on the binding: the press is stopped already.
-    if (typeof told === "function") { told(JSON.stringify({ event: type })); }
+    const told = typeof binding === "function" ? binding : win[SETTINGS.binding];
+    // Only the telling depends on the channel: the press is stopped already.
+    if (typeof told === "function") { told(JSON.stringify({ event: type })); return; }
+    // No binding (the Chrome of the user, item 4050): a console line Dot hears on its own tabs.
+    tellOwn(type);
   };
   const guard = (event) => {
     const type = apply(eventType, event, []);
@@ -296,28 +372,189 @@ _GUARD_TEMPLATE: Final[str] = """
     tell(type);
     if (failure !== null) { throw failure; }
   };
-  const dispatchEvent = EventTarget.prototype.dispatchEvent;
-  const PlainEvent = Event;
   const ping = "dot-payment-guard-" + apply(slice, String(Math.random()), [2]);
   let answered = false;
-  const answer = () => { answered = true; };
+  // The callbacks listening now, replaced at each revival: a window that went from its blank document to a
+  // loaded one kept the ping's listener while the guard's press listeners, the same callbacks added again,
+  // never fired (measured, item 4050), so an answered ping alone does not say the guard is listening, and
+  // listening again with the same callbacks changes nothing.
+  let listening = null;
+  // One event judged once, however many of this guard's callbacks a navigation left listening: the first
+  // to run spends an approved press's allowance, and a second would stop the press it let through.
+  const judged = new WeakSet();
+  const judge = (event) => {
+    if (apply(weakHas, judged, [event])) { return; }
+    apply(weakAdd, judged, [event]);
+    guard(event);
+  };
   const listen = () => {
-    for (let index = 0; index < SETTINGS.events.length; index += 1) {
-      apply(addEventListener, window, [SETTINGS.events[index], guard, { capture: true }]);
+    // The document the listeners below are added for: a window that went from its blank document to a loaded
+    // one is a new document, and its listeners are put in again however the ping answered.
+    const callback = (event) => judge(event);
+    const answer = () => { answered = true; };
+    // This document's own add and remove: the ones captured in an earlier document of this window
+    // register where nothing fires after a later navigation (measured, item 4050).
+    const add = win.EventTarget.prototype.addEventListener;
+    const remove = win.EventTarget.prototype.removeEventListener;
+    if (listening !== null) {
+      for (let index = 0; index < SETTINGS.events.length; index += 1) {
+        apply(remove, win, [SETTINGS.events[index], listening.callback, true]);
+      }
+      apply(remove, win, [ping, listening.answer]);
     }
-    apply(addEventListener, window, [ping, answer]);
+    for (let index = 0; index < SETTINGS.events.length; index += 1) {
+      apply(add, win, [SETTINGS.events[index], callback, true]);
+    }
+    apply(add, win, [ping, answer]);
+    listening = { callback, answer, doc: win.document };
   };
-  // Whether the listeners are still there, and them again when they are not: true when they were put in.
-  const revive = () => {
+  // Whether the listeners are still there, and them again when they are not: true when they were put in. Where
+  // they are still there, for this same document, they stay where they are: listening anew would move the guard
+  // behind a capture listener the page added on the window since, and the page would pay on a script's press
+  // before the guard saw it (item 4050). Listen again only when the ping goes unanswered (the
+  // listeners are gone: document.open() erased them) or the document changed (the blank window that loaded,
+  // whose ping listener survived while its press listeners never fired).
+  const revive = (erased) => {
+    if (!erased && listening !== null && listening.doc !== win.document) {
+      takeRealm();
+      // What an approved press allowed does not carry into another document.
+      armedUntil = -Infinity;
+      armedFor = null;
+    }
     answered = false;
-    apply(dispatchEvent, window, [new PlainEvent(ping)]);
-    if (answered) { return false; }
+    apply(dispatchEvent, win, [new PlainEvent(ping)]);
+    if (!erased && listening !== null && listening.doc !== win.document) {
+      // The document changed under the same window (the blank window that loaded, a popup that moved):
+      // its listeners are still registered first, but dormant, the ping's among them after a move, and
+      // removing and re-adding them would put the guard behind a capture listener the page added before
+      // its load, which then pays before the guard sees the press (item 4050). Adding one
+      // fresh capture listener of each type wakes the old ones where they stand after the blank document
+      // loads; at a later navigation it does not (measured), so the fresh listener judges
+      // itself, and one event is judged once however many of them a navigation left behind.
+      const callback = (event) => judge(event);
+      const add = win.EventTarget.prototype.addEventListener;
+      for (let index = 0; index < SETTINGS.events.length; index += 1) {
+        apply(add, win, [SETTINGS.events[index], callback, true]);
+      }
+      listening.callback = callback;
+      const answer = () => { answered = true; };
+      apply(add, win, [ping, answer]);
+      listening.answer = answer;
+      listening.doc = win.document;
+      // The marker does not survive this navigation (measured, item 4050): put it back, so
+      // Dot taking the window in finds this guard rather than putting a second one beside it.
+      try { Object.defineProperty(win, ON, { value: revive }); } catch (error) { /* still there */ }
+      // The loaded document has its own Document.prototype, whose open and write erase listeners with no
+      // revival of their own: wrap what is not wrapped yet (item 4050).
+      wrap();
+      return false;
+    }
+    if (answered && listening !== null && listening.doc === win.document) { return false; }
     listen();
-    return true;
+    wrap();
+    return !answered;
   };
-  Object.defineProperty(window, ON, { value: revive });
+  // The listeners and the marker go in first: a page that set window.open or Document.prototype.write to
+  // null before the guard reached it must not keep the guard out with a proxy of nothing (item 4050). Only what is
+  // still a function is wrapped below.
+  revive.setTell = (tell) => { tellOwn = tell; };
+  Object.defineProperty(win, ON, { value: revive });
   listen();
-  return true;
+  // The wrappers are proxies of the native functions, so their name, length and [native code] stay the native
+  // ones: a page that reads them sees the functions it was given.
+  // A guard in a window's blank first document goes dormant as that window loads its page, and no init script of the
+  // context runs in the loaded one (measured, item 4050): a press there in the same script paid. The opener therefore
+  // wakes the child's guard as its document arrives, before a handler the script adds for that arrival.
+  const watchOpened = (child, reviveChild) => {
+    if (!child || child === win) { return child; }
+    // The child's revival itself where the opener put the guard in: the marker on the child does not
+    // survive its second navigation (measured), and the watch must wake it there too.
+    const wake = () => {
+      try {
+        if (typeof reviveChild === "function") { reviveChild(false); }
+        else if (typeof child[ON] === "function") { child[ON](false); }
+      } catch (error) {}
+    };
+    try {
+      apply(addEventListener, child, ["DOMContentLoaded", wake, { capture: true }]);
+      apply(addEventListener, child, ["load", wake, { capture: true }]);
+      wake();
+      // A press before DOMContentLoaded, by an opener polling the child's document, meets dormant
+      // listeners: poll from here, registered before any interval of the script's, and wake as the
+      // document changes. The watch stays while the child is open, through its later navigations too (a
+      // log-in redirect chain goes dormant again at each one, and a wake listener registered in one
+      // document does not fire in the next, measured): only a changed document is woken, and a child of
+      // another origin is waited out, as it may come back. It ends after 30 s: by then Dot has taken the
+      // window in, and its guard goes into each document it loads.
+      let seen = null;
+      let wokenComplete = false;
+      try { seen = child.document; } catch (error) { /* another origin for now */ }
+      let polls = 0;
+      const timer = apply(setIntervalFn, win, [() => {
+        polls += 1;
+        let done = polls > 3000;
+        try { done = done || child.closed; } catch (error) { done = true; }
+        if (!done) {
+          try {
+            const doc = child.document;
+            if (doc !== seen) { seen = doc; wokenComplete = false; wake(); }
+            // Listeners put in as a document arrives can be discarded with the rest of that arrival
+            // (measured at a second navigation): wake once more when it has loaded, where a revival
+            // whose ping goes unanswered listens again.
+            else if (!wokenComplete && doc.readyState === "complete") { wokenComplete = true; wake(); }
+          } catch (error) { /* another origin for now: keep watching for its return */ }
+        }
+        if (done) { apply(clearIntervalFn, win, [timer]); }
+      }, 10]);
+    } catch (error) { /* another origin: nothing of the child's is read */ }
+    return child;
+  };
+  // A window a script opens has the guard before the script gets it back (item 4050): in Dot's own Chrome the context's
+  // init script put it there already; in the Chrome of the user nothing else does until Dot takes the window in, and a
+  // press in the turn that opened it paid. It opens as it was asked for, whatever comes of this: a window of another
+  // origin takes no guard, and no script of this page can press in it.
+  const guardOpened = (child) => {
+    if (!child || child === win) { return child; }
+    let reviveChild = null;
+    try { reviveChild = install(SETTINGS, child, tellOwn)[0]; } catch (error) { /* another origin */ }
+    return watchOpened(child, reviveChild);
+  };
+  // What this guard has wrapped, so a revival in a loaded document wraps its fresh Document.prototype
+  // without wrapping window.open a second time where its proxy survived the navigation (item 4050).
+  const wrapped = new WeakSet();
+  const wrap = () => {
+    if (typeof win.open === "function" && !apply(weakHas, wrapped, [win.open])) {
+      win.open = new Proxy(win.open, {
+        apply: (target, thisArg, args) => guardOpened(apply(target, thisArg, args)),
+      });
+      apply(weakAdd, wrapped, [win.open]);
+    }
+    // document.open() and document.write() erase the window's listeners: put the guard's back as they
+    // return, so a press later in the same script meets it (item 4050).
+    for (let index = 0; index < 3; index += 1) {
+      const name = ["open", "write", "writeln"][index];
+      if (typeof win.Document.prototype[name] !== "function") { continue; }
+      if (apply(weakHas, wrapped, [win.Document.prototype[name]])) { continue; }
+      win.Document.prototype[name] = new Proxy(win.Document.prototype[name], {
+        apply: (target, thisArg, args) => {
+          const result = apply(target, thisArg, args);
+          // With three arguments document.open is window.open by another name; with two it is itself (measured).
+          if (name === "open" && args.length >= 3) { return guardOpened(result); }
+          // The document written may be another window's, reached through this realm's prototype: its own
+          // guard's revival is the one to call.
+          const view = thisArg.defaultView;
+          if (view === win) { revive(true); }
+          else { try { if (view && typeof view[ON] === "function") { view[ON](true); } } catch (error) {} }
+          return result;
+        },
+      });
+      apply(weakAdd, wrapped, [win.Document.prototype[name]]);
+    }
+  };
+  wrap();
+  return [revive, true];
+  };
+  return install(__SETTINGS__)[1];
 })()
 """
 
@@ -338,12 +575,14 @@ _PRESS_EVENTS: Final[tuple[str, ...]] = (
     "submit",
 )
 
+
 PAYMENT_GUARD_SCRIPT: Final[str] = _GUARD_TEMPLATE.replace(
     "__SETTINGS__",
     json.dumps(
         {
             "binding": PAYMENT_GUARD_BINDING,
             "marker": _GUARD_MARKER,
+            "tell": PAYMENT_GUARD_TELL,
             "pays": [js_source(FINANCIAL_ACTION)],
             "offers": [js_source(PRICED_ACTION), js_source(BOOKING_LABEL), js_source(PAYING_END)],
             "amount": _amount_source(),
