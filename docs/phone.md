@@ -1164,9 +1164,11 @@ again**, which forgets the key, the address and the saved chats and opens the pa
 Mac answers. A pairing QR code scanned while the key is refused opens the pairing screen with its code, with no question
 first; with a key that works, Dot Next asks before it forgets it (item 2187).
 
-The daemon answers with gzip what a client asks for that way (item 381): the API's answers past 1 KiB; the event streams
-go as they are written. A request the daemon turns away is logged (`request_refused`, with its path, status, reason,
-Host and Origin, never the token).
+The daemon answers with gzip what a client asks for that way (item 381): the API's answers past 1 KiB, and an event
+stream asked for with `X-Dot-Stream-Encoding: gzip`, as Dot Next asks for a chat's and the list's (item 4255): one gzip
+stream for the whole connection, flushed after every write, so that no frame waits for the next. Every other event
+stream goes as it is written: a browser's, a screencast's, and that of an app build from before. A request the daemon turns away is logged
+(`request_refused`, with its path, status, reason, Host and Origin, never the token).
 
 A read that brings nothing new is not sent to the iPhone again (item 4256). Ten reads Dot Next makes each time it opens
 or a chat is opened (the chats, a chat's view, mentions, tasks run, schedules, memories, bots, teams, models and the

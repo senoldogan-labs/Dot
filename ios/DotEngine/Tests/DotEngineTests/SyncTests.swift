@@ -42,6 +42,23 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    /// Item 4255: a compressed stream reaches the phone in many small pieces, so one burst of the Mac's frames (a link
+    /// that stalled) is hundreds of them: a reader that is behind still gets every one.
+    func testABurstOfManySmallPiecesDoesNotEndTheStream() async throws {
+        let stream: AsyncThrowingStream<ThreadWireChunk, any Error> = daemon.api().openStream(path: "/api/threads/stream", query: [], headers: [:])
+        var chunks: AsyncThrowingStream<ThreadWireChunk, any Error>.Iterator = stream.makeAsyncIterator()
+        _ = try await chunks.next()
+        try await daemonState(daemon, "the stream is registered") { $0.openStreams == 1 }
+        // Written apart, so that URLSession hands each over on its own; nothing is read until all are written.
+        for _ in 0..<600 {
+            daemon.pushRaw(": keepalive\n\n", thread: nil)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        var bytes: Int = 0
+        while bytes < 600 * 13, case .data(let data)? = try await chunks.next() { bytes += data.count }
+        XCTAssertEqual(bytes, 600 * 13)
+    }
+
     /// Item 1849: the chat a new chat's first message started is kept by its outbox key for the session, and its words
     /// stay the chat's overlay even when the list already holds its row as the daemon's answer comes (that dropped them,
     /// and the chat opened on "Syncing…" until its picture was read).
