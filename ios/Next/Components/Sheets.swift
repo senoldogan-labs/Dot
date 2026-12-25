@@ -72,7 +72,7 @@ struct RootTitle: ToolbarContent {
             HStack(spacing: Space.xs) {
                 if marked { DotFace(size: 28, mark: true).accessibilityHidden(true) }
                 Text(title)
-                    .textRole(.largeTitle).foregroundStyle(Tone.text)
+                    .modifier(RootTitleType()).foregroundStyle(Tone.text)
                     .lineLimit(1).fixedSize()
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("root.title")
@@ -81,6 +81,20 @@ struct RootTitle: ToolbarContent {
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// Keep the leading title at Dot's usual size while letting SwiftUI scale a title font itself.
+private struct RootTitleType: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size: DynamicTypeSize
+    @Environment(\.textFace) private var face: TextFace
+
+    func body(content: Content) -> some View {
+        let role = TypeRole.largeTitle
+        // At Large, the system's title is 28 pt; Dot's is 26 pt.
+        let font = Font.system(role.textStyle, design: face.design, weight: role.weight)
+            .scaled(by: role.points.size / 28)
+        return content.font(font).lineSpacing(ResolvedTypeRole(role, size: size, face: face).leading)
     }
 }
 

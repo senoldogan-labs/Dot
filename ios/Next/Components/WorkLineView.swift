@@ -354,6 +354,7 @@ struct WaitingLine: View {
     /// The debug scene's opening reveal runs once, not again when the row comes back into view.
     @State private var revealedAtStart: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     init(
         words: String, endsWaitOf: String?, detail: String, details: @escaping () -> Void,
@@ -369,38 +370,13 @@ struct WaitingLine: View {
     }
 
     var body: some View {
+        let layout: AnyLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Space.xs))
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: Space.xs) {
-                Button {
-                    guard !detail.isEmpty else { return }
-                    open.toggle()
-                    if open { reveal() }
-                } label: {
-                    HStack(spacing: Space.xs) {
-                        Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
-                        Text(words).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .haptic(.selection, trigger: open)
-                .accessibilityLabel(words)
-                .accessibilityValue(
-                    open
-                        ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
-                        : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
-                .accessibilityHint(
-                    open
-                        ? String(localized: "Hides what it waits for", comment: "VoiceOver hint of the waiting line: a tap folds what the wait was asked back")
-                        : String(localized: "Shows what it waits for", comment: "VoiceOver hint of the waiting line: a tap opens what the wait was asked under it"))
-                .accessibilityIdentifier("waiting.line")
-                Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
-                    .buttonStyle(PlainRowButtonStyle())
-                    .accessibilityIdentifier("waiting.details")
-                if let run = endsWaitOf { EndWaitButton(run: run) }
+            layout {
+                waitingButton
+                HStack(alignment: .center, spacing: Space.xs) { waitingActions }
             }
             .frame(minHeight: Metric.hit)
             if open, !detail.isEmpty {
@@ -419,6 +395,44 @@ struct WaitingLine: View {
             revealedAtStart = true
             reveal()
         }
+    }
+
+    private var waitingButton: some View {
+        Button {
+            guard !detail.isEmpty else { return }
+            open.toggle()
+            if open { reveal() }
+        } label: {
+            HStack(spacing: Space.xs) {
+                Symbol(name: "apple.terminal", context: .tool).foregroundStyle(Tone.tertiary).iconSlot()
+                Text(words).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: Metric.hit, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .haptic(.selection, trigger: open)
+        .accessibilityLabel(words)
+        .accessibilityValue(
+            open
+                ? String(localized: "Expanded", comment: "VoiceOver value of an open disclosure")
+                : String(localized: "Collapsed", comment: "VoiceOver value of a closed disclosure"))
+        .accessibilityHint(
+            open
+                ? String(localized: "Hides what it waits for", comment: "VoiceOver hint of the waiting line: a tap folds what the wait was asked back")
+                : String(localized: "Shows what it waits for", comment: "VoiceOver hint of the waiting line: a tap opens what the wait was asked under it"))
+        .accessibilityIdentifier("waiting.line")
+    }
+
+    @ViewBuilder private var waitingActions: some View {
+        Button(String(localized: "Details", comment: "Waiting line: opens the run inspector"), action: details)
+            .buttonStyle(PlainRowButtonStyle())
+            .accessibilityIdentifier("waiting.details")
+        if let run = endsWaitOf { EndWaitButton(run: run) }
     }
 }
 

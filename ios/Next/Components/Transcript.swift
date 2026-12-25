@@ -187,7 +187,7 @@ struct UserBubble: View {
     private var words: AttributedString {
         let read: AttributedString = ownerWords(text, files: NamedFileBook.shared.chips(names, thread: thread))
         guard let stamp, lineLimit == nil, !dynamicTypeSize.isAccessibilitySize else { return read }
-        return read + BubbleStamp.room(for: stamp, font: ResolvedTypeRole(.micro, size: dynamicTypeSize, face: face).font)
+        return read + BubbleStamp.room(for: stamp, font: BubbleStamp.clockFont(face: face))
     }
 
     /// Read out with the words, as their value.

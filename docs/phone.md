@@ -474,6 +474,8 @@ first, under Dot's row and above the bot and group rows; **Needs you** keeps its
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
 the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the **Unread**
 chip counts `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
+At accessibility text sizes, Home's names, what a chat waits for, and its state or preview wrap in full, with the time
+on its own line; a draft of yours shows its first two lines. At other sizes each keeps its one line.
 
 Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
@@ -651,7 +653,7 @@ the bot's header.
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
    handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
-   rows already held.
+   rows already held. The time follows the chat's text size and face using the system's scalable caption style.
 
    **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
@@ -843,9 +845,10 @@ say what it waits on; a generic line such as "Working" is ignored and what the w
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
 A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
 **Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row (item 3559; the X floated above the line before, issue #2881). When the box opens, the
-chat scrolls its end above the composer and what floats over it, so the whole box stays clear of them at every text
-size (item 3569).
+the X stand centred on one row at usual text sizes (item 3559; the X floated above the line before, issue #2881).
+At accessibility text sizes the waiting words wrap in full, with Details and the X on a row beneath them. Changing
+the text size keeps the wait control's pending state and failure. When the box opens, the chat scrolls its end above
+the composer and what floats over it, so the whole box stays clear of them at every text size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**
@@ -886,7 +889,8 @@ name and state in the header. While a task works, a word under the name says wha
 "✍️ Writing"); while a question of its waits for you, no word there says so, as the question or the task's own line
 does in the chat (item 4236), and nor does the live line or a line where the question was asked (item 4269). When the live line says what the task is doing, Dot Next leaves out the typing bubble
 and the header's “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
-it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
+it is at, in the same words, else the bot's role or the group's bots (item 3802). At an accessibility text size the face,
+the name and its line stand under the bar, two lines each (item 4268). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
 follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again, but not while a call or a helper is at work, whose own row moves, nor in developer mode's telling, which
