@@ -289,18 +289,20 @@ struct ScheduleHistoryPage: View {
     let schedule: ScheduleView
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
-    @State private var state: Loadable<[ScheduleFiring]> = .loading
+    @State private var state: Loadable<ScheduleHistory> = .loading
     @State private var reads = PageReads()
     @State private var chat: BotRoute?
 
     var body: some View {
         SettingsScroll(title: String(localized: "History", comment: "Schedule: its last runs")) {
-            LoadedPage(state: state, retry: { Task { await load() } }) { firings in
-                let failure: String? = historyFailureWords(schedule.record.lastStatus)
+            LoadedPage(state: state, retry: { Task { await load() } }) { history in
+                // The schedule as read with its runs, never the one the page was opened with (item 4202).
+                let firings: [ScheduleFiring] = history.firings
+                let failure: String? = historyFailureWords(history.schedule.record.lastStatus)
                 if let failure {
                     Notice(tone: .failure, message: failure, dismiss: nil).accessibilityIdentifier("scheduleHistory.failed")
                 }
-                let notes: [ScheduleNote] = schedule.notes ?? []
+                let notes: [ScheduleNote] = history.schedule.notes ?? []
                 if firings.isEmpty {
                     if failure == nil && notes.isEmpty {
                         EmptyState(
@@ -309,7 +311,7 @@ struct ScheduleHistoryPage: View {
                         ).fillsScrollPage()
                     }
                 } else {
-                    GroupedSection(header: schedule.record.name, footer: nil) {
+                    GroupedSection(header: history.schedule.record.name, footer: nil) {
                         ForEach(firings) { firing in row(firing) }
                     }
                 }
@@ -349,8 +351,8 @@ struct ScheduleHistoryPage: View {
 
     private func load() async {
         let id: String = schedule.id
-        guard let fresh: Loadable<[ScheduleFiring]> = await $reads.newest({
-            await model.read { api throws(DaemonRequestError) in try await api.scheduleFirings(id, limit: 20) }
+        guard let fresh: Loadable<ScheduleHistory> = await $reads.newest({
+            await model.read { api throws(DaemonRequestError) in try await api.scheduleHistory(id, limit: 20) }
         }) else { return }
         state = fresh
     }

@@ -32562,6 +32562,17 @@
         }
       }
     },
+    "saved bookmarks pages": {
+      "comment": "Settings search synonyms of Saved (space separated)",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kaydedilenler yer imleri sayfalar"
+          }
+        }
+      }
+    },
     "schedules repeat morning brief": {
       "comment": "Settings search synonyms of Scheduled tasks (space separated)",
       "localizations": {

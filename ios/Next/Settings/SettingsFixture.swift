@@ -650,6 +650,14 @@
                     #"{"run":{"id":"\#(id)","thread_id":"thr_brief","goal":"Morning brief","mode":"task","model":"claude_code:sonnet","status":"\#(status)","created_at":\#(at),"finished_at":\#(at + 240),"result":"\#(result)","parent_run_id":null,"source":"schedule","effort":null},"chat_title":"Morning brief"}"#
                 }
                 return (200, "[" + run("run_f2", "done", now - 83160, "Three mails need you.\\nThe rest are filed.") + "," + run("run_f1", "failed", now - 169560, "") + "]")
+            // History reads the schedule itself with its runs (item 4202): the list's row of that id.
+            case ("GET", let route) where route.hasPrefix("/api/schedules/"):
+                let id: String = String(route.dropFirst("/api/schedules/".count))
+                let rows: [[String: Any]]? = (try? JSONSerialization.jsonObject(with: Data(schedules(now: now).utf8))) as? [[String: Any]]
+                guard let row = rows?.first(where: { ($0["record"] as? [String: Any])?["id"] as? String == id }),
+                    let data: Data = try? JSONSerialization.data(withJSONObject: row)
+                else { return (404, #"{"detail":"Not Found"}"#) }
+                return (200, String(decoding: data, as: UTF8.self))
             case ("GET", "/api/rules"): return (200, rules)
             case ("GET", "/api/memories/proposed"): return (200, proposed(now: now))
             case ("GET", "/api/memories/search"): return (200, "[]")

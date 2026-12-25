@@ -11,6 +11,12 @@ private struct VouchBody: Encodable {
     enum CodingKeys: String, CodingKey { case updatedAt = "updated_at" }
 }
 
+/// What a schedule's History shows: the schedule and its last runs, newest first.
+public struct ScheduleHistory: Sendable, Hashable {
+    public let schedule: ScheduleView
+    public let firings: [ScheduleFiring]
+}
+
 extension DaemonAPI {
     // MARK: Scheduled tasks (item 1771)
 
@@ -32,6 +38,13 @@ extension DaemonAPI {
     /// `GET /api/schedules/{id}/firings`: its last runs, newest first (the daemon keeps at most 50 in a page).
     public func scheduleFirings(_ id: String, limit: Int) async throws(DaemonRequestError) -> [ScheduleFiring] {
         try await get("/api/schedules/\(id)/firings", query: [URLQueryItem(name: "limit", value: String(limit))])
+    }
+
+    /// A schedule's History (item 4202): the schedule as the Mac holds it now, whose last status and notes the page says,
+    /// with its last runs. Read together, so a pull after a failed or skipped time does not leave the old words standing.
+    public func scheduleHistory(_ id: String, limit: Int) async throws(DaemonRequestError) -> ScheduleHistory {
+        let schedule: ScheduleView = try await get("/api/schedules/\(id)", query: [])
+        return ScheduleHistory(schedule: schedule, firings: try await scheduleFirings(id, limit: limit))
     }
 
     // MARK: Rules (item 1772)
