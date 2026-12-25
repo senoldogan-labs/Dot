@@ -1451,7 +1451,7 @@ final class AppModel {
     }
 
     /// Keep the claim on this outbox until the destination draft has accepted the whole message (items 3075, 4189).
-    func takeBack(_ key: String, into keep: (String, [ComposerAttachment]) -> Bool) async -> TakenBack {
+    func takeBack(_ key: String, into keep: (String, [ComposerAttachment]) -> DraftKeep) async -> TakenBack {
         guard let box = editOutbox, let back = await box.claim(key) else { return .nothing }
         guard back.isComplete else {
             logger.warning("Edit left a message in the outbox: files could not be read id=\(key, privacy: .public) skipped=\(back.skipped.count)")
@@ -1463,9 +1463,10 @@ final class AppModel {
             logger.warning("Edit left a message in the outbox: files could not be copied id=\(key, privacy: .public) failed=\(back.attachments.count - files.count)")
             return .unreadable
         }
-        guard box === editOutbox, keep(back.item.text ?? "", files) else {
+        let kept: DraftKeep = box === editOutbox ? keep(back.item.text ?? "", files) : .notKept
+        guard kept == .kept else {
             await box.unclaim(key)
-            return .notKept
+            return kept == .tooManyFiles ? .tooManyFiles : .notKept
         }
         await box.release(key)
         #if DEBUG
@@ -1937,14 +1938,15 @@ extension AppModel {
         return true
     }
 
-    func keepTakenBack(words: String, quote: String?, files: [ComposerAttachment], of thread: String) -> Bool {
+    func keepTakenBack(words: String, quote: String?, files: [ComposerAttachment], of thread: String) -> DraftKeep {
+        guard files.count <= OutgoingAttachment.maximumCount else { return .tooManyFiles }
         guard list.deleted[thread] == nil, let shelf = draftShelf,
               // The old Caches directory may still be in use after a failed migration, but iOS can purge it.
               shelf.folder != URL.cachesDirectory.appending(path: "ComposerDraftFiles", directoryHint: .isDirectory),
-              shelf.keepTakenBack(words: words, quote: quote, files: files, to: thread) else { return false }
+              shelf.keepTakenBack(words: words, quote: quote, files: files, to: thread) else { return .notKept }
         let mark = words.isEmpty ? shelf.read(thread).files.first?.name : words
         if draftWords[thread] != mark { draftWords[thread] = mark }
-        return true
+        return .kept
     }
 
     func keepExtras(quote: String?, files: [ComposerAttachment], of thread: String) -> Bool {
@@ -1988,7 +1990,12 @@ extension AppModel {
 
 /// What Edit made of a refused message. Only a restored message leaves the outbox.
 enum TakenBack {
-    case nothing, restored, unreadable, notKept
+    case nothing, restored, unreadable, tooManyFiles, notKept
+}
+
+/// Whether the composer's draft took a refused message whole.
+enum DraftKeep {
+    case kept, tooManyFiles, notKept
 }
 
 /// Why pairing did not work.

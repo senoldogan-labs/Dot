@@ -18,7 +18,7 @@ extension EnvironmentValues {
 struct TaskSheetHost: Equatable, Sendable {
     let chat: String
     let say: @MainActor @Sendable (String) -> Void
-    let takeBack: @MainActor @Sendable (String, [ComposerAttachment]) -> Bool
+    let takeBack: @MainActor @Sendable (String, [ComposerAttachment]) -> DraftKeep
     let quote: @MainActor @Sendable (String) -> Void
 
     static func == (lhs: TaskSheetHost, rhs: TaskSheetHost) -> Bool { lhs.chat == rhs.chat }

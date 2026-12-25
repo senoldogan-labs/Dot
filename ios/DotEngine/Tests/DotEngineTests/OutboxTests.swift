@@ -1114,6 +1114,29 @@ final class OutboxTests: XCTestCase {
         guard case .expired(_, "denied") = outcomes.all[1] else { return XCTFail("already decided on the Mac: \(outcomes.all[1])") }
     }
 
+    /// Item 4190: the Mac took the answer and its reply was lost, so the next try finds the card closed by this very answer.
+    /// A card closed with other words meanwhile was closed by someone else.
+    func testAnAnswerWhoseReplyWasLostIsThisPhonesOwn() async throws {
+        for (approve, note, status) in [(true, "Two seats", "approved"), (false, "", "denied")] {
+            let card: String = "apr_\(status)"
+            daemon.loseNextAnswers(1)
+            let slept: Int = clock.askedCount
+            let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
+            let outcomes: Collected = await collect(outbox)
+            try await outbox.enqueue(.decision(approval: card, run: "run_1", thread: "thr_1", approve: approve, note: note, remember: false), id: newMessageKey(), images: [])
+            try await clock.advancePastSleep(of: 0.5, count: 1, since: slept)
+            try await outcomes.wait { $0.count == 1 }
+            guard case .answered(_, status)? = outcomes.all.first else { return XCTFail("the Mac took it: \(outcomes.all)") }
+            XCTAssertEqual(daemon.count("POST", "/api/approvals/\(card)/decision"), 2, "one answer lost, one refused")
+        }
+        let elsewhere: ApprovalRecord = ApprovalRecord(
+            id: "a", runId: "r", createdAt: 1, status: "approved", tool: "ask_user", summary: "", severity: "question", args: nil, note: "One seat",
+            keptUntil: nil, decidedBy: nil)
+        XCTAssertTrue(holdsDecision(elsewhere, approve: true, note: " One seat"))
+        XCTAssertFalse(holdsDecision(elsewhere, approve: true, note: "Two seats"))
+        XCTAssertFalse(holdsDecision(elsewhere, approve: false, note: ""))
+    }
+
     func testAStopOfARunAlreadyOverIsDoneNotFailed() async throws {
         let outbox: Outbox = box(LinkWatcher(initial: .up), mayStartChat: { true })
         let outcomes: Collected = await collect(outbox)

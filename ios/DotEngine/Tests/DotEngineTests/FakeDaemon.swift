@@ -61,6 +61,8 @@ final class FakeDaemon: @unchecked Sendable {
     private var doctorRan = false
     private var uploads: Int = 0
     private var decided: [String: String] = [:]
+    /// The words each answered approval holds.
+    private var decidedNotes: [String: String] = [:]
     private var voiceBytes: [String: Int] = [:]
     private var voicePieces: [String: Int] = [:]
 
@@ -70,7 +72,7 @@ final class FakeDaemon: @unchecked Sendable {
     func decideElsewhere(_ approval: String, status: String) { lock.withLock { decided[approval] = status } }
 
     private func approvalRecord(_ id: String, status: String) -> ApprovalRecord {
-        ApprovalRecord(id: id, runId: "run_1", createdAt: 1, status: status, tool: "shell", summary: "", severity: "medium", args: nil, note: nil, keptUntil: nil, decidedBy: nil)
+        ApprovalRecord(id: id, runId: "run_1", createdAt: 1, status: status, tool: "shell", summary: "", severity: "medium", args: nil, note: decidedNotes[id], keptUntil: nil, decidedBy: nil)
     }
     /// No request gets anywhere (`notConnectedToInternet`).
     var offline: Bool {
@@ -556,8 +558,15 @@ final class FakeDaemon: @unchecked Sendable {
             let approval: String = found[0]
             let status: String = lock.withLock { decided[approval] ?? "pending" }
             if status != "pending" { return Self.refused(409, "already decided") }
-            lock.withLock { decided[approval] = "approved" }
-            return Reply(status: 200, body: Self.json(approvalRecord(approval, status: "approved")), stream: false, lost: false)
+            struct Sent: Decodable { let approve: Bool, note: String }
+            guard let sent: Sent = try? JSONDecoder().decode(Sent.self, from: body ?? Data()) else { return Self.refused(422, "no decision") }
+            return lock.withLock {
+                decided[approval] = sent.approve ? "approved" : "denied"
+                decidedNotes[approval] = sent.note
+                let lose: Bool = lostAnswers > 0
+                if lose { lostAnswers -= 1 }
+                return Reply(status: 200, body: Self.json(approvalRecord(approval, status: decided[approval] ?? "")), stream: false, lost: lose)
+            }
         }
         if method == "GET", let found: [String] = Self.match(parts, ["api", "approvals", "*"]) {
             let approval: String = found[0]

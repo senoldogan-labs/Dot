@@ -302,7 +302,7 @@ private struct ChoiceGallery: View {
                 reply: endedOnMac ? .tooLate : tapped ? .attempted : nil, waiting: nil,
                 decide: { _, _, _ in tapped = true })
             if tapped && !endedOnMac {
-                Button(action: { endedOnMac = true }) { Image(systemName: "arrow.forward") }
+                Button(action: { endedOnMac = true }) { Image(systemName: "chevron.right") }
                     .accessibilityLabel(String(localized: "Next", comment: "Moves to the next step"))
                     .accessibilityIdentifier("choiceGallery.macEnded")
             }

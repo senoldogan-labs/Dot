@@ -37,6 +37,7 @@ struct ChoiceCard: View {
                         .padding(.top, Space.s)
                     if let ask {
                         Button {
+                            tapped = nil
                             decide(ask, false, "")
                         } label: {
                             Image(systemName: "xmark").font(.body).foregroundStyle(Tone.secondary)

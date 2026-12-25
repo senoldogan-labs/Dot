@@ -823,8 +823,11 @@ public actor Outbox {
             do {
                 return .answered(item, status: try await api.decide(approval: approval, approve: approve, note: note, remember: remember).status)
             } catch where error.statusCode == 409 || error.statusCode == 404 || error.statusCode == 422 {
-                // The card closed while the phone was away: the card's own record says how it stands.
-                return .expired(item, status: try await api.approval(approval).status)
+                // The card closed while the phone was away: the card's own record says how it stands. After a try whose
+                // answer was lost, a card that says what this phone asked for is that try, taken (item 4190).
+                let kept: ApprovalRecord = try await api.approval(approval)
+                if item.attempts > 1, holdsDecision(kept, approve: approve, note: note) { return .answered(item, status: kept.status) }
+                return .expired(item, status: kept.status)
             }
         case .stop(let run, _):
             do {
