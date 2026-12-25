@@ -195,6 +195,10 @@ class UserInput(FrozenModel):
         these end a wait of the run's (``wait_until``, item 1685)."""
         return not self.of_dot and self.reaction is None
 
+    def ends_hold(self) -> bool:
+        """Whether this lets a held run go on (item 4188): the owner's own words, or the ✋ taken back."""
+        return self.reaction == "release" or self.owners_own()
+
     def unasked(self) -> bool:
         """Whether the owner wrote it of their own accord: it is theirs, and answers no question and no kept step."""
         return self.owners_own() and self.question_id is None

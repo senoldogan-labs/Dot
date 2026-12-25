@@ -71,3 +71,10 @@ async def test_a_wait_is_woken_by_the_owners_message_and_not_by_a_note() -> None
     inbox.put_nowait(_owner("stop"))
     async with asyncio.timeout(1):
         await woken
+
+
+def test_only_the_owners_own_words_or_the_hold_taken_back_end_a_hold() -> None:
+    acts = [UserInput(text=a, files=(), question_id=None, vouches=False, said="", reaction=a)
+            for a in ("release", "hold")]  # fmt: skip
+    assert all(one.ends_hold() for one in (_owner("go on"), _sent_on("go on"), acts[0]))
+    assert not any(one.ends_hold() for one in (_dots_note("done"), _reaction("👍"), acts[1]))

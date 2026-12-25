@@ -3860,7 +3860,7 @@ async def _mind_hold(agent: AgentRun, sent: UserInput, held_since: float | None,
         agent.inbox.holding = True
         await agent.runtime.bus.emit(agent.run.id, HOLD_EVENT, {"step": steps}, True)
         return time.monotonic()
-    if held_since is not None and (sent.reaction == "release" or sent.owners_own()):
+    if held_since is not None and sent.ends_hold():
         agent.inbox.holding = False
         held_s: float = time.monotonic() - held_since
         reason: str = "released" if sent.reaction == "release" else "message"
