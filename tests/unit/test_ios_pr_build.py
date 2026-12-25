@@ -78,7 +78,8 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     artifact_steps = [
         step
         for step in steps
-        if step.get("name") == "Keep the build for the tests" or "upload-artifact" in step.get("uses", "")
+        if step.get("name") == "Keep the build for the tests"
+        or ("upload-artifact" in step.get("uses", "") and not step["with"]["name"].startswith("checked-tree-"))
     ]
     assert len(artifact_steps) == 2
     # The build is kept for full and batch tests: pull requests are compile-only (item 3485).
@@ -88,14 +89,18 @@ def test_a_native_pull_request_has_no_privileged_steps() -> None:
     )
     assert "-scheme DotNextCI" in next(step["run"] for step in steps if "build-for-testing" in step.get("run", ""))
     # No job of a pull request holds a secret or more than the read-only token; the compile runs for the files that
-    # `select` says and for no draft or fork. `select` reads the branch's earlier runs (item 3456), read-only.
+    # `select` says and for no draft or fork. `select` reads the branch's earlier runs (item 3456) and, on a push, the
+    # pull request the commit came from (item 4173), read-only.
     for name in ("select", "tests"):
         job = jobs[name]
         assert not ({"environment", "secrets"} & set(job)), name
         assert "secrets." not in str(job), name
     assert "permissions" not in jobs["tests"]
-    assert jobs["select"]["permissions"] == {"contents": "read", "actions": "read"}
-    assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
+    assert jobs["select"]["permissions"] == {"contents": "read", "actions": "read", "pull-requests": "read"}
+    assert " ".join(jobs["build"]["if"].split()) == (
+        "${{ !cancelled() && (github.event_name != 'pull_request' && needs.select.outputs.build != 'false' "
+        "|| needs.select.outputs.build == 'true') }}"
+    )
     assert "github.event.pull_request.draft" in str(jobs["select"]) and "head.repo.full_name" in str(jobs["select"])
     assert jobs["main-health"]["if"] == (
         "${{ always() && github.event_name != 'pull_request' && "

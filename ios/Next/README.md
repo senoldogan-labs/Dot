@@ -234,7 +234,9 @@ throwaway daemon of the same commit), and `ios`, which passes only when all of t
   For every ten PRs merged, an external queue service requests a fresh build of main and the two batch jobs, chat1 and settings.
   The latter includes the profile and device navigation checks. Read the batch verdict separately from the night.
   The push to `main` that changes `ios/`, this workflow, the sync contract's schema or the chat
-  shards' list runs `engine` and `build` alone (item 2714). The whole run (`engine`, `build`, every `tests` part and
+  shards' list runs `engine` and `build` alone (item 2714), and skips the one the merged pull request's run already
+  passed over exactly the same files (`scripts/built_tree.py`, item 4173; the `select` job's log says which run, or why
+  none). The whole run (`engine`, `build`, every `tests` part and
   `e2e`) runs every night and when asked:
   `gh workflow run ios.yml --ref <branch>` runs it on a branch before its pull request merges, and with `-f
   part=chat-detail` that part alone, which gives no `ios` verdict.

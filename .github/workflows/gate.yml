@@ -800,6 +800,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Which files this run checks (item 4173): the tree of the merge commit it checked out, which GitHub's API does
+      # not tell afterwards. A push to main with this tree does not do it again (scripts/built_tree.py). A record that
+      # cannot be kept holds no merge: the push then does the work.
+      - name: The tree this run checks
+        id: tree
+        continue-on-error: true
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "$tree" > "$RUNNER_TEMP/checked-tree"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - name: Leave the record of the tree
+        if: ${{ steps.tree.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/checked-tree
+          retention-days: 14
+          overwrite: true
       # Dot's own Mac has one Xcode (26.5, Swift 6.2), already selected; its job user has no sudo.
       - name: Xcode
         if: runner.environment == 'github-hosted'

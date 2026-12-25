@@ -9,7 +9,8 @@ again on what the merge would make. A pull request's checks
 are the gate, the selected iPhone compile and the selected macOS smoke tests (item 3485).
 What a break across files that neither shares, or that only a whole suite shows, leaves to the merge shows after it, in
 `main`'s own runs of the gate (Linux smoke, the unit tests and the macOS jobs the push's files can affect; item 2714)
-and of ios.yml (`engine` and `build`), and in the night's whole runs of the three workflows (item 2723). The issue "main
+and of ios.yml (`engine` and `build`, each unless the pull request's run passed it over the very same files, item
+4173), and in the night's whole runs of the three workflows (item 2723). The issue "main
 is red on macOS" says so (item 1899).
 
 The two UI workflows on GitHub hold a merge as the gate does (the owner's decision of 2026-12-09, replacing the

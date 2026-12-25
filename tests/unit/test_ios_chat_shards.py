@@ -158,9 +158,14 @@ def test_pull_requests_compile_and_whole_runs_test_every_part() -> None:
     assert set(triggers) == {"pull_request", "push", "schedule", "workflow_dispatch", "repository_dispatch"}
     assert triggers["repository_dispatch"]["types"] == ["ios-ten-merges"]
     jobs = loaded["jobs"]
-    assert jobs["build"]["if"] == "${{ github.event_name != 'pull_request' || needs.select.outputs.build == 'true' }}"
-    assert jobs["engine"]["if"] == (
-        "${{ github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' }}"
+    # A push is spared only what `select` answered `false` for (item 4173).
+    assert " ".join(jobs["build"]["if"].split()) == (
+        "${{ !cancelled() && (github.event_name != 'pull_request' && needs.select.outputs.build != 'false' "
+        "|| needs.select.outputs.build == 'true') }}"
+    )
+    assert " ".join(jobs["engine"]["if"].split()) == (
+        "${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch' "
+        "&& needs.select.outputs.engine != 'false' }}"
     )
     tests = " ".join(jobs["tests"]["if"].split())
     assert "needs.build.result == 'success'" in tests
