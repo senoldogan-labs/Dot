@@ -224,6 +224,37 @@ def test_after_three_blocked_reviews_the_hook_says_to_reconsider_the_approach(re
     assert "3 earlier reviews of this branch BLOCKed" in done.stderr and "reconsider" in done.stderr
 
 
+def test_git_is_not_asked_of_the_reviews_of_other_branches(repo: Path, tmp_path: Path) -> None:
+    """Item 4167: it was asked of every review ever kept, and 3,000 of them took over a minute a push."""
+    review_dir: Path = repo / ".git" / "claude-review"
+    review_dir.mkdir(exist_ok=True)
+    others: list[str] = [f"{number:040x}" for number in range(1, 5)]
+    for other in others:
+        (review_dir / f"{other}.md").write_text("1 Important\n\nVERDICT: BLOCK\n", encoding="utf-8")
+    real: str | None = shutil.which("git")
+    assert real is not None
+    bin_dir: Path = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls: Path = tmp_path / "git_calls"
+    (bin_dir / "git").write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\nexec "{real}" "$@"\n', encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    done, asked = _run_hook(repo, tmp_path, _git(repo, "rev-parse", "HEAD"), _ZERO)
+    assert (done.returncode, asked) == (0, 1), done.stdout + done.stderr
+    assert "BLOCKed" not in done.stderr
+    called: str = calls.read_text(encoding="utf-8")
+    assert "rev-list" in called
+    assert not [other for other in others if other in called]
+
+
+def test_a_push_of_head_keeps_its_review_under_the_remote_branchs_name(repo: Path, tmp_path: Path) -> None:
+    """Item 4167: `git push origin HEAD:x` names its own side HEAD, so every worktree's reviews went to one chat."""
+    done, asked = _run_hook_on(repo, tmp_path, f"HEAD {_git(repo, 'rev-parse', 'HEAD')} refs/heads/fix/x {_ZERO}\n")
+    assert (done.returncode, asked) == (0, 1), done.stdout + done.stderr
+    review_dir: Path = repo / ".git" / "claude-review"
+    assert (review_dir / "thread-fix-x").read_text(encoding="utf-8").strip() == "thr_test"
+    assert not (review_dir / "thread-HEAD").exists()
+
+
 def test_a_push_that_only_changes_whitespace_of_the_change_is_reviewed(repo: Path, tmp_path: Path) -> None:
     """Whitespace is meaning in Python and YAML: a dedent that moves a line out of an `if` is a change."""
     pushed: str = _git(repo, "rev-parse", "HEAD")
