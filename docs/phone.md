@@ -611,7 +611,9 @@ the bot's header.
    **Gallery** (items 2960 and 3781): open the chat's **⋯** menu and choose **Gallery**, or choose **Gallery** on
    the agent's profile beside **Library**, to see its **Photos** and **Files**. A file opens in the sheet a file named in
    an answer opens in; a PDF, an office file or a web page opens in Quick Look (item 4143), and an office file named
-   in an answer opens there too, with Share and Save to Files (item 4246).
+   in an answer opens there too, with Share and Save to Files (item 4246). A Word document and a PowerPoint file show the
+   pages the Mac prints of them when LibreOffice is installed there (item 4271): iOS alone loses their borders, column
+   widths, colours and fonts. Share and Save to Files still give the file itself.
    Tap a photo and swipe to see another; a filmstrip under the picture follows the swipe and a tap on a thumb
    selects that picture. Copy, save and share apply to the picture on screen. An item's menu can **Show in chat**, **Save** it to **Saved**, or keep a
    copy on your iPhone: **Save to Photos** for pictures and **Share** for other files. You can also hold a photo or

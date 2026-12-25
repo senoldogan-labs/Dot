@@ -994,7 +994,8 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   Core Graphics (a page more than 20,000 px tall at the width asked is refused rather than drawn, item 386), an image,
   a video or a sound streamed from the Mac, a text file by its format, a CSV or TSV table as a grid (split at its
   commas, or at its semicolons where a comma marks decimals), and a Word, Excel or PowerPoint file in Quick Look, over
-  a copy the phone removes as the sheet closes (item 4246; by its facts when it is too large for the phone); **Open on
+  a copy the phone removes as the sheet closes (item 4246; a Word or PowerPoint file as the pages LibreOffice on the Mac
+  makes of it, where it is installed, item 4271; by its facts when it is too large for the phone); **Open on
   Mac** opens a document, a picture, a video or a sound in its application (`open`), never a script or a program. A file
   in This chat
   › Changes opens on its change read by its format (item 2017): a changed file as a diff with its line numbers, a file
@@ -1004,7 +1005,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   `~/Library/Mobile Documents`), judged once links are followed; for another file it says why not. The routes are `GET
   /api/files/preview?path=`, `GET /api/attachments/{id}/preview`, `GET /api/files/page` (a PDF's page as a PNG), `GET
   /api/files/image`, `GET /api/files/media`, `GET /api/files/download?path=` (a Word, Excel or PowerPoint file whole,
-  item 4246), `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the
+  item 4246), `GET /api/files/printed?path=` (a Word or PowerPoint file as a PDF, item 4271: the program that reads it
+  runs in a sandbox with no network and nothing of your home folder but your fonts, one document at a time, 60 seconds at
+  most, and what it wrote is removed), `POST /api/files/open` and `POST /api/files/reveal` (shows the file in the
   Finder; the same path checks as the others, item 2781). Each takes an optional `thread`, the chat the file was named
   in: a bare or relative name then first matches the paths that chat's runs wrote or read, then the same name in the
   folders its commands ran in or named, still under the same place rules, so a file made outside the workspace opens by

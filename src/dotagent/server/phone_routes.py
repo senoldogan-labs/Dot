@@ -146,6 +146,7 @@ GET /api/files/image # Show a file preview, or an image checked against this cha
 GET /api/files/media
 GET /api/files/page
 GET /api/files/preview
+GET /api/files/printed # A Word document or a presentation as a PDF, of a path or an item of this chat.
 GET /api/files/thumbnail # Read the cached thumbnail of a verified Gallery item.
 GET /api/images/{name}
 GET /api/initiative

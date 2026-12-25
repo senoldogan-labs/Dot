@@ -71,6 +71,9 @@ final class GalleryTests: XCTestCase {
     }
 
     func testGalleryDownloadAddressStaysOnThePairedDaemonAndKeepsItsScope() throws {
+        XCTAssertEqual(printedAddress(ofDownload: "/api/files/download?thread_id=one&item_id=a%26b")?.map(\.value), ["one", "a&b"])
+        XCTAssertNil(printedAddress(ofDownload: "/api/files/image?thread_id=one&item_id=a"), "a page or a picture is not printed")
+        XCTAssertNil(printedAddress(ofDownload: "https://elsewhere.test/api/files/download?item_id=a"))
         let address = try XCTUnwrap(galleryDownloadAddress("/api/files/image?thread_id=one&item_id=a%26b"))
         XCTAssertEqual(address.path, "/api/files/image")
         XCTAssertEqual(address.queryItems, [URLQueryItem(name: "thread_id", value: "one"), URLQueryItem(name: "item_id", value: "a&b")])

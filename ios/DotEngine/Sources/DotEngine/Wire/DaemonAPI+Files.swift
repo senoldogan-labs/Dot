@@ -193,6 +193,16 @@ extension DaemonAPI {
             route: "/api/files/download", query: fileQuery(path, thread), to: destination, limit: limit)
     }
 
+    /// The Word document or the presentation at `path` as the PDF it prints as (item 4271). 422 when the Mac cannot make
+    /// one. The Mac takes seconds to start the program that draws it, and draws one document at a time.
+    public func printedFile(path: String, thread: String?) async throws(DaemonRequestError) -> Data {
+        try await printedPages(fileQuery(path, thread))
+    }
+
+    func printedPages(_ query: [URLQueryItem]) async throws(DaemonRequestError) -> Data {
+        try await boundedFileBytes("/api/files/printed", query: query, limit: BoundedMedia.pictureBytes, timeout: 120)
+    }
+
     func saveFileTransfer(route: String, query: [URLQueryItem], to destination: URL, limit: Int) async throws(MediaSaveFailure) {
         _ = try await transfer(route, query: query, to: destination, limit: limit, timeout: 300, on: streamSession)
     }

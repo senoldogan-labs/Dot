@@ -71,6 +71,7 @@ let phoneMediaSaveBytes: Int = 200 * 1024 * 1024
 /// What the preview sheet shows: its content kept as a file on the phone, for Share and Save to Files.
 enum FileContent {
     case image(UIImage, URL)
+    /// A PDF, or the pages of a document the Mac printed (item 4271), whose file is the document itself.
     case pdf(PDFDocument, URL)
     /// A video or a sound (`video` false), streamed from the Mac in ranges as it plays (item 2671): no file kept, so
     /// export actions ask for their own bounded copy.
@@ -80,8 +81,8 @@ enum FileContent {
     /// A CSV or TSV file's rows: no file kept, as the rows read are not the file (cut at the cells the Mac reads, its
     /// delimiter and empty rows not kept), so Share and Save to Files are not offered.
     case table(FileTable)
-    /// A document, workbook or presentation Quick Look reads (item 4246): the bounded copy it opens, kept as a file
-    /// on the phone, so Share and Save to Files take it and its removal follows the other copies'.
+    /// A workbook, or a document or presentation the Mac did not print, in Quick Look (item 4246): the bounded copy it
+    /// opens, kept as a file on the phone, so Share and Save to Files take it and its removal follows the other copies'.
     case quickLook(URL)
     /// The facts alone, and why nothing more shows.
     case facts(String, original: URL? = nil)
@@ -623,9 +624,9 @@ extension AppModel {
         }
     }
 
-    /// What the sheet shows of a document, workbook or presentation (item 4246): Quick Look over the same bounded
-    /// copy a Gallery file opens in, kept where the other copies stand, so Share and Save to Files take it and
-    /// `removeCopy` removes it when the sheet closes or the load is let go. A name Quick Look does not read, and a
+    /// What the sheet shows of a document, workbook or presentation: the pages the Mac prints of it (item 4271), else
+    /// Quick Look (item 4246) over the same bounded copy a Gallery file opens in, kept where the other copies stand, so
+    /// Share and Save to Files take it and `removeCopy` removes it when the sheet closes or the load is let go. A name Quick Look does not read, and a
     /// file too large for the copy, keep the facts page and say why; a copy that fails or is cancelled leaves no
     /// file behind, as `keptMedia`'s does.
     private func drawnPreview(_ api: DaemonAPI, _ file: ShownFile, thread: String?) async -> PreviewState {
@@ -635,8 +636,10 @@ extension AppModel {
         guard file.size <= phoneMediaSaveBytes else { return .ready(file, .facts(tooLargeWords)) }
         let destination: URL = keptFileDestination(named: file.name)
         do throws(MediaSaveFailure) {
+            // Share and Save to Files take the document itself, whoever draws it.
             try await api.saveDrawnFile(path: file.path, thread: thread, to: destination, limit: phoneMediaSaveBytes)
-            return .ready(file, .quickLook(destination))
+            let pages = await printedPages(of: file.name) { () async throws(DaemonRequestError) in try await api.printedFile(path: file.path, thread: thread) }
+            return .ready(file, pages.map { .pdf($0, destination) } ?? .quickLook(destination))
         } catch {
             // The file is gone already; its folder of its own goes too.
             try? FileManager.default.removeItem(at: destination.deletingLastPathComponent())
