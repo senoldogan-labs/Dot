@@ -3,6 +3,7 @@
 import ipaddress
 import operator
 import re
+import threading
 import tomllib
 from collections.abc import Mapping, Sequence
 from importlib import resources
@@ -1788,16 +1789,49 @@ def _validated(merged: JsonObject, source: str) -> AppConfig:
         ) from exc
 
 
+# Item 4170: Dot Pair asks for the phone view every third second, and each ask read the whole file again
+# (routes_phone._written_reach), telling of the same removed keys each time. The last answer is kept beside the
+# file's identity, one entry, and the removed keys are told once per process for the same set of them.
+type _FileIdentity = tuple[str, int | None, int | None, int | None]
+
+_last_config: tuple[_FileIdentity, AppConfig] | None = None
+_told_ignored_keys: set[frozenset[str]] = set()
+_load_config_lock: threading.Lock = threading.Lock()
+
+
+def _file_identity(user_path: Path) -> _FileIdentity:
+    """``user_path`` by where it is and which file it is now: its path, ``mtime_ns``, size and inode, or no
+    file at all. An edit by hand or from the phone changes at least one of them, even within the same second."""
+    try:
+        found = user_path.stat()
+    except FileNotFoundError:
+        return (str(user_path), None, None, None)
+    return (str(user_path), found.st_mtime_ns, found.st_size, found.st_ino)
+
+
 def load_config(user_path: Path) -> AppConfig:
-    """Load defaults, overlay ``user_path`` if it exists, and validate the result."""
-    merged: JsonObject = load_defaults()
-    if user_path.exists():
-        read: JsonObject = _read_toml(user_path)
-        user, ignored = _without_removed_keys(read)
-        if ignored:
-            log.info("config_ignored_removed_keys", keys=ignored)
-        merged = deep_merge(merged, user)
-    return _validated(merged, str(user_path))
+    """Load defaults, overlay ``user_path`` if it exists, and validate the result. An unchanged file gives the
+    last answer again without being read (item 4170); each caller gets its own copy of it, since AppConfig
+    holds lists and tables a caller could change in place under the next caller."""
+    global _last_config
+    with _load_config_lock:
+        identity: _FileIdentity = _file_identity(user_path)
+        if _last_config is not None and _last_config[0] == identity:
+            return _last_config[1].model_copy(deep=True)
+        merged: JsonObject = load_defaults()
+        if identity[1] is not None:
+            read: JsonObject = _read_toml(user_path)
+            user, ignored = _without_removed_keys(read)
+            if ignored and frozenset(ignored) not in _told_ignored_keys:
+                _told_ignored_keys.add(frozenset(ignored))
+                log.info("config_ignored_removed_keys", keys=ignored)
+            merged = deep_merge(merged, user)
+        validated: AppConfig = _validated(merged, str(user_path))
+        # Kept only if the file is still the one that was read: a write that landed while it was read is seen
+        # at the very next read instead of being held under the older identity.
+        if _file_identity(user_path) == identity:
+            _last_config = (identity, validated)
+        return validated.model_copy(deep=True)
 
 
 def load_default_config() -> AppConfig:

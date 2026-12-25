@@ -289,3 +289,68 @@ def test_the_configuration_page_names_every_removed_table_and_key_a_file_may_sti
     for table in (*_IGNORED_TABLES, *_REMOVED_TABLES, *(table for table, _ in _REMOVED_KEYS)):
         assert f"[{table}]" in page, table
     assert "Seven keys left from campaigns" not in page
+
+
+def test_an_unchanged_file_is_not_read_again_and_a_callers_edit_does_not_stick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4170: Dot Pair asks every third second, and each ask read the whole file. The last answer is kept by
+    the file's identity, so an unchanged file is parsed once; AppConfig holds lists and tables a caller could
+    change in place, so each caller gets its own copy of that answer."""
+    import dotagent.config as config_module
+
+    reads: list[Path] = []
+    real_read = config_module._read_toml
+
+    def counting_read(path: Path) -> object:
+        reads.append(path)
+        return real_read(path)
+
+    monkeypatch.setattr(config_module, "_read_toml", counting_read)
+    path: Path = tmp_path / "config.toml"
+    path.write_text('[server]\nreach = ["one.example"]\n', encoding="utf-8")
+    first = load_config(path)
+    first.server.reach.append("caller.example")
+    second = load_config(path)
+    third = load_config(path)
+    assert reads == [path]
+    assert second.server.reach == ["one.example"]
+    assert third.server.reach == ["one.example"]
+    assert second is not third
+
+
+def test_the_ignored_keys_are_told_once_for_the_same_set_even_when_the_file_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4170: the same old keys were told about a thousand times an hour. They are told once per process for
+    the same set of keys, even when another setting in the file changes and the file is read again."""
+    seen: list[tuple[str, object]] = []
+
+    def info(event: str, **kwargs: object) -> None:
+        seen.append((event, kwargs.get("keys")))
+
+    monkeypatch.setattr("dotagent.config.log.info", info)
+    path: Path = tmp_path / "config.toml"
+    path.write_text(
+        '[agent]\ngoal_patience = 2\n\n[budget]\nrun_tokens = 1\n\n[meetings]\nname = "Dot"\n', encoding="utf-8"
+    )
+    assert load_config(path).agent.goal_patience == 2
+    path.write_text(
+        '[agent]\ngoal_patience = 3  # changed\n\n[budget]\nrun_tokens = 1\n\n[meetings]\nname = "Dot"\n',
+        encoding="utf-8",
+    )
+    assert load_config(path).agent.goal_patience == 3
+    assert load_config(path).agent.goal_patience == 3
+    assert seen == [("config_ignored_removed_keys", ("budget", "meetings"))]
+
+
+def test_a_file_written_twice_within_the_same_second_is_read_both_times(tmp_path: Path) -> None:
+    """Item 4170: keeping the last answer must not keep a stale one. Two writes back to back, inside the same
+    second, are both seen at the very next read."""
+    path: Path = tmp_path / "config.toml"
+    path.write_text('[server]\nreach = ["one.example"]\n', encoding="utf-8")
+    assert load_config(path).server.reach == ["one.example"]
+    path.write_text('[server]\nreach = ["two.example", "three.example"]\n', encoding="utf-8")
+    assert load_config(path).server.reach == ["two.example", "three.example"]
+    path.write_text('[server]\nreach = ["four.example"]\n', encoding="utf-8")
+    assert load_config(path).server.reach == ["four.example"]
