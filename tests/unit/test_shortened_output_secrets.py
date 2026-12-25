@@ -163,3 +163,26 @@ async def test_a_waits_window_cut_is_masked_even_when_spaces_make_what_is_seen_s
     check = waits._command_check(WaitArgs(command="test -f out.zip"), _context(tmp_path), "test -f out.zip")
     _held_flag, seen, _untrusted = await check(60.0)
     _no_piece(seen, _SECRET)
+
+
+def test_a_code_runs_head_and_tail_are_decoded_together_when_nothing_was_dropped() -> None:
+    """Item 4241: the head ended inside a letter of two bytes and the tail began with its rest; decoded apart,
+    the value read with two replacement characters and no mask found it, though no byte was dropped."""
+    window: OutputWindow = OutputWindow(4, 64)
+    window.feed("x Pässword-4235-made-up y".encode())
+    assert window.dropped == 0
+    assert window.render_without((), ("Pässword-4235-made-up",)) == "x *** y"
+
+
+def test_a_code_runs_home_value_is_looked_for_written_out_whether_or_not_it_was_cut() -> None:
+    """Item 4241: a value beginning ``~/`` was looked for with the home folder written out only past the cut, and
+    a card's value not at all; a run that fits the window showed it as printed."""
+    path: str = "~/secret-4241-abcdef"
+    printed: bytes = f"{Path.home()}/secret-4241-abcdef end".encode()
+    for known, held in (((path,), ()), ((), (path,))):
+        window: OutputWindow = OutputWindow(96, 64)
+        window.feed(printed)
+        assert window.render_without(known, held) == "*** end"
+    window = OutputWindow(96, 64)
+    window.feed(f"{Path.home()}/secret-4241-abcdef".encode() + b"b" * 400)
+    assert "secret-4241" not in window.render_without((), (path,))

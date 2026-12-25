@@ -136,3 +136,17 @@ def test_a_two_megabyte_output_is_masked_with_one_search_for_each_form_and_no_wo
     assert _ordered.cache_info().misses == sets_made and forms_of.cache_info().misses == forms_made
     passes: int = len(held_forms(values, KNOWN_SECRET_MIN_CHARS))
     assert 0 < passes <= 60 * len(values), passes
+
+
+def test_a_short_value_a_mask_makes_a_word_of_its_own_is_masked_on_a_second_look() -> None:
+    """Item 4241: ``Kod12%21`` was no word of its own while ``567890`` stood beside it, and became one only as that
+    was masked; one pass left the short password readable. A code inside a longer number stays as it is."""
+    assert mask_known("a Kod12%21567890 b", ("Kod12!", "567890")) == "a ****** b"
+    assert mask_known("12341234", ("1234",)) == "12341234"
+
+
+def test_a_value_a_mask_keeps_making_stand_there_is_bounded() -> None:
+    """Item 4241: each mask of ``*abcdefg`` left a star the next repeat stood after, so a made-up output took a
+    pass for every repeat; past a bound the rest is masked instead."""
+    shown: str = mask_known("*abcdefg" + "abcdefg" * 2340, ("*abcdefg",))
+    assert "abcdefg" not in shown and len(shown) < 100, shown[:120]

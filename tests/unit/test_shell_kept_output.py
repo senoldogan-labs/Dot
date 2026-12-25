@@ -537,3 +537,16 @@ async def test_a_scheduled_command_firing_writes_no_kept_file(tmp_path: Path, mo
         spawner=SimpleNamespace(answers_reach_runs=True),
     )
     assert command_run._context(agent).keep_long_output is False
+
+
+async def test_a_shell_cut_is_masked_even_when_spaces_make_what_is_kept_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4241: past the cap the middle is dropped and a held value lies across the head edge; stripped of the
+    spaces around it, what is kept is short, and the fragment is masked all the same."""
+    secret: str = "made-up-held-value-4235-abcdef"
+    save_secret("thr_4058", "DEMO_TOKEN_4241", "Demo token 4241", secret)
+    body: bytes = b" " * (shell._HEAD_BYTES - 20) + secret.encode() + b" " * (shell._KEEP_BYTES + 1000)
+    result: ToolResult = await _run(monkeypatch, tmp_path, _chunks(body))
+    assert secret[:20] not in result.text, result.text
+    assert "***" in result.text and "bytes omitted" in result.text
