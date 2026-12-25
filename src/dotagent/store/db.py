@@ -180,7 +180,7 @@ from dotagent.store.provenance import (
 )
 from dotagent.store.results import ResultCount, ended_since, routines_since
 from dotagent.store.revisions import COUNTER_KEY as REVISION_COUNTER_KEY
-from dotagent.store.revisions import DELETED_END, DELETED_PREFIX, bump_statements, revision_statements
+from dotagent.store.revisions import DELETED_END, DELETED_PREFIX, bump_statements, install_revisions
 from dotagent.store.run_sql import _WORKING_SQL
 from dotagent.store.schedules import _RUN_MADE
 from dotagent.store.schedules import COMMAND_UNREADABLE_STATUS as COMMAND_UNREADABLE_STATUS
@@ -1942,8 +1942,7 @@ async def _add_missing_columns(connection: aiosqlite.Connection) -> None:
     )
     # The chats' revisions (item 1686): the counter, its index and the triggers that move it with every write of a
     # chat's state, whichever process writes; after the columns they name.
-    for statement in revision_statements():
-        await connection.execute(statement)
+    await install_revisions(connection)
 
 
 # The schema's version (item 1268), kept in the database's header (``PRAGMA user_version``). Every open makes the tables

@@ -5,6 +5,7 @@ the database's, not the store's."""
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,36 @@ async def test_the_daemon_reads_the_chats_that_changed_and_the_ones_deleted_sinc
         assert await store.thread_revision("thr_a") > before
     finally:
         await store.close()
+
+
+async def test_a_hold_or_a_task_beside_moves_the_revision_and_a_steer_only_store_is_widened(tmp_path: Path) -> None:
+    """Item 4188: the three kinds move the revision; a steer-only store is widened, steady-state writes none."""
+    path: Path = tmp_path / "dot.sqlite3"
+    await (await Store.open(path, tmp_path / "images")).close()
+    with closing(sqlite3.connect(path)) as connection:
+        for event in ("insert", "update", "delete"):  # the triggers as they were: steer alone
+            row, when = {"delete": ("OLD", "DELETE"), "update": ("NEW", "UPDATE OF data")}.get(event, ("NEW", "INSERT"))
+            connection.execute(f"DROP TRIGGER events_revision_{event}")
+            connection.execute(
+                f"CREATE TRIGGER events_revision_{event} AFTER {when} ON events WHEN {row}.kind = 'steer' "
+                "BEGIN UPDATE kv SET value = CAST(value AS INTEGER) + 1 WHERE key = 'thread_revision'; END"
+            )
+        connection.commit()
+    for reopened in range(2):  # the migrating open, then a steady-state one
+        await (await Store.open(path, tmp_path / "images")).close()
+        with closing(sqlite3.connect(path)) as connection:
+            schema_version: int = int(connection.execute("PRAGMA schema_version").fetchone()[0])
+            if reopened == 0:
+                migrated: int = schema_version
+                continue
+            assert schema_version == migrated
+            _insert(connection, "threads", {"id": "thr_parent", "title": "parent", "source": "ui"})
+            _insert(connection, "runs", {"id": "run_parent", "thread_id": "thr_parent", "status": "running"})
+            inserts = [f"INSERT INTO events(run_id, ts, kind, data) VALUES ('run_parent', 0, '{kind}', '{{}}')"
+                       for kind in ("reaction_hold", "reaction_hold_ended", "started_beside")]  # fmt: skip
+            for statement in [*inserts, "UPDATE events SET data = '{}' WHERE kind = 'reaction_hold'",
+                              "DELETE FROM events WHERE kind = 'reaction_hold'"]:  # fmt: skip
+                before: int = _revisions(connection)["thr_parent"]
+                connection.execute(statement)
+                connection.commit()
+                assert _revisions(connection)["thr_parent"] > before, statement
