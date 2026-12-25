@@ -39,11 +39,14 @@ def test_matching_chat_files_pairs_completed_writes_drops_nameless_rows_and_sort
         ],
     )
     done_rows: list[sqlite3.Row] = _rows(
-        "SELECT ? AS run_id, ? AS call_id, ? AS ts",
-        [("run_1", "c_done", 35.0), ("run_1", "c_root", 45.0)],
+        "SELECT ? AS run_id, ? AS call_id, ? AS ts, ? AS target",
+        [("run_1", "c_done", 35.0, "/work/Vergi/ozet-notlar.md"), ("run_1", "c_root", 45.0, "/")],
     )
-    done: dict[tuple[str, str], float] = _completed_writes(done_rows)
-    assert done == {("run_1", "c_done"): 35.0, ("run_1", "c_root"): 45.0}
+    done: dict[tuple[str, str], tuple[float, str]] = _completed_writes(done_rows)
+    assert done == {
+        ("run_1", "c_done"): (35.0, "/work/Vergi/ozet-notlar.md"),
+        ("run_1", "c_root"): (45.0, "/"),
+    }
     assert _matching_chat_files(attached, calls, done, ["vergi"]) == [
         (35.0, "run_1", "made", "ozet-notlar.md", "/work/Vergi/ozet-notlar.md", None),
         (25.0, "run_2", "attachment", "vergi-taslak.pdf", "vergi-taslak.pdf", None),
@@ -124,8 +127,8 @@ async def test_file_search_uses_write_and_success_partial_indexes_on_fresh_and_a
             if phase == "analyzed":
                 await store._db.execute("ANALYZE")
             for sql, args, index in (
-                (db._WRITE_CALLS, (5_000,), "events_file_calls"),
-                (db._WRITES_DONE, (0,), "events_file_results"),
+                (db._WRITE_CALLS, (5_000,), "events_file_write_calls"),
+                (db._WRITES_DONE, (0,), "events_file_write_results"),
             ):
                 rows = await store._all("EXPLAIN QUERY PLAN " + sql, args)
                 assert any(index in str(row["detail"]) for row in rows), (phase, [row["detail"] for row in rows])
@@ -166,5 +169,50 @@ async def test_file_search_window_counts_write_attempts_not_reads_and_keeps_time
             "attached.txt",
             "new.txt",
         ]
+    finally:
+        await store.close()
+
+
+async def test_a_file_the_other_engines_write_tool_wrote_is_found_by_the_search(tmp_path: Path) -> None:
+    """Item 4250: an opencode_write/opencode_edit call and its success count as a write, as write_file does."""
+    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
+    try:
+        run = await _file_run(store)
+        await _file_call(store, run, "w", "opencode_write", "made-by-other.txt")
+        await _file_call(store, run, "e", "opencode_edit", "edited-by-other.txt")
+        assert [x.path for x in await store.search_chat_files(("other",), 30)] == [
+            "edited-by-other.txt",
+            "made-by-other.txt",
+        ]
+    finally:
+        await store.close()
+
+
+async def test_the_files_a_patch_of_two_files_wrote_are_found_by_the_search(tmp_path: Path) -> None:
+    """Item 4250: a patch call names no path -- its input is its patchText -- so the search reads the
+    paths from its result's target, where they stand a line each, and finds both files."""
+    store = await Store.open(tmp_path / "store.db", tmp_path / "images")
+    try:
+        run = await _file_run(store)
+        await store.add_event(
+            run.id,
+            "tool_call",
+            {"tool": "opencode_patch", "call_id": "p", "args": {"patchText": "*** Begin Patch\n*** End Patch"}},
+        )
+        await store.add_event(
+            run.id,
+            "tool_result",
+            {
+                "tool": "opencode_patch",
+                "call_id": "p",
+                "ok": True,
+                "kind": "write",
+                "target": "/work/patch-one.txt\n/work/patch-two.txt",
+            },
+        )
+        assert {x.path for x in await store.search_chat_files(("patch",), 30)} == {
+            "/work/patch-one.txt",
+            "/work/patch-two.txt",
+        }
     finally:
         await store.close()

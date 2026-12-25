@@ -2158,8 +2158,10 @@ words that fold to nothing find nothing, and an empty `q` is a 422. A tool's out
 The Files chip of the search on the phone finds the files of the chats by their names: `q` and `limit` as
 above. The answer is a list, newest first, of `{"thread_id", "run_id", "kind", "name", "path", "attachment_id", "at"}`,
 each file once per chat: `kind` `attachment` is a file the owner attached to a message (`attachment_id` its upload,
-`path` its name), `made` one a run wrote or edited with `write_file` or `edit_file` in a call that did its job (`path`
-as the call named it, `~/` for the home folder; a path the call gave relative to its folder stays relative). A helper's
+`path` its name), `made` one a run wrote or edited with a tool that writes files, Dot's own or the other engine's, in a
+call that did its job (`path` as the call named it, `~/` for the home folder; a path the call gave
+relative to its folder stays relative; a call that named no path, a patch of several files, holds each
+path its result names). A helper's
 file stands under the chat and the run that started its line, the chat the owner sees (`run_id`). Every word of `q`,
 folded, must be in the file's name (an attachment) or its path (a file made). The search
 reads the newest 5,000 calls that write or edit a file and the newest 5,000 messages of each kind that carry

@@ -22,7 +22,7 @@ from dotagent.core.images import JpegPreview
 from dotagent.llm.types import ImageData
 from dotagent.previews import delivery
 from dotagent.server.context import ServerContext
-from dotagent.server.gallery import chat_gallery_router
+from dotagent.server.gallery import Gallery, chat_gallery_router
 from dotagent.server.guard import LocalGuard
 from dotagent.server.phones import PairedPhones
 from dotagent.server.routes_files import files_router
@@ -428,5 +428,56 @@ async def test_gallery_with_no_openable_file_is_an_error_not_an_empty_page(tmp_p
             chat.thread_id, before=f"{time.time() + 60}:{chat.id}.{'f' * 24}"
         )
         assert later.items == (), "a later page of files that are gone is the end of the list"
+    finally:
+        await store.close()
+
+
+async def test_a_file_the_other_engines_write_tool_wrote_stands_in_the_gallery(tmp_path: Path) -> None:
+    """Item 4250: an opencode_write success with a write target is a gallery file, as write_file's is."""
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        ours = await _run(store, "Here")
+        report = workspace / "other-engine.txt"
+        report.write_text("Written by the other engine")
+        await store.add_event(
+            ours.id,
+            "tool_result",
+            {"tool": "opencode_write", "kind": "write", "target": str(report), "ok": True, "ran": True},
+        )
+        records = await Gallery(store, workspace).records(ours.thread_id)
+        assert [record.name or Path(record.path).name for record in records] == ["other-engine.txt"]
+    finally:
+        await store.close()
+
+
+async def test_both_files_of_a_patch_stand_in_the_gallery(tmp_path: Path) -> None:
+    """Item 4250: a patch of two files holds both paths in its result's target, a line each; the
+    gallery shows one record a path, and a chat whose only files came from the patch opens on them
+    instead of answering that none of its files can be opened any more."""
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        ours = await _run(store, "Here")
+        one, two = workspace / "patch-one.txt", workspace / "patch-two.txt"
+        one.write_text("One")
+        two.write_text("Two")
+        await store.add_event(
+            ours.id,
+            "tool_result",
+            {
+                "tool": "opencode_patch",
+                "kind": "write",
+                "target": f"{one}\n{two}",
+                "ok": True,
+                "ran": True,
+            },
+        )
+        records = await Gallery(store, workspace).records(ours.thread_id)
+        assert {Path(record.path).name for record in records} == {"patch-one.txt", "patch-two.txt"}
+        page = await Gallery(store, workspace).list_gallery(ours.thread_id)
+        assert {item.name for item in page.items} == {"patch-one.txt", "patch-two.txt"}
     finally:
         await store.close()
