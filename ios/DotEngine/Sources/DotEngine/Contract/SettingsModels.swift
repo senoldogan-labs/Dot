@@ -53,12 +53,22 @@ public struct FirstStepsView: Codable, Sendable, Hashable {
 
 /// The body of `PUT /api/assistant`: what changes (the daemon updates only the fields sent).
 public struct AssistantChange: Codable, Sendable, Hashable {
-    public let name: String
-    public let owner: String
+    public let name: String?
+    public let owner: String?
 
-    public init(name: String, owner: String) {
+    public init(name: String?, owner: String?) {
         self.name = name
         self.owner = owner
+    }
+
+    /// What a save of the Profile's two names sends (item 4200): only those edited since the page read them, so that a
+    /// name another device changed meanwhile is not written back; `nil` when neither was. Pure.
+    public static func edited(name: String, owner: String, since shown: AssistantView) -> AssistantChange? {
+        let newName: String = name.trimmingCharacters(in: .whitespaces)
+        let newOwner: String = owner.trimmingCharacters(in: .whitespaces)
+        let change: AssistantChange = AssistantChange(
+            name: newName == shown.name ? nil : newName, owner: newOwner == shown.owner ? nil : newOwner)
+        return change.name == nil && change.owner == nil ? nil : change
     }
 }
 
