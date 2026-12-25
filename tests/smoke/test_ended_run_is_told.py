@@ -8,11 +8,12 @@ from collections.abc import Sequence
 import pytest
 from test_stopped_run_goes_on import _chatting, _Recording
 
+from dotagent.agent.continuity import OPENING_FOLDED_EVENT
 from dotagent.agent.manager import RunManager
 from dotagent.agent.resume import RESUMED_EVENT
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.types import ScriptedCall, ScriptedTurn
-from dotagent.llm.types import Message
+from dotagent.llm.types import Message, user_message
 from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
 from dotagent.tools.meta import FINISH_TOOL, UPDATE_PLAN_TOOL
 
@@ -113,3 +114,69 @@ async def test_a_message_after_a_cut_off_run_is_told_how_it_was_cut_off() -> Non
         said: str = _opening(model, "go on")
         assert said.startswith(f"{_NOTE} was cut off") and "told to end" in said
         assert "1 cut off while it ran" in said
+
+
+async def test_a_run_on_dots_own_loop_holds_every_step_unless_a_note_folded_them() -> None:
+    """Item 4122: Dot's own loop is sent the whole chat, so the note's words stand as they are and no correction
+    lengthens the prompt. A continuity note from before the run it goes on from folded nothing of that run, whose
+    steps all stand after the note, and so does one written since it began that took in only older work; the words
+    stand then too. Once the run's own steps were folded into the summary, the opening says this session did not take
+    every step itself and what it holds instead."""
+    failing: Sequence[ScriptedTurn] = (_PLAN, *[_finish("The upload was refused.", False)] * 5)
+    going_on: Sequence[ScriptedTurn] = (_SKIP, _finish("Done.", True))
+    model: _Recording = _Recording([*failing, *going_on] * 4)
+    async with _chatting(model) as (runtime, manager):
+        failed: RunRecord = await _run(manager, _GOAL, None)
+        model.requests.clear()
+        await _run(manager, "go on", failed.thread_id)
+        said: str = _opening(model, "go on")
+        assert "holds what it did" in said and "did not take every step" not in said
+        # The whole chat went with it: the failed run's goal and its step are in the request itself.
+        sent: list[Message] = model.requests[0].messages
+        assert any(_GOAL in message.content for message in sent)
+        assert any(message.role == "tool" for message in sent)
+        # A fold, then a run that fails after it: the note stands in the history the next run is sent, and every
+        # step of the run it goes on from stands after the note, so no correction.
+        note: Message = user_message(
+            "[Continuity note - compaction 1 of this run. The older steps are summarised here.]", ()
+        )
+        await runtime.store.replace_messages(failed.thread_id, [note])
+        again: RunRecord = await _run(manager, _GOAL, failed.thread_id)
+        assert again.status == "failed", again.result
+        model.requests.clear()
+        await _run(manager, "go on again", failed.thread_id)
+        said = _opening(model, "go on again")
+        assert "holds what it did" in said and "did not take every step" not in said, said
+        assert any(message.content.startswith("[Continuity note") for message in model.requests[0].messages)
+        # A run that fails, and a fold since it began that takes in only what stood before it: the history is written
+        # anew, and every step of the run still stands after the note.
+        last: RunRecord = await _run(manager, _GOAL, failed.thread_id)
+        assert last.status == "failed", last.result
+        kept: list[Message] = await runtime.store.load_messages(failed.thread_id, 0)
+        began: int = max(index for index, message in enumerate(kept) if message.content.startswith(_GOAL))
+        await runtime.store.replace_messages(failed.thread_id, [note, *kept[began:]])
+        model.requests.clear()
+        await _run(manager, "go on after it", failed.thread_id)
+        said = _opening(model, "go on after it")
+        assert "holds what it did" in said and "did not take every step" not in said, said
+        # The fold that takes the run itself in: its steps are the summary's now, as the run recorded
+        # when it folded, and the opening is corrected.
+        last = await _run(manager, _GOAL, failed.thread_id)
+        assert last.status == "failed", last.result
+        await runtime.bus.emit(last.id, OPENING_FOLDED_EVENT, {}, True)
+        await runtime.store.replace_messages(
+            failed.thread_id,
+            [user_message("[Continuity note - compaction 2 of this run. The older steps are summarised here.]", ())],
+        )
+        model.requests.clear()
+        await _run(manager, "go on from there", failed.thread_id)
+        said = next(
+            message.content
+            for request in model.requests
+            for message in request.messages
+            if message.role == "user" and "go on from there" in message.content
+        )
+        assert "holds what it did" in said and "did not take every step of that run itself" in said, said
+        assert "read back with recall" in said
+        # The fold took the steps themselves out of what this run was sent.
+        assert not any(message.role == "tool" for message in model.requests[0].messages)

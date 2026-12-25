@@ -23,6 +23,9 @@ from dotagent.core.types import FrozenModel
 from dotagent.llm.types import Message, ToolCall
 
 CONTINUITY_MARK: str = "[Continuity note"
+# The event of a run whose own beginning a compaction took into the note (item 4122): the run that goes on from it is
+# told that it does not hold every step.
+OPENING_FOLDED_EVENT: str = "opening_folded"
 SUMMARY_HEADING: str = "## Summary of the earlier conversation"
 # The sections of a summary, in the order its prompt asks for them (``agent.loop._SUMMARY_PROMPT``); one it lacks
 # is asked for again, and left as an empty heading when it is still not there (item 552).
@@ -249,6 +252,17 @@ def history_text(messages: Sequence[Message]) -> str:
         parts.append(message.content)
         parts.extend(dumps_compact(call.arguments) for call in message.tool_calls)
     return "\n".join(parts)
+
+
+def opening_folded(opened: Message, before: Sequence[Message], after: Sequence[Message]) -> bool:
+    """Whether a compaction that made ``after`` of ``before`` took in the message ``opened`` that opened the run (item
+    4122). It is known by its whole words, to which trimming may only add a note on pictures left out: a reminder or a
+    message that merely names the goal is another one."""
+
+    def stands(history: Sequence[Message]) -> bool:
+        return any(message.role == "user" and message.content.startswith(opened.content) for message in history)
+
+    return stands(before) and not stands(after)
 
 
 def summary_part(text: str) -> str:

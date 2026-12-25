@@ -12,13 +12,14 @@ import pytest
 
 from dotagent.agent import loop
 from dotagent.agent.attachments import RunInbox, UserInput
-from dotagent.agent.continuity import SUMMARY_SECTIONS, RunLedger, new_ledger
+from dotagent.agent.continuity import OPENING_FOLDED_EVENT, SUMMARY_SECTIONS, RunLedger, new_ledger
 from dotagent.agent.loop import (
     Compaction,
     CompactionSteeredError,
     ContextTooSmallError,
     _effective_context_tokens,
     _fit_context,
+    _folded,
     _note_within_the_window,
     _overflow_targets,
     _reported_context_limit,
@@ -230,6 +231,21 @@ async def test_a_compaction_above_the_summary_point_but_inside_the_window_is_kep
     assert ledger.compactions == 1
     assert events == ["compacting", "compacted"]
     assert written == [current]
+
+
+async def test_a_run_records_the_compaction_that_took_its_own_opening_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Item 4122: the run that goes on from this one is told that it does not hold every step.
+    agent, events, _written = _fit_agent(1_000, monkeypatch)
+    history: list[Message] = _fit_history()
+    system: Message = system_message("System.")
+    ledger: RunLedger = new_ledger("Go on.")
+    whole, _estimated, _after = await _folded(
+        agent, history[-1], history, system, (), 1.0, ledger, _FIT_WINDOW, "ollama:qwen"
+    )
+    assert whole[-1] == history[-1] and events == ["compacting", "compacted"]
+    events.clear()
+    await _folded(agent, history[0], history, system, (), 1.0, ledger, _FIT_WINDOW, "ollama:qwen")
+    assert events == ["compacting", "compacted", OPENING_FOLDED_EVENT]
 
 
 async def test_a_routed_step_is_weighed_for_the_model_it_goes_to(monkeypatch: pytest.MonkeyPatch) -> None:

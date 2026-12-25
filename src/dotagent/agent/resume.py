@@ -60,6 +60,7 @@ from dotagent.tools.context import ToolContext
 from dotagent.tools.help import FIND_HELP_TOOL
 from dotagent.tools.meta import ASK_USER_TOOL, MARK_PLAN_STEP_TOOL, UPDATE_PLAN_TOOL, USE_TOOLS_TOOL
 from dotagent.tools.pages import SHOW_PAGE_TOOL
+from dotagent.tools.recall import RECALL_TOOL
 
 log = get_logger(__name__)
 
@@ -597,6 +598,30 @@ def _interrupted_line(calls: Sequence[InterruptedCall]) -> list[str]:
         f"Of the calls of the step it was in, which the conversation shows as interrupted: {', '.join(ended)}. A call "
         "that was cut off may have changed something unless it only reads: check the state before you run it again."
     ]
+
+
+def steps_not_held_note(tools: Collection[str]) -> str:
+    """What a run is told after one of the notes above when the session it works in did not take every step of the
+    run the note goes on from itself (item 4122): a session started anew is given Dot's note of the older part and
+    the newest messages, a summary and a tail, and some results are left out of both, so the note's words about the
+    conversation above holding every step are not true of it. This says what it holds instead, and where the rest
+    can be read: a record the note names by id, with ``recall``, named only when ``tools``, the run's tools, hold
+    it; no tool reads the run's own chat back, so a step not shown is checked against the state it touched or read
+    at its source again. A session that holds every step is told none of this, and reads the note as it always
+    has."""
+    read_back: str = (
+        f"a record the note names by id can be read back with {RECALL_TOOL}"
+        if RECALL_TOOL in tools
+        else "no tool of this run reads it back"
+    )
+    return (
+        "[system note] Read the note above with this: this session did not take every step of that run itself. Of "
+        "them it holds only what stands with this message: Dot's note of the older part and the newest messages "
+        "above, where they are given, and the goal, plan and last calls the note itself names, where it names "
+        f"them. A step or a result that is not shown there is not in this session; {read_back}. Before you repeat "
+        "or build on such a step, check the current state of what it touched (files, pages, processes, outside "
+        "actions) or read its source again, and do not treat a result you cannot see as known."
+    )
 
 
 def stopped_line(group: GroupRecord) -> str:

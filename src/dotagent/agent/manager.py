@@ -1558,6 +1558,7 @@ class RunManager:
         owner_words: tuple[OwnerWord, ...],
         model_text: str | None = None,
         resumed: Resumption | None = None,
+        handed_from: str | None = None,
         proof: tuple[ProofCheck, ...] = (),
         mode_audit: ModeAudit | None = None,
         sent_claim: SentClaim | None = None,
@@ -1576,9 +1577,11 @@ class RunManager:
         taken_plan: TakenPlan | None = None
         if model_text is None:
             # The owner's message is told how the chat's newest run ended, in front of their words (items 2278, 4063).
-            said: tuple[str, TakenPlan | None] | None = await self._said_after_end(thread_id, source, parent_run_id)
+            said: tuple[str, TakenPlan | None, str] | None = await self._said_after_end(
+                thread_id, source, parent_run_id
+            )
             if said is not None:
-                model_text, taken_plan = f"{said[0]}\n\n{goal}", said[1]
+                model_text, taken_plan, handed_from = f"{said[0]}\n\n{goal}", said[1], said[2]
         _check_proof(proof, mode, ref, self._runtime.config.shell.max_timeout_s)
         await self.check_model_answers(ref)
         _check_speed(ref, speed)
@@ -1606,6 +1609,7 @@ class RunManager:
                 owner_words=owner_words,
                 proof=proof,
                 taken_plan=taken_plan,
+                handed_from=handed_from,
                 mode_audit=mode_audit,
                 tainted=tainted,
             ),
@@ -2144,6 +2148,7 @@ class RunManager:
         *,
         model_text: str | None = None,
         resumed: Resumption | None = None,
+        handed_from: str | None = None,
         mode_audit: ModeAudit | None = None,
         sent_claim: SentClaim | None = None,
     ) -> RunRecord:
@@ -2156,9 +2161,9 @@ class RunManager:
         taken_plan: TakenPlan | None = None
         if model_text is None:
             # As for a chat with Dot: the owner's message is told how the chat's newest run ended.
-            said: tuple[str, TakenPlan | None] | None = await self._said_after_end(thread_id, source, None)
+            said: tuple[str, TakenPlan | None, str] | None = await self._said_after_end(thread_id, source, None)
             if said is not None:
-                model_text, taken_plan = f"{said[0]}\n\n{goal}", said[1]
+                model_text, taken_plan, handed_from = f"{said[0]}\n\n{goal}", said[1], said[2]
         await self.check_model_answers(agent_ref)
         _check_speed(agent_ref, speed)
         if bounds.effort is not None:
@@ -2184,6 +2189,7 @@ class RunManager:
                 picks=picks,
                 owner_words=message_words(goal, source),
                 taken_plan=taken_plan,
+                handed_from=handed_from,
                 mode_audit=mode_audit,
             ),
             agent.id,
@@ -2941,6 +2947,7 @@ class RunManager:
                     owner_words=(),
                     hops=old.hops,
                     from_run_id=old.id,
+                    handed_from=old.id,
                 ),
                 old.agent_id,
             )
@@ -6523,7 +6530,7 @@ class RunManager:
             proof=await run_checks(self._runtime.store, old.id),
         )
 
-    async def _continuation(self, thread_id: str) -> tuple[str, Resumption | None] | None:
+    async def _continuation(self, thread_id: str) -> tuple[str, Resumption | None, str] | None:
         """The note for the next run of ``thread_id`` when its newest run was blocked, failed, cut off or stopped by
         the owner, in front of the owner's message, and what the run takes over from that run. A run that was blocked,
         failed or cut off hands on its plan and its ledger (the owner is continuing it). One the owner stopped hands on
@@ -6540,11 +6547,11 @@ class RunManager:
         if reason is None:
             return None
         if reason == "stopped":
-            return await self._stopped_note(old), None
+            return await self._stopped_note(old), None, old.id
         resumption: Resumption = await self._resumption(
             old, "continued", await interrupted_calls(self._runtime, old), False
         )
-        return resume_note(old.goal, resumption), resumption
+        return resume_note(old.goal, resumption), resumption, old.id
 
     async def _stopped_note(self, old: RunRecord) -> str:
         """The note in front of the owner's next message for ``old``, a run they stopped: how many steps it took and
@@ -6554,7 +6561,7 @@ class RunManager:
 
     async def _said_after_end(
         self, thread_id: str | None, source: str, parent_run_id: str | None
-    ) -> tuple[str, TakenPlan | None] | None:
+    ) -> tuple[str, TakenPlan | None, str] | None:
         """The note in front of a message of the owner's that starts a run in a chat whose newest run was blocked,
         failed, cut off or stopped by them (items 2278 and 4063), and the plan the run takes from that run: its own,
         when it has open steps and the run was not stopped. ``None`` for any other start: a new chat, a run another run
@@ -6571,7 +6578,7 @@ class RunManager:
         if reason is None:
             return None
         if reason == "stopped":
-            return await self._stopped_note(old), None
+            return await self._stopped_note(old), None, old.id
         calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
         event: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
         plan: PlanPayload = EMPTY_PLAN if event is None else plan_from_event(event)
@@ -6579,7 +6586,7 @@ class RunManager:
         steps: PlanPayload = plan.model_copy(update={"targets": ""})
         taken: TakenPlan | None = TakenPlan(from_run_id=old.id, plan=steps) if open_steps(plan.steps) else None
         stopped: int = len(self._stopped_groups.get(old.id, []))
-        return after_end_note(reason, old.steps, calls, taken is not None, stopped), taken
+        return after_end_note(reason, old.steps, calls, taken is not None, stopped), taken, old.id
 
     async def _resume(self, old: RunRecord, calls: tuple[InterruptedCall, ...], automatic: bool) -> RunRecord:
         """:meth:`_go_on` on the chat's model when the owner picked another one since the run started (item 2071),
@@ -6648,6 +6655,7 @@ class RunManager:
                 # A restart does not begin a chain: the run it goes on from is as far from its start as it was.
                 hops=old.hops,
                 from_run_id=old.id,
+                handed_from=old.id,
                 goes_on=True,
             ),
             old.agent_id,
@@ -8310,9 +8318,10 @@ class RunManager:
         # A scheduled run is not handed a second note (handoff_of). A follow-up of a reaction
         # keeps its own context. The owner's next message after a blocked, failed or cut-off run gets the same note a
         # resume does, in front of their words, which stay the goal.
-        continued: tuple[str, Resumption | None] | None = await self._continuation(thread_id)
+        continued: tuple[str, Resumption | None, str] | None = await self._continuation(thread_id)
         model_text: str | None = None if continued is None else f"{continued[0]}\n\n{text}"
         resumed: Resumption | None = None if continued is None else continued[1]
+        handed_from: str | None = None if continued is None else continued[2]
         if agent_id is not None:
             agent: AgentRecord = await self._runtime.store.get_agent(agent_id)
             return await self.start_for_agent(
@@ -8331,6 +8340,7 @@ class RunManager:
                 picks,
                 model_text=model_text,
                 resumed=resumed,
+                handed_from=handed_from,
                 mode_audit=mode_audit,
             )
         return await self.start_picked(
@@ -8351,6 +8361,7 @@ class RunManager:
             mode_audit=mode_audit,
             model_text=model_text,
             resumed=resumed,
+            handed_from=handed_from,
         )
 
     @_enters

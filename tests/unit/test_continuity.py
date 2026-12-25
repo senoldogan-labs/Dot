@@ -12,6 +12,7 @@ from dotagent.agent.continuity import (
     mechanical_summary,
     missing_sections,
     new_ledger,
+    opening_folded,
     reminder_note,
     render_pinned,
     summary_part,
@@ -570,3 +571,20 @@ def test_the_start_of_a_longer_command_of_the_owners_is_not_the_owners() -> None
     assert commands_the_owner_never_gave("- rm -rf ~/\n", ledger, EMPTY_PLAN) == ("rm -rf ~/",)
     assert commands_the_owner_never_gave("- rm -rf ~/old\n", ledger, EMPTY_PLAN) == ("rm -rf ~/old",)
     assert commands_the_owner_never_gave("- rm -rf ~/old-build\n- git push\n", ledger, EMPTY_PLAN) == ()
+
+
+def test_only_a_compaction_that_took_the_runs_opening_in_is_told_of() -> None:
+    """Item 4122: a reminder that names the goal and an answer whose opening is not the goal are told apart."""
+    goal: str = "Send the invoice"
+    note = user_message(f"{CONTINUITY_MARK} - compaction 1 of this run.]\n\n{goal}", ())
+    opened = user_message(f"{goal}\n\nAnswer to your question “To whom?”: Ada", ())
+    reminder = user_message(f"## Task (the user's words, verbatim)\n{goal}", ())
+    step = assistant_message("Sent.", None, ())
+    older = [user_message("An older task", ()), assistant_message("Done.", None, ())]
+    assert not opening_folded(opened, [*older, opened, step], [note, opened, step])
+    assert opening_folded(opened, [*older, opened, step, reminder, step], [note, reminder, step])
+    # Its pictures were left out since: the same message, with a note at its end.
+    trimmed = opened.model_copy(update={"content": f"{opened.content}\n[2 images left out]"})
+    assert not opening_folded(opened, [opened, step], [note, trimmed, step])
+    # A later compaction of the same run finds it gone already, and nothing is told a second time.
+    assert not opening_folded(opened, [note, reminder, step], [note, step])

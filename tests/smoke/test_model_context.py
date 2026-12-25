@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import pytest
 
 from dotagent.agent.compact import estimate_tokens
+from dotagent.agent.continuity import OPENING_FOLDED_EVENT
 from dotagent.agent.manager import RunManager
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ProviderHttpError
@@ -112,6 +113,8 @@ async def test_an_ollama_run_compacts_before_sending_a_prompt_larger_than_num_ct
     assert estimate_tokens(request.messages, request.tools, "") < _WINDOW
     assert any(event.kind == "compacted" for event in events)
     assert any(_GOAL in message.content for message in request.messages)
+    # Only older work was folded: the run's own opening stands, and no later run is told otherwise (item 4122).
+    assert not any(event.kind == OPENING_FOLDED_EVENT for event in events)
 
 
 @pytest.mark.parametrize("failures", [1, 2])
