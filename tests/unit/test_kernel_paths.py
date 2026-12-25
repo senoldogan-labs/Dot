@@ -21,6 +21,7 @@ _DATA_VOLUME: str = "/System/Volumes/Data"
 _PIPE_WAIT_S: float = 5.0
 
 
+@pytest.mark.macos
 def test_a_path_through_the_data_volume_or_in_another_case_is_the_place_it_names(tmp_path: Path) -> None:
     secret: Path = tmp_path / "secret"
     secret.mkdir()
@@ -61,6 +62,7 @@ def test_a_place_that_is_not_there_is_named_as_written(tmp_path: Path) -> None:
     assert kernel_path(gone) == kernel_path(Path(os.path.realpath(tmp_path))) / "missing" / "deeper" / "file.txt"
 
 
+@pytest.mark.macos
 def test_a_pipe_is_named_at_once_and_a_closed_folder_through_the_folder_it_is_in(tmp_path: Path) -> None:
     real: Path = Path(os.path.realpath(tmp_path))
     pipe: Path = real / "pipe"
@@ -95,6 +97,7 @@ def test_a_socket_is_named_through_the_folder_it_is_in(monkeypatch: pytest.Monke
         assert kernel_path(real / "dot.sock" / "past") == kernel_path(real) / "dot.sock" / "past"
 
 
+@pytest.mark.macos
 def test_an_open_that_fails_for_another_reason_is_raised(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def exhausted(path: object, flags: int) -> int:
         raise OSError(errno.EMFILE, "Too many open files", str(path))
@@ -105,6 +108,7 @@ def test_an_open_that_fails_for_another_reason_is_raised(monkeypatch: pytest.Mon
     assert raised.value.errno == errno.EMFILE
 
 
+@pytest.mark.macos
 def test_a_file_named_by_its_number_is_protected(tmp_path: Path) -> None:
     # ``/.vol/<device>/<inode>`` names any file by its number: a folder so named is the place it is, a file cannot be
     # named, and neither can a step back from a folder so named, which realpath takes away by its letters alone.
@@ -126,6 +130,7 @@ def test_a_file_named_by_its_number_is_protected(tmp_path: Path) -> None:
         assert read_action("read_file", path, workspace, (), (), "Read").flags == ("secret_access",)
 
 
+@pytest.mark.macos
 def test_the_shell_guard_sees_a_protected_location_through_a_link_a_glob_or_a_number(tmp_path: Path) -> None:
     real: Path = Path(os.path.realpath(tmp_path))
     secret: Path = real / "secret"

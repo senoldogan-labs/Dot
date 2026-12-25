@@ -9,10 +9,12 @@
 # gate's own selection, `plan` below, run again on macOS). The owner's deploy waits for the nights to be green
 # (scripts/main_macos_green.py check); a merge waits for this gate and for those two runs.
 # The other macOS jobs run on the push to main that merges a pull request, chosen by the
-# files changed since main was last green: the unit tests Linux leaves out (`--macos-only`), `dotx eval check` and the
-# smoke tests when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is seen on
-# main, and fixed before anything else is merged; the job `main-health` keeps the issue "main is red on macOS" (item
-# 1899). The release, which calls this gate, and a run by hand run every job. The smoke tests here are every one that
+# files changed since main was last green: the unit tests and the smoke tests Linux leaves out (`--macos-only`,
+# `--macos-smoke-only`) when the Python package can be affected (scripts/python_ci.py). So a break only macOS shows is
+# seen on main, and fixed before anything else is merged; the job `main-health` keeps the issue "main is red on macOS"
+# (item 1899). `dotx eval check` runs at night (smoke-macos.yml): on main's push it took half of its job and found
+# nothing in thirty days (item 4239). The release, which calls this gate, and a run by hand run every job and the eval
+# check. The smoke tests here are every one that
 # needs no service, chosen by their marks: a scripted model or a stand-in plays the real loop, tools, policy and store;
 # one that needs the local Ollama server's embedding model skips itself here. The tests marked live, internet, desktop
 # or hosted stay on the developer's Mac.
@@ -411,15 +413,14 @@ jobs:
         with:
           # The unit tests of the search run rg.
           ripgrep: true
-      # The shell tool's tests run zsh. Its package is kept, so a run does not ask the archive's index (ten seconds).
+      # The tests of the shell tool and of its guard run zsh. Its package is kept, so a run does not ask the archive's
+      # index (ten seconds).
       - name: The test login shell's package
-        if: ${{ matrix.suite == 'smoke' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.ci/zsh
           key: zsh-${{ runner.os }}-${{ runner.arch }}-v1
       - name: The test login shell
-        if: ${{ matrix.suite == 'smoke' }}
         run: |
           if [[ -x /bin/zsh ]]; then
             exit 0
@@ -657,27 +658,46 @@ jobs:
       SMOKE_SCOPE: >-
         ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         && '--macos-smoke-only' || '' }}
+      # The unit tests Linux runs with a stand-in for macOS's kernel (tests/unit/conftest.py, item 4239) run on a Mac
+      # before a release and by hand here, and each night (smoke-macos.yml); on main's push the ones Linux leaves out.
+      UNIT_SCOPE: >-
+        ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        && '--macos-only' || '--macos-only --kernel-paths' }}
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
-      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060). Main's push runs none of
+      # them, and their cache took a minute of each job (item 4239).
       - uses: $/.github/actions/prepare
+        # It takes a minute or two; one that hung held main for 34 (item 4239).
+        timeout-minutes: 10
         with:
           ripgrep: true
-          browsers: true
+          browsers: ${{ env.SMOKE_SCOPE == '' }}
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
       # Only the unit tests Linux leaves out (tests/unit/conftest.py: its list and the tests marked macos): `tests`
       # runs every other one, so each runs once.
       - name: Unit tests that need macOS
         run: |
-          uv run pytest tests/unit -q -n auto -p no:cacheprovider --macos-only \
+          uv run pytest tests/unit -q -n auto -p no:cacheprovider $UNIT_SCOPE \
             -m "not live and not internet and not hosted"
       # The smoke tests' files are dealt to two parts in turn (tests/smoke/conftest.py), the second in `smoke`.
       - name: Offline smoke tests, part 1
-        run: >
-          uv run pytest tests/smoke -q -n auto -p no:cacheprovider --part 1/2 --durations=10 $SMOKE_SCOPE
-          -m "not live and not browser and not internet and not desktop and not hosted"
+        # One retry of the tests that failed, as part 2 has: in thirty days this part was red ten times on main for a
+        # commit that passed when it was run again (item 4239). A second failure fails this job, and ci with it.
+        run: |
+          run_part() {
+            uv run pytest tests/smoke -q -n auto -o cache_dir="$RUNNER_TEMP/pytest-cache" --part 1/2 --durations=10 $SMOKE_SCOPE \
+              -m "not live and not browser and not internet and not desktop and not hosted" "$@"
+          }
+          if run_part; then
+            exit 0
+          fi
+          echo "smoke part 1 failed once; running its failed tests once more. A second failure fails this job and ci."
+          rm -rf "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
+          mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
+          run_part --last-failed --last-failed-no-failures all
 
   smoke:
     name: gate (part 2)
@@ -708,14 +728,18 @@ jobs:
     steps:
       # The smoke tests that start a browser start Playwright's bundled Chromium, never the runner's Google Chrome
       # (item 2774, tests/conftest.py): prepare installs the locked Playwright's browsers into the cached folder
-      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060).
+      # PLAYWRIGHT_BROWSERS_PATH names, as smoke-macos.yml and browser.yml do (item 3060). Not on main's push, as above.
       - uses: $/.github/actions/prepare
+        timeout-minutes: 10
         with:
           ripgrep: true
-          browsers: true
+          browsers: ${{ env.SMOKE_SCOPE == '' }}
       - name: Throw-away home
         run: mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
+      # Not on main's push (item 4239): the night runs it (smoke-macos.yml), and so do a release and a run by hand here.
+      # A change that breaks a reference is seen the next morning.
       - name: Eval references
+        if: ${{ env.SMOKE_SCOPE == '' }}
         run: uv run dotx eval check
       - name: Offline smoke tests, part 2
         # One retry of the tests that failed (pytest's --last-failed, its cache under the runner's temp): the second

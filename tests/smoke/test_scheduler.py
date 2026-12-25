@@ -26,7 +26,7 @@ from dotagent.agent.owner_words import typed_words
 from dotagent.agent.verify import new_facts
 from dotagent.cli_commands import StatsCommand
 from dotagent.cli_stats import cmd_stats
-from dotagent.config import ModelsConfig, PrReviewConfig, load_config
+from dotagent.config import AppConfig, ModelsConfig, PrReviewConfig, load_config
 from dotagent.core.errors import (
     ConfigError,
     PrecheckError,
@@ -1161,12 +1161,14 @@ async def test_a_firing_that_fails_to_fire_is_told_once_and_never_at_the_level_n
     monkeypatch.setattr(scheduler, "_history", breaks)
     first: float = max(_planned(record) for record in records.values()) + 5
     async with runtime.bus.subscribe_kinds(frozenset({SCHEDULE_MISSED_EVENT})) as feed:
-        try:
-            await scheduler.tick(first)
-            # Past the wait after a first failure, so that each is tried again and fails the same way.
-            await scheduler.tick(first + 120)
-        finally:
-            await scheduler.drain()
+        # Kept, not printed: a traceback drawn with its locals at each failure takes seconds.
+        with capture_logs():
+            try:
+                await scheduler.tick(first)
+                # Past the wait after a first failure, so that each is tried again and fails the same way.
+                await scheduler.tick(first + 120)
+            finally:
+                await scheduler.drain()
         told: list[tuple[str, str, str]] = [
             entry for entry in _missed(feed) if entry[1] in {record.name for record in records.values()}
         ]
@@ -1667,6 +1669,14 @@ async def test_a_schedule_starts_its_runs_with_the_mode_model_and_approvals_it_w
     assert queued[0].data["models"] == {"steps": CHOSEN_REF}
 
 
+def _with_short_rests(runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the loop of ``scheduler`` rest briefly between two ticks, for a test that counts many of them."""
+    config: AppConfig = runtime.config.model_copy(
+        update={"scheduler": runtime.config.scheduler.model_copy(update={"tick_s": 0.01})}
+    )
+    monkeypatch.setattr(scheduler, "_runtime", dataclasses.replace(runtime, config=config))
+
+
 async def test_a_tick_that_fails_is_tried_again_and_the_loop_goes_on(
     runtime: Runtime, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1710,6 +1720,7 @@ async def test_a_part_of_the_tick_that_only_tends_to_upkeep_never_ends_the_loop(
 
     monkeypatch.setattr(runtime.store, "due_schedules", counted)
     monkeypatch.setattr(scheduler, "_roll_up_if_due", _roll_up_if_due)
+    _with_short_rests(runtime, scheduler, monkeypatch)
     try:
         with capture_logs() as logs:
             loop: asyncio.Task[None] = await scheduler.start()
@@ -1736,6 +1747,7 @@ async def test_a_scheduler_whose_ticks_keep_failing_ends_with_their_error(
         raise StoreError("the database is locked", {})
 
     monkeypatch.setattr(runtime.store, "due_schedules", always_fails)
+    _with_short_rests(runtime, scheduler, monkeypatch)
     # Kept, not printed: twenty tracebacks drawn with their locals took most of the 30 seconds on a busy Mac.
     with capture_logs():
         loop: asyncio.Task[None] = await scheduler.start()

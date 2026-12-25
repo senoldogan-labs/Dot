@@ -12,10 +12,15 @@ which writes a recording down (item 626) is one that does not exist too, so that
 frameworks or asks the owner's developer tools whether this Mac can write down: every page a browser test opens asks
 ``GET /api/voice``, and answers that the Mac cannot. The tests of the microphone's recording point it at a stand-in.
 
+The web server of Dot looks ten times a second whether it was asked to stop, and closes in steps as long; a test that
+serves Dot waited a fifth to a third of a second for that, most of what many of them take. Here it looks every 10 ms
+(:class:`_QuickTicks`).
+
 ``--part k/n`` keeps the files of one part of n (item 944): the gate runs the smoke tests in two parts, on two runners
 at once, the files of the tests' folders dealt to the parts in turn by their sorted paths, so that a new file joins a
 part by itself and a retry of the failed tests alone keeps each in its part."""
 
+import asyncio
 import fcntl
 import os
 import subprocess
@@ -23,9 +28,12 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+import uvicorn.server
 
+from dotagent import runtime
 from dotagent.connections import mac
 from dotagent.connections.mac import AutomationState
 from dotagent.core.errors import DesktopPermissionError
@@ -42,6 +50,20 @@ MISSING_SWIFTC: str = "/nonexistent/dot-tests/swiftc"
 # Keychain refuses before ``security`` runs (item 628: ``security`` itself would use the login keychain in its place),
 # so that no test reads or writes the owner's login keychain through them; the tests of the sign-ins make their own.
 MISSING_KEYCHAIN: str = "/nonexistent/dot-tests/accounts.keychain-db"
+
+
+class _QuickTicks(ModuleType):
+    """The ``asyncio`` that uvicorn's server module sees: everything of the real one, with sleeps of 10 ms at most."""
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    @staticmethod
+    async def sleep(delay: float) -> None:
+        await asyncio.sleep(min(delay, 0.01))
+
+
+uvicorn.server.asyncio = _QuickTicks("asyncio")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -69,6 +91,19 @@ def _linux_smoke_services(pytestconfig: pytest.Config) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         if pytestconfig.getoption("--linux-smoke"):
             install_linux_smoke_stand_ins(patch)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_banners() -> Iterator[None]:
+    """A run that asks something shows a banner on the Mac's screen: no test puts one before the owner (item 4239). A
+    test of what is shown gives its daemon a notifier of its own."""
+
+    async def unseen(_title: str, _message: str) -> None:
+        return
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(runtime, "show_notification", unseen)
         yield
 
 

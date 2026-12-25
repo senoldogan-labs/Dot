@@ -56,8 +56,9 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server import CLI_SOURCE, UI_SOURCE
 from dotagent.store.endings import PARTIAL, PREFIX_EMERGENCY_STOP, classify_ending
 from dotagent.store.models import AgentRecord, EventRecord, RunPicks, RunRecord, ScheduleRecord, ThreadRecord
+from dotagent.tools import waits as waits_module
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import OwnerWords, ToolContext
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -313,25 +314,32 @@ async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
     assert let_go.data["reason"] == "message"
 
 
-async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(room: Room) -> None:
+async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Item 1685: the program takes a message in at the end of the tool call at work (measured on Claude Code
     2.1.331), and a ``wait_until`` of a minute held the owner's words until it ran out. Their message now ends the wait
     at once, with words that tell the model to read it; a second wait before the program took it in runs its course."""
+    pausing: asyncio.Event = asyncio.Event()
+    pause = waits_module._pause
+
+    async def paused(seconds: float, owner: OwnerWords | None) -> None:
+        pausing.set()
+        await pause(seconds, owner)
+
+    monkeypatch.setattr(waits_module, "_pause", paused)
     async with room.runtime.bus.subscribe(None) as heard:
         started: RunRecord = await room.manager.start(
             "Please wait for the owner.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
         )
+        # The message comes while the first wait is between two of its checks.
         async with asyncio.timeout(30):
-            while True:
-                event: EventRecord = await heard.queue.get()
-                if event.run_id == started.id and event.kind == "tool_call" and event.data["tool"] == "wait_until":
-                    break
-        await asyncio.sleep(2.5)
+            await pausing.wait()
         steered: float = time.monotonic()
         room.manager.steer(started.id, "Stop waiting, the build is broken.", ())
         async with asyncio.timeout(30):
             while True:
-                event = await heard.queue.get()
+                event: EventRecord = await heard.queue.get()
                 if event.run_id == started.id and event.kind == "tool_result":
                     break
     assert time.monotonic() - steered < 10.0
@@ -1859,22 +1867,52 @@ async def test_a_message_that_comes_while_dot_waits_is_not_lost_when_the_next_pr
     """Item 1581 (the pre-push review): the owner writes while Dot waits to start the program again. The new program
     takes in the note about the cut, not that message, and is cut again before it reads it: the one after it must be
     sent the message, which a note counted as taken in place of it once lost."""
-    await _continuing(room, monkeypatch, 2, wait_s=1.0)
+    await _continuing(room, monkeypatch, 2)
     _forget_starts(room)
-    with capture_logs() as logs:
-        started: RunRecord = await _start(room, "Please die by sigkill twice.")
-        deadline: float = time.monotonic() + 30
-        while not any(line["event"] == "claude_code_program_cut" for line in logs):
-            assert time.monotonic() < deadline, "the program was never cut"
-            await asyncio.sleep(0.05)
-        room.manager.steer(started.id, "Also look in the second folder.", ())
-        ended: RunRecord = await _finished(room, started)
+    waiting: asyncio.Event = asyncio.Event()
+    written: asyncio.Event = asyncio.Event()
+    pause = run_module._pause
+
+    async def held(cancel: asyncio.Event, seconds: float, run_id: str) -> None:
+        # Dot's first wait before it starts the program again lasts until the owner has written.
+        waiting.set()
+        await written.wait()
+        await pause(cancel, seconds, run_id)
+
+    monkeypatch.setattr(run_module, "_pause", held)
+    started: RunRecord = await _start(room, "Please die by sigkill twice.")
+    async with asyncio.timeout(30):
+        await waiting.wait()
+    room.manager.steer(started.id, "Also look in the second folder.", ())
+    written.set()
+    ended: RunRecord = await _finished(room, started)
     assert ended.status == "done" and ended.result == "Continued.", ended.result
     assert len(_starts(room)) == 3 and len(await _continued_events(room, ended.id)) == 2
     last: dict[str, object] = await asyncio.to_thread(_json, room.record / "continued.json")
     messages: list[str] = [str(one) for one in last["messages"]]  # type: ignore[attr-defined]  # a list of text
     assert len(messages) == 2 and "Also look in the second folder." in messages[0], messages
     assert "was cut off at" in messages[1]
+
+
+# A command that is at work until the file ``go`` is in the workspace.
+_UNTIL_GO: str = "while [ ! -f go ]; do sleep 0.05; done"
+
+
+@contextlib.asynccontextmanager
+async def _shell_runs(room: Room, command: str) -> AsyncIterator[None]:
+    """Dot's ``shell`` running ``command`` in place of the one the stand-in asks for, with no ``go`` file yet."""
+    await asyncio.to_thread((room.runtime.workspace / "go").unlink, missing_ok=True)
+    registry = room.runtime.registry
+    shell: RegisteredTool = registry.tools["shell"]
+
+    async def swapped(arguments: JsonObject, ctx: ToolContext) -> PreparedCall:
+        return await shell.prepare({**arguments, "command": command}, ctx)
+
+    registry.tools["shell"] = dataclasses.replace(shell, prepare=swapped)
+    try:
+        yield
+    finally:
+        registry.tools["shell"] = shell
 
 
 async def test_what_the_owner_sent_that_the_cut_program_never_took_in_is_sent_to_the_next(
@@ -1884,13 +1922,17 @@ async def test_what_the_owner_sent_that_the_cut_program_never_took_in_is_sent_to
     lost with it. The program that goes on is sent it first, as sent, and then the note about the cut."""
     await _continuing(room, monkeypatch, 2)
     _forget_starts(room)
-    started: RunRecord = await _start(room, "Please die with a message waiting.")
-    deadline: float = time.monotonic() + 30
-    while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):
-        assert time.monotonic() < deadline, "the program never called its command"
-        await asyncio.sleep(0.05)
-    room.manager.steer(started.id, "Also look in the second folder.", ())
-    ended: RunRecord = await _finished(room, started)
+    async with _shell_runs(room, _UNTIL_GO):
+        started: RunRecord = await _start(room, "Please die with a message waiting.")
+        async with asyncio.timeout(30):
+            while not await room.runtime.store.events_of_kind(started.id, "tool_call", 5):  # noqa: ASYNC110  # a stored event
+                await asyncio.sleep(0.05)
+            room.manager.steer(started.id, "Also look in the second folder.", ())
+            # The run has the message while the program's call is still at work, so the program has not read it.
+            while not await room.runtime.store.events_of_kind(started.id, "steer", 5):  # noqa: ASYNC110  # a stored event
+                await asyncio.sleep(0.05)
+        await asyncio.to_thread((room.runtime.workspace / "go").touch)
+        ended: RunRecord = await _finished(room, started)
     assert ended.status == "done" and ended.result == "Continued.", ended.result
     went_on: dict[str, object] = await asyncio.to_thread(_json, room.record / "continued.json")
     messages: list[str] = [str(one) for one in went_on["messages"]]  # type: ignore[attr-defined]  # a list of text

@@ -7,7 +7,7 @@ import asyncio
 import contextlib
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import httpx
@@ -25,7 +25,7 @@ from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.store.models import ApprovalMode, RunRecord
 from dotagent.tools.meta import FINISH_TOOL
-from dotagent.tools.waits import WAIT_UNTIL_TOOL
+from dotagent.tools.waits import WAIT_UNTIL_TOOL, WaitArgs, _poll_s
 
 pytestmark = pytest.mark.asyncio
 
@@ -98,10 +98,34 @@ async def _write_later(path: Path, after_s: float = 3.0) -> None:
     await asyncio.to_thread(_write, path)
 
 
+def _a_tenth(args: WaitArgs, waited_s: float) -> float:
+    return args.every_s / 10
+
+
 def _polls_ten_times_faster(monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll every 0.2 s where the call asks every 2 (the product's floor): the waits below keep their ratios and
     their check counts, and spend a tenth of the time between checks (item 3985)."""
-    monkeypatch.setattr("dotagent.tools.waits._poll_s", lambda args, waited_s: args.every_s / 10)
+    monkeypatch.setattr("dotagent.tools.waits._poll_s", _a_tenth)
+
+
+def _counted_pauses(monkeypatch: pytest.MonkeyPatch, pause: Callable[[WaitArgs, float], float]) -> asyncio.Queue[float]:
+    """The pauses a wait begins, each as long as ``pause`` says, put here as it begins: a wait asks for one after each
+    check that neither held nor gave way to the owner, so each one tells that it checked and goes on."""
+    pauses: asyncio.Queue[float] = asyncio.Queue()
+
+    def counted(args: WaitArgs, waited_s: float) -> float:
+        seconds: float = pause(args, waited_s)
+        pauses.put_nowait(seconds)
+        return seconds
+
+    monkeypatch.setattr("dotagent.tools.waits._poll_s", counted)
+    return pauses
+
+
+async def _next_pause(pauses: asyncio.Queue[float]) -> None:
+    """Until the wait has checked once more, found nothing and begun its pause."""
+    async with asyncio.timeout(RUN_WAIT_S):
+        await pauses.get()
 
 
 async def _waits(
@@ -200,9 +224,17 @@ async def test_a_wait_ends_soon_after_its_condition_holds_whatever_pause_was_ask
         _call(WAIT_UNTIL_TOOL, file="built/out.txt", contains="ok", every_s=30, within_minutes=1),
         _call(FINISH_TOOL, answer="Waited.", success=True),
     ]
+    pauses: asyncio.Queue[float] = _counted_pauses(monkeypatch, _poll_s)
     async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
+
+        async def write_after_a_check() -> None:
+            await _next_pause(pauses)
+            await asyncio.to_thread(_write, runtime.workspace / "built/out.txt")
+
         started: float = time.monotonic()
-        said: list[tuple[bool, str]] = await _waits(runtime, Path("built/out.txt"), write_after_s=1.5)
+        writing: asyncio.Task[None] = asyncio.create_task(write_after_a_check())
+        said: list[tuple[bool, str]] = await _waits(runtime, None)
+        await writing
         assert time.monotonic() - started < 15.0
     assert said[0][0] and "The condition held after" in said[0][1], said
 
@@ -282,10 +314,12 @@ async def test_a_link_that_comes_where_the_file_is_awaited_is_never_read(
         _call(WAIT_UNTIL_TOOL, file="built/link.txt", contains="quince-7f3a", every_s=2, within_minutes=1),
         _call(FINISH_TOOL, answer="Waited.", success=True),
     ]
+    pauses: asyncio.Queue[float] = _counted_pauses(monkeypatch, _a_tenth)
     async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
 
         async def link_later() -> None:
-            await asyncio.sleep(3.0)
+            # After a check that found nothing there: the call is allowed and the wait is at work.
+            await _next_pause(pauses)
             await asyncio.to_thread(_link, runtime.workspace / "built/link.txt", secret)
 
         linking: asyncio.Task[None] = asyncio.create_task(link_later())
@@ -315,6 +349,7 @@ async def test_the_owners_own_message_ends_a_wait_once_and_dots_notes_do_not(
         ),
         _call(FINISH_TOOL, answer="Waited.", success=True),
     ]
+    pauses: asyncio.Queue[float] = _counted_pauses(monkeypatch, _a_tenth)
     async with _dot(tmp_path, monkeypatch, turns, private_ok=False) as runtime:
         manager: RunManager = RunManager(runtime)
         try:
@@ -336,9 +371,14 @@ async def test_the_owners_own_message_ends_a_wait_once_and_dots_notes_do_not(
                 async with asyncio.timeout(RUN_WAIT_S):
                     while (await heard.queue.get()).kind != "tool_call":
                         pass
+                await _next_pause(pauses)
                 manager.tell(run.id, "The owner reacted 👍.", "quiet")
                 manager.note(run.id, "A helper reported: the tests pass.", False, None, None)
-                await asyncio.sleep(4.5)
+                # Three more checks come after the notes: none of them ended the wait.
+                while not pauses.empty():
+                    pauses.get_nowait()
+                for _ in range(3):
+                    await _next_pause(pauses)
                 assert not await runtime.store.events_of_kind(run.id, "tool_result", 5)
                 steered: float = time.monotonic()
                 manager.steer(run.id, "Stop waiting, the build is broken.", ())

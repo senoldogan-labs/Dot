@@ -32,7 +32,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
-from dotagent.server.thread_sync import WATCH_S, ThreadView, follow_thread, watch_revisions
+from dotagent.server.thread_sync import ThreadView, follow_thread, watch_revisions
 from dotagent.store import db as db_module
 from dotagent.store.db import Store
 from dotagent.store.models import NO_PICKS, EventRecord, RunRecord, ShownPage, ThreadRecord
@@ -43,6 +43,8 @@ pytestmark = pytest.mark.asyncio
 TOKEN: str = "thread-sync-token"
 _MODEL: str = "ollama:none"
 _WAIT_S: float = 20.0
+_BEAT_S: float = 0.05
+_QUIET_S: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,13 @@ class Served:
 class Frame:
     kind: str
     event: EventRecord
+
+
+@pytest.fixture
+def quick_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The daemon looks for moved chats every ``_BEAT_S``, for a test about what a look tells and not how often it
+    comes. Named in ``usefixtures``, it is set before ``served`` starts the watch, so the first beat is short too."""
+    monkeypatch.setattr("dotagent.server.thread_sync.WATCH_S", _BEAT_S)
 
 
 @pytest_asyncio.fixture
@@ -148,6 +157,7 @@ def _rename_elsewhere(database: Path, thread_id: str) -> None:
         connection.close()
 
 
+@pytest.mark.usefixtures("quick_watch")
 async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_moves(served: Served) -> None:
     store: Store = served.runtime.store
     http: httpx.AsyncClient = served.http
@@ -246,6 +256,7 @@ async def test_a_chats_view_holds_its_state_at_a_revision_that_every_writer_move
     assert (await http.get(f"/api/threads/{gone.id}/view")).status_code == 404
 
 
+@pytest.mark.usefixtures("quick_watch")
 async def test_a_write_that_is_taken_back_is_in_no_view_and_hides_no_later_change(served: Served) -> None:
     store: Store = served.runtime.store
     chat: ThreadRecord = await store.create_thread("Chat", "ui")
@@ -268,8 +279,8 @@ async def test_a_write_that_is_taken_back_is_in_no_view_and_hides_no_later_chang
         views: list[asyncio.Task[httpx.Response]] = [
             asyncio.create_task(served.http.get(path)) for path in (f"/api/threads/{chat.id}/view", "/api/threads/view")
         ]
-        # Long enough for a view that does not wait to be read, and for the watch to look at the revisions.
-        await asyncio.wait(views, timeout=2 * WATCH_S + 0.2)
+        # Long enough for a view that does not wait to be read, and for several looks of the watch at the revisions.
+        await asyncio.wait(views, timeout=_QUIET_S)
         let_go.set()
         with pytest.raises(ValueError, match="fails here"):
             await writing

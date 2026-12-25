@@ -1,12 +1,12 @@
 """Which files of a push to main run the gate's macOS jobs, `gate` and `gate (part 2)` (gate.yml).
 
-Those jobs test the Python package on macOS: the unit tests that need macOS, `dotx eval check` and the smoke tests. They
-run on the push to main that merges a pull request, never on the pull request (item 1886). A push whose every file
-(those changed since main's last green gate) is one of a short list that nothing they run reads skips them, so that an
-iPhone app's change or an item's records do not hold two of the account's five macOS runners. Everything else runs
-them, a file this script does not know included: a new folder runs the gate until it is listed here. A release and a
-run by hand run them always, and the Linux unit and smoke tests (`tests`) run for every pull request that can reach
-them (scripts/test_impact.py) and every push to main.
+Those jobs test the Python package on macOS: the unit tests and the smoke tests that need macOS. They run on the push to
+main that merges a pull request, never on the pull request (item 1886). A push whose every file (those changed since
+main's last green gate) is one of a short list that nothing they run reads skips them, so that an iPhone app's change
+or an item's records do not hold two of the account's five macOS runners. Everything else runs them, a file this script
+does not know included: a new folder runs the gate until it is listed here. A release and a run by hand run them always,
+and the Linux unit and smoke tests (`tests`) run for every pull request that can reach them (scripts/test_impact.py) and
+every push to main.
 
 The list: the iPhone app (`ios/`, tested by ios.yml), the item records (`roadmap/`, `changes/`, which Linux tests read),
 prose (`docs/`, the Markdown at the root, the issue and pull request templates) and the workflow of another check

@@ -52,7 +52,8 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 _WAIT_S: float = 30.0
 LIMIT: int = 400
-# How long the router waits before it tells again that a run waits for the owner: short, so that a test can see both.
+# How long the router waits before it tells again that a run waits for the owner: short, so that a test can see both,
+# and long enough that what a test does right after a line is done inside the window that line opened.
 _ASKS_APART_S: float = 1.0
 
 
@@ -551,8 +552,7 @@ async def test_a_question_is_asked_in_the_owners_words(wired: Wired, replies: Re
     await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
     run: RunRecord = (await wired.runs())[-1]
     before: int = len(wired.channel.sent)
-    # The line about an earlier ask was told a moment ago; one told after the interval is told again.
-    await asyncio.sleep(_ASKS_APART_S + 0.2)
+    # The test's router has told no line about a wait, so no window holds this one back.
     await runtime.bus.emit(
         run.id,
         "question_left",
@@ -817,12 +817,11 @@ async def test_a_sentence_that_holds_a_stop_word_is_a_message_like_any_other(
 
 
 async def _a_finished_run(wired: Wired, replies: Replies, goal: str) -> RunRecord:
-    """A run of the channel's chat that ended, and the window of ask lines over: the waits a test then leaves it are
-    the first of their window."""
+    """A run of the channel's chat that ended. The test's router has told no line about a wait, so the waits a test
+    then leaves it are the first of their window."""
     replies.push(finish("Done."))
     await wired.router.inbound("imessage", goal)
     await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
-    await asyncio.sleep(_ASKS_APART_S + 0.2)
     return (await wired.runs())[-1]
 
 
@@ -891,7 +890,7 @@ async def test_a_held_wait_that_was_answered_before_the_window_ended_is_not_told
     approval: str = await _blocks_on(runtime, run, "Run `sudo -n true`")
     # The owner answered it in Dot meanwhile: the line that says Dot waits for them would be false.
     await runtime.store.decide_approval(approval, "approved", "owner", "")
-    await asyncio.sleep(_ASKS_APART_S + 0.5)
+    await asyncio.sleep(_ASKS_APART_S + 0.3)
     assert len(wired.channel.sent) == before + 1
 
 

@@ -1139,7 +1139,14 @@ def _under_the_defaults(command: str, workspace: Path) -> tuple[Verdict, Verdict
     )
 
 
-@pytest.mark.parametrize("command", [*_NAMED_BY_PIECES, *_WALKING_THEM])
+@pytest.mark.parametrize(
+    "command",
+    # A glob over macOS's folder of homes names nothing elsewhere.
+    [
+        pytest.param(command, marks=pytest.mark.macos) if "/Users/*" in command else command
+        for command in (*_NAMED_BY_PIECES, *_WALKING_THEM)
+    ],
+)
 def test_a_path_built_from_pieces_or_a_walk_over_a_folder_that_holds_a_protected_location_asks(
     command: str, tmp_path: Path
 ) -> None:

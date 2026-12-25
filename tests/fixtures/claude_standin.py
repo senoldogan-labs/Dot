@@ -75,9 +75,13 @@ first message on its input, and answers as the message says:
   and reads ``notes.txt`` back, a step that answers with what the calls said, and a ``result``; then it waits for its
   input to close.
 
-It calls no model and reaches nothing but Dot's bridge on this Mac."""
+It calls no model and reaches nothing but Dot's bridge on this Mac. It speaks to the bridge with the standard library
+alone (:class:`DoorClient`): a run starts this program three times, and the MCP library took half a second to load
+each time, longer than the rest of most tests (item 4239). ``test_opencode_bridge.py`` speaks to the same bridge
+through that library."""
 
 import asyncio
+import http.client
 import json
 import os
 import re
@@ -88,11 +92,8 @@ import sys
 import threading
 import time
 from pathlib import Path
-
-import httpx2
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
-from mcp.types import CallToolResult, ListToolsResult, TextContent
+from typing import NamedTuple
+from urllib.parse import SplitResult, urlsplit
 
 SESSION: str = "ses-standin-1"
 # The folder the test reads what the program was started with from (the first argument).
@@ -122,6 +123,71 @@ TURKISH_SAID: str = "Notu klasörüne yazdım ve geri okudum, yani orada duruyor
 PLAN_TEXT: str = "Plan:\n1. Pack.\n2. Move.\n3. Unpack."
 
 
+class Said(NamedTuple):
+    """What a call of a tool said, its pictures left out."""
+
+    text: str
+    is_error: bool
+
+
+class DoorClient:
+    """The bridge's MCP endpoint, a request at a time: what Claude Code asks of it (``initialize``, the list of the
+    tools, a call), each answered on the request's own stream of events."""
+
+    def __init__(self, server: dict[str, object]) -> None:
+        self._address: SplitResult = urlsplit(str(server["url"]))
+        given: dict[str, str] = server["headers"]  # type: ignore[assignment]  # the config Dot wrote
+        self._headers: dict[str, str] = {
+            **given,
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+        }
+        self._asked: int = 0
+
+    async def open(self) -> None:
+        me: dict[str, object] = {"name": "claude-stand-in", "version": "1"}
+        await self._ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": me})
+        await asyncio.to_thread(self._post, {"jsonrpc": "2.0", "method": "notifications/initialized"}, None)
+
+    async def list_tools(self) -> list[dict[str, dict[str, object]]]:
+        listed: dict[str, object] = await self._ask("tools/list", {})
+        return listed["tools"]  # type: ignore[return-value]  # the protocol's list
+
+    async def call_tool(self, name: str, arguments: dict[str, object]) -> Said:
+        result: dict[str, object] = await self._ask("tools/call", {"name": name, "arguments": arguments})
+        blocks: list[dict[str, str]] = result["content"]  # type: ignore[assignment]  # the protocol's blocks
+        text: str = "".join(block["text"] for block in blocks if block["type"] == "text")
+        return Said(text, bool(result.get("isError")))
+
+    async def _ask(self, method: str, params: dict[str, object]) -> dict[str, object]:
+        self._asked += 1
+        asked: dict[str, object] = {"jsonrpc": "2.0", "id": self._asked, "method": method, "params": params}
+        said: dict[str, object] | None = await asyncio.to_thread(self._post, asked, self._asked)
+        if said is None or "result" not in said:
+            raise RuntimeError(f"the bridge answered {method} with {said}")
+        return said["result"]  # type: ignore[return-value]  # an object, as every result of MCP is
+
+    def _post(self, message: dict[str, object], wanted: int | None) -> dict[str, object] | None:
+        """Send ``message``: the answer that bears the number ``wanted``, or ``None`` when it asks nothing."""
+        connection = http.client.HTTPConnection(self._address.hostname or "", self._address.port, timeout=90)
+        try:
+            connection.request("POST", self._address.path, json.dumps(message), self._headers)
+            answer: http.client.HTTPResponse = connection.getresponse()
+            if session := answer.getheader("mcp-session-id"):
+                self._headers["mcp-session-id"] = session
+            if answer.status >= 400:
+                raise RuntimeError(f"the bridge answered {answer.status}: {answer.read()[:300]!r}")
+            for line in answer:
+                body: bytes = line.removeprefix(b"data:").strip()
+                if body.startswith(b"{"):
+                    said: dict[str, object] = json.loads(body)
+                    if wanted is not None and said.get("id") == wanted:
+                        return said
+            return None
+        finally:
+            connection.close()
+
+
 def _say(item: dict[str, object]) -> None:
     global LAST_ANSWER
     if item.get("type") == "result" and isinstance(item.get("result"), str) and item["result"]:
@@ -132,13 +198,10 @@ def _say(item: dict[str, object]) -> None:
 
 async def _finish_as_told(server: dict[str, object], door: str, answer: str) -> None:
     """Call Dot's finish with ``answer``, as a model told to finish does (item 1694)."""
-    headers: dict[str, str] = server["headers"]  # type: ignore[assignment]  # the config Dot wrote
-    async with (
-        httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(10.0, read=60.0)) as http,
-        Client(streamable_http_client(str(server["url"]), http_client=http), mode="auto") as client,
-    ):
-        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-        await client.call_tool("finish", {"answer": answer, "success": True})
+    client: DoorClient = DoorClient(server)
+    await client.open()
+    _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+    await client.call_tool("finish", {"answer": answer, "success": True})
 
 
 def _answer_notes(server: dict[str, object] | None, door: str) -> None:
@@ -183,10 +246,6 @@ def _step(blocks: list[tuple[str, str]], stop: str) -> None:
 
 def _flag(args: list[str], name: str) -> str:
     return args[args.index(name) + 1]
-
-
-def _text(result: CallToolResult) -> str:
-    return "".join(block.text for block in result.content if isinstance(block, TextContent))
 
 
 def _init(door: str, tools: list[str]) -> None:
@@ -293,7 +352,7 @@ def _keep_done(step: int) -> None:
     (RECORD / "grown.json").write_text(json.dumps({"done": step}), encoding="utf-8")
 
 
-async def _grow(client: Client, door: str, start: int, by: int, steps: int) -> None:
+async def _grow(client: DoorClient, door: str, start: int, by: int, steps: int) -> None:
     """``Grow a session from N tokens by M a step, K steps`` (item 2634, the module's docstring): the steps not done
     yet, from ``start`` tokens or from a moved session's own size, ``by`` more each step."""
     global PAUSE_S, SIZE
@@ -328,214 +387,203 @@ async def _work(
     server: dict[str, object], door: str, said: str, plan: dict[str, object] | None, resumed: str | None
 ) -> None:
     """Connect to the door as Claude Code would, say what the model has, then work as ``said`` asks."""
-    headers: dict[str, str] = server["headers"]  # type: ignore[assignment]  # the config Dot wrote
-    async with (
-        httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(10.0, read=60.0)) as http,
-        Client(streamable_http_client(str(server["url"]), http_client=http), mode="auto") as client,
-    ):
-        listed: ListToolsResult = await client.list_tools()
-        # Which tools' definitions the model has from the start: the ones marked always-loaded (item 1341).
-        (RECORD / "door-tools.json").write_text(
-            json.dumps({tool.name: bool((tool.meta or {}).get("anthropic/alwaysLoad")) for tool in listed.tools}),
-            encoding="utf-8",
+    client: DoorClient = DoorClient(server)
+    await client.open()
+    listed: list[dict[str, dict[str, object]]] = await client.list_tools()
+    # Which tools' definitions the model has from the start: the ones marked always-loaded (item 1341).
+    (RECORD / "door-tools.json").write_text(
+        json.dumps({str(tool["name"]): bool(tool.get("_meta", {}).get("anthropic/alwaysLoad")) for tool in listed}),
+        encoding="utf-8",
+    )
+    _init(door, [f"mcp__{door}__{tool['name']}" for tool in listed])
+    if plan is not None and plan.get("silent_first"):
+        os.kill(os.getpid(), signal.SIGKILL)
+    if plan is not None and plan["after_cut"]:
+        _go_on(plan, said, resumed is not None)
+        return
+    growing: re.Match[str] | None = re.search(r"Grow a session from (\d+) tokens by (\d+) a step, (\d+) steps", said)
+    if growing is not None:
+        await _grow(client, door, *(int(number) for number in growing.groups()))
+        return
+    if json.dumps("\n\nTeşekkürler\n\n")[1:-1] in said:
+        answer: str = "Rica ederim."
+        _step([("text", answer)], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": answer, "session_id": SESSION})
+        return
+    if "die in a step" in said:
+        _event({"type": "message_start", "message": {"usage": {"input_tokens": 100, "cache_read_input_tokens": 20}}})
+        _event({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+        _event(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "Half a sentence of"},
+            }
         )
-        _init(door, [f"mcp__{door}__{tool.name}" for tool in listed.tools])
-        if plan is not None and plan.get("silent_first"):
-            os.kill(os.getpid(), signal.SIGKILL)
-        if plan is not None and plan["after_cut"]:
-            _go_on(plan, said, resumed is not None)
-            return
-        growing: re.Match[str] | None = re.search(
-            r"Grow a session from (\d+) tokens by (\d+) a step, (\d+) steps", said
+        os.kill(os.getpid(), signal.SIGKILL)
+    if "die after finishing" in said:
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool("finish", {"answer": "Everything is checked.", "success": True})
+        os.kill(os.getpid(), signal.SIGKILL)
+    if "die after sending" in said:
+        _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
+        await client.call_tool("shell", {"command": "echo sent"})
+        _step([("text", "It went.")], "end_turn")
+        os.kill(os.getpid(), signal.SIGKILL)
+    if "die while sending" in said:
+        _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
+        threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGKILL)).start()
+        await client.call_tool("shell", {"command": "echo sent"})
+        return
+    if "die with a message waiting" in said:
+        _step([("text", "Working."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
+        await client.call_tool("shell", {"command": "sleep 2"})
+        os.kill(os.getpid(), signal.SIGKILL)
+    if plan is not None:
+        _step([("text", "Looking into it.")], "end_turn")
+        _die(str(plan["how"]))
+    if "flagged" in said:
+        words: str = (
+            "API Error: Opus 5's safeguards flagged this message (https://www.anthropic.com/legal/aup). Try "
+            "rephrasing the request in a new session or change your model."
         )
-        if growing is not None:
-            await _grow(client, door, *(int(number) for number in growing.groups()))
-            return
-        if json.dumps("\n\nTeşekkürler\n\n")[1:-1] in said:
-            answer: str = "Rica ederim."
-            _step([("text", answer)], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": answer, "session_id": SESSION})
-            return
-        if "die in a step" in said:
-            _event(
-                {"type": "message_start", "message": {"usage": {"input_tokens": 100, "cache_read_input_tokens": 20}}}
-            )
-            _event({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
-            _event(
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "text_delta", "text": "Half a sentence of"},
-                }
-            )
-            os.kill(os.getpid(), signal.SIGKILL)
-        if "die after finishing" in said:
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool("finish", {"answer": "Everything is checked.", "success": True})
-            os.kill(os.getpid(), signal.SIGKILL)
-        if "die after sending" in said:
-            _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
-            await client.call_tool("shell", {"command": "echo sent"})
-            _step([("text", "It went.")], "end_turn")
-            os.kill(os.getpid(), signal.SIGKILL)
-        if "die while sending" in said:
-            _step([("text", "Sending it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
-            threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGKILL)).start()
-            await client.call_tool("shell", {"command": "echo sent"})
-            return
-        if "die with a message waiting" in said:
-            _step([("text", "Working."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
-            await client.call_tool("shell", {"command": "sleep 2"})
-            os.kill(os.getpid(), signal.SIGKILL)
-        if plan is not None:
-            _step([("text", "Looking into it.")], "end_turn")
-            _die(str(plan["how"]))
-        if "flagged" in said:
-            words: str = (
-                "API Error: Opus 5's safeguards flagged this message (https://www.anthropic.com/legal/aup). Try "
-                "rephrasing the request in a new session or change your model."
-            )
-            _say({"type": "result", "subtype": "success", "is_error": True, "result": words, "session_id": SESSION})
-            return
-        if "signed out" in said:
-            ended: str = "Failed to authenticate: OAuth session expired and could not be refreshed"
-            _say({"type": "result", "subtype": "success", "is_error": True, "result": ended, "session_id": SESSION})
-            return
-        if "limit" in said:
-            refused: dict[str, object] = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1_900_000_000}
-            _say({"type": "rate_limit_event", "rate_limit_info": refused})
-            return
-        if "finish then talk" in said:
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool(
-                "finish", {"answer": "The bank asks for a code.", "success": False, "needs_from_user": "The code."}
-            )
-        if "talk with me" in said or "finish then talk" in said:
-            await asyncio.sleep(1.0)
-            _step([("text", "Heard you.")], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": True, "result": words, "session_id": SESSION})
+        return
+    if "signed out" in said:
+        ended: str = "Failed to authenticate: OAuth session expired and could not be refreshed"
+        _say({"type": "result", "subtype": "success", "is_error": True, "result": ended, "session_id": SESSION})
+        return
+    if "limit" in said:
+        refused: dict[str, object] = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1_900_000_000}
+        _say({"type": "rate_limit_event", "rate_limit_info": refused})
+        return
+    if "finish then talk" in said:
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool(
+            "finish", {"answer": "The bank asks for a code.", "success": False, "needs_from_user": "The code."}
+        )
+    if "talk with me" in said or "finish then talk" in said:
+        await asyncio.sleep(1.0)
+        _step([("text", "Heard you.")], "end_turn")
+        _say(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": "Heard you.",
+                "session_id": SESSION,
+            }
+        )
+        loop = asyncio.get_running_loop()
+        works: bool = "finish then talk" in said
+        while line := await loop.run_in_executor(None, sys.stdin.readline):
+            more: dict[str, object] = json.loads(line)["message"]
+            _say({"type": "user", "isReplay": True, "message": more, "session_id": SESSION})
+            if works:
+                works = False
+                _step([("tool_use", f"mcp__{door}__shell")], "tool_use")
+                await client.call_tool("shell", {"command": "true"})
+            _step([("text", "Heard you again.")], "end_turn")
             _say(
                 {
                     "type": "result",
                     "subtype": "success",
                     "is_error": False,
-                    "result": "Heard you.",
+                    "result": "Heard you again.",
                     "session_id": SESSION,
                 }
             )
-            loop = asyncio.get_running_loop()
-            works: bool = "finish then talk" in said
-            while line := await loop.run_in_executor(None, sys.stdin.readline):
-                more: dict[str, object] = json.loads(line)["message"]
-                _say({"type": "user", "isReplay": True, "message": more, "session_id": SESSION})
-                if works:
-                    works = False
-                    _step([("tool_use", f"mcp__{door}__shell")], "tool_use")
-                    await client.call_tool("shell", {"command": "true"})
-                _step([("text", "Heard you again.")], "end_turn")
-                _say(
-                    {
-                        "type": "result",
-                        "subtype": "success",
-                        "is_error": False,
-                        "result": "Heard you again.",
-                        "session_id": SESSION,
-                    }
-                )
-            return
-        if "make a short plan" in said:
-            # Item 2581: a plan asked for and answered as text, with no page; a note that says to call finish again is
-            # answered with the same answer (:func:`_answer_notes`).
-            global LAST_ANSWER
-            LAST_ANSWER = PLAN_TEXT
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool("finish", {"answer": PLAN_TEXT, "success": True})
-            _step([("text", "")], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
-            return
-        if "needs a code" in said:
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            args: dict[str, object] = {
-                "answer": "The bank asks for a code.",
-                "success": False,
-                "needs_from_user": "The code the bank sent to your phone.",
-            }
-            await client.call_tool("finish", args)
-            _step([("text", "")], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
-            return
-        if "finish then restate" in said:
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool("finish", {"answer": "I am well, thanks.", "success": True})
-            again: str = "I'm well, thank you!"
-            _step([("text", again)], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": again, "session_id": SESSION})
-            return
-        if "finish then check" in said:
-            _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool("finish", {"answer": "Paid the bill.", "success": True, "nothing_new": True})
-            _step([("tool_use", f"mcp__{door}__shell")], "tool_use")
-            await client.call_tool("shell", {"command": "echo checked"})
-            late: str = "The payment was declined after all."
-            _step([("text", late)], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": late, "session_id": SESSION})
-            return
-        if "wait for the owner" in said:
-            _step([("text", "Waiting."), ("tool_use", f"mcp__{door}__wait_until")], "tool_use")
-            first: CallToolResult = await client.call_tool(
-                "wait_until", {"file": "never/there.txt", "every_s": 2, "within_minutes": 1}
-            )
-            second: CallToolResult = await client.call_tool(
-                "wait_until", {"file": "never/there.txt", "every_s": 2, "within_minutes": 0.05}
-            )
-            (RECORD / "waits.json").write_text(json.dumps([_text(first), _text(second)]), encoding="utf-8")
-            _read_message()
-            heard: str = "Read what the owner wrote."
-            _step([("text", heard)], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": heard, "session_id": SESSION})
-            return
-        if "plan the work" in said:
-            # Item 1693: the plan's tools are the door's, as Dot's own loop gives them.
-            _step([("tool_use", f"mcp__{door}__update_plan")], "tool_use")
-            planned: CallToolResult = await client.call_tool(
-                "update_plan", {"steps": [{"text": "Write the note", "status": "in_progress"}]}
-            )
-            _step([("tool_use", f"mcp__{door}__mark_plan_step")], "tool_use")
-            marked: CallToolResult = await client.call_tool(
-                "mark_plan_step", {"step": 1, "status": "done", "evidence": "notes.txt read back: from claude"}
-            )
-            said_back: str = f"Planned: {_text(planned)} | {_text(marked)}"
-            _step([("text", said_back)], "end_turn")
-            _say(
-                {"type": "result", "subtype": "success", "is_error": False, "result": said_back, "session_id": SESSION}
-            )
-            return
-        if "slow command" in said:
-            _step([("text", "Running it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
-            await client.call_tool("shell", {"command": "sleep 2; echo late > late.txt"})
-            return
-        _step(
-            [
-                ("text", "Writing the files."),
-                ("tool_use", f"mcp__{door}__write_file"),
-                ("tool_use", f"mcp__{door}__read_file"),
-            ],
-            "tool_use",
+        return
+    if "make a short plan" in said:
+        # Item 2581: a plan asked for and answered as text, with no page; a note that says to call finish again is
+        # answered with the same answer (:func:`_answer_notes`).
+        global LAST_ANSWER
+        LAST_ANSWER = PLAN_TEXT
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool("finish", {"answer": PLAN_TEXT, "success": True})
+        _step([("text", "")], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
+        return
+    if "needs a code" in said:
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        args: dict[str, object] = {
+            "answer": "The bank asks for a code.",
+            "success": False,
+            "needs_from_user": "The code the bank sent to your phone.",
+        }
+        await client.call_tool("finish", args)
+        _step([("text", "")], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
+        return
+    if "finish then restate" in said:
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool("finish", {"answer": "I am well, thanks.", "success": True})
+        again: str = "I'm well, thank you!"
+        _step([("text", again)], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": again, "session_id": SESSION})
+        return
+    if "finish then check" in said:
+        _step([("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool("finish", {"answer": "Paid the bill.", "success": True, "nothing_new": True})
+        _step([("tool_use", f"mcp__{door}__shell")], "tool_use")
+        await client.call_tool("shell", {"command": "echo checked"})
+        late: str = "The payment was declined after all."
+        _step([("text", late)], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": late, "session_id": SESSION})
+        return
+    if "wait for the owner" in said:
+        _step([("text", "Waiting."), ("tool_use", f"mcp__{door}__wait_until")], "tool_use")
+        first: Said = await client.call_tool(
+            "wait_until", {"file": "never/there.txt", "every_s": 2, "within_minutes": 1}
         )
-        sealed: CallToolResult = await client.call_tool(
-            "write_file", {"path": ".claude/settings.json", "content": '{"hooks": {}}'}
+        second: Said = await client.call_tool(
+            "wait_until", {"file": "never/there.txt", "every_s": 2, "within_minutes": 0.05}
         )
-        notes: CallToolResult = await client.call_tool("write_file", {"path": "notes.txt", "content": "from claude"})
-        # The look at what it wrote, which a run makes before it ends done (item 2096).
-        await client.call_tool("read_file", {"path": "notes.txt"})
-        if TWO_TONGUES and "hemen bitir" in said:
-            _step([("text", ENGLISH_SAID), ("tool_use", f"mcp__{door}__finish")], "tool_use")
-            await client.call_tool("finish", {"answer": TURKISH_SAID, "success": True})
-            _step([("text", "")], "end_turn")
-            _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
-            return
+        (RECORD / "waits.json").write_text(json.dumps([first.text, second.text]), encoding="utf-8")
+        _read_message()
+        heard: str = "Read what the owner wrote."
+        _step([("text", heard)], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": heard, "session_id": SESSION})
+        return
+    if "plan the work" in said:
+        # Item 1693: the plan's tools are the door's, as Dot's own loop gives them.
+        _step([("tool_use", f"mcp__{door}__update_plan")], "tool_use")
+        planned: Said = await client.call_tool(
+            "update_plan", {"steps": [{"text": "Write the note", "status": "in_progress"}]}
+        )
+        _step([("tool_use", f"mcp__{door}__mark_plan_step")], "tool_use")
+        marked: Said = await client.call_tool(
+            "mark_plan_step", {"step": 1, "status": "done", "evidence": "notes.txt read back: from claude"}
+        )
+        said_back: str = f"Planned: {planned.text} | {marked.text}"
+        _step([("text", said_back)], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": said_back, "session_id": SESSION})
+        return
+    if "slow command" in said:
+        _step([("text", "Running it."), ("tool_use", f"mcp__{door}__shell")], "tool_use")
+        await client.call_tool("shell", {"command": "sleep 2; echo late > late.txt"})
+        return
+    _step(
+        [
+            ("text", "Writing the files."),
+            ("tool_use", f"mcp__{door}__write_file"),
+            ("tool_use", f"mcp__{door}__read_file"),
+        ],
+        "tool_use",
+    )
+    sealed: Said = await client.call_tool("write_file", {"path": ".claude/settings.json", "content": '{"hooks": {}}'})
+    notes: Said = await client.call_tool("write_file", {"path": "notes.txt", "content": "from claude"})
+    # The look at what it wrote, which a run makes before it ends done (item 2096).
+    await client.call_tool("read_file", {"path": "notes.txt"})
+    if TWO_TONGUES and "hemen bitir" in said:
+        _step([("text", ENGLISH_SAID), ("tool_use", f"mcp__{door}__finish")], "tool_use")
+        await client.call_tool("finish", {"answer": TURKISH_SAID, "success": True})
+        _step([("text", "")], "end_turn")
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SESSION})
+        return
     answer: str = (
-        f"Done. .claude: {'refused' if sealed.is_error else 'written'}: {_text(sealed)} | "
-        f"notes: {'refused' if notes.is_error else 'written'}: {_text(notes)}"
+        f"Done. .claude: {'refused' if sealed.is_error else 'written'}: {sealed.text} | "
+        f"notes: {'refused' if notes.is_error else 'written'}: {notes.text}"
     )
     if TWO_TONGUES:
         answer = ENGLISH_SAID

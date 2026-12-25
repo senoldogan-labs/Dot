@@ -54,6 +54,13 @@ async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
 
 
+@pytest.fixture(autouse=True)
+def _checks_come_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A scripted run's ``wait_until`` looks for its file again after 0.05 s, not after a second: these tests are about
+    what follows once the file is there, not about how often it is looked for."""
+    monkeypatch.setattr("dotagent.tools.waits._SOONEST_S", 0.05)
+
+
 def _turn(*calls: ScriptedCall) -> ScriptedTurn:
     return ScriptedTurn(text="", calls=calls)
 
@@ -289,6 +296,8 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
             ]
             assert ASSIGN_WORK_TOOL in lead_tools
             assert (await runtime.store.get_run(started.id)).status == "running"
+            # The lead is in its wait, so the note that comes next stays in its inbox until the test lets the wait end.
+            await _until(partial(_tool_called_by_name, runtime, started.id, WAIT_UNTIL_TOOL), "the lead waiting")
             # 2. The agent's run ends: the order is in review and the lead, still at work, is told in a note.
             (runtime.workspace / "worker-1.txt").write_text("go\n", encoding="utf-8")
             await _until(lambda: _inbox_texts(manager, started.id), "the note in the lead's inbox")
@@ -309,6 +318,9 @@ async def test_assign_returns_at_once_the_order_goes_to_review_and_a_return_star
                 assert words in second_run.goal, words
             # 4. It ends too: the lead is told again, accepts it, and the order is closed.
             await _until(lambda: _in_review_twice(runtime, order.id), "the second attempt in review")
+            # The order is in review a moment before the lead is told: let the lead go on only once it has been.
+            async with asyncio.timeout(_TIME_LIMIT_S):
+                await manager.desk.settled(order.id)
             (runtime.workspace / "lead-2.txt").write_text("go\n", encoding="utf-8")
             async with asyncio.timeout(_TIME_LIMIT_S):
                 ended: RunRecord = await manager.wait(started.id)
@@ -585,6 +597,10 @@ async def test_a_clean_lead_that_returns_a_tainted_order_starts_a_tainted_attemp
 
 async def _tool_called(runtime: Runtime, run_id: str) -> bool:
     return any(event.kind == "tool_call" for event in await _events(runtime, run_id))
+
+
+async def _tool_called_by_name(runtime: Runtime, run_id: str, tool: str) -> bool:
+    return any(event.kind == "tool_call" and event.data.get("tool") == tool for event in await _events(runtime, run_id))
 
 
 async def test_the_work_goes_on_when_the_lead_has_ended_and_the_next_run_finds_the_order(

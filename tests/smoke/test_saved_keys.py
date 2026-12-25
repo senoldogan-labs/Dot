@@ -642,6 +642,7 @@ async def test_a_locked_keychain_holds_up_no_start_and_is_asked_again_when_the_k
         await _save(daemon, VALUE)
     slow: _SlowKeychain = _SlowKeychain(keychain.kept)
     slow.locked = True
+    slow.delay_s = 0.05  # late, but nothing here is about how late
     _restarted(home, monkeypatch, slow)
     async with _daemon(home, [_ASK, _FINISH, _ASK, _USE, _FINISH]) as daemon:
         refused: RunRecord = await _start(daemon, "yolo")
@@ -664,11 +665,13 @@ async def test_a_value_unread_while_the_keychain_was_locked_is_masked_from_the_n
     await asyncio.to_thread(leaked.write_text, f"token={VALUE}\n", "utf-8")
     slow: _SlowKeychain = _SlowKeychain(keychain.kept)
     slow.locked = True
+    slow.delay_s = 0.0  # a refusal may come at once
     _restarted(home, monkeypatch, slow)
     cat: ScriptedTurn = _turn("shell", {"command": f"cat {leaked}"})
     async with _daemon(home, [_FINISH, cat, _FINISH]) as daemon:
         await _end(daemon, await _start(daemon, "yolo"))
         slow.locked = False
+        slow.delay_s = 0.5  # the read that now succeeds ends late, so the next run has to wait for it
         run: RunRecord = await _start(daemon, "yolo")
         await _end(daemon, run)
         (said,) = await _results(daemon, run, "shell")
@@ -682,10 +685,12 @@ async def test_a_keychain_that_stays_locked_holds_each_run_for_a_moment(
         await _save(daemon, VALUE)
     slow: _SlowKeychain = _SlowKeychain(keychain.kept)
     slow.locked = True
+    slow.delay_s = 0.05
     _restarted(home, monkeypatch, slow)
-    monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 0.1)
     async with _daemon(home, [_FINISH, _FINISH]) as daemon:
         await _end(daemon, await _start(daemon, "yolo"))
+        # Shortened only now: the first run has seen its read end, so the one started below is a new one.
+        monkeypatch.setattr("dotagent.vault.saved_keys._READ_AGAIN_S", 0.1)
         slow.delay_s = 60.0
         reading: asyncio.Task[bool] = daemon.runtime.saved_keys.mask_in_background()
         await _end(daemon, await _start(daemon, "yolo"))

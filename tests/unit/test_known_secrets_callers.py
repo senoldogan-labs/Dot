@@ -221,9 +221,9 @@ def _callers() -> dict[str, list[bool | None]]:
             self.generic_visit(node)
 
     for path in sorted(SOURCE.rglob("*.py")):
-        if path == SOURCE / "secrets.py":
-            continue
-        Reader(str(path.relative_to(SOURCE))).visit(ast.parse(path.read_text(encoding="utf-8")))
+        text: str = path.read_text(encoding="utf-8")
+        if path != SOURCE / "secrets.py" and "known_secrets" in text:
+            Reader(str(path.relative_to(SOURCE))).visit(ast.parse(text))
     return found
 
 
@@ -337,7 +337,9 @@ def _places_of_a_value() -> dict[str, tuple[str, ...]]:
             self.generic_visit(node)
 
     for path in sorted(SOURCE.rglob("*.py")):
-        Reader(str(path.relative_to(SOURCE))).visit(ast.parse(path.read_text(encoding="utf-8")))
+        text: str = path.read_text(encoding="utf-8")
+        if any(name in text for name in wanted):
+            Reader(str(path.relative_to(SOURCE))).visit(ast.parse(text))
     return {where: tuple(sorted(names)) for where, names in found.items()}
 
 

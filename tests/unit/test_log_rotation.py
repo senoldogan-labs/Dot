@@ -137,8 +137,10 @@ class _SlowDisk(_FullDisk):
         self.flushing: threading.Event = threading.Event()
 
     def flush(self) -> None:
+        # Read before ``flushing`` is set: a test that waits for it and then changes ``flush_s`` leaves this flush slow.
+        flush_s: float = self.flush_s
         self.flushing.set()
-        time.sleep(self.flush_s)
+        time.sleep(flush_s)
         super().flush()
 
 
@@ -151,12 +153,17 @@ def test_a_line_returns_at_once_on_a_slow_disk_and_every_line_is_written_in_orde
     # is half of it, under the regression and above the time a busy machine spends to queue a few lines.
     flush_s: float = 1.0
     log_lines: int = 4
-    file._handle = _SlowDisk(file._handle, flush_s)  # type: ignore[assignment]  # a stand-in for the file's handle
+    disk: _SlowDisk = _SlowDisk(file._handle, flush_s)
+    file._handle = disk  # type: ignore[assignment]  # a stand-in for the file's handle
     log: QueuedLog = QueuedLog(file, 100)
     started: float = time.monotonic()
     for index in range(log_lines):
         log.info(_line(f"line {index}"))
     assert time.monotonic() - started < flush_s * log_lines / 2
+    # The thread is in the slow flush of the first line and the others are queued, so the exit finds lines left to
+    # write. The flushes after that one take no time: the callers are timed already.
+    assert disk.flushing.wait(5)
+    disk.flush_s = 0
     log.close()
     log.info(_line("after the exit"))
     assert _labels(path) == [*(f"line {index}" for index in range(log_lines)), "after the exit"]

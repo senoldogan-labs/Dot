@@ -79,7 +79,7 @@ SCOPE: str = "tools"
 LIFETIME_S: int = 3
 START_TIMEOUT_S: float = 15.0
 READY_WITHIN_S: float = 30.0
-_POLL_S: float = 0.1
+_POLL_S: float = 0.02
 # The tools of the server that offers many: more than the 30 Dot once took from a server without a choice.
 _MANY_TOOLS: int = 40
 FIXTURE: Path = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixture_server.py"

@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from mcp.client import stdio as mcp_stdio
 from ollama_live import live_with
 
 from dotagent import runtime as boot
@@ -57,6 +58,10 @@ FIXTURE_TOOLS: frozenset[str] = frozenset(
     {"add", "echo", "notes_save", "wipe", "explode", "picture", "slow", "environment", "process_id", "counts"}
 )
 CALL_TIMEOUT_S: float = 3.0
+# The call timeout of the one call that runs into it, and the wait of the MCP library before it ends a server that
+# outlives its closed standard input.
+SHORT_CALL_TIMEOUT_S: float = 0.5
+SHORT_EXIT_WAIT_S: float = 0.2
 RUN_TIMEOUT_S: float = 180.0
 CLI_TIMEOUT_S: float = 90.0
 GONE_TIMEOUT_S: float = 15.0
@@ -544,13 +549,21 @@ async def test_calls_to_one_server_overlap(runtime: Runtime) -> None:
     assert elapsed < 2.5, elapsed
 
 
-async def test_a_slow_call_times_out_and_the_server_stays_usable(runtime: Runtime) -> None:
-    started: float = time.monotonic()
-    with pytest.raises(McpError, match="timed out") as caught:
-        await _call(runtime, "mcp__fixture__slow", {"seconds": 8.0})
-    assert caught.value.context["timeout_s"] == CALL_TIMEOUT_S
-    assert caught.value.context["tool"] == "slow"
-    assert time.monotonic() - started < CALL_TIMEOUT_S + 2.0
+async def test_a_slow_call_times_out_and_the_server_stays_usable(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection: McpConnection = runtime.mcp._connections["fixture"]  # pyright: ignore[reportPrivateUsage] # one server
+    (configured,) = (server for server in runtime.config.mcp if server.name == "fixture")
+    config: McpServerConfig = configured.model_copy(update={"call_timeout_s": SHORT_CALL_TIMEOUT_S})
+    # Short for the call that must time out alone: the call after it has the timeout of the configuration.
+    with monkeypatch.context() as short:
+        short.setattr(connection, "_config", config)
+        started: float = time.monotonic()
+        with pytest.raises(McpError, match="timed out") as caught:
+            await _call(runtime, "mcp__fixture__slow", {"seconds": 8.0})
+        assert caught.value.context["timeout_s"] == SHORT_CALL_TIMEOUT_S
+        assert caught.value.context["tool"] == "slow"
+        assert time.monotonic() - started < SHORT_CALL_TIMEOUT_S + 2.0
 
     after, _ = await _call(runtime, "mcp__fixture__add", {"a": 1, "b": 1})
     assert _answer(after, "add") == "2"
@@ -654,7 +667,11 @@ async def test_a_server_that_quits_shows_what_it_printed(login_env: dict[str, st
     assert "configuration file is missing" in str(failure.detail["stderr_tail"])
 
 
-async def test_a_silent_server_runs_into_the_start_timeout_and_is_stopped(login_env: dict[str, str]) -> None:
+async def test_a_silent_server_runs_into_the_start_timeout_and_is_stopped(
+    login_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The server never reads its input, so the library ends it once this wait is over.
+    monkeypatch.setattr(mcp_stdio, "PROCESS_TERMINATION_TIMEOUT", SHORT_EXIT_WAIT_S)
     marker: str = f"dot-silent-{uuid.uuid4().hex}"
     silent: McpServerConfig = _python_server("silent", f"import time; time.sleep(120)  # {marker}", 0.5)
     started: float = time.monotonic()

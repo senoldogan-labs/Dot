@@ -60,7 +60,7 @@ def _with_reference(task_id: str, reference: Sequence[ScriptedTurn]) -> EvalTask
 # after the other, in one test. Each task is a test of its own now, so that a failure names its task, the longest test
 # is one task's replay, and the rest of the check is told separately. Only the form task and a few more drive the
 # headless Chrome, but every one keeps the mark, so that ``-m "not browser"`` starts no Chrome whatever a task asks of
-# its reference (item 558); the gate runs the same check as a step of its own.
+# its reference (item 558); the night and a release run the same check as a step of its own.
 _CHECKED: tuple[EvalTask, ...] = checked_tasks()
 
 

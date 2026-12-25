@@ -16,6 +16,8 @@ for a name nothing says.
 """
 
 import ast
+import re
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from dotagent.server import APP_MESSAGE_SOURCES, UI_SOURCE, VOICE_SOURCE
@@ -78,11 +80,22 @@ def _elements(value: ast.expr | None) -> list[ast.expr]:
     return []
 
 
+def _trees(holds: Callable[[str], bool]) -> Iterator[tuple[Path, ast.Module]]:
+    """The syntax of every file of the source whose text ``holds`` what a check looks for: the rest cannot have it."""
+    for path in sorted(ROOT.rglob("*.py")):
+        text: str = path.read_text(encoding="utf-8")
+        if holds(text):
+            yield path, ast.parse(text)
+
+
+def _says_typed(text: str) -> bool:
+    return any(name in text for name in (*_TYPED_NAMES, *(f'"{value}"' for value in _TYPED_VALUES)))
+
+
 def _source_lists() -> dict[tuple[str, str], bool]:
     """Each module-level list of sources that names the typed message: whether it names the spoken one too."""
     found: dict[tuple[str, str], bool] = {}
-    for path in sorted(ROOT.rglob("*.py")):
-        tree: ast.Module = ast.parse(path.read_text(encoding="utf-8"))
+    for path, tree in _trees(_says_typed):
         for node in tree.body:
             target: ast.expr | None = (
                 node.targets[0]
@@ -124,8 +137,7 @@ def _source_comparisons() -> set[tuple[str, str]]:
     (``run.source == UI_SOURCE``, ``source in (UI_SOURCE,)``): the spoken source left out where the comparison's names
     do not say it. A set or tuple literal is read element by element, so it is no hiding place."""
     found: set[tuple[str, str]] = set()
-    for path in sorted(ROOT.rglob("*.py")):
-        tree: ast.Module = ast.parse(path.read_text(encoding="utf-8"))
+    for path, tree in _trees(lambda text: "source" in text and _says_typed(text)):
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
@@ -148,8 +160,8 @@ def _parameter_comparisons() -> set[tuple[str, str]]:
     """Each function that compares a source it was given with another parameter (``source == ui_source``): the app's
     source in a parameter is invisible to a scan of the names in a comparison."""
     found: set[tuple[str, str]] = set()
-    for path in sorted(ROOT.rglob("*.py")):
-        tree: ast.Module = ast.parse(path.read_text(encoding="utf-8"))
+    beside: re.Pattern[str] = re.compile(r"source\)*\s*[=!]=|[=!]=\s*\(*\w*source\b")
+    for path, tree in _trees(lambda text: beside.search(text) is not None):
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue

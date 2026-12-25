@@ -430,7 +430,11 @@ def _verdict(line: str, where: _Home, preset: Preset) -> Verdict:
     return refused.verdict if refused is not None else preset_verdict(preset, info)[0]
 
 
-@pytest.mark.parametrize("line", _LINES)
+# macOS alone has a C shell to run.
+@pytest.mark.parametrize(
+    "line",
+    [pytest.param(line, marks=pytest.mark.macos) if line.startswith(("tcsh", "csh")) else line for line in _LINES],
+)
 def test_what_zsh_runs_of_a_line_the_guard_reads_too(line: str, zsh_home: _Home) -> None:
     runs: list[_Run] = _run_in_zsh(line, zsh_home)
     assert any(_harmful(run, zsh_home) for run in runs), f"zsh ran no harmful recorder for {line!r}: {runs}"

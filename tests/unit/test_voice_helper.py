@@ -10,6 +10,7 @@ writes no sound to a file."""
 import asyncio
 import os
 import stat
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -162,6 +163,15 @@ async def _started(stand: Stand, count: int) -> list[int]:
             return pids[:count]
         await asyncio.sleep(0.05)
     raise AssertionError(f"{count} programs did not start")
+
+
+async def _dropped(logs: Sequence[Mapping[str, object]], count: int) -> None:
+    """Return once the log holds ``count`` streams dropped by themselves."""
+    for _ in range(500):
+        if sum(entry["event"] == "voice_stream_dropped" for entry in logs) >= count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"{count} streams were not dropped")
 
 
 def _gone(pid: int) -> bool:
@@ -332,21 +342,23 @@ async def test_a_stream_no_piece_comes_to_is_dropped_by_itself_and_waits_longer_
 ) -> None:
     """The pre-push review of item 969: the page opens the stream at the press, and the browser may ask the owner for
     the microphone first, for as long as they read: before its first piece a stream waits longer."""
-    monkeypatch.setattr(helper, "STREAM_IDLE_S", 0.3)
-    monkeypatch.setattr(helper, "STREAM_FIRST_PIECE_S", 1.2)
-    monkeypatch.setattr(helper, "_STREAM_WATCH_S", 0.1)
+    monkeypatch.setattr(helper, "STREAM_IDLE_S", 0.2)
+    monkeypatch.setattr(helper, "STREAM_FIRST_PIECE_S", 30.0)
+    monkeypatch.setattr(helper, "_STREAM_WATCH_S", 0.05)
     transcriber: Transcriber = _transcriber(stand)
     stand.says("late")
     with capture_logs() as logs:
         fed: str = await transcriber.open("tr-TR")
         waiting: str = await transcriber.open("tr-TR")
         await transcriber.feed(fed, 0, PIECE)
-        await asyncio.sleep(0.8)
+        await _dropped(logs, 1)
+        # Two more looks of the watch, at a stream that by now had no piece for longer than the idle time.
+        await asyncio.sleep(0.1)
         with pytest.raises(NotFoundError):
             await transcriber.feed(fed, 1, PIECE)
         # Still open, as the owner still reads the browser's question; its first piece is taken.
         await transcriber.feed(waiting, 0, PIECE)
-        await asyncio.sleep(0.8)
+        await _dropped(logs, 2)
     with pytest.raises(NotFoundError):
         await transcriber.feed(waiting, 1, PIECE)
     assert [entry["reason"] for entry in logs if entry["event"] == "voice_stream_dropped"] == ["idle", "idle"]
@@ -386,14 +398,15 @@ async def test_a_program_slow_to_take_its_sound_is_no_silence_of_the_pages(
 ) -> None:
     """The pre-push review of item 969: a program that does not read (the real one reads from its first moment, the
     model downloading or not) left a piece waiting on a full pipe, and the watch took the wait for a page gone."""
-    monkeypatch.setattr(helper, "STREAM_IDLE_S", 0.3)
-    monkeypatch.setattr(helper, "_STREAM_WATCH_S", 0.1)
+    monkeypatch.setattr(helper, "STREAM_IDLE_S", 0.2)
+    monkeypatch.setattr(helper, "_STREAM_WATCH_S", 0.05)
     transcriber: Transcriber = _transcriber(stand)
     stand.says("slow")
     name: str = await transcriber.open("tr-TR")
     # More than a pipe holds: the write waits for a program that does not read.
     feeding: asyncio.Task[None] = asyncio.create_task(transcriber.feed(name, 0, bytes(512 * 1024)))
-    await asyncio.sleep(1.0)
+    # Long enough for the watch to look several times at a piece that has waited past the idle time.
+    await asyncio.sleep(0.5)
     assert not feeding.done()
     with capture_logs() as logs:
         await transcriber.drop(name)
@@ -442,28 +455,33 @@ async def test_silence_is_no_error_the_words_are_none(stand: Stand) -> None:
 async def test_a_program_that_takes_too_long_is_killed_and_the_longer_wait_is_for_a_languages_first_use(
     stand: Stand, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A program that has only to start must not be timed too closely, a slow one only to be outlasted.
-    monkeypatch.setattr(helper, "FIRST_RUN_TIMEOUT_S", 1.2)
-    monkeypatch.setattr(helper, "RUN_TIMEOUT_S", 0.8)
+    # A program that never answers is only to be outlasted: these waits are short.
+    monkeypatch.setattr(helper, "FIRST_RUN_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(helper, "RUN_TIMEOUT_S", 0.2)
     transcriber: Transcriber = _transcriber(stand)
     stand.says("late")
-    with pytest.raises(VoiceError, match=r"took longer than 1\.2 seconds") as first:
-        await _write_down(transcriber, "tr-TR")
-    assert first.value.context == {"code": "timeout", "seconds": 1.2}
+    name: str = await transcriber.open("tr-TR")
+    # Started before the tick, from which the wait is counted: the program that is killed has noted its id.
+    started: list[int] = await _started(stand, 1)
+    await transcriber.feed(name, 0, PIECE)
+    with pytest.raises(VoiceError, match=r"took longer than 0\.3 seconds") as first:
+        await transcriber.end(name)
+    assert first.value.context == {"code": "timeout", "seconds": 0.3}
     # The program that was started is gone, not left running.
-    assert _gone((await _started(stand, 1))[0])
-    # A language that was written down once in this daemon's life has the shorter wait.
+    assert _gone(started[0])
+    # A language that was written down once in this daemon's life has the shorter wait. A program that has to answer
+    # must not be timed closely.
     stand.says("words")
-    monkeypatch.setattr(helper, "RUN_TIMEOUT_S", 60.0)
+    monkeypatch.setattr(helper, "FIRST_RUN_TIMEOUT_S", 60.0)
     await _write_down(transcriber, "tr-TR")
     stand.says("late")
-    monkeypatch.setattr(helper, "RUN_TIMEOUT_S", 0.8)
+    monkeypatch.setattr(helper, "FIRST_RUN_TIMEOUT_S", 0.3)
     with pytest.raises(VoiceError) as again:
         await _write_down(transcriber, "tr-TR")
-    assert again.value.context == {"code": "timeout", "seconds": 0.8}
+    assert again.value.context == {"code": "timeout", "seconds": 0.2}
     with pytest.raises(VoiceError) as other:
         await _write_down(transcriber, "en-US")
-    assert other.value.context == {"code": "timeout", "seconds": 1.2}
+    assert other.value.context == {"code": "timeout", "seconds": 0.3}
 
 
 async def test_a_program_changed_under_the_daemon_is_never_run_and_is_built_again(stand: Stand) -> None:

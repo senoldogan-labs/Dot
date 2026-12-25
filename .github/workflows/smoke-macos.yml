@@ -11,8 +11,9 @@
 # request run no macOS job, and scripts/merge_pr.py waits for this run and refuses a merge while it is red or going.
 # A red night opens, or tells again, the fix item "smoke-macos is red on main" (label flaky-or-red-suite) and a green
 # night closes it; a night holds no merge, and the owner's deploy waits for the night's run to pass
-# (scripts/main_macos_green.py check). The night also runs the unit tests that need macOS and `dotx eval check`, which
-# main's gate runs on an Intel Mac (item 4070), so that Apple silicon, the owner's kind of Mac, sees them each day.
+# (scripts/main_macos_green.py check). The night also runs the unit tests that need macOS, which main's gate runs on an
+# Intel Mac (item 4070), so that Apple silicon, the owner's kind of Mac, sees them each day; the unit tests Linux runs
+# with stand-ins for macOS's kernel (`--kernel-paths`, item 4239); and `dotx eval check`, which no push to main runs.
 name: smoke-macos
 
 on:
@@ -117,6 +118,7 @@ jobs:
       TZ: UTC
     steps:
       - uses: $/.github/actions/prepare
+        timeout-minutes: 10
         with:
           ripgrep: true
           # The PR selection runs only native offline tests. Browser cases run in browser.yml.
@@ -147,8 +149,9 @@ jobs:
           run_all --last-failed --last-failed-no-failures all
 
   # What else main's gate runs on macOS, on an Intel Mac (item 4070): the night runs it on Apple silicon, the owner's
-  # kind. GitHub's whatever DOT_MACS says, as `dotx eval check` fails on Dot's own Mac (item 3410). Each step has a
-  # limit of its own (both take three minutes): GitHub ends a job at its limit as cancelled, and a hang is a failure.
+  # kind, with what the gate leaves to Linux's stand-ins and to the night (the header). GitHub's whatever DOT_MACS says,
+  # as `dotx eval check` fails on Dot's own Mac (item 3410). Each step has a limit of its own (both take a few minutes):
+  # GitHub ends a job at its limit as cancelled, and a hang is a failure.
   gate-parts:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: macos-26
@@ -169,7 +172,7 @@ jobs:
       - name: Unit tests that need macOS
         timeout-minutes: 15
         run: |
-          uv run pytest tests/unit -q -n auto -p no:cacheprovider --macos-only \
+          uv run pytest tests/unit -q -n auto -p no:cacheprovider --macos-only --kernel-paths \
             -m "not live and not internet and not hosted"
       - name: Eval references
         if: ${{ !cancelled() }}

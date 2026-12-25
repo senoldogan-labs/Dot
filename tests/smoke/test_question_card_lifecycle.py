@@ -39,6 +39,11 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 TOKEN: str = "question-card-lifecycle-test-token"
 WAIT_S: float = 30.0
+# How long a loop that waits pauses between two looks.
+_POLL_S: float = 0.01
+# How long a run the owner watches holds for the answers to its open questions before it ends (item 2888), in the
+# tests that need no answer during that hold.
+_HOLD_S: float = 0.05
 COLOUR: str = "Which colour should the buttons be?"
 COLOURS: list[JsonObject] = [
     {"label": "Blue", "description": "The colour of the rest of the site.", "recommended": True},
@@ -108,11 +113,11 @@ async def _daemon(
 
 
 def _short_hold() -> AppConfig:
-    """The test configuration, where a run the owner watches waits 0.2 s at most for the answers to the questions it
-    asked while it worked (item 2888): these tests answer after the run ended, and a wait as long as the owner's would
-    only hold them up."""
+    """The test configuration, where a run the owner watches waits ``_HOLD_S`` at most for the answers to the questions
+    it asked while it worked (item 2888): these tests answer after the run ended or while its model call is held, and a
+    wait as long as the owner's would only hold them up."""
     config: AppConfig = eval_config(load_default_config())
-    return config.model_copy(update={"policy": config.policy.model_copy(update={"approval_timeout_s": 0.2})})
+    return config.model_copy(update={"policy": config.policy.model_copy(update={"approval_timeout_s": _HOLD_S})})
 
 
 @asynccontextmanager
@@ -142,7 +147,7 @@ async def _serving(
         serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
         while not server.started:
             assert not serving.done(), "the server stopped while starting"
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(_POLL_S)
         try:
             yield runtime, manager, f"http://127.0.0.1:{port}"
         finally:
@@ -170,7 +175,7 @@ async def _asked(runtime: Runtime, run: RunRecord) -> list[ApprovalRecord]:
     deadline: float = time.monotonic() + WAIT_S
     while len(cards := await _cards(runtime, run)) < 3 or cards[2].status == "left":
         assert time.monotonic() < deadline, f"the run left {cards}"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return cards
 
 
@@ -229,7 +234,7 @@ async def test_a_typed_answer_in_the_queue_closes_its_card_only_when_it_reaches_
                 deadline: float = time.monotonic() + WAIT_S
                 while (await runtime.store.get_approval(open_card.id)).status == "left":
                     assert time.monotonic() < deadline, "the card did not close when the message was delivered"
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(_POLL_S)
                 answered: ApprovalRecord = await runtime.store.get_approval(open_card.id)
                 assert (answered.status, answered.decided_by, answered.note) == ("approved", CHAT_DECIDER, TYPED)
                 assert (await manager.wait(run.id)).status == "done"
@@ -247,7 +252,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
     asked since stays open."""
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -292,7 +297,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
                         ]
                         if queued.count(TYPED) + events.count(TYPED) or time.monotonic() >= until:
                             break
-                        await asyncio.sleep(0.05)
+                        await asyncio.sleep(_POLL_S)
                     assert queued.count(TYPED) + events.count(TYPED) == 1, (queued, events)
 
                 await steered_once()
@@ -314,7 +319,7 @@ async def test_a_steer_sent_again_closes_the_cards_its_first_sending_left_open(
                 deadline: float = time.monotonic() + WAIT_S
                 while (await runtime.store.get_run(run.id)).status not in ("done", "failed", "cancelled"):
                     assert time.monotonic() < deadline, "the run did not end"
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(_POLL_S)
                 assert (await runtime.store.get_run(run.id)).status == "done"
                 await steered_once()
             finally:
@@ -330,7 +335,7 @@ async def test_a_run_sent_again_closes_the_cards_its_first_sending_left_open(
     no second run, and a card asked since stays open."""
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -401,7 +406,7 @@ async def test_a_run_sent_again_under_another_chat_closes_no_card_of_that_chat(
     it closes the first chat's card, with the first sending's words (item 4009)."""
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -491,7 +496,7 @@ async def test_a_code_reviews_run_does_not_close_an_open_question_with_its_diff(
     release: asyncio.Event = asyncio.Event()
     with scratch_home() as home, eval_environment(home, {}):
         # The run holds for the answer to its open question before it ends (item 2888); nobody answers it here.
-        async with _daemon(login_env, release, 0.2) as (runtime, manager, address), _api(address) as client:
+        async with _daemon(login_env, release, _HOLD_S) as (runtime, manager, address), _api(address) as client:
             try:
                 run: RunRecord = await manager.start(
                     "Colour the buttons",
@@ -595,7 +600,7 @@ async def _next_run(runtime: Runtime, thread_id: str, after: RunRecord) -> RunRe
     deadline: float = time.monotonic() + WAIT_S
     while (newest := (await runtime.store.list_runs(1, thread_id))[0]).id == after.id:
         assert time.monotonic() < deadline, "no run started on the chat"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return newest
 
 
@@ -647,7 +652,7 @@ async def _open_card(runtime: Runtime, run: RunRecord, count: int = 1) -> list[A
     deadline: float = time.monotonic() + WAIT_S
     while len(cards := await _cards(runtime, run)) < count:
         assert time.monotonic() < deadline, f"the run left {cards}"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
     return cards
 
 
@@ -655,7 +660,7 @@ async def _model_calls(playbook: _Playbook, count: int) -> None:
     deadline: float = time.monotonic() + WAIT_S
     while len(playbook.sent) < count:
         assert time.monotonic() < deadline, f"the model was called {len(playbook.sent)} times, not {count}"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_POLL_S)
 
 
 async def test_an_answer_while_the_run_works_reaches_it_at_its_next_step(login_env: dict[str, str]) -> None:

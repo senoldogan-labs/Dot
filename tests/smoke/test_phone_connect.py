@@ -44,6 +44,8 @@ KEY: str = "github_pat_phone_test_0123456789abcdefZq7c"
 WRONG_KEY: str = "github_pat_wrong_test_9876543210fedcbaYx3k"
 KEPT: str = "MCP_GITHUB_GITHUB_PAT"
 READY_WITHIN_S: float = 30.0
+# How often a wait here looks again.
+LOOK_EVERY_S: float = 0.01
 
 
 @dataclass
@@ -99,9 +101,10 @@ async def _serving(app: ASGIApp) -> AsyncIterator[str]:
     port: int = listener.getsockname()[1]
     server: uvicorn.Server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     task: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-    while not server.started:
-        assert not task.done(), "the stand-in stopped while starting"
-        await asyncio.sleep(0.05)
+    async with asyncio.timeout(READY_WITHIN_S):
+        while not server.started:
+            assert not task.done(), "the stand-in stopped while starting"
+            await asyncio.sleep(LOOK_EVERY_S)
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
@@ -176,9 +179,10 @@ async def _served(home: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
             )
             server: DotServer = DotServer(serving_config(create_app(context)), stopping)
             serving: asyncio.Task[None] = asyncio.create_task(server.serve(sockets=[listener]))
-            while not server.started:
-                assert not serving.done(), "the server stopped while starting"
-                await asyncio.sleep(0.05)
+            async with asyncio.timeout(READY_WITHIN_S):
+                while not server.started:
+                    assert not serving.done(), "the server stopped while starting"
+                    await asyncio.sleep(LOOK_EVERY_S)
             try:
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api", timeout=60.0) as client:
                     yield _World(client=client, stand_in=stand_in, url=url, home=home)
@@ -215,7 +219,7 @@ async def _settled(world: _World, headers: dict[str, str], name: str) -> dict[st
             found: dict[str, object] = next(one for one in listing.json()["servers"] if one["name"] == name)
             if found["state"] not in ("trying", "signing_in"):
                 return found
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(LOOK_EVERY_S)
 
 
 async def _service(world: _World, headers: dict[str, str], name: str) -> dict[str, object]:

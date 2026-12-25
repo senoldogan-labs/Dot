@@ -991,8 +991,12 @@ async def _prepared(room: Room, row: Row) -> PreparedCall:
     return await TOOLS[row.tool].prepare(_filled(row.arguments, room.world), room.world.context(row.page))
 
 
-async def _approval_ids(store: Store) -> set[str]:
-    return {record.id for record in await store.list_approvals(None, 100_000)}
+# More records than one step could add. Every record was read after every row, some ten thousand a table.
+_NEWEST: int = 8
+
+
+async def _newest_approvals(store: Store) -> dict[str, ApprovalRecord]:
+    return {record.id: record for record in await store.list_approvals(None, _NEWEST)}
 
 
 # ---------------------------------------------------------------------------------------------------- the table
@@ -1015,7 +1019,7 @@ async def _table(
     for row in ROWS:
         prepared: PreparedCall = await _prepared(room, row)
         info: ActionInfo = prepared.action
-        before: set[str] = await _approval_ids(room.store)
+        before: dict[str, ApprovalRecord] = await _newest_approvals(room.store)
         asks: bool = bool(row.asks & way.asks)
         try:
             done: Authorization = await gate.authorize_recorded(info, None, prepared.weighed)
@@ -1041,18 +1045,18 @@ async def _table(
             continue
         if done.decision.answered_by not in ("policy", "yolo"):
             failures.append(f"{row.id}: answered by {done.decision.answered_by!r}")
-        added: set[str] = await _approval_ids(room.store) - before
+        notes: list[ApprovalRecord] = [
+            record for key, record in (await _newest_approvals(room.store)).items() if key not in before
+        ]
         policy: Decision = decide(
             info, "task", way.tainted, preset, await room.store.list_rules(), None, prepared.weighed
         )
-        if policy.verdict == "allow" and added:
+        if policy.verdict == "allow" and notes:
             failures.append(f"{row.id}: the policy allowed it and a record was written all the same")
-        if policy.verdict != "allow":
-            notes: list[ApprovalRecord] = [
-                record for record in await room.store.list_approvals(None, 100_000) if record.id in added
-            ]
-            if len(notes) != 1 or (notes[0].status, notes[0].decided_by) != ("approved", "yolo") or not notes[0].note:
-                failures.append(f"{row.id}: the policy would have asked ({policy.reason}) and no yolo record says so")
+        if policy.verdict != "allow" and (
+            len(notes) != 1 or (notes[0].status, notes[0].decided_by) != ("approved", "yolo") or not notes[0].note
+        ):
+            failures.append(f"{row.id}: the policy would have asked ({policy.reason}) and no yolo record says so")
     if sealed_rows != (SEALED_ROWS if way.unattended else set()):
         failures.append(f"the seal refused {sorted(sealed_rows)}, and the contract names {sorted(SEALED_ROWS)}")
     assert await room.store.list_approvals("pending", 10) == []
@@ -1263,7 +1267,10 @@ def _asking_sites() -> dict[tuple[str, str], int]:
     source: Path = ROOT / "src" / "dotagent"
     found: dict[tuple[str, str], int] = {}
     for path in sorted(source.rglob("*.py")):
-        found.update(_asks_in(path.read_text(encoding="utf-8"), path.relative_to(source).as_posix()))
+        text: str = path.read_text(encoding="utf-8")
+        # A receiver that names the broker has its name in the text: no other file is worth parsing.
+        if _names_the_broker(text):
+            found.update(_asks_in(text, path.relative_to(source).as_posix()))
     return found
 
 
@@ -1273,7 +1280,10 @@ def _broker_importers() -> set[str]:
     source: Path = ROOT / "src" / "dotagent"
     found: set[str] = set()
     for path in sorted(source.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        text: str = path.read_text(encoding="utf-8")
+        if "ApprovalBroker" not in text:
+            continue
+        for node in ast.walk(ast.parse(text)):
             if isinstance(node, ast.ImportFrom) and any(alias.name == "ApprovalBroker" for alias in node.names):
                 found.add(path.relative_to(source).as_posix())
     return found

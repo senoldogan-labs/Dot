@@ -211,14 +211,14 @@ async def _play(
 
 async def test_a_run_waits_for_its_model_to_be_reached_again_and_goes_on(login_env: dict[str, str]) -> None:
     model: Unreachable = Unreachable(ScriptedProvider(_PROVIDER, TURNS), 2, BROKEN)
-    played: Played = await _play(login_env, 4.0, model, False)
+    played: Played = await _play(login_env, 2.0, model, False)
     assert played.record.status == "done", played.record.result
     waiting: list[EventRecord] = played.kind("model_waiting")
     assert [event.data["step"] for event in waiting] == [1, 1]
     assert all(event.data["model"] == SCRIPTED_MODEL for event in waiting)
     assert waiting[0].data["error"] == "ConnectError: [Errno 51] Network is unreachable"
     # A short wait asks again every quarter of it.
-    assert [event.data["retry_in_s"] for event in waiting] == [1.0, 1.0]
+    assert [event.data["retry_in_s"] for event in waiting] == [0.5, 0.5]
     back: list[EventRecord] = played.kind("model_back")
     assert len(back) == 1 and back[0].data["step"] == 1
     # The step was asked again, not counted again: two failed calls and the run's two steps.
@@ -229,17 +229,17 @@ async def test_a_run_waits_for_its_model_to_be_reached_again_and_goes_on(login_e
 
 
 async def test_a_server_that_fails_with_a_status_retrying_gets_past_is_waited_for(login_env: dict[str, str]) -> None:
-    played: Played = await _play(login_env, 4.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, OVERLOADED), False)
+    played: Played = await _play(login_env, 0.8, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, OVERLOADED), False)
     assert played.record.status == "done", played.record.result
     assert [event.data["error"] for event in played.kind("model_waiting")] == ["the provider is overloaded"]
     assert len(played.kind("model_back")) == 1
 
 
 async def test_a_server_that_names_a_wait_is_not_asked_sooner(login_env: dict[str, str]) -> None:
-    busy: ProviderHttpError = classify_generic(529, None, 1.5, {})
-    played: Played = await _play(login_env, 4.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, busy), False)
+    busy: ProviderHttpError = classify_generic(529, None, 0.5, {})
+    played: Played = await _play(login_env, 1.0, Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1, busy), False)
     assert played.record.status == "done", played.record.result
-    assert [event.data["retry_in_s"] for event in played.kind("model_waiting")] == [1.5]
+    assert [event.data["retry_in_s"] for event in played.kind("model_waiting")] == [0.5]
 
 
 async def test_a_model_that_stays_out_of_reach_fails_the_run_once_the_wait_is_over(login_env: dict[str, str]) -> None:
@@ -310,11 +310,11 @@ async def test_a_quota_that_stays_spent_fails_the_run_with_the_providers_words_o
     login_env: dict[str, str],
 ) -> None:
     model: Unreachable = Unreachable(ScriptedProvider(_PROVIDER, TURNS), 1000, SPENT)
-    played: Played = await _play(login_env, 600.0, model, False, quota_wait_s=1.0)
+    played: Played = await _play(login_env, 600.0, model, False, quota_wait_s=0.6)
     assert played.record.status == "failed"
     assert SPENT.message in played.record.result
     assert len(played.kind("model_waiting")) >= 2
-    assert 1.0 <= played.seconds < 5.0
+    assert 0.6 <= played.seconds < 5.0
 
 
 @pytest.mark.usefixtures("quick_quota")

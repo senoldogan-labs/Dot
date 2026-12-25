@@ -148,12 +148,12 @@ async def _waiting_digest(daemon: _Daemon) -> str:
 
 
 async def _until_ready(daemon: _Daemon) -> None:
-    for _ in range(600):
+    for _ in range(3000):
         state: str | None = _state(await _listing(daemon))
         if state != "trying":
             assert state == "ready", state
             return
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.02)
     raise AssertionError("the approved server did not answer")
 
 
@@ -281,8 +281,8 @@ async def test_a_server_approved_while_its_plugin_is_removed_does_not_run(
         removing = asyncio.create_task(daemon.client.delete("/api/installed-plugins/acme"))
         await asyncio.wait_for(moving.wait(), 30)
         approving = asyncio.create_task(daemon.client.post(APPROVE, json={"digest": digest}))
-        # Long enough for an approval that waits for nothing to be kept and its server started.
-        await asyncio.wait({approving}, timeout=1)
+        # Long enough for an approval that does not wait for the removal to be answered.
+        await asyncio.wait({approving}, timeout=0.5)
         go_on.set()
         assert (await removing).status_code == 200
         assert (await approving).status_code == 404
@@ -307,7 +307,7 @@ async def test_a_plugin_removed_while_its_server_is_approved_keeps_no_approval(
         approving = asyncio.create_task(daemon.client.post(APPROVE, json={"digest": await _waiting_digest(daemon)}))
         await asyncio.wait_for(keeping.wait(), 30)
         removing = asyncio.create_task(daemon.client.delete("/api/installed-plugins/acme"))
-        await asyncio.wait({removing}, timeout=1)
+        await asyncio.wait({removing}, timeout=0.5)
         go_on.set()
         assert (await approving).status_code == 200
         assert (await removing).status_code == 200

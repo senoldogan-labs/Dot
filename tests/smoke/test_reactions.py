@@ -16,7 +16,8 @@ import asyncio
 
 import pytest
 import pytest_asyncio
-from reaction_stand_ins import ANSWER, BURST_S, REST_S, SAID, THUMB_DOWN, finish, open_session, says
+import reaction_stand_ins
+from reaction_stand_ins import ANSWER, SAID, THUMB_DOWN, Session, finish, open_session, says, until
 
 from dotagent.agent.attachments import RunInbox, StoredAttachment, UserInput, store_attachment
 from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT, REACTION_ADDED_EVENT, REACTION_REMOVED_EVENT
@@ -42,10 +43,26 @@ from dotagent.tools.shell import read_login_env
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
+# How long a run is left alone, once nothing waits to be told to it, to see that it does nothing.
+QUIET_S: float = 0.5
+# The wait of a burst where each press is a note of its own.
+LONE_PRESS_S: float = 0.05
+
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def login_env() -> dict[str, str]:
     return await read_login_env(load_default_config().shell.login_env_timeout_s, ())
+
+
+@pytest.fixture
+def lone_presses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The session of the test gathers a burst for a moment only: no two of its presses are meant to be one note."""
+    monkeypatch.setattr(reaction_stand_ins, "BURST_S", LONE_PRESS_S)
+
+
+async def nothing_waits_to_be_told(session: Session) -> None:
+    """Wait until no note about reactions is being gathered: what was gathered is in the run's inbox."""
+    await until(lambda: not session.reactions._bursts)
 
 
 # ----------------------------------------------------------------------------------------- while the run works
@@ -90,6 +107,7 @@ async def test_a_message_of_the_owner_clears_the_taint_a_reaction_leaves(login_e
         assert await session.tainted(run.id) is False
 
 
+@pytest.mark.usefixtures("lone_presses")
 async def test_a_good_is_read_at_the_next_step_and_gives_no_step_up(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), says("Now the second row."), finish("Forty shelves.")]
     async with open_session(login_env, turns, held={2}) as session:
@@ -97,7 +115,8 @@ async def test_a_good_is_read_at_the_next_step_and_gives_no_step_up(login_env: d
         await session.model.started(2)
         outcome: ReactionOutcome = await session.reactions.add(run.id, "step-1", "good")
         assert outcome.effect == "told"
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
+        await asyncio.sleep(QUIET_S)
         # The note waits in the run's inbox; the step under way is not given up for it.
         assert len(session.model.asks) == 2
         assert await session.events(run.id, "steer") == []
@@ -109,13 +128,15 @@ async def test_a_good_is_read_at_the_next_step_and_gives_no_step_up(login_env: d
         assert [(event.data.get("vouches"), event.data.get("reaction")) for event in steered] == [(False, "quiet")]
 
 
+@pytest.mark.usefixtures("lone_presses")
 async def test_a_good_that_comes_as_the_run_finishes_is_not_worth_one_more_step(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
     async with open_session(login_env, turns, held={2}) as session:
         run: RunRecord = await session.start()
         await session.model.started(2)
         await session.reactions.add(run.id, "step-1", "love")
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
+        await asyncio.sleep(QUIET_S)
         session.model.open(2)
         ended: RunRecord = await session.ended(run.id)
         assert (ended.status, ended.result) == ("done", "Forty shelves.")
@@ -148,7 +169,8 @@ async def test_a_reaction_taken_back_before_it_is_told_is_never_told(login_env: 
         await session.reactions.add(run.id, "step-1", "wrong")
         taken: ReactionOutcome = await session.reactions.remove(run.id, "step-1", "wrong")
         assert (taken.effect, taken.reactions) == ("taken_back", ())
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
+        await asyncio.sleep(QUIET_S)
         assert len(session.model.asks) == 2 and await session.events(run.id, "steer") == []
         session.model.open(2)
         assert (await session.ended(run.id)).status == "done"
@@ -166,6 +188,7 @@ async def test_a_reaction_taken_back_before_it_is_told_is_never_told(login_env: 
         }
 
 
+@pytest.mark.usefixtures("lone_presses")
 async def test_a_reaction_taken_back_after_it_was_told_tells_the_run_so(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [
         says(SAID),
@@ -177,9 +200,9 @@ async def test_a_reaction_taken_back_after_it_was_told_tells_the_run_so(login_en
         run: RunRecord = await session.start()
         await session.model.started(3)
         await session.reactions.add(run.id, "step-1", "good")
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
         await session.reactions.remove(run.id, "step-1", "good")
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
         session.model.open(3)
         assert (await session.ended(run.id)).status == "done"
         read: str = session.model.told(4)
@@ -195,7 +218,7 @@ async def test_a_hold_holds_the_run_before_its_next_step_until_the_owner_writes(
         outcome: ReactionOutcome = await session.reactions.add(run.id, "step-1", "hold")
         assert outcome.effect == "held"
         await session.held(run.id)
-        await asyncio.sleep(REST_S)
+        await asyncio.sleep(QUIET_S)
         # The step under way was given up, and no other was asked: the run waits.
         assert len(session.model.asks) == 2
         assert [event.data["step"] for event in await session.events(run.id, HOLD_EVENT)] == [1]
@@ -225,7 +248,7 @@ async def test_a_plain_note_of_dots_does_not_let_a_held_run_go_on(login_env: dic
             text="A helper finished elsewhere.", files=(), question_id=None, vouches=False, said="", of_dot=True
         )
         inbox.put_nowait(note)
-        await asyncio.sleep(REST_S)
+        await asyncio.sleep(QUIET_S)
         assert session.manager.holding(run.id) and inbox.holding
         assert len(session.model.asks) == 2
         assert await session.events(run.id, HOLD_ENDED_EVENT) == []
@@ -277,7 +300,7 @@ async def test_a_message_queued_while_the_run_is_held_lets_it_go_on_and_waits_fo
 
 async def test_a_run_held_and_forgotten_stops_after_the_time_of_a_hold(login_env: dict[str, str]) -> None:
     turns: list[ScriptedTurn] = [says(SAID), finish("Forty shelves.")]
-    async with open_session(login_env, turns, held={2}, hold_minutes=0.02) as session:
+    async with open_session(login_env, turns, held={2}, hold_minutes=0.01) as session:
         run: RunRecord = await session.start()
         await session.model.started(2)
         await session.reactions.add(run.id, "step-1", "hold")
@@ -285,7 +308,7 @@ async def test_a_run_held_and_forgotten_stops_after_the_time_of_a_hold(login_env
         inbox: RunInbox = session.manager._handles[run.id].inbox
         ended: RunRecord = await session.ended(run.id)
         assert ended.status == "cancelled"
-        assert ended.result.startswith("Held at your word, and nobody wrote to it for 0.02 minutes")
+        assert ended.result.startswith("Held at your word, and nobody wrote to it for 0.01 minutes")
         assert [event.data["reason"] for event in await session.events(run.id, HOLD_ENDED_EVENT)] == ["lapsed"]
         # The lapse cleared the hold on the inbox itself, not only by the run's handle going away (item 3788).
         assert not inbox.holding
@@ -542,7 +565,7 @@ async def test_a_queued_reaction_sent_on_while_the_run_is_held_lets_it_go_on_as_
         await session.held(working.id)
         await session.reactions.add(first.id, "answer", "wrong")
         [queued] = await session.runtime.store.list_queued(first.thread_id)
-        await asyncio.sleep(REST_S)
+        await asyncio.sleep(QUIET_S)
         assert session.manager.holding(working.id)
         await session.manager.steer_queued(queued.id)
         assert (await session.ended(working.id)).status == "done"
@@ -685,6 +708,7 @@ async def test_a_note_a_pin_makes_is_marked_as_read_from_outside_content_when_th
         assert note.tainted is True
 
 
+@pytest.mark.usefixtures("lone_presses")
 async def test_a_pin_on_a_message_of_a_run_at_work_keeps_a_note_and_tells_the_run_nothing(
     login_env: dict[str, str],
 ) -> None:
@@ -694,7 +718,8 @@ async def test_a_pin_on_a_message_of_a_run_at_work_keeps_a_note_and_tells_the_ru
         await session.model.started(2)
         pinned: ReactionOutcome = await session.reactions.add(run.id, "step-1", "remember")
         assert pinned.effect == "noted"
-        await asyncio.sleep(BURST_S + REST_S)
+        await nothing_waits_to_be_told(session)
+        await asyncio.sleep(QUIET_S)
         [note] = await session.runtime.memory.store.list_memories(10, 0)
         assert note.content == "The shelves are numbered from the door."
         assert len(session.model.asks) == 2 and await session.events(run.id, "steer") == []

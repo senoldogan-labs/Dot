@@ -93,7 +93,8 @@ async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: py
     10 ms keeps ticking, with no gap near the walk's own length (item 4103: a busy runner is late by itself, so no
     fixed time holds there), and the decision is the one the preset makes when no rule fits. The cap is raised here
     (item 3537): on a slow runner one walk passed the real 0.25 s cap and failed the test with the timeout's own
-    error, which is not what this test is about."""
+    error, which is not what this test is about. The text is long enough for a fast runner too: with three letters
+    less its walk ended before the task had ticked ten times (item 4239)."""
     monkeypatch.setattr(engine, "RULE_MATCH_TIMEOUT_S", 5.0)
     rules: list[RuleRecord] = [
         _rule(r"(a|aa)+$").model_copy(update={"id": f"slow-{at}", "position": at, "behavior": "ask"}) for at in range(5)
@@ -113,7 +114,7 @@ async def test_judging_slow_rules_off_the_loop_lets_the_loop_run(monkeypatch: py
     gaps.clear()
     started: float = time.monotonic()
     try:
-        decision: Decision = await decide_off_loop(_action("a" * 23 + "b"), "task", False, "balanced", rules, None)
+        decision: Decision = await decide_off_loop(_action("a" * 26 + "b"), "task", False, "balanced", rules, None)
         walked: float = time.monotonic() - started
     finally:
         ticking.cancel()

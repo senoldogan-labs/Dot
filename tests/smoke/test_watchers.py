@@ -696,9 +696,9 @@ async def test_a_look_that_is_cut_has_told_and_kept_what_it_finished_and_the_nex
     # The model answers the first question and stalls on the next ones; the look's limit is under the call's.
     gate: asyncio.Event = _slow_model(monkeypatch, lambda number: number >= 2)
     monkeypatch.setattr(watching, "JUDGE_TIMEOUT_S", 60.0)
-    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 3.0)
+    monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 2.0)
     cut: LookOutcome = await _look(runtime, manager, watcher_id, 60)
-    assert cut.error is not None and "took more than 3 seconds" in cut.error
+    assert cut.error is not None and "took more than 2 seconds" in cut.error
     assert "dealt with 1 of the 3 new ones (1 told)" in cut.error and "the next look takes the rest" in cut.error
     assert (cut.found, cut.told) == (3, 1)
     assert told.texts() == [_rent_told(0)]
@@ -741,7 +741,9 @@ async def test_the_review_probe_a_slow_model_and_a_short_limit_tells_what_each_l
     assert first.error is not None and "took more than 1 seconds" in first.error
     assert 1 <= first.told <= 2 and len(told.owner) == first.told
     assert (await _state(runtime, watcher_id)).state.seen == tuple(f"r{number}" for number in range(first.told))
-    # The next look has time for what is left, and asks about nothing it dealt with: one question for each mail.
+    # The next look has time for what is left, and asks about nothing it dealt with: one question for each mail. How
+    # long an answer takes is nothing to it, so the model answers at once.
+    monkeypatch.setattr(MODEL, "complete", original)
     monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 30.0)
     second: LookOutcome = await _look(runtime, manager, watcher_id, 400)
     assert second.error is None and (second.found, second.told) == (3 - first.told, 3 - first.told)
@@ -804,7 +806,8 @@ async def test_a_look_cut_while_it_tells_has_told_and_kept_each_item_or_neither(
     stopped: WatcherRecord = await _state(runtime, watcher_id)
     assert 1 <= len(told.owner) < 3
     assert len(stopped.state.seen) == len(told.owner) == cut.told
-    # The next look takes what is left, and no mail is told twice.
+    # The next look takes what is left, and no mail is told twice. It is not cut, so nothing holds its tells up.
+    monkeypatch.setattr(watching, "tell_owner", tell)
     monkeypatch.setattr(watching, "LOOK_TIMEOUT_S", 30.0)
     rest: LookOutcome = await _look(runtime, manager, watcher_id, 400)
     assert rest.error is None
