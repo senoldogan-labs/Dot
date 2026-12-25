@@ -28,6 +28,11 @@ extension DotEngine.ToolCallMode {
 /// The one status word of a chat row, by the fixed priority (plan §2): asks first, then a run's state.
 func chatStatus(of row: ThreadRow) -> ChatStatus? {
     if row.asks > 0 { return .waitingOnYou }
+    // A task of the chat at work (item 4244) is the chat at work, whatever its own run ended as; one that waits
+    // for the owner is in the asks above.
+    if (row.summary.workingTasks ?? 0) > 0 && !["queued", "running", "ending", "blocked"].contains(row.summary.latestStatus) {
+        return .working
+    }
     switch row.summary.latestStatus {
     case "blocked": return .waitingOnYou
     case "running", "ending": return .working

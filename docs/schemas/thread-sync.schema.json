@@ -3209,6 +3209,11 @@
         "updated_at": {
           "title": "Updated At",
           "type": "number"
+        },
+        "working_tasks": {
+          "default": 0,
+          "title": "Working Tasks",
+          "type": "integer"
         }
       },
       "required": [

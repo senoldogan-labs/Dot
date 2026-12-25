@@ -1922,7 +1922,8 @@ the chat stream's cursors: it is refused (404).
 chat's revision is taken from (it moves on a deleted chat too, so it may be above every chat's), and for each chat its `summary`, `revision` and `asks` (how many wait in it, those a run left among them, a helper's counted in its
 parent's chat and a task's in its chat). The `summary`'s words and time are of the newest run of the chat and its
 tasks (item 4043: `last_message`, `last_role`, `updated_at`, `latest_created_at`), its status and unread mark of the
-chat's own (`unread_tasks` names the tasks unseen); plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
+chat's own (`unread_tasks` names the tasks unseen, `working_tasks` counts the tasks at work, item 4244: one that
+waits for the owner is not counted, as its ask already counts in the chat's `asks`); plus `ask` when one waits (item 3590): `kind` `question` or `approval`, and for a question its short `topic` from the newest ask's header, empty when it has none. The list reads it in one query beside the counts. The page reads helper counts and switched-on loops together, without loading each
 helper's latest event or each chat's schedule panel. To show the latest run and exact turn count, it looks up the
 newest visible top-level run for each eligible chat and reads its stored count, instead of ranking the entire run
 history on every read. Opening an individual chat still shows the full details.

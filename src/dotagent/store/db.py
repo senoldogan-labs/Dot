@@ -761,6 +761,7 @@ def _summary(row: aiosqlite.Row) -> ThreadSummary:
         latest_end_reason=row["latest_end_reason"],
         unread=bool(row["unread"]),
         unread_tasks=_lane_ids(parse_json_value(row["unread_tasks"], "unread tasks")),
+        working_tasks=int(row["working_tasks"]),
         actor_id=row["actor_id"],
         last_message=answer if answer != "" else plain_line(row["latest_goal"], _LAST_MESSAGE_CHARS),
         last_role="assistant" if answer != "" else "user",
@@ -2557,6 +2558,13 @@ def _thread_summaries_sql(where: str, order: str, *, only_thread: bool = False) 
         # holds a lane, so its chat carries it (item 2756).
         f"  (SELECT json_group_array(l.id) FROM threads AS l WHERE l.lane_of = page.id AND {_LANE_UNREAD_SQL})"
         "  AS unread_tasks,"
+        # How many of the chat's tasks work now (item 4244), read with the page's rows as ``unread_tasks`` is: a
+        # task whose newest run is queued, running or ending. One blocked on the owner is left out, as its ask
+        # already counts in the chat's asks.
+        "  (SELECT COUNT(*) FROM threads AS l WHERE l.lane_of = page.id AND"
+        "   (SELECT lr.status FROM runs AS lr WHERE lr.thread_id = l.id AND lr.parent_run_id IS NULL"
+        "    AND lr.rewound_at IS NULL ORDER BY lr.created_at DESC, lr.rowid DESC LIMIT 1)"
+        "   IN ('queued', 'running', 'ending')) AS working_tasks,"
         # The bot whose main chat this is (item 2608), from its pointer: one row per bot, read through the key's index.
         f"  (SELECT substr(m.key, {len(MAIN_CHAT_KEY) + 1}) FROM kv AS m WHERE m.key >= '{_MAIN_CHAT_KEYS[0]}'"
         f"   AND m.key < '{_MAIN_CHAT_KEYS[1]}' AND m.value = page.id AND {_OWNS_SQL} LIMIT 1) AS main_of,"

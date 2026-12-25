@@ -245,6 +245,11 @@ class ThreadSummary(FrozenModel):
     # ids (item 2756): no list holds a lane, so its chat carries what of it is unread, as a mark on its row and on its
     # Tasks; opening the task marks it seen.
     unread_tasks: list[str] = Field(default_factory=list)
+    # How many of the chat's tasks (its lanes, item 2013) work now (item 4244): a task whose newest run is queued,
+    # running or ending. One that waits for the owner is not counted, as its ask already says the chat needs them.
+    # The chat's own run is ``latest_status``; without this a chat whose own run ended while a task works read as
+    # at rest in the phone's list.
+    working_tasks: int = 0
 
 
 class MentionChat(FrozenModel):

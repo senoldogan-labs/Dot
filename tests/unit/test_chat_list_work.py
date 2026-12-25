@@ -90,6 +90,31 @@ async def test_a_hundred_chat_rows_read_helpers_and_loops_together(
         await store.close()
 
 
+async def test_a_chat_whose_task_works_says_so_in_its_row(tmp_path: Path) -> None:
+    """Item 4244: the chat's own run ended and a task of it (a lane) still works, so its row says how many of its
+    tasks work; a task that waits for the owner is not one of them, and neither is one that ended."""
+    store: Store = await Store.open(tmp_path / "tasks.db", tmp_path / "screens")
+    try:
+        chat = await store.create_thread("Chat", "ui")
+        own = await _run_in(store, chat, None)
+        await store.finish_run(own.id, "done", "ok")
+        for status in ("running", "blocked", "done"):
+            lane = await store.create_lane(chat.id, f"Task {status}", 9)
+            assert lane is not None
+            run = await _run_in(store, lane, None)
+            if status == "done":
+                await store.finish_run(run.id, "done", "ok")
+            else:
+                await store.set_run_status(run.id, status)
+        page: ThreadsView = await threads_view(_list_context(store), 10)
+        rows = [
+            (row.summary.latest_status, row.summary.working_tasks, row.helpers, row.background) for row in page.threads
+        ]
+        assert rows == [("done", 1, 0, [])]
+    finally:
+        await store.close()
+
+
 async def _run_in(store: Store, chat: ThreadRecord, parent: str | None) -> RunRecord:
     return await store.create_run(
         chat.id, "Check", "task", "test:none", parent, "test", "medium", "standard", None, "ask", False, None, None

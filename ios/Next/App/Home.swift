@@ -512,12 +512,14 @@ enum HomeFilter: String, Sendable {
     }
 }
 
-/// The chats at work (pure): a run, helpers or background work, and nothing waiting on the owner; each once, pinned
-/// first. The one rule of the Working filter, with Stop everything under it, and the write picker's count (item 3891).
+/// The chats at work (pure): a run, helpers, a task of the chat (item 4244) or background work, and nothing waiting
+/// on the owner; each once, pinned first. The one rule of the Working filter, with Stop everything under it, and
+/// the write picker's count (item 3891).
 func homeChatsAtWork(bots: [Bot], groups: [GroupChat]) -> [UnreadChat] {
     func working(_ chat: ThreadRow) -> Bool {
         chat.summary.hiddenAt == nil && !needsOwner(chat) &&
-            (chatHoldsWork(chat) || (chat.helpers ?? 0) > 0 || !(chat.background?.isEmpty ?? true))
+            (chatHoldsWork(chat) || (chat.helpers ?? 0) > 0 || (chat.summary.workingTasks ?? 0) > 0 ||
+                !(chat.background?.isEmpty ?? true))
     }
     let botChats: [UnreadChat] = bots.flatMap { bot in
         bot.chats.filter(working).map { UnreadChat(owner: bot.id, row: $0) }

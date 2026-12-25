@@ -74,6 +74,9 @@ public struct ThreadSummary: Codable, Sendable, Hashable {
     /// The chat's tasks (its lanes, item 2013) the owner has not seen since they ended, by their threads' ids (item
     /// 2756): no list holds a lane, so its chat carries them; `nil` from an older daemon.
     public var unreadTasks: [String]? = nil
+    /// How many of the chat's tasks (its lanes) work now (item 4244); one that waits for the owner is not counted.
+    /// `nil` from an older daemon, which says nothing of them.
+    public var workingTasks: Int? = nil
 
     /// Whether the chat holds anything the owner has not seen (item 2756): its own newest run, or one of its tasks'.
     public var hasUnread: Bool { unread || !(unreadTasks ?? []).isEmpty }
@@ -94,6 +97,7 @@ public struct ThreadSummary: Codable, Sendable, Hashable {
         case hiddenAt = "hidden_at"
         case mainOf = "main_of"
         case unreadTasks = "unread_tasks"
+        case workingTasks = "working_tasks"
     }
 }
 
