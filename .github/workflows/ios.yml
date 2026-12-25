@@ -178,8 +178,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'repository_dispatch'
       && needs.select.outputs.engine != 'false' }}
-    # As `build` below: Apple silicon for a push, an Intel Mac otherwise (items 3936 and 4034).
-    runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}
+    # As `build` below: an Intel Mac, for a push too (items 3936 and 4239).
+    runs-on: macos-26-intel
     # As the gate's `engine`: the longest green run took 13 minutes (item 4169).
     timeout-minutes: 20
     steps:
@@ -219,12 +219,14 @@ jobs:
     # It asks for Dot's Mac only while the repository variable DOT_MACS is `true`, and for GitHub's otherwise: an Intel
     # one, whose pool has machines while the Apple silicon one has none (item 3936). It compiles for arm64 all the same;
     # the parts that run the app stay on Apple silicon, as an Intel Mac's simulator cannot run it.
-    # A push to main holds no merge, so it leaves the Intel machines to the pull requests that wait for one (item 4034).
+    # A push to main asks for an Intel one too: of its 36 red runs of 11 to 25 December 2026, 30 had only waited a
+    # quarter of an hour for an Apple silicon Mac that never came (item 4239). What its pull request passed over the
+    # same files it does not do again (item 4173).
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
-      || github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}
+      || 'macos-26-intel' }}
     # The longest green run took 23 minutes; one that hangs kept its Mac and its merge for 45 (item 4169).
     timeout-minutes: 30
     steps:

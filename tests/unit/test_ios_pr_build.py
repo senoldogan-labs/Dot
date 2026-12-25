@@ -120,10 +120,10 @@ def test_a_pull_request_builds_on_dots_mac_and_the_long_parts_on_githubs_runner(
         "${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request' "
         "&& github.event.pull_request.head.repo.full_name == github.repository "
         """&& fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') """
-        "|| github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}"
+        "|| 'macos-26-intel' }}"
     )
-    # A push to main holds no merge and leaves the Intel machines to the pull requests (item 4034).
-    assert jobs["engine"]["runs-on"] == "${{ github.event_name == 'push' && 'macos-26' || 'macos-26-intel' }}"
+    # A push's too: GitHub often had no Apple silicon machine for it, and the run was red for nothing (item 4239).
+    assert jobs["engine"]["runs-on"] == "macos-26-intel"
     # What runs the app stays on Apple silicon: an Intel Mac's simulator cannot run an arm64 build (item 3936).
     assert jobs["e2e"]["runs-on"] == "macos-26"
     for name in ("build", "tests"):
