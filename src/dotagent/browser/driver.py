@@ -1339,8 +1339,9 @@ class BackStep:
     status the page gone back to answered with (``None`` for a frame's step, a page the back-forward cache brought
     back, and a step within the same document, none of which has a response of its own)."""
 
-    moved: Literal["page", "frame"]
+    moved: Literal["page", "frame", "stayed"]
     status: int | None
+    why: str | None = None
 
 
 class _BackWatch:
@@ -1350,8 +1351,10 @@ class _BackWatch:
     along the way is the page's status, the last of a redirect's answers; a main-frame navigation that fails
     leaves the error page it lands on with no status, not the redirect's."""
 
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, stood_id: int) -> None:
         self._page: Page = page
+        # The entry of the tab's history it stood on before the step.
+        self.stood_id: int = stood_id
         self.committed: asyncio.Event = asyncio.Event()
         self.page_committed: asyncio.Event = asyncio.Event()
         self.sending()
@@ -1361,6 +1364,9 @@ class _BackWatch:
         self._before: str = self._page.url
         self.moved: Literal["page", "frame"] | None = None
         self._status: int | None = None
+        self.stayed: bool = False
+        self.failed: bool = False
+        self.why: str | None = None
         self.committed.clear()
         self.page_committed.clear()
 
@@ -1375,10 +1381,14 @@ class _BackWatch:
     def _note_answer(self, response: Response) -> None:
         if response.frame == self._page.main_frame and response.request.is_navigation_request():
             self._status = response.status
+            download: bool = "attachment" in response.headers.get("content-disposition", "").lower()
+            self.why = "no content" if response.status == 204 else "download" if download else None
 
     def _note_failure(self, request: Request) -> None:
         if request.frame == self._page.main_frame and request.is_navigation_request():
             self._status = None
+            self.failed = True
+            self.committed.set()
 
     def __enter__(self) -> Self:
         self._page.on("framenavigated", self._note_commit)
@@ -1392,6 +1402,8 @@ class _BackWatch:
         self._page.remove_listener("requestfailed", self._note_failure)
 
     def step(self) -> BackStep:
+        if self.stayed:
+            return BackStep(moved="stayed", status=None, why=self.why or "nothing moved")
         moved: Literal["page", "frame"] = "page" if self.moved == "page" or self._page.url != self._before else "frame"
         return BackStep(moved=moved, status=self._status if moved == "page" else None)
 
@@ -1459,6 +1471,19 @@ async def _await_back_commit(cdp: CDPSession, page: Page, watch: _BackWatch, lim
     names the page the step is taking the tab to while the page on screen is still the old one; if that is a
     different page, the page's own commit is still to come."""
     await watch.committed.wait()
+    while watch.failed and not watch.page_committed.is_set():
+        # A 204 and a download both end so, with the history where it stood (item 4230).
+        watch.failed = False
+        watch.committed.clear()
+        now: _History | None = None
+        with contextlib.suppress(BrowserError, PlaywrightError):
+            now = await _history(cdp, page)
+        if now is not None and now.entries[now.currentIndex].id == watch.stood_id and not watch.page_committed.is_set():
+            watch.stayed = True
+            return
+        if watch.moved is not None:
+            break
+        await watch.committed.wait()
     if watch.moved == "frame" and not watch.page_committed.is_set():
         try:
             history: _History = await _history(cdp, page)
@@ -1534,7 +1559,7 @@ async def go_back(page: Page, timeout_ms: int) -> BackStep:
         # is the page's own, so a frame's step in a blank page is blank too, and is a step back like any other.
         if before is None or (before.url.startswith("about:blank") and not page.url.startswith("about:blank")):
             raise NoEarlierPage("there is no earlier page in this tab's history", {"url": page.url})
-        with _BackWatch(page) as watch:
+        with _BackWatch(page, history.entries[history.currentIndex].id) as watch:
             await _send_back(cdp, page, watch, deadline, timeout_ms / 1000)
         return watch.step()
     except PlaywrightError as error:
