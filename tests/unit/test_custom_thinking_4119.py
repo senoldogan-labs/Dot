@@ -1,4 +1,5 @@
-"""Item 4119: thinking sent back on added (custom) servers.
+"""Item 4119: thinking sent back on added (custom) servers, as item 4174 keeps it behind the provider settings
+``adaptive_thinking`` and ``replay_reasoning`` (off by default; see test_custom_thinking_4174.py).
 
 A custom model the owner marked ``thinking = true`` with reasoning labels got no ``thinking`` field at all on the
 Messages wire (not even ``disabled`` at ``off``, and its replayed thinking blocks were not stripped), and on the
@@ -76,13 +77,14 @@ async def _discard(delta: StreamDelta) -> None:
     return None
 
 
-def _provider(protocol: str, model: JsonObject) -> CustomProvider:
+def _provider(protocol: str, model: JsonObject, settings: JsonObject) -> CustomProvider:
     config: CustomProviderConfig = CustomProviderConfig.model_validate(
         {
             "base_url": "https://api.acme.example/v1",
             "protocol": protocol,
             "api_key_env": "",
             "models": [model],
+            **settings,
         }
     )
     return CustomProvider("acme", config, None)
@@ -134,7 +136,7 @@ async def test_a_messages_model_with_labels_is_sent_its_thinking_switch_and_leve
 ) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS)
+    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS, {"adaptive_thinking": True})
     try:
         await provider.complete(_request(_plain(), "high"), _discard)
     finally:
@@ -148,7 +150,7 @@ async def test_a_messages_model_with_labels_at_off_is_sent_disabled_without_its_
 ) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS)
+    provider: CustomProvider = _provider("messages", _THINKING_WITH_LABELS, {})
     try:
         await provider.complete(_request(_with_replayed_thinking(), "off"), _discard)
     finally:
@@ -161,7 +163,9 @@ async def test_a_messages_model_with_labels_at_off_is_sent_disabled_without_its_
 async def test_a_messages_model_with_one_label_still_thinks(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", {"id": "m-2", "thinking": True, "efforts": ["high"]})
+    provider: CustomProvider = _provider(
+        "messages", {"id": "m-2", "thinking": True, "efforts": ["high"]}, {"adaptive_thinking": True}
+    )
     try:
         await provider.complete(_request(_plain(), "medium"), _discard)
     finally:
@@ -174,7 +178,9 @@ async def test_a_messages_model_with_a_plain_switch_is_sent_no_level(monkeypatch
     """``on`` is Dot's word for the switch: a server knows no such level."""
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", {"id": "m-2", "thinking": True, "efforts": ["off", "on"]})
+    provider: CustomProvider = _provider(
+        "messages", {"id": "m-2", "thinking": True, "efforts": ["off", "on"]}, {"adaptive_thinking": True}
+    )
     try:
         await provider.complete(_request(_plain(), "medium"), _discard)
     finally:
@@ -186,7 +192,7 @@ async def test_a_messages_model_with_a_plain_switch_is_sent_no_level(monkeypatch
 async def test_a_messages_model_without_thinking_is_sent_no_thinking_field(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _MESSAGES_ANSWER, seen)
-    provider: CustomProvider = _provider("messages", {"id": "m-2"})
+    provider: CustomProvider = _provider("messages", {"id": "m-2"}, {})
     try:
         await provider.complete(_request(_plain(), "medium"), _discard)
     finally:
@@ -200,7 +206,7 @@ async def test_a_chat_model_that_thinks_gets_its_reasoning_and_signature_back(
 ) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _CHAT_THINKING_ANSWER, seen)
-    provider: CustomProvider = _provider("chat", _THINKING_WITH_LABELS)
+    provider: CustomProvider = _provider("chat", _THINKING_WITH_LABELS, {"replay_reasoning": True})
     try:
         reply: ModelReply = await provider.complete(_request(_plain(), "high"), _discard)
         turn: Message = assistant_from_reply(reply, "acme:m-2")
@@ -221,7 +227,7 @@ async def test_a_chat_model_that_thinks_gets_its_reasoning_and_signature_back(
 async def test_a_chat_model_without_thinking_is_sent_no_reasoning_field(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: _Seen = _Seen()
     _served(monkeypatch, _CHAT_PLAIN_ANSWER, seen)
-    provider: CustomProvider = _provider("chat", {"id": "m-2"})
+    provider: CustomProvider = _provider("chat", {"id": "m-2"}, {})
     try:
         earlier: Message = assistant_from_reply(
             ModelReply(

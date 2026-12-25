@@ -246,6 +246,8 @@ max_concurrent = 4
 # api_key_env = "DOT_CUSTOM_GROQ_API_KEY"       # "" for a server that takes no key
 # models = [{ id = "llama-4-scout", tools = true, vision = true, max_output = 8192 }]
 # list_models = false                           # true: also the models its GET /models lists
+# replay_reasoning = false                      # chat only: true sends a thinking model's reasoning back
+# adaptive_thinking = false                     # messages only: true sends thinking adaptive, not the plain switch
 
 [judge]
 # The typed judge answers two questions where code has no answer of its own, each with the probability of yes. Does a

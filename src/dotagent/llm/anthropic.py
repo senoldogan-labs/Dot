@@ -43,7 +43,7 @@ _PAGE_SIZE: int = 1000
 # The pages after which a listing that still goes on is taken as one that never ends.
 _MOST_PAGES: int = 50
 _OPTIONS: MessagesOptions = MessagesOptions(
-    adaptive_thinking=True,
+    thinking_form="adaptive",
     prompt_cache=True,
     settled_mark=True,
     default_max_tokens=None,

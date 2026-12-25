@@ -377,8 +377,12 @@ class CustomProviderConfig(FrozenModel):
     ``/messages``, usually ending in ``/v1``). ``api_key_env`` names its key in Dot's key store, the environment or the
     Keychain (``""``: none, for a local server); the key goes to ``base_url`` alone. ``headers`` are extra headers that
     hold no secret. ``models`` are its models with what each can do, and ``list_models`` reads the rest from its ``GET
-    /models`` (each then assumed to call tools, read no images and hold 128,000 tokens). The defaults are the
-    configuration's own: a table that leaves a field out takes them."""
+    /models`` (each then assumed to call tools, read no images and hold 128,000 tokens). ``replay_reasoning`` (Chat
+    Completions) says the server takes a thinking model's reasoning back as ``reasoning_content`` beside its tool
+    calls, as some ask and a strict server refuses as an unknown field; ``adaptive_thinking`` (Messages) says it takes
+    ``thinking: {type: adaptive}`` with the level as ``output_config.effort``, where the plain format's switch
+    (``enabled`` with a budget, or ``disabled``) is sent without it. Both are off unless the owner turns them on
+    (item 4174). The defaults are the configuration's own: a table that leaves a field out takes them."""
 
     base_url: Annotated[str, AfterValidator(_service_address), AfterValidator(_custom_base_url)]
     protocol: CustomProtocol
@@ -386,6 +390,8 @@ class CustomProviderConfig(FrozenModel):
     headers: dict[str, str] = Field(default_factory=dict)
     models: list[CustomModel] = Field(default_factory=list, max_length=CUSTOM_MODELS_MAX)
     list_models: bool = False
+    replay_reasoning: bool = False
+    adaptive_thinking: bool = False
     connect_timeout_s: float = Field(default=10.0, gt=0, le=120, allow_inf_nan=False)
     read_timeout_s: float = Field(default=600.0, gt=0, le=3_600, allow_inf_nan=False)
     attempts: int = Field(default=4, ge=1, le=10)
