@@ -89,7 +89,7 @@ What happens to each path in Dot's home:
 | `looks/`, `themes/`, `vapid-key.pem` | kept | leftovers from the removed web interface: its appearance files and web push key; the iPhone uses none of them |
 | `daemon.pid` | kept | the daemon's pid file; the command holds its lock and the next daemon rewrites it |
 | `dot.sqlite3` (with `dot.sqlite3-wal`/`-shm`/`-journal`) | reset | a new, empty store at the current schema, made by Dot's own migration, carrying only the rows below; the sidecars go with the old store |
-| `workspace/`, `screenshots/`, `downloads/`, `uploads/`, `undo/`, `playbooks/`, `skills/learned-*`, `web-research/`, `held-secrets/`, `checks/`, `process-groups/`, `run-owners/`, `evals/`, `problem-reports/` | emptied | work, pictures, journals, learned skills, held secrets and run state |
+| `workspace/`, `screenshots/`, `downloads/`, `uploads/`, `undo/`, `playbooks/`, `skills/learned-*`, `web-research/`, `held-secrets/`, `checks/`, `process-groups/`, `run-ends/`, `run-owners/`, `evals/`, `problem-reports/` | emptied | work, pictures, journals, learned skills, held secrets and run state |
 | `browser-incognito/`, `job-replays/`, `site-actions/`, `pr_review/` | emptied | the profile that keeps nothing, schedule recordings, saved site actions and review state |
 | `STOP`, `browser-tabs.json`, `browser-tabs.lock`, `browser-tabs.tmp`, `daemon.running` | removed | the emergency stop, the tab ledger with its lock and staging file, and a dead daemon's mark |
 

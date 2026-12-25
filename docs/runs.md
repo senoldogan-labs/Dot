@@ -653,15 +653,21 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   stop, stops them and cancels their orders, while a turn that ends on its own leaves them going); a run stored the
   other way, before item 197, reads how they ended from the
   database. An end the database refused (a full disk, say) is tried again every half minute until it is stored, with the
-  event that tells of it and what follows it (the chat's next message). An end recorded while the secrets file
+  event that tells of it and what follows it (the chat's next message). Before the write, the decided end of a run is
+  kept in a private file under `<home>/run-ends/` (item 4086), and removed once the database holds it. A later start,
+  or the look for dead `dotx` commands, stores these ends first, at the time they were decided. An end recorded while
+  the secrets file
   (`<home>/.env`) cannot be read is stored all the same, its answer, what it needs and the words of its error withheld,
   as they cannot be masked of that file's values; the kind of its error stays (item 3723). The row is marked
   `ending` before that write, so the run reads as ending rather than as still working, and
   a Stop does not add a second end. If even that mark is refused, it still reads `ending` from the end this
   process is holding, and a Stop says the end is on its way. A run that could not be started is stored as
-  failed with that event too, so a client that showed it queued sees it end. A run that a crashed daemon left behind is
-  marked as failed the next time Dot starts, as ended at its last event (the runs it delegated before it), and so is one
-  that a `dotx` command left when it died, by the daemon within half a minute when it runs. Either can be resumed, and
+  failed with that event too, so a client that showed it queued sees it end. A run that a crashed daemon left behind
+  without a restorable end is marked as failed the next time Dot starts, as ended at its last event (the runs it
+  delegated before it), and so is one that a `dotx` command left when it died, by the daemon within half a minute when
+  it runs. A restored end is not counted as cut off. With no readable end (the disk refused the file too, say), or
+  if the database still refuses the recovered end, ordinary interruption recovery applies. Either interrupted run
+  can be resumed, and
   so can a run that a shutdown of the daemon cut off; a run of your chat that the daemon's restart, shutdown or crash
   cut off goes on by itself when it starts again, unless what was cut may have paid, sent or posted (item 1854, see
   [Autonomy](autonomy.md#autonomy-approvals-goal-mode-and-the-end-of-a-run)). A schedule's run that either cut off is not resumed on its own:
