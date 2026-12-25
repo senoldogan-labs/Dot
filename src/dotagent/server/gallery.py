@@ -203,24 +203,48 @@ class Gallery:
                     return record
         raise NotFoundError("That file isn't in this chat.", {})
 
-    async def describe(self, record: _Record) -> tuple[GalleryAsset, int, str]:
+    def _describe(self, record: _Record, attachments: Path, images: Path) -> tuple[GalleryAsset, int, str]:
         try:
             if record.generated:
-                path = self.store.image_dir.resolve() / record.path
+                path = images / record.path
             elif record.source == "attachment":
-                path = attachments_root(self.workspace).resolve() / record.ref / record.name
+                path = attachments / record.ref / record.name
             else:
                 path = Path(record.path)
-                if path.is_relative_to(attachments_root(self.workspace).resolve()):
+                if path.is_relative_to(attachments):
                     raise NotFoundError("That attachment is not a file handed over in this chat.", {})
-            asset, size, media = await asyncio.to_thread(
-                describe_asset, path, self.workspace, self.store.image_dir, record.name, record.generated
+            asset, size, media = describe_asset(
+                path, self.workspace, self.store.image_dir, record.name, record.generated
             )
             if record.source == "attachment" and size != record.size:
                 raise NotFoundError("The attachment no longer matches what was sent.", {})
             return asset, size, media
         except OSError as error:
             raise NotFoundError("This file is no longer available.", {}) from error
+
+    async def describe(self, record: _Record) -> tuple[GalleryAsset, int, str]:
+        return await asyncio.to_thread(self._describe, record, *self._roots())
+
+    def _roots(self) -> tuple[Path, Path]:
+        """The attachments folder and the image folder, their links followed: the same for every record of a list, so
+        a batch follows them once, not once a file (item 4215)."""
+        return attachments_root(self.workspace).resolve(), self.store.image_dir.resolve()
+
+    async def describe_many(self, records: list[_Record]) -> list[tuple[GalleryAsset, int, str] | None]:
+        """Each record described, ``None`` for one whose file can no longer be opened, all on one thread: a list that
+        opens every file it may show (the Library under a filter) paid a thread hop a file, and that hop, not the
+        opening, was most of the wait (item 4215)."""
+        return await asyncio.to_thread(self._describe_many, records)
+
+    def _describe_many(self, records: list[_Record]) -> list[tuple[GalleryAsset, int, str] | None]:
+        attachments, images = self._roots()
+        described: list[tuple[GalleryAsset, int, str] | None] = []
+        for record in records:
+            try:
+                described.append(self._describe(record, attachments, images))
+            except (NotFoundError, InvalidValueError):
+                described.append(None)
+        return described
 
     async def save_record(self, thread_id: str, record: _Record) -> SavedOutput:
         if record.source == "page":
@@ -237,6 +261,7 @@ class Gallery:
         ceiling = _before(before)
         items: list[GalleryItem] = []
         next_before: str | None = None
+        opened = failed = 0
         for record in await self.records(thread_id):
             if (record.at, record.id) >= ceiling:
                 continue
@@ -245,11 +270,14 @@ class Gallery:
             if record.source == "page":
                 name, kind, size = record.name, "file", record.size
                 view = f"/pages/{record.ref}"
+                opened += 1
             else:
                 try:
                     asset, size, _ = await self.describe(record)
                 except (NotFoundError, InvalidValueError):
+                    failed += 1
                     continue
+                opened += 1
                 name, kind = asset.name, asset.kind
                 view = f"/api/files/image?{query}" if kind == "image" else None
             if len(items) == limit:
@@ -272,6 +300,10 @@ class Gallery:
                     download_url=f"/api/files/download?{query}",
                 )
             )
+        if before is None and failed and not opened:
+            # Every file of the chat is gone: an error, not an empty gallery the owner reads as nothing there
+            # (item 4215). A chat with nothing in it, or a later page of files that are gone, is an empty page.
+            raise NotFoundError("None of this chat's files can be opened any more.", {})
         return GalleryPage(items=tuple(items), next_before=next_before)
 
     async def save_from_chat(self, thread_id: str, selection: GallerySelector) -> SavedOutput:

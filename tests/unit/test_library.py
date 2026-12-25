@@ -16,13 +16,14 @@ from PIL import Image
 
 from dotagent.agent.attachments import attachment_summary, store_attachment
 from dotagent.core.errors import InvalidValueError, NotFoundError
+from dotagent.server import gallery as gallery_module
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
 from dotagent.server.guard import LocalGuard
 from dotagent.server.library import library_router
 from dotagent.server.phones import PairedPhones
 from dotagent.store.db import Store
-from dotagent.store.models import GalleryEvent, RunRecord
+from dotagent.store.models import GalleryAsset, GalleryEvent, RunRecord
 
 
 async def _run_in(store: Store, thread_id: str, parent: str | None) -> RunRecord:
@@ -214,5 +215,99 @@ async def test_library_reads_only_the_chats_that_can_reach_into_the_page(
             assert [item["name"] for item in first["items"]] == ["latest.txt", "file3.txt"]
             assert first["next_before"]
             assert read == [working.thread_id, finished[3].thread_id, finished[2].thread_id]
+    finally:
+        await store.close()
+
+
+async def test_library_folds_turkish_names_and_a_vanished_chat_does_not_fail_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        kept, vanished = await _run(store, "Here", "ui"), await _run(store, "Gone", "ui")
+        await _wrote(store, kept.id, workspace / "İstanbul.txt")
+        await _wrote(store, kept.id, workspace / "günlük.txt")
+        gone = workspace / "gone.txt"
+        await _wrote(store, kept.id, gone)
+        gone.unlink()
+        await _wrote(store, vanished.id, workspace / "vanished.txt")
+        for run in (kept, vanished):
+            await store.end_run(run.id, "done", "Done.", {})
+
+        records = store.gallery_records
+
+        async def deleted(
+            thread_id: str, run_id: str | None = None
+        ) -> tuple[list[GalleryEvent], list[tuple[str, str, float, str, int]]]:
+            if thread_id == vanished.thread_id:
+                raise NotFoundError("thread not found", {"thread_id": thread_id})
+            return await records(thread_id, run_id)
+
+        monkeypatch.setattr(store, "gallery_records", deleted)
+        async with _library(store, workspace, tmp_path) as client:
+            listed = await client.get("/api/library")
+            assert listed.status_code == 200, "one chat deleted during the read must not fail the whole list"
+            assert {item["name"] for item in listed.json()["items"]} == {"İstanbul.txt", "günlük.txt"}
+            for query, name in (("istanbul", "İstanbul.txt"), ("gunluk", "günlük.txt")):
+                found = (await client.get("/api/library", params={"q": query})).json()
+                assert [item["name"] for item in found["items"]] == [name]
+                oldest = (await client.get("/api/library", params={"q": query, "sort": "oldest"})).json()
+                assert [item["name"] for item in oldest["items"]] == [name]
+            for path in (workspace / "İstanbul.txt", workspace / "günlük.txt"):
+                path.unlink()
+            for sort in ("newest", "oldest"):
+                whole = await client.get("/api/library", params={"sort": sort})
+                assert whole.status_code == 404, "none of the Library's files opens: an error, not an empty list"
+            # Left out of a search, a shelf and a later page as ever: the owner reaches the end of the list there.
+            newest = listed.json()["items"][0]
+            for params in ({"q": "gone"}, {"shelf": "files"}, {"before": f"{newest['at']}:{newest['id']}"}):
+                left_out = await client.get("/api/library", params=params)
+                assert (left_out.status_code, left_out.json()["items"]) == (200, []), params
+    finally:
+        await store.close()
+
+
+async def test_library_opens_a_filters_files_in_a_batch_not_one_hop_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        chat = await _run(store, "Here", "ui")
+        for number in range(24):
+            await _wrote(store, chat.id, workspace / f"note{number}.txt")
+        await store.end_run(chat.id, "done", "Done.", {})
+
+        hops = {"count": 0}
+        to_thread = asyncio.to_thread
+
+        async def counted(function: object, *args: object) -> object:
+            hops["count"] += 1
+            return await to_thread(function, *args)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(asyncio, "to_thread", counted)
+        opened: list[str] = []
+        describe = gallery_module.describe_asset
+
+        def told(
+            path: Path, workspace: Path, images: Path, name: str, generated: bool
+        ) -> tuple[GalleryAsset, int, str]:
+            opened.append(path.name)
+            return describe(path, workspace, images, name, generated)
+
+        monkeypatch.setattr(gallery_module, "describe_asset", told)
+        async with _library(store, workspace, tmp_path) as client:
+            for sort in ("newest", "oldest"):
+                hops["count"] = 0
+                answer = await client.get("/api/library", params={"shelf": "media", "sort": sort})
+                assert answer.status_code == 200 and answer.json()["items"] == []
+                assert hops["count"] <= 3, "a filter with no hit pays a thread hop for every file it opens"
+                # A page of a chat with many files opens those it shows and the one after, no more.
+                opened.clear()
+                page = (await client.get("/api/library", params={"limit": 5, "sort": sort})).json()
+                assert len(page["items"]) == 5 and len(opened) == 6
     finally:
         await store.close()

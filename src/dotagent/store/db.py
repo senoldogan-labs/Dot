@@ -7198,15 +7198,16 @@ class Store:
 
     async def list_saved_outputs(self, query: str = "", page_id: str | None = None) -> list[SavedOutput]:
         """The saved outputs, the pinned ones first (the last pinned on top), then the most lately changed. ``query``
-        keeps those whose title holds it, whatever the case; ``page_id`` those that have a revision of that page."""
+        keeps those whose title holds it, as :func:`fold_search` folds letters; ``page_id`` those that have a revision
+        of that page."""
         rows: list[aiosqlite.Row] = await self._all(
             f"{_SAVED_OUTPUT_SQL} WHERE (? IS NULL OR EXISTS (SELECT 1 FROM saved_output_revisions AS x"
             " WHERE x.output_id = o.id AND x.page_id = ?))"
             " ORDER BY o.pinned_at IS NULL, o.pinned_at DESC, o.updated_at DESC, o.id",
             (page_id, page_id),
         )
-        wanted: str = query.strip().casefold()
-        return [_saved_output(row) for row in rows if wanted in str(row["title"]).casefold()]
+        wanted: str = fold_search(query)
+        return [_saved_output(row) for row in rows if wanted in fold_search(str(row["title"]))]
 
     async def get_saved_output(self, output_id: str) -> SavedOutput:
         row: aiosqlite.Row | None = await self._one(f"{_SAVED_OUTPUT_SQL} WHERE o.id = ?", (output_id,))

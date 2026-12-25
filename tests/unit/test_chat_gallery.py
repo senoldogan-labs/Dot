@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -399,5 +400,33 @@ async def test_a_file_named_by_its_bare_name_opens_from_the_chat_that_wrote_it(
             assert (await client.get("/api/files/preview", params={"path": "other.txt", **thread})).status_code == 404
             hidden = await client.get("/api/files/preview", params={"path": "z.txt", **thread})
             assert hidden.status_code == 422
+    finally:
+        await store.close()
+
+
+async def test_gallery_with_no_openable_file_is_an_error_not_an_empty_page(tmp_path: Path) -> None:
+    import pytest
+
+    from dotagent.server.gallery import Gallery
+
+    store = await Store.open(tmp_path / "db", tmp_path / "images")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    try:
+        empty = await _run(store, "Empty")
+        assert (await Gallery(store, workspace).list_gallery(empty.thread_id)).items == ()
+        chat = await _run(store, "Here")
+        report = workspace / "notes.txt"
+        report.write_text("Notes")
+        await store.add_event(
+            chat.id, "tool_result", {"tool": "write_file", "kind": "write", "target": str(report), "ok": True}
+        )
+        report.unlink()
+        with pytest.raises(NotFoundError):
+            await Gallery(store, workspace).list_gallery(chat.thread_id)
+        later = await Gallery(store, workspace).list_gallery(
+            chat.thread_id, before=f"{time.time() + 60}:{chat.id}.{'f' * 24}"
+        )
+        assert later.items == (), "a later page of files that are gone is the end of the list"
     finally:
         await store.close()

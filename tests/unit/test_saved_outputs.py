@@ -130,6 +130,7 @@ async def test_the_list_has_the_pinned_first_then_the_latest_and_is_searched_by_
     await store.pin_saved_output(saved[0].id, False)
     assert [o.title for o in await store.list_saved_outputs()] == ["Sales chart", "İzmir trip", "Budget"]
     assert [o.title for o in await store.list_saved_outputs("SALES")] == ["Sales chart"]
+    assert [o.title for o in await store.list_saved_outputs("izmir")] == ["İzmir trip"]
     assert [o.title for o in await store.list_saved_outputs(" bud ")] == ["Budget"]
     assert await store.list_saved_outputs("nothing like it") == []
     assert [o.id for o in await store.list_saved_outputs(page_id=saved[1].page_id)] == [saved[1].id]
