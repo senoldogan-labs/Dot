@@ -280,7 +280,8 @@ Dot to continue.*, and between the two how many messages wait in the chat's held
 same line comes when the work was started elsewhere and a message you sent on the channel waits behind it. Only the
 newest run of the channel's chat is looked at. When the start instead restores a decided end from disk (item 4086),
 if that chat's channel is on and paired at startup, its answer is offered as the channel watcher starts; the queue
-stays held for you to resume. A second interruption may prevent delivery, but the result is in Dot and an uncertain
+stays held for you to resume. An end covered by the cut-off notice is not told again as an answer. A second
+interruption may prevent delivery, but the result is in Dot and an uncertain
 send is not replayed. A message
 Dot had read from Messages that had started nothing as the
 daemon ended (it waited for a file, say) is not read again; Dot says that it may not have started, and you send it again

@@ -21,7 +21,7 @@ from dotagent.core.errors import StoreError
 from dotagent.core.paths import run_ends_dir, run_owners_dir
 from dotagent.events import EventBus
 from dotagent.notify.owner import tell_owner
-from dotagent.runtime import Runtime
+from dotagent.runtime import Runtime, _guarded_files
 from dotagent.store.db import Store
 from dotagent.store.models import NO_PICKS, RunRecord
 
@@ -130,7 +130,7 @@ async def _through_watcher(runtime: Runtime, manager: RunManager) -> list[str]:
     router = ChannelRouter(runtime, manager, {"imessage": sink}, lambda _: True)
     await router.load()
     async with runtime.bus.subscribe_kinds(WATCHED_KINDS) as feed:
-        watcher = asyncio.create_task(router.watch(feed))
+        watcher = asyncio.create_task(router.watch(feed, None))
         try:
             await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
             seen: list[str] = []
@@ -224,3 +224,8 @@ async def test_the_live_dead_command_check_leaves_ownerless_and_live_runs_alone(
         assert (await store.get_run(live_run.id)).status == "running"
     finally:
         alive.release()
+
+
+def test_the_kept_end_directory_is_sealed_from_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOT_HOME", str(tmp_path))
+    assert run_ends_dir() in _guarded_files(load_default_config())

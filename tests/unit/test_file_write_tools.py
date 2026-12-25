@@ -1,8 +1,8 @@
 """The one list of the tools that write a file (item 4250), held against the code's own names: every
 tool of Dot's that writes, by what its own classification says, and every tool of OpenCode's whose
-permission is "edit" (``EDIT_TOOLS`` in ``opencode/run.py``), under the timeline's prefix. A write
-tool added to either fails here until the list learns it, so the files search and the gallery cannot
-each keep a list of their own again. No name is written out in this test but the legacy one's."""
+permission is "edit" according to the hand-maintained ``EDIT_TOOLS`` in ``opencode/run.py``, under the timeline's
+prefix. The test checks the shared list against those names and Dot's live classifications; it cannot detect an
+upstream OpenCode tool that the tuple does not yet name. No name is written out in this test but the legacy one's."""
 
 from pathlib import Path
 from types import SimpleNamespace

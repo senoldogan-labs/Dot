@@ -173,8 +173,7 @@ log = get_logger(__name__)
 TOOL_PREFIX: str = "opencode_"
 # OpenCode's own tools that write a file, each asking permission as "edit": ``write`` and ``edit`` for
 # most models, ``patch`` (its input a ``patchText``, no path) for its GPT ones. What a chat wrote is
-# read from these names under the prefix (item 4250); a write tool OpenCode gains belongs here, and
-# the file-write list's test fails until it is.
+# read from these names under the prefix (item 4250).
 EDIT_TOOLS: tuple[str, ...] = ("write", "edit", "patch")
 _UNSAFE_NAME: re.Pattern[str] = re.compile(r"[^A-Za-z0-9_-]")
 _EVENT_TEXT_CHARS: int = 4000

@@ -397,7 +397,7 @@ class ChannelRouter:
 
     # ----- outbound --------------------------------------------------------------------------
 
-    async def watch(self, feed: Subscription) -> None:
+    async def watch(self, feed: Subscription, restart_cut: str | None) -> None:
         """Tell the owner what the events of ``feed`` (:data:`WATCHED_KINDS`) say of the runs of the channels' chats and
         what Dot tells on its own, until cancelled. The tells and the waits held for a channel's window go out when it
         ends, between two events. An event that cannot be told of (its run was deleted, the store failed) is logged and
@@ -405,6 +405,8 @@ class ChannelRouter:
         # Recovery preceded the subscription. Tell only the newly restored ends, not the historical event stream.
         # Take them once before attempting delivery: an ambiguous send, or another restart, must not resend them.
         for recovered in self._manager.take_recovered_ends():
+            if recovered.run_id == restart_cut:
+                continue  # The startup notice already covers this cut (item 4263).
             try:
                 run = await self._store.get_run(recovered.run_id)
                 if run.parent_run_id is None:
