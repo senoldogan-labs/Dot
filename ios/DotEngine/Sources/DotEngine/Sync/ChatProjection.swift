@@ -365,9 +365,11 @@ public struct ChatProjection: Codable, Sendable, Equatable {
 
 /// The reducer of a chat: pure functions from a projection and what happened to the next projection and the effects.
 public enum ChatReducer {
-    /// A projection read back from the cache: what it held is shown as `cached`, its marks belong to no connection.
+    /// A projection read back from the cache: what it held is shown as `cached`, its marks belong to no connection. A
+    /// copy from before item 4261 loses the runs its view cannot draw here, before its cursors open a stream.
     public static func restored(_ cached: ChatProjection) -> ChatProjection {
         var next: ChatProjection = cached
+        if let view: ThreadView = cached.view { next.runs = pruned(cached, view: view) }
         next.marks = .none
         next.writing = [:]
         next.thinking = [:]
@@ -480,7 +482,7 @@ public enum ChatReducer {
             next.runs[newest.run.id] = timeline.taking(
                 view.newestEvents, cut: view.newestEventsCut, after: held, atWork: newest.run.isActive)
         }
-        next.runs = pruned(next.runs, view: view)
+        next.runs = pruned(next, view: view)
         if next.freshness == .empty { next.freshness = next.marks.streamOpen ? .syncing : .cached }
         return settle(next)
     }
@@ -735,16 +737,32 @@ public enum ChatReducer {
         return view.with(asks: view.asks.filter { $0.severity != "question" || !ended.contains($0.id) })
     }
 
-    /// The runs a view no longer has (a rewind took them): a run newer than the window's oldest that the window lacks.
-    static func pruned(_ runs: [String: RunTimeline], view: ThreadView) -> [String: RunTimeline] {
-        guard let oldest: Double = view.runs.map(\.createdAt).min() else { return runs }
+    /// How many runs that left the window the phone keeps with their steps (item 4261): two windows more.
+    static let watchedKept: Int = 40
+
+    /// The timelines the chat still draws under `view` (item 4261): those of its runs and helpers, of its tasks and the
+    /// pages read before them, of a listed run's helper, and of a run begun after all of the view's, which the stream
+    /// told of first. Of the runs that left the window the newest `watchedKept` stay, as the chat has shown them; an older
+    /// one goes, and comes back with the page it is on as its record, as on a phone that never saw it. An event with no
+    /// `parent_run_id` is no start of a run: alone, it draws none from before.
+    static func pruned(_ state: ChatProjection, view: ThreadView) -> [String: RunTimeline] {
+        guard let oldest: Double = view.runs.map(\.createdAt).min(), let newest: Double = view.runs.map(\.createdAt).max()
+        else { return state.runs }
         let listed: Set<String> = Set(view.runs.map(\.id)).union(view.helpers.map(\.runId))
-        return runs.filter { id, timeline in
-            if listed.contains(id) { return true }
+        let paged: Set<String> = Set(((view.laneRuns ?? []) + state.earlier + state.earlierLanes).map(\.id))
+        let left: [(id: String, at: Double)] = state.runs.compactMap { id, timeline in
+            guard !listed.contains(id), let first: EventRecord = timeline.events.first, first.ts < oldest,
+                first.data["parent_run_id"].map({ $0.string == nil }) ?? false
+            else { return nil }
+            return (id, first.ts)
+        }
+        let watched: Set<String> = Set(left.sorted { ($0.at, $0.id) > ($1.at, $1.id) }.prefix(watchedKept).map(\.id))
+        return state.runs.filter { id, timeline in
+            if listed.contains(id) || watched.contains(id) { return true }
             guard let first: EventRecord = timeline.events.first else { return false }
-            // Only a run of this chat is taken away by a rewind; a helper's events stay with their helper.
-            let ownRun: Bool = first.data["parent_run_id"] == nil
-            return !(ownRun && first.ts >= oldest)
+            guard let parent: JSONValue = first.data["parent_run_id"] else { return paged.contains(id) && first.ts < oldest }
+            if paged.contains(id) || first.ts > newest { return true }
+            return parent.string.map { listed.contains($0) || paged.contains($0) || watched.contains($0) } ?? false
         }
     }
 
