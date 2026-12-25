@@ -97,5 +97,7 @@ async def test_a_result_that_cannot_be_stored_does_not_become_the_calls_error(
 def test_the_session_is_counted_whole_only_when_it_has_every_message(
     pending: list[str], inited: bool, dropped: bool, heard: int
 ) -> None:
-    follow: SimpleNamespace = SimpleNamespace(heard=2, length=5, pending=pending, inited=inited, dropped=dropped)
+    follow: SimpleNamespace = SimpleNamespace(
+        heard=2, length=5, pending=pending, waiting=[], inited=inited, dropped=dropped
+    )
     assert _Follow.heard_now.fget(follow) == heard  # type: ignore[attr-defined]  # a property

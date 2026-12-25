@@ -302,6 +302,11 @@ async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
     assert started.id in room.manager.active_run_ids() and room.manager.holding(started.id)
     held = await room.runtime.store.events_of_kind(started.id, "reaction_hold", 5)
     assert len(held) == 1
+    replies: int = await _replies(room, started.id)
+    room.manager.note(started.id, "A helper reports: the file is ready.", False, None, None)
+    await asyncio.sleep(1.0)
+    assert room.manager.holding(started.id) and await _replies(room, started.id) == replies
+    assert await room.runtime.store.events_of_kind(started.id, "reaction_hold_ended", 5) == []
     room.manager.steer(started.id, "Go on now.", ())
     async with asyncio.timeout(30):
         ended: RunRecord = await room.manager.wait(started.id)

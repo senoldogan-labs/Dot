@@ -1059,8 +1059,14 @@ draws no line for it, in that run or in the turns before a later one: the chips 
   from the queue sheet, a message sent to the chat from another device: it waits in the queue as any does,
   and the run goes on), when you take the ✋ back, or when you stop the run; the queued reaction's **Send now** stops
   the held run and starts the reaction as the chat's next run (item 2106). *The task goes on* follows a hold when
-  your message or taking back the reaction releases it, not when the run stops. Both lines remain with steps hidden
-  and when you reopen that part of the chat. A standalone note about the reaction need not repeat the line; a
+  your message or taking back the reaction releases it, not when the run stops. Your word and the ✋ itself
+  reach a program that has its context at once: only a note of Dot's that comes meanwhile — a helper's report,
+  a work order's end — waits in the chat and is read once you let the task go on, on a run on the plan as on
+  Dot's own loop (item 4188). A program cut, refused its session or moved to a new one meanwhile is sent
+  nothing past the hold either: its first message waits, and a second ✋ or a 👍 waits behind it, never out
+  alone; if the hold lapses or you stop the run, what waited stays unread for the chat's next run. Both lines
+  remain with steps hidden and when you reopen that part of the chat. A standalone note about the reaction need not
+  repeat the line; a
   note about several reactions is kept, since it also tells other feedback. A run held and forgotten stops after `[reactions]
   hold_minutes` (60): it ends cancelled, as one you stop does, with a result that says why and what it did kept in
   the chat, so that held runs never keep the places the daemon has for runs (`[agent] max_concurrent_runs`). The

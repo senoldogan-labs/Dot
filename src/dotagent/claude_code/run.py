@@ -958,6 +958,9 @@ class _Follow:
     added: int = 0
     # The message :meth:`steer` took and the chat does not hold yet: the run's end gives it back (item 3849).
     unstored: UserInput | None = None
+    # What waits unsent and unheard while the owner holds the run, in the order it goes (item 4188): a note of
+    # Dot's that came under the hold, and what a program that goes on would be sent first.
+    waiting: list[_Pending] = field(default_factory=list)
     # The tools of Dot's the run cannot work without (:func:`tools_needed`), which the init line must list.
     needed: tuple[str, ...] = ()
     # What the goal check and the lessons read (item 1694), the goal mode's checker (``None`` outside goal mode), and
@@ -986,8 +989,11 @@ class _Follow:
         """How many of the chat's messages the session has: with every message sent taken in, all of them, as the calls
         since are its own; else those up to the last it took, also while a program that goes on has not been sent what
         the cut one never took in (it has not said what its model has)."""
-        whole: bool = self.heard > 0 and self.inited and not self.pending and not self.dropped
-        return self.length if whole else self.heard
+        whole: bool = self.heard > 0 and self.inited and not self.pending and not self.waiting and not self.dropped
+        if whole:
+            return self.length
+        # Short of anything waiting, though the owner's own word since it was taken in (item 4188).
+        return min([self.heard, *(one.chat - 1 for one in self.waiting if one.chat)])
 
     async def show(self, delta: StreamDelta) -> None:
         mark_run(self.agent.run.id, PROVIDER_FIRST_TOKEN)
@@ -1013,6 +1019,35 @@ class _Follow:
                 "Claude Code stopped reading its input before the run ended",
                 {"run_id": self.agent.run.id, "error": str(error)},
             ) from error
+
+    async def send_outgoing(self, messages: list[_Pending]) -> None:
+        """Send what a program that goes on is sent first: while held it waits and the program rests (item 4188),
+        sent only once the hold ends, unless a brief or seed tells it (:meth:`absorb_waiting`)."""
+        if self.quiet.held_since is None:
+            for index, message in enumerate(messages):
+                try:
+                    await self.send(message)
+                except BaseException:
+                    # What was never attempted waits again, in order: a continuation sends it, and with none
+                    # the session stays short of it for the next run (item 4188).
+                    self.waiting = [*messages[index + 1 :], *self.waiting]
+                    raise
+            return
+        self.waiting.extend(messages)
+        if self.quiet.resting_since is None:
+            self.quiet.resting_since = time.monotonic()
+
+    def take_waiting(self) -> list[_Pending]:
+        waiting: list[_Pending] = self.waiting
+        self.waiting = []
+        return waiting
+
+    def absorb_waiting(self) -> None:
+        """What waits is told by a brief or seed: it goes no more beside it (item 4188)."""
+        for one in self.waiting:
+            if one.own:
+                self.quiet.owner.taken()
+        self.waiting = []
 
     async def follow(self) -> str:
         """Read the program's output until a result comes after the program took in each message sent; the model's
@@ -1325,6 +1360,7 @@ class _Follow:
         messages it took in, the step it was in, what it said of the model's tools) is gone; what the run has is not
         (its steps, its answer so far, its session, its limits). The page drops the words of the step that was
         streaming, as it does for a step it sends back. Returns the messages the cut program had not taken in."""
+        # ``waiting`` was never sent: it stays for the caller to merge or a brief or seed to absorb (item 4188).
         if self.step is not None:
             await self.stream(StreamDelta(kind="reset", text=""))
         lost: list[_Pending] = [one for one in self.pending if one.keep]
@@ -1386,13 +1422,13 @@ class _Follow:
             self.quiet.held_since = time.monotonic()
             self.agent.inbox.holding = True
             await self.emit(HOLD_EVENT, {"step": self.steps}, True)
-        elif sent.reaction in (None, "release") and self.quiet.held_since is not None:
+        elif sent.ends_hold() and self.quiet.held_since is not None:
             held_s: float = round(time.monotonic() - self.quiet.held_since, 1)
             self.quiet.held_since = None
             self.quiet.resting_since = None
             self.quiet.heard = time.monotonic()
             self.agent.inbox.holding = False
-            reason: str = "message" if sent.reaction is None else "released"
+            reason: str = "released" if sent.reaction == "release" else "message"
             await self.emit(HOLD_ENDED_EVENT, {"reason": reason, "held_s": held_s}, True)
 
     async def steer(self, sent: UserInput) -> None:
@@ -1400,19 +1436,27 @@ class _Follow:
         its turn allows."""
         self.unstored = sent
         await self._mind_hold(sent)
+        # A note of Dot's waits while the run is held (item 4188), and so does everything while the program at
+        # work has been sent nothing yet: a second ✋ or a 👍 waits behind its first message (a brief, a seed, the
+        # whole chat), never out alone on a bare reaction. A program that has its context gets everything of the
+        # owner's at once — their word, the ✋ itself or taken back, a note about their reaction.
+        waits: bool = self.quiet.held_since is not None and (sent.of_dot or self.sent == 0)
         # What comes after a finish (the owner's message, a note) goes on with the work: the run ends as the model's
-        # next finish says, or with its last reply, not as the finish before it did (the pre-push review).
-        if sent.reopens_work():
+        # next finish says, or with its last reply, not as the finish before it did (the pre-push review). A note
+        # of Dot's that waits drops no finish and starts no turn; an asking reaction of the owner's (a 👎) that
+        # waits behind a first message still reopens the work it will be read in (item 4188).
+        if sent.reopens_work() and (not waits or not sent.of_dot):
             self.quiet.steered += 1
             if self.quiet.finished is not None:
                 self.quiet.dropped = dropped_by_message(self.quiet.finished, self.quiet.dropped)
             self.quiet.finished = None
             if self.record is not None:
                 self.record.nudges = 0
-        # Whatever is sent (a message, a note, a second ✋) starts a turn of the program's: it is at work, not resting,
-        # so the hold's time stops and the silence counts from now (the pre-push review).
-        self.quiet.resting_since = None
-        self.quiet.heard = time.monotonic()
+        if not waits:
+            # Whatever is sent (a message, a note, a second ✋) starts a turn of the program's: it is at work, not
+            # resting, so the hold's time stops and the silence counts from now (the pre-push review).
+            self.quiet.resting_since = None
+            self.quiet.heard = time.monotonic()
         runtime: Runtime = self.runtime
         run_id: str = self.agent.run.id
         note: Message = await message_with_attachments(
@@ -1429,7 +1473,22 @@ class _Follow:
             self.quiet.owner.sent(sent.unasked())
         pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, sent.files, self.vision)
         # The chat's last message now: the session has heard the chat to here once it takes it in.
-        await self.send(_Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.length))
+        going: _Pending = _Pending(text=note.content, images=pictures, keep=True, own=own, chat=self.length)
+        if waits:
+            self.waiting.append(going)
+            return
+        # The owner's word, or the ✋ taken back, sends what waited first, in order (item 4188); what else of theirs
+        # comes while held goes alone, and what waits waits still.
+        going_out: list[_Pending] = [*self.take_waiting(), going] if self.quiet.held_since is None else [going]
+        for index, message in enumerate(going_out):
+            try:
+                await self.send(message)
+            except BaseException:
+                # The attempted message is given back as not taken in; what was never attempted — the rest of
+                # what waited and the owner's word itself — waits again, in order, so a continuation sends it
+                # and, with none, ``seen`` stays short of it and the next run reads the owner's word.
+                self.waiting = [*going_out[index + 1 :], *self.waiting]
+                raise
 
     async def _keep_steer(self, sent: UserInput, note: Message) -> None:
         """Store ``note``, the message ``sent`` made, in the chat and in the run's record, and tell the pages of it."""
@@ -2171,8 +2230,9 @@ class _Cuts:
         except BaseException:
             await asyncio.shield(_retire(started))
             raise
+        waiting: list[_Pending] = follow.take_waiting()  # never sent, and ``whole`` below does not tell it
         # A message of the owner's the refused program took in is not sent again: the session stays short of it.
-        follow.dropped = follow.added > sum(1 for one in lost if one.chat > follow.opened)
+        follow.dropped = follow.added > sum(1 for one in [*lost, *waiting] if one.chat > follow.opened)
         # The new session has heard nothing until it takes the chat in.
         follow.session_id = ""
         follow.heard = 0
@@ -2185,7 +2245,7 @@ class _Cuts:
             chat=follow.opened,
         )
         # The opening the refused program did not take in is ``whole`` now; what the owner sent since goes after it.
-        return started, [whole, *(one for one in lost if one.chat != follow.opened)]
+        return started, [whole, *(one for one in lost if one.chat != follow.opened), *waiting]
 
     async def move(self, full: _SessionFull, current: _Program) -> tuple[_Program, list[_Pending]]:
         """The run's session grew to the ceiling (``full``, item 2634): the program is ended before the step that
@@ -2231,6 +2291,7 @@ class _Cuts:
         for one in lost:
             if one.own:
                 follow.quiet.owner.taken()
+        follow.absorb_waiting()
         follow.session_id = ""
         follow.begun_midrun = True
         follow.dropped = False
@@ -2279,11 +2340,12 @@ class _Cuts:
         await self.follow.emit(CONTINUED_EVENT, data, True)
         note: str = continuation_note(program, fresh)
         if not fresh:
-            return [*lost, _Pending(text=note, images=(), keep=False, own=False, chat=0)]
+            return [*lost, *self.follow.take_waiting(), _Pending(text=note, images=(), keep=False, own=False, chat=0)]
         # A new session is told what the owner sent in its brief, a message of Dot's: none of theirs waits any more.
         for one in lost:
             if one.own:
                 self.follow.quiet.owner.taken()
+        self.follow.absorb_waiting()
         runtime: Runtime = agent.runtime
         sent: list[Message] = await runtime.store.load_messages(agent.run.thread_id, 0)
         steers: list[str] = [message.content for message in sent[len(self.earlier) + 2 :] if message.role == "user"]
@@ -2460,8 +2522,7 @@ async def _run_until_answer(
         # A program that is cut goes on in place (item 1581): the same run, the same session, the same events.
         while True:
             try:
-                for one in outgoing:
-                    await follow.send(one)
+                await follow.send_outgoing(outgoing)
                 answer: str = await follow.follow()
                 break
             except _SessionFull as full:
