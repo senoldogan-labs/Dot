@@ -285,15 +285,17 @@ struct MascotAtWork: Equatable, Sendable {
     let words: String
     let showsWords: Bool
 
-    init(_ now: WorkNow, line: ChatWorkLine, allowsWords: Bool) {
+    init(_ now: WorkNow, line: ChatWorkLine) {
         words = mascotStatusWords(now)
         // The live line is more precise than Thinking: the word stands down while it shows; VoiceOver keeps the state.
         let thinking: Bool = switch now {
         case .queued, .typing, .thinking, .preparing, .callWait, .compacting: true
         default: false
         }
-        if case .modelWait = line { showsWords = false }
-        else { showsWords = (!thinking || line != .live) && allowsWords }
+        // That Dot waits on the owner stands in the chat itself, on the question or the task's line (item 4236).
+        if now == .waitingForYou { showsWords = false }
+        else if case .modelWait = line { showsWords = false }
+        else { showsWords = !thinking || line != .live }
     }
 }
 

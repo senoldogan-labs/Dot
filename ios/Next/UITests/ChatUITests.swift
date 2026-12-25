@@ -966,7 +966,7 @@ final class ChatUITests: XCTestCase {
     /// does; a tap shows the steps and a second folds them back.
     func testTheLiveLineSaysTheWorkAndATapShowsTheSteps() {
         let app: XCUIApplication = launch("n2-asks", defaults: ["-toolCallMode", "hideAll"])
-        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
         let line: XCUIElement = app.buttons["work.line"]
         XCTAssertFalse(line.exists, "the open ask card carries the wait; the live line stays back")
         app.buttons["Fold what Dot asked"].tap()
@@ -1770,7 +1770,7 @@ final class ChatUITests: XCTestCase {
 
     func testTheDockShowsEachAskInTurnAndFoldsBackToTheComposer() {
         let app: XCUIApplication = launch("n2-asks")
-        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["1 / 2"].exists, "a count for several asks")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Approval needed")).count, 1, "one heading on the open card")
         let allow: XCUIElement = app.buttons["ask.primary"]
@@ -1851,7 +1851,7 @@ final class ChatUITests: XCTestCase {
     /// one "Submit answers" waits until every question has an answer and keeps the picks while paging.
     func testThreeQuestionsPageInOneCardWithSingleMultiAndWrittenAnswers() {
         let app: XCUIApplication = launch("n2-question")
-        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Fold what Dot asked"].waitForExistence(timeout: 10))
         // The fixture's live picture floats over the card's arrows: folded first, so the taps reach them.
         let hidePicture: XCUIElement = app.buttons["Hide the live picture"]
         if hidePicture.waitForExistence(timeout: 3) { hidePicture.tap() }
@@ -1907,10 +1907,11 @@ final class ChatUITests: XCTestCase {
             let app = launch(scene, defaults: ["-DotNextBotChat", "YES", "-showMascot", "NO"])
             XCTAssertTrue(app.staticTexts["Which plan shall the form name?"].waitForExistence(timeout: 10), scene)
             XCTAssertTrue(app.buttons["choiceCard.option.0"].isEnabled, "the question is in the task's own sheet")
-            // No decision is sent; closing its sheet leaves the owner wait in the ordinary chat's header.
+            // No decision is sent; closing its sheet leaves the wait on the task's line, and the header has no word of it.
             app.buttons["Close"].firstMatch.tap()
-            let pill = app.buttons["botChat.pill"]
-            XCTAssertTrue(holds(within: 5) { (pill.value as? String ?? "").contains("Waiting for you") }, scene)
+            let line = app.buttons.matching(NSPredicate(format: "identifier == 'task.line' AND value CONTAINS %@", "Waits for you")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 5), scene)
+            XCTAssertFalse((app.buttons["botChat.pill"].value as? String ?? "").contains("Waiting"), scene)
             XCTAssertFalse(app.staticTexts["Which plan shall the form name?"].exists, "no duplicate card in the parent")
             app.terminate()
         }

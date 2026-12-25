@@ -48,7 +48,8 @@ public func taskIsActive(_ task: ChatTaskView) -> Bool {
     task.state == "working" || ["queued", "running", "blocked", "ending"].contains(task.status)
 }
 
-/// A chat's occupied sibling has a card in its own sheet. The header tells the wait, without copying the card.
+/// A chat's occupied sibling has a card in its own sheet. Its line in the chat says the wait; the head shows it in the
+/// mascot's face alone, without words and without copying the card (item 4236).
 public func workingTaskWaitsForOwner(in view: ThreadView?) -> Bool {
     guard let view, view.thread.laneOf == nil else { return false }
     return (view.tasks?.tasks ?? []).contains { !$0.own && taskIsActive($0) && taskWaitsForOwner($0) }
