@@ -326,54 +326,18 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(show.exists, "back in the composer")
     }
 
-    /// Item 2105 (the owner's word of 2026-11-28): a run that simply works has no segment in the capsule and the capsule
-    /// no Stop; the live line says it works and has no Stop either (item 2982, the owner's decision of 2026-12-09), and
-    /// the composer's button, the field empty, is the one Stop, a tap away.
-    func testAWorkingRunHasNoStatusOrStopInTheCapsuleAndTheComposerIsItsStop() {
+    /// While a run works the composer's button, the field empty, is its one Stop (items 2105 and 2982), and nothing stands
+    /// over the composer (item 4163).
+    func testAWorkingRunIsStoppedByTheComposersButton() {
         let app: XCUIApplication = launch("n2-chat")
         let send: XCUIElement = app.buttons["composer.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["capsule.status"].exists, "no Working segment")
-        XCTAssertFalse(app.buttons["capsule.stop"].exists, "no Stop in the capsule")
-        for segment in ["capsule.plan", "capsule.helpers"] {
-            XCTAssertFalse(app.buttons[segment].exists, "\(segment): the plan and the helpers are lines of the ⋯ menu (item 3999)")
-        }
         XCTAssertEqual(send.label, "Stop", "the composer's button stops the run")
         XCTAssertFalse(app.buttons["work.stop"].exists, "the live line has no Stop")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "capsule-working"
+        shot.name = "chat-working"
         shot.lifetime = .keepAlways
         add(shot)
-    }
-
-    /// The owner's report of 2026-11-25, kept for the one status the capsule still has with a clock (item 2105): while the
-    /// run waits on the owner the clock goes on every second though no event comes (`n2-asks`: two asks, no events). The
-    /// open ask card holds the wait and the clock; folded, both are back (item 3586).
-    func testTheWaitingOnYouClockTicksWithNoEvents() {
-        let app: XCUIApplication = launch("n2-asks")
-        XCTAssertTrue(app.staticTexts["User input needed"].waitForExistence(timeout: 10))
-        let status: XCUIElement = app.buttons["capsule.status"]
-        XCTAssertFalse(status.exists, "the open ask card carries the wait, not the capsule")
-        app.buttons["Fold what Dot asked"].tap()
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "folded, the capsule says the run waits on the owner")
-        let first: String = status.label
-        XCTAssertTrue(first.hasPrefix("Waiting on you, "), "the capsule says the run waits on the owner, with its clock: \(first)")
-        let second: String = nextLabel(of: status, after: first, within: 2.5)
-        XCTAssertNotEqual(second, first, "the clock moved on its own: \(first) -> \(second)")
-        let third: String = nextLabel(of: status, after: second, within: 2.5)
-        XCTAssertNotEqual(third, second, "and again a second later: \(second) -> \(third)")
-    }
-
-    /// The element's label once it differs from `label`, read every 100 ms (an `XCTNSPredicateExpectation` reads it about
-    /// once a second, so a tick could be seen a second late, past the wait on a slow runner); the last label read when
-    /// nothing changed within `seconds`.
-    private func nextLabel(of element: XCUIElement, after label: String, within seconds: TimeInterval) -> String {
-        var now: String = element.label
-        _ = holds(within: seconds) {
-            now = element.label
-            return now != label
-        }
-        return now
     }
 
     /// Item 3783 (the owner's shake report): in `n2-notices` the refused secret card and the "Waiting for you" end
@@ -1164,9 +1128,7 @@ final class ChatUITests: XCTestCase {
     /// and name the daemon sent, a deleted bot as gone.
     func testTheTasksSheetSaysWhoWorksOnEachTask() {
         let app: XCUIApplication = launch("n2-tasks")
-        let tasks: XCUIElement = app.buttons["capsule.tasks"]
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10))
-        tasks.tap()
+        chatMenuLine(app, "chat.tasks").tap()
         XCTAssertTrue(app.navigationBars["This chat's tasks"].waitForExistence(timeout: 5))
         let rows: XCUIElementQuery = app.descendants(matching: .any).matching(identifier: "tasks.row")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
@@ -1182,15 +1144,12 @@ final class ChatUITests: XCTestCase {
     }
 
     /// Item 2758 (the owner's shot of 2026-12-07): a group chat draws no strip under its header, though its run has two
-    /// helpers; the composer's Chats button, as a bot's chat has it (item 2722), counts the team's other chat that is
-    /// unread and opens the sheet of the team's chats; its ⋯ menu holds the helpers.
-    func testAGroupChatHasTheChatsButtonAndNoStrip() {
+    /// helpers; Chats in its ⋯ menu, as a bot's chat has it (items 2722 and 4163), counts the team's other chat that is
+    /// unread and opens the sheet of the team's chats, and the ⋯ says so before it is opened; the menu holds the helpers.
+    func testAGroupChatHasItsChatsInTheMenu() {
         let app: XCUIApplication = launch("n2-group")
-        let chats: XCUIElement = app.buttons["capsule.chats"]
-        XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats button on the group chat's composer")
+        let chats: XCUIElement = chatMenuLine(app, "chat.chats")
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the team's other chat is unread")
-        XCTAssertGreaterThanOrEqual(chats.frame.height, leastTarget, "a segment of the capsule keeps its tap target")
-        XCTAssertLessThanOrEqual(chats.frame.maxX, app.windows.firstMatch.frame.maxX, "inside the screen")
         XCTAssertFalse(app.scrollViews["switcher"].exists, "no strip of the helpers' chats under the header")
         chats.tap()
         // Since item 2983 the sheet is the chat list a bot's chats have, scoped to the team's chats (`ChatListView`):
@@ -1207,28 +1166,27 @@ final class ChatUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         rows.element(boundBy: 0).tap()
-        XCTAssertTrue(chats.waitForExistence(timeout: 5), "a row closes the sheet")
-        // A helper's chat opened from the list keeps the button (items 3596 and 3954): the one over the sheet can be tapped.
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "a row closes the sheet")
+        XCTAssertEqual(app.buttons["botChat.menu"].value as? String, "Something in it waits for you or is unread", "the ⋯ wears its dot")
         chatMenuLine(app, "chat.helpers").tap()
         let helper: XCUIElement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Clinic Scheduler")).firstMatch
         XCTAssertTrue(helper.waitForExistence(timeout: 5), "the list names the bot at work")
         helper.tap()
         XCTAssertTrue(app.navigationBars.buttons["Helpers"].waitForExistence(timeout: 5), "the helper's chat opens in the sheet")
-        let kept: Bool = app.buttons.matching(identifier: "capsule.chats").allElementsBoundByIndex.contains { $0.isHittable }
-        XCTAssertTrue(kept, "the Chats button stands in the helper's chat")
+        // A helper's chat opened from the list keeps the way to the chats (items 3596 and 3954).
+        XCTAssertTrue(chatMenuLine(app, "chat.chats").exists, "Chats stands in the helper's chat's menu")
     }
 
-    /// Item 3596 (findings 7 and 13): a task pushed over Dot's chat keeps the Chats segment, counting Dot's other
+    /// Item 3596 (findings 7 and 13): a task pushed over Dot's chat keeps Chats in its menu, counting Dot's other
     /// chat as Dot's screen does; a tap opens the list, and choosing a chat goes back to Dot's screen.
-    func testAPushedTaskChatHasTheChatsSegment() {
+    func testAPushedTaskChatHasTheChatsInItsMenu() {
         let app: XCUIApplication = launch("n2-task-chats")
         // The scene opens with the tasks sheet up; its first task pushes that task's chat.
         XCTAssertTrue(app.navigationBars["This chat's tasks"].waitForExistence(timeout: 10), "the tasks sheet")
         let task: XCUIElement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Improve my x.com account")).firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 5), "the task's row")
         task.tap()
-        let chats: XCUIElement = app.buttons["capsule.chats"]
-        XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Chats segment on the pushed task chat")
+        let chats: XCUIElement = chatMenuLine(app, "chat.chats")
         XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "Dot's other chat is unread, counted as on Dot's screen")
         chats.tap()
         let rows: XCUIElementQuery = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
@@ -1241,10 +1199,9 @@ final class ChatUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         rows.element(boundBy: 1).tap()
-        // Back on Dot's screen, not a chat pushed on the pushed task: its tasks segment stands again.
-        XCTAssertTrue(app.buttons["capsule.tasks"].waitForExistence(timeout: 5), "choosing a chat goes back to Dot's screen")
-        XCTAssertTrue(chats.waitForExistence(timeout: 5), "the Chats segment on Dot's screen")
-        XCTAssertEqual(chats.label, "Chats, 1 at work or unread", "the same count on both screens")
+        // Back on Dot's screen, not a chat pushed on the pushed task: its menu has the tasks again.
+        XCTAssertTrue(chatMenuLine(app, "chat.tasks").exists, "choosing a chat goes back to Dot's screen")
+        XCTAssertEqual(app.buttons["chat.chats"].label, "Chats, 1 at work or unread", "the same count on both screens")
     }
 
     /// Item 3594: `n2-failed-ends` shows both ends together: the unverified result is one quiet line, its advice behind
@@ -1749,7 +1706,6 @@ final class ChatUITests: XCTestCase {
             XCTAssertFalse(
                 app.buttons.matching(NSPredicate(format: "identifier == 'botChat.pill' AND value CONTAINS %@", words)).firstMatch.exists, "no link words in the header: \(words)")
         }
-        XCTAssertFalse(app.buttons["capsule.stop"].exists, "nothing to stop over no link")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "pill-offline"
         shot.lifetime = .keepAlways
@@ -1775,11 +1731,9 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(deny.exists)
         XCTAssertEqual(deny.label, "Deny", "the card offers Deny in the open (item 3620 slice C1)")
         XCTAssertFalse(app.buttons["Not now"].exists)
-        // The open card holds the waiting signs, so the capsule and the live line stay quiet until the dock folds.
-        let status: XCUIElement = app.buttons["capsule.status"]
+        // The open card holds the waiting signs, so the live line stays quiet until the dock folds.
         let line: XCUIElement = app.buttons["work.line"]
-        XCTAssertFalse(status.exists, "the open card carries the wait, not the capsule")
-        XCTAssertFalse(line.exists, "nor the live line")
+        XCTAssertFalse(line.exists, "the open card carries the wait, not the live line")
         // Always allow stands on the card itself (item 3620 slice C1), its spoken label keeping the scope; a lone
         // step has no arrow and no Allow all.
         let always: XCUIElement = app.buttons["ask.always"]
@@ -1793,8 +1747,6 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop"].exists, "Stop stays reachable")
         app.buttons["Fold what Dot asked"].tap()
         XCTAssertTrue(app.textFields["composer.field"].waitForExistence(timeout: 3), "folded, the composer is back")
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "folded, the waiting clock is back")
-        XCTAssertTrue(status.label.hasPrefix("Waiting on you, "), status.label)
         XCTAssertTrue(line.waitForExistence(timeout: 5), "folded, the live line says the wait")
         XCTAssertEqual(line.label, "Waiting for you")
     }
@@ -1999,6 +1951,11 @@ final class ChatUITests: XCTestCase {
         rows.element(boundBy: 1).tap()
         XCTAssertTrue(app.staticTexts["Editing queued message"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.textFields["composer.field"].value as? String, "Then send me the screenshots of the new designs")
+        // The way back to it is a line of the chat's menu, with how many wait (item 4163).
+        let line: XCUIElement = chatMenuLine(app, "chat.queue")
+        XCTAssertEqual(line.label, "Queued, 2")
+        line.tap()
+        XCTAssertTrue(app.navigationBars["Queued"].waitForExistence(timeout: 5))
     }
 
     /// Item 2040: a card of several secrets shows each field's words and the name its commands read it as, the Issuer ID

@@ -325,15 +325,9 @@ private struct ChromeGallery: View {
                 Text(String(localized: "Composer expanded", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.footnote).foregroundStyle(Tone.secondary)
                 ComposerView(text: $long, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Component gallery (debug builds): a heading or sample text"), buttons: composerButtons(hasContent: !long.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none, voice: voice)
                 Text(String(localized: "Floating control", comment: "Component gallery (debug builds): a heading or sample text")).textRole(.footnote).foregroundStyle(Tone.secondary)
-                FloatingWorkingControl(
-                    summary: WorkingSummary(status: nil, since: nil, queued: 2, link: nil, tasks: 1, unreadTasks: 0, chats: 1, live: true),
-                    showsScrollToBottom: true, openStatus: {}, openLive: {}, openQueue: {}, openTasks: {}, openChats: {}, scrollToBottom: {})
-                FloatingWorkingControl(
-                    summary: WorkingSummary(status: .waitingOnYou, since: nil, queued: 0, link: nil, tasks: 0, unreadTasks: 0, chats: nil, live: false),
-                    showsScrollToBottom: false, openStatus: {}, openLive: {}, openQueue: {}, openTasks: {}, openChats: {}, scrollToBottom: {})
-                FloatingWorkingControl(
-                    summary: WorkingSummary(status: nil, since: nil, queued: 0, link: nil, tasks: 0, unreadTasks: 0, chats: nil, live: false),
-                    showsScrollToBottom: true, openStatus: {}, openLive: {}, openQueue: {}, openTasks: {}, openChats: {}, scrollToBottom: {})
+                FloatingWorkingControl(link: nil, showsScrollToBottom: true, openStatus: {}, scrollToBottom: {})
+                FloatingWorkingControl(link: LinkLine(lastContact: 0), showsScrollToBottom: true, openStatus: {}, scrollToBottom: {})
+                FloatingWorkingControl(link: LinkLine(lastContact: nil), showsScrollToBottom: false, openStatus: {}, scrollToBottom: {})
             }
             .padding(.horizontal, Space.gutter)
             .padding(.vertical, Space.groupedGutter)
@@ -432,10 +426,7 @@ struct SampleChatScreen: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .trailing, spacing: Space.xs) {
-                FloatingWorkingControl(
-                    summary: WorkingSummary(status: .waitingOnYou, since: Date(timeIntervalSinceNow: -180), queued: 2, link: nil, tasks: 0, unreadTasks: 0, chats: nil, live: false),
-                    showsScrollToBottom: true, openStatus: {}, openLive: {}, openQueue: {},
-                    openTasks: {}, openChats: {}, scrollToBottom: {})
+                FloatingWorkingControl(link: nil, showsScrollToBottom: true, openStatus: {}, scrollToBottom: {})
                     .frame(maxWidth: .infinity, alignment: .center)
                 ComposerView(text: $draft, attachments: .constant([]), quote: .constant(nil), placeholder: String(localized: "Message Dot", comment: "Placeholder of the composer"), buttons: composerButtons(hasContent: !draft.isEmpty, runActive: false, editing: false), perform: { _ in }, model: ModelChoice(ref: "default", label: "Opus 5.5", mode: .auto, effort: "medium", once: nil, fast: true), openSettings: {}, suggestions: .none, voice: voice)
             }

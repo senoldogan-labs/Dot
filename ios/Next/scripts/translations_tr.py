@@ -827,7 +827,6 @@ TR: dict[str, str] = {
     "%@, failed": "%@, başarısız",
     "%@, running": "%@, çalışıyor",
     "%lld helpers": "%lld yardımcı",
-    "%lld queued": "%lld sırada",
     "%lld working": "%lld çalışıyor",
     "3 matches in 2 files": "2 dosyada 3 eşleşme",
     "49 pt, 63 with a description; no separators inside a section.": "49 pt, açıklamayla 63; bölüm içinde ayırıcı yok.",
@@ -851,7 +850,6 @@ TR: dict[str, str] = {
     "Cancel": "Vazgeç",
     "Chat": "Sohbet",
     "Chats": "Sohbetler",
-    "Chats, %lld at work or unread": "Sohbetler, %lld çalışıyor ya da okunmamış",
     "Chips": "Çipler",
     "Clicked “Thu 15:30”": "“Perş 15:30”a tıkladı",
     "Client mail, twice a week": "Müşteri e-postaları, haftada iki kez",
@@ -1624,7 +1622,6 @@ TR: dict[str, str] = {
     "Reconnecting to %@…": "%@ cihazına yeniden bağlanılıyor…",
     "Syncing messages…": "Mesajlar eşitleniyor…",
     # A chat's tasks (item 2013): the capsule's segment, the sheet, a task's own line, the toast of a stop.
-    "%lld tasks": "%lld görev",
     "Waits for you": "Seni bekliyor",
     "task.stopped": "Durdu",
     "Stopped every task": "Tüm görevler durduruldu",
@@ -1635,7 +1632,6 @@ TR: dict[str, str] = {
 EN_PLURALS: dict[str, tuple[str, str]] = {
     "%lld steps could not be shown": ("%lld step could not be shown", "%lld steps could not be shown"),
     "%lld helpers": ("%lld helper", "%lld helpers"),
-    "%lld tasks": ("%lld task", "%lld tasks"),
     "%lld helpers working": ("%lld helper working", "%lld helpers working"),
     "Delete %lld chats with everything they hold?": (
         "Delete %lld chat with everything it holds?",

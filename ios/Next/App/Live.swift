@@ -505,7 +505,7 @@ struct ChatListView: View {
                     hiddenQuery = query.trimmingCharacters(in: .whitespaces)
                     showsHidden = true
                 } label: {
-                    HiddenRowLabel(count: hidden)
+                    HiddenRowLabel(count: hidden, face: scope.showsFace ? 32 : 24, spacing: Space.s)
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Tone.ground)
@@ -726,13 +726,17 @@ struct ChatListView: View {
     }
 }
 
-/// The row at a list's foot that opens what the owner hid (item 2465): "Hidden (N)" and a chevron.
+/// The row at a list's foot that opens what the owner hid (item 2465): "Hidden (N)" and a chevron. It has the columns
+/// and the type of the rows over it (item 4166): the glyph where their faces stand, the words where their names begin.
 struct HiddenRowLabel: View {
     let count: Int
+    /// The width of the rows' faces, and what stands between a face and a name.
+    let face: CGFloat
+    let spacing: CGFloat
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            Image(systemName: "eye.slash").foregroundStyle(Tone.secondary).accessibilityHidden(true)
+        HStack(spacing: spacing) {
+            Symbol(name: "eye.slash", context: .row).foregroundStyle(Tone.secondary).frame(width: face).accessibilityHidden(true)
             Text(String(localized: "Hidden (\(count))", comment: "The row at the end of a list that opens the hidden chats or bots; the argument is how many"))
                 .textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
                 .frame(maxWidth: .infinity, alignment: .leading)

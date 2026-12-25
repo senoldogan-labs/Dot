@@ -336,7 +336,7 @@ struct ChatScreen: View {
     /// The tasks' runs the owner stopped from here (item 4046): Stop is not offered for them a second time.
     @State private var stoppedTasks: Set<String> = []
     /// Bumped each time the waiting line's detail opens (item 3569): `EndHoldFollow` then brings the box's row above
-    /// the floating capsule and the composer, once the row has grown.
+    /// what floats over the composer, once the row has grown.
     @State private var waitingReveal: Int = 0
     /// The transcript rows already on screen (item 4127): a later last message rises; opening and Load earlier do not.
     @State private var arrivedBlockIds: Set<String> = []
@@ -378,7 +378,7 @@ struct ChatScreen: View {
     /// Talk to Dot in this chat (items 2739 and 2744): started from the header's call button or Dot's ⋯ menu, it
     /// shows the call screen over the chat.
     @State private var talk: TalkSession = TalkSession()
-    /// The composer's dictation: held here so that its notice stands over the capsule (item 3809).
+    /// The composer's dictation: held here so that its notice stands over the box (item 3809).
     @State private var voice: VoiceInput = VoiceInput()
     /// Dot's mascot session (item 3067): one player, in the header or the empty chat's hero, never both.
     @State private var mascot: MascotSession = MascotSession()
@@ -597,8 +597,8 @@ struct ChatScreen: View {
     }
 
     private var dock: [DockEntry] { dockedEntries(dockWithChoices) }
-    /// Whether the ask dock is open and holds the floor: its card says the wait, so the header, the live line and the
-    /// capsule stay quiet until it folds (item 3586).
+    /// Whether the ask dock is open and holds the floor: its card says the wait, so the header and the live line stay
+    /// quiet until it folds (item 3586).
     private var asksOpen: Bool { !dock.isEmpty && !dockFolded }
 
     /// What the dock's cards do, which the live screen's card (item 2936) does as well.
@@ -1515,6 +1515,7 @@ struct ChatScreen: View {
         HStack(spacing: Space.xs) {
             Text(deliveryWords(delivery)).textRole(.label).foregroundStyle(isRejected(delivery) ? Tone.failure : Tone.tertiary)
                 .accessibilityIdentifier("owner.delivery")
+                .modifier(OpensQueue(waits: waitsInQueue(delivery)) { panel = .queue })
             if case .rejected(let failure) = delivery {
                 if case .runEnded = failure {
                     WordTarget(title: String(localized: "Send as a new message", comment: "Under a steer refused because its run ended")) { words in
@@ -1554,7 +1555,7 @@ struct ChatScreen: View {
         .frame(minHeight: isRejected(delivery) ? Metric.hit : nil)
     }
 
-    // MARK: The bottom: capsule, dock or composer
+    // MARK: The bottom: dock or composer
 
     @ViewBuilder private func bottom(_ items: [TranscriptItem]) -> some View {
         let entries: [DockEntry] = dock
@@ -1563,21 +1564,7 @@ struct ChatScreen: View {
             if let aside { SideAnswerLine(side: aside) { openedAside = aside } }
             ScrollJumpFollow(pinned: $pinned) { showsJump in
                 FloatingWorkingControl(
-                    summary: WorkingSummary(
-                        // A run that simply works or starts has no segment (item 2105): the live line says it. A
-                        // task's sheet says under its title that the task waits.
-                        status: sheetHost == nil && model.visibleLink == nil && !asksOpen && capsuleStatus == .waitingOnYou ? .waitingOnYou : nil,
-                        since: activeRun.map { Date(timeIntervalSince1970: $0.createdAt) } ?? startingSince,
-                        // The chat's queue on the Mac, which the segment's sheet lists; the phone's own messages still to go
-                        // say so under their bubbles ("Pending", "Waiting for the link"), item 1931.
-                        queued: chatQueue(view).count,
-                        link: model.visibleLink,
-                        // A chat that draws its tasks, and a task's own sheet, count no tasks: there is nothing to go to.
-                        tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks), unreadTasks: drawsNoTaskCount ? 0 : unreadTaskCount(view?.tasks),
-                        chats: chatsAttention, live: offersLive),
-                    showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
-                    openLive: { watchesLive = true }, openQueue: { panel = .queue }, openTasks: { panel = .tasks },
-                    openChats: { panel = .chats },
+                    link: model.visibleLink, showsScrollToBottom: showsJump, openStatus: { panel = .inspector },
                     scrollToBottom: {
                         pinned = true
                         withAnimation { position.scrollTo(edge: .bottom) }
@@ -1638,14 +1625,13 @@ struct ChatScreen: View {
         }
     }
 
-    private var capsuleStatus: ChatStatus? {
-        if startingSince != nil { return .working }
-        if stopping, activeRun != nil { return nil }
+    /// Whether the chat works or is about to: the face in its header lives then.
+    private var atWork: Bool {
+        if startingSince != nil { return true }
+        if stopping, activeRun != nil { return false }
         switch phase {
-        case .working: return .working
-        case .starting: return .starting
-        case .waitingOnYou: return .waitingOnYou
-        default: return nil
+        case .working, .starting: return true
+        default: return false
         }
     }
 
@@ -2060,7 +2046,7 @@ struct ChatScreen: View {
         if let botChat {
             BotHeader(
                 chat: botChat,
-                alive: capsuleStatus == .working || capsuleStatus == .starting,
+                alive: atWork,
                 find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
                 atWork: mascotAtWork(work),
                 stopTask: stops ? { stop() } : nil)
@@ -2068,7 +2054,7 @@ struct ChatScreen: View {
             let who: String = view?.thread.agentId ?? dotAgentId
             TaskHeader(
                 title: title, line: subtitle, faceId: who, look: model.look(of: who),
-                alive: capsuleStatus == .working || capsuleStatus == .starting,
+                alive: atWork,
                 find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
                 stopTask: stops ? { stop() } : nil)
         }
@@ -2080,7 +2066,13 @@ struct ChatScreen: View {
             plan: newestPlan.map { PlanProgress(steps: $0.steps, runState: $0.state) },
             helpers: newestRunHelpers.isEmpty
                 ? nil : PlanProgress(done: newestRunHelpers.filter { !helperState($0.status).isLive }.count, total: newestRunHelpers.count),
-            openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector })
+            openPlan: { panel = .plan }, openHelpers: { panel = .agents }, openGallery: { panel = .gallery }, openFiles: { panel = .inspector },
+            around: AroundChat(
+                chats: chatsAttention, marked: chatsMarked, queued: chatQueue(view).count,
+                // A chat that draws its tasks, and a task's own sheet, list no tasks: there is nothing to go to.
+                tasks: drawsNoTaskCount ? 0 : capsuleTaskCount(view?.tasks), unreadTasks: drawsNoTaskCount ? 0 : unreadTaskCount(view?.tasks),
+                openChats: { panel = .chats }, openQueue: { panel = .queue }, openTasks: { panel = .tasks },
+                watchLive: offersLive ? { watchesLive = true } : nil))
     }
 
     private func startFinding() {
@@ -2127,7 +2119,7 @@ struct ChatScreen: View {
     }
 
     /// Whether the subtitle says the link: only a refused key or an old Dot, which no wait mends. Offline and an
-    /// unreachable Mac are the capsule's once they last; syncing and reconnecting show nowhere (the owner's report of
+    /// unreachable Mac are told over the composer once they last; syncing and reconnecting show nowhere (the owner's report of
     /// 2026-11-27).
     private var subtitleSaysTheLink: Bool {
         switch model.transport {
@@ -2159,7 +2151,6 @@ struct ChatScreen: View {
                 return [workerName, model.macName].compactMap { $0 }.joined(separator: " · ")
             }
             return ChatStatus.waitingOnYou.word
-        // The clock is the capsule's, which ticks on its own; a title drawn with the screen would freeze between events.
         case .working: return ChatStatus.working.word
         case .starting: return ChatStatus.starting.word
         case .failed: return ChatStatus.failed.word
@@ -2184,6 +2175,14 @@ struct ChatScreen: View {
     private var chatsAttention: Int? {
         guard let chatSwitch, let owner = chatSwitch.owner(in: model) else { return nil }
         return chatsEntryCount(
+            place: chatsPlace, ownerChats: owner.chats, open: chatSwitch.open, group: owner.group, muted: owner.muted)
+    }
+
+    /// Whether another of the owner's chats waits on them or ended unseen: the ⋯ that leads there wears a dot. One that
+    /// only works does not: most of the day one does.
+    private var chatsMarked: Bool {
+        guard let chatSwitch, let owner = chatSwitch.owner(in: model) else { return false }
+        return chatsEntryMarked(
             place: chatsPlace, ownerChats: owner.chats, open: chatSwitch.open, group: owner.group, muted: owner.muted)
     }
 
@@ -2407,7 +2406,7 @@ private struct EndHoldFollow: ViewModifier {
 
     /// The waiting line's detail opened (item 3569): its row grows under the stream's end, over the 380 ms disclosure,
     /// so the end is aligned again as it grows. It scrolls to the same 1 pt end mark the follow uses, with the
-    /// stream's own bottom inset, so the opened box ends above the floating capsule and the composer. It does not
+    /// stream's own bottom inset, so the opened box ends above what floats over the composer. It does not
     /// require the follow to have been pinned before the tap: the chat screen pins it as the box opens. A finger on
     /// the transcript skips a pass, as the follow waits for it, and a reader who scrolled away since ends the passes
     /// (item 4147).
@@ -2572,6 +2571,31 @@ private struct TaskChatSheet: View {
         }
         .environment(\.clearNestedPushes, false)
         .presentationDragIndicator(.visible)
+    }
+}
+
+/// Whether the message waits in a queue, whose sheet its note then opens. Pure.
+func waitsInQueue(_ delivery: Delivery) -> Bool {
+    switch delivery {
+    case .queued, .held: true
+    default: false
+    }
+}
+
+/// The note under a queued message opens the queue (item 4163), which also stands in the ⋯ menu.
+private struct OpensQueue: ViewModifier {
+    let waits: Bool
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        if waits {
+            Button(action: open) { content.frame(minHeight: Metric.hit, alignment: .top).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .padding(.bottom, -Space.l)
+                .accessibilityHint(String(localized: "Opens the queue", comment: "VoiceOver hint of the note under a queued message"))
+        } else {
+            content
+        }
     }
 }
 

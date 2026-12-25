@@ -1,6 +1,6 @@
 import Foundation
 
-// The chats of a bot or a group as the Chats button's sheet on the composer lists and counts them (item 2722).
+// The chats of a bot or a group as the sheet behind Chats in a chat's ⋯ menu lists and counts them (items 2722 and 4163).
 
 /// How a chat of a bot stands in the bot's chats sheet (item 2722).
 public enum ChatStand: Sendable, Hashable {
@@ -66,10 +66,17 @@ public func botChatRows(_ rows: [ThreadRow], open: String, group: Bool, muted: B
         .map { BotChatRow(id: $0.row.summary.id, title: $0.row.summary.title, stand: $0.stand, current: $0.row.summary.id == open) }
 }
 
-/// How many of the bot's other chats work, wait on the owner or are unread (pure): what the Chats button on the
-/// composer counts.
+/// How many of the bot's other chats work, wait on the owner or are unread (pure): what Chats in the chat's ⋯
+/// menu counts.
 public func otherChatsAttention(_ chats: [BotChatRow]) -> Int {
     chats.filter { !$0.current && $0.stand != .rest }.count
+}
+
+/// Whether one of those other chats waits on the owner or ended unseen (pure, item 4163), as far as the entry stands at
+/// `place` at all (`chatsEntryCount`): what the ⋯ menu that holds the entry wears a dot for.
+public func chatsEntryMarked(place: ChatsEntryPlace, ownerChats: [ThreadRow], open: String, group: Bool, muted: Bool) -> Bool {
+    guard chatsEntryCount(place: place, ownerChats: ownerChats, open: open, group: group, muted: muted) != nil else { return false }
+    return botChatRows(ownerChats, open: open, group: group, muted: muted).contains { !$0.current && ($0.stand == .needsYou || $0.stand == .unread) }
 }
 
 /// Where a chat stands to the screen of its owner, the bot or the group whose chats the Chats entry lists (item 3596,

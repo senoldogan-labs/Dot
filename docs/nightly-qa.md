@@ -78,7 +78,7 @@ Each entry is one thing to try and what makes it pass.
 
 - [ ] 29. A message through each configured channel (Telegram, iMessage) reaches a run and the answer returns.
 - [ ] 30. The phone pairs with the daemon, lists the chats, opens one, sends a message and shows the answer.
-- [ ] 31. The phone's capsule, helpers sheet and Chats sheet show the same state as the daemon's API.
+- [ ] 31. The phone's live line, helpers sheet and Chats sheet show the same state as the daemon's API.
 - [ ] 32. Talk starts, hears, answers aloud and stops; a silent session says where it stopped.
 
 **The phone's screens**

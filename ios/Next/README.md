@@ -28,16 +28,17 @@ in Hide all (the default) and Zen one live line under the last message says what
 the chat, also with Show steps off (item 3999);
 while those steps draw the work themselves (the live "Thinking" row, a call at work), the line is a still "Hide steps"
 and nothing more (`streamDrawsTheWork`, item 2240).
-A bot's chat has a Chats segment in the capsule over its composer (`FloatingWorkingControl`, item 2722, which replaced the
-strip of the bot's chats under the header): it counts the bot's other chats that work, wait on the owner or are unread
+A bot's chat has Chats first in its ⋯ menu (`AroundMenuLines`, items 2722 and 4163): it counts the bot's other chats that work, wait on the owner or are unread
 (`otherChatsAttention`) and opens `BotChatsSheet`, every conversation of the bot (`botChatRows`: at work first, then
 unread, then the rest by latest move) with the bot's face, title, the bot's name and its state; a row shows that chat in
-place on the bot's screen. A group chat has the same button for the team's chats. A run's plan and its
+place on the bot's screen. A group chat has the same line for the team's chats, and the ⋯ wears a dot while another chat
+waits on the owner or ended unseen (`chatsEntryMarked`). A run's plan and its
 helpers are lines of the chat's ⋯ menu with how far each got (`HeaderPanels`, item 3999); the helpers' list opens each
 one's chat (item 3954). Each open chat is
 observed on its own (`AppModel.chatSlots`, item 2239): a chat streaming beside the one on screen does not draw it again.
-The floating capsule says nothing while the run simply works (item 2105: the live line says it, the composer's button stops it) and, while the run waits on the owner, "Waiting on you" with a clock that ticks every second whether events come or not, and no spinner. The link to the Mac is told only when
-it is a lasting problem, and only there: Offline, or Can't reach <the Mac> once it lasted five seconds (`linkLine`,
+Nothing stands over the composer at rest (`FloatingWorkingControl`, item 4163): the live line says what the run does or that
+it waits for the owner, and the composer's button stops it. The link to the Mac is told only when
+it is a lasting problem, and only there, over the composer: Offline, or Can't reach <the Mac> once it lasted five seconds (`linkLine`,
 `linkLineDelay`); a reconnection that mends and a chat being brought up to date show nowhere, and a bot's header pill is
 always its face and name. Dot's own tools
 read as words with Dot's mark. A new chat opens as soon as its first message is sent, under the outbox's

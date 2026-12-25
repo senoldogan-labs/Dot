@@ -220,7 +220,7 @@ named yet has none, since Talk needs the chat's ticket). Until the owner picks G
 down, a pause of 1.3 s sends them as a message of the chat, the phone's best voice of the answer's language reads the
 answer, and nothing goes to a voice service ([Voice](voice.md)). For a Gemini Live call
 ([Talk to Dot](voice.md#talk-to-dot)) the app asks the Mac whether Talk can start (`GET /api/voice/talk`) and says why
-not (that line, and dictation's, stand over the capsule with an ✕, never between it and the box; credit used up at the
+not (that line, and dictation's, stand over the box with an ✕; credit used up at the
 voice service is said plainly, item 3809, and so is a limit reached, item 3816), asks for the
 chat's ticket (`POST /api/voice/sessions`), and opens `/api/voice/live` with the phone's own key, which the guard takes
 there with no `Origin`; the microphone goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples
@@ -311,7 +311,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    the form with its actions shown and **Give it every action** to lift them) or a group chat (a team of the owner's bots, or a ready team, item 2061:
    `POST /api/teams`, `/api/agent-teams/{id}/use`; Home puts bots and group chats in one list after Dot, with no separate headings.
    Pinned rows come first, in pin order. Rows that need you, are working or have an unread chat come next, then the
-   rest. Within each unpinned tier, the latest activity comes first. Hidden bots still have their **Hidden** section at the foot.
+   rest. Within each unpinned tier, the latest activity comes first. Hidden bots and group chats stand behind one **Hidden (N)** row at the very foot of the page, under every filter and also when nothing stands over it (item 4166).
    Each section, the pinned rows and the rest, shows its first three rows (item 3572): rows that run, wait on you or
    hold something unread count first and never fold, and a quiet **Show more (N)** row under them shows the other N;
    when open it reads **Show less**. Each section keeps its own choice on the phone, across launches.
@@ -339,7 +339,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    A group keeps its bots' faces and is read again when you return to Home or pull to refresh. A chat a team leads is the team's, not Dot's, item 2277: the team's row says where it stands as a
    bot's does (Needs you, Working…, else the last line of its latest chat, else who is in it), with the time, always shown, and the unread dot, and opens its main chat (item 2650) under the team's own header, the pill its bots' faces and its
    name; Dot's row and Dot's chats no longer carry it. The pill opens the group chat's profile, the one a bot has (below; its chats open
-   in place); the Chats button on its composer lists the team's chats (item 2722, below). A chat opened from
+   in place); **Chats** in its ⋯ menu lists the team's chats (item 2722, below). A chat opened from
    Settings › Agents, from Activity, from a team's Bots, from a schedule's history or from the new chat's day
    strip opens under the same header of its bot or team, pill and ⋯ menu included (item 3647); a chat no bot's
    or team's list holds (a task's, a deleted bot's) opens as Dot's, as it does from the home. A group chat opens on the team's main chat
@@ -354,9 +354,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    new chat does, item 2225: the team's faces over the composer, with photos, files, the model chip and the chat's
    settings, its first message starting the chat with the team, `team_id`, on the same screen;
    a team is removed on the Mac), a bot's chat under its
-   own header and menu, with a **Chats** button in the capsule over its composer (item 2722, which replaced the strip of
-   chips under the header that item 2241 drew): it is there when the bot has another chat, shows the number of its other
-   chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
+   own header and menu, whose first line is **Chats** (items 2722 and 4163): it is there when the bot has another chat,
+   shows the number of its other chats that work, wait on the owner or are unread, and opens a bottom sheet with the one chats list of the bot (item 2983; "All chats" is gone, and the profile's Chats row opens the
    same page): the chat list of the app (`ChatListView`: the Pinned and Needs you heads, the other chats flowing with no head, Dot's own work and Hidden, a search, a
    swipe and a menu per chat; each section shows its first three rows with **Show more (N)** and **Show less**, remembered
    per section, and its chats at work, waiting or unread count first and never fold, item 3572) with every chat of the bot, the open one included; **Select**, on the bar's trailing edge so the
@@ -366,11 +365,11 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    at the end of **Hidden**, whose rows fold to three with **Show more (N)** and **Show less** like a section's, remembered
    on the phone. A search's **Hidden (N)** row counts the hidden chats it matches and opens those alone, with **Unhide**;
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
-   The same button stands on a task pushed over a bot's or a group chat and in a helper's sheet over it (item 3596),
+   The same line stands in the menu of a task pushed over a bot's or a group chat and of a helper's sheet over it (item 3596),
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
    choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat. A task's
-   sheet has no such button (item 4046).
-   A group chat has the same button, listing the team's chats (item 2758): its team's bots working for a run
+   sheet has no such line (item 4046).
+   A group chat has the same line, listing the team's chats (item 2758): its team's bots working for a run
    are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
    Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it
    stands, and a row opens the helper's chat in the sheet; no strip of chips stands under the header.
@@ -379,8 +378,8 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    **Unread** list, the **All** word bringing every bot back; a home row whose newest chat ended done and is unread says **Done** in the
    accent, with a larger dot for any other unread). A chat whose task (a lane) ended unseen counts as unread (item
    2756), and a tap on its row opens the chat, never the task, where the task stands among the messages and is marked
-   seen (item 4046). On a Mac from before item 4043 the capsule's tasks segment counts that task with the unread dot and
-   its **This chat's tasks** sheet marks it, until the task is opened; each row of that sheet, and each helper of the Helpers sheet, wears the face of the bot
+   seen (item 4046). On a Mac from before item 4043 **This chat's tasks** in the ⋯ menu counts that task, the ⋯ wears its
+   dot and the sheet marks it, until the task is opened; each row of that sheet, and each helper of the Helpers sheet, wears the face of the bot
    at work on it and says its name (a plain helper "Helper"), never its provider or model, and a work order's hand-back
    is one line with the bot's face whose words open as Markdown (item 2760), its profile (avatar, name and Edit for its name, role, instructions and avatar (item 3515), Library, Computer with what it does on the Mac,
    a ⋯ menu with Pause bot and Resume bot for an agent (`POST /api/agents/{id}/pause|resume`, item 465), then
@@ -389,7 +388,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    `ProfileLayout` in `ios/Next/App/Profile.swift`, item 2289: the header (the face, a group's overlapping faces, the
    name, a bot's role or a group's purpose (three lines at most for a bot, whole at the accessibility text sizes) or
    "Group chat · N bots", and Edit), Chats (Start fresh and Chats,
-   at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as the Chats button's sheet;
+   at the top, items 2730 and 2983: every chat is behind its Chats row, the same list as **Chats** in the chat's ⋯ menu;
    no recent chats are listed on a profile, item 3505), the notices,
    Library and Computer, Configure and Notifications, in that order, with the
    same rows; what is one's alone stands among them (Chat with a bot, an agent's settings and Dot's Mac below Configure); Library lists every chat's media, shown pages and files (item 4118), and Changes and files still opens the run inspector; a group's Library is the same global list,
@@ -417,7 +416,7 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    `tests/fixtures/needs_owner.json`): a chat needs you when an ask waits in it (a helper's or a task's among them) or its
    run is blocked on one, and it is always counted and listed, in a hidden chat, a muted bot's or a bot's own work; the
    chats you hid and the chats of a muted bot or group add no unread count. The Chats sheet of a bot or a group and its
-   Chats button count by the same rule (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
+   **Chats** line count by the same rule (item 3125, `tests/fixtures/bot_chat_rows.json`). A bot's or a group's row in
    the home's search and in Hidden opens the chat it describes, as its home row does (item 3080).
    A bot's chats list has no pencil. The app keeps a new chat's
    half-written words per bot (item 1914), and its choices (item 3582): the mode, model,
@@ -573,7 +572,7 @@ the bot's header.
    unchanged.
 
    **On a bad link**, the app opens from its local cache and catches up with the daemon when it can reach it again.
-   The chat capsule and chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
+   The chat (over its composer) and the chat list say *Mac asleep or unreachable since HH:MM* after five seconds without contact,
    using the time of the last successful contact. Home says it once under its head in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
    open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
@@ -714,14 +713,15 @@ answer, Copy and Close, half height first and the whole screen on a drag. Until 
 the chat, a line over the composer (**Side answer** and its first words) opens the latest one again. The Mac keeps each
 question and answer in the run's events.
 
-Over the composer there is one row and nothing stacked (item 1383): a capsule of glass with its segments divided by
-hairlines, and the way down a round button beside it. Its segments are the run's status while it is more than work
-(**Waiting for you** or a lost link), the queued messages, the chat's tasks
-(item 2013, only on a Mac from before item 4043) and, for a bot with another chat, **Chats** (item 2722: the number of its other chats that work, wait for
-you or are unread), each there only while it has something to say; with none the capsule is not drawn at all. A tap on a
-segment opens its detail as a sheet. A run that simply works has no status segment, and the capsule no Stop (item 2105:
-the run's Stop is the composer's send while its box is empty, item 2982). What Dot asks, and the Continue of a task that
-was cut off, are cards of their own directly over the capsule, never folded into it.
+Nothing stands over the composer at rest (item 4163): only a link to the Mac lost for longer than a moment, whose words
+open the run inspector, and the round way down while you read further up. What went on around the chat stands in the
+first lines of its ⋯ menu, each only while it leads somewhere: **Chats** for a bot with another chat (the number of its
+other chats that work, wait for you or are unread), **Watch live** while the run drives a screen, **Queued** with the
+number of waiting messages, and **This chat's tasks** (item 2013, only on a Mac from before item 4043). The ⋯ wears a
+small dot while another chat waits for you or ended unseen, not while one only works. The note under a queued message
+opens the queue too. That the run waits for you is said by its card, the header and the chat's live line. The run's Stop
+is the composer's send while its box is empty (item 2982). What Dot asks, and the Continue of a task that was cut off,
+are cards of their own directly over the box.
 
 A task stands in the chat it was asked in (items 4045 and 4046). Your message keeps its place, with its files; under it
 one line says how the task stands (**Working**, **Waits for you**, **Done**, **Stopped** or **Failed**), after its title
@@ -737,8 +737,8 @@ Stop is there, the composer's over an empty box and the ⋯ menu's, and stops ev
 went; only a stop is said (**Stopped every task**, **Stopped** and the task's title). A notification, a link or a row of
 Activity of a task's run opens the chat at the task's line, with its sheet open while a card of the task waits for
 you, or when the chat holds no line of that run. A chat that follows its end also goes to its end as its run at work writes above a
-task's rows. A Mac from before item 4043 tells no rows of tasks: the chat shows them as before, in the capsule's tasks
-segment and its sheet.
+task's rows. A Mac from before item 4043 tells no rows of tasks: the chat has them behind **This chat's tasks** in
+its ⋯ menu.
 
 Your message is drawn once when its work goes on (item 4044). A run that goes on from an earlier one with its goal, after
 **Continue**, a secret you save on a card its run left, or a kept step you answer without words, draws no message of yours;
@@ -822,7 +822,7 @@ address or file, cut to 90 characters from the middle — or **Waiting for a con
 A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
 **Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
 the X stand centred on one row (item 3559; the X floated above the line before, issue #2881). When the box opens, the
-chat scrolls its end above the floating capsule and the composer, so the whole box stays clear of them at every text
+chat scrolls its end above the composer and what floats over it, so the whole box stays clear of them at every text
 size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
@@ -876,7 +876,7 @@ A question card's whole life is on it in Dot Next too (item 2689): answered by w
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;
 closed by Dot, to **No longer needed** and its reason; ended any other way, to **No longer open**; a folded card has no
 buttons, and the card leaves the asks dock the moment it ends. A stopped run waits for nobody (item 3580): its open
-cards fold to **No longer open** with no buttons and leave the dock, and the capsule drops **Waiting for you** as soon
+cards fold to **No longer open** with no buttons and leave the dock, and the chat drops **Waiting for you** as soon
 as the run's stopped event arrives, also after a relaunch.
 
 The asks dock of Dot Next offers a waiting step's three choices in the open (item 3620 slice C1): **Allow once**,
@@ -886,7 +886,7 @@ a vault fill, a self-change, a typed shell command or a kept step), and its spok
 this kind go without asking in this chat. **Allow all** stays in the arrow menu beside Allow once when other steps of
 the run wait. An open card has one heading, in the card
 and never again in the dock's head: an approval, secret or hand-off names itself, and a question is its own heading.
-While the card is open the waiting words stay back in the header, the chat's live line and the capsule's clock;
+While the card is open the waiting words stay back in the header and the chat's live line;
 folding the dock brings them back. A question that comes while you write waits folded in one line over the box, with
 **Answer** to open it, so your words and the keyboard stay (item 3645). While one step alone waits, writing just
 **evet** or **yes** in the box allows it once, as the button does (item 3620). A payment, a login, a secret and a
@@ -1972,8 +1972,8 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   without a frame. It comes back when live use resumes. The player shows what the run does now, read from the run's newest unanswered call with the mark and
   the words of that call's row in the chat's work log (item 1996: a page's call wears the globe and reads "Browsed
   example.com", as in the chat); while the run makes another call (a command, a file), that call's row the same way;
-  between calls, Thinking or Writing. A tap opens it full screen (zoom with two fingers or a double tap, landscape), and Watch live in the capsule over
-  the composer does too (item 4039). A helper of the chat that drives its browser or the desktop (a part Dot handed out, a team's bot) is followed the
+  between calls, Thinking or Writing. A tap opens it full screen (zoom with two fingers or a double tap, landscape), and **Watch live** in
+  the chat's ⋯ menu does too (items 4039 and 4163). A helper of the chat that drives its browser or the desktop (a part Dot handed out, a team's bot) is followed the
   same way (item 2288): the chat's own run first, else its newest helper at work, and the full screen's menu switches
   between every run of the chat that can be followed now, the title naming the helper. Only the chat on screen is
   followed. The browser subscription stays open while the chat is on screen so that fresh frames can bring back the
