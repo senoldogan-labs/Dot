@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from dotagent.config import StoreConfig, load_default_config
-from dotagent.core.errors import DiskSpaceError
+from dotagent.core.errors import DiskSpaceError, StoreError
 from dotagent.store.backup import (
     Backup,
     backup_state,
@@ -138,6 +138,12 @@ def test_a_relative_folder_for_the_copies_is_refused() -> None:
         StoreConfig.model_validate({**store.model_dump(), "backup_dir": "~nosuchuser0123/Dot"})
     with pytest.raises(ValidationError, match="backup_dir must be empty, absolute or start with ~"):
         StoreConfig.model_validate({**store.model_dump(), "backup_dir": "Dot Backups"})
+
+
+def test_there_is_no_copy_of_a_database_that_is_not_there(tmp_path: Path) -> None:
+    with pytest.raises(StoreError, match="no database to copy"):
+        make_backup(tmp_path / "missing.sqlite3", tmp_path / "copies", partial_folder(), NOW)
+    assert not (tmp_path / "copies").exists()
 
 
 def test_thinning_keeps_the_newest_hourly_and_one_of_each_recent_day_and_touches_nothing_else(tmp_path: Path) -> None:

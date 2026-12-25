@@ -6,7 +6,7 @@ import UIKit
 // A bot's chat (PLAN §27, item 1883): the chat screen under the bot's own header: the back button, a glass pill with
 // the bot's face and name (a tap opens its profile) and the "⋯" menu. Opening a bot opens
 // its main chat (item 2609), and Start fresh in the menu leaves it for an empty chat; its other chats are in its
-// chats list (the Chats button of the composer, and its profile's Chats). A group chat (a team's, item 2277) is the same
+// chats list (Chats in the header's menu, and its profile's Chats). A group chat (a team's, item 2277) is the same
 // screen under the team's faces and name (`GroupChatScreen`).
 
 /// What a chat shows of the bot it belongs to, and what its header's menu does. `nil` in the environment: a plain chat
@@ -345,7 +345,7 @@ private struct BotChatContent: View {
                 thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil,
                 arrivesAt: thread == route.thread ? route.task : nil)
                 .id(model.startedChats.first { $0.value == thread }?.key ?? thread)
-                // The bot's chats, behind the Chats button of the composer (item 2722); a row shows its chat in place.
+                // The bot's chats, behind Chats in the header's menu (items 2722 and 4163); a row shows its chat in place.
                 .environment(
                     \.chatSwitch,
                     bot.map { owner in

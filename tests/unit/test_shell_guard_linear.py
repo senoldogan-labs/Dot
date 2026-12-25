@@ -116,8 +116,7 @@ def test_every_line_is_decided_as_before(home: Path) -> None:
 
 
 # Lines of the shapes that were quadratic, each judged in about 2 s of CPU at most now, on a loaded Mac: before item
-# 1945 the sed script took 67 s there, the pipelines 16 s and 68 s, the path about 19 s. The Intel Mac that runs the
-# gate of main takes about four times as long.
+# 1945 the sed script took 67 s there, the pipelines 16 s and 68 s, the path about 19 s.
 _LONG_LINES: dict[str, str] = {
     "a sed script of 64,000 digits": "sed -e '" + "1" * 64_000 + "' f.txt",
     "a pipeline of 2,000 stages": "cat f | " * 2_000 + "cat",

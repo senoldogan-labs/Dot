@@ -854,9 +854,10 @@ head stays in the middle whatever the chat does: the bar holds only Back, the ca
 status word are at most 150 pt wide (item 4039). A chat without that head
 keeps the band: a task's chat opened
 from another chat and a helper's, the chats of other bots and of groups, and
-Dot's own with **Show Dot in chats** off. So do the pages of Settings. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
-under the title instead of mixing with it, the band covering the whole header and the chips under it. The pages opened
-inside Settings and the bot profile keep it too, with no background of their own on the bar (item 3700). In a truly empty chat with Dot —
+Dot's own with **Show Dot in chats** off. It is the system's hard scroll-edge effect at the top (item 3570), where the scrolled text stops at a clear band
+under the title instead of mixing with it, the band covering the whole header and the chips under it. A page
+opened inside a tab (Settings' pages, a bot's profile) has no such band: its bar is filled with the page's own colour,
+so that nothing scrolls behind the title and the clock (item 3700). In a truly empty chat with Dot —
 nothing sent, nothing pending, no run starting — the mascot appears above the composer instead, with no
 "Syncing…" over it once the chat has loaded (item 3645; the spinner stands only while it loads); in every other
 state it stands in the header, so a chat that holds a message never shows no mascot anywhere (item 3605). Tap the header to open Dot's

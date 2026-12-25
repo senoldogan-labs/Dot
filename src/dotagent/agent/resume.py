@@ -554,8 +554,8 @@ def after_end_note(
     reason: HandOff, steps: int, calls: Sequence[InterruptedCall], takes_plan: bool, stopped: int
 ) -> str:
     """What stands in front of the owner's next message in a chat whose newest run was blocked, failed or cut off (item
-    4063): how it ended and after how many steps, what to do by what the message asks, and how the calls of the step it
-    was in ended. As :func:`after_stop_note`, it is Dot's own words and numbers, and the message decides: nothing in it
+    4063): how it ended and after how many steps, what to do by what the message asks, and how the calls it had open
+    ended. As :func:`after_stop_note`, it is Dot's own words and numbers, and the message decides: nothing in it
     tells the run to go on. ``takes_plan`` says that the run is handed the open plan of the run that ended, whose open
     steps would otherwise hold the finish of an answer to something else. ``stopped`` is how many process groups of
     that run the daemon's start ended.
@@ -593,7 +593,7 @@ def _what_the_message_asks(ended: str) -> str:
 
 
 def _interrupted_line(calls: Sequence[InterruptedCall]) -> list[str]:
-    """How the calls of the step a run was in ended, as counts; nothing when none was cut off or left to start."""
+    """How the calls a run had open ended, as counts; nothing when none was cut off or left to start."""
     cut: int = sum(1 for call in calls if call.end == "cut_off")
     waiting: int = sum(1 for call in calls if call.end == "not_started")
     if not cut and not waiting:
