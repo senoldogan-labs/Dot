@@ -40,7 +40,8 @@ first message on its input, and answers as the message says:
   first) or has no number (every program dies), or answers an API error of the kind that says the session cannot be
   taken up again when the goal says ``refuse the resume`` (the new session that follows, which has no ``--resume`` and
   is told so, finishes with ``Continued in a new session.``; with ``the new session dies first`` the first of them is
-  killed before it takes its message in);
+  killed before it takes its message in, and with ``the new session waits`` it says its step and no result, for a Stop
+  to end it, item 4187);
 - ``die while sending``: a step that calls ``shell`` through the door, and a SIGKILL half a second into the call, which
   the test makes slow and an action the policy keeps for the owner (item 1581: a call of that kind in flight is not
   continued);
@@ -275,6 +276,9 @@ def _go_on(plan: dict[str, object], said: str, resumed: bool) -> None:
         _step([("text", "Trying again.")], "end_turn")
         _die(str(plan["how"]))
     _step([("text", "Picking up where it was cut.")], "end_turn")
+    if not resumed and "the new session waits" in said:
+        sys.stdin.read()
+        return
     words: str = "Continued." if resumed else "Continued in a new session."
     _say({"type": "result", "subtype": "success", "is_error": False, "result": words, "session_id": SESSION})
 

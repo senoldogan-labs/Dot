@@ -203,6 +203,7 @@ def _fit_agent(note_tokens: int, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
             store=SimpleNamespace(rewrite_messages=rewrite),
         ),
         run=SimpleNamespace(id="run-1", thread_id="thread-1", model="ollama:qwen"),
+        opening=SimpleNamespace(handed_from=None),
         gate=SimpleNamespace(rewrite_from_outside=lambda: None),
         inbox=RunInbox(),
     )

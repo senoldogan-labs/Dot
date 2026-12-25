@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -151,6 +152,7 @@ from dotagent.agent.progress import (
     stop_result,
 )
 from dotagent.agent.prompt import (
+    CLOCK_NOTE_START,
     OWNER_SOURCES,
     AgentBrief,
     PromptInputs,
@@ -452,6 +454,7 @@ from dotagent.tools.office import (
     SEND_TO_CHAT_TOOL,
 )
 from dotagent.tools.phone_app import PHONE_APP_TOOLS
+from dotagent.tools.recall import RECALL_TOOL
 from dotagent.tools.registry import ToolRegistry, specs_for_mode
 from dotagent.tools.scope import SCOPE_ADD_TOOL
 from dotagent.tools.skill import missing_skill_ranges, next_skill_read, skill_instructions, skill_names_in
@@ -1504,11 +1507,56 @@ async def _folded(
     origin: str,
 ) -> tuple[list[Message], int, RunLedger]:
     """:func:`_fit_context`, and the run's record of a compaction that took in the message ``opened`` that opened it
-    (item 4122): the run that goes on from this one is told by it that it does not hold every step."""
+    (item 4122): the run that goes on from this one is told by it that it does not hold every step. A compaction that
+    took in the opening of the run this one goes on from has that said after its note (:func:`_handed_correction`)."""
     fitted, estimated, after = await _fit_context(agent, history, system, specs, ratio, ledger, context_tokens, origin)
     if opening_folded(opened, history, fitted):
         await agent.runtime.bus.emit(agent.run.id, OPENING_FOLDED_EVENT, {}, True)
+    if after.compactions > ledger.compactions:
+        correction: str = await _handed_correction(agent, opened, history, fitted, specs)
+        counted: int = estimated + round(estimate_tokens([user_message(correction, ())], (), origin) * ratio)
+        note: Message | None = await _note_within_the_window(agent, correction, counted, context_tokens)
+        if note is not None:
+            fitted, estimated, after = [*fitted, note], counted, with_compacted_size(after, counted)
     return fitted, estimated, after
+
+
+async def _handed_correction(
+    agent: AgentRun,
+    opened: Message,
+    history: Sequence[Message],
+    fitted: Sequence[Message],
+    specs: tuple[ToolSpec, ...],
+) -> str:
+    """What the compaction that made ``fitted`` of ``history`` leaves to be said about the run this one goes on from
+    (item 4187): the opening ``opened`` says the conversation holds that run's steps, which stops being so once the
+    message that opened that run is folded away. Then, and whenever a later compaction folds the correction itself,
+    :func:`steps_not_held_note` by the tools ``specs`` names; else ""."""
+    handed_from: str | None = agent.opening.handed_from
+    # Either wording of it: the tools offered differ from step to step.
+    told: tuple[str, str] = (steps_not_held_note(()), steps_not_held_note((RECALL_TOOL,)))
+    if handed_from is None or any(one in opened.content for one in told):
+        return ""
+    note: str = steps_not_held_note({spec.name for spec in specs})
+    # Where this run's messages begin; with its opening folded, all that is left is its own.
+    own: int = next((index for index, message in enumerate(history) if kept_as(message, opened)), 0)
+    if any(message.content in told for message in history[own:]):
+        return "" if any(message.content in told for message in fitted) else note
+    handed: Message | None = _run_opening(history[:own], (await agent.runtime.store.get_run(handed_from)).goal)
+    return note if handed is not None and not any(kept_as(message, handed) for message in fitted) else ""
+
+
+def _run_opening(history: Sequence[Message], goal: str) -> Message | None:
+    """The message of ``history`` that opened the newest run with ``goal``: one that holds it, with the note of the
+    time stored under it (:data:`CLOCK_NOTE_START`); ``None`` when there is none, as after a compaction took it in."""
+    return next(
+        (
+            message
+            for message, note in reversed(list(pairwise(history)))
+            if message.role == note.role == "user" and goal in message.content and CLOCK_NOTE_START in note.content
+        ),
+        None,
+    )
 
 
 async def _embedding_failed(runtime: Runtime, run: RunRecord, purpose: str, error: DotError) -> None:

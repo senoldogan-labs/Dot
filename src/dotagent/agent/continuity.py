@@ -16,6 +16,7 @@ from collections.abc import Collection, Sequence
 
 from pydantic import PrivateAttr
 
+from dotagent.agent.compact import kept_as
 from dotagent.agent.plan import PlanPayload, plan_lines
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.text import truncate_middle
@@ -256,11 +257,11 @@ def history_text(messages: Sequence[Message]) -> str:
 
 def opening_folded(opened: Message, before: Sequence[Message], after: Sequence[Message]) -> bool:
     """Whether a compaction that made ``after`` of ``before`` took in the message ``opened`` that opened the run (item
-    4122). It is known by its whole words, to which trimming may only add a note on pictures left out: a reminder or a
-    message that merely names the goal is another one."""
+    4122). It is that message alone, or with pictures left out (:func:`kept_as`): a reminder, a message that merely
+    names the goal and a later one that begins with its words are others (item 4187)."""
 
     def stands(history: Sequence[Message]) -> bool:
-        return any(message.role == "user" and message.content.startswith(opened.content) for message in history)
+        return any(kept_as(message, opened) for message in history)
 
     return stands(before) and not stands(after)
 

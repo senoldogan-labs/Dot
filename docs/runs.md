@@ -257,6 +257,10 @@ is the answer (a small model that is offered both writes the call out as text).
   outside the Mac, reads a secret, installs, changes Dot's own files or fills a login goes to the main model first
   in a yolo run, or asks in an `ask` or `auto` run whose preset allowed it, while what the run saves since (memory,
   its list of things to do) stays its own.
+- A run that goes on from another one (a resumed run, or your message after one that stopped or failed) is told it does
+  not hold every step of it once a compaction took in the message that opened that run: one of that run's own, which
+  its successor reads from the record, or one of the successor's, which hands the correction under its summary and
+  again when a later summary folds it (items 4122 and 4187).
 - The plan has steps that are `pending`, `in_progress`, `done`, `failed` or `skipped`; `update_plan` writes it and
 `mark_plan_step` changes one step, so the plan in Dot Next's plan sheet moves as the work does. A step is marked `done`
 only with

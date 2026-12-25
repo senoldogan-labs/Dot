@@ -1,20 +1,22 @@
 """Small model windows are handled by the real loop with scripted providers."""
 
 import asyncio
-from collections.abc import Sequence
+import contextlib
+from collections.abc import AsyncIterator, Sequence
 
 import pytest
 
 from dotagent.agent.compact import estimate_tokens
 from dotagent.agent.continuity import OPENING_FOLDED_EVENT
 from dotagent.agent.manager import RunManager
+from dotagent.agent.resume import steps_not_held_note
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import ProviderHttpError
 from dotagent.core.types import JsonValue
 from dotagent.evals import EVAL_SOURCE
 from dotagent.evals.runner import eval_config, eval_environment, scratch_home
 from dotagent.evals.scripted import ScriptedProvider
-from dotagent.evals.types import ScriptedTurn
+from dotagent.evals.types import ScriptedCall, ScriptedTurn
 from dotagent.llm.types import (
     ChatRequest,
     DeltaSink,
@@ -26,6 +28,7 @@ from dotagent.llm.types import (
     user_message,
 )
 from dotagent.runtime import Runtime, close_runtime, open_runtime
+from dotagent.server import CLI_SOURCE
 from dotagent.store.models import EventRecord, RunRecord, ThreadRecord
 
 _GOAL: str = "Say hello to the current chat."
@@ -60,9 +63,11 @@ class SmallWindow(ScriptedProvider):
         return await super().complete(request, sink)
 
 
-async def _run(
-    provider: SmallWindow, goal: str = _GOAL, newest: Sequence[Message] = (), name: str = "scripted"
-) -> tuple[RunRecord, Sequence[EventRecord]]:
+@contextlib.asynccontextmanager
+async def _chat(
+    provider: ScriptedProvider, newest: Sequence[Message], name: str
+) -> AsyncIterator[tuple[RunManager, ThreadRecord, str]]:
+    """A runtime on ``provider`` with a long chat (``newest`` after it): its manager, the chat and the model."""
     model: str = f"{provider.name}:{name}"
     config: AppConfig = eval_config(load_default_config())
     config = config.model_copy(
@@ -91,17 +96,94 @@ async def _run(
                         )
                     )
                 await runtime.store.append_messages(thread.id, [*old, *newest])
-                run: RunRecord = await manager.start(
-                    goal, "chat", model, thread.id, EVAL_SOURCE, None, None, "standard", None, "ask", False, ()
-                )
-                async with asyncio.timeout(30):
-                    finished: RunRecord = await manager.wait(run.id)
-                events: Sequence[EventRecord] = await runtime.store.list_events(run.id, 0, 1000)
-                return finished, events
+                yield manager, thread, model
             finally:
                 await manager.shutdown()
         finally:
             await close_runtime(runtime)
+
+
+async def _ended(
+    manager: RunManager, thread: ThreadRecord, model: str, goal: str, source: str
+) -> tuple[RunRecord, Sequence[EventRecord]]:
+    run: RunRecord = await manager.start(
+        goal, "chat", model, thread.id, source, None, None, "standard", None, "ask", False, ()
+    )
+    async with asyncio.timeout(30):
+        finished: RunRecord = await manager.wait(run.id)
+    events: Sequence[EventRecord] = await manager._runtime.store.list_events(run.id, 0, 1000)
+    return finished, events
+
+
+async def _run(
+    provider: SmallWindow, goal: str = _GOAL, newest: Sequence[Message] = (), name: str = "scripted"
+) -> tuple[RunRecord, Sequence[EventRecord]]:
+    async with _chat(provider, newest, name) as (manager, thread, model):
+        return await _ended(manager, thread, model, goal, EVAL_SOURCE)
+
+
+class Steps(ScriptedProvider):
+    """The turns of two runs in one chat, one after the other; a turn of ``None`` fails the run it is asked of."""
+
+    def __init__(self, turns: Sequence[ScriptedTurn | None]) -> None:
+        super().__init__("ollama", ())
+        self.turns: list[ScriptedTurn | None] = list(turns)
+        self.requests: list[ChatRequest] = []
+
+    async def complete(self, request: ChatRequest, sink: DeltaSink) -> ModelReply:
+        if request.session_key and request.session_key.endswith(":summary"):
+            return await ScriptedProvider(self.name, [ScriptedTurn(text=_SUMMARY, calls=())]).complete(request, sink)
+        self.requests.append(request)
+        turn: ScriptedTurn | None = self.turns.pop(0)
+        if turn is None:
+            raise ProviderHttpError("provider answered HTTP 400: invalid tool schema", 400, {})
+        reply: ModelReply = await ScriptedProvider(self.name, [turn]).complete(request, sink)
+        # The count the loop calibrates its estimate by: the script's own would say the prompt is next to nothing.
+        counted: int = estimate_tokens(request.messages, request.tools, "")
+        return reply.model_copy(update={"usage": reply.usage.model_copy(update={"input_tokens": counted})})
+
+
+def _step(words: int) -> ScriptedTurn:
+    """A step that says ``words`` words and calls a tool, so that the run goes on."""
+    return ScriptedTurn(text="filed " * words, calls=(ScriptedCall(tool="update_plan", arguments={"steps": []}),))
+
+
+def _corrections(request: ChatRequest) -> int:
+    """How often ``request`` says that its session did not take every step itself."""
+    said: str = steps_not_held_note({tool.name for tool in request.tools})
+    return sum(message.content.count(said) for message in request.messages)
+
+
+async def test_a_run_that_folded_its_own_opening_is_followed_by_one_told_so() -> None:
+    # Item 4187: the compaction is the loop's own, and the next message's run reads what the first one recorded.
+    provider = Steps([_step(4_500), _step(4_500), _step(4_500), _step(4_500), None, ScriptedTurn(text="Ok.", calls=())])
+    async with _chat(provider, (), "scripted") as (manager, thread, model):
+        first, events = await _ended(manager, thread, model, "go on", CLI_SOURCE)
+        assert first.status == "failed", first.result
+        assert any(event.kind == OPENING_FOLDED_EVENT for event in events)
+        second, _events = await _ended(manager, thread, model, "go on, but skip the upload", CLI_SOURCE)
+        assert second.status == "done", second.result
+        assert _corrections(provider.requests[-1]) == 1
+
+
+@pytest.mark.parametrize(("ended_words", "later", "told"), [(9_000, 4, 1), (100, 0, 0)])
+async def test_a_run_that_folds_the_ended_runs_opening_itself_is_told_once(
+    ended_words: int, later: int, told: int
+) -> None:
+    # Item 4187: the ended run kept the whole chat (a model with a large window), so its successor's opening claims
+    # every step of it. The successor, on a small window, folds older work before its first step: with it that run's
+    # opening (after a long step), which it is then told once, across the further compactions of its own steps; or
+    # older work alone, and it is told nothing.
+    steps: list[ScriptedTurn | None] = [_step(4_500) for _ in range(later)]
+    provider = Steps([_step(ended_words), None, *steps, ScriptedTurn(text="Ok.", calls=())])
+    async with _chat(provider, (), "scripted") as (manager, thread, model):
+        first, events = await _ended(manager, thread, f"{model}:cloud", "go on", CLI_SOURCE)
+        assert first.status == "failed", first.result
+        assert not _compactions(events)
+        second, events = await _ended(manager, thread, model, "go on, but skip the upload", CLI_SOURCE)
+        assert second.status == "done", second.result
+        assert len(_compactions(events)) > (1 if later else 0)
+        assert [_corrections(request) for request in provider.requests[2:]] == [told] * (later + 1)
 
 
 async def test_an_ollama_run_compacts_before_sending_a_prompt_larger_than_num_ctx() -> None:

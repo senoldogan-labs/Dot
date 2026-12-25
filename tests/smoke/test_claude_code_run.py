@@ -53,7 +53,7 @@ from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.notices import said_nothing_new
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
-from dotagent.server import UI_SOURCE
+from dotagent.server import CLI_SOURCE, UI_SOURCE
 from dotagent.store.endings import PARTIAL, PREFIX_EMERGENCY_STOP, classify_ending
 from dotagent.store.models import AgentRecord, EventRecord, RunPicks, RunRecord, ScheduleRecord, ThreadRecord
 from dotagent.tools.base import PreparedCall, RegisteredTool, ToolResult
@@ -747,6 +747,65 @@ async def test_a_resumed_run_is_not_told_to_look_again_at_what_its_own_session_h
     assert "--resume" not in args and _NOT_HELD in said, said
 
 
+async def _stopped_once_said(room: Room, goal: str, kind: str, words: str) -> RunRecord:
+    """A run of ``goal`` the owner stops once an event of ``kind`` holds ``words``."""
+    started: RunRecord = await _start(room, goal)
+    deadline: float = time.monotonic() + 30
+    while not any(words in str(event.data) for event in await room.runtime.store.events_of_kind(started.id, kind, 9)):
+        assert time.monotonic() < deadline, f"the run never left an event of {kind} with {words!r}"
+        await asyncio.sleep(0.05)
+    room.manager.cancel(started.id)
+    stopped: RunRecord = await _finished(room, started, 30)
+    assert stopped.status == "cancelled", stopped.result
+    return stopped
+
+
+async def _told_after(room: Room, stopped: RunRecord) -> str:
+    """What the program is told first of the owner's next message in the chat of ``stopped``."""
+    following: RunRecord = await room.manager.start(
+        "Write a note in the workspace.",
+        "task",
+        MODEL,
+        stopped.thread_id,
+        CLI_SOURCE,
+        None,
+        None,
+        "standard",
+        None,
+        "auto",
+        False,
+        (),
+    )
+    await _finished(room, following)
+    _args, said = await _first_said(room)
+    return said
+
+
+async def test_a_session_begun_in_the_middle_of_a_run_is_not_taken_to_hold_its_earlier_steps(
+    room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4187: a run that had to begin a new session in its middle and was then stopped kept that session under its
+    own id, so the next message was told nothing, though the session never took the run's earlier steps."""
+    await _continuing(room, monkeypatch, 2)
+    _forget_starts(room)
+    goal: str = "Please die by sigkill and refuse the resume and the new session waits."
+    stopped: RunRecord = await _stopped_once_said(room, goal, "assistant", "Picking up where it was cut.")
+    kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(stopped.thread_id))
+    assert kept is not None and kept.run_id == stopped.id and kept.session_id == _starts(room)[-1]["session"]
+    assert _NOT_HELD in await _told_after(room, stopped)
+
+
+async def test_a_session_that_took_the_whole_run_holds_it_also_as_a_file_kept_before(room: Room) -> None:
+    """Item 4187's controls: the same session from the run's start to its stop is told nothing, and a session file
+    with no word of where it began means what it meant."""
+    stopped: RunRecord = await _stopped_once_said(room, "Run the slow command.", "tool_call", "shell")
+    path: Path = chat_path(stopped.thread_id)
+    kept: dict[str, object] = await asyncio.to_thread(_json, path)
+    del kept["begun_midrun"]
+    await asyncio.to_thread(path.write_text, json.dumps(kept), encoding="utf-8")
+    assert _NOT_HELD not in await _told_after(room, stopped)
+
+
 async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: Room) -> None:
     """Item 2434, the owner's report of 2026-12-02: a run on the plan he stopped let its session go, so his next message
     started a new session, which ran ``ls`` and ``cd`` again to find the work the stopped one had done. The stopped run
@@ -779,6 +838,7 @@ async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: 
         "tainted": False,
         "tokens": 120,
         "summary": None,
+        "begun_midrun": False,
         "run_id": stopped.id,
     }
     following: RunRecord = await room.manager.start(
@@ -817,6 +877,7 @@ async def test_a_stopped_run_leaves_its_session_to_the_chats_next_message(room: 
         "tainted": False,
         "tokens": 120,
         "summary": None,
+        "begun_midrun": False,
         "run_id": ended.id,
     }
 
@@ -860,6 +921,7 @@ async def test_a_kept_session_claude_code_no_longer_has_is_met_with_a_new_one(ro
         "tainted": False,
         "tokens": 120,
         "summary": None,
+        "begun_midrun": False,
         "run_id": ended.id,
     }
 
@@ -1547,6 +1609,7 @@ async def test_a_stop_while_dot_waits_to_start_the_program_again_ends_the_run_st
         "tainted": False,
         "tokens": 120,
         "summary": None,
+        "begun_midrun": False,
         "run_id": ended.id,
     }
 
@@ -1683,6 +1746,7 @@ async def test_a_program_cut_after_the_models_finish_ends_the_run_as_the_finish_
         "tainted": False,
         "tokens": 120,
         "summary": None,
+        "begun_midrun": False,
         "run_id": ended.id,
     }
 
@@ -2071,6 +2135,8 @@ async def test_a_run_whose_session_grows_past_the_ceiling_goes_on_in_a_new_sessi
         assert run is not None and run.input_tokens >= sum(inputs) + 265_000
         kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(ended.thread_id))
         assert kept is not None and kept.tokens == inputs[-1] and not kept.stopped and kept.summary is None
+        # Item 4187: it holds the run from the move on alone.
+        assert kept.begun_midrun
         assert not await place.runtime.store.run_ever_tainted(ended.id)
 
 

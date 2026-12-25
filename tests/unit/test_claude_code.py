@@ -860,7 +860,7 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
     unseen: str = first_text("Go on.", history, resumed, None, tell)
     assert unseen == tell("Go on.", history[1:]) and "first-turn" not in unseen
     follow = SimpleNamespace(
-        session_id="s2", heard=4, heard_now=4, length=4, finish="end_turn", last_input=900, steps=2
+        session_id="s2", heard=4, heard_now=4, length=4, finish="end_turn", last_input=900, steps=2, begun_midrun=False
     )
     saved = kept_session(
         follow,
@@ -881,7 +881,9 @@ def test_session_helpers_keep_taint_first_message_session_record_and_unread_orde
         summary=summary,
         run_id="run_2",
     )
-    cut = SimpleNamespace(session_id="s2", heard=4, heard_now=4, length=5, finish="max_tokens", last_input=0, steps=0)
+    cut = SimpleNamespace(
+        session_id="s2", heard=4, heard_now=4, length=5, finish="max_tokens", last_input=0, steps=0, begun_midrun=False
+    )
     unkept = kept_session(
         cut,
         shares_session=True,

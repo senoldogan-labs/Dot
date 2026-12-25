@@ -943,6 +943,8 @@ class _Follow:
     # in the order sent (:attr:`_Pending.chat`); 0 again when a new session starts. What a run that ends keeps as the
     # session's ``seen``.
     heard: int = 0
+    # Whether the session at work was begun after the run's first one, in place of a full or cut one (item 4187).
+    begun_midrun: bool = False
     # The input tokens of the run's last step: how large the session is, which the chat keeps for its next run (item
     # 2474).
     last_input: int = 0
@@ -1821,8 +1823,11 @@ def opened_bounds(bounded: frozenset[str], opened: frozenset[str], names: Iterab
 async def _holds_steps(agent: AgentRun, resumed: ChatSession | None) -> bool:
     """Whether ``resumed``, the session the run goes on in, did the work of the run its opening's note goes on
     from (``handed_from``: a resumed run, or the owner's message after one that stopped or ended, item 4122): it
-    took that run's message in, and that run was on the same model (item 4059)."""
+    took that run's message in, and that run was on the same model (item 4059). One begun in the middle of that run
+    did not take its earlier steps (item 4187)."""
     if resumed is None or agent.opening.handed_from is None or resumed.run_id != agent.opening.handed_from:
+        return False
+    if resumed.begun_midrun:
         return False
     old: RunRecord = await agent.runtime.store.get_run(resumed.run_id)
     return old.model == agent.run.model
@@ -2227,6 +2232,7 @@ class _Cuts:
             if one.own:
                 follow.quiet.owner.taken()
         follow.session_id = ""
+        follow.begun_midrun = True
         follow.dropped = False
         follow.heard = 0
         follow.grown = False
@@ -2248,6 +2254,7 @@ class _Cuts:
         started: _Program = await self.launch.start(None if fresh else follow.session_id, continuing=True, fresh=fresh)
         if fresh:
             # A new session has heard nothing of the chat until it takes its brief in, which tells all of it.
+            follow.begun_midrun = True
             follow.dropped = False
             follow.heard = 0
             follow.grown = False
@@ -2336,10 +2343,12 @@ def kept_session(
         return None
     heard: int = follow.heard_now
     seen: int = seen_with_answer(heard, follow.length) if answered else heard
+    # A session that took nothing of this run in is still the one of the run before.
+    before: ChatSession | None = resumed if resumed is not None and heard == resumed.seen else None
     return ChatSession(
         session_id=follow.session_id,
-        # A session that took nothing of this run in is still the one of the run before.
-        run_id=resumed.run_id if resumed is not None and heard == resumed.seen else run_id,
+        run_id=run_id if before is None else before.run_id,
+        begun_midrun=follow.begun_midrun if before is None else before.begun_midrun,
         seen=seen,
         stopped=stopped,
         tainted=tainted,
