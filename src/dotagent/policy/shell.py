@@ -1498,6 +1498,33 @@ class ShellScope:
     left: list[int] = field(default_factory=list, compare=False)
     filled: bool = False
     respelled: list[bool] = field(default_factory=list, compare=False)
+    # The second reading's memo, one dict for every scope of the line like ``left``: what a handed line was found
+    # to do, and the scope an ``eval`` left, each under the scope it was judged in (:func:`_scope_key`). A line
+    # that hands the same text to a shell again and again (``a='eval $b; eval $b'`` nested) is judged once, as a
+    # substituted command twice is; the first reading is read exactly as before and keeps no memo.
+    handed: dict[tuple[str, str, tuple[object, ...]], tuple[Finding, ...]] = field(default_factory=dict, compare=False)
+    ran: dict[tuple[tuple[str, ...], tuple[object, ...]], "ShellScope"] = field(default_factory=dict, compare=False)
+
+
+def _scope_key(scope: ShellScope) -> tuple[object, ...]:
+    """What of ``scope`` a judgement in it may turn on, for the second reading's memo: every place, value, link and
+    descriptor it holds and how deep it stands. The shared lists are left out: noting a may-also-be is the first
+    reading's work, and the reading budget counts text that is read, so a text met again costs none of it."""
+    return (
+        scope.cwds,
+        scope.workspace,
+        scope.protected,
+        scope.dot_paths,
+        scope.links,
+        tuple(sorted(scope.variables.items())),
+        scope.depth,
+        scope.downloaded,
+        scope.decoded,
+        scope.remapped,
+        scope.path_set,
+        scope.builtins_off,
+        scope.descriptors,
+    )
 
 
 @dataclass(frozen=True)
@@ -1789,6 +1816,9 @@ def _assess_handed_line(given: str, scope: ShellScope, outer_filled: _Filled) ->
     second reading only adds findings and nothing the first showed is lost to a rewritten text. A line a variable
     holds whole (``x="rm -rf '${HOME}/x'"; sh -c "$x"``) is judged as the value it holds too: the name was filled
     in when the variable was set, and the quotes around the path are the inner shell's."""
+    key: tuple[str, str, tuple[object, ...]] | None = (given, outer_filled, _scope_key(scope)) if scope.filled else None
+    if key is not None and key in scope.handed:
+        return list(scope.handed[key])
     findings: list[Finding] = _assess_all(given, scope)
     if outer_filled and (rewritten := _filled_in(given, 0, outer_filled == "body")) != given:
         findings.extend(_assess_all(rewritten, scope))
@@ -1796,6 +1826,8 @@ def _assess_handed_line(given: str, scope: ShellScope, outer_filled: _Filled) ->
         for value in _expansions(given.strip(), scope) or []:
             if value != given.strip():
                 findings.extend(_assess_handed_line(value, scope, "word"))
+    if key is not None:
+        scope.handed[key] = tuple(findings)
     return findings
 
 
@@ -3333,12 +3365,17 @@ def _scope_run_in_place(words: list[str], scope: ShellScope) -> ShellScope:
         given: bool = any(_descriptor_file(word) or word == "/dev/stdin" for word in words[1:])
         return _with_places(scope, [*scope.cwds, Path.home()]) if given else scope
     line: str = _eval_line(words[1:])
+    key: tuple[tuple[str, ...], tuple[object, ...]] | None = (tuple(words), _scope_key(scope)) if scope.filled else None
+    if key is not None and key in scope.ran:
+        return scope.ran[key]
     left: ShellScope = _line_scope(line, scope)
     spellings: list[str] = [spelled for spelled in _expansions(line, scope) or () if spelled != line]
     if spellings and not scope.filled:
         scope.respelled.append(True)
     for spelled in spellings if scope.filled else ():
         left = _line_scope(spelled, left)
+    if key is not None:
+        scope.ran[key] = left
     return left
 
 
@@ -7498,7 +7535,8 @@ def _inherited_sources(
 
 def _past_reading(command: str, scope: ShellScope) -> list[Finding]:
     """Why ``command`` is asked about instead of read: it is nested too deep, or the texts of its line that were judged
-    already, each time one was, are past what is read of a line (item 4073)."""
+    already are past what is read of a line (item 4073): each time one was, but once in the second reading for a text
+    handed on again in the same scope (item 4152)."""
     if scope.depth > _DEEPEST:
         return [_unknown("nests command strings too deeply to judge")]
     if not scope.left:

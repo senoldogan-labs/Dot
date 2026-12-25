@@ -389,3 +389,10 @@ def test_a_group_is_judged_by_what_it_hands_its_shell(home: Path) -> None:
     assert _assess("{ sh; } <<<'true; rm -rf ~'", home).risk == "high"
     assert _assess("{ sh <&3; } 3<<<'true; rm -rf ~'", home).risk == "high"
     assert _assess("{ sh; } <<<'true; id'", home).risk == "low"
+
+
+@pytest.mark.parametrize(("handed", "risk"), [("true", "low"), ("rm -rf ~", "high")])
+def test_a_text_handed_on_a_hundred_times_is_read_once_and_judged(handed: str, risk: str, tmp_path: Path) -> None:
+    """Item 4152: each handing was read anew, so a harmless line ran past what is read of one and was asked about."""
+    line: str = f"z=true; x='z=\"{handed} {'a' * 2_000}\"'; eval $x; " + 'sh -c "$z"; ' * 100
+    assert assess_shell(line, tmp_path, tmp_path, (), ()).risk == risk
