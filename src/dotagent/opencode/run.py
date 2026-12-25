@@ -31,7 +31,7 @@ import json
 import re
 import secrets
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
@@ -102,6 +102,7 @@ from dotagent.agent.loop import (
 )
 from dotagent.agent.narration import SameCall, opencode_call, tell_call
 from dotagent.agent.prompt import PromptInputs, PromptSection, prompt_sections
+from dotagent.agent.resume import steps_not_held_note
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
 from dotagent.browser.snapshot import fence_untrusted
@@ -1342,9 +1343,18 @@ async def _server_of(runtime: Runtime, ref: ModelRef) -> OpenCodeProvider:
     return provider
 
 
-async def _first_text(agent: AgentRun, opening: str, chat: ChatSession, earlier: list[Message]) -> str:
+async def _first_text(
+    agent: AgentRun, opening: str, chat: ChatSession, earlier: list[Message], tools: Collection[str]
+) -> str:
     """The run's first message to the agent: ``opening``, told that a stopped goal is over (:func:`after_stop`), after
-    what the chat's session ``chat`` has not heard of the chat (:func:`teller`)."""
+    what the chat's session ``chat`` has not heard of the chat (:func:`teller`). When the opening's note goes on
+    from a run whose steps this session did not take itself (``chat.run_id`` is not that run: a new session, or
+    one kept from before it), the note's words about the conversation holding every step are corrected with what
+    the session holds instead (:func:`steps_not_held_note`, item 4122); ``tools`` are the run's tools. The
+    session that took those steps is sent the opening as it always has been."""
+    handed_from: str | None = agent.opening.handed_from
+    if handed_from is not None and chat.run_id != handed_from:
+        opening = f"{opening}\n\n{steps_not_held_note(tools)}"
     tell: Teller = await teller(agent, agent.runtime.config.providers.claude_code)
     return tell(after_stop(opening, chat), earlier[chat.seen :])
 
@@ -1372,6 +1382,14 @@ def _outcome(follow: _Follow, answer: str, run: RunRecord) -> RunOutcome:
     return RunOutcome(status="done", result=answer or "OpenCode's agent finished without a closing message.", needs="")
 
 
+def _without_browser(runtime: Runtime, tools: ToolRegistry) -> ToolRegistry:
+    """``tools`` with the browser group left out while Settings › Access › Browser keeps every run off the browser
+    (item 354), OpenCode's agent too; ``tools`` as they are while it is on."""
+    if runtime.browser.config.enabled:
+        return tools
+    return ToolRegistry(tools={name: tool for name, tool in tools.tools.items() if group_of(name) != BROWSER_GROUP})
+
+
 async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     """Run ``agent``'s run as OpenCode's own agent (module docstring)."""
     started: float = time.monotonic()
@@ -1395,11 +1413,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
     tools: ToolRegistry = await withheld_out(
         runtime, run, bridged_tools(runtime.registry, run, await agent_tools(runtime, run.agent_id)), ref.label
     )
-    # Settings › Access › Browser may keep every run off the browser (item 354), OpenCode's agent too.
-    if not runtime.browser.config.enabled:
-        tools = ToolRegistry(
-            tools={name: tool for name, tool in tools.tools.items() if group_of(name) != BROWSER_GROUP}
-        )
+    tools = _without_browser(runtime, tools)
     finished: list[FinishArgs] = []
     context: ToolContext = await tool_context(agent, ref, frozenset(tools.tools), None)
     calls: ChatCalls = ChatCalls(runtime.store, run.thread_id, context.output_chars, info.vision)
@@ -1465,7 +1479,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
             opened: bool = False
             try:
                 await follow.prompt(
-                    await _first_text(agent, f"{goal.content}\n\n{noted.content}", chat, earlier),
+                    await _first_text(agent, f"{goal.content}\n\n{noted.content}", chat, earlier, tools.tools),
                     _prompt_files(agent.opening.files, info.vision),
                 )
                 opened = True
@@ -1484,6 +1498,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                         seen=len(earlier) + 2 + follow.heard_after_opening,
                         stopped=True,
                         tainted=agent.gate.tainted,
+                        run_id=run.id,
                     )
                     # To its end though a second cancel comes meanwhile, before the chat's next run reads it.
                     await uncancelled(_keep_marked(runtime.store, run, stopped))
@@ -1510,6 +1525,7 @@ async def run_in_opencode(agent: AgentRun) -> RunOutcome:
                 seen=len(earlier) + 3 + follow.since_opening,
                 stopped=False,
                 tainted=agent.gate.tainted,
+                run_id=run.id,
             )
             await _keep_marked(runtime.store, run, ended_in)
         except Exception:

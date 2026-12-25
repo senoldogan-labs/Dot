@@ -43,6 +43,7 @@ from dotagent.agent.compact import (
 )
 from dotagent.agent.context_parts import CONTEXT_PARTS_EVENT, parts_of
 from dotagent.agent.continuity import (
+    OPENING_FOLDED_EVENT,
     ContinuityCheck,
     RunLedger,
     check_continuity,
@@ -51,6 +52,7 @@ from dotagent.agent.continuity import (
     mechanical_summary,
     missing_sections,
     new_ledger,
+    opening_folded,
     reminder_note,
     says_nothing,
     summary_part,
@@ -227,6 +229,7 @@ from dotagent.agent.resume import (
     origin_run,
     origin_source,
     resumed_event_data,
+    steps_not_held_note,
 )
 from dotagent.agent.review import (
     BeforeTurn,
@@ -729,6 +732,11 @@ class RunOpening(FrozenModel):
     wait_noted: bool = False
     # The plan the run of the owner's message takes from the run that ended before it (item 4063).
     taken_plan: TakenPlan | None = None
+    # The run whose steps ``text``'s note says the conversation above holds: the run it resumes, or the one that
+    # ended before the owner's message (items 2278, 4063); ``None`` when the opening carries no such note. Where
+    # the session the run works in did not take those steps itself, the note is corrected where it is sent
+    # (item 4122).
+    handed_from: str | None = None
     # The run goes on from an earlier one with that run's goal and no words of the owner's added (item 4044), which the
     # run keeps (``RunRecord.goes_on``): the conversation would otherwise draw the owner's message a second time.
     goes_on: bool = False
@@ -1482,6 +1490,25 @@ async def _fit_context(
         # Only what changed is written when the history kept its length (item 2005): an old result shortened.
         await agent.runtime.store.rewrite_messages(agent.run.thread_id, history, current)
     return current, estimated, ledger
+
+
+async def _folded(
+    agent: AgentRun,
+    opened: Message,
+    history: list[Message],
+    system: Message,
+    specs: tuple[ToolSpec, ...],
+    ratio: float,
+    ledger: RunLedger,
+    context_tokens: int,
+    origin: str,
+) -> tuple[list[Message], int, RunLedger]:
+    """:func:`_fit_context`, and the run's record of a compaction that took in the message ``opened`` that opened it
+    (item 4122): the run that goes on from this one is told by it that it does not hold every step."""
+    fitted, estimated, after = await _fit_context(agent, history, system, specs, ratio, ledger, context_tokens, origin)
+    if opening_folded(opened, history, fitted):
+        await agent.runtime.bus.emit(agent.run.id, OPENING_FOLDED_EVENT, {}, True)
+    return fitted, estimated, after
 
 
 async def _embedding_failed(runtime: Runtime, run: RunRecord, purpose: str, error: DotError) -> None:
@@ -4811,6 +4838,19 @@ async def _loop_start(agent: AgentRun, opening: RunOpening, can_ask: bool) -> _L
     )
 
 
+async def _corrected_opening(agent: AgentRun, text: str, opening: RunOpening, specs: Sequence[ToolSpec]) -> str:
+    """The opening's words ``text``, corrected where its note claims more than this run holds (item 4122): the note
+    says the conversation above holds every step of the run it goes on from, and this loop is sent the whole chat, so
+    the words stand, unless a compaction of that run took its own beginning into the continuity note, which it recorded
+    then (:data:`OPENING_FOLDED_EVENT`). What this run holds of it is that note and the newest messages, and it is told
+    so (:func:`steps_not_held_note`, by the tools ``specs`` names)."""
+    if opening.handed_from is None:
+        return text
+    if not await agent.runtime.store.events_of_kind(opening.handed_from, OPENING_FOLDED_EVENT, 1):
+        return text
+    return f"{text}\n\n{steps_not_held_note({spec.name for spec in specs})}"
+
+
 async def _opening_history(
     agent: AgentRun,
     info: ModelInfo,
@@ -5001,19 +5041,18 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         system = system_message(listed.system)
     # The routed candidates, the repaired history and the tool groups on (item 3095: _opening_history).
     candidates, history, on = await _opening_history(agent, info, bool(specs), opening, grouped, groups, surface_reason)
-    goal: Message = await message_with_attachments(
-        runtime,
-        run.thread_id,
-        run.id,
+    words: str = await _corrected_opening(
+        agent,
         await opening_text(
             opening,
             skills.skills,
             scaffold.tool_output_chars,
             {account.address: PROVIDERS[account.provider].name for account in signed_in},
         ),
-        opening.files,
-        info.vision,
+        opening,
+        specs,
     )
+    goal: Message = await message_with_attachments(runtime, run.thread_id, run.id, words, opening.files, info.vision)
     history.append(goal)
     await runtime.store.append_messages(run.thread_id, [goal])
     # Under the message (item 404): the notes recalled for it that no earlier message of the chat carries with the
@@ -5151,7 +5190,7 @@ async def run_agent(agent: AgentRun) -> RunOutcome:
         nonlocal history, ledger
         compactions_before: int = ledger.compactions
         ratio: float = ratios.get(origin, 1.0)
-        history, estimated, ledger = await _fit_context(agent, history, system, offered, ratio, ledger, window, origin)
+        history, estimated, ledger = await _folded(agent, goal, history, system, offered, ratio, ledger, window, origin)
         # A compaction folded messages away, and with them the notes recalled for this message that they carried, this
         # message's own or an earlier one's: those the context no longer carries are handed again after the summary
         # (item 404), as they stand now, stored, so that the next message's prefix holds them too.

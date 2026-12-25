@@ -33,6 +33,7 @@ from dotagent.agent.resume import (
     resumed_event_data,
     resumes_on_start,
     retries_on_transient_end,
+    steps_not_held_note,
     stopped_line,
 )
 from dotagent.config import load_default_config
@@ -519,3 +520,14 @@ def test_the_note_after_an_end_leaves_the_choice_to_the_message(reason: HandOff,
     assert "before it took a step" in taken and "mark its open steps skipped" in taken
     assert "in the background" not in taken
     assert "no longer runs" in after_end_note(reason, 1, (), False, 2)
+
+
+def test_the_note_of_steps_not_held_names_recall_only_when_the_run_has_it() -> None:
+    """Item 4122: a session that was given a summary and the newest messages, not every step, is told so and where
+    the rest can be read: a record the note names by id, with recall, only when this run has that tool."""
+    with_recall: str = steps_not_held_note({"recall", "read_file"})
+    assert "did not take every step of that run itself" in with_recall
+    assert "Dot's note of the older part and the newest messages" in with_recall
+    assert "read back with recall" in with_recall and "check the current state" in with_recall
+    without: str = steps_not_held_note({"read_file"})
+    assert "recall" not in without and "no tool of this run reads it back" in without

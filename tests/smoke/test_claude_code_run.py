@@ -719,7 +719,7 @@ async def test_the_first_run_of_a_chat_keeps_its_session_at_the_plans_limit(room
     assert (kept["session_id"], kept["seen"], kept["stopped"]) == ("ses-standin-1", 2, False), kept
 
 
-_NOT_HELD: str = "the steps of the run you go on from are not in your session"
+_NOT_HELD: str = "did not take every step of that run itself"
 
 
 async def test_a_resumed_run_is_not_told_to_look_again_at_what_its_own_session_holds(room: Room) -> None:
@@ -2312,3 +2312,29 @@ async def test_a_run_that_did_not_end_leaves_its_calls_in_the_chat(room: Room) -
     call, result = stored[-2:]
     assert [c.name for c in call.tool_calls] == ["shell"] and result.tool_call_id == call.tool_calls[0].id
     assert "interrupted before this tool finished" in result.content, result.content
+
+
+async def test_a_message_after_an_end_is_told_what_its_session_holds_of_that_run(room: Room) -> None:
+    """Item 4122: the note in front of the owner's message says the conversation holds what the run before it did.
+    In the session that took that run's steps the words stand alone; in a new session, which is given a note of the
+    older part and the newest messages instead, the opening says so and where the rest can be read."""
+    limited: RunRecord = await _say_in(room, None, "Hit the limit.")
+    assert limited.status == "failed", limited.result
+    started: RunRecord = await room.manager.start(
+        "Go on with it.", "task", MODEL, limited.thread_id, UI_SOURCE, None, None, "standard", None, "auto", False, ()
+    )
+    await room.manager.wait(started.id)
+    args, said = await _first_said(room)
+    assert "--resume" in args and "holds what it did" in said, said
+    assert "did not take every step" not in said, said
+    # A run that failed let the session go: the next message starts a new one, told only part of the chat.
+    signed_out: RunRecord = await _say_in(room, limited.thread_id, "You are signed out.")
+    assert signed_out.status == "failed", signed_out.result
+    started = await room.manager.start(
+        "Go on again.", "task", MODEL, limited.thread_id, UI_SOURCE, None, None, "standard", None, "auto", False, ()
+    )
+    await room.manager.wait(started.id)
+    args, said = await _first_said(room)
+    assert "--resume" not in args and "holds what it did" in said, said
+    assert "did not take every step of that run itself" in said, said
+    assert "read back with recall" in said and "check the current state" in said, said

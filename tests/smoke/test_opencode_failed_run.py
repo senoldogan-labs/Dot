@@ -180,3 +180,27 @@ async def test_a_session_that_cannot_be_forgotten_leaves_the_runs_own_failure(mo
         monkeypatch.setattr(opencode_run, "forget_chat", locked)
         failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
         assert failed.status == "failed" and failed.result is not None and "OpenCode" in failed.result, failed.result
+
+
+async def test_a_message_after_an_end_is_told_what_its_session_holds_of_that_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Item 4122: the note in front of the owner's message says the conversation holds what the run before it did.
+    A new session, given a note of the older part and the newest messages instead of every step, is told so; the
+    session that took that run's steps is sent the note's words alone."""
+    async with _in_a_kept_session(monkeypatch) as (manager, server, thread_id):
+        failed: RunRecord = await _run(manager, "Sort the files by date.", thread_id)
+        assert failed.status == "failed", failed.result
+        again: RunRecord = await _run(manager, "Go on.", thread_id)
+        session, told = server.prompts[1]
+        assert session == "ses-new-1" and "holds what it did" in told, told
+        assert "did not take every step of that run itself" in told, told
+        assert "read back with recall" in told and "check the current state" in told, told
+        # The session that worked in that run, kept for the chat: its steps are in it, and nothing is added.
+        messages = await manager._runtime.store.load_messages(thread_id, 0)
+        kept = ChatSession(session_id="ses-kept", seen=len(messages), stopped=False, tainted=False, run_id=again.id)
+        await asyncio.to_thread(write_chat, _chat_path(thread_id), kept)
+        await _run(manager, "Go on once more.", thread_id)
+        session, told = server.prompts[2]
+        assert session == "ses-kept" and "holds what it did" in told, told
+        assert "did not take every step" not in told, told

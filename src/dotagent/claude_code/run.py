@@ -47,7 +47,7 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -134,7 +134,7 @@ from dotagent.agent.progress import stop_result
 from dotagent.agent.prompt import PromptInputs, build_system_prompt
 from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT, hold_lapsed_text
 from dotagent.agent.restating import NOTHING_RESTATED, Restating
-from dotagent.agent.resume import RESUMED_EVENT, resumed_event_data
+from dotagent.agent.resume import RESUMED_EVENT, resumed_event_data, steps_not_held_note
 from dotagent.agent.review import GoalChecker
 from dotagent.agent.scaffold import PROFILE_RUNS, Scaffold, scaffold_for
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
@@ -1818,27 +1818,22 @@ def opened_bounds(bounded: frozenset[str], opened: frozenset[str], names: Iterab
     return bounded | frozenset(name for name in names if group_of(name) in opened)
 
 
-# What a resumed run on the plan is told after the note of the run it goes on from (item 1076): that note says the
-# conversation holds every step of that run, which a session of the program that did not take them does not (item 4059).
-_RESUMED_HERE: str = (
-    "[system note] On this model the steps of the run you go on from are not in your session: what it found is in the "
-    "files and pages it left and in the chat above. Look at them again before you act on them."
-)
-
-
 async def _holds_steps(agent: AgentRun, resumed: ChatSession | None) -> bool:
-    """Whether ``resumed``, the session the run goes on in, did the work of the run it goes on from (item 4059): it
-    took that run's message in, and that run was on the same model."""
-    if resumed is None or agent.opening.resumed is None or resumed.run_id != agent.opening.resumed.from_run_id:
+    """Whether ``resumed``, the session the run goes on in, did the work of the run its opening's note goes on
+    from (``handed_from``: a resumed run, or the owner's message after one that stopped or ended, item 4122): it
+    took that run's message in, and that run was on the same model (item 4059)."""
+    if resumed is None or agent.opening.handed_from is None or resumed.run_id != agent.opening.handed_from:
         return False
     old: RunRecord = await agent.runtime.store.get_run(resumed.run_id)
     return old.model == agent.run.model
 
 
-def _told_again(text: str, resumed_run: bool, told: bool) -> str:
-    """``text`` with :data:`_RESUMED_HERE` after it, for a run that goes on from another one (``resumed_run``) and has
-    not been ``told`` it already."""
-    return f"{text}\n\n{_RESUMED_HERE}" if resumed_run and not told else text
+def _told_again(text: str, handed_from: str | None, told: bool, tools: Collection[str]) -> str:
+    """``text`` with what a session that did not take that run's steps holds of them after it
+    (:func:`steps_not_held_note`, item 4122), for a run whose opening goes on from another one (``handed_from``)
+    and has not been ``told`` it already: its session holds those steps, or a new session within the run was
+    already told. A run that holds every step reads ``text`` as it always has."""
+    return f"{text}\n\n{steps_not_held_note(tools)}" if handed_from is not None and not told else text
 
 
 async def _picked_opening(agent: AgentRun, ref: ModelRef) -> str:
@@ -1853,15 +1848,16 @@ async def _picked_opening(agent: AgentRun, ref: ModelRef) -> str:
     return await opening_text(agent.opening, offered, scaffold.tool_output_chars, {})
 
 
-async def _goal_of(agent: AgentRun, ref: ModelRef, held_steps: bool, vision: bool) -> Message:
-    """The run's first message as the chat keeps it (:func:`_picked_opening`, with the files), and for a resumed run
-    whose session does not hold the steps of the run it goes on from, what to do about that."""
+async def _goal_of(agent: AgentRun, ref: ModelRef, held_steps: bool, vision: bool, tools: Collection[str]) -> Message:
+    """The run's first message as the chat keeps it (:func:`_picked_opening`, with the files), and for a run whose
+    session does not hold the steps of the run its opening goes on from, what it holds of them instead
+    (:func:`_told_again`, item 4122); ``tools`` are the run's tools, which say what it can read back."""
     words: str = await _picked_opening(agent, ref)
     return await message_with_attachments(
         agent.runtime,
         agent.run.thread_id,
         agent.run.id,
-        _told_again(words, agent.opening.resumed is not None, held_steps),
+        _told_again(words, agent.opening.handed_from, held_steps, tools),
         agent.opening.files,
         vision,
     )
@@ -2518,7 +2514,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     heard: list[Message] = [] if resumed is None else earlier[: resumed.seen]
     carried: str = "\n".join(message.content for message in heard if message.role == "user")
     held_steps: bool = await _holds_steps(agent, resumed)
-    goal: Message = await _goal_of(agent, ref, held_steps, info.vision)
+    goal: Message = await _goal_of(agent, ref, held_steps, info.vision, tools.tools)
     # What the goal check and the lessons read of the run, as Dot's own loop keeps it (item 1694).
     record: _Record = _Record(goal=goal, history=[goal], facts=new_facts(), ledger=new_ledger(run.goal))
     door, calls = await _door_of(agent, ref, tools, quiet, record, info.vision)
@@ -2598,7 +2594,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 allowed=provider.config.continue_cut,
                 earlier=earlier,
                 # What a new session is sent (a refused resume, a cut, a move) holds none of those steps either way.
-                opening=_told_again(opening, agent.opening.resumed is not None, not held_steps),
+                opening=_told_again(opening, agent.opening.handed_from, not held_steps, tools.tools),
                 tell=tell,
                 pictures=pictures,
                 record=record,
