@@ -367,8 +367,9 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    a full window at the Mac's 500 ends with **Showing your latest 500 chats.** instead (item 3583). A tap shows that chat in place, as a chip did.
    The same line stands in the menu of a task pushed over a bot's or a group chat and of a helper's sheet over it (item 3596),
    counting the owner's other chats exactly as the owner's screen counts them, and a tap there opens the same list;
-   choosing a chat goes back to the owner's screen and opens it there, never pushed on the pushed chat. A task's
-   sheet has no such line (item 4046).
+   choosing the open chat returns to it without reopening it. From a helper over a pushed task, choosing any chat
+   in that list or following its origin link closes both the helper and the task; Back alone still retraces the way
+   in (item 4089). A task's sheet has no such line (item 4046).
    A group chat has the same line, listing the team's chats (item 2758): its team's bots working for a run
    are the helpers of its ⋯ menu, whose Helpers line says how many are done of all (item 3999).
    Any chat's helpers are reached from that line alone (item 3954): its list names each with its face and how it

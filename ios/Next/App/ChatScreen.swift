@@ -649,7 +649,9 @@ struct ChatScreen: View {
             .navigationDestination(item: $openedTask) { taskThread in
                 // A destination takes the environment of the stack, not of the view that declares it: the owner's chats
                 // go in by hand, so the pushed task keeps its Chats entry (item 3596).
-                PushedTaskChat(thread: taskThread, from: thread, chatSwitch: chatSwitch)
+                ChatScreen(thread: taskThread, initialPanel: nil, editsFirstQueued: false, find: nil)
+                    .environment(\.pushedFrom, thread)
+                    .environment(\.chatSwitch, chatSwitch?.presenting { openedTask = nil })
             }
             .overlay(alignment: .topLeading) {
                 if RenderMeter.shown {
@@ -1918,8 +1920,7 @@ struct ChatScreen: View {
     /// `elsewhere`, when there is a line to say.
     private func openChat(_ other: String, elsewhere: String?) {
         if let chatSwitch, chatsPlace != .elsewhere {
-            if other != chatSwitch.open { chatSwitch.select(other) }
-            chatSwitch.leave?()
+            chatSwitch.move(.choose(other))
         } else if let elsewhere {
             toast = ToastMessage(id: UUID(), text: elsewhere, systemImage: "checkmark", actionTitle: nil)
         }
@@ -2561,23 +2562,6 @@ private struct ComposerLists: ViewModifier {
                 if let lastRun { changedFiles = await model.changes(of: lastRun) }
             }
             .sheet(item: $openedAside) { side in SideAnswerSheet(side: side, close: { openedAside = nil }) }
-    }
-}
-
-/// A task's chat pushed over the chat that opened it (item 2013), handed that chat's owner's chats by hand, as a
-/// destination takes the stack's environment: its Chats entry stands and counts as the owner's screen's does, and
-/// choosing a chat there goes back to that screen and opens it there, never pushed on this one (item 3596). A view of
-/// its own, so that leaving is this screen's own dismissal.
-private struct PushedTaskChat: View {
-    let thread: String
-    let from: String
-    let chatSwitch: ChatSwitch?
-    @Environment(\.dismiss) private var dismiss: DismissAction
-
-    var body: some View {
-        ChatScreen(thread: thread, initialPanel: nil, editsFirstQueued: false, find: nil)
-            .environment(\.pushedFrom, from)
-            .environment(\.chatSwitch, chatSwitch?.leaving { dismiss() })
     }
 }
 
