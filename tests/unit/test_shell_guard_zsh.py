@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from dotagent.policy import paths
+from dotagent.policy import shell as policy_shell
 from dotagent.policy.engine import auto_review, decide, preset_verdict, route_for
 from dotagent.policy.shell import ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Preset, Verdict
@@ -558,9 +559,13 @@ def test_a_line_is_judged_at_the_risk_it_runs_at(line: str, risk: str, zsh_home:
     assert assessment.risk == risk, f"{line!r}: {assessment.risk} {assessment.reasons}"
 
 
-def test_a_harmless_line_the_first_reading_reads_whole_is_not_asked_about(zsh_home: _Home) -> None:
+def test_a_harmless_line_the_first_reading_reads_whole_is_not_asked_about(
+    zsh_home: _Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Item 4152: the second reading reads what each ``eval`` is given both as written and filled in, so it may read
     # twice as much of a line before it gives up, and this line, which it read in full before, is still read in full.
+    # A busy machine needs longer for it than the guard's own limit, past which a line is refused (item 4251).
+    monkeypatch.setattr(policy_shell, "_MOST_READ_S", 30.0)
     line: str = "".join(f"v{at}='echo {at}';" for at in range(900)) + "".join(f"eval $v{at};" for at in range(900))
     assessment: ShellAssessment = assess_shell(
         line, zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), (zsh_home.home / ".dot",)

@@ -1476,7 +1476,9 @@ class _Source:
     operands: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
+# With no text of its own: a scope holds each one before it, and pytest, which writes the arguments of every frame of a
+# failure, took gigabytes over a long line's and brought its machine down (item 4272).
+@dataclass(frozen=True, repr=False)
 class ShellScope:
     """What a command is judged in: where the line may be, and what it set up before the command (item 116).
 
