@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dotagent.server import changes
 from dotagent.server.changes import chat_changes
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
 
@@ -160,3 +161,35 @@ def test_a_chat_without_journals_has_no_changes(places: tuple[Path, Path, Path])
     root, home, workspace = places
     view = chat_changes(root, ["run-without-changes"], home, workspace, ())
     assert (view.files, view.added, view.removed) == ((), 0, 0)
+
+
+def test_a_second_look_at_unchanged_changes_diffs_nothing_again(
+    places: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Item 4279: the masked diff is kept between looks, so the second look calls unified_diff no more.
+    root, home, workspace = places
+    notes = workspace / "kept-4279.md"
+    notes.write_text("bir\niki\nüç\n", encoding="utf-8")
+    _write(root, "run-1", notes, "bir\n2\nüç\ndört\n".encode(), 1_000_000)
+    calls: list[int] = []
+    real = changes.unified_diff
+
+    def counted(before: str, after: str) -> tuple[str, int, int]:
+        calls.append(1)
+        return real(before, after)
+
+    monkeypatch.setattr(changes, "unified_diff", counted)
+    first = chat_changes(root, ["run-1"], home, workspace, ())
+    second = chat_changes(root, ["run-1"], home, workspace, ())
+    assert second == first
+    assert len(calls) == 1
+
+
+def test_a_secret_learned_after_a_look_masks_the_next_look(places: tuple[Path, Path, Path]) -> None:
+    # Item 4279: the kept diff is keyed by the set of known secrets, so learning one masks the next look.
+    root, home, workspace = places
+    phrase = "gizli söz öbeği 4279 burada"
+    notes = workspace / "learned-4279.md"
+    _write(root, "run-1", notes, f"not: {phrase}\n".encode(), 1_000_000)
+    assert phrase in chat_changes(root, ["run-1"], home, workspace, ()).files[0].diff
+    assert phrase not in chat_changes(root, ["run-1"], home, workspace, (phrase,)).files[0].diff
