@@ -15,9 +15,9 @@ public enum TaskPhase: String, Sendable, Equatable {
 /// The phase of a task: its `state`, and for an ended one its run's `status` (`cancelled` is a stop, `failed` a failure,
 /// any other end is done).
 public func taskPhase(_ task: ChatTaskView) -> TaskPhase {
+    if taskWaitsForOwner(task) { return .waits }
     switch task.state {
     case "working": return .working
-    case "waits": return .waits
     default:
         switch task.status {
         case "cancelled": return .stopped
@@ -38,9 +38,20 @@ public func capsuleTaskCount(_ tasks: TasksView?) -> Int {
     (tasks?.tasks ?? []).filter { taskPhase($0) == .working || taskPhase($0) == .waits || ($0.unread == true && !$0.own) }.count
 }
 
-/// A blocked run still has the task state "working" on the Mac; a question in the final answer can have state "waits".
+/// A Mac before item 4213 calls a blocked task "working". Both forms wait for the owner, as can a finished answer.
 func taskWaitsForOwner(_ task: ChatTaskView) -> Bool {
-    task.state == "waits" || (task.state == "working" && task.status == "blocked")
+    task.waitingForOwner == true || task.state == "waits" || (task.state == "working" && task.status == "blocked")
+}
+
+/// The run still occupies its task, irrespective of how its row describes a wait. Send now still stops such a run.
+public func taskIsActive(_ task: ChatTaskView) -> Bool {
+    task.state == "working" || ["queued", "running", "blocked", "ending"].contains(task.status)
+}
+
+/// A chat's occupied sibling has a card in its own sheet. The header tells the wait, without copying the card.
+public func workingTaskWaitsForOwner(in view: ThreadView?) -> Bool {
+    guard let view, view.thread.laneOf == nil else { return false }
+    return (view.tasks?.tasks ?? []).contains { !$0.own && taskIsActive($0) && taskWaitsForOwner($0) }
 }
 
 /// A sibling listed in the menu waits for the owner or has an unseen end. Ordinary work alone does not mark the menu.

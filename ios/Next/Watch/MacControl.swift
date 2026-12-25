@@ -412,6 +412,7 @@ final class MacControl: HandControl {
                 unansweredSince = queue.unanswered > 0 ? heardAt : nil
                 flush()
             case .refused(let why):
+                queue = queue.hearing(refusal: why)
                 // What the Mac did not take is not at its caret, so no later correction may erase it there.
                 keys?.forget()
                 if let words: String = Self.words(why) { say(words, stays: false) }
@@ -450,6 +451,10 @@ final class MacControl: HandControl {
     /// Sends what is right whatever the picture shows: the release of a button.
     private func sendUnseen(_ events: [MacControlEvent]) {
         guard phase == .on else { return }
+        if queue.typingBlocked && events.contains(where: \.isKeyboard) {
+            keys?.forget()
+            if let words = Self.words(.wordsElsewhere) { say(words, stays: false) }
+        }
         queue = queue.adding(events)
         flush()
     }
@@ -695,9 +700,9 @@ final class MacControl: HandControl {
         case .dotWindow: String(localized: "That is Dot's own window. Use this app instead.", comment: "Using the Mac: a tap on Dot's own window did nothing")
         case .passwordPrompt: String(localized: "macOS is asking for a password. Answer it on the Mac.", comment: "Using the Mac: no key is typed while macOS asks for a password")
         case .noKeyboard: String(localized: "Click where the text should go first.", comment: "Using the Mac: no app has the keyboard")
-        case .keyboardMoved: String(localized: "Another window took the keyboard, so typing stopped.", comment: "Using the Mac: the keyboard focus moved while text was typed")
+        case .keyboardMoved: String(localized: "Another window took the keyboard. Click where the text should go.", comment: "Using the Mac: the keyboard focus moved while text was typed")
         case .noSuchKey: String(localized: "That key does not work with ⌘, ⌥ or ⌃.", comment: "Using the Mac: a letter such as ç typed with a modifier held")
-        case .wordsElsewhere: String(localized: "The keyboard is not where those words went, so nothing was corrected.", comment: "Using the Mac or a page: a dictated correction was left out because another window or field has the keyboard")
+        case .wordsElsewhere: String(localized: "The keyboard is somewhere else now. Click where the text should go.", comment: "Using the Mac or a page: a dictated correction was left out because another window or field has the keyboard")
         case .unread, .outOfScope, .other: String(localized: "The Mac did not take that. Try again.", comment: "Using the Mac: a touch was refused for a passing reason")
         }
     }

@@ -420,7 +420,7 @@ struct ChatScreen: View {
         return taskSheet
     }
     /// The runs of the chat's tasks at work (item 4046).
-    private var tasksAtWork: [String] { chat?.taskRuns.filter(\.isActive).map(\.id) ?? [] }
+    private var tasksAtWork: [String] { chat?.taskRunIdsAtWork ?? [] }
     /// Whether Stop has something to stop: the chat's own run, or a task, which may work while none of the chat's does.
     /// It says nothing of where a message goes (`composerSteers`).
     private var stops: Bool { (activeRun != nil && !stopping) || !stoppedTasks.isSuperset(of: tasksAtWork) }
@@ -531,6 +531,9 @@ struct ChatScreen: View {
     /// Keep the initial Thinking word before there is a live line, including while the owner's message is on its way.
     /// While the ask dock is open its card says the wait, so the mascot header keeps back its waiting word too.
     private func mascotAtWork(_ work: ActiveWork?) -> MascotAtWork? {
+        if workingTaskWaitsForOwner(in: view) {
+            return MascotAtWork(.waitingForYou, line: .none, allowsWords: !asksOpen)
+        }
         if let work {
             return MascotAtWork(work.now, line: work.line, allowsWords: !(asksOpen && work.now == .waitingForYou))
         }

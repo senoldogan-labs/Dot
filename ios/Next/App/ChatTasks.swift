@@ -165,12 +165,13 @@ struct TasksSheet: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityValue(unread ? String(localized: "task.unread", defaultValue: "Unread", comment: "Tasks sheet and capsule: a task whose end the owner has not seen") : "")
-            if phase == .working {
+            // One that waits for the owner is at work too (item 4213): its run still holds its place.
+            if taskIsActive(task) {
                 RowStop(name: taskTitleWords(task), identifier: "tasks.stop") { model.perform(.stop(run: task.runId, thread: task.threadId)) }
             }
         }
         .padding(.leading, Space.m)
-        .padding(.trailing, phase == .working ? 0 : Space.m)
+        .padding(.trailing, taskIsActive(task) ? 0 : Space.m)
         .accessibilityIdentifier("tasks.row")
     }
 }

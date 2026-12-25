@@ -4407,8 +4407,8 @@ class Store:
         do the versions after it; the screenshots only they named are left to :meth:`orphan_images`. The questions
         those runs, or the runs they delegated to, left for the owner wait no more: they expire. Refused for a
         delegated run, for a run from before the places of messages were kept (``InvalidValueError``), for one a
-        rewind took out already, while a run works on the chat and while messages wait in its queue
-        (``RunConflict``)."""
+        rewind took out already, while a run works on the chat or on a task it would hide and while messages wait in its
+        queue (``RunConflict``)."""
         return await self._unit(lambda: self._rewind_chat_in(run_id, expected))
 
     async def _rewind_chat_in(self, run_id: str, expected: Sequence[str]) -> RewindCut:
@@ -4433,8 +4433,21 @@ class Store:
         return RewindCut(thread_id=run.thread_id, rewound=rewound, back_to=None if back is None else str(back["id"]))
 
     async def _refuse_unrewindable_chat(self, run: RunRecord, context: JsonObject) -> None:
-        """Refuse rewinding ``run.thread_id`` while a run works on it, after agent work, or with queued messages."""
+        """Refuse rewinding the chat while a run works on it, while a task works that the rewind would hide (item 4213),
+        after agent work, or with queued messages."""
         await self._refuse_working_chats((run.thread_id,), "a chat cannot be rewound while a run works on it")
+        # A task begun after the message goes out of the chat with it (:data:`_CUT_BY_REWIND`); an older one stays. A
+        # task whose next message is starting begins a run about now, which the cut may still take.
+        hidden: list[aiosqlite.Row] = await self._all(
+            "SELECT id FROM threads WHERE lane_of = ? AND (EXISTS (SELECT 1 FROM runs WHERE runs.thread_id = threads.id"
+            " AND runs.created_at >= ?) OR EXISTS (SELECT 1 FROM queue_claims WHERE thread_id = threads.id))",
+            (run.thread_id, run.created_at),
+        )
+        if hidden:
+            await self._refuse_working_chats(
+                tuple(str(row["id"]) for row in hidden),
+                "a task begun after this message is at work: stop it or wait for it before going back",
+            )
         # An agent's chat holds the work sent to it (item 952), whose runs keep no place in its history: a rewind
         # past one would cut its words and leave the run counted, read as the next work's history (the pre-push
         # review), so a chat is not rewound to before work an agent did in it.

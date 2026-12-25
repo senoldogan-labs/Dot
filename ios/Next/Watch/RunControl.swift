@@ -43,6 +43,8 @@ final class RunControl: HandControl {
     private(set) var latches: KeyLatches = KeyLatches()
     @ObservationIgnored private var api: DaemonAPI?
     @ObservationIgnored private var queue: [RemoteInputEvent] = []
+    /// Typing waits for a press since the page refused a correction (item 4210), as `MacControlQueue.typingBlocked`.
+    @ObservationIgnored private var typingBlocked: Bool = false
     @ObservationIgnored private var sending: Bool = false
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     /// The page's size in CSS pixels, from the daemon's last answer; 1280 by 800 until then.
@@ -85,6 +87,7 @@ final class RunControl: HandControl {
     private func drop() {
         phase = .watching
         queue.removeAll()
+        typingBlocked = false
         pointer = PagePointer(place: pointer.place, drag: nil)
         pressed = nil
         latches = KeyLatches()
@@ -282,7 +285,15 @@ final class RunControl: HandControl {
 
     private func send(_ events: [RemoteInputEvent], now: Bool) {
         guard phase == .held, !events.isEmpty else { return }
-        queue += events
+        for event in events {
+            if event.isPointerPress { typingBlocked = false }
+            if typingBlocked && event.isKeyboard {
+                keys?.forget()
+                note = MacControl.words(.wordsElsewhere)
+            } else {
+                queue.append(event)
+            }
+        }
         if now {
             flush()
         } else if flushTask == nil {
@@ -327,7 +338,9 @@ final class RunControl: HandControl {
     private func refused(_ error: DaemonRequestError) {
         keys?.forget()
         if error.statusCode == 409, error.detail.contains("nothing was corrected") {
-            // The batch's other events were done, and what waits still goes to the page (item 4175).
+            // What waits to be typed would go to another field, also on a Mac that does not leave it out itself.
+            typingBlocked = true
+            queue.removeAll { $0.isKeyboard || $0.isPointerPress }
             note = MacControl.words(.wordsElsewhere)
             noteTask?.cancel()
             noteTask = Task { [weak self] in

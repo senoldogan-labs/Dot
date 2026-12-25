@@ -620,6 +620,11 @@
           "default": false,
           "title": "Unread",
           "type": "boolean"
+        },
+        "waiting_for_owner": {
+          "default": false,
+          "title": "Waiting For Owner",
+          "type": "boolean"
         }
       },
       "required": [

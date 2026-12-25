@@ -658,6 +658,9 @@ class ChatTaskView(FrozenModel):
     run_id: str
     status: RunStatus
     state: TaskState
+    # A card of the task waits for the owner (item 4213). ``state`` stays ``working`` meanwhile: an older phone says by
+    # it that Send now stops the task.
+    waiting_for_owner: bool = False
     own: bool
     agent_id: str
     agent_name: str | None

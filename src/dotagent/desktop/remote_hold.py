@@ -156,6 +156,8 @@ class Lease:
     hand: object | None = None
     let_go: Callable[[], None] | None = None
     ended: EndReason | None = None
+    # A refused typing/correction cannot be followed into an unintended field, even by a replacement connection.
+    typing_blocked: bool = False
 
     @property
     def hard_end(self) -> float:

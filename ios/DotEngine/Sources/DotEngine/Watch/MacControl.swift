@@ -73,6 +73,18 @@ public enum MacControlEvent: Sendable, Equatable, Encodable {
     /// those words went, so it is sent to a Mac that says it does (`MacControlTold.ready`).
     case correct(erased: Int, text: String)
 
+    public var isKeyboard: Bool {
+        switch self {
+        case .key, .text, .correct: true
+        default: false
+        }
+    }
+
+    fileprivate var isPointerPress: Bool {
+        if case .down = self { return true }
+        return false
+    }
+
     private enum CodingKeys: String, CodingKey {
         case kind, x, y, button, clicks, modifiers, dx, dy, vx, vy, chord, text, erased
     }
@@ -275,16 +287,20 @@ public struct MacControlQueue: Sendable, Equatable {
     public let done: Int
     /// How much text each message on its way holds: the Mac types it a character at a time and answers after the last.
     private let typed: [Int: Int]
+    /// Whether typing waits for a press: the Mac refused words since the last one, so its keyboard is not where the owner
+    /// thinks (item 4210). What is typed behind the press goes after it, and a Mac that refuses the press refuses it too.
+    public let typingBlocked: Bool
 
     public init() {
-        self.init(waiting: [], sent: 0, done: 0, typed: [:])
+        self.init(waiting: [], sent: 0, done: 0, typed: [:], typingBlocked: false)
     }
 
-    private init(waiting: [MacControlEvent], sent: Int, done: Int, typed: [Int: Int]) {
+    private init(waiting: [MacControlEvent], sent: Int, done: Int, typed: [Int: Int], typingBlocked: Bool) {
         self.waiting = waiting
         self.sent = sent
         self.done = done
         self.typed = typed
+        self.typingBlocked = typingBlocked
     }
 
     public var unanswered: Int { sent - done }
@@ -294,14 +310,25 @@ public struct MacControlQueue: Sendable, Equatable {
 
     public func adding(_ events: [MacControlEvent]) -> MacControlQueue {
         var all: [MacControlEvent] = waiting
+        var blocked: Bool = typingBlocked
         for event in events {
+            if event.isPointerPress { blocked = false }
+            if blocked && event.isKeyboard { continue }
             if let last = all.last, let one = macMerged(last, event) {
                 all[all.count - 1] = one
             } else {
                 all.append(event)
             }
         }
-        return MacControlQueue(waiting: all, sent: sent, done: done, typed: typed)
+        return MacControlQueue(waiting: all, sent: sent, done: done, typed: typed, typingBlocked: blocked)
+    }
+
+    /// After the Mac refused words: what waits to be typed is let go, with the presses from before the refusal; a release
+    /// and a move still go, and so does the count of what was sent.
+    public func hearing(refusal: MacRefusal) -> MacControlQueue {
+        guard [.keyboardMoved, .wordsElsewhere, .noKeyboard].contains(refusal) else { return self }
+        return MacControlQueue(
+            waiting: waiting.filter { !$0.isKeyboard && !$0.isPointerPress }, sent: sent, done: done, typed: typed, typingBlocked: true)
     }
 
     /// The next message at `atMs`, and the queue after it; `nil` while nothing waits or too much is on its way.
@@ -319,23 +346,27 @@ public struct MacControlQueue: Sendable, Equatable {
             MacControlBatch(seq: sent + 1, atMs: atMs, events: events),
             MacControlQueue(
                 waiting: Array(waiting.dropFirst(events.count)), sent: sent + 1, done: done,
-                typed: text > 0 ? typed.merging([sent + 1: text]) { $1 } : typed)
+                typed: text > 0 ? typed.merging([sent + 1: text]) { $1 } : typed, typingBlocked: typingBlocked)
         )
     }
 
     /// A message of no events, which says that the phone is there and asks whether the Mac is.
     public func pulse(atMs: Int) -> (batch: MacControlBatch, queue: MacControlQueue) {
-        (MacControlBatch(seq: sent + 1, atMs: atMs, events: []), MacControlQueue(waiting: waiting, sent: sent + 1, done: done, typed: typed))
+        (
+            MacControlBatch(seq: sent + 1, atMs: atMs, events: []),
+            MacControlQueue(waiting: waiting, sent: sent + 1, done: done, typed: typed, typingBlocked: typingBlocked)
+        )
     }
 
     public func hearing(done seq: Int) -> MacControlQueue {
-        MacControlQueue(waiting: waiting, sent: sent, done: min(max(done, seq), sent), typed: typed.filter { $0.key > seq })
+        MacControlQueue(
+            waiting: waiting, sent: sent, done: min(max(done, seq), sent), typed: typed.filter { $0.key > seq }, typingBlocked: typingBlocked)
     }
 
     /// A new connection: nothing of before is sent again, as the screen has changed since, and the count goes on.
     public func reconnected(appliedSeq: Int) -> MacControlQueue {
         let last: Int = max(sent, appliedSeq)
-        return MacControlQueue(waiting: [], sent: last, done: last, typed: [:])
+        return MacControlQueue(waiting: [], sent: last, done: last, typed: [:], typingBlocked: typingBlocked)
     }
 }
 

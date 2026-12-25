@@ -3683,13 +3683,13 @@
         }
       }
     },
-    "Another window took the keyboard, so typing stopped.": {
+    "Another window took the keyboard. Click where the text should go.": {
       "comment": "Using the Mac: the keyboard focus moved while text was typed",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Başka bir pencere öne geçti, yazma durdu."
+            "value": "Başka bir pencere öne geçti. Yazının gideceği yere tıkla."
           }
         }
       }
@@ -26618,13 +26618,13 @@
         }
       }
     },
-    "The keyboard is not where those words went, so nothing was corrected.": {
+    "The keyboard is somewhere else now. Click where the text should go.": {
       "comment": "Using the Mac or a page: a dictated correction was left out because another window or field has the keyboard",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klavye artık o sözlerin yazıldığı yerde değil, bu yüzden hiçbir şey düzeltilmedi."
+            "value": "Klavye artık başka bir yerde. Yazının gideceği yere tıkla."
           }
         }
       }

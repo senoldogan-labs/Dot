@@ -66,6 +66,23 @@ final class MacControlTests: XCTestCase {
         XCTAssertEqual(MacControlQueue().reconnected(appliedSeq: 90).adding([.move(here)]).next(atMs: 3)?.batch.seq, 91)
     }
 
+    /// Item 4210: a Return typed after a correction the Mac refused went to whatever had the keyboard.
+    func testAfterRefusedWordsNothingIsTypedUntilAPressAndWhatIsTypedBehindItGoes() throws {
+        let up = MacControlEvent.up(here, button: .left, clicks: 1, modifiers: [])
+        let down = MacControlEvent.down(here, button: .left, clicks: 1, modifiers: [])
+        let first = try XCTUnwrap(MacControlQueue().adding([.text("first")]).next(atMs: 1)).queue
+        let refused = first.adding([.correct(erased: 1, text: "x"), .move(here), .key("return"), down, up]).hearing(refusal: .wordsElsewhere)
+        XCTAssertEqual(refused.waiting, [.move(here), up], "a held button is still let go")
+        XCTAssertEqual(refused.unanswered, first.unanswered)
+        XCTAssertEqual(refused.patienceMs, first.patienceMs)
+        let typed = refused.adding([.text("lost"), .key("return")])
+        XCTAssertEqual(typed.waiting, refused.waiting)
+        XCTAssertTrue(typed.typingBlocked && typed.hearing(done: 1).typingBlocked && typed.reconnected(appliedSeq: 1).typingBlocked)
+        let pressed = typed.adding([down, up, .text("new")])
+        XCTAssertEqual(pressed.waiting, [.move(here), up, down, up, .text("new")])
+        XCTAssertFalse(pressed.typingBlocked || pressed.hearing(refusal: .late).typingBlocked)
+    }
+
     func testTextIsCutBetweenCharactersAndByTheMacsOwnCount() {
         let family: String = "👨‍👩‍👧‍👦"
         let events: [MacControlEvent] = macTextEvents(String(repeating: family, count: 100))

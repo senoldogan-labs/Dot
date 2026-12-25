@@ -646,6 +646,7 @@ public func chatPhase(of view: ThreadView?) -> ChatPhase {
     guard let view else { return .idle }
     let stopped: Set<String> = Set(view.runs.filter(stoppedRun).map(\.id))
     if view.asks.contains(where: { !stopped.contains($0.runId) }) { return .waitingOnYou }
+    if workingTaskWaitsForOwner(in: view) { return .waitingOnYou }
     let own: [RunRecord] = ownRuns(of: view)
     guard let newest: RunRecord = own.max(by: { $0.createdAt < $1.createdAt }) else { return .idle }
     switch newest.status {

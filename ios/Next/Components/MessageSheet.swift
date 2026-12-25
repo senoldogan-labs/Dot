@@ -101,7 +101,7 @@ struct OwnerMessageActions: ViewModifier {
 
     private var view: ThreadView? { model.chat(thread)?.view }
     private var run: RunRecord? { runOfOwnerMessage(item).flatMap { id in view?.runs.first { $0.id == id } } }
-    private var working: Bool { view?.runs.contains { $0.isActive } ?? false }
+    private var working: Bool { run.map { model.chat(thread)?.rewindWaits(for: $0) ?? false } ?? false }
 
     func body(content: Content) -> some View {
         content

@@ -4438,7 +4438,8 @@ class BrowserSession:
         thread.last_used = time.monotonic()
         if not corrected:
             raise RunConflict(
-                "nothing was corrected: the field those words went to does not have the keyboard any more",
+                "nothing was corrected: the field those words went to does not have the keyboard any more;"
+                " click before typing again",
                 {"thread_id": thread_id},
             )
         return InputResult(accepted=len(events), url=tab.page.url, width=viewport.width, height=viewport.height)
