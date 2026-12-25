@@ -284,6 +284,7 @@ struct ActivityHome: View {
                     line: [briefLine(brief), brief.enabled ? brief.nextLocal.map { String(localized: "Next \($0)", comment: "Brief: when it is written next") } : nil]
                         .compactMap { $0 }.joined(separator: " · "),
                     isOn: Binding(get: { brief.enabled }, set: { on in Task { await setBrief(brief, on) } }),
+                    experimental: true,
                     tap: { if brief.scheduleId != nil || brief.lastRunId != nil { briefActions = true } else { retimed = .brief(brief) } }
                 )
                 .confirmationDialog(String(localized: "Morning brief", comment: "Activity: the brief Dot writes each morning"), isPresented: $briefActions) {
@@ -301,6 +302,7 @@ struct ActivityHome: View {
                 SwitchItem(
                     symbol: "moon", title: String(localized: "Evening check-in", comment: "Activity: what Dot writes at the end of the day"), line: checkinLine(checkin),
                     isOn: Binding(get: { checkin.enabled }, set: { on in Task { await setCheckin(checkin, on) } }),
+                    experimental: true,
                     tap: { if checkin.lastRunId != nil { checkinActions = true } else { retimed = .checkin(checkin) } }
                 )
                 .confirmationDialog(String(localized: "Evening check-in", comment: "Activity: what Dot writes at the end of the day"), isPresented: $checkinActions) {
@@ -586,6 +588,8 @@ struct SwitchItem: View {
     let title: String
     let line: String
     @Binding var isOn: Bool
+    /// Whether `docs/maturity.md` says the feature is unproven.
+    let experimental: Bool
     let tap: (() -> Void)?
     @Environment(\.listDensity) private var density: ListDensity
 
@@ -597,6 +601,7 @@ struct SwitchItem: View {
                     Symbol(name: symbol, context: .row).foregroundStyle(Tone.text).frame(minWidth: Metric.iconSlot)
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         Text(title).textRole(.body).foregroundStyle(Tone.text)
+                        if experimental { ExperimentalBadge() }
                         Text(line).textRole(.footnote).foregroundStyle(Tone.secondary).multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)
@@ -606,7 +611,7 @@ struct SwitchItem: View {
             .buttonStyle(.plain)
             // Not `disabled`: a row with nothing to offer keeps its full ink, it only takes no tap.
             .allowsHitTesting(tap != nil)
-            .accessibilityLabel(Text(verbatim: "\(title), \(line)"))
+            .accessibilityLabel(Text(verbatim: [title, experimental ? ExperimentalBadge.label : nil, line].compactMap { $0 }.joined(separator: ", ")))
             // The style draws its label itself: an empty one, the row's title being VoiceOver's.
             Toggle(isOn: $isOn) { EmptyView() }.toggleStyle(InkSwitchStyle()).fixedSize()
                 .accessibilityLabel(title)

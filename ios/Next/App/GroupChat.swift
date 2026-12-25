@@ -88,7 +88,7 @@ struct GroupChatScreen: View {
                 thread: thread, initialPanel: nil, editsFirstQueued: false, find: thread == route.thread ? route.find : nil,
                 arrivesAt: thread == route.thread ? route.task : nil)
                 .id(model.startedChats.first { $0.value == thread }?.key ?? thread)
-                // The team's chats, behind the Chats button of the composer, as a bot's are (item 2722).
+                // The team's chats, behind Chats in the header's menu, as a bot's are (items 2722 and 4163).
                 .environment(
                     \.chatSwitch,
                     ChatSwitch(

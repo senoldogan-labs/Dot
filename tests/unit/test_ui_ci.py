@@ -107,6 +107,7 @@ def test_rebalanced_batch_and_whole_routes_keep_every_previous_selector_once() -
                 "AccessibilityAuditUITests",
                 "ChoiceCardUITests",
                 "InspectorSheetUITests",
+                "KeyboardShortcutsUITests",
                 "GlobalSettingsUITests",
                 "ReachSettingsUITests",
                 "SettingsDesignUITests",

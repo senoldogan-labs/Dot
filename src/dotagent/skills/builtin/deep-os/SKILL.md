@@ -62,7 +62,7 @@ asks first (ask mode does; yolo and free mode go on), as for any other step.
 | A new note | `osascript -e 'tell application "Notes" to make new note with properties {name:"Title", body:"text"}'`. | Write |
 | Contacts | `osascript -e 'tell application "Contacts" to get name of every person'`; one person's mail with `get value of every email of person "Anna"`. (Dot's `vault_contacts` is the saved form details, not this address book.) | Read |
 | A new contact | `osascript -e 'tell application "Contacts" to make new person with properties {first name:"Anna", last name:"Yılmaz"}'`. | Write |
-| Messages history | Read-only from its database: `sqlite3 ~/Library/Messages/chat.db 'select text from message where text is not null order by date desc limit 5;'`. It needs the same Full Disk Access `code_fetch` does; a permission prompt is the owner's to answer. Never write to it, delete from it or send from it. | Read |
+| Messages history | Read-only from its database: `sqlite3 ~/Library/Messages/chat.db 'select text from message where text is not null order by date desc limit 5;'`. It needs the same Full Disk Access `code_fetch` does; a permission prompt is the owner's to answer. With the shell's sandbox on, the folder is closed to a command outside yolo and free mode, and in a run nobody started by hand (`[policy] sealed_paths`). Never write to it, delete from it or send from it. | Read |
 | Shortcuts | `shortcuts list` names them; `shortcuts run "Name"` runs one. | Read to list, Write to run |
 | Spotlight, and pictures | `mdfind "words"`; `mdfind -onlyin ~/Documents "plan"`; pictures with `mdfind -onlyin ~/Pictures 'kMDItemKind == "Image"'`. | Read |
 

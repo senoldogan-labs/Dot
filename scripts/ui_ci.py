@@ -102,6 +102,7 @@ IOS_CLASS_PARTS: dict[str, tuple[str, ...]] = {
     "AccessibilityAuditUITests": ("chat-detail",),
     "ChoiceCardUITests": ("chat-detail",),
     "InspectorSheetUITests": ("chat-detail",),
+    "KeyboardShortcutsUITests": ("chat-detail",),
     "GlobalSettingsUITests": ("settings-detail",),
     "ReachSettingsUITests": ("settings-detail",),
     "SettingsDesignUITests": ("settings-detail",),

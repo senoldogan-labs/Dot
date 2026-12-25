@@ -6,9 +6,9 @@ and succeeded, or by the owner trying it, or by a live check on the owner's Mac 
 fed something real, such as a file that changed, which its How says. A row with no such proof says **unproven**, with
 what is known.
 
-**Experimental (Deneysel).** Every feature whose row says unproven is experimental and labelled so on its row, its page
-and the screens that offer it, with Dot Next's `ExperimentalBadge`, which no test checks yet
-(`tests/unit/test_maturity_experimental.py` checks the row and the page together). None is removed or hidden.
+**Experimental (Deneysel).** Every feature whose row says unproven is experimental and labelled so on its row, on its page
+under `docs/` and in Dot Next, with `ExperimentalBadge`, where the owner switches it on, connects it or sees its card,
+which no test checks yet (`tests/unit/test_maturity_experimental.py` checks the row and the page together). None is removed or hidden.
 
 ## What is proven
 

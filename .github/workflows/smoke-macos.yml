@@ -144,6 +144,9 @@ jobs:
             exit 0
           fi
           echo "the smoke tests failed once; running the failed ones again. A second failure fails this job."
+          # Named on the run's page: a test that fails once and then passes is a fault too.
+          failed="$RUNNER_TEMP/pytest-cache/v/cache/lastfailed"
+          [[ ! -f "$failed" ]] || jq -r 'keys[] | "::warning title=Failed once::" + .' "$failed"
           rm -rf "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
           mkdir -p "$DOT_HOME" "$DOT_LOG_DIR" "$DOT_CHROME_DIR"
           run_all --last-failed --last-failed-no-failures all

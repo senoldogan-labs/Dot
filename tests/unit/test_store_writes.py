@@ -190,6 +190,27 @@ async def test_a_note_added_once_after_a_locked_commit_is_the_one_stored(
         await store.close()
 
 
+async def test_the_database_is_compacted_after_the_write_under_way(tmp_path: Path) -> None:
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    try:
+        holding: asyncio.Event = asyncio.Event()
+        release: asyncio.Event = asyncio.Event()
+
+        async def statements() -> None:
+            holding.set()
+            await release.wait()
+
+        writing: asyncio.Task[None] = asyncio.create_task(store._unit(statements))
+        await holding.wait()
+        compacting: asyncio.Task[None] = asyncio.create_task(store.compact())
+        await asyncio.sleep(0.05)
+        release.set()
+        await writing
+        await compacting
+    finally:
+        await store.close()
+
+
 async def test_a_read_of_a_history_waits_for_the_replacement_under_way_and_never_finds_it_empty(
     tmp_path: Path,
 ) -> None:

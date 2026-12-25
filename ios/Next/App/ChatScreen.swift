@@ -1948,7 +1948,7 @@ struct ChatScreen: View {
     }
 
     /// Opens a sibling chat of this one in place (the chat New chat from here made, or the one this chat was started from,
-    /// item 2864), as a chat of the bot's is chosen from its Chats button: on the owner's screen in place, from a pushed
+    /// item 2864), as a chat of the bot's is chosen from its Chats: on the owner's screen in place, from a pushed
     /// task or a helper's sheet back to that screen first (item 3596); where this chat has no such switch it says
     /// `elsewhere`, when there is a line to say.
     private func openChat(_ other: String, elsewhere: String?) {
@@ -2237,7 +2237,7 @@ struct ChatScreen: View {
                                     finished: chat?.runs[run.id]?.finishedEvent, parentRunId: run.parentRunId))
     }
 
-    /// What the Chats button counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner
+    /// What Chats counts (items 2722 and 3596): how many of the owner's other chats work, wait on the owner
     /// or are unread, by the one rule (`chatsEntryCount`) from the owner, a bot or a group; `nil` away from the owner's
     /// screen and its pushed task and helper chats, or while the owner has no other chat to go to.
     private var chatsAttention: Int? {

@@ -10,7 +10,12 @@ import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FIXTURE_CLASSES = {
-    "chat-detail": {"AccessibilityAuditUITests", "ChoiceCardUITests", "InspectorSheetUITests"},
+    "chat-detail": {
+        "AccessibilityAuditUITests",
+        "ChoiceCardUITests",
+        "InspectorSheetUITests",
+        "KeyboardShortcutsUITests",
+    },
     "settings-detail": {
         "GlobalSettingsUITests",
         "ReachSettingsUITests",

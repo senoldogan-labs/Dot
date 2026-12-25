@@ -36,7 +36,8 @@ How Dot Next looks and behaves. [Phone](phone.md) has each screen, and the value
 
 - Text takes a role, not a size of its own: `textRole(_:)` or `dotRole(_:)` (`Typography.swift`).
 - Spacing takes `Space` and corners take `Radius`, drawn continuous (`Tokens.swift`).
-- What answers a tap is at least 44 pt (`Metric.hit`).
+- What answers a tap is at least 44 pt (`Metric.hit`); only the rows of a chat's work log answer over their whole line on
+  30 pt (`Metric.stepRow`, item 4036).
 - Motion uses `MotionToken` and stops under Reduce Motion (`Motion.swift`). A message that arrives after the chat
   has opened rises into the stream on a soft spring; Reduce Motion shows it at once (item 4127).
 

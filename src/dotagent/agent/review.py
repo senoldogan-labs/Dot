@@ -4,9 +4,8 @@ The reviewer answers the questions the policy raises in place of the user (``app
 user's own instructions plainly cover, refuses what they do not and passes on what it cannot tell. The goal checker
 (goal mode) compares the end of a run with its goal and accepts it, sends the run back to work or ends it as blocked.
 The progress consultant (the third rung of the stall ladder) is shown a run that is not getting anywhere and says what
-is going wrong and what to try instead. The lesson writer is shown a run that reached its goal after something went
-wrong on the way and says what a later run could do right from the start (see :mod:`dotagent.agent.lessons`). The rule
-drafter turns a sentence of the owner into the parts of a rule (see :mod:`dotagent.policy.drafting`).
+is going wrong and what to try instead. The rule drafter turns a sentence of the owner into the parts of a rule (see
+:mod:`dotagent.policy.drafting`).
 
 Each judgement is one call to the main model with a single tool whose arguments are the verdict.
 A reply that is not a valid verdict is asked for once more and the second failure is raised: a reviewer that cannot

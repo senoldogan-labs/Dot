@@ -110,6 +110,11 @@ def test_an_expiry_is_read_as_a_month_and_a_year(written: str, month: int, year:
     assert render_expiry(expiry) == f"{month:02d}/{year % 100:02d}"
 
 
+@pytest.mark.parametrize("written", ["", "13/29", "00/29", "8", "08/2", "ab/cd", "08/29/30", "2029/08"])
+def test_an_expiry_that_is_no_month_and_year_is_not_read(written: str) -> None:
+    assert parse_expiry(written) is None
+
+
 def test_a_card_is_good_to_the_end_of_its_month_and_not_beyond_a_card_s_years() -> None:
     today: date = date(2026, 10, 24)
     assert expiry_problem("10/26", today) is None
