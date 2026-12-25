@@ -135,6 +135,20 @@ extension DaemonAPI {
         }
         try await saveFileTransfer(route: parts.path, query: parts.queryItems ?? [], to: destination, limit: limit)
     }
+
+    /// The gallery file that is downloaded from `url` as the PDF it prints as (`printedFile`, item 4271).
+    public func printedGalleryFile(_ url: String) async throws(DaemonRequestError) -> Data {
+        guard let query = printedAddress(ofDownload: url) else {
+            throw .undecodable(path: "/api/threads/gallery", detail: "invalid gallery file address")
+        }
+        return try await printedPages(query)
+    }
+}
+
+/// What names the file of the download address `value` to the route that prints it; `nil` for any other address.
+func printedAddress(ofDownload value: String) -> [URLQueryItem]? {
+    guard let parts = galleryDownloadAddress(value), parts.path == "/api/files/download" else { return nil }
+    return parts.queryItems
 }
 
 func galleryDownloadAddress(_ value: String) -> URLComponents? {

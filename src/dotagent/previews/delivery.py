@@ -71,6 +71,15 @@ def download_name(name: str) -> dict[str, str]:
     return {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"}
 
 
+def asset_bytes(asset: GalleryAsset, workspace: Path, image_dir: Path, limit: int) -> bytes:
+    """The bytes of ``asset``, read from the checked file; ``InvalidValueError`` for one longer than ``limit``."""
+    with _open_file(Path(asset.path), workspace, image_dir, generated=asset.generated) as file:
+        data: bytes = file.read(limit + 1)
+    if len(data) > limit:
+        raise InvalidValueError("This file is too large to show here.", {"limit": limit})
+    return data
+
+
 def serve_asset(asset: GalleryAsset, workspace: Path, image_dir: Path, *, inline: bool = False) -> StreamingResponse:
     file = _open_file(Path(asset.path), workspace, image_dir, generated=asset.generated)
     media = "application/octet-stream"

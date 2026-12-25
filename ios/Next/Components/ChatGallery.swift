@@ -1,5 +1,6 @@
 import DotEngine
 import ImageIO
+import PDFKit
 import Photos
 import QuickLook
 import SwiftUI
@@ -367,17 +368,39 @@ func opensInQuickLook(_ name: String) -> Bool {
     return kinds.contains((name as NSString).pathExtension.lowercased())
 }
 
+/// Whether the Mac draws a file of this name for the phone (item 4271): a Word document and a presentation, which iOS
+/// draws without their borders, column widths, colours and fonts. A workbook stays in Quick Look, which scrolls a sheet
+/// whole where paper would cut it. Pure.
+func printsOnMac(_ name: String) -> Bool {
+    ["docx", "pptx"].contains((name as NSString).pathExtension.lowercased())
+}
+
+/// The pages of the file `name` as the Mac prints them (`read`); `nil` for a kind it does not print and when it made
+/// none (no LibreOffice there, or an older Dot): Quick Look then draws the file itself.
+@MainActor func printedPages(of name: String, read: () async throws(DaemonRequestError) -> Data) async -> PDFDocument? {
+    guard printsOnMac(name) else { return nil }
+    do throws(DaemonRequestError) {
+        return PDFDocument(data: try await read())
+    } catch {
+        answersLogger.info("a document is drawn by the phone, not the Mac error=\(String(describing: error), privacy: .public)")
+        return nil
+    }
+}
+
 /// Quick Look reads only a bounded temporary copy from the gallery's scoped file URL.
 private struct GalleryFilePreview: View {
     let item: GalleryItem
     let close: () -> Void
     @Environment(AppModel.self) private var model: AppModel
     @State private var kept: URL?
+    @State private var pages: PDFDocument?
     @State private var failure: String?
 
     var body: some View {
         Group {
-            if let kept {
+            if let pages {
+                PDFPages(document: pages)
+            } else if let kept {
                 GalleryQuickLook(file: kept)
             } else if let failure {
                 Text(verbatim: failure)
@@ -393,6 +416,12 @@ private struct GalleryFilePreview: View {
                 return
             }
             let epoch = model.galleryEpoch
+            let printed = await printedPages(of: item.name) { () async throws(DaemonRequestError) in try await api.printedGalleryFile(address) }
+            guard !Task.isCancelled, epoch == model.galleryEpoch else { return }
+            if let printed {
+                pages = printed
+                return
+            }
             let file = galleryDestination(item.name)
             defer { if kept != file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
             do throws(MediaSaveFailure) {

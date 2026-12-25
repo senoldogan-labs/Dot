@@ -41,7 +41,9 @@ from dotagent.core.types import JsonObject
 from dotagent.desktop import perms
 from dotagent.desktop.perms import PANE_TITLES, Pane, check_permissions, responsible_program
 from dotagent.desktop.types import Permissions
+from dotagent.help.apps import APP_ROOTS
 from dotagent.llm.types import ChatProvider, ImageData, Message
+from dotagent.previews.printed import office_program
 from dotagent.runtime import Runtime, build_runtime, close_runtime
 from dotagent.scheduler.told import SCHEDULES_CHANGED_EVENT
 from dotagent.server import bodylimit, routes_browser, routes_connections, routes_runs, routes_system
@@ -1736,6 +1738,24 @@ async def test_a_document_the_panel_draws_downloads_by_path_and_no_other_kind_do
     assert (mixed.status_code, mixed.json()["message"]) == (422, "Choose one file or one item in this chat.")
     neither: httpx.Response = await live.get("/api/files/download")
     assert (neither.status_code, neither.json()["message"]) == (422, "Choose one file or one item in this chat.")
+
+
+async def test_a_document_prints_by_path_and_other_files_do_not(live: httpx.AsyncClient, runtime: Runtime) -> None:
+    """Item 4271: the PDF where LibreOffice is installed, and why there is none where it is not."""
+    folder: Path = runtime.workspace / "reports"
+    await asyncio.to_thread(folder.mkdir, exist_ok=True)
+    for name in ("offer.docx", "sums.xlsx"):
+        await asyncio.to_thread((folder / name).write_bytes, tiny_office(name, "Kapsam"))
+
+    printed: httpx.Response = await live.get("/api/files/printed", params={"path": "reports/offer.docx"})
+    if office_program(APP_ROOTS) is None:
+        assert (printed.status_code, "LibreOffice" in printed.json()["message"]) == (422, True), printed.text
+    else:
+        assert (printed.status_code, printed.content[:5]) == (200, b"%PDF-"), printed.text
+    sheet: httpx.Response = await live.get("/api/files/printed", params={"path": "reports/sums.xlsx"})
+    assert (sheet.status_code, sheet.json()["message"]) == (422, "the file is no document that prints as it looks")
+    outside: httpx.Response = await live.get("/api/files/printed", params={"path": "/etc/hosts"})
+    assert (outside.status_code, outside.json()["message"]) == (422, "the file is outside your home folder")
 
 
 async def test_a_video_is_sent_as_the_raw_body_and_kept_where_the_json_upload_keeps_it(

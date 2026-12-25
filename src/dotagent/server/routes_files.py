@@ -1,11 +1,11 @@
 """The files the panel beside a chat shows (``dotagent.previews``): what it shows of a file named by its path or of an
-attachment, a PDF's pages and an image as pictures, a video or a sound in ranges for a player, a document
-opened in its application on the Mac and a file shown in the Finder. Every route finds its
-file with ``located_file``, so none reaches a file outside the places the panel shows. A route given the ``thread``
-the file was named in first matches a bare or relative name against the paths that chat's runs wrote or read and the
-folders its commands ran in or named, so a file made outside the workspace opens by its bare name; no thread, the
-workspace search as before (item 3307). The phone asks which of the names in a chat it can show before it draws them
-as files (item 4037)."""
+attachment, a PDF's pages and an image as pictures, a video or a sound in ranges for a player, a Word document or a
+presentation as the PDF it prints as, a document opened in its application on the Mac and a file shown in the Finder.
+Every route finds its file with ``located_file``, so none reaches a file outside the places the panel shows. A route
+given the ``thread`` the file was named in first matches a bare or relative name against the paths that chat's runs
+wrote or read and the folders its commands ran in or named, so a file made outside the workspace opens by its bare
+name; no thread, the workspace search as before (item 3307). The phone asks which of the names in a chat it can show
+before it draws them as files (item 4037)."""
 
 import asyncio
 import mimetypes
@@ -22,8 +22,9 @@ from dotagent.agent.attachments import StoredAttachment, load_attachment
 from dotagent.core.errors import InvalidValueError, NotFoundError
 from dotagent.core.paths import agent_folder
 from dotagent.core.types import FrozenModel
+from dotagent.help.apps import APP_ROOTS
 from dotagent.policy.paths import expand_path
-from dotagent.previews.delivery import download_name, serve_asset, serve_thumbnail
+from dotagent.previews.delivery import asset_bytes, download_name, serve_asset, serve_thumbnail
 from dotagent.previews.paths import (
     HEAD_BYTES,
     ShownKind,
@@ -36,7 +37,8 @@ from dotagent.previews.paths import (
     shown_kind,
 )
 from dotagent.previews.pdfpages import page_png
-from dotagent.previews.shown import ShownFile, shown_file
+from dotagent.previews.printed import OfficePrinter
+from dotagent.previews.shown import MAX_OFFICE_BYTES, ShownFile, shown_file
 from dotagent.server.context import ServerContext
 from dotagent.server.gallery import Gallery
 from dotagent.store.db import FileCall, Store
@@ -96,6 +98,8 @@ class GalleryFiles:
     gallery: Gallery
     image_at_path: Callable[[str, str | None], Awaitable[FileResponse]]
     drawn_at_path: Callable[[str, str | None], Awaitable[FileResponse]]
+    asset_at_path: Callable[[str, str | None], Awaitable[GalleryAsset]]
+    printer: OfficePrinter
 
     async def image(
         self,
@@ -142,6 +146,35 @@ class GalleryFiles:
             )
         asset, _, _ = await self.gallery.describe(record)
         return await asyncio.to_thread(serve_asset, asset, self.gallery.workspace, self.gallery.store.image_dir)
+
+    async def printed(
+        self,
+        path: str | None = None,
+        thread_id: str | None = None,
+        item_id: str | None = None,
+        thread: str | None = None,
+    ) -> Response:
+        """A Word document or a presentation as the PDF it prints as (item 4271), named as ``download`` names it. The
+        phone shows it in place of its own drawing of the file; 422 when this Mac cannot make one."""
+        if path is not None and thread_id is None and item_id is None:
+            asset: GalleryAsset = await self.asset_at_path(path, thread)
+        elif path is None and thread is None and thread_id is not None and item_id is not None:
+            asset, _, _ = await self.gallery.describe(await self.gallery.find(thread_id, item_id))
+        else:
+            raise InvalidValueError("Choose one file or one item in this chat.", {})
+        data: bytes = await asyncio.to_thread(
+            asset_bytes, asset, self.gallery.workspace, self.gallery.store.image_dir, MAX_OFFICE_BYTES
+        )
+        pdf: bytes = await self.printer.printed(Path(asset.name).suffix.lower(), _printable(asset.name, data))
+        return Response(pdf, media_type="application/pdf", headers=download_name(f"{Path(asset.name).stem}.pdf"))
+
+
+def _printable(name: str, data: bytes) -> bytes:
+    """``data``, the bytes of the file ``name``, when it is a kind that prints as it looks. A workbook is none: its
+    sheets are cut into pages, and Quick Look scrolls them whole."""
+    if shown_kind(Path(name), data[:HEAD_BYTES]) not in ("document", "presentation"):
+        raise InvalidValueError("the file is no document that prints as it looks", {"name": name})
+    return data
 
 
 def _located(home: Path, workspace: Path, raw: str) -> Path:
@@ -265,6 +298,13 @@ async def _drawn_at_path(
     return FileResponse(found, media_type="application/octet-stream", headers=download_name(found.name))
 
 
+async def _asset_at_path(
+    home: Path, workspace: Path, path: str, store: Store | None = None, thread: str | None = None
+) -> GalleryAsset:
+    found: Path = await _located_named(store, home, workspace, thread, path)
+    return GalleryAsset(path=str(found), name=found.name, kind="file")
+
+
 async def _attachment_image(home: Path, workspace: Path, attachment_id: str) -> FileResponse:
     stored: StoredAttachment = await _attachment(workspace, attachment_id)
     return await _image_at_path(home, workspace, str(stored.path))
@@ -338,6 +378,7 @@ def _register_gallery_routes(router: APIRouter, gallery_files: GalleryFiles) -> 
     router.add_api_route("/files/image", gallery_files.image, methods=["GET"])
     router.add_api_route("/files/thumbnail", gallery_files.thumbnail, methods=["GET"])
     router.add_api_route("/files/download", gallery_files.download, methods=["GET"])
+    router.add_api_route("/files/printed", gallery_files.printed, methods=["GET"])
 
 
 def _register_media_routes(router: APIRouter, store: Store, home: Path, workspace: Path) -> None:
@@ -395,6 +436,8 @@ def files_router(ctx: ServerContext) -> APIRouter:
             gallery,
             lambda path, thread: _image_at_path(home, workspace, path, store, thread),
             lambda path, thread: _drawn_at_path(home, workspace, path, store, thread),
+            lambda path, thread: _asset_at_path(home, workspace, path, store, thread),
+            OfficePrinter(APP_ROOTS, home),
         ),
     )
     _register_media_routes(router, store, home, workspace)
