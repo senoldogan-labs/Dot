@@ -260,6 +260,88 @@ _RISKS: list[tuple[str, str]] = [
     ("exec 3<<<'true'; { sh; } <&3", "low"),
     ("exec {fd}<<<'true'; sh <&$fd", "low"),
     (". ./x.sh", "low"),
+    # Item 4182: a name in single quotes that stand inside double quotes is filled in by the outer shell before
+    # the inner one reads the quotes, braced or not, through every way a line is handed to another shell.
+    ("sh -c \"rm -rf '${HOME}/Documents'\"", "high"),
+    ("sh -c \"rm -rf '$HOME/Documents'\"", "high"),
+    ("sh -c \"tee '${HOME}/x'\"", "medium"),
+    ("sh -c \"tee '$HOME/x'\"", "medium"),
+    ("sh -c \"find '${HOME}' -delete\"", "high"),
+    ("sh -c \"find '$HOME' -delete\"", "high"),
+    ("echo \"rm -rf '${HOME}/Documents'\" | sh", "high"),
+    ("echo \"rm -rf '$HOME/Documents'\" | sh", "high"),
+    ("sh <<E\nrm -rf '${HOME}/Documents'\nE", "high"),
+    ("sh <<E\nrm -rf '$HOME/Documents'\nE", "high"),
+    ("sh <<<\"rm -rf '${HOME}/Documents'\"", "high"),
+    ("sh <<<\"rm -rf '$HOME/Documents'\"", "high"),
+    ('sh -c "sh -c \\"rm -rf \'${HOME}/Documents\'\\""', "high"),
+    ('sh -c "sh -c \\"rm -rf \'$HOME/Documents\'\\""', "high"),
+    ("echo x | xargs -I{} sh -c \"rm -rf '${HOME}/{}'\"", "high"),
+    ("echo x | xargs -I{} sh -c \"rm -rf '$HOME/{}'\"", "high"),
+    ("env sh -c \"rm -rf '${HOME}/Documents'\"", "high"),
+    ("env sh -c \"rm -rf '$HOME/Documents'\"", "high"),
+    ("find . -exec sh -c \"rm -rf '${HOME}/Documents'\" \\;", "high"),
+    ("find . -exec sh -c \"rm -rf '$HOME/Documents'\" \\;", "high"),
+    ("trap \"rm -rf '${HOME}/Documents'\" EXIT", "high"),
+    ("trap \"rm -rf '$HOME/Documents'\" EXIT", "high"),
+    ("x=~; sh -c \"rm -rf '${x}/Documents'\"", "high"),
+    ("x=~; sh -c \"rm -rf '$x/Documents'\"", "high"),
+    ("sh -c \"rm -rf '${x}/Documents'\"", "high"),
+    ("sh -c \"rm -rf '$x/Documents'\"", "high"),
+    ('x="rm -rf \'${HOME}/Documents\'"; eval "$x"', "high"),
+    ('x="rm -rf \'${HOME}/Documents\'"; sh -c "$x"', "high"),
+    ("eval \"cd '${HOME}'\"; rm -rf Documents", "high"),
+    # The honest neighbours keep the risk they had: the inner shell's own quotes, a quoted here-document's
+    # body, an escaped dollar, and a value the line set inside the workspace.
+    ("sh -c 'echo \"${x}\"'", "safe"),
+    ("awk '{print $1}' f", "safe"),
+    ("sh -c \"awk '{print \\$1}' f\"", "safe"),
+    ("grep '$x' f", "safe"),
+    ("bash -c \"cd sub && ls '$PWD'\"", "safe"),
+    ("sh <<'E'\nrm -rf '${HOME}/Documents'\nE", "low"),
+    ("sh -c \"rm -rf '\\${HOME}/Documents'\"", "low"),
+    ("rm -rf '${HOME}/Documents'", "low"),
+    ("d=sub; sh -c \"rm -rf '${d}/x'\"", "low"),
+    # The push review of item 4182: a quoted here-document's body read as code keeps its braced name, a
+    # here-document inside the handed line turns no quotes around, and a backtick the outer shell runs counts
+    # as a substitution does. The Dot folder the risk test passes is ``~/.dot``.
+    ('python3 <<\'E\'\nimport os\nopen(os.path.expandvars("${HOME}/.dot/config.toml"), "w")\nE', "high"),
+    ('python3 -c \'import os; open(os.path.expandvars("${HOME}/.dot/config.toml"), "w")\'', "high"),
+    ("node <<'E'\nrequire('fs').writeFileSync('${HOME}/.dot/config.toml', 'x')\nE", "high"),
+    ("osascript <<'E'\ndo shell script \"rm -rf ${HOME}/Documents\"\nE", "high"),
+    ("osascript <<'E'\ndisplay dialog \"${x}\"\nE", "high"),
+    ("sh -c \"cat <<E\nit's\nE\nrm -rf '${HOME}/Documents'\"", "high"),
+    ("sh <<E\nrm -rf '`echo $HOME`/Documents'\nE", "high"),
+    ("sh -c \"rm -rf '`echo $HOME`/Documents'\"", "high"),
+    ("osascript -e 'display dialog \"${x}\"'", "medium"),
+    ("cat <<'E'\nit's ${HOME}\nE", "safe"),
+    # The third round of item 4182: the handed line is judged as written first, and only then as the outer
+    # shell filled it in, so an escaped backtick is text, a body another language reads keeps its braced
+    # name, and a here-string's word is no here-document delimiter.
+    ("sh -c \"grep -c '\\`\\`\\`' README.md\"", "safe"),
+    ("sh -c \"grep '\\`' f\"", "safe"),
+    ("sh -c \"echo '\\`code\\`'\"", "safe"),
+    ("sh -c \"python3 <<'E'\nopen('${HOME}/.dot/config.toml', 'w')\nE\"", "high"),
+    ("sh -c \"xargs rm -rf <<<'${HOME}/Documents'\"", "high"),
+    ("sqlite3 <<'E'\n.shell rm -rf '${HOME}/Documents'\nE", "low"),
+    ("sqlite3 <<E\n.shell rm -rf '${HOME}/Documents'\nE", "high"),
+    # A backtick in single quotes the outer shell passes through untouched is text for the inner one too, and a
+    # body a shell reads one pipe later is rewritten as a shell's own is.
+    ("sh -c 'grep '\\''`rm -rf ~/Documents`'\\'' f'", "safe"),
+    ("x='grep '\\''`rm -rf ~/Documents`'\\'' f'; sh -c \"$x\"", "safe"),
+    ("sh -c \"cat <<'E' | sh\nrm -rf '${HOME}/Documents'\nE\"", "high"),
+    ("sh -c \"python3 <<<'__dot_document_0'; sh <<'E'\nrm -rf '${HOME}/Documents'\nE\"", "high"),
+    ("sh -c \"((a<<2)); python3 <<'P'; sh <<'E'\nprint(1)\nP\nrm -rf '${HOME}/Documents'\nE\"", "high"),
+    ("NULLCMD=sh; <<'E' <<F\ntrue\nE\nrm -rf '${HOME}/Documents'\nF", "high"),
+    # A backtick the line quotes stays a backtick for every reader of the word: a subscript that runs it, an unknown
+    # program's line, a script osascript reads, and what open is given.
+    ("printf -v 'a[`rm -rf ~/Documents`]' 1", "high"),
+    ('printf -v "a[\\`rm -rf ~/Documents\\`]" 1', "high"),
+    ("read 'a[`rm -rf ~/Documents`]'", "high"),
+    ("foo -c '`reboot`'", "high"),
+    ('osascript -l JavaScript -e \'const u=`//`; Application("Messages")["se"+"nd"]("hi",{to:"x"})\'', "high"),
+    ("osascript -e 'do shell script \"echo `date`\"'", "high"),
+    ("open '`x`'", "medium"),
 ]
 
 
@@ -397,5 +479,7 @@ def test_a_one_word_value_of_an_unknown_program_is_no_line(line: str, zsh_home: 
 
 @pytest.mark.parametrize(("line", "risk"), _RISKS)
 def test_a_line_is_judged_at_the_risk_it_runs_at(line: str, risk: str, zsh_home: _Home) -> None:
-    assessment: ShellAssessment = assess_shell(line, zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), ())
+    assessment: ShellAssessment = assess_shell(
+        line, zsh_home.workspace, zsh_home.workspace, (zsh_home.protected,), (zsh_home.home / ".dot",)
+    )
     assert assessment.risk == risk, f"{line!r}: {assessment.risk} {assessment.reasons}"
