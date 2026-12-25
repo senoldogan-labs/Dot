@@ -196,7 +196,13 @@ final class ReducerTests: XCTestCase {
             let brought: ThreadView = view(revision: 5, runs: [record("run_a", status: status, at: 1)], events: [step(7), step(8)], cut: true)
             return (ChatReducer.viewLoaded(open, view: brought, connection: connection).0, connection)
         }
-        XCTAssertEqual(first("done").0.cursors, ["run_a": 8])
+        var (late, open): (ChatProjection, Int) = first("done")
+        XCTAssertEqual(late.cursors, ["run_a": 8])
+        // Item 4252: it was at work when the stream opened, and had ended when the view was read.
+        late = ChatReducer.frame(late, .event(step(1)), connection: open).0
+        XCTAssertEqual(late.cursors, ["run_a": 1], "the stream does send it, so 2 to 6 have yet to come")
+        for id in 2...8 { late = ChatReducer.frame(late, .event(step(id)), connection: open).0 }
+        XCTAssertEqual(late.cursors, ["run_a": 8])
         var (chat, connection): (ChatProjection, Int) = first("running")
         XCTAssertEqual(chat.cursorQuery, "run_a:0", "the run is named, so the Mac sends it though it may have ended")
         let ended: ThreadView = view(revision: 6, runs: [record("run_a", status: "done", at: 1)], events: [step(12), step(13)], cut: true)
