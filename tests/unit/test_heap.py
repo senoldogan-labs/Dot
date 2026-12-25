@@ -1,12 +1,15 @@
 """The daemon starts itself again, once, with malloc's space-efficient mode (item 730) and with its objects in malloc
 (item 4161), and gives back what a busy hour took."""
 
+import asyncio
 import os
 import subprocess
 import sys
+import threading
 
 import pytest
 
+from dotagent import memory_watch
 from dotagent.core.heap import PYTHON_ALLOCATOR_ENV, SPACE_EFFICIENT_ENV, ensure_space_efficient_heap, heap_restart
 from dotagent.memory_watch import commonest_kinds, passed_step
 
@@ -97,3 +100,25 @@ def test_the_kinds_are_counted_when_the_footprint_passes_another_step() -> None:
     ]
     assert not passed_step(2050, 900, 1024)
     assert commonest_kinds(3).keys() >= {"builtins.function"} or len(commonest_kinds(3)) == 3
+
+
+async def test_the_loop_goes_on_while_the_kinds_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4219: the count of a grown daemon's objects held everything it was doing for half a second and more."""
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    gone_on: threading.Event = threading.Event()
+    counted: asyncio.Future[bool] = loop.create_future()
+
+    def counting(_most: int) -> dict[str, int]:
+        loop.call_soon_threadsafe(gone_on.set)
+        # Only the loop sets it: a count made on the loop would wait here in vain.
+        loop.call_soon_threadsafe(counted.set_result, gone_on.wait(5))
+        return {}
+
+    monkeypatch.setattr(memory_watch, "commonest_kinds", counting)
+    monkeypatch.setattr(memory_watch, "footprint_mb", lambda: 2 * memory_watch.STEP_MB)
+    watch: asyncio.Task[None] = asyncio.create_task(memory_watch.watch_memory())
+    try:
+        assert await counted
+    finally:
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)

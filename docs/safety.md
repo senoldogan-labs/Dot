@@ -567,9 +567,9 @@ yolo and free mode are what keep runs off those files.
    a word that is a word character to the engine: a letter, a mark, a decimal digit, a connector such as `_` or
    `‿`, a joiner) reads as "Commands that mention “git push”", or as its tool "that mentions" them, one of the
    letters of a word anywhere (no boundary at all) as "Commands that contain “ls”", or its tool "that contains"
-   them, and the drafter's pattern for a command a rule lets Dot run as "“git push”, run alone", the arguments plain
-   when they hold none of `;` `&` `|` `$` `<` `>` `(` `)` or a backtick, which chain a command to it, substitute one
-   into it or send it on. Any other pattern is shown whole, "Cannot be put in words:" and the pattern, for it is
+   them, and the drafter's pattern for a command a rule lets Dot run as "“git push”, run alone, with
+   other options too", such as `--force`, but for one that makes it run or delete something else (below) or holds `;`
+   `&` `|` `$` `<` `>` `(` `)` or a backtick, which chain a command to it, substitute one into it or send it on. Any other pattern is shown whole, "Cannot be put in words:" and the pattern, for it is
    more or less than words: a boundary at one end of a word only (it fits "git pushes" and not "digit push"), whole words in
    one alternative and the letters anywhere in another, a boundary beside a sign, a character that is not printed, a
    space that is not the plain one. A rule has its switch, its delete and its **Details**: the tool, the pattern and,

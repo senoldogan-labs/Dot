@@ -854,13 +854,13 @@
         }
       }
     },
-    "%@, run alone": {
-      "comment": "Rules: the commands named, run alone with plain arguments",
+    "%@, run alone, with other options too": {
+      "comment": "Rules: the commands named, run alone, whatever other options stand beside them",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tek başına çalışan %@"
+            "value": "Tek başına çalışan %@, başka seçeneklerle de"
           }
         }
       }

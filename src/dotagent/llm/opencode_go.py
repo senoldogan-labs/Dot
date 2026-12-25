@@ -296,9 +296,10 @@ def listed_go_model(entry: JsonObject) -> GoModel | None:
     toggle: bool = reasons and reasoning.get("toggle") is True
     inputs: list[JsonValue] = get_list(get_obj(entry, "modalities"), "input")
     cost: JsonObject = get_obj(get_obj(entry, "cost"), "text")
+    output: int = get_int(get_obj(entry, "limit"), "output")
     traits: ModelTraits = ModelTraits(
         vision=any(isinstance(item, str) and (item == "image" or item.startswith("image/")) for item in inputs),
-        max_output_tokens=get_int(get_obj(entry, "limit"), "output") or _ASSUMED_OUTPUT,
+        max_output_tokens=output if output > 0 else _ASSUMED_OUTPUT,
         efforts=efforts,
         reasoning=reasons,
         thinking_toggle=toggle,
@@ -314,7 +315,7 @@ def listed_go_model(entry: JsonObject) -> GoModel | None:
 
 def listed_catalog(listing: JsonObject) -> dict[str, GoModel]:
     """Go's list as Dot keeps it: the chat models it names on a route Dot speaks, by id. An answer without a
-    list of models in ``data`` is not one."""
+    list of models in ``data`` is not one, and neither is one with no model Dot can use (item 4219)."""
     entries: JsonValue = listing.get("data")
     if not isinstance(entries, list) or not entries:
         raise ProviderProtocolError(
@@ -327,6 +328,11 @@ def listed_catalog(listing: JsonObject) -> dict[str, GoModel]:
             listed: GoModel | None = listed_go_model(entry)
             if listed is not None:
                 found[get_str(entry, "id")] = listed
+    if not found:
+        raise ProviderProtocolError(
+            "Go's list of models names none Dot can use",
+            {"entries": len(entries), "data": str(entries)[:200]},
+        )
     return found
 
 

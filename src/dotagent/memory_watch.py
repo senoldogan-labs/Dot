@@ -50,7 +50,9 @@ def footprint_mb() -> int:
 
 
 def commonest_kinds(most: int) -> dict[str, int]:
-    """The kinds of object there are most of now, by the name of their class."""
+    """The kinds of object there are most of now, by the name of their class. Blocking, for a thread: the names are
+    made one by one in Python, so the interpreter lock changes hands every few ms meanwhile (a count of the types
+    alone, made in C, would keep it to the end)."""
     counted: Counter[str] = Counter(f"{type(one).__module__}.{type(one).__qualname__}" for one in gc.get_objects())
     return dict(counted.most_common(most))
 
@@ -67,6 +69,8 @@ async def watch_memory() -> None:
         now: int = footprint_mb()
         log.info("daemon_memory", footprint_mb=now)
         if passed_step(last, now, STEP_MB):
-            log.warning("daemon_memory_high", footprint_mb=now, objects=commonest_kinds(_KINDS))
+            # Off the loop: on it, a grown daemon answered nothing for half a second and more (item 4219).
+            kinds: dict[str, int] = await asyncio.to_thread(commonest_kinds, _KINDS)
+            log.warning("daemon_memory_high", footprint_mb=now, objects=kinds)
         last = now
         await asyncio.sleep(_EVERY_S)

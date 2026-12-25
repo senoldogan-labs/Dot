@@ -4,8 +4,10 @@ and writes no file. The command itself is fed in chunks here, as the managed she
 one real command runs on macOS, where the managed shell runs."""
 
 import asyncio
+import base64
 import dataclasses
 import errno
+import json
 import os
 import re
 import sys
@@ -15,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.parse import quote
 
 import pytest
 
@@ -22,6 +25,7 @@ from dotagent.agent import command_run
 from dotagent.agent.held_secrets import save_secret
 from dotagent.config import load_default_config
 from dotagent.core import held as held_files
+from dotagent.core.text import mask_cut_fragment
 from dotagent.desktop.remote_hold import RemoteHold
 from dotagent.policy.sandbox import NO_SEAL, SwitchedSandbox
 from dotagent.policy.types import ActionInfo
@@ -377,6 +381,67 @@ def test_a_secret_fragment_at_a_cut_edge_is_masked_in_what_is_shown(tmp_path: Pa
         "[exit 0]", f"start {secret[:30]}", f"{secret[-30:]} end", 123, tmp_path, False, 100_000, (secret,), ()
     )
     assert secret[:30] not in shown and secret[-30:] not in shown and shown.count("***") == 2
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        lambda secret: base64.b64encode(secret.encode()).decode(),
+        lambda secret: base64.urlsafe_b64encode(f"x{secret}".encode()).decode()[2:],
+        lambda secret: json.dumps(secret)[1:-1],
+        lambda secret: quote(secret, safe=""),
+        # Ways no list of forms holds, read back as in the whole: as Go writes JSON, HTML by numbers, every character.
+        lambda secret: secret.replace('"', "\\u0022").replace("+", "\\u002b"),
+        lambda secret: secret.replace('"', "&#34;").replace("+", "&#x2B;"),
+        lambda secret: "".join(f"%{ord(character):02X}" for character in secret),
+    ],
+    ids=["base64", "base64-inside", "json", "percent", "unicode", "entities", "every character"],
+)
+def test_an_encoded_secret_cut_at_an_edge_is_masked_as_a_raw_one_is(
+    tmp_path: Path, written: Callable[[str], str]
+) -> None:
+    """Item 4219: only the raw start or end of a secret was looked for at a cut, so all but one character of its
+    base64, its JSON or its address form stood in the result."""
+    form: str = written('Qw7z"X9kL/m2Np5 Rs8T+v3Wy6Ab1Cd4Ef7Gh0Jk')
+    head_part, tail_part = form[:-4], form[4:]  # past the padding base64 ends with
+    shown: str = shell._long_result(
+        "[exit 0]",
+        f"start {head_part}",
+        f"{tail_part} end",
+        123,
+        tmp_path,
+        False,
+        100_000,
+        ('Qw7z"X9kL/m2Np5 Rs8T+v3Wy6Ab1Cd4Ef7Gh0Jk',),
+        (),
+    )
+    assert shown == "[exit 0]\nstart ***\n[... 123 bytes omitted ...]\n*** end"
+
+
+@pytest.mark.parametrize("after", [" b", "; path=/", "&next=1", '","b":1'])
+@pytest.mark.parametrize(
+    "written",
+    [
+        r"Qw7z\u0026X9kLm2Np5Rs8T",
+        "Qw7z&#38;X9kLm2Np5Rs8T",
+        "Qw7z%26X9kLm2Np5Rs8T",
+        r"Qw7z\ud83d\ude00X9kLm2Np5Rs8T",
+        "Qw7z%F0%9F%98%80X9kLm2Np5Rs8T",
+    ],
+)
+def test_an_escape_the_cut_went_through_hides_no_piece_of_a_secret(written: str, after: str) -> None:
+    character: str = "\U0001f600" if "d83d" in written or "%F0" in written else "&"
+    secrets: tuple[str, ...] = (f"Qw7z{character}X9kLm2Np5Rs8T",)
+    for cut in range(4, len(written) - 3):
+        head: str = mask_cut_fragment(f"a {written[:cut]}", secrets, False)
+        tail: str = mask_cut_fragment(f"{written[cut:]}{after}", secrets, True)
+        assert (head, tail) == ("a ***", f"***{after}"), (written[:cut], written[cut:])
+
+
+def test_words_that_only_look_like_the_rest_of_an_escape_stay() -> None:
+    secrets: tuple[str, ...] = ("Qw7z&X9kLm2Np5Rs8T",)
+    for text in ("cafe and more", "beef;", "salt & pepper", "100%", "a\\"):
+        assert mask_cut_fragment(text, secrets, True) == mask_cut_fragment(text, secrets, False) == text
 
 
 def test_a_write_that_fails_part_way_leaves_no_partial_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

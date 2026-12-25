@@ -238,6 +238,85 @@ def _read_back_forms(values: frozenset[str], min_chars: int) -> tuple[str, ...]:
     return tuple(sorted((form for form in forms if len(form) >= min_chars), key=lambda form: (-len(form), form)))
 
 
+# The most characters one character of a value is written in (``\\ud83d\\ude00``), but for a long name of HTML's.
+_MOST_WRITTEN: int = 12
+# What may be left of an escape that a cut went through, at the end of what stands before the cut: of an address (some
+# of a character's bytes), of JSON (one half of a character past U+FFFF, or less) and of HTML.
+_BROKEN_BEFORE: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:%[C-Fc-f][0-9A-Fa-f](?:%[89ABab][0-9A-Fa-f]){0,2})?(?:%[0-9A-Fa-f]?)?\Z"),
+    re.compile(r"(?:\\u[Dd][89ABab][0-9A-Fa-f]{2})?(?:\\(?:u[0-9A-Fa-f]{0,3})?)?\Z"),
+    re.compile(r"&[#A-Za-z0-9]{0,31}\Z"),
+)
+# And at the start of what stands after it: the last digits of one, then the bytes or the half that belong to it.
+_BROKEN_DIGITS: re.Pattern[str] = re.compile(r"u?[0-9A-Fa-f]{1,4}")
+_BROKEN_REST: re.Pattern[str] = re.compile(r"(?:%[89ABab][0-9A-Fa-f]){1,3}|\\u[Dd][C-Fc-f][0-9A-Fa-f]{2}")
+_BROKEN_NAME: re.Pattern[str] = re.compile(r"[#A-Za-z0-9]{0,31};")
+
+
+def _broken_before(text: str) -> set[int]:
+    """How many characters at the end of ``text`` may be what a cut left of an escape; 0 for none among them."""
+    found: Iterator[re.Match[str] | None] = (pattern.search(text) for pattern in _BROKEN_BEFORE)
+    return {0} | {len(broken.group()) for broken in found if broken is not None}
+
+
+def _broken_after(text: str) -> set[int]:
+    """:func:`_broken_before` for the start of ``text``. The digits left of an escape look like a value's own first
+    ones, so each number of them is one."""
+    digits: set[int] = {0} | {count for count in range(1, 6) if _BROKEN_DIGITS.fullmatch(text[:count])}
+    rests: set[int] = {rest.end() for count in digits if (rest := _BROKEN_REST.match(text, count)) is not None}
+    name: re.Match[str] | None = _BROKEN_NAME.match(text)
+    return digits | rests | ({name.end()} if name is not None else set())
+
+
+def _prefix_at_end(text: str, form: str, min_chars: int) -> int:
+    """How long the longest start of ``form``, short of the whole, is that ``text`` ends with; 0 under ``min_chars``.
+    Only the places where its first characters stand are compared."""
+    window: str = text[-(len(form) - 1) :]
+    at: int = window.find(form[:min_chars])
+    while at != -1:
+        if form.startswith(window[at:]):
+            return len(window) - at
+        at = window.find(form[:min_chars], at + 1)
+    return 0
+
+
+def _suffix_at_start(text: str, form: str, min_chars: int) -> int:
+    """:func:`_prefix_at_end` for the longest end of ``form`` that ``text`` starts with."""
+    window: str = text[: len(form) - 1]
+    at: int = window.rfind(form[-min_chars:])
+    while at != -1:
+        if form.endswith(window[: at + min_chars]):
+            return at + min_chars
+        at = window.rfind(form[-min_chars:], 0, at + min_chars - 1)
+    return 0
+
+
+def cut_piece(text: str, values: Iterable[str], min_chars: int, at_start: bool) -> int:
+    """How many characters of ``text`` at a cut are a piece of one of ``values``, which no mask of the whole finds
+    (item 4219): at its end the start of a value, or with ``at_start`` at its start the end of one. The piece is looked
+    for as :func:`mask_each` looks for a whole value, in each form and with the escapes read back, and what is left of
+    an escape that the cut went through belongs to it. 0 for a piece under ``min_chars``."""
+    held: frozenset[str] = frozenset(values)
+    forms: tuple[str, ...] = _ordered(held, min_chars)
+    if not forms:
+        return 0
+    piece: Callable[[str, str, int], int] = _suffix_at_start if at_start else _prefix_at_end
+    reach: int = len(forms[0]) * _MOST_WRITTEN
+    edge: str = text[:reach] if at_start else text[-reach:]
+    longest: int = max(piece(edge, form, min_chars) for form in forms)
+    for left in _broken_after(edge) if at_start else _broken_before(edge):
+        reading: _Reading = _unescaped(edge[left:] if at_start else edge[: len(edge) - left])
+        found: int = max(
+            (piece(reading.text, form, min_chars) for form in _read_back_forms(held, min_chars)), default=0
+        )
+        if found:
+            taken: int = (
+                reading.place(found) if at_start else len(edge) - left - reading.place(len(reading.text) - found)
+            )
+            longest = max(longest, left + taken)
+    return longest
+
+
 def _found(text: str, form: str) -> Iterator[tuple[int, int]]:
     """Where ``form`` stands in ``text``, places that overlap joined into one."""
     start: int = text.find(form)
