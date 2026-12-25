@@ -298,13 +298,17 @@ jobs:
         run: uv run ruff format --check src tests
       - name: Lint
         run: uv run ruff check src tests
-      # mypy's cache from main's last push (item 2740): a pull request checks only the modules its change reaches.
-      # The key follows the lock, so a new mypy or plugin starts afresh.
+      # mypy's cache from a push to main (item 2740): a pull request checks only the modules its change reaches.
+      # The key follows the lock, so a new mypy or plugin starts afresh. One is kept for every six hours, not for every
+      # push (item 4169): 384 of them held 2.5 of the 10 GB a repository has, and GitHub threw out what others need.
+      - name: Name the types cache
+        id: types
+        run: echo "since=$(date -u +%F)-$(($(date -u +%-H) / 6))" >> "$GITHUB_OUTPUT"
       - name: Types cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ steps.types.outputs.since }}
           restore-keys: |
             mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-
       - name: Types
@@ -316,7 +320,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ steps.types.outputs.since }}
       # The phone's palettes are generated from its own seed colours: the checked-in Swift is what the script writes.
       # The runner's own Node is enough; nothing of Dot needs it to run.
       - name: Phone palettes
@@ -787,7 +791,8 @@ jobs:
       ${{ vars.DOT_MACS == 'true' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]') || 'macos-26-intel' }}
-    timeout-minutes: 30
+    # The longest green run took 13 minutes, and one that hangs keeps a merge and a Mac waiting to the end (item 4169).
+    timeout-minutes: 20
     env:
       # As ios.yml's: the engine needs Swift tools 6.2.
       XCODE: "26.6"
@@ -805,9 +810,12 @@ jobs:
         run: swift test
       # `swift test` builds DotLook for the Mac alone, so its iPhone branch (the UIViewRepresentable player layer)
       # compiled in no pull-request check: ios.yml's build runs only once a pull request is ready for review, and a
-      # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065).
+      # draft gets no Mac job there. This compiles the whole package for the simulator (item 3065), for a draft and for a
+      # fork's alone: ios.yml's build compiles it with the app for the others, and did so a second time (item 4169).
       - name: DotLook for the iPhone
-        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' }}
+        if: >-
+          ${{ (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true')
+          && (github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository) }}
         working-directory: ios/DotLook
         run: >-
           xcodebuild build -scheme DotLook -destination 'generic/platform=iOS Simulator'

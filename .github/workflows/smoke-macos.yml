@@ -104,8 +104,9 @@ jobs:
     runs-on: >-
       ${{ vars.DOT_MACS == 'true' && fromJSON('["self-hosted","macOS","ARM64","dot-mac"]')
       || github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
-    # A pull request's longest green run took 15 minutes, and two that hung held its merge for 47 and 49 (item 4034).
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 60 }}
+    # A pull request's longest green run took 15 minutes, and two that hung held its merge for 47 and 49 (items 4034
+    # and 4169).
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 60 }}
     env:
       # The files a pull request runs the macOS-only tests of, separated by spaces; empty for every smoke test.
       FILES: ${{ needs.select.outputs.files }}
