@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import takewhile
 from pathlib import Path
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from dotagent.core.errors import NulCharacterError
@@ -1396,6 +1397,12 @@ class ShellAssessment(FrozenModel):
     carried: tuple[str, ...]
 
 
+# What the outer shell did to a text a command is given (item 4182): nothing (""); it is a word of the line, whose
+# names it filled in; or a here-document's body as it is written, whose names and backticks it fills in. In a word a
+# backtick that still stands is one the line quoted: what the outer shell runs is a stand-in there already.
+type _Filled = Literal["", "word", "body"]
+
+
 @dataclass(frozen=True)
 class _Input:
     """What a command reads on its standard input, as far as the line shows it: the text (a here-document, a
@@ -1404,17 +1411,22 @@ class _Input:
     command reads there are every file under them. ``rewritten``: what is read may be another text than ``text``
     (``sed`` and ``tr`` change it, a redirect may name a file), so what reads it is judged by the text and as one that
     reads what nobody can tell (item 3986). ``others`` are more texts it may read instead, where a line gives several
-    and only some reach it (``3<<<``): each is judged on its own, so that none hides another."""
+    and only some reach it (``3<<<``): each is judged on its own, so that none hides another. ``outer_filled``:
+    the shell that wrote the text filled its names in before handing it over (an unquoted here-document's body, a
+    here-string or an ``echo`` word, whose quoted dollars stand marked), so a shell reading it is handed the
+    values, not the names (item 4182); each of ``others`` carries its own, beside its text."""
 
     text: str | None
     paths: tuple[str, ...]
     walked: tuple[str, ...] = ()
     rewritten: bool = False
-    others: tuple[str, ...] = ()
+    others: tuple[tuple[str, _Filled], ...] = ()
+    outer_filled: _Filled = ""
 
-    def texts(self) -> tuple[str, ...]:
-        """Every text the line shows for it, each once."""
-        return tuple(dict.fromkeys((*(() if self.text is None else (self.text,)), *self.others)))
+    def texts(self) -> tuple[tuple[str, _Filled], ...]:
+        """Every text the line shows for it, with whether the outer shell filled it in, each once."""
+        own: tuple[tuple[str, _Filled], ...] = () if self.text is None else ((self.text, self.outer_filled),)
+        return tuple(dict.fromkeys((*own, *self.others)))
 
 
 _NO_INPUT: _Input = _Input(text=None, paths=(_SUBSTITUTED,))
@@ -1471,14 +1483,14 @@ class ShellScope:
 @dataclass(frozen=True)
 class _Reading:
     """A line as the tokenizer is to read it (``text``), the commands substituted into it, the bodies of its
-    here-documents (``text`` names each by a ``_DOCUMENT`` word after its ``<<``), the code it runs that cannot be
-    read (zsh glob qualifiers that run code), whether a substitution in it never closes, so that where it ends
-    cannot be told, and the process substitutions it reads from (``<(...)``), each by the stand-in word the text
-    holds for it (item 4073)."""
+    here-documents (``text`` names each by a ``_DOCUMENT`` word after its ``<<``; each body with whether it
+    expands, an unquoted delimiter's, item 4182), the code it runs that cannot be read (zsh glob qualifiers that
+    run code), whether a substitution in it never closes, so that where it ends cannot be told, and the process
+    substitutions it reads from (``<(...)``), each by the stand-in word the text holds for it (item 4073)."""
 
     text: str
     substituted: tuple[str, ...]
-    documents: tuple[str, ...]
+    documents: tuple[tuple[str, bool], ...]
     hidden: tuple[str, ...]
     unclosed: bool
     process: tuple[tuple[str, str], ...] = ()
@@ -1543,6 +1555,228 @@ def _as_code(given: str) -> str:
     """``given`` as the code it is handed over as: a dollar the line quoted (``_LITERAL_DOLLAR``) expands there, so
     a quoted ``'$(...)'`` handed to a program is read as the substitution it runs (item 4109)."""
     return given.replace(_LITERAL_DOLLAR, "$")
+
+
+def _expansion_end(text: str, index: int) -> int:
+    """Where the ``${...}`` at ``index`` ends, past nested braces and the quotes of a default value; the end of
+    ``text`` when it never closes."""
+    depth: int = 0
+    quote: str | None = None
+    while index < len(text):
+        char: str = text[index]
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "\\":
+            index += 1
+        elif quote == '"':
+            quote = None if char == '"' else quote
+        elif char in ("'", '"'):
+            quote = char
+        elif text.startswith("${", index):
+            depth += 1
+            index += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
+
+
+def _expansion_span(text: str, index: int) -> int | None:
+    """Where the braced name or substitution at ``index`` ends, None when neither stands there."""
+    if text.startswith("${", index):
+        return _expansion_end(text, index)
+    if text.startswith("$(", index):
+        return min(_closing_paren(text, index + 2) + 1, len(text))
+    if text[index : index + 1] == "`":
+        return min(_closing_backtick(text, index + 1) + 1, len(text))
+    return None
+
+
+def _single_quoted_step(given: str, index: int, body: bool) -> tuple[int, str, str | None]:
+    """One step of :func:`_filled_in` inside the inner line's single quotes: ``(next index, text, quote)``. A backtick
+    there is the outer shell's in a here-document's ``body`` alone."""
+    char: str = given[index]
+    if char == "'":
+        return index + 1, char, None
+    if char == "\\" and given[index + 1 : index + 2] in ("$", "`", "\\"):
+        # In a here-document's body, which is handed over as it is written, an escaped dollar is the outer
+        # shell's literal and a doubled backslash leaves the dollar to expand.
+        return index + 2, given[index : index + 2], "'"
+    end: int | None = _expansion_span(given, index) if body or char != "`" else None
+    if end is not None:
+        return end, "'\"" + given[index:end] + "\"'", "'"
+    return index + 1, char, "'"
+
+
+def _double_quoted_step(given: str, index: int) -> tuple[int, str, str | None]:
+    """One step of :func:`_filled_in` inside the inner line's double quotes, where a name expands as it stands."""
+    if given[index] == "\\":
+        return index + 2, given[index : index + 2], '"'
+    end: int | None = _expansion_span(given, index)
+    if end is not None:
+        return end, given[index:end], '"'
+    return index + 1, given[index], None if given[index] == '"' else '"'
+
+
+def _bare_step(given: str, index: int) -> tuple[int, str, str | None]:
+    """One step of :func:`_filled_in` outside the inner line's quotes."""
+    char: str = given[index]
+    if char == "\\":
+        return index + 2, given[index : index + 2], None
+    if given.startswith("$'", index):
+        end: int = index + 2
+        while end < len(given) and given[end] != "'":
+            end += 2 if given[end] == "\\" else 1
+        return end + 1, given[index : end + 1], None
+    if char == "#" and (index == 0 or given[index - 1] in _WORD_BREAKS):
+        end = given.find("\n", index)
+        end = len(given) if end == -1 else end
+        return end, given[index:end], None
+    span: int | None = _expansion_span(given, index)
+    if span is not None:
+        return span, given[index:span], None
+    return index + 1, char, char if char in ("'", '"') else None
+
+
+def _filling_step(given: str, index: int, quote: str | None, body: bool) -> tuple[int, str, str | None]:
+    if quote == "'":
+        return _single_quoted_step(given, index, body)
+    return _double_quoted_step(given, index) if quote == '"' else _bare_step(given, index)
+
+
+# The programs that read a here-document's body as their own code, never as shell lines: the body is handed
+# over as it is written, and rewriting it would break the words they read (item 4182). A shell, a ``source``,
+# ``sqlite3``'s dot commands, a ``cat`` or ``tee`` a shell may read one pipe later, and a reader the guard
+# cannot name may run the body as shell lines.
+_BODY_READERS: frozenset[str] = _INTERPRETERS | {"osascript", "patch", "plistbuddy"}
+
+
+class _DocumentMark(str):
+    """A here-document placeholder only :func:`_body_rewritten` makes, so a here-string word spelled like one
+    is never taken for the body it names."""
+
+    __slots__ = ()
+
+
+def _body_rewritten(line: str, count: int) -> list[bool]:
+    """Whether each of the ``count`` here-document bodies ``line`` opens is rewritten by :func:`_filled_in`: one a
+    shell reads is, since the outer shell filled its names in whatever its delimiter's quotes say in the handed
+    line; one a program in :data:`_BODY_READERS` reads stands as written. A reader that cannot be told is
+    rewritten, so a delete in the body is not missed for the telling."""
+    tokens: list[str] | None = _tokenize(_read(line).text)
+    if tokens is None:
+        return [True] * count
+    placeholders: tuple[tuple[str, bool], ...] = tuple(
+        (_DocumentMark(f"__dot_document_{at}"), True) for at in range(count)
+    )
+    rewritten: list[bool] = [True] * count
+    for _operator, segment in _commands(_without_patterns(tokens)):
+        words, _targets, _emptied, texts, others = _split_redirects(segment, placeholders)
+        rest: list[str] = _plain(words)
+        while rest and (
+            _ENV_ASSIGNMENT.fullmatch(rest[0])
+            or _program(rest[0]) in (_WRAPPERS | _PRIVILEGE_WRAPPERS | {"xargs"})
+            or rest[0].startswith("-")
+            or rest[0].isdigit()
+        ):
+            rest = _past_modifiers(rest[1:])
+        if rest and _program(rest[0]) in _BODY_READERS:
+            for text, _filled in (*texts, *others):
+                if isinstance(text, _DocumentMark):
+                    rewritten[int(text.rsplit("_", 1)[1])] = False
+    return rewritten
+
+
+def _filled_documents(
+    given: str, index: int, pending: list[tuple[str, bool]], line: str, depth: int, body: bool
+) -> tuple[str, int]:
+    """The here-document bodies ``pending`` opens at ``index`` in ``given``, each rewritten where a shell reads
+    it (:func:`_body_rewritten` on ``line``, the line that opened them), and where the text goes on."""
+    out: list[str] = []
+    rewritten: list[bool] = _body_rewritten(line, len(pending)) if pending else []
+    for (delimiter, strip), rewrite in zip(pending, rewritten, strict=True):
+        lines, after = _document(given, index, delimiter, strip)
+        text: str = "\n".join(lines)
+        out.append(_filled_in(text, depth + 1, body) if rewrite else text)
+        if lines:
+            out.append("\n")
+        out.append(given[index + sum(len(part) + 1 for part in lines) : after])
+        index = after
+    return "".join(out), index
+
+
+def _filled_in(given: str, depth: int, body: bool) -> str:
+    """``given``, a line one shell hands to another, with a braced name or a substitution the outer shell fills in
+    inside the inner line's single quotes written as the expansion it is: in ``sh -c "rm -rf '${HOME}/x'"`` the
+    single quotes are plain characters while the outer shell reads its double quotes, so the inner shell is handed
+    the home folder's path, not the name (item 4182). In a here-document's ``body``, which stands as it is written, a
+    backtick substitution counts the same; in a word it never does, as one the outer shell ran is a stand-in there
+    already, and one that still stands is the inner shell's text. A dollar the outer shell left as text stands marked
+    (``_LITERAL_DOLLAR``) and is not touched, so the inner shell's own quoting still decides it; an unbraced name
+    needs no rewriting, as the inner reading already expands it wherever it stands.
+    A here-document in the handed line is read by its body: an apostrophe there is text, and turns no quotes
+    around for what follows the delimiter, and the body itself is rewritten only where a shell reads it
+    (:func:`_body_rewritten`), no deeper than ``_DEEPEST`` nestings. A here-string's word is taken whole, so its
+    quotes are no here-document delimiter."""
+    if depth > _DEEPEST or ("${" not in given and "$(" not in given and not (body and "`" in given)):
+        return given
+    out: list[str] = []
+    quote: str | None = None
+    pending: list[tuple[str, bool]] = []
+    line_start: int = 0
+    here_string: bool = False
+    index: int = 0
+    while index < len(given):
+        if quote is None and here_string and given[index] in _WORD_BREAKS:
+            here_string = False
+        if quote is None and not here_string and given.startswith("<<<", index):
+            end = index + 3
+            while end < len(given) and given[end] in " \t":
+                end += 1
+            out.append(given[index:end])
+            here_string, index = True, end
+            continue
+        if quote is None and not here_string and given.startswith("((", index):
+            end = min(_closing_paren(given, index + 1) + 1, len(given))
+            if not any(char in given[index:end] for char in "'\";\n"):
+                # Arithmetic, where ``<<`` shifts and opens no here-document; a subshell's body is read on.
+                out.append(given[index:end])
+                index = end
+                continue
+        if quote is None and not here_string and (operator := _heredoc(given, index)) is not None:
+            end, delimiter, strip, _expands = operator
+            pending.append((delimiter, strip))
+            out.append(given[index:end])
+            index = end
+            continue
+        if quote is None and given[index] == "\n":
+            out.append("\n")
+            text, index = _filled_documents(given, index + 1, pending, given[line_start:index], depth, body)
+            out.append(text)
+            pending, line_start = [], index
+            continue
+        index, text, quote = _filling_step(given, index, quote, body)
+        out.append(text)
+    return "".join(out)
+
+
+def _assess_handed_line(given: str, scope: ShellScope, outer_filled: _Filled) -> list[Finding]:
+    """Judge a line one shell hands to another (a ``-c`` string, a ``trap`` or ``eval`` line, the text a shell
+    reads): as it is written first, exactly as it was judged before item 4182, and then, where the outer shell
+    filled its names in (``outer_filled``) and the rewriting differs, as :func:`_filled_in` writes it, so the
+    second reading only adds findings and nothing the first showed is lost to a rewritten text. A line a variable
+    holds whole (``x="rm -rf '${HOME}/x'"; sh -c "$x"``) is judged as the value it holds too: the name was filled
+    in when the variable was set, and the quotes around the path are the inner shell's."""
+    findings: list[Finding] = _assess_all(given, scope)
+    if outer_filled and (rewritten := _filled_in(given, 0, outer_filled == "body")) != given:
+        findings.extend(_assess_all(rewritten, scope))
+    if _VARIABLE.fullmatch(given.strip()):
+        for value in _expansions(given.strip(), scope) or []:
+            if value != given.strip():
+                findings.extend(_assess_handed_line(value, scope, "word"))
+    return findings
 
 
 def _marked(found: Finding, given: str) -> Finding:
@@ -1661,8 +1895,19 @@ def _unknown(reason: str) -> Finding:
     return _fetching("high", ("destructive", "outside_workspace"), reason)
 
 
-def _given_text(text: str) -> _Input:
-    return _Input(text=text, paths=tuple(text.split()) or (_SUBSTITUTED,))
+def _document_text(document: tuple[str, bool]) -> tuple[str, _Filled]:
+    """A here-document's body as a text a command is given: filled in when its delimiter lets it expand."""
+    return document[0], "body" if document[1] else ""
+
+
+def _all_filled(texts: list[tuple[str, _Filled]]) -> _Filled:
+    """What the outer shell did to ``texts`` read as one: filled in only when each is, and a body when any is one."""
+    facts: list[_Filled] = [filled for _text, filled in texts]
+    return "" if "" in facts else "body" if "body" in facts else "word"
+
+
+def _given_text(text: str, outer_filled: _Filled) -> _Input:
+    return _Input(text=text, paths=tuple(text.split()) or (_SUBSTITUTED,), outer_filled=outer_filled)
 
 
 # ---------- reading the line ----------
@@ -2047,7 +2292,7 @@ def _read(command: str) -> _Reading:
     out: list[str] = []
     substituted: list[str] = []
     process: list[tuple[str, str]] = []
-    documents: list[str] = []
+    documents: list[tuple[str, bool]] = []
     hidden: list[str] = []
     pending: list[tuple[str, bool, bool]] = []
     quote: str | None = None
@@ -2101,15 +2346,18 @@ def _read(command: str) -> _Reading:
             index += 1
             for delimiter, strip, expands in pending:
                 lines, index = _document(command, index, delimiter, strip)
-                documents.append("\n".join(lines))
-                substituted.extend(_substitutions(documents[-1]) if expands else [])
+                body: str = "\n".join(lines)
+                # The body stands as it is written, with whether it expands beside it: an unquoted delimiter's
+                # names are filled in by this shell first, a quoted one's are the receiving program's (4182).
+                documents.append((body, expands))
+                substituted.extend(_substitutions(body) if expands else [])
             pending = []
         else:
             out.append(char.translate(_HIDE_OPERATORS) if quote is not None or index < arithmetic_until else char)
             attached = quote is not None or index < arithmetic_until or char not in _WORD_BREAKS
             standins = 0
             index += 1
-    documents.extend("" for _ in pending)
+    documents.extend(("", expands) for _delimiter, _strip, expands in pending)
     return _Reading(
         text="".join(out),
         substituted=tuple(substituted),
@@ -2232,15 +2480,17 @@ def _descriptor(token: str) -> str | None:
 
 
 def _split_redirects(
-    words: list[str], documents: tuple[str, ...]
-) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+    words: list[str], documents: tuple[tuple[str, bool], ...]
+) -> tuple[list[str], list[str], list[str], list[tuple[str, _Filled]], list[tuple[str, _Filled]]]:
     """Separate ``(words, output targets, those emptied first, texts on the standard input, texts on another
-    descriptor)``. A text on another descriptor is not the standard input and does not replace it (item 4073)."""
+    descriptor)``. A text on another descriptor is not the standard input and does not replace it (item 4073).
+    Each text carries whether the outer shell filled it in: a here-document body as its delimiter says, a
+    here-string's word always, its quoted dollars standing marked (item 4182)."""
     plain: list[str] = []
     targets: list[str] = []
     emptied: list[str] = []
-    texts: list[str] = []
-    others: list[str] = []
+    texts: list[tuple[str, _Filled]] = []
+    others: list[tuple[str, _Filled]] = []
     descriptor: str | None = None
     index: int = 0
     while index < len(words):
@@ -2248,11 +2498,16 @@ def _split_redirects(
         if _is_redirect(token):
             operand: str = words[index + 1] if index + 1 < len(words) else ""
             document: re.Match[str] | None = _DOCUMENT.fullmatch(operand)
-            given: list[str] = texts if descriptor in (None, "0") else others
-            if token == "<<" and document is not None and int(document.group(1)) < len(documents):
-                given.append(documents[int(document.group(1))])
+            given: list[tuple[str, _Filled]] = texts if descriptor in (None, "0") else others
+            if (
+                token == "<<"
+                and document is not None
+                and len(document.group(1)) < 10
+                and int(document.group(1)) < len(documents)
+            ):
+                given.append(_document_text(documents[int(document.group(1))]))
             elif token == "<<<":
-                given.append(operand)
+                given.append((operand, "word"))
             elif ">" in token and not operand.isdigit() and operand not in ("-", ""):
                 targets.append(operand)
                 if token in _REPLACING_REDIRECTS:
@@ -2917,17 +3172,47 @@ def _eval_line(args: list[str]) -> str:
     return " ".join(args[1:] if args[:1] == ["--"] else args)
 
 
+def _merged_scope(one: ShellScope, other: ShellScope) -> ShellScope:
+    """The scope that holds what either of ``one`` and ``other`` holds: every place, value, link and descriptor
+    of both, for the two readings of one line (item 4182)."""
+    variables: dict[str, tuple[str, ...]] = {
+        name: tuple(dict.fromkeys((*one.variables.get(name, ()), *other.variables.get(name, ()))))
+        for name in dict.fromkeys((*one.variables, *other.variables))
+    }
+    descriptors: dict[str, tuple[_Source, ...]] = {
+        name: tuple(dict.fromkeys((*dict(one.descriptors).get(name, ()), *dict(other.descriptors).get(name, ()))))
+        for name in dict.fromkeys((*dict(one.descriptors), *dict(other.descriptors)))
+    }
+    merged: ShellScope = replace(
+        one,
+        links=tuple(dict.fromkeys((*one.links, *other.links))),
+        variables=variables,
+        downloaded=tuple(dict.fromkeys((*one.downloaded, *other.downloaded))),
+        decoded=tuple(dict.fromkeys((*one.decoded, *other.decoded))),
+        remapped=one.remapped or other.remapped,
+        path_set=one.path_set or other.path_set,
+        builtins_off=one.builtins_off or other.builtins_off,
+        descriptors=tuple(descriptors.items()),
+    )
+    return _with_places(merged, [*one.cwds, *other.cwds])
+
+
 def _line_scope(line: str, scope: ShellScope) -> ShellScope:
-    """The scope ``line`` leaves when the shell runs it in place (``eval``): its simple commands in turn. A line that
-    cannot be parsed may have moved anywhere, which the home folder stands for."""
-    tokens: list[str] | None = _tokenize(_read(line).text)
-    if tokens is None:
-        return _with_places(scope, [*scope.cwds, Path.home()])
-    state: ShellScope = scope
-    for _, segment in _commands(tokens):
-        words, _, _, _, _ = _split_redirects(segment, ())
-        state = _next_scope(words, state)
-    return state
+    """The scope ``line`` leaves when the shell runs it in place (``eval``): its simple commands in turn, as
+    written and with what the outer shell filled in counting in its single quotes (item 4182), the two readings
+    merged so neither loses a place or a value the other shows and neither is applied twice. A line that cannot
+    be parsed may have moved anywhere, which the home folder stands for."""
+    states: list[ShellScope] = []
+    for reading in dict.fromkeys((line, _filled_in(line, 0, False))):
+        tokens: list[str] | None = _tokenize(_read(reading).text)
+        if tokens is None:
+            return _with_places(scope, [*scope.cwds, Path.home()])
+        state: ShellScope = scope
+        for _, segment in _commands(tokens):
+            words, _, _, _, _ = _split_redirects(segment, ())
+            state = _next_scope(words, state)
+        states.append(state)
+    return states[0] if len(states) == 1 else _merged_scope(states[0], states[1])
 
 
 def _run_by_wrappers(words: list[str], scope: ShellScope) -> tuple[list[str], ShellScope]:
@@ -3086,7 +3371,7 @@ def _may_read_a_file(stage: list[str]) -> bool:
     return bool(_stdin_files(stage)) or "<&" in stage
 
 
-def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Input:
+def _piped(given: _Input, stage: list[str], documents: tuple[tuple[str, bool], ...]) -> _Input:
     """What ``stage``, a command of a pipeline that is handed ``given`` (what the stages before it write into the pipe,
     :data:`_NO_INPUT` for the first), writes into the pipe, as far as the line shows it: the text an ``echo`` or
     ``printf`` prints, the paths a listing names (``find``, ``ls``, ``grep -l``), and what a line filter (``sort``,
@@ -3098,14 +3383,14 @@ def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Inpu
     command: str = _GNU_NAMES.get(program, program)
     operands: list[str] = _positional(words[1:])
     if command in _PRINTERS:
-        return _given_text(" ".join(operands))
+        return _given_text(" ".join(operands), "word")  # a printer's words: quoted dollars stand marked (4182)
     if command in _LISTERS or (command in _SEARCHERS and any(_LIST_SWITCH.fullmatch(w) for w in words[1:])):
         return _Input(text=None, paths=tuple(operands) or (".",), walked=tuple(_listed_folders(command, words[1:])))
     # ``grep . notes.txt`` and ``sort notes.txt`` may read a file too; an option's value (``-m 1``) can look the same.
     names: list[str] = [operand for operand in operands if any(char.isalpha() or char == "/" for char in operand)]
     unsure: bool = _may_read_a_file(stage) or (len(operands) > 1 if command in _SEARCHERS else bool(names))
     # zsh hands on what the pipe and the here-documents give, one after the other.
-    told: list[str] = [*(() if given.text is None else (given.text,)), *texts]
+    told: list[tuple[str, _Filled]] = [*(() if given.text is None else ((given.text, given.outer_filled),)), *texts]
     if command in _FILTERS and not texts:
         return replace(given, rewritten=given.rewritten or unsure)
     keeps: bool = command in _FILTERS or (
@@ -3115,11 +3400,12 @@ def _piped(given: _Input, stage: list[str], documents: tuple[str, ...]) -> _Inpu
         # The text is kept for what it may add (a script that pays) and never stands for what the filter wrote, which
         # nobody can tell (item 3986). The names in it are not told either; those a listing gave a line filter go on.
         # The single texts, not what earlier stages joined of them: kept too, those would grow with every stage.
-        others: tuple[str, ...] = (*(given.others or told[:1]), *texts)
+        others: tuple[tuple[str, _Filled], ...] = (*(given.others or told[:1]), *texts)
         # A listing's names stand alone: a word after them would be read as the place ``cp`` writes to.
         listed: tuple[str, ...] = given.paths if command in _FILTERS else ()
         paths: tuple[str, ...] = listed or (_SUBSTITUTED,)
-        return _Input("\n".join(told), paths, walked=given.walked, rewritten=True, others=others)
+        joined: str = "\n".join(text for text, _filled in told)
+        return _Input(joined, paths, walked=given.walked, rewritten=True, others=others, outer_filled=_all_filled(told))
     # A stage it does not know (``cat``, ``awk``, ``tr``) passes on names it cannot read, still those of the listing it
     # follows; a count or a digest passes none (item 531).
     return _NO_INPUT if command in _COUNTERS else _Input(text=None, paths=(_SUBSTITUTED,), walked=given.walked)
@@ -3886,7 +4172,10 @@ def _git_runs_and_writes(args: list[str], scope: ShellScope) -> list[Finding]:
     if sub == "bisect" and rest[:1] == ["run"]:
         findings.extend(_handed_runs(" ".join(rest[1:]), _assess_simple(rest[1:], where, _NO_INPUT), where))
     findings.extend(
-        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, where), where)
+        found
+        for line in lines
+        if line.strip()
+        for found in _handed_runs(line, _assess_handed_line(line, where, "word"), where)
     )
     return findings
 
@@ -4606,7 +4895,9 @@ def _assess_interpreter(command: str, args: list[str], scope: ShellScope, given:
     inline: list[str] = list(line.code)
     if given.text is not None and (not line.operands or line.operands[0] == "-") and not inline:
         inline.append(given.text)
-    code: str = "\n".join(inline)
+    # Code in an argument stands with its quoted dollars marked, and is read as written there, so a braced name
+    # for a Dot folder counts as a body's does; a body itself stands as written already (item 4182).
+    code: str = "\n".join([*(_as_code(part) for part in line.code), *inline[len(line.code) :]])
     findings: list[Finding] = [
         _finding("medium" if inline else "low", (), f"{command} runs {'inline code' if inline else 'a script'}"),
         *(_runs_download(line.operands[0], scope) if not inline and line.operands else []),
@@ -4834,9 +5125,9 @@ def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: 
     (``bash /dev/stdin``), by the text it reads when the line shows it (a here-document, ``echo ... |``)."""
     inline, operands, reads_input = _shell_arguments(args)
     if inline:
-        return _assess_all(operands[0], scope) if operands else []
+        return _assess_handed_line(operands[0], scope, "word") if operands else []
     if (reads_input or not operands or _STDIN_FILE.fullmatch(operands[0])) and given.text is not None:
-        return _assess_all(given.text, scope)
+        return _assess_handed_line(given.text, scope, given.outer_filled)
     return [_finding("low", (), f"runs {command}"), *(_runs_download(operands[0], scope) if operands else [])]
 
 
@@ -4852,7 +5143,7 @@ def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Fi
     if any(_STDIN_FILE.fullmatch(name) for name in files):
         if given.text is None:
             return [_unknown("sources what its standard input brings, which the line does not show")]
-        return _assess_all(given.text, scope)
+        return _assess_handed_line(given.text, scope, given.outer_filled)
     if any(name.startswith(_SUBSTITUTED) for name in files):
         # Also where the line shows that output: it runs in place, so what it moves or sets holds for the line's rest.
         return [_unknown("sources the output of a command, which only the running line knows")]
@@ -5254,7 +5545,7 @@ def _assess_awk(command: str, args: list[str], scope: ShellScope) -> list[Findin
                 )
                 continue
             line: str = strings[int(match.group(1))]
-            findings.extend(_handed(line, _assess_all(line, scope)))
+            findings.extend(_handed(line, _assess_handed_line(line, scope, "word")))
             if pattern is _AWK_PIPE_OUT and _reads_code_from_input(line, scope):
                 findings.extend(
                     _handed(line, [_unknown(f"{command} pipes text it puts together into {line}, which runs it")])
@@ -5294,7 +5585,7 @@ def _assess_sed(args: list[str], scope: ShellScope) -> list[Finding]:
         if executed is not None:
             # GNU sed runs the command through a shell.
             line: str = f"sh -c {executed.group(1)}"
-            findings.extend(_handed_runs(line, _assess_all(executed.group(1), scope), scope))
+            findings.extend(_handed_runs(line, _assess_handed_line(executed.group(1), scope, "word"), scope))
     if any(arg.startswith(("-i", "--in-place")) for arg in args):
         findings.append(_assess_writes("sed", [arg for arg in args if arg != ""], scope))
         # The files it edits in place: every operand after the script, or every one when -e or -f gives it.
@@ -5319,7 +5610,9 @@ def _assess_reader(command: str, args: list[str], scope: ShellScope) -> list[Fin
     if command == "sort":
         programs: list[str] = _option_values(args, "", "--compress-program")
         runs: list[Finding] = [
-            found for program in programs for found in _handed_runs(program, _assess_all(program, scope), scope)
+            found
+            for program in programs
+            for found in _handed_runs(program, _assess_handed_line(program, scope, "word"), scope)
         ]
         return [*_writes_to("sort", _option_values(args, "-o", "--output"), scope), *runs] or [
             _finding("safe", (), "sort")
@@ -5846,7 +6139,7 @@ def _assess_shell_itself(command: str, args: list[str], scope: ShellScope, given
     if command in _SHELLS:
         return _assess_shell_call(command, args, scope, given)
     if command == "eval":
-        return _assess_all(_eval_line(args), scope)
+        return _assess_handed_line(_eval_line(args), scope, "word")
     if command in ("source", "."):
         return _assess_source(args, scope, given)
     if command == "trap":
@@ -5923,7 +6216,10 @@ def _remote_handed(command: str, args: list[str], scope: ShellScope) -> list[Fin
     if command == "ssh":
         logs.extend(_option_values(args, "-E", ""))
     findings: list[Finding] = [
-        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, scope), scope)
+        found
+        for line in lines
+        if line.strip()
+        for found in _handed_runs(line, _assess_handed_line(line, scope, "word"), scope)
     ]
     findings.extend(_writes_to(command, [log for log in logs if log not in _QUIET_TARGETS], scope))
     return findings
@@ -6027,7 +6323,11 @@ def _assess_the_rest(command: str, args: list[str], scope: ShellScope, given: _I
             _assess_writes(command, args, scope),
             *_replaced_by(command, args, scope),
             *_changing(_written_paths(command, args, scope)),
-            *(found for program in strip for found in _handed_runs(program, _assess_all(program, scope), scope)),
+            *(
+                found
+                for program in strip
+                for found in _handed_runs(program, _assess_handed_line(program, scope, "word"), scope)
+            ),
         ]
     if command in _TARS or command == "unzip":
         return [
@@ -6043,13 +6343,21 @@ def _assess_the_rest(command: str, args: list[str], scope: ShellScope, given: _I
             _finding("low", (), f"runs {command}"),
             *_writes_to(command, written, scope),
             *(_carried_lines(command, args, scope, given) or []),
-            *(found for program in filters for found in _handed_runs(program, _assess_all(program, scope), scope)),
+            *(
+                found
+                for program in filters
+                for found in _handed_runs(program, _assess_handed_line(program, scope, "word"), scope)
+            ),
         ]
     if command == "man":
         pagers: list[str] = _option_values(args, "-P", "--pager")
         return [
             _finding("low", (), "runs man"),
-            *(found for pager in pagers for found in _handed_runs(pager, _assess_all(pager, scope), scope)),
+            *(
+                found
+                for pager in pagers
+                for found in _handed_runs(pager, _assess_handed_line(pager, scope, "word"), scope)
+            ),
         ]
     if command in _SAFE_COMMANDS:
         return [_finding("safe", (), command)]
@@ -6130,7 +6438,7 @@ def _lisp_findings(program: str, scope: ShellScope) -> list[Finding]:
     judged as that line; any other form that starts a program is code the guard cannot read."""
     spawns: int = len(_LISP_SPAWNS.findall(program))
     lines: list[str] = [_LISP_ESCAPE.sub(r"\1", found) for found in _LISP_SHELL_LINE.findall(program)]
-    findings: list[Finding] = [found for line in lines for found in _assess_all(line, scope)]
+    findings: list[Finding] = [found for line in lines for found in _assess_handed_line(line, scope, "word")]
     if spawns > len(lines):
         findings.append(_unknown("emacs evaluates Lisp that starts a program, which the guard does not read"))
     return _handed(program, findings)
@@ -6142,15 +6450,24 @@ def _carried_lines(command: str, args: list[str], scope: ShellScope, given: _Inp
     checkpoint ``exec=`` action, vim's shell escapes in ``-c``, ``--cmd`` and ``+``, sqlite3's ``.shell`` and
     ``.system``, emacs's ``shell-command``. None for a program that is not one of these (its ``-c`` is read by
     :func:`_given_lines`); an option or a command without a command line carries none."""
-    lines: list[str]
+    # Each line with whether the outer shell filled it in: an argument's quoted dollars stand marked, while a
+    # text sqlite3 is given carries its own fact beside it (item 4182).
+    lines: list[tuple[str, _Filled]]
     if command in _TARS:
-        lines = [value for short, long in _TAR_LINE_OPTIONS for value in _option_values(args, short, long) if value]
+        values: list[str] = [
+            value for short, long in _TAR_LINE_OPTIONS for value in _option_values(args, short, long) if value
+        ]
         actions: list[str] = _option_values(args, "", "--checkpoint-action")
-        lines.extend(action.removeprefix(_TAR_ACTION_LINE) for action in actions if action.startswith(_TAR_ACTION_LINE))
+        values.extend(
+            action.removeprefix(_TAR_ACTION_LINE) for action in actions if action.startswith(_TAR_ACTION_LINE)
+        )
+        lines = [(value, "word") for value in values]
     elif command in _VIMS:
-        lines = _vim_lines(args)
+        lines = [(value, "word") for value in _vim_lines(args)]
     elif command == "sqlite3":
-        lines = _sqlite_lines([*args, *([given.text] if given.text is not None else [])])
+        lines = [(value, "word") for value in _sqlite_lines(args)]
+        if given.text is not None:
+            lines.extend((value, given.outer_filled) for value in _sqlite_lines([given.text]))
     elif command in _EMACSES:
         programs: list[str] = [
             value
@@ -6162,7 +6479,10 @@ def _carried_lines(command: str, args: list[str], scope: ShellScope, given: _Inp
     else:
         return None
     findings: list[Finding] = [
-        found for line in lines if line.strip() for found in _handed_runs(line, _assess_all(line, scope), scope)
+        found
+        for line, filled in lines
+        if line.strip()
+        for found in _handed_runs(line, _assess_handed_line(line, scope, filled), scope)
     ]
     if command in _VIMS:
         findings.extend(_writes_to(command, _vim_writes(args), scope))
@@ -6202,9 +6522,9 @@ def _given_lines(args: list[str], scope: ShellScope) -> list[Finding]:
             lines.append(cluster.group(1) or (args[index + 1] if index + 1 < len(args) else ""))
     return [
         found
-        for line in (_as_code(line) for line in lines)
-        if any(char in line for char in _LINE_CHARS) or "$(" in line
-        for found in _handed_risky(line, _assess_all(line, scope))
+        for line in lines
+        if any(char in line for char in _LINE_CHARS) or "$(" in _as_code(line)
+        for found in _handed_risky(line, _assess_handed_line(line, scope, "word"))
     ]
 
 
@@ -6213,7 +6533,10 @@ def _assess_alias(args: list[str], scope: ShellScope) -> list[Finding]:
     it is given as a line that runs when the name does, in a later line or through ``eval``; each is judged now, as
     ``trap``'s line is (K1-06). Without a value it only prints."""
     lines: list[str] = [word.partition("=")[2] for word in _positional(args) if "=" in word]
-    return [_finding("safe", (), "alias"), *(found for line in lines for found in _assess_all(line, scope))]
+    return [
+        _finding("safe", (), "alias"),
+        *(found for line in lines for found in _assess_handed_line(line, scope, "word")),
+    ]
 
 
 def _assess_privileged(command: str, args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -6221,7 +6544,7 @@ def _assess_privileged(command: str, args: list[str], scope: ShellScope, given: 
     elevated: Finding = _finding("high", ("privilege",), f"runs with elevated privileges via {command}")
     if command == "su":
         lines: list[str] = [value for name, value in options if name in ("-c", "--command")]
-        return [elevated, *[found for line in lines for found in _assess_all(line, scope)]]
+        return [elevated, *[found for line in lines for found in _assess_handed_line(line, scope, "word")]]
     return [elevated, *_run_for(rest, scope, given)]
 
 
@@ -6287,7 +6610,7 @@ def _assess_wrapped(command: str, args: list[str], scope: ShellScope, given: _In
     if command in _WRAPPER_SKIPS:
         return _run_for(rest[_WRAPPER_SKIPS[command] :], scope, given)
     if command == "watch":
-        return _handed_risky(" ".join(rest[:1]), _assess_all(" ".join(rest), scope))
+        return _handed_risky(" ".join(rest[:1]), _assess_handed_line(" ".join(rest), scope, "word"))
     if command == "command" and any(name in ("-v", "-V") for name, _ in options):
         return [_finding("safe", (), "command -v")]
     if command == "xcrun" and any(name in ("-f", "--find") for name, _ in options):
@@ -6322,11 +6645,11 @@ def _assignment_findings(word: str, scope: ShellScope) -> list[Finding]:
         # ``aliases[x]='rm -rf ~/x'; eval x``); a whole table given at once holds values the guard does not keep.
         if _SUBSTITUTED in value:
             return [_unknown(f"sets zsh's {name} table to values only the running line knows")]
-        return _assess_all(value, scope)
+        return _assess_handed_line(value, scope, "word")
     if name in _COMMAND_VARIABLES:
         # ``LESSOPEN``'s value may start with ``|``, the pipe less reads through the command after it.
         line: str = value.lstrip("|")
-        return _handed_runs(line, _assess_all(line, scope), scope)
+        return _handed_runs(line, _assess_handed_line(line, scope, "word"), scope)
     # ``ENV`` is also an everyday name for an environment (``ENV=prod make deploy``): only a value that names a
     # file, with a slash in it, is the start file a POSIX shell reads (item 4109).
     if (name in _LOADING_VARIABLES or name.startswith(_LOADING_PREFIXES)) and value and (name != "ENV" or "/" in value):
@@ -6377,7 +6700,7 @@ def _assess_trap(args: list[str], scope: ShellScope) -> list[Finding]:
     operands: list[str] = args[1:] if args[:1] == ["--"] else args
     if not operands or operands[0] in ("-l", "-p", "-", ""):
         return [_finding("safe", (), "trap")]
-    return _assess_all(operands[0], scope)
+    return _assess_handed_line(operands[0], scope, "word")
 
 
 def _runner_starts(args: list[str], own: int | None) -> list[int]:
@@ -6599,17 +6922,22 @@ def _assess_given(words: list[str], scope: ShellScope, given: _Input) -> list[Fi
     was written, and as one nobody can read as well, and each of several texts on its own, with its own words for what
     reads words (``xargs``): none hides another (item 3986)."""
     whole: _Input = replace(given, rewritten=False, others=())
-    readings: list[_Input] = [replace(whole, text=text) for text in given.texts()]
+    readings: list[_Input] = [replace(whole, text=text, outer_filled=filled) for text, filled in given.texts()]
     if given.rewritten or not readings:
         readings.append(replace(whole, text=None))
-    readings.extend(replace(whole, text=text, paths=_given_text(text).paths) for text in given.others)
+    readings.extend(
+        replace(whole, text=text, outer_filled=filled, paths=_given_text(text, filled).paths)
+        for text, filled in given.others
+    )
     findings: list[Finding] = []
     for read in dict.fromkeys(readings):
         findings.extend(found for found in _assess_simple(words, scope, read) if found not in findings)
     return findings
 
 
-def _null_command(words: list[str], scope: ShellScope, texts: list[str], files: list[str]) -> list[Finding]:
+def _null_command(
+    words: list[str], scope: ShellScope, texts: list[tuple[str, _Filled]], files: list[str]
+) -> list[Finding]:
     """What a commandless segment runs when the line set ``NULLCMD`` or ``READNULLCMD`` (item 4073), judged with
     what it is given; a value only the running line knows cannot be judged. With neither set, as before."""
     plain: list[str] = _plain(words)
@@ -6618,7 +6946,17 @@ def _null_command(words: list[str], scope: ShellScope, texts: list[str], files: 
     own: ShellScope = _assign_words(scope, plain)
     findings: list[Finding] = []
     for name, given in (
-        ("NULLCMD", _Input(text="\n".join(texts), paths=tuple(texts)) if texts else None),
+        (
+            "NULLCMD",
+            _Input(
+                text="\n".join(text for text, _filled in texts),
+                paths=tuple(text for text, _filled in texts),
+                outer_filled=_all_filled(texts),
+                others=tuple(texts),
+            )
+            if texts
+            else None,
+        ),
         ("READNULLCMD", _Input(text=None, paths=tuple(files)) if files else None),
     ):
         if given is None:
@@ -6694,7 +7032,7 @@ def _process_source(body: str, scope: ShellScope, cache: dict[str, _Source]) -> 
 
 def _redirect_sources(
     words: list[str],
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     process: tuple[tuple[str, str], ...],
     scope: ShellScope,
     cache: dict[str, _Source],
@@ -6715,9 +7053,14 @@ def _redirect_sources(
             document: re.Match[str] | None = _DOCUMENT.fullmatch(operand)
             opened: list[_Source] = []
             if token == "<<<":
-                opened = [_Source(given=_given_text(operand))]
-            elif token == "<<" and document is not None and int(document.group(1)) < len(documents):
-                opened = [_Source(given=_given_text(documents[int(document.group(1))]))]
+                opened = [_Source(given=_given_text(operand, "word"))]
+            elif (
+                token == "<<"
+                and document is not None
+                and len(document.group(1)) < 10
+                and int(document.group(1)) < len(documents)
+            ):
+                opened = [_Source(given=_given_text(*_document_text(documents[int(document.group(1))])))]
             elif token in ("<", "<>") and operand:
                 body: str | None = dict(process).get(operand)
                 fd: str | None = _descriptor_file(operand)
@@ -6816,7 +7159,7 @@ def _close_redirects(tokens: list[str], index: int) -> list[str]:
 def _compound_frames(
     tokens: list[str],
     segments: list[tuple[str, list[str]]],
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     process: tuple[tuple[str, str], ...],
     scope: ShellScope,
     cache: dict[str, _Source],
@@ -6885,7 +7228,7 @@ def _compound_frames(
 def _exec_descriptors(
     segment: list[str],
     words: list[str],
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     process: tuple[tuple[str, str], ...],
     scope: ShellScope,
     cache: dict[str, _Source],
@@ -6905,7 +7248,7 @@ def _exec_descriptors(
 
 def _descriptor_scopes(
     segments: list[tuple[str, list[str]]],
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     process: tuple[tuple[str, str], ...],
     scope: ShellScope,
     cache: dict[str, _Source],
@@ -6926,7 +7269,7 @@ def _descriptor_scopes(
 
 def _consumer_sources(
     segment: list[str],
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     process: tuple[tuple[str, str], ...],
     scope: ShellScope,
     cache: dict[str, _Source],
@@ -6998,7 +7341,7 @@ def _assess_segment(
     segment: list[str],
     scope: ShellScope,
     piped: _Input,
-    documents: tuple[str, ...],
+    documents: tuple[tuple[str, bool], ...],
     inherited: tuple[_Source, ...],
     process: tuple[tuple[str, str], ...] = (),
     cache: dict[str, _Source] | None = None,
@@ -7008,7 +7351,10 @@ def _assess_segment(
     its commands read (item 4073)."""
     words, targets, emptied, texts, aside = _split_redirects(segment, documents)
     given: _Input = (
-        replace(_given_text("\n".join(texts)), others=tuple([*texts, *aside]))
+        replace(
+            _given_text("\n".join(text for text, _filled in texts), _all_filled(texts)),
+            others=tuple([*texts, *aside]),
+        )
         if texts
         else replace(piped, others=(*piped.others, *aside))
     )
@@ -7137,7 +7483,7 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
     the scope the line ends in (which holds every directory, value and link the line may have had)."""
     if past := _past_reading(command, scope):
         return past
-    command = command.replace(_LITERAL_DOLLAR, "$")  # a word handed over as code: its literal dollars expand there
+    command = _as_code(command)  # a word handed over as code: its literal dollars expand there
     reading: _Reading = _read(command)
     findings: list[Finding] = _universal_findings(command, scope)
     if reading.hidden:

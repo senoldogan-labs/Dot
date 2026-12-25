@@ -19,7 +19,7 @@ def _old_read(command: str) -> shell._Reading:
     substituted: list[str] = []
     # Item 4109: a process substitution read from stands as a word of its own, with what it runs.
     process: list[tuple[str, str]] = []
-    documents: list[str] = []
+    documents: list[tuple[str, bool]] = []
     hidden: list[str] = []
     pending: list[tuple[str, bool, bool]] = []
     quote: str | None = None
@@ -161,8 +161,10 @@ def _old_read(command: str) -> shell._Reading:
             index += 1
             for delimiter, strip, expands in pending:
                 lines, index = shell._document(command, index, delimiter, strip)
-                documents.append("\n".join(lines))
-                substituted.extend(shell._substitutions(documents[-1]) if expands else [])
+                body: str = "\n".join(lines)
+                # Item 4182: the body as written, with whether it expands beside it.
+                documents.append((body, expands))
+                substituted.extend(shell._substitutions(body) if expands else [])
             pending = []
         elif quote is None and not attached and (digits := shell._FD_DIGITS.match(command, index)) is not None:
             out.append(digits.group(0) + shell._FD_MARK)
@@ -172,7 +174,7 @@ def _old_read(command: str) -> shell._Reading:
             out.append(char)
             attached = quote is not None or index < arithmetic_until or char not in shell._WORD_BREAKS
             index += 1
-    documents.extend("" for _ in pending)
+    documents.extend(("", expands) for _delimiter, _strip, expands in pending)
     return shell._Reading(
         "".join(_two_of_a_run(out)),
         tuple(substituted),
