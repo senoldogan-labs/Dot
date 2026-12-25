@@ -623,19 +623,22 @@ def _at_head(diff: FileDiff, head: str) -> FileDiff:
     )
 
 
-def _diff(base: str, head: str) -> tuple[FileDiff, ...]:
-    """The diff from where ``head`` leaves ``base`` to ``head``."""
-    fork: str = _git(["merge-base", base, head]).strip()
+def _fork(base: str, head: str) -> str:
+    """Where ``head`` leaves ``base``."""
+    return _git(["merge-base", base, head]).strip()
+
+
+def _diff(start: str, head: str) -> tuple[FileDiff, ...]:
+    """The diff from ``start`` to ``head``."""
     files: tuple[FileDiff, ...] = parse_diff(
-        _git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", fork, head])
+        _git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", start, head])
     )
     return tuple(_at_head(diff, head) for diff in files)
 
 
 def _reasons(base: str, head: str) -> tuple[str, ...]:
     """The ``Test-change:`` lines of the commits ``head`` has since it left ``base``."""
-    fork: str = _git(["merge-base", base, head]).strip()
-    log: str = _git(["log", "--format=%B%x1e", f"{fork}..{head}"])
+    log: str = _git(["log", "--format=%B%x1e", f"{_fork(base, head)}..{head}"])
     return explanations(tuple(block for block in log.split(_RECORD_SEPARATOR) if block.strip()))
 
 
@@ -649,7 +652,9 @@ def main(argv: list[str]) -> int:
     if args.command == "brief" and args.since is None:
         parser.error("brief needs --since")
     try:
-        files: tuple[FileDiff, ...] = _diff(args.since if args.command == "brief" else args.base, args.head)
+        # A rewritten branch is read since a commit it does not hold (item 4168), so that one is taken as it is.
+        start: str = args.since if args.command == "brief" else _fork(args.base, args.head)
+        files: tuple[FileDiff, ...] = _diff(start, args.head)
         said: tuple[str, ...] = _reasons(args.base, args.head)
     except RuntimeError as failed:
         print(f"weakened_tests: {failed}", file=sys.stderr)

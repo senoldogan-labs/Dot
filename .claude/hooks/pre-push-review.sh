@@ -23,7 +23,8 @@
 # read. A later push is reviewed from the newest commit of the branch that was reviewed here, one that passed or one
 # whose review BLOCKed with findings (item 1954: a first push that BLOCKs never reaches the remote, so every round was
 # read from where the branch leaves main, 29 times in one chat), and the reviewer is told to read only the files of that
-# diff and, after a BLOCK, to check that its findings are fixed. After three earlier reviews of the branch that BLOCKed,
+# diff and, after a BLOCK, to check that its findings are fixed. A branch rewritten since (rebased, amended) is read from
+# what was reviewed of it, put on top of the main it leaves now (item 4168). After three earlier reviews of the branch that BLOCKed,
 # the hook says so before the next one (REVIEW.md: reconsider the approach). A model that is not on the Claude plan is
 # also told its budget (a number of calls and the time to write its verdict by), as DeepSeek stopped at the time limit
 # in 21 of 61 reviews without a verdict.
@@ -79,6 +80,22 @@ reviewed_since() {
       return 0
     fi
   done
+}
+
+# What was last reviewed of the branch whose newest reviewed commit is written in file $1, put on top of $2, where the
+# branch at $3 leaves main now (item 4168): the id of a commit no branch holds. Nothing is printed when no review is
+# written down, when it was of another change that had this branch's name (a rewritten commit keeps the time it was first
+# made, so the two share one), or when what it read does not go on top of this main without a conflict.
+reviewed_before() {
+  local last from tree
+  last=$(cat "$1" 2>/dev/null) || return 0
+  [[ -f "$review_dir/$last.pass" ]] || blocked_with_findings "$review_dir/$last.md" || return 0
+  from=$(git merge-base origin/main "$last" 2>/dev/null) || return 0
+  [[ -n "$(comm -12 <(git log --format=%at "$from..$last" | sort -u) <(git log --format=%at "$2..$3" | sort -u))" ]] ||
+    return 0
+  tree=$(git merge-tree --write-tree --merge-base="$from" "$2" "$last" 2>/dev/null) || return 0
+  git -c user.name=claude-review -c user.email=claude-review@localhost commit-tree "$tree" -p "$2" \
+    -m "What was reviewed of the branch, on the main it leaves now" 2>/dev/null || return 0
 }
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -306,6 +323,28 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
   fi
 
+  # A branch rewritten since its last review here (rebased, amended, or main taken in with a commit on top) holds no
+  # commit to read from, and was read whole again: 243 reviews in a week, for a median of 10 new lines of 523 (item
+  # 4168). It is read from what was reviewed, put on top of the main it leaves now. With nothing new in it, or where that
+  # does not go cleanly, it is read whole as before.
+  # The branch has the name it gets on the remote: `git push origin HEAD:other` calls its own side HEAD, and every
+  # worktree pushing so shared one chat and one issue (item 4167).
+  branch=${remote_ref#refs/heads/}
+  last_file="$review_dir/last-${branch//\//-}"
+  rewritten=""
+  # Not where the read starts at a reviewed commit already: the newest of the branch, or the tip on the remote.
+  if [[ "$base" != "$earlier" && "$(cat "$last_file" 2>/dev/null || true)" != "$base" ]]; then
+    rewritten=$(reviewed_before "$last_file" "$fork" "$local_sha")
+    if [[ -n "$rewritten" ]] && ! git diff --quiet "$rewritten" "$local_sha"; then
+      base=$rewritten
+      if blocked_with_findings "$review_dir/$(cat "$last_file").md"; then
+        previous="$review_dir/$(cat "$last_file").md"
+      fi
+    else
+      rewritten=""
+    fi
+  fi
+
   review_file="$review_dir/$local_sha.md"
   diff_file="$review_dir/$local_sha.diff"
   changed_file="$review_dir/$local_sha.paths"
@@ -346,10 +385,15 @@ tests/review_checks.md as origin/main holds it: open it when the change touches 
 review is in $previous. Check that each Important finding in it is fixed by this diff or still stands, say which, \
 then review this diff; do not repeat a finding that was fixed."
   fi
+  if [[ -n "$rewritten" ]]; then
+    # In a file: the review runs no command.
+    git diff "$fork..$local_sha" >"$review_dir/$local_sha.whole.diff"
+    prompt="$prompt The branch was rewritten since it was last reviewed (rebased, amended, or main taken in): this diff \
+is only what is new in it since, against the same main. The whole change is in $review_dir/$local_sha.whole.diff: open \
+it where a new line hangs on the rest."
+  fi
   # The chat the review is kept in belongs to the branch being pushed, not to the one checked out: `git push origin
-  # other`, and `git push --all` push a branch that is not HEAD. It has the name it gets on the remote: `git push origin
-  # HEAD:other` calls its own side HEAD, and every worktree pushing so shared one chat and one issue (item 4167).
-  branch=${remote_ref#refs/heads/}
+  # other`, and `git push --all` push a branch that is not HEAD.
   thread_file="$review_dir/thread-${branch//\//-}"
   # The tests the change edits, for the reviewer to answer for (REVIEW.md, "Test changes"; item 2100): in every
   # round's goal, the diff aside.
@@ -476,6 +520,9 @@ then review this diff; do not repeat a finding that was fixed."
 
   cat "$review_file"
   verdict=$(grep -E '^VERDICT: (PASS|BLOCK)$' "$review_file" | tail -n 1 || true)
+  if [[ "$verdict" == "VERDICT: PASS" ]] || blocked_with_findings "$review_file"; then
+    printf '%s\n' "$local_sha" >"$last_file"
+  fi
   case "$verdict" in
     "VERDICT: PASS")
       touch "$review_dir/$local_sha.pass"
