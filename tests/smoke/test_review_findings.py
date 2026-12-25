@@ -229,7 +229,9 @@ async def test_a_review_that_asks_reaches_no_list_and_no_notification(
         asked: list[ApprovalRecord] = [
             approval for approval in await runtime.store.list_approvals(None, 50) if approval.run_id == run.id
         ]
-        assert len(asked) == 3
+        # ask_user is not offered to a review (item 4100): its two calls are refused as an unknown tool and reach no
+        # approval; only the questions of the finish are asked, and denied.
+        assert len(asked) == 1
         assert {(approval.status, approval.decided_by) for approval in asked} == {("denied", REVIEW_DECIDER)}
         events: list[EventRecord] = await runtime.store.list_events(run.id, 0, 1000)
         assert not [event for event in events if event.kind in ("approval_requested", "question_left")]
