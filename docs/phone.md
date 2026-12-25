@@ -579,10 +579,13 @@ the bot's header.
    using the time of the last successful contact. Home says it once under its head in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
    open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
-   seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
-   because the Mac could not be reached (or something else answered at its address), the line takes Home's failure
-   banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Devices. Any other failure
-   (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
+   seconds and goes at once when the link is back. While the app is on the screen it waits at most 2 seconds between
+   tries for the first two minutes of an outage, so a Mac that restarted or woke is back within seconds; after that
+   the wait is about 15 seconds at most, as beside a Mac that is off (item 4258). While the link is offline or
+   reconnecting and a read failed because the Mac could not be reached (or something else answered at its address),
+   the line takes Home's failure banner's place at once, keeping one small **Try again**; Diagnose stays in
+   Settings › Devices. Any other failure (a refused key, a server error) keeps the banner and the line stands back, so
+   the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
    already sending a message, the phone checks for a receipt instead of posting it again. When a message got no answer,
    one that could not be read or an error, its receipt is asked before it is called not sent; with none to be had, the
