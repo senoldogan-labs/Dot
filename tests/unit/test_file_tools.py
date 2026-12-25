@@ -81,7 +81,7 @@ def test_read_file_consumes_only_a_page_and_rejects_oversized_binary_input(
             yield f"line {index}\n"
 
     path: Path = tmp_path / "lines.txt"
-    page: str = files._numbered(lines(), path, 5, 2000, 29)
+    page: str = files._numbered(lines(), path, 5, 2000, 29, False)
     assert page.splitlines() == ["     5\tline 5", "     6\tline 6", "[showing lines 5-6; pass offset=7 to continue]"]
     assert consumed == 7
 
@@ -102,9 +102,12 @@ def test_read_file_consumes_only_a_page_and_rejects_oversized_binary_input(
         def read(self, size: int = -1) -> bytes:
             pytest.fail("the oversized payload must be rejected before reading it")
 
+        def fileno(self) -> int:
+            return held.fileno()
+
     binary: io.BytesIO = OversizedPayload(b"%PDF-" + bytes(256))
     monkeypatch.setattr(files, "_MAX_FILE_INPUT_BYTES", 64)
-    with pytest.raises(ToolExecutionError, match="too large"):
+    with Path(__file__).open("rb") as held, pytest.raises(ToolExecutionError, match="too large"):
         files._read_held(binary, tmp_path / "oversized.pdf", 1, 10, 2000, 512, 80)
 
 
