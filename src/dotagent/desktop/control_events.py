@@ -25,6 +25,8 @@ type Modifiers = Annotated[tuple[Modifier, ...], Field(max_length=4)]
 _CHORD_CHARS: int = 40
 _TEXT_CHARS: int = 500
 _BATCH_EVENTS: int = 64
+# No field holds more that a phone would take back at once.
+_ERASED_LIMIT: int = 100_000
 
 
 class ControlMove(FrozenModel):
@@ -88,8 +90,17 @@ class ControlText(FrozenModel):
     text: str = Field(min_length=1, max_length=_TEXT_CHARS)
 
 
+class ControlCorrect(FrozenModel):
+    """Words that were typed are other words now (item 4175): ``erased`` characters back and then ``text``, taken only
+    where those words went. A text over one event's limit goes on in further ones that erase nothing."""
+
+    kind: Literal["correct"]
+    erased: int = Field(ge=0, le=_ERASED_LIMIT)
+    text: str = Field(max_length=_TEXT_CHARS)
+
+
 type ControlEvent = Annotated[
-    ControlMove | ControlDown | ControlUp | ControlWheel | ControlFling | ControlKey | ControlText,
+    ControlMove | ControlDown | ControlUp | ControlWheel | ControlFling | ControlKey | ControlText | ControlCorrect,
     Field(discriminator="kind"),
 ]
 

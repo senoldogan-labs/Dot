@@ -39,6 +39,10 @@ DOCK_OVER_ALL: WindowInfo = _window(DOCK, "Dock", FULL, layer=20)
 PAGE: WindowInfo = _window(SAFARI, "Safari", FULL, "News")
 
 
+def _no_field(_pid: int) -> tuple[None, None]:
+    return None, None
+
+
 @dataclass
 class _Mac:
     windows: tuple[WindowInfo, ...] = (DOCK_OVER_ALL, PAGE)
@@ -51,7 +55,9 @@ class _Mac:
             return self.state
 
         return TargetJudge(
-            MacReader(lambda: self.windows, state, lambda: self.focused, lambda: BUNDLES, lambda: self.display)
+            MacReader(
+                lambda: self.windows, state, lambda: self.focused, _no_field, lambda: BUNDLES, lambda: self.display
+            )
         )
 
 
@@ -153,6 +159,6 @@ def test_a_mac_that_cannot_be_read_refuses() -> None:
         raise DesktopError("no focus", {})
 
     judge = TargetJudge(
-        MacReader(lambda: (PAGE,), lambda _w: "ready", broken, lambda: BUNDLES, lambda: MainDisplay(1, FULL))
+        MacReader(lambda: (PAGE,), lambda _w: "ready", broken, _no_field, lambda: BUNDLES, lambda: MainDisplay(1, FULL))
     )
     assert judge.refusal(KEY, dragging=False) is not None

@@ -2,19 +2,27 @@
 each place given as a fraction of the picture, which the page's own size in CSS pixels turns into a point, so that the
 cast's scaling and Chrome's zoom do not move it, and Back, Forward and Reload (item 4090). The owner acts here, not Dot:
 the events pass no policy, and nothing of what is typed is kept, only how many clicks and scrolls there were and whether
-anything was typed."""
+anything was typed.
+
+The hold knows which field of the page took the characters typed last, and how many, so that a correction of them
+erases nothing else (item 4175)."""
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Annotated, Literal
 from urllib.parse import urldefrag
 
-from playwright.async_api import CDPSession, Page
+from playwright.async_api import CDPSession, ElementHandle, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field
 
 from dotagent.browser.types import Viewport
+from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
+from dotagent.desktop.types import typed_units
+
+_log = get_logger("dotagent.browser.remote_input")
 
 type MouseButton = Literal["left", "right"]
 # A modifier held around a press, by Playwright's name.
@@ -33,6 +41,9 @@ _KEY_CHARS: int = 32
 _MODIFIERS: tuple[Modifier, ...] = ("Shift", "Control", "Alt", "Meta")
 _TEXT_CHARS: int = 500
 _BATCH_EVENTS: int = 64
+_ERASED_LIMIT: int = 100_000
+# The keys that erase one character; with another modifier Backspace erases more.
+_ERASES_ONE: frozenset[str] = frozenset({"Backspace", "Shift+Backspace"})
 
 
 class PointerMove(FrozenModel):
@@ -78,6 +89,15 @@ class TextInput(FrozenModel):
     text: str = Field(min_length=1, max_length=_TEXT_CHARS)
 
 
+class Correction(FrozenModel):
+    """Words that were typed are other words now (item 4175): ``erased`` characters back and then ``text``, taken only
+    in the field those words went to. A text over one event's limit goes on in further ones that erase nothing."""
+
+    kind: Literal["correct"]
+    erased: int = Field(ge=0, le=_ERASED_LIMIT)
+    text: str = Field(max_length=_TEXT_CHARS)
+
+
 class Go(FrozenModel):
     """The browser's own Back, Forward or Reload (item 4090)."""
 
@@ -91,7 +111,7 @@ type InputEvent = Annotated[
 ]
 # What a held run's page takes.
 type PageEvent = Annotated[
-    PointerMove | PointerDown | PointerUp | Wheel | KeyPress | TextInput | Go, Field(discriminator="kind")
+    PointerMove | PointerDown | PointerUp | Wheel | KeyPress | TextInput | Correction | Go, Field(discriminator="kind")
 ]
 
 
@@ -108,6 +128,17 @@ class InputResult(FrozenModel):
     url: str
     width: int
     height: int
+    # This Mac takes ``correct`` events (item 4175), which a phone sends to no Mac that has not said so.
+    corrects: Literal[True] = True
+
+
+@dataclass(frozen=True, slots=True)
+class FieldWords:
+    """The characters typed last, one after another into one field of a page."""
+
+    page: Page
+    field: ElementHandle
+    count: int
 
 
 class InputTally(FrozenModel):
@@ -137,6 +168,8 @@ class ScreenHold:
         self.on_screen: bool = on_screen
         self.tally: InputTally = NO_INPUT
         self.under_way: int = 0
+        # What a correction may take back, until anything else moves the caret.
+        self.words: FieldWords | None = None
         self.over: bool = False
         self._released: bool = False
 
@@ -183,7 +216,7 @@ def tally_after(tally: InputTally, events: Sequence[PageEvent]) -> InputTally:
                 down.difference_update(modifiers)
             case Wheel():
                 scrolls += 1
-            case KeyPress() | TextInput():
+            case KeyPress() | TextInput() | Correction():
                 typed = True
             case PointerMove() | Go():
                 pass
@@ -225,14 +258,96 @@ async def _release(page: Page, viewport: Viewport, event: PointerUp) -> None:
         await page.keyboard.up(modifier)
 
 
-async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent]) -> None:
+# The element of a document that has the keyboard, through the shadow roots the page leaves open.
+_FOCUSED: str = """() => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at;
+}"""
+# Whether an element has the keyboard, asked of its own document: a frame's has no focus while another document's has.
+_HAS_THE_KEYBOARD: str = """(field) => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at === field && document.hasFocus();
+}"""
+
+
+async def _focused_field(page: Page) -> ElementHandle | None:
+    """The element that takes what is typed on ``page`` now, followed into its frames; ``None`` when it cannot be
+    told, as while the page loads another document."""
+    frame: Frame = page.main_frame
+    try:
+        while True:
+            element: ElementHandle | None = (await frame.evaluate_handle(_FOCUSED)).as_element()
+            if element is None:
+                return None
+            inner: Frame | None = await element.content_frame()
+            if inner is None:
+                return element
+            frame = inner
+    except PlaywrightError as error:
+        _log.warning("screen_input_field_unread", error_type=type(error).__name__)
+        return None
+
+
+async def _still_in(page: Page, words: FieldWords) -> bool:
+    """Whether the field that took ``words`` is the one that has the keyboard, in the tab that is in front."""
+    if words.page is not page:
+        return False
+    try:
+        return await words.field.evaluate(_HAS_THE_KEYBOARD) is True
+    except PlaywrightError as error:  # most often its document is gone
+        _log.warning("screen_input_field_lost", error_type=type(error).__name__)
+        return False
+
+
+async def _type(page: Page, hold: ScreenHold, text: str) -> None:
+    """Type ``text``, and keep which field took it. One letter after another into one field asks the page one thing."""
+    words, hold.words = hold.words, None
+    if words is not None and await _still_in(page, words):
+        await page.keyboard.insert_text(text)
+        hold.words = FieldWords(page, words.field, words.count + len(typed_units(text)))
+        return
+    if words is not None:
+        await words.field.dispose()
+    field: ElementHandle | None = await _focused_field(page)
+    await page.keyboard.insert_text(text)
+    if field is not None:
+        hold.words = FieldWords(page, field, len(typed_units(text)))
+
+
+async def _correct(page: Page, hold: ScreenHold, correction: Correction) -> bool:
+    """Take back and type what ``correction`` says, when the field that took the words has the keyboard and as many of
+    them went there; whether it was done. Nothing of it is done otherwise."""
+    words, hold.words = hold.words, None
+    if words is None or correction.erased > words.count or not await _still_in(page, words):
+        return False
+    for _ in range(correction.erased):
+        await page.keyboard.press("Backspace")
+    if correction.text:
+        await page.keyboard.insert_text(correction.text)
+    hold.words = FieldWords(page, words.field, words.count - correction.erased + len(typed_units(correction.text)))
+    return True
+
+
+async def _key(page: Page, hold: ScreenHold, key: str) -> None:
+    words, hold.words = hold.words, None  # any other key may move the caret
+    if words is not None and key in _ERASES_ONE and await _still_in(page, words):
+        hold.words = FieldWords(page, words.field, max(words.count - 1, 0))
+    await page.keyboard.press(key)
+
+
+async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent], hold: ScreenHold) -> bool:
     """Do ``events`` on ``page``, in order, as Playwright's mouse and keyboard do them (Chrome's own input events):
-    each pointer event moves to its point first."""
+    each pointer event moves to its point first. Whether every correction among them was typed; one that was not is left
+    out, and what comes after it is done."""
+    corrected: bool = True
     for event in events:
         match event:
             case PointerMove(x=x, y=y):
                 await page.mouse.move(*viewport_point(x, y, viewport))
             case PointerDown():
+                hold.words = None  # a press puts the caret elsewhere
                 await _press(page, viewport, event)
             case PointerUp():
                 await _release(page, viewport, event)
@@ -240,11 +355,15 @@ async def dispatch(page: Page, viewport: Viewport, events: Sequence[PageEvent]) 
                 await page.mouse.move(*viewport_point(x, y, viewport))
                 await page.mouse.wheel(dx, dy)
             case KeyPress(key=key):
-                await page.keyboard.press(key)
+                await _key(page, hold, key)
             case TextInput(text=text):
-                await page.keyboard.insert_text(text)
+                await _type(page, hold, text)
+            case Correction():
+                corrected = await _correct(page, hold, event) and corrected
             case Go(to=to):
+                hold.words = None
                 await _go(page, to)
+    return corrected
 
 
 # Writes the page's own address over itself in the tab's history. From then on Chrome asks for the page by that address,

@@ -5,7 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -49,9 +49,17 @@ class _Desk:
     told: list[ControlTold] = field(default_factory=list)
     windows: list[WindowInfo] = field(default_factory=lambda: [WindowInfo(1, 2, "Safari", "News", FULL, 0, 1.0, True)])
     focused: list[int | None] = field(default_factory=lambda: [2])
+    # The window and the field of it that have the keyboard, in the application that has it.
+    at: list[tuple[str | None, str | None]] = field(default_factory=lambda: [("window", "note")])
     state: list[ScreenState] = field(default_factory=lambda: ["ready"])
     stop: threading.Event = field(default_factory=threading.Event)
+    unread: threading.Event = field(default_factory=threading.Event)
     seq: int = 0
+
+    def field_at(self, _pid: int) -> tuple[str | None, str | None]:
+        if self.unread.is_set():
+            raise DesktopError("the application did not answer", {})
+        return self.at[0]
 
     def names(self) -> list[str]:
         return [NAMES[Quartz.CGEventGetType(event)] for event in self.posted]
@@ -93,8 +101,8 @@ def _desk(monkeypatch: pytest.MonkeyPatch, scope: Scope = SCOPE) -> Iterator[_De
     challenge = hold.challenge("phone-a", scope, now)
     lease = hold.start("phone-a", challenge.hold_id, scope, "signed", TargetFacts("ready", "", None, False), now)
     desk: _Desk = _Desk(hold, lease, MagicMock())
-    reader = MacReader(lambda: tuple(desk.windows), lambda _w: desk.state[0], lambda: desk.focused[0], lambda: {},
-                       lambda: MainDisplay(1, FULL))  # fmt: skip
+    reader = MacReader(lambda: tuple(desk.windows), lambda _w: desk.state[0], lambda: desk.focused[0],
+                       desk.field_at, lambda: {}, lambda: MainDisplay(1, FULL))  # fmt: skip
     desk.hand = ControlHand(hold, TargetJudge(reader), CODES, desk.posted.append, desk.told.append, desk.stop.is_set)
     desk.hand.take("phone-a", lease.hold_id)
     desk.hand.start()
@@ -354,3 +362,160 @@ def test_a_keyboard_that_cannot_be_read_is_an_error_and_no_guess(monkeypatch: py
     monkeypatch.setattr(control_input, "_character", lambda _code, _flags: "")
     with pytest.raises(DesktopError):
         control_input.layout_codes()
+
+
+def _correct(erased: int, text: str) -> dict[str, object]:
+    return {"kind": "correct", "erased": erased, "text": text}
+
+
+def _key(chord: str) -> dict[str, object]:
+    return {"kind": "key", "chord": chord}
+
+
+def _written(desk: _Desk) -> list[str]:
+    """What each press since the last clear wrote: its character, ``<`` for a Delete."""
+    codes = [Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode) for event in desk.posted[::2]]
+    return [
+        "<" if code == 0x33 else Quartz.CGEventKeyboardGetUnicodeString(event, 20, None, None)[1]
+        for code, event in zip(codes, desk.posted[::2], strict=True)
+    ]
+
+
+def test_a_correction_goes_back_and_writes_where_the_words_went(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.send(_text("teh "))
+        desk.send(_text("c"))
+        desk.send(_text("t"), _key("delete"), _text("at"))
+        desk.posted.clear()
+        desk.send(_correct(6, "he "), _correct(0, "cat"))  # a long one comes in pieces
+        assert "".join(_written(desk)) == "<<<<<<he cat" and desk.refusals() == []
+        desk.posted.clear()
+        desk.send(_correct(7, ""))  # all that was written, and not one more
+        assert _written(desk) == ["<"] * 7
+        desk.send(_correct(1, "a"))
+        assert _written(desk) == ["<"] * 7 and desk.refusals() == ["words_elsewhere"]
+
+
+@pytest.mark.parametrize("moved", ["application", "window", "no window", "field", "no field", "unread"])
+def test_a_correction_of_words_that_went_elsewhere_is_not_typed_at_all(
+    monkeypatch: pytest.MonkeyPatch, moved: str
+) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.send(_text("teh cat"))
+        desk.posted.clear()
+        match moved:
+            case "application":
+                desk.focused[0] = 7
+            case "window":
+                desk.at[0] = ("dialog", "note")
+            case "no window":
+                desk.at[0] = (None, None)
+            case "field":
+                desk.at[0] = ("window", "name")
+            case "no field":
+                desk.at[0] = ("window", None)
+            case _:
+                desk.unread.set()
+        desk.send(_correct(7, "the cat"))
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
+
+
+def test_words_of_an_application_that_names_no_window_are_not_corrected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its dialog could not be told from the window the words went to."""
+    with _desk(monkeypatch) as desk:
+        desk.at[0] = (None, None)
+        desk.send(_text("teh"))
+        desk.posted.clear()
+        desk.send(_correct(2, "he"))
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
+
+
+def test_a_flag_counts_as_the_one_character_it_is_on_the_phone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flag is two code points and one Delete: counted as two, a correction could reach into another field's words."""
+    with _desk(monkeypatch) as desk:
+        desk.send(_text("ab"))
+        desk.at[0] = ("window", "name")
+        desk.send(_text("🇹🇷🇫🇮"))
+        desk.posted.clear()
+        desk.send(_correct(3, "x"))
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
+
+
+def test_a_correction_never_reaches_back_into_words_of_another_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.send(_text("hello "))
+        desk.at[0] = ("window", "name")
+        desk.send(_text("x"))
+        desk.posted.clear()
+        desk.send(_correct(7, "Hello x"))  # one of the seven is in the field that has the keyboard
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
+        desk.send(_text("yz"))  # the next words are typed fresh, and can be corrected
+        desk.send(_correct(2, "Yz"))
+        assert "".join(_written(desk)) == "yz<<Yz"
+        desk.at[0] = ("window", "note")
+        desk.posted.clear()
+        desk.send(_correct(1, ""))
+        assert desk.posted == []
+
+
+@pytest.mark.parametrize("between", ["click", "arrow", "delete elsewhere", "word delete", "focus mid-text"])
+def test_a_correction_after_something_else_moved_the_caret_is_refused(
+    monkeypatch: pytest.MonkeyPatch, between: str
+) -> None:
+    with _desk(monkeypatch) as desk:
+        if between == "focus mid-text":
+            # The first character opens a box that takes the rest.
+            post = desk.hand._post
+
+            def moving(event: CGEvent) -> None:
+                post(event)
+                desk.at[0] = ("window", "box")
+
+            monkeypatch.setattr(desk.hand, "_post", moving)
+        desk.send(_text("cat"))
+        match between:
+            case "click":
+                desk.send(_pointer("down", 0.1), _pointer("up", 0.1))
+            case "arrow":
+                desk.send(_key("left"))
+            case "delete elsewhere":
+                desk.at[0] = ("window", "name")
+                desk.send(_key("delete"))
+                desk.at[0] = ("window", "note")
+            case "word delete":
+                desk.send(_key("alt+delete"))
+            case _:
+                desk.at[0] = ("window", "note")
+        desk.posted.clear()
+        desk.send(_correct(2, "ab"))
+        assert desk.posted == [] and desk.refusals() == ["words_elsewhere"]
+
+
+def test_an_application_that_does_not_say_where_its_keyboard_is_is_not_asked_at_every_letter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.unread.set()
+        asked: list[int] = []
+        read = desk.hand._judge._reader.keyboard_field
+
+        def counted(pid: int) -> tuple[object | None, object | None]:
+            asked.append(pid)
+            return read(pid)
+
+        monkeypatch.setattr(desk.hand._judge, "_reader", replace(desk.hand._judge._reader, keyboard_field=counted))
+        for letter in "abc":
+            desk.send(_text(letter))
+        assert asked == [2] and len(desk.posted) == 6 and desk.refusals() == []
+
+
+def test_a_correction_behind_words_that_came_too_late_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.send(_text("hello "), at_ms=100_000)
+        desk.posted.clear()
+        # Both wait for the hand at once: the first is old by now, the correction of its words is not.
+        with desk.hand._wake:
+            for seq, at_ms, event in ((2, 97_000, _text("world")), (3, 100_000, _correct(5, "World"))):
+                assert desk.hand.submit(ControlBatch.model_validate({"seq": seq, "at_ms": at_ms, "events": [event]}))
+        desk.until_done(3)
+        assert desk.posted == [] and desk.refusals() == ["late", "words_elsewhere"]

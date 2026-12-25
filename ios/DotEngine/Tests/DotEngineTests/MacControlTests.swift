@@ -31,7 +31,10 @@ final class MacControlTests: XCTestCase {
     }
 
     func testWhatTheMacSays() {
-        XCTAssertEqual(macControlTold(#"{"kind":"ready","width":1710,"height":1112,"applied_seq":7}"#), .ready(width: 1710, height: 1112, appliedSeq: 7))
+        // A Mac from before item 4175 does not say that it takes corrections, so none is sent to it.
+        XCTAssertEqual(macControlTold(#"{"kind":"ready","width":1710,"height":1112,"applied_seq":7}"#), .ready(width: 1710, height: 1112, appliedSeq: 7, corrects: false))
+        XCTAssertEqual(macControlTold(#"{"kind":"ready","width":1710,"height":1112,"applied_seq":7,"corrects":true}"#), .ready(width: 1710, height: 1112, appliedSeq: 7, corrects: true))
+        XCTAssertEqual(macControlTold(#"{"kind":"refused","seq":3,"reason":"words_elsewhere"}"#), .refused(.wordsElsewhere))
         XCTAssertEqual(macControlTold(#"{"kind":"done","seq":3}"#), .done(seq: 3))
         XCTAssertEqual(macControlTold(#"{"kind":"refused","seq":3,"reason":"password_manager"}"#), .refused(.passwordManager))
         XCTAssertEqual(macControlTold(#"{"kind":"refused","seq":3,"reason":"a new one"}"#), .refused(.other))

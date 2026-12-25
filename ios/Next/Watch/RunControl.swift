@@ -28,7 +28,11 @@ final class RunControl: HandControl {
     }
     @ObservationIgnored weak var keys: KeyCatcherView?
     /// Why the last input of this hold did nothing: a step still ends, or a key no chord takes.
-    private(set) var note: String?
+    private(set) var note: String? {
+        didSet { if note != oldValue { noteTask?.cancel(); noteTask = nil } }
+    }
+    /// Takes away a note that stands its time, whatever the page takes meanwhile (item 4175); `nil` for any other.
+    @ObservationIgnored private var noteTask: Task<Void, Never>?
     static let busyNote: String = String(
         localized: "Dot is finishing a step; try again in a moment.", comment: "Takeover: the page is busy with the run's last step (web computer.js)")
     /// Why the daemon refused the takeover or the input, in its words.
@@ -44,6 +48,8 @@ final class RunControl: HandControl {
     /// The page's size in CSS pixels, from the daemon's last answer; 1280 by 800 until then.
     @ObservationIgnored private var pageWidth: Double = 1280
     @ObservationIgnored private var pageHeight: Double = 800
+    /// Whether the Mac said it takes a correction as a whole (item 4175), which it does with its answers.
+    @ObservationIgnored private var macCorrects: Bool = false
     /// The phone's pointer on the page: where the trackpad clicks.
     @ObservationIgnored private var pointer: PagePointer = PagePointer(place: PictureFraction(x: 0.5, y: 0.5), drag: nil)
     @ObservationIgnored private weak var canvas: LiveCanvas?
@@ -177,7 +183,7 @@ final class RunControl: HandControl {
 
     func write(_ change: FieldChange) {
         latches = latches.used
-        send(pageChangeEvents(change), now: false)
+        send(macCorrects ? pageCorrectionEvents(change) : pageChangeEvents(change), now: false)
     }
 
     func enter() { chord(RowKey.enter.pageName) }
@@ -300,8 +306,9 @@ final class RunControl: HandControl {
                 let taken: RemoteInputResult = try await api.sendInput(run: run, events: batch)
                 self?.pageWidth = Double(max(taken.width, 1))
                 self?.pageHeight = Double(max(taken.height, 1))
+                self?.macCorrects = taken.corrects == true
                 // A batch the page took ends what was said of the last one: the page is the owner's again.
-                self?.note = nil
+                if self?.noteTask == nil { self?.note = nil }
             } catch {
                 self?.refused(error)
             }
@@ -318,8 +325,18 @@ final class RunControl: HandControl {
     #endif
 
     private func refused(_ error: DaemonRequestError) {
-        queue.removeAll()
         keys?.forget()
+        if error.statusCode == 409, error.detail.contains("nothing was corrected") {
+            // The batch's other events were done, and what waits still goes to the page (item 4175).
+            note = MacControl.words(.wordsElsewhere)
+            noteTask?.cancel()
+            noteTask = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                self?.note = nil
+            }
+            return
+        }
+        queue.removeAll()
         if error.statusCode == 409, error.detail.contains("still going") {
             note = Self.busyNote
             return
