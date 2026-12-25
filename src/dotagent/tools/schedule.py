@@ -287,7 +287,7 @@ def goal_create_action(args: CreateArgs, when: str) -> ActionInfo:
     return made.model_copy(update={"summary": f"{made.summary} (runs only when changed: {', '.join(args.watch)})"})
 
 
-def _classify_create(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
+async def _classify_create(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
     when: str = describe_timing(tool_timing(args.cron, args.at, ctx), ctx.runtime.schedule_zone)
     if args.precheck is not None:
         # The API refuses a check that is not there when the schedule is saved (plans.py): the owner is asked
@@ -295,7 +295,9 @@ def _classify_create(args: CreateArgs, ctx: ToolContext) -> ActionInfo:
         ready_check(args.precheck)
     if args.command is not None:
         refuse_long_line(args.command, ctx)
-        shell: ActionInfo = classify_shell(
+        # Beside the loop, as the shell tool judges its line (item 4211).
+        shell: ActionInfo = await asyncio.to_thread(
+            classify_shell,
             ShellArgs(command=args.command, cwd=args.cwd, timeout_s=None),
             ctx.workspace,
             ctx.runtime.protected,
@@ -409,7 +411,7 @@ async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
 
 
 def _create_tool() -> RegisteredTool:
-    return make_tool(
+    return make_live_tool(
         name="schedule_create",
         description=(
             "Run a goal later, once or repeatedly, unattended, when they ask for something at a time or "

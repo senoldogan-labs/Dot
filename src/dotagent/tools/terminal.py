@@ -16,6 +16,7 @@ told to its chat once: to the run at work there, at its next step, else in a run
 read the end itself has been told. A delegated run may hand its pull request watch to the root chat (item 2046).
 """
 
+import asyncio
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -38,6 +39,7 @@ from dotagent.tools.base import (
     ToolArgs,
     ToolResult,
     at_most,
+    make_live_tool,
     make_tool,
     mark_untrusted,
     ok,
@@ -288,11 +290,12 @@ def _shown_typed_lines(lines: tuple[str | None, ...], raw_text: str) -> str:
     return "\n".join(known) if len(known) == len(lines) else repr(raw_text)
 
 
-def _classify_open(args: OpenArgs, ctx: ToolContext) -> ActionInfo:
+async def _classify_open(args: OpenArgs, ctx: ToolContext) -> ActionInfo:
     refuse_long_line(args.command, ctx)
     cwd: Path = expand_path(args.cwd, ctx.workspace) if args.cwd else ctx.workspace
-    assessment: ShellAssessment = assess_shell(
-        args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+    # Judged on a worker thread, so the loop goes on while a line is read (item 4211).
+    assessment: ShellAssessment = await asyncio.to_thread(
+        assess_shell, args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
     )
     return _command_action("terminal_open", "Open a terminal for", args.command, cwd, assessment, ctx)
 
@@ -310,7 +313,7 @@ async def _run_open(args: OpenArgs, ctx: ToolContext) -> ToolResult:
     return mark_untrusted(ok(f"{head}\n{await _read(session, _OPEN_WAIT_S, ctx)}"))
 
 
-def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
+async def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
     session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
     lines, rest = typed_lines(session.pending_line, args.text)
     if session.awaiting_secret:
@@ -323,7 +326,10 @@ def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
     for line in lines:
         refuse_long_line(line or "", ctx)
     cwd: Path = session.cwd if session.cwd_known else Path.home()
-    assessment: ShellAssessment = assess_typed(lines, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths)
+    # The session's state is read above, on the loop; only the judging goes to a worker thread (item 4211).
+    assessment: ShellAssessment = await asyncio.to_thread(
+        assess_typed, lines, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+    )
     shown: str = _shown_typed_lines(lines, args.text)
     return _command_action("terminal_send", f"Type into {session.id}", shown, cwd, assessment, ctx)
 
@@ -355,7 +361,7 @@ async def _run_close(args: CloseArgs, ctx: ToolContext) -> ToolResult:
 
 def build_terminal_tools() -> tuple[RegisteredTool, ...]:
     return (
-        make_tool(
+        make_live_tool(
             name="terminal_open",
             description=(
                 "Start a program on a terminal of its own and keep it running: one that asks questions (an installer, "
@@ -371,7 +377,7 @@ def build_terminal_tools() -> tuple[RegisteredTool, ...]:
             classify=_classify_open,
             run=_run_open,
         ),
-        make_tool(
+        make_live_tool(
             name="terminal_send",
             description=(
                 "Type into a terminal session and return what the program printed back. End a line with \\n to "

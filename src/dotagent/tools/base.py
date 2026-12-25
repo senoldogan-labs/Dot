@@ -287,8 +287,25 @@ def make_path_tool[A: ToolArgs](
     async def classify_now(args: A, ctx: ToolContext) -> ActionInfo:
         return classify(args, ctx)
 
+    return make_live_path_tool(name, description, args_model, modes, parallel_safe, timeout_s, classify_now, run)
+
+
+def make_live_path_tool[A: ToolArgs](
+    name: str,
+    description: str,
+    args_model: type[A],
+    modes: frozenset[RunMode],
+    parallel_safe: bool,
+    timeout_s: float,
+    classify: Callable[[A, ToolContext], Awaitable[ActionInfo]],
+    run: Callable[[A, ToolContext, ActionInfo], Awaitable[ToolResult]],
+) -> RegisteredTool:
+    """As :func:`make_path_tool`, for a classification that itself waits or takes time -- judging a command line on
+    a worker thread, so the loop goes on meanwhile (item 4211). It is still classified again as it starts and
+    refused when that differs from the action that was authorised."""
+
     async def run_authorized(args: A, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
-        now: ActionInfo = classify(args, ctx)
+        now: ActionInfo = await classify(args, ctx)
         if now != authorized:
             raise ToolExecutionError(
                 "the call was not run: what it names changed while it waited (a path leads elsewhere now, or the page "
@@ -297,7 +314,7 @@ def make_path_tool[A: ToolArgs](
             )
         return await run(args, ctx, authorized)
 
-    return _build(name, description, args_model, modes, parallel_safe, timeout_s, classify_now, run_authorized)
+    return _build(name, description, args_model, modes, parallel_safe, timeout_s, classify, run_authorized)
 
 
 def make_live_tool[A: ToolArgs](
@@ -310,7 +327,8 @@ def make_live_tool[A: ToolArgs](
     classify: Callable[[A, ToolContext], Awaitable[ActionInfo]],
     run: Callable[[A, ToolContext], Awaitable[ToolResult]],
 ) -> RegisteredTool:
-    """A tool that must inspect live state (a page, a window) to classify what it is about to do."""
+    """A tool that must inspect live state (a page, a window), or take time judging what it is about to do on a
+    worker thread (a command line, item 4211), to classify it."""
 
     async def run_authorized(args: A, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         return await run(args, ctx)

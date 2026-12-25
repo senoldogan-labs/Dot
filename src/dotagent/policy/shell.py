@@ -6792,7 +6792,9 @@ def _moved_findings(command: str, plain: list[str], scope: ShellScope) -> list[F
     ]
 
 
-_FORMAT_SLOT: re.Pattern[str] = re.compile(r"%(?:%|[-+ #0]*(\*|\d+)?(?:\.(\*|\d+))?([diouxXeEfFgGaAcsbq]))")
+# The flags are possessive: a ``0`` flag and a width of digits overlap, so a format of zeroes alone backtracked through
+# every split of them (item 4211). The slots are the same: only a ``*`` width or precision and the letter count.
+_FORMAT_SLOT: re.Pattern[str] = re.compile(r"%(?:%|[-+ #0]*+(\*|\d+)?(?:\.(\*|\d+))?([diouxXeEfFgGaAcsbq]))")
 
 
 def _format_words(form: str, args: list[str]) -> list[str]:

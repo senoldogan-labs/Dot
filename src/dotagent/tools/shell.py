@@ -21,7 +21,7 @@ from dotagent.policy.paths import classify_path, expand_path
 from dotagent.policy.shell import GUARDED_LINE_CHARS, LONG_LINE_REASON, ShellAssessment, assess_shell
 from dotagent.policy.types import ActionInfo, Flag
 from dotagent.secrets import known_secrets
-from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_tool
+from dotagent.tools.base import ACTING_MODES, RegisteredTool, ToolArgs, ToolResult, make_live_tool
 from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.desktop_hold import planned_input
 from dotagent.tools.env_filter import hides_secret, without_secrets
@@ -402,20 +402,33 @@ def _long_result(
     return f"{header}\n{shown}\n{note}"
 
 
+def _fetched(
+    command: str, cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
+) -> bool:
+    """Whether ``command``'s output is what other people wrote (item 494), judged again once it has run. Blocking:
+    the guard is a pure reader of the line, so it is judged on a worker thread (item 4211)."""
+    return assess_shell(command, cwd, workspace, protected, dot_paths).fetches or mentions_third_party(
+        command, cwd, workspace
+    )
+
+
 def build_shell_tool() -> RegisteredTool:
-    def classify(args: ShellArgs, ctx: ToolContext) -> ActionInfo:
+    async def classify(args: ShellArgs, ctx: ToolContext) -> ActionInfo:
+        # Judged on a worker thread, so chats, the stream and the stop button go on while a line is read (item
+        # 4211): the guard touches neither the loop nor a run's state, only the line and the folders it names.
         refuse_long_line(args.command, ctx)
-        if len(args.command) <= GUARDED_LINE_CHARS:
-            return classify_shell(args, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths)
-        # A yolo or free run's long line is read whole, as before item 2648; the time it took is logged.
         started: float = time.monotonic()
-        action: ActionInfo = classify_shell(args, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths)
-        _log.info(
-            "shell_guard_long_line",
-            run_id=ctx.run_id,
-            chars=len(args.command),
-            seconds=round(time.monotonic() - started, 3),
+        action: ActionInfo = await asyncio.to_thread(
+            classify_shell, args, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
         )
+        if len(args.command) > GUARDED_LINE_CHARS:
+            # A yolo or free run's long line is read whole, as before item 2648; the time it took is logged.
+            _log.info(
+                "shell_guard_long_line",
+                run_id=ctx.run_id,
+                chars=len(args.command),
+                seconds=round(time.monotonic() - started, 3),
+            )
         return action
 
     async def run(args: ShellArgs, ctx: ToolContext) -> ToolResult:
@@ -448,9 +461,9 @@ def build_shell_tool() -> RegisteredTool:
         header: str = _ENDINGS[ending].format(timeout_s=timeout_s, code=code, seconds=seconds)
         # What a line that reached the network printed was written by other people, and so is what a line that names a
         # file kept of such content reads back (item 494).
-        fetched: bool = assess_shell(
-            args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
-        ).fetches or await asyncio.to_thread(mentions_third_party, args.command, cwd, ctx.workspace)
+        fetched: bool = await asyncio.to_thread(
+            _fetched, args.command, cwd, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths
+        )
         retained: str = output.retained().strip()
         text: str
         if not retained:
@@ -464,7 +477,7 @@ def build_shell_tool() -> RegisteredTool:
             text = await _longer_than_a_result(header, output, ctx, fetched)
         return ToolResult(text=text, images=(), is_error=ending is not Ending.EXITED or code != 0, untrusted=fetched)
 
-    tool = make_tool(
+    tool = make_live_tool(
         name="shell",
         description=(
             "Run a shell command on the user's Mac (zsh, non-interactive, no stdin). Prefer it to the GUI where a "
