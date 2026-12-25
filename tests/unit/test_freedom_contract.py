@@ -413,7 +413,9 @@ class World:
             desktop=_Desk(),
             safari=_safari(),
             terminals=_Terminals(),
-            store=SimpleNamespace(get_schedule=_schedule),
+            store=SimpleNamespace(
+                get_schedule=_schedule, line_ever_tainted=_read_no_page, opened_by=_opened_by_the_owner
+            ),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
             schedule_zone=ZoneInfo("UTC"),
             search_keys=SimpleNamespace(order=(), keyed={}),
@@ -441,6 +443,15 @@ class World:
 async def _schedule(schedule_id: str) -> Any:
     # A repeating schedule, as a real record is: schedule_watch reads its cron before it asks (item 2657).
     return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", options=UNSET_OPTIONS)
+
+
+async def _opened_by_the_owner(_thread_id: str) -> str:
+    return "ui"
+
+
+async def _read_no_page(_run_id: str) -> bool:
+    # The skill's row is a chat that read nothing of others (item 4266 has its own test for one that did).
+    return False
 
 
 async def _memory(memory_id: str) -> Any:
@@ -1437,6 +1448,30 @@ async def test_the_review_models_check_after_outside_content_is_the_one_refusal_
     await approving.authorize_recorded(upload.action, None, upload.weighed)
     off: RunGate = _gate(room, broker, way, reviewer=_nobody, taint_check=False)
     await off.authorize_recorded(upload.action, None, upload.weighed)
+    assert broker.asked == []
+
+
+@pytest.mark.parametrize("free", [True, False], ids=["free", "yolo"])
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "the mark cleared since"])
+async def test_a_skill_from_a_chat_that_read_a_page_is_checked_with_the_switch_off_and_nobody_is_asked(
+    room: Room, free: bool, marked: bool
+) -> None:
+    """Item 4266: a skill is an instruction to every later run, so its steps are held against the owner's words even
+    where the owner switched the check of single steps off; every mode refused such a skill before."""
+    way: Way = Way("after a page", "yolo", free, owners_chat=True, tainted=marked)
+    broker: _NoWaitBroker = _NoWaitBroker(room.store, room.bus)
+    broker.switch_free(free)
+    clean: PreparedCall = await _prepared(room, ROW["meta: save a skill"])
+    skill: ActionInfo = clean.action.model_copy(update={"flags": ("self_change",), "outside": True, "body": "1. Go"})
+    seen: list[str] = []
+    refusing: RunGate = _gate(room, broker, way, reviewer=_reviewing("deny", seen), taint_check=False)
+    with pytest.raises(ApprovalRejected, match="read outside content"):
+        await refusing.authorize_recorded(skill, None, None)
+    approving: RunGate = _gate(room, broker, way, reviewer=_reviewing("approve", seen), taint_check=False)
+    await approving.authorize_recorded(skill, None, None)
+    assert seen == ["skill_save", "skill_save"]
+    untouched: RunGate = _gate(room, broker, way, reviewer=_nobody, taint_check=False)
+    await untouched.authorize_recorded(clean.action, None, clean.weighed)
     assert broker.asked == []
 
 

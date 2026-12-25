@@ -160,7 +160,10 @@ or free run deny something it allowed is a regression too.
 - A `research` run changes nothing but its notes and memory (`mode_gate`).
 - The pace of a site holds for the public and social actions of the browser, in every mode (`[pace]`, `RunGate._keep_pace`).
 - A run that read outside content has the main model check the steps an instruction planted there is after, and its
-  refusal stands (`[policy] yolo_taint_check`, on by default, item 525; `false` turns it off). Nobody is asked. A run
+  refusal stands (`[policy] yolo_taint_check`, on by default, item 525; `false` turns it off). Nobody is asked. A skill
+  saved in a chat that read outside content, or by a helper of such a chat, is checked with the switch off too, also
+  once the owner's next message cleared the mark (item 4266): it is an instruction to every later run. Before that item
+  every mode refused to save one in such a chat, and let a helper of it save one unasked. A run
   that is not the owner's own message counts as having read it when what it starts with holds such content: a Claude
   Code session it resumes whose last run was marked (item 2434), or a long session started anew from a note of a chat
   that ever read some (item 2474), or a lane given the words of a chat that ever read some (item 2608). The owner's own

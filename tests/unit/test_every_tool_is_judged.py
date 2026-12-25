@@ -372,6 +372,14 @@ async def _schedule(schedule_id: str) -> Any:
     return SimpleNamespace(id=schedule_id, name="Morning brief", cron="0 8 * * *", options=UNSET_OPTIONS)
 
 
+async def _opened_by_the_owner(_thread_id: str) -> str:
+    return "ui"
+
+
+async def _read_no_page(_run_id: str) -> bool:
+    return False
+
+
 async def _memory(memory_id: str) -> Any:
     return SimpleNamespace(id=memory_id, content="An old note.", tags=())
 
@@ -424,7 +432,9 @@ class World:
             desktop=_Desk(),
             safari=_safari(),
             terminals=_Terminals(),
-            store=SimpleNamespace(get_schedule=_schedule),
+            store=SimpleNamespace(
+                get_schedule=_schedule, line_ever_tainted=_read_no_page, opened_by=_opened_by_the_owner
+            ),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
             schedule_zone=ZoneInfo("UTC"),
             search_keys=SimpleNamespace(order=(), keyed={}),

@@ -4099,6 +4099,23 @@ class Store:
         )
         return row is not None
 
+    async def line_ever_tainted(self, run_id: str) -> bool:
+        """Whether the chat of the run ``run_id``, or of a run above it that delegated to it, ever read content third
+        parties can author (:meth:`chat_ever_tainted`): a helper works in a chat of its own, from words the run above
+        it wrote (item 4266)."""
+        chats = await self._all(
+            "WITH RECURSIVE lineage(thread_id, parent_run_id) AS ("
+            " SELECT thread_id, parent_run_id FROM runs WHERE id = ?"
+            " UNION SELECT runs.thread_id, runs.parent_run_id FROM runs"
+            " JOIN lineage ON runs.id = lineage.parent_run_id)"
+            " SELECT DISTINCT thread_id FROM lineage",
+            (run_id,),
+        )
+        for chat in chats:
+            if await self.chat_ever_tainted(str(chat["thread_id"])):
+                return True
+        return False
+
     @_writing
     async def keep_copied_marks(self, thread_id: str, ended: bool) -> None:
         """Keep in the chat ``thread_id`` that it holds words copied from chats that read content third parties can
