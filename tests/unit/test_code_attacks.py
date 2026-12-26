@@ -245,11 +245,12 @@ def test_an_infinite_loop_is_killed_at_its_own_time_and_a_slow_call_is_not_held_
         assert ended.ending == "timeout"
         assert 1.0 <= ended.own_seconds < 3.0
         assert ended.signal == 9
-    # The time a call takes is the tool's own and the owner's, with limits of their own: it is not the code's.
-    code_box.says("slow", "{}", after_s=2.0)
-    twin: Ended = code_box.start("from dot_tools._bridge import call\ncall('slow', {})\nprint('waited')", seconds=1.0)
+    # The time a call takes is the tool's own and the owner's, with limits of their own: it is not the code's. The call
+    # alone is longer than the code's limit; that limit leaves room for Python's own start, which counts (item 4302).
+    code_box.says("slow", "{}", after_s=4.0)
+    twin: Ended = code_box.start("from dot_tools._bridge import call\ncall('slow', {})\nprint('waited')", seconds=3.0)
     assert (twin.ending, twin.output.strip()) == ("finished", "waited")
-    assert twin.seconds >= 2.0 and twin.own_seconds < 1.0
+    assert twin.seconds >= 4.0 and twin.own_seconds < 3.0
 
 
 def test_a_memory_bomb_is_killed_when_it_holds_more_than_its_limit(code_box: Box) -> None:
