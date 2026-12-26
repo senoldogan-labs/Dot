@@ -177,6 +177,13 @@ class Wired:
             language=self.language,
         )
 
+    async def send_idle(self, text: str) -> None:
+        """Send the next ordinary message only once the previous run lets go of this chat."""
+        thread_id = await self.runtime.store.kv_get("channels.thread.imessage")
+        if thread_id is not None:
+            await _until(lambda: not self.manager.at_work_in(thread_id), "the channel chat to let go")
+        await self.router.inbound("imessage", text)
+
     async def thread(self) -> ThreadRecord:
         stored: str | None = await self.runtime.store.kv_get("channels.thread.imessage")
         assert stored is not None
@@ -192,6 +199,8 @@ async def _following(
     runtime: Runtime, manager: RunManager, clock: Callable[[], float] = time.monotonic
 ) -> AsyncIterator[Wired]:
     """A router over a fake channel, with the task that follows the runs of its chat."""
+    # The runtime, replies and chat are shared between cases; the preceding case's answer is not its cleanup.
+    await _settled(manager)
     wiring: Wired = Wired(runtime, manager, clock)
     # As the service starts it: the router reads which chat is whose.
     await wiring.router.load()
@@ -259,8 +268,10 @@ async def _until(condition: Callable[[], bool | Awaitable[bool]], what: str) -> 
 
 
 async def _settled(manager: RunManager) -> None:
-    """Every run of the manager ended."""
+    """Every run of the manager ended and its drive followed the end."""
     await _until(lambda: not manager.active_run_ids(), "the runs ended")
+    async with asyncio.timeout(_WAIT_S):
+        await manager.finish_ended()
 
 
 async def _mode_asked(runtime: Runtime, run: RunRecord) -> tuple[JsonValue, JsonValue]:
@@ -274,7 +285,7 @@ async def test_a_message_starts_a_run_in_the_channels_own_chat_as_the_owners_and
     wired: Wired, replies: Replies, runtime: Runtime
 ) -> None:
     replies.push(finish("It is **sunny** in Oulu."))
-    await wired.router.inbound("imessage", "what is the weather in Oulu?")
+    await wired.send_idle("what is the weather in Oulu?")
     await _until(lambda: bool(wired.channel.sent), "the answer came back")
     assert wired.channel.sent == ["It is sunny in Oulu."]
     thread: ThreadRecord = await wired.thread()
@@ -295,7 +306,7 @@ async def test_a_message_starts_a_run_in_the_channels_own_chat_as_the_owners_and
 async def test_the_next_message_goes_to_the_same_chat(wired: Wired, replies: Replies) -> None:
     replies.push(finish("Second answer."))
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "and tomorrow?")
+    await wired.send_idle("and tomorrow?")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the second answer")
     assert wired.channel.sent[-1] == "Second answer."
     assert [run.goal for run in await wired.runs()][-2:] == ["what is the weather in Oulu?", "and tomorrow?"]
@@ -310,7 +321,7 @@ async def test_the_choices_the_owner_keeps_in_the_chat_are_the_ones_its_next_mes
     try:
         replies.push(finish("Looked, changed nothing."))
         before: int = len(wired.channel.sent)
-        await wired.router.inbound("imessage", "look into the build folder")
+        await wired.send_idle("look into the build folder")
         await _until(lambda: len(wired.channel.sent) == before + 1, "the answer")
         run: RunRecord = (await wired.runs())[-1]
         assert (run.mode, run.approvals) == ("research", "supervised")
@@ -326,7 +337,7 @@ async def test_an_answer_is_masked_of_the_secrets_dot_holds_and_cut_to_the_chann
     write_env_value(env_file_path(), "SOME_SERVICE_PASSWORD_FILE", secret)
     replies.push(finish(f"The password is {secret}. " + "More words. " * 100))
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "tell me everything")
+    await wired.send_idle("tell me everything")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the long answer")
     sent: str = wired.channel.sent[-1]
     assert secret not in sent and "The password is ***." in sent
@@ -345,7 +356,7 @@ async def test_an_answer_is_masked_of_a_value_a_vault_filled_as_it_is_of_the_key
     dot_secrets.hold_filled(password)
     replies.push(finish(f"The shop wanted {password} and it worked."))
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "tell me how it went")
+    await wired.send_idle("tell me how it went")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the answer")
     assert password not in wired.channel.sent[-1] and "The shop wanted *** and it worked." in wired.channel.sent[-1]
 
@@ -354,7 +365,7 @@ async def test_a_run_that_failed_says_how_it_ended(wired: Wired, replies: Replie
     # A model call that raises ends the run as failed.
     replies.push()
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "this one fails")
+    await wired.send_idle("this one fails")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the failure was told")
     assert wired.channel.sent[-1].startswith("The run failed.")
 
@@ -366,7 +377,7 @@ async def test_a_message_that_comes_while_a_run_works_is_queued_and_both_are_ans
     replies.gate = asyncio.Event()
     before: int = len(wired.channel.sent)
     try:
-        await wired.router.inbound("imessage", "the long one")
+        await wired.send_idle("the long one")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         await wired.router.inbound("imessage", "one more thing")
         assert wired.channel.sent[before:] == [
@@ -394,7 +405,7 @@ async def test_stop_stops_the_run_at_work_in_the_chat_and_says_when_none_is(
     replies.push(finish("never said"))
     replies.gate = asyncio.Event()
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         await wired.router.inbound("imessage", " /STOP ")
         await _until(lambda: not manager.active_run_ids(), "the run was stopped")
@@ -422,7 +433,7 @@ async def test_a_stop_says_stopping_before_the_end_of_the_run_however_slow_the_c
     replies.gate = asyncio.Event()
     before: int = len(wired.channel.sent)
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         await wired.router.inbound("imessage", "/stop")
     finally:
@@ -452,7 +463,7 @@ async def test_a_stuck_stop_notice_releases_the_channel(
     replies.push(finish("never said"))
     replies.gate = asyncio.Event()
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         async with asyncio.timeout(5):
             await wired.router.inbound("imessage", "/stop")
@@ -478,7 +489,7 @@ async def test_stop_stops_a_task_at_work_in_a_lane_of_the_chat_too(
     replies.push(finish("never said either"))
     replies.gate = asyncio.Event()
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         first: RunRecord = (await wired.runs())[-1]
         lane: ThreadRecord | None = await runtime.store.create_lane(first.thread_id, "beside", 3)
@@ -514,7 +525,7 @@ async def test_a_run_that_waits_for_the_owner_sends_one_line_and_asks_for_the_an
     wired: Wired, replies: Replies, runtime: Runtime
 ) -> None:
     replies.push(finish("Done."))
-    await wired.router.inbound("imessage", "make a run to ask about")
+    await wired.send_idle("make a run to ask about")
     await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
     run: RunRecord = (await wired.runs())[-1]
     before: int = len(wired.channel.sent)
@@ -553,7 +564,7 @@ async def test_a_channel_that_is_off_is_not_told_of_its_runs(
     wired.on = False
     before: int = len(wired.channel.sent)
     try:
-        await wired.router.inbound("imessage", "while the switch is off")
+        await wired.send_idle("while the switch is off")
         await _settled(manager)
         await asyncio.sleep(0.3)
     finally:
@@ -568,7 +579,7 @@ async def test_a_message_that_cannot_start_a_run_is_told_to_the_owner(
         raise ConfigError("the model cannot be used", {})
 
     monkeypatch.setattr(manager, "start_picked", refused)
-    await wired.router.inbound("imessage", "this cannot start")
+    await wired.send_idle("this cannot start")
     assert wired.channel.sent[-1] == "Dot could not start on that: the model cannot be used."
 
 
@@ -580,11 +591,11 @@ async def test_a_message_that_fails_unexpectedly_says_so_and_the_next_one_still_
 
     with monkeypatch.context() as patch:
         patch.setattr(manager, "start_picked", broken)
-        await wired.router.inbound("imessage", "this meets a bug")
+        await wired.send_idle("this meets a bug")
     assert wired.channel.sent[-1] == "Dot failed on that message. The log has what went wrong."
     replies.push(finish("Still working."))
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "and this goes")
+    await wired.send_idle("and this goes")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the next answer")
     assert wired.channel.sent[-1] == "Still working."
 
@@ -606,7 +617,7 @@ async def test_a_chat_the_owner_deleted_is_made_again(wired: Wired, replies: Rep
     await runtime.store.delete_threads([old.id])
     replies.push(finish("In the new chat."))
     before: int = len(wired.channel.sent)
-    await wired.router.inbound("imessage", "after the chat was deleted")
+    await wired.send_idle("after the chat was deleted")
     await _until(lambda: len(wired.channel.sent) == before + 1, "the answer")
     new: ThreadRecord = await wired.thread()
     assert new.id != old.id and new.title == "iMessage"
@@ -646,7 +657,7 @@ async def test_a_message_that_comes_while_a_run_works_and_the_stop_is_engaged_is
     replies.push(finish("First, held."), finish("Never started."))
     replies.gate = asyncio.Event()
     try:
-        await wired.router.inbound("imessage", "the long one")
+        await wired.send_idle("the long one")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         with _engaged():
             before: int = len(wired.channel.sent)
@@ -671,7 +682,7 @@ async def test_the_stop_words_stop_the_run_at_work_whatever_the_emergency_stop_s
     replies.push(finish("never said"))
     replies.gate = asyncio.Event()
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         with _engaged():
             before: int = len(wired.channel.sent)
@@ -742,7 +753,7 @@ async def test_a_message_of_a_plain_stop_word_stops_the_run_at_work_and_is_not_q
     replies.gate = asyncio.Event()
     before: int = len(wired.channel.sent)
     try:
-        await wired.router.inbound("imessage", "a run to stop")
+        await wired.send_idle("a run to stop")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         await wired.router.inbound("imessage", word)
         await _until(lambda: not manager.active_run_ids(), "the run was stopped")
@@ -763,7 +774,7 @@ async def test_a_sentence_that_holds_a_stop_word_is_a_message_like_any_other(
     replies.gate = asyncio.Event()
     before: int = len(wired.channel.sent)
     try:
-        await wired.router.inbound("imessage", "the long one")
+        await wired.send_idle("the long one")
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         await wired.router.inbound("imessage", "please stop and tell me why")
         assert wired.channel.sent[before:] == [QUEUED] and bool(manager.active_run_ids())
@@ -782,7 +793,7 @@ async def _a_finished_run(wired: Wired, replies: Replies, goal: str) -> RunRecor
     """A run of the channel's chat that ended. The test's router has told no line about a wait, so the waits a test
     then leaves it are the first of their window."""
     replies.push(finish("Done."))
-    await wired.router.inbound("imessage", goal)
+    await wired.send_idle(goal)
     await _until(lambda: wired.channel.sent[-1:] == ["Done."], "the run ended")
     return (await wired.runs())[-1]
 
@@ -874,7 +885,7 @@ async def _answered(wired: Wired, replies: Replies, answer: str, goal: str = "se
     the first has come (the router sends the text first, then the pictures, then a line for those that failed)."""
     replies.push(finish(answer))
     before: int = len(wired.channel.order)
-    await wired.router.inbound("imessage", goal)
+    await wired.send_idle(goal)
     await _until(lambda: len(wired.channel.order) > before, "the answer")
     return [words for kind, words in wired.channel.order[before:] if kind == "text"]
 
@@ -1002,7 +1013,7 @@ async def test_the_words_of_an_answer_go_whatever_looking_for_its_pictures_comes
     # Nothing was looked for: the answer goes as it was written, and the watcher goes on.
     assert words == [f"It is at {named}"] and "boom-h.png" not in wired.channel.pictures
     replies.push(finish("Still following."))
-    await wired.router.inbound("imessage", "and now?")
+    await wired.send_idle("and now?")
     await _until(lambda: wired.channel.sent[-1:] == ["Still following."], "the next answer")
 
 
@@ -1021,7 +1032,7 @@ async def test_a_picture_that_fails_in_a_way_nobody_expected_does_not_stop_the_o
     ]
     wired.channel.explodes.clear()
     replies.push(finish("Still following."))
-    await wired.router.inbound("imessage", "and now?")
+    await wired.send_idle("and now?")
     await _until(lambda: wired.channel.sent[-1:] == ["Still following."], "the next answer")
 
 
@@ -1054,7 +1065,7 @@ async def _began(
     clock.now = at
     replies.push(finish("All done."))
     replies.gate = asyncio.Event()
-    await wiring.router.inbound("imessage", goal)
+    await wiring.send_idle(goal)
     await _until(lambda: bool(wiring.manager.active_run_ids()), "the run is at work")
     await _quiet_for_a_moment()
     return (await wiring.runs())[-1]
