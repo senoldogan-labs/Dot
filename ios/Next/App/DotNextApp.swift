@@ -239,6 +239,7 @@ struct RootView: View {
                                 fixture.snapshot(now: Date().timeIntervalSince1970), mac: "MacBook Air",
                                 teams: fixture == .group ? [ChatFixture.groupTeam] : nil)
                         }
+                        if fixture == .homeOffline { model.loseFixtureMac() }
                         if fixture == .taskFiles { model.holdPictures(ChatFixture.madePhotoPictures) }
                         // A fixture scene opens on its filter, or on every chat (item 3562).
                         model.homeFilter = fixture.homeFilter ?? .all
