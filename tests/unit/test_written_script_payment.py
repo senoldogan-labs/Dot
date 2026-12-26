@@ -1,12 +1,15 @@
-"""Item 4281, patch A: a press of Pay written into a file and run from it in the same line waits for the owner.
-Only the financial flag may rise by this (docs/freedom.md): an ordinary script the line writes and runs, and a
-written text that is never run, are judged exactly as before. The lines are judged here, never run."""
+"""Item 4281: a press of Pay in a script file a line runs waits for the owner, whether the same line wrote the
+file (patch A) or an earlier call did and classify reads it from disk (patch B). Only the financial flag may rise
+by this (docs/freedom.md): an ordinary script, and a written text that is never run, are judged exactly as
+before. The lines are judged here, never run."""
 
 from pathlib import Path
 
 import pytest
 
 from dotagent.policy.shell import ShellAssessment, assess_shell
+from dotagent.policy.types import ActionInfo
+from dotagent.tools.shell import ShellArgs, classify_shell
 
 
 def _press(label: str) -> str:
@@ -59,6 +62,8 @@ def test_a_payment_written_and_run_in_one_line_waits_for_the_owner(line: str, tm
     judged: ShellAssessment = _judged(line, tmp_path)
     assert judged.risk == "high"
     assert "financial" in judged.flags
+    # Why it is flagged, not only that it is: the written text itself presses a control that pays.
+    assert "presses a control that pays" in judged.reasons
 
 
 @pytest.mark.parametrize("paying,ordinary", list(zip(_shapes("Pay now"), _shapes("Cancel"), strict=True)))
@@ -167,3 +172,175 @@ def test_a_line_that_runs_a_long_script_again_and_again_is_not_refused(tmp_path:
     runs: str = "echo go >> n.txt; sh p.sh; " * 100
     assert _judged(f"cat > p.sh <<'X'\n{long}\nX\n{runs}", tmp_path).risk == "low"
     assert "financial" in _judged(f"cat > p.sh <<'X'\n{long}\n{_pay('Pay now')}\nX\n{runs}", tmp_path).flags
+
+
+def _classified(line: str, home: Path, dot_paths: tuple[Path, ...] = ()) -> ActionInfo:
+    workspace: Path = home / "workspace"
+    workspace.mkdir(exist_ok=True)
+    return classify_shell(ShellArgs(command=line), workspace, (home / ".ssh",), dot_paths)
+
+
+def _on_disk(home: Path, name: str, text: str) -> Path:
+    workspace: Path = home / "workspace"
+    workspace.mkdir(exist_ok=True)
+    path: Path = workspace / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _disk_shapes(label: str) -> list[tuple[str, str, str]]:
+    """A script file on disk, its name, and the line that runs it (patch B)."""
+    return [
+        ("p.sh", _pay(label) + "\n", "sh p.sh"),
+        ("p.sh", _pay(label) + "\n", "bash p.sh"),
+        ("p.sh", _pay(label) + "\n", ". ./p.sh"),
+        ("p.sh", _pay(label) + "\n", "./p.sh"),
+        ("p.sh", _pay(label) + "\n", "sh < p.sh"),
+        ("p.sh", _pay(label) + "\n", "cat p.sh | sh"),
+        ("sub/p.sh", _pay(label) + "\n", "sh sub/p.sh"),
+        ("p.sh", _pay(label) + "\n", "cp p.sh q.sh; sh q.sh"),
+        ("a.py", _programs(label)[1][0] + "\n", "python3 a.py"),
+        ("a.txt", f"#!/usr/bin/env python3\n{_programs(label)[1][0]}\n", "./a.txt"),
+    ]
+
+
+@pytest.mark.parametrize("name,text,line", _disk_shapes("Pay now"))
+def test_a_payment_in_a_script_on_disk_waits_for_the_owner(name: str, text: str, line: str, tmp_path: Path) -> None:
+    _on_disk(tmp_path, name, text)
+    judged: ActionInfo = _classified(line, tmp_path)
+    assert judged.risk == "high"
+    assert "financial" in judged.flags
+    assert "presses a control that pays" in judged.summary
+
+
+@pytest.mark.parametrize("paying,ordinary", list(zip(_disk_shapes("Pay now"), _disk_shapes("Cancel"), strict=True)))
+def test_only_the_financial_flag_rises_from_disk(
+    paying: tuple[str, str, str], ordinary: tuple[str, str, str], tmp_path: Path
+) -> None:
+    name, text, line = paying
+    _on_disk(tmp_path, name, text)
+    paid: ActionInfo = _classified(line, tmp_path)
+    _on_disk(tmp_path, ordinary[0], ordinary[1])
+    plain: ActionInfo = _classified(ordinary[2], tmp_path)
+    assert set(paid.flags) - set(plain.flags) == {"financial"}
+    assert (paid.changes, paid.carried) == (plain.changes, plain.carried)
+
+
+@pytest.mark.parametrize(
+    "name,text,line",
+    [
+        ("build.sh", "#!/bin/sh\nmake build\n", "./build.sh"),
+        ("run.sh", "npm test\n", "sh run.sh"),
+        ("sum.py", "for x in (1, 2):\n    print(f'{x} paid')\n", "python3 sum.py"),
+        ("p.sh", "sh p.sh\n", "sh p.sh"),
+    ],
+)
+def test_an_ordinary_script_on_disk_is_judged_as_before(name: str, text: str, line: str, tmp_path: Path) -> None:
+    _on_disk(tmp_path, name, text)
+    judged: ActionInfo = _classified(line, tmp_path)
+    assert (judged.risk, judged.flags) == ("low", ())
+
+
+def test_a_script_that_runs_another_on_disk_is_read_through(tmp_path: Path) -> None:
+    _on_disk(tmp_path, "p.sh", "sh q.sh\n")
+    _on_disk(tmp_path, "q.sh", _pay("Pay now") + "\n")
+    judged: ActionInfo = _classified("sh p.sh", tmp_path)
+    assert "financial" in judged.flags
+    assert "presses a control that pays" in judged.summary
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "false && echo true > p.sh",
+        "true || cp ok.sh p.sh",
+        "f() { echo true > p.sh; }",
+        "if false; then echo true > p.sh; fi",
+        "cat other.txt > p.sh",
+        "cp -n ok.sh p.sh",
+        "echo true > q.sh",
+        "cd sub; echo true > p.sh; cd ..",
+        "F=p.sh; F=q.sh; echo true > $F",
+        "false && ln -s p.sh q.sh; echo true > q.sh",
+        "false && ln -s . sub; echo true > sub/p.sh",
+        "false && ln -s . sub; cd sub; echo true > p.sh; cd ..",
+        "false && ln -s . sub; echo true > SUB/p.sh",
+        "echo true > p.sh; cd sub; cd ..",
+        "pushd sub; echo true > p.sh; popd",
+        "cd sub; cd ..; cd sub; echo true > p.sh; cd ..",
+        "echo true > p.sh; git checkout p.sh",
+    ],
+)
+def test_a_write_that_may_not_happen_hides_nothing_of_what_the_file_holds(write: str, tmp_path: Path) -> None:
+    _on_disk(tmp_path, "p.sh", _pay("Pay now") + "\n")
+    _on_disk(tmp_path, "ok.sh", "true\n")
+    assert "financial" in _classified(f"{write}; sh p.sh", tmp_path).flags
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "printf 'echo ok\\n' > p.sh",
+        "cat > p.sh <<'X'\necho ok\nX\ntrue",
+        "echo true | tee p.sh >/dev/null",
+        "cp ok.sh p.sh",
+        "cd . && true; echo true > p.sh",
+        "ln -s a b; echo true > p.sh",
+        "mv ok.sh p.sh",
+        "cd sub; echo true > ./p.sh",
+    ],
+)
+def test_a_file_the_line_surely_writes_over_is_judged_by_what_it_puts_there(write: str, tmp_path: Path) -> None:
+    """Nothing asks anew in yolo and free mode for a payment that runs no more (docs/freedom.md)."""
+    _on_disk(tmp_path, "p.sh", _pay("Pay now") + "\n")
+    _on_disk(tmp_path, "ok.sh", "true\n")
+    assert _classified(f"{write}; sh p.sh", tmp_path).flags == ()
+    assert _classified(f"{write}; chmod +x p.sh && ./p.sh", tmp_path).flags == ()
+
+
+def test_a_home_the_line_moves_is_another_place(tmp_path: Path) -> None:
+    path: Path = _on_disk(tmp_path, "p.sh", _pay("Pay now") + "\n")
+    line: str = f"HOME={tmp_path}; echo true > ~/p.sh; HOME={path.parent}; sh ~/p.sh"
+    assert "financial" in _classified(line, tmp_path).flags
+
+
+def test_a_whole_path_is_one_file_wherever_the_line_stands(tmp_path: Path) -> None:
+    path: Path = _on_disk(tmp_path, "p.sh", _pay("Pay now") + "\n")
+    assert _classified(f"cd sub; echo true > {path}; sh {path}", tmp_path).flags == ()
+
+
+@pytest.mark.parametrize("kind", ["protected", "dot", "long", "nul", "link"])
+def test_a_script_that_is_not_read_at_classify(kind: str, tmp_path: Path) -> None:
+    """Only a plain regular file of at most 64 KB with no NUL, neither protected nor one of Dot's own, is read."""
+    pay: str = _pay("Pay now") + "\n"
+    dot_paths: tuple[Path, ...] = ()
+    if kind == "protected":
+        (tmp_path / ".ssh").mkdir()
+        (tmp_path / ".ssh" / "p.sh").write_text(pay)
+        line = "sh ../.ssh/p.sh"
+    elif kind == "dot":
+        _on_disk(tmp_path, "dot/p.sh", pay)
+        dot_paths = (tmp_path / "workspace" / "dot",)
+        line = "sh dot/p.sh"
+    elif kind == "long":
+        _on_disk(tmp_path, "p.sh", pay + "# " + "x" * (64 * 1024) + "\n")
+        line = "sh p.sh"
+    elif kind == "nul":
+        _on_disk(tmp_path, "p.sh", pay + "\0")
+        line = "sh p.sh"
+    else:  # a link is read where it lands, so a link into a protected folder is not read
+        (tmp_path / ".ssh").mkdir()
+        (tmp_path / ".ssh" / "real.sh").write_text(pay)
+        (tmp_path / "workspace").mkdir(exist_ok=True)
+        (tmp_path / "workspace" / "p.sh").symlink_to(tmp_path / ".ssh" / "real.sh")
+        line = "sh p.sh"
+    assert "financial" not in _classified(line, tmp_path, dot_paths).flags
+
+
+def test_an_append_is_judged_behind_what_the_file_holds(tmp_path: Path) -> None:
+    first, second = _pay("Pay now").split("Pay now")
+    _on_disk(tmp_path, "p.sh", first)
+    added: str = _word("Pay now" + second)
+    assert "financial" in _classified(f"printf '%s' {added} >> p.sh; sh p.sh", tmp_path).flags
+    assert "financial" not in _classified(f"printf '%s' {added} >> q.sh; sh q.sh", tmp_path).flags

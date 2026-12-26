@@ -4,8 +4,10 @@ import asyncio
 import contextlib
 import os
 import signal
+import stat
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from secrets import token_hex
 
@@ -253,13 +255,56 @@ def refuse_long_line(text: str, ctx: ToolContext) -> None:
         raise PolicyDenied(LONG_LINE_REASON, {"chars": len(text), "most": GUARDED_LINE_CHARS})
 
 
+# A script file a line names is read at classify when it is a plain regular file of at most this much, with no
+# NUL in it, and neither protected nor one of Dot's own (item 4281): the same bound a text the line itself shows
+# is remembered under. At most this many files are read for one line.
+_MOST_SCRIPT_BYTES: int = 64 * 1024
+_MOST_SCRIPTS_READ: int = 64
+
+
+def _script_reader(
+    workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
+) -> Callable[[Path], str | None]:
+    """The reader ``classify_shell`` hands the guard: the text of a script file the line names, or None where the
+    file is not read. The file may change between this reading and its run; that race is named in the record and
+    not chased (item 4281). Nothing read here is logged or shown: only whether it pays may rise."""
+    read: list[int] = [0]
+
+    def read_script(path: Path) -> str | None:
+        if read[0] >= _MOST_SCRIPTS_READ or classify_path(path, workspace, protected, dot_paths) in (
+            "protected",
+            "dot",
+        ):
+            return None
+        try:
+            # One open of a plain regular file alone: no link is followed at the last step, a pipe or device does
+            # not hold the open, and no more than the bound is read however the file grows meanwhile.
+            descriptor: int = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    return None
+                held: bytes = os.read(descriptor, _MOST_SCRIPT_BYTES + 1)
+            finally:
+                os.close(descriptor)
+        except OSError:
+            return None
+        if len(held) > _MOST_SCRIPT_BYTES or b"\0" in held:
+            return None
+        read[0] += 1  # only a file actually read spends the line's allowance
+        return held.decode("utf-8", errors="replace")
+
+    return read_script
+
+
 def classify_shell(
     args: ShellArgs, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
 ) -> ActionInfo:
     """The step of running ``args`` as the policy weighs it: the shell guard's risk and flags, Dot's own and protected
-    folders as ``cwd``, the command as its target. A command schedule's making is weighed from it (item 2323)."""
+    folders as ``cwd``, the command as its target. A command schedule's making is weighed from it (item 2323). The
+    script a line names is read here, once, and handed to the guard as a text (item 4281)."""
     cwd: Path = expand_path(args.cwd, workspace) if args.cwd else workspace
-    assessment: ShellAssessment = assess_shell(args.command, cwd, workspace, protected, dot_paths)
+    reader: Callable[[Path], str | None] = _script_reader(workspace, protected, dot_paths)
+    assessment: ShellAssessment = assess_shell(args.command, cwd, workspace, protected, dot_paths, reader)
     flags: tuple[Flag, ...] = assessment.flags
     if classify_path(cwd, workspace, protected, dot_paths) == "protected":
         flags = (*flags, "secret_access")
