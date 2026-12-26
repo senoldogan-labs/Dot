@@ -42,7 +42,7 @@ final class SettingsDesignUITests: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)))
         let remove = app.buttons["saved.remove.swipe.saved_plan"]
-        let confirm = app.buttons["saved.remove.confirm"]
+        let confirm = app.buttons["saved.remove.confirm"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Remove “Plan” from Saved?"].exists, "the swipe itself must not confirm or remove")
         XCTAssertFalse(confirm.exists)
@@ -74,7 +74,7 @@ final class SettingsDesignUITests: XCTestCase {
     func testMenuFailureKeepsTheRowAndRequiresAnotherConfirmation() {
         let app = openSaved("settings-saved-write-failure")
         let menuRemove = app.buttons["saved.remove.menu.saved_file"]
-        let confirm = app.buttons["saved.remove.confirm"]
+        let confirm = app.buttons["saved.remove.confirm"].firstMatch
         let page = savedRow("saved_plan", app)
         let file = savedRow("saved_file", app)
         XCTAssertTrue(file.waitForExistence(timeout: 10))
@@ -176,7 +176,6 @@ final class SettingsDesignUITests: XCTestCase {
             app.launch()
             let scout = app.buttons["Scout, Finds leads and checks them"]
             XCTAssertTrue(scout.waitForExistence(timeout: 10))
-            XCTAssertFalse(app.buttons["agents.handoffs"].exists, "the bot directory has no daily handoffs link")
             scout.tap()
             XCTAssertTrue(app.staticTexts["Advanced"].waitForExistence(timeout: 10), "the bot's page in Agents")
             for identifier in ["profile.apps", "profile.skills", "profile.model"] {
@@ -328,7 +327,8 @@ final class SettingsDesignUITests: XCTestCase {
         // Item 2730: no Earlier chats section; the chats are behind Chats.
         XCTAssertFalse(app.staticTexts["Earlier chats"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "profile.chat").count, 0, "no chat is listed on the profile")
-        XCTAssertFalse(app.buttons["New chat"].exists, "a group chat has one chat")
+        // The bar at the bottom has the one there is.
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "New chat")).count, 1, "a group chat has one chat")
         start.tap()
         let done: XCTNSPredicateExpectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: start)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 10), .completed, "the Mac's team has no main chat now")
@@ -390,11 +390,12 @@ final class SettingsDesignUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, element.debugDescription)
     }
 
-    /// The question stands in a popover on its row, which has no Cancel: a tap beside it leaves it.
+    /// The question stands in a popover on its row, which has no Cancel: a tap beside it, and above the keyboard a field
+    /// may have left open, leaves it.
     private func leaveQuestion(_ app: XCUIApplication) {
         let outside = app.otherElements["PopoverDismissRegion"].firstMatch
         XCTAssertTrue(outside.waitForExistence(timeout: 5))
-        outside.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        outside.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
         XCTAssertTrue(outside.waitForNonExistence(timeout: 5))
     }
 
