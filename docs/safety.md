@@ -715,11 +715,14 @@ frame loaded again on its own site keep the yes. The element a drag drops onto i
 other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by
 then, so a page whose label changes by itself ("Add to cart" to "Added") drops no step there, with one exception
 (item 4218): right before a step that presses what its ref names (a click, a check, a drag's start, Enter or Space),
-the name of what it presses is read once more; for Enter or a line break in a field that is the button of its form. Where
-that name asks to pay and the page Dot last saw showed no such words there ("Pay now" drawn over "Continue" since), the
-step is not sent, and Dot asks for the payment the page shows now. A card that holds "Pay now" under a name of another
-kind is still pressed. A read that fails or takes over half a second is logged and stops nothing, and a click at a pixel, a
-key with no ref and a field in no form are not read.
+the name of what it presses is read once more; for Enter or a line break in a field that is the button of its form, and
+for a key that names no ref what has the focus then (item 4307). Where that name asks to pay and the page Dot last saw
+showed no such words there ("Pay now" drawn over "Continue" since, or a "Pay now" that has the focus by itself), the
+step is not sent, and Dot asks for the payment the page shows now. What has the focus may be no control but a box of
+text (a dialog's own): there only a button's label counts, not a text that speaks of a purchase. A card that holds "Pay now" under a name of another
+kind is still pressed. A read that fails or takes over half a second is logged and stops nothing, and a click at a pixel
+and a field in no form are not read. A yes to a control in a frame the last view left out is for the name that frame was
+judged by, as for any other.
 
 Where a card approved the step, a page too heavy to be
 read again within the browser's action time stops such a step the same way. Beside a frame that keeps reloading the

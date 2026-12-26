@@ -2128,9 +2128,9 @@ async def _check_secret_field(
         await check(SecretField(ref=ref, kind=kind, url=page.url), text)
 
 
-async def _focused_marking(page: Page) -> object:
-    """The marking of the element that has the keyboard focus, followed from the page into the frame that holds it:
-    the keys of ``type`` and ``press`` go there, whatever element their ref names."""
+async def _ask_focused(page: Page, script: str, argument: bool | None) -> object:
+    """What ``script`` says of the element that has the keyboard focus, followed from the page into the frame that holds
+    it; ``None`` when nothing has it."""
     frame: Frame = page.main_frame
     while True:
         handle: JSHandle = await frame.evaluate_handle(_FOCUSED_SCRIPT)
@@ -2140,10 +2140,16 @@ async def _focused_marking(page: Page) -> object:
                 return None
             inner: Frame | None = await element.content_frame()
             if inner is None:
-                return await element.evaluate(_FIELD_MARKING_SCRIPT)
+                return await element.evaluate(script, argument)
         finally:
             await handle.dispose()
         frame = inner
+
+
+async def _focused_marking(page: Page) -> object:
+    """The marking of the element that has the keyboard focus: the keys of ``type`` and ``press`` go there, whatever
+    element their ref names."""
+    return await _ask_focused(page, _FIELD_MARKING_SCRIPT, None)
 
 
 async def _dropdown_offering(page: Page, locator: Locator, ref: str, wanted: str, timeout_ms: int) -> Dropdown | None:
@@ -2507,8 +2513,11 @@ async def element_now(
 # page: the control itself, or, for Enter or a line break in an input, the button the browser presses for it (the first
 # submit button of its form). Named as a snapshot names it: by what labels it, a button's own value, its text with the
 # alt of its images, its title. A field's value and its text are never read: it may hold a password. What holds more
-# than fifty elements is no button, and its text would take long to lay out.
+# than fifty elements is no button, and its text would take long to lay out. Beside the name, whether it is a control:
+# a dialog's own box can have the focus, and its name is then all the text in it.
 _PRESSED_NAME_SCRIPT: str = r"""(target, enters) => {
+  const nothing = ['', false];
+  if (target === document.body || target === document.documentElement) return nothing;
   const buttons = ['button', 'submit', 'reset', 'image'];
   const text = (one) => one ? one.innerText || one.textContent || '' : '';
   const named = (control) => {
@@ -2528,34 +2537,48 @@ _PRESSED_NAME_SCRIPT: str = r"""(target, enters) => {
     return names.map((name) => String(name || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
   };
   let pressed = target;
+  const typed = target.tagName === 'INPUT' && ![...buttons, 'checkbox', 'radio'].includes(target.type);
+  // A field presses nothing itself, whatever its label speaks of: Space is a letter there.
+  if (typed || target.matches('textarea, select') || target.isContentEditable) pressed = null;
   if (enters && target.tagName === 'INPUT' && !buttons.includes(target.type)) {
     const controls = target.form ? Array.from(target.getRootNode().querySelectorAll('button, input')) : [];
     pressed = controls.find((one) => one.form === target.form && ['submit', 'image'].includes(one.type));
   }
-  return pressed ? named(pressed).slice(0, 200) : '';
+  if (!pressed) return nothing;
+  const roles = ['button', 'link', 'menuitem', 'option', 'tab', 'checkbox', 'radio', 'switch'];
+  const native = pressed.matches('a[href], button, input, select, summary');
+  const control = native || roles.includes(pressed.getAttribute('role'));
+  return [named(pressed).slice(0, 200), control];
 }"""
 # How long that read may take before a press (item 4218): past it the press goes on, unread.
 _PRESSED_NAME_MS: int = 500
 
 
-async def pressed_name(page: Page, ref: str, enters: bool) -> str:
-    """The name of the control that a step on ``ref`` presses, as it stands now (item 4218): ``ref``'s own, or, when
-    the step ``enters`` (Enter or a line break) in an input, that of its form's button. Empty when there is none, and
-    when the read fails or takes over half a second: that is logged, and the press goes on, so an ordinary click is
-    never lost to this read."""
-    if _REF_FORMAT.fullmatch(ref) is None:
-        return ""
+async def pressed_now(page: Page, ref: str | None, enters: bool) -> Element | None:
+    """What a step on ``ref`` presses, as it stands now (item 4218): ``ref``'s own element, what has the focus for a
+    key that names no ref (item 4307), or, when the step ``enters`` (Enter or a line break) in an input, its form's
+    button. A control is a ``button`` here whatever it is, and anything else a ``generic``. ``None`` when there is
+    nothing, and when the read fails or takes over half a second: that is logged, and the press goes on, so an ordinary
+    click is never lost to this read."""
+    if ref is not None and _REF_FORMAT.fullmatch(ref) is None:
+        return None
     try:
         async with asyncio.timeout(_PRESSED_NAME_MS / 1000):
-            name: object = await page.locator(f"aria-ref={ref}").evaluate(
-                _PRESSED_NAME_SCRIPT, enters, timeout=_PRESSED_NAME_MS
+            read: object = (
+                await _ask_focused(page, _PRESSED_NAME_SCRIPT, enters)
+                if ref is None
+                else await page.locator(f"aria-ref={ref}").evaluate(
+                    _PRESSED_NAME_SCRIPT, enters, timeout=_PRESSED_NAME_MS
+                )
             )
     except (TimeoutError, PlaywrightError) as error:
         _log.warning(
             "browser_press_name_unread", ref=ref, url=page.url, error=truncate_middle(str(error), _ERROR_CHARS)
         )
-        return ""
-    return name if isinstance(name, str) else ""
+        return None
+    if not isinstance(read, list) or len(read) != 2 or not isinstance(read[0], str) or not read[0]:
+        return None
+    return Element(role="button" if read[1] is True else "generic", name=read[0])
 
 
 _TEXT_STEPS: frozenset[str] = frozenset({"fill", "type", "insert", "select"})
