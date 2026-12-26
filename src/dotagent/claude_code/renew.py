@@ -28,6 +28,7 @@ content others can write starts the run tainted unless the owner's own words sta
 A run whose session grows to ``[providers.claude_code] run_ceiling_tokens`` within it moves to a new session between two
 steps (item 2634, :func:`move_due`): the new session is told the same seed (:func:`seed_parts`) of the chat's messages
 before the run and the run's own record, then the run's plan, its open acts and its first message (:func:`move_seed`).
+The note of it is begun a few steps before (item 4290, :func:`note_due`), so that the run works on meanwhile.
 The run's gate is its own and is left as it is."""
 
 import asyncio
@@ -69,6 +70,9 @@ _RESULT_CHARS: int = 1500
 _TRANSCRIPT_CHARS: int = 120_000
 # The least a message of the tail other than the owner's is cut to when the newest of them alone pass the tail's room.
 _LEAST_PART_CHARS: int = 400
+# How far under the ceiling the note of the move is begun (item 4290): of 103 moves in the owner's store the run worked
+# on for 49 s at the median from there, 24 s at the lower quarter, and a note takes some 24 s.
+_NOTE_LEAD_TOKENS: int = 20_000
 # The chat's runs read for the owner's words of their first message.
 _RUNS_READ: int = 1000
 
@@ -164,6 +168,12 @@ def move_due(tokens: int, ceiling: int, grown: bool, calls_at_work: int, ending:
     would only move again), no call of Dot's tools is at work for the program (``calls_at_work``), and the run is not
     ``ending`` (its finish stands, it was told its limit is reached, or it was stopped)."""
     return ceiling > 0 and tokens >= ceiling and grown and calls_at_work == 0 and not ending
+
+
+def note_due(tokens: int, ceiling: int, grown: bool, ending: bool) -> bool:
+    """Whether the step that has just begun reading ``tokens`` is near enough the ``ceiling`` for the note of the move
+    to be begun (item 4290); a session that does not move (:func:`move_due`) needs none."""
+    return ceiling > 0 and tokens >= ceiling - _NOTE_LEAD_TOKENS and grown and not ending
 
 
 def tokens_of(text: str) -> int:
@@ -528,9 +538,12 @@ async def seed_parts(
     messages: Sequence[Message],
     kept: SessionSummary | None,
     tainted: bool,
+    tail_tokens: int,
+    kept_tail_tokens: int,
     consequence: str,
 ) -> SeedParts:
-    """The parts of the seed of a session started anew from ``messages`` (:func:`plan_seed`, :func:`write_note`), the
+    """The parts of the seed of a session started anew from ``messages`` (:func:`plan_seed`, :func:`write_note`), told
+    the newest ``tail_tokens`` of them whole, or, after a note that stands as it is, up to ``kept_tail_tokens``, the
     note ``kept`` carried on while the messages after it are short. A note written now is marked ``tainted``
     (:func:`seed_tainted`). All of them are masked with what Dot holds as they are handed over, not as they were
     written: a key saved since the note or since a message stands in none of them (item 4287)."""
@@ -540,7 +553,7 @@ async def seed_parts(
         kept = kept.model_copy(update={"text": redact_known(kept.text, await held_keys())})
     said: list[str] = await owners_said(runtime, thread_id)
     owners: list[str | None] = [owners_texts(message, said) for message in messages]
-    plan: SeedPlan = plan_seed(messages, owners, kept, config.seed_tail_tokens, config.summary_rewrite_tokens)
+    plan: SeedPlan = plan_seed(messages, owners, kept, tail_tokens, config.summary_rewrite_tokens)
     summary: SessionSummary | None = kept if not plan.rewrite and plan.tail_start > 0 else None
     if plan.rewrite:
         earlier: SessionSummary | None = None if plan.summarise_from == 0 else kept
@@ -549,6 +562,7 @@ async def seed_parts(
         # What it read: the kept note's part and the messages after it, which the marks the caller weighed cover.
         summary = SessionSummary(text=text, covers=plan.tail_start, tainted=tainted, model=model)
     owner_lines, left_out = owner_part(owners, plan.tail_start, config.seed_owner_tokens)
+    room: int = tail_tokens if plan.rewrite else kept_tail_tokens
     # Read once more: a key may have been saved while the note was being written.
     held: tuple[str, ...] = await held_keys()
     if summary is not None:
@@ -558,7 +572,7 @@ async def seed_parts(
         written=plan.rewrite,
         owner_lines=tuple(mask_known(line, held) for line in owner_lines),
         left_out=left_out,
-        tail=mask_known(tail_text(messages, owners, plan.tail_start, config.seed_tail_tokens), held),
+        tail=mask_known(tail_text(messages, owners, plan.tail_start, room), held),
         tail_messages=len(messages) - plan.tail_start,
     )
 
@@ -592,6 +606,8 @@ async def renew(
         messages,
         chat.summary,
         tainted,
+        runtime.config.providers.claude_code.seed_tail_tokens,
+        runtime.config.providers.claude_code.seed_tail_tokens,
         "The run did not start; send the message again once the main model answers, or choose another model.",
     )
     seed: str = seed_text(
@@ -629,6 +645,40 @@ async def write_note_ahead(runtime: Runtime, run_id: str, thread_id: str, path: 
     if renewal.written and read_chat(path) == chat:
         write_chat(path, marked(found.model_copy(update={"summary": renewal.summary}), messages))
         log.info("claude_code_note_ahead", run_id=run_id, thread_id=thread_id, tokens=chat.tokens)
+
+
+async def note_before_move(
+    runtime: Runtime,
+    run_id: str,
+    thread_id: str,
+    messages: Sequence[Message],
+    kept: SessionSummary | None,
+    gate_tainted: bool,
+) -> SessionSummary | None:
+    """The note the run ``run_id`` will move on with (item 4290), written of ``messages`` as they stand while it works
+    on below the ceiling; it stood still for the note before, 22 to 25 s at the median. The note leaves out as many of
+    the newest tokens as the run may add until then, so that the new session is told about as much as ever. ``None``
+    when none can be written, which leaves it to the move (:func:`move_seed`), or when the note ``kept`` still does."""
+    tail_tokens: int = max(0, runtime.config.providers.claude_code.seed_tail_tokens - _NOTE_LEAD_TOKENS)
+    tainted: bool = seed_tainted(gate_tainted, kept, await runtime.store.chat_ever_tainted(thread_id))
+    try:
+        parts: SeedParts = await seed_parts(
+            runtime,
+            run_id,
+            thread_id,
+            messages,
+            kept,
+            tainted,
+            tail_tokens,
+            tail_tokens,
+            "The move of the run asks for it again.",
+        )
+    except ClaudeCodeRenewalFailed as error:
+        log.warning(
+            "claude_code_note_ahead_failed", run_id=run_id, thread_id=thread_id, problem=error.context.get("problem")
+        )
+        return None
+    return parts.summary if parts.written else None
 
 
 def moved_text(seed: str, plan: str, open_acts: Sequence[str], opening: str) -> str:
@@ -670,6 +720,12 @@ async def move_seed(
         messages,
         kept,
         tainted,
+        runtime.config.providers.claude_code.seed_tail_tokens,
+        # What the run did since its note was begun is told whole (item 4290): it has just read it.
+        max(
+            runtime.config.providers.claude_code.seed_tail_tokens,
+            runtime.config.providers.claude_code.summary_rewrite_tokens,
+        ),
         "The run stopped between two steps, and the chat keeps its session for your next message, which starts it "
         "anew; send it once the main model answers, or choose another model.",
     )

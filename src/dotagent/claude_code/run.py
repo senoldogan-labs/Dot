@@ -162,6 +162,8 @@ from dotagent.claude_code.renew import (
     held_keys,
     move_due,
     move_seed,
+    note_before_move,
+    note_due,
     renew,
     renewal_due,
     seeded,
@@ -924,6 +926,8 @@ class _Follow:
     # one whose seed alone is past it does not move again.
     ceiling: int
     grown: bool = False
+    # Told when a step begins near the ceiling (item 4290): :meth:`_Cuts.write_ahead`.
+    nearing: Callable[[], None] | None = None
     told: LimitReached | None = None
     since_told: int = 0
     over: LimitReached | None = None
@@ -1207,12 +1211,18 @@ class _Follow:
                 await self.reply(event)
         return self.over is not None
 
+    def weigh_session(self, tokens: int) -> None:
+        """Before the step that begins reading ``tokens`` writes a word: end the session when it is full, as every call
+        before the step ran to its end and the model read its result, or begin the note of its move when it is near."""
+        if move_due(tokens, self.ceiling, self.grown, self.quiet.working, self.ending):
+            raise _SessionFull(tokens, self.steps)
+        if self.nearing is not None and note_due(tokens, self.ceiling, self.grown, self.ending):
+            self.nearing()
+
     async def reply(self, event: StepBegan | BlockBegan | Delta | StepFinished | StepClosed) -> None:
         match event:
             case StepBegan():
-                if move_due(event.input_tokens, self.ceiling, self.grown, self.quiet.working, self.ending):
-                    # Before the step writes a word: every call before it ran to its end and the model read its result.
-                    raise _SessionFull(event.input_tokens, self.steps)
+                self.weigh_session(event.input_tokens)
                 self.taken_since_step = False
                 self.quiet.step_steered = self.quiet.steered
                 # The model read the results of the calls before this step: none of them is in flight now (item 1581).
@@ -2118,6 +2128,11 @@ async def _what_was_done(runtime: Runtime, run_id: str, steers: Sequence[str]) -
     return "\n\n".join(parts)
 
 
+def _log_note_end(run_id: str, writing: asyncio.Task[SessionSummary | None]) -> None:
+    if not writing.cancelled() and writing.exception() is not None:
+        log.error("claude_code_note_ahead_crashed", run_id=run_id, exc_info=writing.exception())
+
+
 @dataclass
 class _Cuts:
     """How a run meets the cuts of its program (item 1581): the exits so far, how often it went on, and what it does
@@ -2137,6 +2152,8 @@ class _Cuts:
     continued: int = 0
     # Whether the program was cut after the model's finish: the run ends as the finish says, with nothing continued.
     at_finish: bool = False
+    # The note of the next move, written while the run works (item 4290); ``None`` while none was begun.
+    writing: asyncio.Task[SessionSummary | None] | None = None
 
     def carried(self) -> SessionSummary | None:
         """The note the chat's kept session carries on, counted in the chat's own messages. One a move wrote (item 2634)
@@ -2153,6 +2170,36 @@ class _Cuts:
         config: ClaudeCodeConfig = self.agent.runtime.config.providers.claude_code
         tell: Teller = await teller(self.agent, config)
         return tell(mask_known(self.opening, await held_keys()), await shown_messages(self.earlier))
+
+    def __post_init__(self) -> None:
+        self.follow.nearing = self.write_ahead
+
+    def write_ahead(self) -> None:
+        """Begin the note of the move the session is near (item 4290), of the run as it stands, once a session."""
+        if self.writing is None:
+            run: RunRecord = self.agent.run
+            messages: list[Message] = [*self.earlier, *self.record.history[1:]]
+            writing = note_before_move(
+                self.agent.runtime, run.id, run.thread_id, messages, self.summary, self.agent.gate.tainted
+            )
+            self.writing = asyncio.create_task(writing, name=f"note-before-move-{run.id}")
+            self.writing.add_done_callback(partial(_log_note_end, run.id))
+
+    async def _written_ahead(self) -> SessionSummary | None:
+        """The note begun for the move that comes now, once it is there; ``None`` when none was begun or it failed, and
+        the move writes it."""
+        writing: asyncio.Task[SessionSummary | None] | None = self.writing
+        if writing is None:
+            return None
+        await asyncio.wait({writing})
+        self.writing = None
+        return None if writing.exception() is not None else writing.result()
+
+    def drop_ahead(self) -> None:
+        """End the note being written for a move that does not come: the run ended, or its session was let go."""
+        if self.writing is not None:
+            self.writing.cancel()
+            self.writing = None
 
     async def after(self, error: ClaudeCodeError, current: _Program) -> tuple[_Program, list[_Pending]] | None:
         """What the run does when ``error`` ended the program ``current`` before its result: the program that goes on,
@@ -2282,12 +2329,13 @@ class _Cuts:
         await runtime.store.add_run_tokens(agent.run.id, full.tokens, 0)
         follow.last_input = full.tokens
         plan: PlanPayload = await current_plan(agent)
+        ahead: SessionSummary | None = await self._written_ahead()
         renewal: Renewal = await move_seed(
             runtime,
             agent.run.id,
             agent.run.thread_id,
             [*self.earlier, *self.record.history[1:]],
-            self.summary,
+            self.summary if ahead is None else ahead,
             agent.gate.tainted,
             full.tokens,
             plan_lines(plan) if plan.steps else "",
@@ -2331,6 +2379,7 @@ class _Cuts:
         self.continued += 1
         started: _Program = await self.launch.start(None if fresh else follow.session_id, continuing=True, fresh=fresh)
         if fresh:
+            self.drop_ahead()
             # A new session has heard nothing of the chat until it takes its brief in, which tells all of it.
             follow.begun_midrun = True
             follow.dropped = False
@@ -2586,6 +2635,7 @@ async def _run_until_answer(
                     await current.process.wait()
         return answer, clean
     finally:
+        cuts.drop_ahead()
         for task in (*pumps, *current.pumps):
             task.cancel()
         await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
