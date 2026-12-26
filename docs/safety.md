@@ -874,7 +874,9 @@ untrusted as the helper ended, and the helper's own run record, not a copy, is w
 an event or a notification (item 571, see [Dot comes to you](proactive.md#watchers)) starts untrusted whatever it goes
 on from, since what a stranger wrote set it off: its goal is your own words and the item stands in its first message, in
 a fence. So does every firing of a schedule a run made after it had read outside content (`schedule_create`, item
-899): its goal may hold those words; a change of yours in its form keeps the mark, and a schedule you make is yours.
+899), or in a chat a run of which ever did, though your next message cleared that run's mark (item 4267): its goal
+may hold those words. A run that changes such a schedule's sources or its check there marks it the same way, and no
+edit clears a mark that stands; a change of yours in its form keeps the mark, and a schedule you make is yours.
 A run on your Claude plan that goes on in its chat's kept Claude Code session starts marked when the run that left
 the session was, unless your own message starts it (item 2434), and so does one that starts a long session anew (item
 2474): the note of the chat it is told keeps the mark of what it read (its own, the chat's runs that ever read outside

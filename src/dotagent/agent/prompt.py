@@ -53,9 +53,9 @@ class AgentBrief(FrozenModel):
 
 
 class TeamBrief(FrozenModel):
-    """What the prompt tells a run that leads a team (item 610): the owner's own words for the team's name and what it
-    does, and the agents in it, by name and role, in the team's order. The run is Dot's, with Dot's tools: the brief
-    adds no permission and no tool, only whom to hand the parts of the work to."""
+    """What the prompt tells a run that leads a team (item 610): the team's name and what it is for (words a run of
+    Dot's may have written, item 4267), and the agents in it, by name and role, in the team's order. The run is
+    Dot's, with Dot's tools: the brief adds no permission and no tool, only whom to hand the parts of the work to."""
 
     name: str
     purpose: str
@@ -1912,11 +1912,12 @@ def _lead_member_line(member: AgentBrief) -> str:
 
 def _lead_section(lead: TeamBrief | None, tool_names: Sequence[str]) -> str:
     """The head of the prompt of a run that leads a team (item 610), where the voice of an agent stands for an agent's
-    run: the team's name and what the owner made it for (their words, which the run follows within the rules below, as
-    it follows an agent's instructions), its agents by name and role, and that a part an agent's role fits is handed to
-    that agent with ``message_agent``, the answers put together, and only what no role covers answered by the run
-    itself. The text is built from the team as it is when the run starts, so an agent taken out of the team or deleted
-    is not named. It adds no tool: a run without ``message_agent`` is told to do the work itself."""
+    run: the team's name and what it is for (words a run of Dot's may have written with ``create_team``, item 4267,
+    which the run follows within the rules below, as it follows an agent's instructions), its agents by name and role,
+    and that a part an agent's role fits is handed to that agent with ``message_agent``, the answers put together, and
+    only what no role covers answered by the run itself. The text is built from the team as it is when the run
+    starts, so an agent taken out of the team or deleted is not named. It adds no tool: a run without
+    ``message_agent`` is told to do the work itself."""
     if lead is None:
         return ""
     name: str = " ".join(lead.name.replace('"', "'").split())
@@ -1925,7 +1926,7 @@ def _lead_section(lead: TeamBrief | None, tool_names: Sequence[str]) -> str:
         f'You lead the team "{name}", the owner\'s agents working together; every message in this chat is for the team.'
     ]
     if purpose:
-        lines.append(f"What the owner made the team for, which you follow within the rules below: {purpose}")
+        lines.append(f"What the team is for, which you follow within the rules below: {purpose}")
     if not lead.members:
         lines.append("The team has no agent now, so there is nobody to hand a part to: do the work yourself.")
         return "\n".join(lines)

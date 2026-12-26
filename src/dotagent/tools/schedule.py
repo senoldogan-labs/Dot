@@ -62,7 +62,7 @@ from dotagent.tools.base import (
     mark_untrusted,
     ok,
 )
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, read_outside
 from dotagent.tools.shell import ShellArgs, classify_shell, refuse_long_line
 
 _TIMEOUT_S: float = 30.0
@@ -400,7 +400,7 @@ async def _run_create(args: CreateArgs, ctx: ToolContext) -> ToolResult:
     spoken: bool = bool(await store.events_of_kind(ctx.run_id, SPOKEN_EVENT, 1))
     made_by_run: RunMade = RunMade(owner_words=ctx.gate.lasting(), spoken=spoken)
     request: ScheduleRequest = create_request(
-        args, owner, choices, command, made_by_run, from_outside=ctx.ever_tainted()
+        args, owner, choices, command, made_by_run, from_outside=await read_outside(ctx)
     )
     record: ScheduleRecord = await create_schedule(
         store, ctx.runtime.config.scheduler, zone, request, time.time(), owner.thread_id
@@ -529,9 +529,13 @@ def watch_edit(args: WatchArgs, record: ScheduleRecord) -> tuple[tuple[str, ...]
     return watch, precheck
 
 
-def edited_plan(record: ScheduleRecord, watch: tuple[str, ...], precheck: str | None) -> ScheduleRequest:
+def edited_plan(
+    record: ScheduleRecord, watch: tuple[str, ...], precheck: str | None, from_outside: bool
+) -> ScheduleRequest:
     """The plan of the repeating schedule ``record`` as it is, its watched sources ``watch`` and its check ``precheck``
-    instead of its own (items 2361 and 2657); a one-time schedule has no firing to hold back and is refused."""
+    instead of its own (items 2361 and 2657); a one-time schedule has no firing to hold back and is refused. An edit
+    from a chat that read a page marks it as a schedule made there is marked (item 4267), and no edit clears a mark
+    that stands."""
     if record.cron is None:
         refused: str = (
             "a check belongs to a repeating schedule"
@@ -545,7 +549,9 @@ def edited_plan(record: ScheduleRecord, watch: tuple[str, ...], precheck: str | 
         cron=record.cron,
         at=None,
         mode=record.mode,
-        options=record.options.model_copy(update={"watch": watch, "precheck": precheck}),
+        options=record.options.model_copy(
+            update={"watch": watch, "precheck": precheck, "from_outside": record.options.from_outside or from_outside}
+        ),
     )
 
 
@@ -578,7 +584,7 @@ def _watch_tool() -> RegisteredTool:
     async def run(args: WatchArgs, ctx: ToolContext) -> ToolResult:
         record: ScheduleRecord = await ctx.runtime.store.get_schedule(args.schedule_id)
         watch, precheck = watch_edit(args, record)
-        plan: ScheduleRequest = edited_plan(record, watch, precheck)
+        plan: ScheduleRequest = edited_plan(record, watch, precheck, await read_outside(ctx))
         edited: ScheduleRecord = await edit_schedule(
             ctx.runtime.store,
             ctx.runtime.config.scheduler,

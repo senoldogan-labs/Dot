@@ -601,13 +601,14 @@ class WorkDesk:
         if isinstance(planned, ToolInputError):
             raise planned
         if isinstance(planned, CloseVerdict):
-            return await self._close_order(order, planned)
+            return await self._close_order(order, planned, tainted)
         if isinstance(planned, EscalateVerdict):
             return await self._escalate(order, planned.why, note, tainted)
         return await self._again(lead, mode, order, planned.to_agent, notes, tainted, brief)
 
-    async def _close_order(self, order: WorkOrderRecord, move: CloseVerdict) -> str:
-        """Apply a closing verdict (``accept`` or ``cancel``) in the store and let any still-working attempt go."""
+    async def _close_order(self, order: WorkOrderRecord, move: CloseVerdict, tainted: bool) -> str:
+        """Apply a closing verdict (``accept`` or ``cancel``) in the store and let any still-working attempt go. The
+        verdict's note is written down and read back later, so it keeps the lead's mark (item 4267)."""
         if move.needs_evidence:
             await self._evidenced(order)
         moved: WorkOrderRecord | None = await self._runtime.store.move_work_order(
@@ -615,6 +616,7 @@ class WorkDesk:
             move.status,
             move.expected,
             note=move.note,
+            tainted=tainted,
         )
         if moved is not None:
             # An order in review past its due time may still have its run at work: accepted, it is let go.

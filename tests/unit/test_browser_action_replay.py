@@ -125,12 +125,21 @@ class _Nested:
         )
 
 
+async def _read_no_page(_run_id: str) -> bool:
+    return False
+
+
 def _ctx(browser: _Browser, workspace: Path, *, nested: _Nested | None = None, cap: int = 8) -> ToolContext:
     config: AppConfig = load_default_config()
     capped: AppConfig = config.model_copy(
         update={"browser": config.browser.model_copy(update={"max_batch_steps": cap})}
     )
-    runtime: Any = SimpleNamespace(config=capped, desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)))
+    # A chat that read nothing (item 4267): a save and a heal ask the store whether the run's line read a page.
+    runtime: Any = SimpleNamespace(
+        config=capped,
+        desktop=SimpleNamespace(remote_hold=RemoteHold(lambda *_: False)),
+        store=SimpleNamespace(line_ever_tainted=_read_no_page),
+    )
     return ToolContext(
         runtime=cast(Any, runtime),
         browser=cast(Any, browser),

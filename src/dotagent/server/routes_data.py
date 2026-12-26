@@ -681,7 +681,7 @@ async def _watch_idle_schedule(store: Store, config: SchedulerConfig, zone: Zone
             {"schedule_id": schedule_id},
         )
     record: ScheduleRecord = await store.get_schedule(schedule_id)
-    plan: ScheduleRequest = edited_plan(record, watch_sources(offer.sources), record.options.precheck)
+    plan: ScheduleRequest = edited_plan(record, watch_sources(offer.sources), record.options.precheck, False)
     edited: ScheduleRecord = await edit_schedule(store, config, zone, schedule_id, plan, record.enabled, time.time())
     await taken(store, schedule_id)
     return await _view_of(store, zone, edited)

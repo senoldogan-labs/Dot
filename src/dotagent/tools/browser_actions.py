@@ -66,7 +66,7 @@ from dotagent.tools.base import (
     refuse,
 )
 from dotagent.tools.browser import browser_tool
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, read_outside
 
 SITE_ACTION_SAVE_TOOL: str = "browser_action_save"
 _OPEN: str = "browser_open"
@@ -177,7 +177,7 @@ async def _save(args: SaveArgs, ctx: ToolContext) -> ToolResult:
         description=args.description,
         params=dict(args.params),
         run_id=ctx.run_id,
-        tainted=ctx.ever_tainted(),
+        tainted=await read_outside(ctx),
         created_at=time.time(),
     )
     kept: SiteAction | None = await _kept(action_of(entries, draft, 1), ctx)
@@ -412,8 +412,11 @@ async def _heal(replay: _Replay, batch: int, fix: _Fix, locator: Locator, flags:
             f"batch {batch + 1} went through with the fix, as the gate allowed it, but was weighed as "
             f"{', '.join(flagged)}, which an action keeps none of: no version was written"
         )
+    # A fix read off the page in a chat that read one is marked as a save there is (item 4267); a mark the action
+    # stands with is never cleared by a heal in a clean chat.
+    mended: SiteAction = healed(replay.action, batch, fix.step, locator, flags, replay.ctx.run_id, time.time())
     kept: SiteAction | None = await _kept(
-        healed(replay.action, batch, fix.step, locator, flags, replay.ctx.run_id, time.time()), replay.ctx
+        mended.model_copy(update={"tainted": replay.action.tainted or await read_outside(replay.ctx)}), replay.ctx
     )
     if kept is None:
         return (

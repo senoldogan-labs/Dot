@@ -43,7 +43,7 @@ from dotagent.tools.base import (
     mark_untrusted,
     ok,
 )
-from dotagent.tools.context import Spawner, ToolContext
+from dotagent.tools.context import Spawner, ToolContext, read_outside
 from dotagent.tools.delegate import default_child_mode
 from dotagent.tools.team import find_agent
 
@@ -193,7 +193,7 @@ def _assign_tool() -> RegisteredTool:
             redact_known(args.brief.strip(), held),
             redact_known(args.acceptance.strip(), held),
             args.due_hours,
-            ctx.ever_tainted(),
+            await read_outside(ctx),
         )
         due: str = "" if order.due_at is None else f", due in {_age(order.due_at - time.time())}"
         return ok(
@@ -316,6 +316,7 @@ def _review_tool() -> RegisteredTool:
                 raise ToolInputError("an agent does not take work from itself", {"agent": to_agent.name})
         held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         verdict: Verdict = args.verdict
+        outside: bool = await read_outside(ctx)
         said: str = await spawner.desk.review(
             lead,
             default_child_mode(ctx.mode),
@@ -324,13 +325,16 @@ def _review_tool() -> RegisteredTool:
             redact_known(args.notes.strip(), held),
             redact_known(args.brief.strip(), held),
             to_agent,
-            ctx.ever_tainted(),
+            outside,
         )
         # A verdict on an order whose words came of outside content makes the lead's run one that read such content, as
         # reading the order in work_orders does: the new attempt starts so, and the run that sent it back goes on so.
+        # Not by the mark this verdict wrote, which goes by the chat (item 4267): read back, it would taint a clean run
+        # for accepting a clean order. One that came meanwhile, of an attempt that ended, counts.
         after: WorkOrderRecord = await ctx.runtime.store.get_work_order(order.id)
+        marked: bool = order.tainted or ctx.ever_tainted() or (after.tainted and not outside)
         result: ToolResult = ok(said)
-        return mark_untrusted(result) if order.tainted or after.tainted else result
+        return mark_untrusted(result) if marked else result
 
     return make_tool(
         name=REVIEW_WORK_TOOL,
