@@ -2250,21 +2250,19 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(whole.waitForExistence(timeout: 10), "a whole message of the run still stands")
     }
 
-    /// Item 4127: + opens a glass menu of attach actions. The same actions stay, with the same names.
+    /// Item 4310: + opens the system's own menu of attach actions.
     @MainActor
-    func testThePlusOpensAnAttachSheet() {
+    func testThePlusOpensTheSystemMenu() {
         let app: XCUIApplication = launch("n2-failed")
         let attach: XCUIElement = app.buttons["composer.attach"]
         XCTAssertTrue(attach.waitForExistence(timeout: 10))
         attach.tap()
-        let menu: XCUIElement = app.descendants(matching: .any)["composer.attachMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Photos and videos"].waitForExistence(timeout: 5) || app.staticTexts["Photos and videos"].exists)
-        XCTAssertTrue(app.buttons["Files"].exists || app.staticTexts["Files"].exists)
-        // A tap outside closes it, and the field it landed on still takes it (item 4176).
-        app.descendants(matching: .any)["composer.field"].firstMatch.tap()
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 5), "a tap outside closes the menu")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took the tap too")
+        let library: XCUIElement = app.buttons["Photos and videos"]
+        XCTAssertTrue(library.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Files"].exists)
+        // A tap outside closes it, as every menu of the system's.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.2)).tap()
+        XCTAssertTrue(library.waitForNonExistence(timeout: 5), "a tap outside closes the menu")
     }
 }
 

@@ -1277,8 +1277,8 @@ It speaks Turkish or English, following the Mac's language.
 
 ## Attachments on Dot Next
 
-In a new or existing Dot Next chat, tap **+** to open a glass menu of attach actions: take a photo or record a video with
-Camera, open the photo library for photos and videos, or choose a document with Files (items 3620, 4116 and 4127). The phone re-encodes video for a target size, not a preset
+In a new or existing Dot Next chat, tap **+** to open the menu of attach actions: take a photo or record a video with
+Camera, open the photo library for photos and videos, or choose a document with Files (items 3620 and 4310). The phone re-encodes video for a target size, not a preset
 (item 1933): H.264 at 1.8 Mbps with 80 kbps AAC sound, its longest side at most 1280 pixels, at most 30 frames a
 second, so a minute is about 14 MB and a quarter of an hour fits the limit. It shows the video's thumbnail, duration and
 upload size. Every file goes to the daemon as the raw body of `PUT /api/attachments/stream` with the phone's key, written
@@ -1289,10 +1289,10 @@ with a message.
 
 The composer is a messenger's (item 3802): a round **+**, the box, and one round button beside it. The button is the
 microphone while there is nothing to send, **Send** as soon as there is, and **Stop** while a task works and the box is
-empty; the microphone then stands in the box. While nothing works, the empty box has the camera there, one tap away.
-The **+** opens a glass menu of the actions this phone can take (item 4127): **Photos and videos**, **Camera**,
-**Scan a document**, **Files**, and **Paste image** when the clipboard holds a picture. Each row is a circular glyph
-and its name, at least 44 pt; a tap outside closes it.
+empty; the microphone then stands in the box. Nothing in the box takes a photo: the camera is in the menu.
+The **+** opens the system's own menu, whose glass grows out of the button (item 4310), with what this phone can do:
+**Camera**, **Photos and videos**, **Files**, **Scan a document**, and **Paste image** when the clipboard holds a
+picture. The menu opens upwards, with Camera nearest to the button.
 
 In the composer a photo or a video stands as a tile: the picture (a video's first frame), its length at the foot, a play
 glyph over a video and a × at the corner; while a video is re-encoded its tile is already there with a ring that fills

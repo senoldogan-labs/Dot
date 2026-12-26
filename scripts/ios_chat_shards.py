@@ -79,7 +79,7 @@ SHARDS: dict[str, tuple[str, ...]] = {
         "testTheBigChatOpensWithItsNewestBlocks",
         "testTheHelpersLiveInTheMenuNotInTheStream",
         "testThePlusMenuAttachesAVideoWithItsDurationAndCanRemoveIt",
-        "testThePlusOpensAnAttachSheet",
+        "testThePlusOpensTheSystemMenu",
         "testPartialWordsStayOutOfTheChatUntilTheyAreWhole",
         "testTheQuestionCardGrowsAtAX3InTurkishAndDark",
         "testTheWorkLogGroupsToolsLeavesTheHelpersOutAndSaysWhatItWaitsOn",
