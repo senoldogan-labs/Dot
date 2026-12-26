@@ -19,7 +19,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from structlog.testing import capture_logs
 
-from dotagent.browser.driver import _unread_frames, capture_page, element_now
+from dotagent.browser.driver import PageLines, _unread_frames, capture_page, element_now
 from dotagent.browser.pages import DownloadLimits, Tab, attach_handlers
 from dotagent.browser.snapshot import parse_snapshot, render_lines
 from dotagent.policy.elements import Element
@@ -92,6 +92,12 @@ async def test_a_restless_frame_is_named_and_the_page_read_at_once(page: Page, t
     )
 
 
+def _named_or_read(read: PageLines) -> bool:
+    """The restless frame is said to be unread, or stands in the read: on a slow machine a snapshot can find it between
+    two of its reloads (item 4318). What may not be is a frame that is missing with no word of it."""
+    return "a frame here keeps reloading: not read" in read.unread or 'button "ad' in render_lines(read.lines)
+
+
 async def test_a_first_read_that_fails_is_taken_again_and_still_names_the_frame(page: Page, tmp_path: Path) -> None:
     tab: Tab = await _tab(page, tmp_path)
     await page.set_content(_RESTLESS, wait_until="domcontentloaded")
@@ -111,7 +117,7 @@ async def test_a_first_read_that_fails_is_taken_again_and_still_names_the_frame(
     finally:
         page.aria_snapshot = whole  # type: ignore[method-assign]
     assert asked == [1000, 8000]
-    assert "a frame here keeps reloading: not read" in read.unread
+    assert _named_or_read(read)
 
 
 _GONE: PlaywrightError = PlaywrightError("Execution context was destroyed")
@@ -151,7 +157,7 @@ async def test_a_page_too_heavy_for_a_second_is_read_once_more_before_the_whole_
         page.aria_snapshot = whole  # type: ignore[method-assign]
     assert asked == limits and not read.partial
     assert [line["event"] for line in logs].count("browser_capped_snapshot_failed") == len(failures)
-    assert "a frame here keeps reloading: not read" in read.unread
+    assert _named_or_read(read)
 
 
 async def test_a_slow_frame_alone_is_waited_for_and_read(page: Page, tmp_path: Path) -> None:
