@@ -54,6 +54,7 @@ from dotagent.browser.safety import (
     check_browser_url,
     hides_secrets,
     keys_go_to,
+    may_press,
     normalize_url,
     parse_element,
     payment_steps,
@@ -74,6 +75,7 @@ from dotagent.browser.types import (
     PAGE_UNCHANGED,
     WRITING_ACTIONS,
     ActOutcome,
+    Approved,
     FindResult,
     HandoffOutcome,
     HumanCheckOutcome,
@@ -90,6 +92,7 @@ from dotagent.browser.types import (
     VaultFill,
     Viewport,
 )
+from dotagent.browser.under_press import PressUnknown, UnderPress
 from dotagent.config import AppConfig, BrowserConfig
 from dotagent.core.errors import (
     BrowserError,
@@ -130,7 +133,7 @@ from dotagent.tools.base import (
     ToolResult,
     at_most,
     fail,
-    make_path_tool,
+    make_live_path_tool,
     make_reviewed_tool,
     make_tool,
     mark_untrusted,
@@ -765,6 +768,54 @@ def _element_at(ref: str | None, ctx: ToolContext) -> Element | None:
     return parse_element(line) if line is not None else None
 
 
+def _bare_pixel(x: float | None, y: float | None, ctx: ToolContext) -> list[tuple[float, float]]:
+    return [(x, y)] if x is not None and y is not None and ctx.browser.peek_bare_frame(ctx.thread_id, x, y) else []
+
+
+@dataclass(frozen=True, slots=True)
+class _Unseen:
+    """What a step acts on in a frame the last view left out, as that frame reads now (item 4284): ``element``, what its
+    ref names, for the call's summary; ``assessed``, how each element it may land on is weighed; ``unknown``, whether
+    the frame could not be read."""
+
+    element: Element | None = None
+    assessed: tuple[StepAssessment, ...] = ()
+    unknown: bool = False
+
+
+async def _unseen(step: Step, ref: str | None, ctx: ToolContext) -> _Unseen:
+    """What ``step``, which acts on ``ref``, lands on in a frame the last view left out: a ref that view holds no line
+    of, or a pixel in a frame it shows nothing of. An element is judged by its line, and one with no line was judged as
+    nothing known, so "Pay now" in such a frame was a plain click in every mode."""
+    if step.action in ("hover", "scroll_into_view") or ctx.browser.peek_lines(ctx.thread_id) is None:
+        return _Unseen()
+
+    def new(one: str | None) -> list[str]:
+        return [one] if one is not None and ctx.browser.peek_line(ctx.thread_id, one) is None else []
+
+    at_pixel: bool = step.action in _PIXEL_ACTIONS
+    start: list[str] | list[tuple[float, float]] = _bare_pixel(step.x, step.y, ctx) if at_pixel else new(ref)
+    end: list[str] | list[tuple[float, float]] = (
+        _bare_pixel(step.to_x, step.to_y, ctx) if at_pixel else new(step.to_ref)
+    )
+    element: Element | None = None
+    weighed: list[StepAssessment] = []
+    try:
+        for where in start:
+            found: UnderPress | None = await ctx.browser.under_press(ctx.thread_id, where)
+            if found is not None:
+                element = None if at_pixel else next(iter(found.elements), None)
+                weighed += [assess_step(step, one, None, found.beside) for one in found.elements]
+        for where in end:
+            found = await ctx.browser.under_press(ctx.thread_id, where)
+            if found is not None:
+                weighed += [assess_step(step, None, one) for one in found.elements]
+    except PressUnknown as error:
+        _log.warning("browser_press_unknown", action=step.action, error=str(error)[:_LABEL_CHARS])
+        return _Unseen(element=element, assessed=tuple(weighed), unknown=may_press(step))
+    return _Unseen(element=element, assessed=tuple(weighed))
+
+
 def _assessed(
     step: Step, ref: str | None, element: Element | None, target: Element | None, ctx: ToolContext
 ) -> StepAssessment:
@@ -887,8 +938,9 @@ async def _page_text(ctx: ToolContext) -> str:
 @dataclass(frozen=True, slots=True)
 class BatchFacts:
     """A batch of browser steps as the policy weighs it: each step with the element it acts on and the one it drops
-    onto (``judged``), how each step was assessed, the other elements a step at a pixel may land on (``others``) and
-    the page's address. The tools of Chrome and of Safari (item 1959) both judge theirs so."""
+    onto (``judged``), how each step was assessed, the other elements a step at a pixel may land on (``others``), the
+    page's address, whether a step acts in a frame the last view left out (``unseen``) and whether that frame could not
+    be read (``unknown``). The tools of Chrome and of Safari (item 1959) both judge theirs so."""
 
     tool: str
     steps: Sequence[Step]
@@ -896,6 +948,8 @@ class BatchFacts:
     assessed: Sequence[StepAssessment]
     others: Sequence[tuple[Step, Element]]
     target: str
+    unseen: bool
+    unknown: bool
 
 
 async def judge_batch(
@@ -966,6 +1020,8 @@ async def judge_batch(
             {"public_or_social_steps": len(paced), "paced_classes": list(limited)},
         )
     notes: list[str] = [judgment.note for judgment in judgments if judgment.note]
+    if facts.unknown:
+        notes.append("the frame it is in could not be read, so it may be a payment")
     if notes:
         summary = f"{summary} ({'; '.join(notes)})"
     action: ActionInfo = _action(facts.tool, kind, assessment.risk, summary, target, assessment.flags)
@@ -978,6 +1034,7 @@ async def judge_batch(
             and len(steps) == 1
             and steps[0].action == "click"
             and steps[0].ref is not None
+            and not facts.unseen
         }
     )
     amount: Amount | None = _largest_amount([element for _, element, _ in judged], await page_text())
@@ -1003,10 +1060,18 @@ def named_on_card(
     return named
 
 
+async def _with_their_sites(named: Mapping[str, Element], ctx: ToolContext) -> dict[str, Approved]:
+    """The elements a card names with the address of the document each stands in as the card is made (item 4292)."""
+    if not named:
+        return {}
+    addresses: dict[str, str | None] = await ctx.browser.document_addresses(ctx.thread_id, tuple(named))
+    return {ref: Approved(element, addresses[ref]) for ref, element in named.items()}
+
+
 async def _allowance_refusal(
     allowance: PaymentAllowance,
     steps: Sequence[Step],
-    named: Mapping[str, Element],
+    named: Mapping[str, Approved],
     authorized: ActionInfo,
     ctx: ToolContext,
 ) -> str | None:
@@ -1025,7 +1090,7 @@ async def _allowance_refusal(
     read: list[Amount | None] = (
         []
         if page.total_chars > _AMOUNT_PAGE_CHARS
-        else [amount_in_label(named[step.ref].name), total_on_page(page.text)]
+        else [amount_in_label(named[step.ref].element.name), total_on_page(page.text)]
     )
     amounts: list[Amount] = [amount for amount in read if amount is not None]
     url: str = ctx.browser.current_url(ctx.thread_id) or ""
@@ -1033,7 +1098,7 @@ async def _allowance_refusal(
 
 
 async def _refuse_unpaid_click(
-    ctx: ToolContext, steps: Sequence[Step], named: Mapping[str, Element], authorized: ActionInfo
+    ctx: ToolContext, steps: Sequence[Step], named: Mapping[str, Approved], authorized: ActionInfo
 ) -> None:
     """Refuse a payment the owner's yes does not cover (item 2965): a step that pays with no allowance, or one its
     allowance does not cover. Nothing is clicked, and the run is told. Nothing for a step that does not pay."""
@@ -1068,7 +1133,7 @@ async def _act_or_uncount(
     ctx: ToolContext,
     args: ActArgs,
     steps: list[Step],
-    approved: dict[str, Element],
+    approved: dict[str, Approved],
     authorized: ActionInfo,
     secret_field: SecretFieldCheck,
 ) -> ActOutcome:
@@ -1095,19 +1160,24 @@ async def _act_or_uncount(
             await _uncount_call(ctx)
 
 
+def _asks_payments_alone(ctx: ToolContext) -> bool:
+    """Whether the run is one that asks about payments and nothing else: yolo, and free mode."""
+    return ctx.approvals == "yolo" or ctx.runtime.approvals.free
+
+
 def checks_approved(ctx: ToolContext) -> bool:
     """Whether a batch checks, right before each step acts, that its elements still have the names its card showed
     (item 2647): when the owner or the main model said yes to it, outside yolo and free mode, which stay as they were
     (the freedom contract) though a payment asks there."""
     if ctx.allowance is not None:
         return True
-    return ctx.approved and ctx.approvals != "yolo" and not ctx.runtime.approvals.free
+    return ctx.approved and not _asks_payments_alone(ctx)
 
 
 def _act_tool() -> RegisteredTool:
     # What each batch's card names (:func:`named_on_card`), kept from its classification for its run by its arguments,
     # and let go with them.
-    on_cards: dict[int, dict[str, Element]] = {}
+    on_cards: dict[int, dict[str, Approved]] = {}
 
     async def classify(args: ActArgs, ctx: ToolContext) -> ActionInfo:
         steps: list[Step] = first_steps(args.steps, ctx.runtime.config.browser.max_batch_steps)
@@ -1132,17 +1202,27 @@ def _act_tool() -> RegisteredTool:
             else _element_at(step.to_ref, ctx)
             for step in steps
         ]
-        judged: list[tuple[Step, Element | None, Element | None]] = list(zip(steps, elements, targets, strict=True))
-        on_cards[id(args)] = named_on_card(steps, elements, targets)
-        weakref.finalize(args, on_cards.pop, id(args), None)
+        unseen: list[_Unseen] = [await _unseen(step, ref, ctx) for step, ref in zip(steps, refs, strict=True)]
+        judged: list[tuple[Step, Element | None, Element | None]] = [
+            (step, element or asked.element, target)
+            for step, element, target, asked in zip(steps, elements, targets, unseen, strict=True)
+        ]
+        # What could not be read may pay: it asks as a payment but in yolo and free mode, where a new question is the
+        # owner's to allow (docs/freedom.md).
+        unknown: bool = any(asked.unknown for asked in unseen) and not _asks_payments_alone(ctx)
         assessed: list[StepAssessment] = [
             combine_assessments(
-                [_assessed(step, ref, element, target, ctx), *(assess_step(step, other, None) for other in more)]
+                [
+                    _assessed(step, ref, element, target, ctx),
+                    *(assess_step(step, other, None) for other in more),
+                    *asked.assessed,
+                    *([assessment_for(["payment"])] if unknown and asked.unknown else []),
+                ]
             )
-            for (step, element, target), ref, more in zip(judged, refs, others, strict=True)
+            for (step, element, target), ref, more, asked in zip(judged, refs, others, unseen, strict=True)
         ]
         target: str = ctx.browser.current_url(ctx.thread_id) or ""
-        return await judge_batch(
+        info: ActionInfo = await judge_batch(
             BatchFacts(
                 tool="browser_act",
                 steps=steps,
@@ -1150,11 +1230,19 @@ def _act_tool() -> RegisteredTool:
                 assessed=assessed,
                 others=[(step, other) for step, more in zip(steps, others, strict=True) for other in more],
                 target=target,
+                unseen=any(asked.assessed or asked.unknown for asked in unseen),
+                unknown=unknown,
             ),
             lambda text: ctx.browser.held_back(ctx.thread_id, text),
             lambda: _page_text(ctx),
             ctx,
         )
+        # The card's names are the view's own, as they are read again before an approved step (item 2647). In yolo and
+        # free mode a payment alone gets a card.
+        if "financial" in info.flags or not _asks_payments_alone(ctx):
+            on_cards[id(args)] = await _with_their_sites(named_on_card(steps, elements, targets), ctx)
+            weakref.finalize(args, on_cards.pop, id(args), None)
+        return info
 
     async def run(args: ActArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         limit: int = ctx.runtime.config.browser.max_batch_steps
@@ -1173,7 +1261,7 @@ def _act_tool() -> RegisteredTool:
         # element still has that name (item 2647).
         # A payment the owner let Dot click is checked in every mode, yolo and free mode too (:func:`checks_approved`),
         # and accepts no dialog.
-        approved: dict[str, Element] = on_cards.get(id(args), {}) if checks_approved(ctx) else {}
+        approved: dict[str, Approved] = on_cards.get(id(args), {}) if checks_approved(ctx) else {}
         outcome: ActOutcome = await _act_or_uncount(ctx, args, steps, approved, authorized, noting)
         # A second, scripted click of a step that sends, posts, pays or removes would do it twice where the first one
         # acted slowly (the review of every module): such a batch is not retried; the page says where it stands.
@@ -2107,13 +2195,26 @@ async def _give_copies(ref: str, resolved: Sequence[Path], target: Path, ctx: To
     return await ctx.browser.upload(ctx.thread_id, ref, paths, hides_secrets(ctx.approvals))
 
 
+async def _upload_pays(ref: str, ctx: ToolContext) -> bool:
+    """Whether the element ``ref``, which an upload presses when it is no file field, says that it pays, or cannot
+    be read where that asks as a payment (item 4284)."""
+    step: Step = Step(action="click", ref=ref)
+    asked: _Unseen = await _unseen(step, ref, ctx)
+    pressed: StepAssessment = combine_assessments([assess_step(step, _element_at(ref, ctx), None), *asked.assessed])
+    return "financial" in pressed.flags or (asked.unknown and not _asks_payments_alone(ctx))
+
+
 def _upload_tool() -> RegisteredTool:
-    def classify(args: UploadArgs, ctx: ToolContext) -> ActionInfo:
+    async def classify(args: UploadArgs, ctx: ToolContext) -> ActionInfo:
+        # Asked first: nothing waits between the look at the files' paths and the upload.
+        pays: bool = await _upload_pays(args.ref, ctx)
         resolved = [expand_path(raw, ctx.workspace) for raw in args.paths]
         classes: list[PathClass] = [
             classify_path(path, ctx.workspace, ctx.runtime.protected, ctx.runtime.dot_paths) for path in resolved
         ]
         flags: tuple[Flag, ...] = _upload_flags(classes)
+        if pays:
+            flags = (*flags, "financial")
         # An upload alone is medium, as a shell line that uploads is, so that balanced does not ask for every one.
         risk: Risk = "high" if any(flag != "upload" for flag in flags) else "medium"
         names: str = ", ".join(path.name for path in resolved)
@@ -2142,7 +2243,7 @@ def _upload_tool() -> RegisteredTool:
         # The page the upload brings up is the site's to write (item 561).
         return mark_untrusted(_page_result(view, ctx))
 
-    return make_path_tool(
+    return make_live_path_tool(
         name="browser_upload",
         description=(
             "Attach local files to an upload button or file input on the page, using its ref. Outside yolo runs only "

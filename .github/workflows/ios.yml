@@ -192,9 +192,32 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
           xcodebuild -version
           xcrun simctl list runtimes
+      # What the last run built of the engine is put back and gone on from, and kept for the next one and for the gate's
+      # `engine` job of a pull request, which says how this works (item 4277). The night builds from nothing, so nothing
+      # a kept build hides lives longer than a day. At most one an hour is kept, 130 MB each.
+      - name: The sources' times
+        run: python3 scripts/settled_times.py ios/DotEngine
+      - name: Name the kept build
+        id: kept
+        run: echo "hour=$(date -u +%F-%H)" >> "$GITHUB_OUTPUT"
+      - name: Main's last build of the engine
+        id: last
+        if: ${{ env.FULL != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/DotEngine/.build
+          key: engine-build-${{ runner.arch }}-${{ env.XCODE }}-${{ steps.kept.outputs.hour }}
+          restore-keys: |
+            engine-build-${{ runner.arch }}-${{ env.XCODE }}-
       - name: swift test
         working-directory: ios/DotEngine
         run: swift test
+      - name: Keep the engine's build for the next ones
+        if: ${{ github.ref == 'refs/heads/main' && steps.last.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/DotEngine/.build
+          key: engine-build-${{ runner.arch }}-${{ env.XCODE }}-${{ steps.kept.outputs.hour }}
       - name: swift test (DotLook)
         working-directory: ios/DotLook
         # Swift Build compiles the icon catalog; this Xcode's default native build system only copies it, so the

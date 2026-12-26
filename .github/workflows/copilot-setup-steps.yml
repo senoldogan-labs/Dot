@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # The `$/` self-reference the gate uses is not resolved when GitHub starts a cloud agent's job ("Unable to resolve
+      # The `$/` self-reference is not resolved when GitHub starts a cloud agent's job ("Unable to resolve
       # self-reference '$/'": every Copilot session since item 2548 failed in 12 s), so the repository is checked out
-      # first and the action is named by its path.
+      # first and the action is named by its path, as every job does since item 4270.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

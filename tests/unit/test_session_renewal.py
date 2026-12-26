@@ -3,10 +3,16 @@ them, Dot's and its tools' words shortened, the newest messages within their roo
 results, the note written again only when the messages after it have grown, and the mark of what the note read. And
 when a run moves to a new session within it (item 2634), and what that session is told besides."""
 
+from types import SimpleNamespace
+from typing import cast
+
 from dotagent.agent.handover import ChatSession, SessionSummary
 from dotagent.claude_code.renew import (
+    Renewal,
     move_due,
+    move_seed,
     moved_text,
+    note_due,
     owner_part,
     owners_texts,
     plan_seed,
@@ -18,8 +24,11 @@ from dotagent.claude_code.renew import (
     tail_text,
     tokens_of,
     transcript,
+    without_keys,
 )
+from dotagent.config import load_default_config
 from dotagent.llm.types import Message, ToolCall, assistant_message, tool_message, user_message
+from dotagent.runtime import Runtime
 
 OWNER_FIRST: str = "Keep every invoice of 2026 in ~/Invoices, " + "and never delete one without asking me first. " * 60
 OWNER_LAST: str = "Now send me the list of what is missing, " + "word for word as the bank wrote it. " * 40
@@ -43,6 +52,22 @@ def _chat() -> tuple[list[Message], list[str | None]]:
     ]
     owners: list[str | None] = [owners_texts(message, [OWNER_FIRST, OWNER_LAST]) for message in messages]
     return messages, owners
+
+
+def test_a_key_is_masked_before_a_message_or_a_call_is_cut_in_it() -> None:
+    """Item 4287: masked after the cut, half a key stood beside it."""
+    key: str = "tulip-orchard-4471-quay-" + "9" * 20
+    long: str = "x" * 700
+    call: ToolCall = ToolCall(id="c1", name="shell", arguments={"command": f"curl {long}{key}{'y' * 80}"})
+    messages: list[Message] = [
+        assistant_message("", None, (call,)),
+        tool_message(call, f"{long}{key}{'z' * 110}", ()),
+    ]
+    called, answered = tail_text(messages, [None, None], 0, 100).split("Tool result")
+    assert all(key not in text and "9999" in text for text in (called, answered)), "the cut leaves a piece of the key"
+    shown: list[Message] = without_keys(messages, (key,))
+    for text in (tail_text(shown, [None, None], 0, 100), transcript(shown, [None, None], 0, 2, None)):
+        assert "tulip" not in text and "9999" not in text, text
 
 
 def test_the_owners_messages_are_found_with_dots_notes_around_them_and_no_other_is() -> None:
@@ -170,6 +195,34 @@ def test_a_run_moves_only_at_a_step_past_the_ceiling_of_a_session_that_grew_with
     assert not move_due(774_000, 250_000, False, 0, False)
     assert not move_due(774_000, 250_000, True, 1, False)
     assert not move_due(774_000, 250_000, True, 0, True)
+
+
+def test_the_note_of_a_move_is_begun_near_the_ceiling_of_a_session_that_will_move() -> None:
+    assert [note_due(tokens, 250_000, True, False) for tokens in (229_999, 230_000, 249_999)] == [False, True, True]
+    assert not note_due(240_000, 0, True, False), "no ceiling, no move"
+    assert not note_due(240_000, 250_000, False, False), "a session its seed alone filled does not move"
+    assert not note_due(240_000, 250_000, True, True), "nor does a run that is ending"
+
+
+async def test_what_a_run_did_since_its_note_was_begun_is_told_whole_at_the_move() -> None:
+    """Item 4290 (the push review): past 25,000 tokens each result the run had just read was cut in its middle."""
+
+    async def none(*_: object) -> list[str]:
+        return []
+
+    store = SimpleNamespace(chat_ever_tainted=none, list_runs=none, owners_steers=none)
+    runtime = SimpleNamespace(config=load_default_config(), store=store)
+    messages: list[Message] = [user_message("Read the five pages.", ())]
+    for page in range(5):
+        call: ToolCall = ToolCall(id=f"c{page}", name="web_fetch", arguments={"url": f"https://example.com/{page}"})
+        half: str = "words of the page. " * 630
+        messages += [assistant_message("", None, (call,)), tool_message(call, f"{half}MIDDLE-{page} {half}", ())]
+    note: SessionSummary = SessionSummary(text="Nothing yet.", covers=1, tainted=False, model="m")
+    moved: Renewal = await move_seed(
+        cast(Runtime, runtime), "run_a", "thr_a", messages, note, False, 261_000, "", (), "Read the five pages."
+    )
+    assert 25_000 < tokens_of(moved.seed) < 41_000 and not moved.written
+    assert all(f"MIDDLE-{page}" in moved.seed for page in range(5)) and "chars omitted" not in moved.seed
 
 
 def test_a_moved_session_is_told_the_plan_the_open_acts_and_the_first_message_whole_after_the_seed() -> None:

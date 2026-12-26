@@ -38,6 +38,7 @@ from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.owner_words import said_text
 from dotagent.agent.plan import PlanPayload, plan_lines
 from dotagent.agent.progress import can_ask_user, question_mode
+from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT
 from dotagent.agent.verify import new_facts
 from dotagent.config import ResumeMode
 from dotagent.core.errors import DotError, FailureKind, NotFoundError, PolicyDenied, StoreError
@@ -363,6 +364,13 @@ def helper_not_resumed(
     if held:
         return f"an interrupted call may already have acted outside Dot ({', '.join(held)}); retrying could repeat it"
     return None
+
+
+async def held_by_owner(store: Store, run_id: str) -> bool:
+    """Whether the owner's ✋ on ``run_id`` still stands (4288): its newest hold event is the hold, not its
+    end. Kept only as events, so a run cut off while held reads as held still."""
+    events: list[EventRecord] = await store.events_of_kinds(run_id, (HOLD_EVENT, HOLD_ENDED_EVENT), 1)
+    return bool(events) and events[0].kind == HOLD_EVENT
 
 
 def can_resume(run: RunRecord, newest_run_id: str | None) -> bool:

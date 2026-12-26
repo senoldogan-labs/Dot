@@ -486,7 +486,6 @@ async def test_a_program_started_to_go_on_is_ended_when_the_run_is_stopped_befor
         allowed=2,
         earlier=[],
         opening="",
-        tell=lambda mark, unheard: "",
         pictures=(),
         record=None,  # type: ignore[arg-type]  # ``_go_on`` reads no record of the run
         summary=None,

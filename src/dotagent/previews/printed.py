@@ -8,6 +8,7 @@ the document only links to is left out), starts no other program, signals none, 
 clipboard, the keychain, another application by Apple Events) but the one it does not start without."""
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import shutil
@@ -20,6 +21,7 @@ from dotagent.core.command import command_within
 from dotagent.core.errors import InvalidValueError, RepairError
 from dotagent.core.held import held_folder, open_regular
 from dotagent.core.logs import get_logger
+from dotagent.office import OFFICE_SUFFIXES, OfficeKind, office_refusal
 from dotagent.policy.sandbox import SANDBOX_EXEC
 
 log = get_logger(__name__)
@@ -34,6 +36,9 @@ _KEPT_BYTES: int = 32 * 1024 * 1024
 _SAID_KEPT: int = 500
 # The most of a PDF that is read: what the phone takes at most (``printedFile``).
 _PDF_BYTES: int = 30 * 1024 * 1024
+# Where LibreOffice puts the socket named in the fence below; outside the print's own folder, so the print removes
+# it itself when it ends, however it ends (item 4291).
+_SOCKET_FOLDER: Path = Path("/private/tmp")
 # LibreOffice will not start without its socket in /tmp, by which a second start hands its files to the first. It is
 # named after the profile's folder (``_socket_mark``), so the print makes its own and can neither reach nor remove the
 # socket of a LibreOffice the user has open, which runs outside the fence.
@@ -144,6 +149,26 @@ async def _printed(program: Path, home: Path, work: Path, document: Path) -> byt
     return pdf
 
 
+def _sockets(work: Path) -> tuple[Path, Path]:
+    """The two names the fence allows this print's socket in :data:`_SOCKET_FOLDER`: with the user's id before it, as
+    LibreOffice names it, and without. The mark comes from the print's own folder, so neither name can be the socket
+    of a LibreOffice the user has open or of another print."""
+    mark: str = _socket_mark(_profile(work))
+    return (
+        _SOCKET_FOLDER / f"OSL_PIPE_{os.getuid()}_SingleOfficeIPC_{mark}",
+        _SOCKET_FOLDER / f"OSL_PIPE_SingleOfficeIPC_{mark}",
+    )
+
+
+def _tidy(work: Path) -> None:
+    """Nothing of one print left behind: its socket, which LibreOffice removes only when it ends well, and its
+    folder. Blocking file work."""
+    for path in _sockets(work):
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+    shutil.rmtree(work, ignore_errors=True)
+
+
 class OfficePrinter:
     """The way to LibreOffice: one document at a time, the PDFs last made held."""
 
@@ -164,11 +189,20 @@ class OfficePrinter:
             program: Path | None = office_program(self._roots)
             if program is None:
                 raise InvalidValueError("LibreOffice, which draws the document, is not on the Mac", {})
+            kind: OfficeKind | None = OFFICE_SUFFIXES.get(suffix)
+            if kind is None or kind == "workbook":
+                raise InvalidValueError("the file is no document that prints as it looks", {"kind": suffix})
+            # What Dot refuses to read itself, a package that unpacks to very much, is not handed to LibreOffice to
+            # work on either (item 4291); the phone gets the plain answer it gets without a converter and shows the
+            # file its own way.
+            refusal: str | None = await asyncio.to_thread(office_refusal, kind, data)
+            if refusal is not None:
+                raise InvalidValueError(refusal, {"kind": suffix})
             work, document = await asyncio.to_thread(_made, suffix, data)
             try:
                 pdf: bytes = await _printed(program, self._home, work, document)
             finally:
-                await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)
+                await asyncio.shield(asyncio.to_thread(_tidy, work))
             self._kept[key] = pdf
             while sum(map(len, self._kept.values())) > _KEPT_BYTES:
                 self._kept.popitem(last=False)

@@ -54,7 +54,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   runs Linux jobs (the checks, the portable offline smoke tests of item 2703, and zizmor when its
   files change) and one macOS job, the iPhone engine's `swift test` when it changes what the engine reads,
   DotLook's when it changes `ios/DotLook/` and Dot Pair's when it changes `pair/` (the gate's `engine` job, items 2971,
-  4110 and 4239, each package's steps only for its own selection; the night's `ios.yml` whole run runs Dot Pair's too;
+  4110 and 4239, each package's steps only for its own selection, the engine's from what main's last run built, item
+  4277; the night's `ios.yml` whole run runs Dot Pair's too;
   on an Intel Mac of GitHub's, as is the iPhone build, a push's to `main` too, since its Apple silicon ones run out,
   items 3936 and 4239), and no
   browser or iPhone UI test (the browser tests run on the owner's Mac, the iPhone and macOS smoke

@@ -414,7 +414,10 @@ yolo and free mode are what keep runs off those files.
    in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls a page's
    payment API is still not read as a payment. A command line or a script with a part the guard knows
    it cannot read is looked through once more for such a press in its plain words, and is a payment when it shows one
-   (item 4227).
+   (item 4227). One kind of script file is read: a file the same command line writes with `echo`, `printf`, `cat` or
+   `tee` and then, it or a copy of it, gives to a shell or an interpreter or runs by its path (item 4281); not one
+   written in another way (`{ …; } > p.sh`, `exec > p.sh`, inside `sh -c`, by `sed` or `dd`), run by another program
+   (`find -exec`, `uv run`, `npx`, `python3 -m`) or written by an earlier command.
    A payment under the caps of its site (above) is a question to you instead of a hand-off, unless one of your rules hands that
    step to you (item 385); over them it is a hand-off. A
    click is about money when its control's label asks for it: at the start of the label or of a sentence in it, after a
@@ -435,7 +438,8 @@ yolo and free mode are what keep runs off those files.
    modifier) or a line break typed in a text field (a number field too, and Enter on a checkbox or a radio button of a
    form) by the field's name and by the buttons near it that it may press (item 682): those of every level up to the
    form it is in, else up to three levels up, as a chat's Send sits beside its box and a form's Pay a level above a
-   button beside the field. Enter or a line break that names no field goes where the batch last put the focus (a fill, a
+   button beside the field. A step in a frame the last view left out is
+   judged by that frame, read for it (item 4284). Enter or a line break that names no field goes where the batch last put the focus (a fill, a
    click) and is judged there; where the batch named none, or a Tab moved the focus since, it sends what is not known
    and asks as a send. A field whose surroundings show no button is judged by its name alone. In a Mac app a
    heading, a group, a picture and a text, which no click presses by nature, count as paying when their words read as a
@@ -695,7 +699,10 @@ A `browser_act` batch you said yes to (item 2647; in `auto` the main model's yes
 the elements its steps act on (`click e12 'Cancel'`), reads the page again right before each step that acts on one of
 them, and a step whose element no longer has the role and name the card showed, or is gone, is not sent: the batch stops
 there, saying what the element was approved as and what it reads now, so a page that swapped "Cancel" for "Delete
-account" while the card waited takes no click. The element a drag drops onto is checked the same; a step at a pixel
+account" while the card waited takes no click. The yes also holds for the site the element stood on as the card was
+made (item 4292): when the page, or the frame the element is in, has gone to another site and shows a button of the same
+name there, the step is not sent either, nor when Dot cannot read which site it is; the page's own route changes and a
+frame loaded again on its own site keep the yes. The element a drag drops onto is checked the same; a step at a pixel
 (`click_at`, `drag_at`) names no element and is not, nor a key that goes where the focus is. This holds in `supervised`,
 `ask` and `auto`, and for a payment you said yes to in every mode. A batch the policy let through without a card, every
 other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by

@@ -17,7 +17,7 @@ from playwright.async_api import CDPSession, ElementHandle, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ConfigDict, Field
 
-from dotagent.browser.driver import BackStillLoading, NoEarlierPage, go_back
+from dotagent.browser.driver import BackStep, BackStillLoading, NoEarlierPage, go_back
 from dotagent.browser.types import Viewport
 from dotagent.core.logs import get_logger
 from dotagent.core.types import FrozenModel
@@ -399,13 +399,17 @@ async def _back(page: Page) -> bool:
     """One step back, as a run takes it (:func:`~dotagent.browser.driver.go_back`, item 4205): from where the tab
     stands as it runs, so that an entry the page adds meanwhile is not skipped over. Whether the tab stands where the
     owner asked for, its page begun. One that has not come in :data:`BACK_S` is theirs to watch and no error, since an
-    error asks for a second tap, which goes back twice. Where there is nowhere to go, nothing happens."""
+    error asks for a second tap, which goes back twice. One whose earlier page answers with nothing to show or a
+    download stays on the page the owner asked to leave (item 4285). Where there is nowhere to go, nothing happens."""
     try:
-        await go_back(page, round(BACK_S * 1000))
+        step: BackStep = await go_back(page, round(BACK_S * 1000))
     except NoEarlierPage:
         return True
     except BackStillLoading:
         _log.info("browser_owner_back_still_loading")
+        return False
+    if step.moved == "stayed":
+        _log.info("browser_owner_back_stayed", why=step.why)
         return False
     return True
 

@@ -276,10 +276,17 @@ be read is let go and never answered, as it may be one of Dot's own.
 A run that a channel started is not resumed on its own when Dot starts again after it cut the run off (`[agent] resume`
 resumes the runs you started in the app): the chat shows it and **Continue** is yours. With the channel on and a number
 paired, Dot says so on the channel, once, in your language (item 3880): *Dot restarted and the work was cut off. Open
-Dot to continue.*, and between the two how many messages wait in the chat's held queue (*Messages waiting: 1.*). The
+Dot to continue.*, and between the two how many messages wait held in the chat and its lanes (*Messages waiting: 1.*). The
 same line comes when the work was started elsewhere and a message you sent on the channel waits behind it. Only the
-newest run of the channel's chat is looked at. When the start instead restores a decided end from disk (item 4086),
-if that chat's channel is on and paired at startup, its answer is offered as the channel watcher starts; the queue
+newest run of the channel's chat is looked at. When no work was cut off but a message you sent on the channel waits
+held for you in that chat or one of its lanes (it was next in line when Dot ended, or an earlier stop holds it), Dot
+says once that it is waiting
+and how many wait, across those chats; a queue held for a resumed run goes on with it and is not told of. An end that
+is not an answer is dropped only when the same work went on: the run works again, or a newer run was resumed from it.
+A newer message of its own does not make an earlier failure old, and its failure is still told. When the start instead
+restores a decided end from disk (item 4086),
+if that chat's channel is on and paired at startup, its answer is offered as the channel watcher starts, before the
+waiting line above; the queue
 stays held for you to resume. An end covered by the cut-off notice is not told again as an answer. A second
 interruption may prevent delivery, but the result is in Dot and an uncertain
 send is not replayed. A message

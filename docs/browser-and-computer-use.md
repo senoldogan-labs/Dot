@@ -194,11 +194,12 @@ Both modes share what follows.
   say it is a partial view and which part. Its refs work; the next view is a whole one, not a change against it (item
   743). The whole read that timed out runs on in the page, so the part is named once the page answers again, after up
   to twice `action_timeout_s` (item 923). A page for which no part smaller than the page can be named, or that stays
-  busy longer, still fails with the timeout. Beside a drawn frame that keeps replacing its document, the snapshot
-  waits at most a second instead of the whole limit (a read that fails in that second is taken again, once, at the
-  whole limit), and the view's notes name each drawn frame it left unread
-  ("a frame at <host> keeps reloading: not read"); a slow frame alone is still waited for and read, and one that
-  never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
+  busy longer, still fails with the timeout. Beside drawn frames that keep replacing their documents, the snapshot
+  waits at most a second instead of the whole limit, however many such frames there are: they are asked side by side
+  (item 4292). A read that runs out of that second is tried once more for a second, and then, or when it failed for
+  another reason, taken again at the whole limit. The view's notes name each drawn frame it left unread
+  ("a frame at <host> keeps reloading: not read"), a loaded one whose content did not come included; a slow frame
+  alone is still waited for and read, and one that never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
   no line, and a route a frame's own script writes is no new document (item 4265). The re-read of an element the
   owner approved, before its step is sent, waits a second beside such a frame too, and a page too heavy for that
   is read again for up to twice the limit; an element inside a frame is read at the whole limit (item 4273).
@@ -391,7 +392,12 @@ Both modes share what follows.
   frame too, each that holds no other, put in the place of the control above it (a button's icon presses the button),
   and all of them where boxes overlap, since the snapshot does not say which is on top; so a payment button is a payment
   by its pixel as by its ref. Where the snapshot drew nothing (a canvas), the step is judged by its pixel alone, as
-  before. `browser_captcha`'s own presses are weighed too, one at a time, before the mouse moves, by the elements the
+  before, and so is one outside the part read of a heavy page. A step in a frame the last view left out, by a ref of an
+  earlier view or at a pixel, reads that frame first and is judged as if the view had shown it (item 4284). A frame that
+  cannot be read within two seconds, at work or reloading, makes the step ask as a payment in `supervised`, `ask` and
+  `auto`; yolo and free mode press as before and log `browser_press_unknown`. `browser_upload`, which presses an element
+  that is no file field, is weighed by its label for money too.
+  `browser_captcha`'s own presses are weighed too, one at a time, before the mouse moves, by the elements the
   snapshot shows under them and by the policy's own reading of those elements' names - not by the typed judge
   `browser_act` adds for a label no pattern knows, since a check's own words explain the press. It presses nothing it
   cannot pass: a payment button that a page labels like a check is refused, and the run is told to press it with

@@ -59,12 +59,14 @@ _UNPAUSED: frozenset[str] = frozenset(
         "call_answer",
         "clean_for_owner",
         "console_messages",
+        "document_addresses",  # reads where a card's elements stand before the card is made (item 4292)
         "extract",
         "find",
         "links",
         "read_text",
         "screenshot",
         "snapshot",
+        "under_press",  # reads a frame before a step in it is judged (item 4284)
         "wait_text",
     }
 )

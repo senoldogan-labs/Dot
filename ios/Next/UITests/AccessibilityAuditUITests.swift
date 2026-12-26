@@ -11,20 +11,62 @@ final class AccessibilityAuditUITests: XCTestCase {
     private static let tapped: Set<XCUIElement.ElementType> = [.button, .link, .switch, .textField, .secureTextField, .textView, .cell]
     /// Only these title leaves are one line by design; the chat's wrapped accessibility-size title is not one.
     private static let oneLineTitles: Set<String> = ["home.botRowTitle", "home.teamRowTitle", "chats.oneLineTitle"]
-    /// Appearance's small look preview caps its title at AX1 and offers the full name on long press.
-    private static let cappedTitles: Set<String> = ["appearance.previewTitle"]
+    /// Appearance's small look preview caps its title at AX1 and offers the full name on long press. The system's bar holds
+    /// the size of a title in it: the title of Settings, bare in a bar, has this finding and alone on a page none (run
+    /// 51872561739).
+    private static let cappedTitles: Set<String> = ["appearance.previewTitle", "root.title"]
+    /// The names and lines of the two bots at the foot of Home in `n2-home-waiting`.
+    private static let lowerBotTexts: Set<[String]> = [
+        ["home.botRowTitle", "Scout"], ["home.botRowLine", "Finds leads and checks them"],
+        ["home.botRowTitle", "Writer"], ["home.botRowLine", "Drafts the mails"],
+    ]
     /// The heights that the header with its fade, and the floating bar with the capsule over it, may cover.
     private static let coveredTop: CGFloat = 140
     private static let coveredBottom: CGFloat = 130
 
+    private typealias Fixture = (scene: String, language: String, dark: Bool)
+
+    /// Run 51853778690 reported this same finding on a bare, unfocused native search field.
+    private static func isBareSearchClip(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String,
+                                         elementType: XCUIElement.ElementType?, identifier: String, label: String) -> Bool {
+        fixture == ("settings-home", "tr", false) && kind == .textClipped && description == "Text clipped"
+            && elementType == .searchField && identifier.isEmpty && label == "Ayarlarda ara"
+    }
+
+    /// The two lowest rows of Home, by their exact words. One view draws them and Dot's row at the top, which has no
+    /// finding (run 51860725698), and the same styles in a bare list have none (run 51875571741). That each state of such
+    /// a row grows is measured (`AnswerBubbleTests`).
+    private static func isLowerBot(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String,
+                                   elementType: XCUIElement.ElementType?, identifier: String, label: String) -> Bool {
+        fixture == ("n2-home-waiting", "tr", false) && kind == .dynamicType
+            && description == "Dynamic Type font sizes are partially unsupported" && elementType == .staticText
+            && lowerBotTexts.contains([identifier, label])
+    }
+
+    /// A message's time: the system's own smallest style, bare in an empty app, has the same finding (run 51856521007).
+    /// That a time grows is measured (`AnswerBubbleTests`).
+    private static func isMessageTime(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String,
+                                      elementType: XCUIElement.ElementType?, identifier: String, label: String) -> Bool {
+        ["n2-chat", "n2-group"].contains(fixture.scene) && kind == .dynamicType
+            && description == "Dynamic Type font sizes are partially unsupported" && elementType == .staticText
+            && identifier == "message.time" && label.wholeMatch(of: /[0-9]{2}:[0-9]{2}/) != nil
+    }
+
     @MainActor
-    private func counts(_ issue: XCUIAccessibilityAuditIssue, in screen: CGRect) -> Bool {
+    private func counts(_ issue: XCUIAccessibilityAuditIssue, in screen: CGRect, fixture: Fixture) -> Bool {
         // The system does not always name the element: what is told by its kind or its place cannot be told then.
         guard let element = issue.element else { return issue.auditType != .contrast && issue.auditType != .hitRegion }
         switch issue.auditType {
         case .textClipped, .dynamicType:
+            let type = element.elementType
+            if type == .searchField {
+                return !Self.isBareSearchClip(in: fixture, kind: issue.auditType, description: issue.compactDescription,
+                                              elementType: type, identifier: element.identifier, label: element.label)
+            }
+            for known in [Self.isMessageTime, Self.isLowerBot]
+            where known(fixture, issue.auditType, issue.compactDescription, type, element.identifier, element.label) { return false }
             return Self.countsText(issue.auditType, description: issue.compactDescription,
-                                   elementType: element.elementType, identifier: element.identifier)
+                                   elementType: type, identifier: element.identifier)
         case .hitRegion: return Self.tapped.contains(element.elementType)
         case .contrast: return element.frame.minY >= Self.coveredTop && element.frame.maxY <= screen.maxY - Self.coveredBottom
         default: return true
@@ -46,13 +88,53 @@ final class AccessibilityAuditUITests: XCTestCase {
             XCTAssertFalse(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: title))
             XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: title))
         }
-        let cap = "appearance.previewTitle"
-        XCTAssertFalse(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: cap))
-        XCTAssertTrue(Self.countsText(.dynamicType, description: "Does not scale", elementType: .staticText, identifier: cap))
-        XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: cap))
+        for cap in Self.cappedTitles {
+            XCTAssertFalse(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: cap))
+            XCTAssertTrue(Self.countsText(.dynamicType, description: "Does not scale", elementType: .staticText, identifier: cap))
+            XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .button, identifier: cap))
+            XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: cap))
+        }
         XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: ""))
-        XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .button, identifier: cap))
         XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: "chats.wrappedTitle"))
+
+        let lower = Self.isLowerBot
+        let home: Fixture = ("n2-home-waiting", "tr", false)
+        let partly = "Dynamic Type font sizes are partially unsupported"
+        XCTAssertTrue(lower(home, .dynamicType, partly, .staticText, "home.botRowTitle", "Scout"))
+        XCTAssertTrue(lower(home, .dynamicType, partly, .staticText, "home.botRowLine", "Drafts the mails"))
+        XCTAssertFalse(lower(home, .dynamicType, partly, .staticText, "home.botRowTitle", "Dot"), "the top row")
+        XCTAssertFalse(lower(home, .dynamicType, partly, .staticText, "home.botRowLine", "Scout"))
+        XCTAssertFalse(lower(home, .dynamicType, partly, .staticText, "", "Drafts the mails"))
+        XCTAssertFalse(lower(home, .dynamicType, "Dynamic Type font sizes are unsupported", .staticText, "home.botRowTitle", "Scout"))
+        XCTAssertFalse(lower(home, .textClipped, partly, .staticText, "home.botRowTitle", "Scout"))
+        XCTAssertFalse(lower(home, .dynamicType, partly, .button, "home.botRowTitle", "Scout"))
+        XCTAssertFalse(lower(("n2-home-at-work", "tr", true), .dynamicType, partly, .staticText, "home.botRowTitle", "Scout"))
+
+        let time = Self.isMessageTime
+        let chat: Fixture = ("n2-chat", "tr", true)
+        XCTAssertTrue(time(chat, .dynamicType, partly, .staticText, "message.time", "20:54"))
+        XCTAssertTrue(time(("n2-group", "tr", false), .dynamicType, partly, .staticText, "message.time", "20:54"))
+        XCTAssertFalse(time(home, .dynamicType, partly, .staticText, "message.time", "20:54"))
+        XCTAssertFalse(time(chat, .textClipped, partly, .staticText, "message.time", "20:54"))
+        XCTAssertFalse(time(chat, .dynamicType, "Dynamic Type font sizes are unsupported", .staticText, "message.time", "20:54"))
+        XCTAssertFalse(time(chat, .dynamicType, partly, .button, "message.time", "20:54"))
+        XCTAssertFalse(time(chat, .dynamicType, partly, .staticText, "", "20:54"), "another time of the chat")
+        XCTAssertFalse(time(chat, .dynamicType, partly, .staticText, "message.time", "At 20:54"))
+
+        let matches = Self.isBareSearchClip
+        let fixture: Fixture = ("settings-home", "tr", false)
+        let words = "Text clipped"
+        let label = "Ayarlarda ara"
+        XCTAssertTrue(matches(fixture, .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("n2-chat", "tr", false), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("settings-home", "en", false), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("settings-home", "tr", true), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .dynamicType, words, .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, "Different finding", .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .textField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, nil, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .searchField, "anotherField", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .searchField, "", "Another search"))
     }
 
     @MainActor
@@ -72,9 +154,12 @@ final class AccessibilityAuditUITests: XCTestCase {
         var found: [String] = []
         for kind in Self.kinds {
             try app.performAccessibilityAudit(for: kind) { issue in
-                guard self.counts(issue, in: screen) else { return true }
-                let name: String = issue.element.map { $0.identifier.isEmpty ? $0.label : $0.identifier } ?? "no element"
-                found.append("\(issue.compactDescription) · \(name) · \(issue.element?.frame ?? .zero)")
+                guard self.counts(issue, in: screen, fixture: (scene, language, dark)) else { return true }
+                guard let element = issue.element else {
+                    found.append("\(issue.compactDescription) · no element · \(issue.detailedDescription)")
+                    return true
+                }
+                found.append("\(issue.compactDescription) · \(element.identifier) · \(element.label) · \(element.frame)")
                 return true
             }
         }

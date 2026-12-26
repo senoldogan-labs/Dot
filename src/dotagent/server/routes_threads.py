@@ -12,6 +12,7 @@ from fastapi import APIRouter, Query
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
+from dotagent.agent.kept_sessions import forget_gone_chats
 from dotagent.agent.stop_record import record_stopped
 from dotagent.agent.task_results import TaskResultSent
 from dotagent.core.errors import ConfigError, NotFoundError
@@ -141,6 +142,7 @@ async def _delete_threads(ctx: ServerContext, store: Store, request: DeleteThrea
     wanted: list[str] = list(dict.fromkeys(request.ids))
     with ctx.manager.deleting_threads(wanted):
         deleted: list[str] = await store.delete_threads(wanted)
+        await forget_gone_chats(ctx.runtime)
     gone: set[str] = set(deleted)
     return DeletedThreads(deleted=deleted, missing=[thread_id for thread_id in wanted if thread_id not in gone])
 

@@ -10,6 +10,11 @@ is masked whole before it is diffed, of every secret Dot holds, word for word, a
 secret of many lines (a private key in PEM) is masked whatever part of it a hunk shows."""
 
 import difflib
+import hashlib
+import hmac
+import secrets
+import threading
+from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -31,6 +36,14 @@ MAX_DIFF_BYTES: int = 512 * 1024
 _CHANGING_TOOLS: frozenset[str] = frozenset({"write_file", "edit_file"})
 # The lines of context around each change of a diff.
 _CONTEXT_LINES: int = 3
+# Masked diffs kept between looks at a chat's changes (item 4279), by the bytes of what is kept, newest last: a look
+# that changed nothing then costs reading the files, not masking and diffing them again.
+_CACHE_BYTES: int = 16 * 1024 * 1024
+# This process's key for the digests a kept diff is found by, so no secret is kept, nor a bare hash of one.
+_CACHE_KEY: bytes = secrets.token_bytes(32)
+_cache: OrderedDict[tuple[bytes, bytes, bytes], tuple[str, int, int]] = OrderedDict()
+_cache_bytes: int = 0
+_cache_lock: threading.Lock = threading.Lock()
 
 
 class FileChange(FrozenModel):
@@ -118,6 +131,49 @@ def unified_diff(before: str, after: str) -> tuple[str, int, int]:
     return "".join(line if line.endswith("\n") else f"{line}\n" for line in lines), added, removed
 
 
+def _digest(label: bytes, text: str) -> bytes:
+    return hmac.new(_CACHE_KEY, label + text.encode("utf-8"), hashlib.sha256).digest()
+
+
+def _known_digest(known: Sequence[str]) -> bytes:
+    """A keyed digest of the set of secrets ``known``: a secret learned after a look gives another digest, so the
+    next look masks with it and no kept diff from before it is shown."""
+    mac = hmac.new(_CACHE_KEY, b"known", hashlib.sha256)
+    for value in sorted(set(known)):
+        data: bytes = value.encode("utf-8")
+        mac.update(len(data).to_bytes(8, "big"))
+        mac.update(data)
+    return mac.digest()
+
+
+def _masked_diff(before: str, after: str, known: Sequence[str], known_digest: bytes) -> tuple[str, int, int]:
+    """The masked diff of ``before`` to ``after`` and its added and removed lines, kept between looks by digests of
+    the two sides and of the set of secrets (item 4279). The work is done outside the one lock, so no reader waits
+    for another's masking and diffing longer than for its own; what is kept is bounded by bytes, newest kept."""
+    global _cache_bytes
+    key: tuple[bytes, bytes, bytes] = (_digest(b"before", before), _digest(b"after", after), known_digest)
+    with _cache_lock:
+        kept: tuple[str, int, int] | None = _cache.get(key)
+        if kept is not None:
+            _cache.move_to_end(key)
+            return kept
+    made: tuple[str, int, int] = unified_diff(redact_known(before, known), redact_known(after, known))
+    size: int = len(made[0].encode("utf-8")) + 512
+    if size > _CACHE_BYTES:
+        return made
+    with _cache_lock:
+        old: tuple[str, int, int] | None = _cache.get(key)
+        if old is not None:
+            _cache.move_to_end(key)
+            return old
+        _cache[key] = made
+        _cache_bytes += size
+        while _cache_bytes > _CACHE_BYTES:
+            _, dropped = _cache.popitem(last=False)
+            _cache_bytes -= len(dropped[0].encode("utf-8")) + 512
+    return made
+
+
 def chat_changes(root: Path, run_ids: Sequence[str], home: Path, workspace: Path, known: Sequence[str]) -> ChangesView:
     """The Changes of the runs ``run_ids``, the oldest first, from their journals below the undo dir ``root``: the
     first change a path had among them is what it is diffed from. ``home`` and ``workspace`` are where the panel shows
@@ -136,6 +192,7 @@ def chat_changes(root: Path, run_ids: Sequence[str], home: Path, workspace: Path
     by_path: dict[str, list[RunChange]] = {}
     for change in changes:
         by_path.setdefault(change.entry.path, []).append(change)
+    known_digest: bytes = _known_digest(known)
     files: list[FileChange] = []
     for raw, noted in by_path.items():
         origin: RunChange = noted[0]
@@ -146,7 +203,7 @@ def chat_changes(root: Path, run_ids: Sequence[str], home: Path, workspace: Path
         if note is None:
             # Each side is masked whole before the diff, so a secret of many lines (a private key in PEM) is masked
             # whatever part of it a hunk shows.
-            diff, added, removed = unified_diff(redact_known(sides.before, known), redact_known(sides.after, known))
+            diff, added, removed = _masked_diff(sides.before, sides.after, known, known_digest)
             if diff == "":
                 note = (
                     "the change is inside a secret, which is masked"

@@ -24,6 +24,39 @@ final class AnswerBubbleTests: XCTestCase {
         }
     }
 
+    func testTheClockKeepsTheMicroRoleSizeAndFace() throws {
+        let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: nil)
+        let word: String = try XCTUnwrap(stamp.clock)
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3] {
+            for face in TextFace.allCases {
+                let old: CGSize = measured(
+                    Text(verbatim: word).textRole(.micro).tabularNumbers().fixedSize()
+                        .environment(\.textFace, face), width: rowWidth, size: size)
+                let clock: CGSize = measured(
+                    BubbleStamp(stamp: stamp, quiet: .primary, seen: .primary).environment(\.textFace, face),
+                    width: rowWidth, size: size)
+                XCTAssertEqual(clock.width, old.width, accuracy: 1, "\(size), \(face): clock width")
+                XCTAssertEqual(clock.height, old.height, accuracy: 1, "\(size), \(face): clock height")
+            }
+        }
+    }
+
+    /// What the accessibility audit lets pass in the lowest rows of Home (item 4293): that they grow is measured here.
+    func testABotsNameAndItsLineGrowInEveryStateOfARow() {
+        let states: [RowState] = [.needsYou, .waitingOnHelpers(2), .working, .waiting("sh watch.sh"), .rest]
+        for face in TextFace.allCases {
+            let texts: [(String, AnyView)] = [("name", AnyView(Text(verbatim: "Writer").font(BotRowView.titleFont(face))))]
+                + states.map { state in
+                    ("\(state)", AnyView(RowStateLine(state: state, preview: "Drafts the mails", lineLimit: 1).font(BotRowView.lineFont(face))))
+                }
+            for (name, text) in texts {
+                let heights: [CGFloat] = [DynamicTypeSize.large, .xxxLarge, .accessibility3].map { measured(text.fixedSize(), width: 2000, size: $0).height }
+                XCTAssertGreaterThan(heights[1], heights[0] + 3, "\(face), \(name): the largest usual size")
+                XCTAssertGreaterThan(heights[2], heights[1] + 8, "\(face), \(name): an accessibility size")
+            }
+        }
+    }
+
     func testYourTicksShareTheLastLineWhileThereIsRoomAndNeverCoverTheWords() {
         let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: .seen)
         let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight

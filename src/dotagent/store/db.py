@@ -3181,6 +3181,14 @@ class Store:
             raise NotFoundError("thread not found", {"thread_id": thread_id})
         return _thread(row)
 
+    async def chats_gone(self, thread_ids: Collection[str]) -> list[str]:
+        """Those of ``thread_ids`` that name no chat of the store."""
+        rows: list[aiosqlite.Row] = await self._all(
+            "SELECT value FROM json_each(?) WHERE value NOT IN (SELECT id FROM threads)",
+            (dumps_compact(list(thread_ids)),),
+        )
+        return [str(row["value"]) for row in rows]
+
     async def list_threads(self, limit: int) -> list[ThreadRecord]:
         rows: list[aiosqlite.Row] = await self._all("SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?", (limit,))
         return [_thread(row) for row in rows]

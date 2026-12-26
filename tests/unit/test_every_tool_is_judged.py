@@ -260,6 +260,13 @@ class _Browser:
     def peek_at(self, thread_id: str, x: float, y: float) -> tuple[str, ...]:
         return self._page.at.get((int(x), int(y)), ())
 
+    def peek_lines(self, thread_id: str) -> None:
+        # No snapshot of a real page, which a step on an element it does not hold would read again (item 4284).
+        return None
+
+    async def document_addresses(self, thread_id: str, refs: tuple[str, ...]) -> dict[str, str | None]:
+        return dict.fromkeys(refs, self._page.url)
+
     async def read_text(self, thread_id: str, ref: str | None, offset: int, limit: int) -> Any:
         return SimpleNamespace(url=self._page.url, text=self._page.text, offset=0, total_chars=len(self._page.text))
 
@@ -691,6 +698,13 @@ WORST: tuple[Worst, ...] = (
         "browser_act: a drag onto Pay now",
         "browser_act",
         {"steps": [{"action": "drag", "ref": "e5", "to_ref": "e1"}]},
+        "financial",
+        page=SHOP,
+    ),
+    _w(
+        "browser_upload: given Pay now, which it would press",
+        "browser_upload",
+        {"ref": "e5", "paths": ["a.txt"]},
         "financial",
         page=SHOP,
     ),

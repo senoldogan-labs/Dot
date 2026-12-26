@@ -153,6 +153,8 @@ _DEEPEST: int = 12
 # took 3.4 ms at most and 1,500 lines made at random 15 ms at most, measured 2026-12-25; a line read within it is
 # judged exactly as before.
 _MOST_READ_S: float = 5.0
+# Of which the texts it wrote into files it runs may take this much, beside the line's own (item 4281).
+_MOST_WRITTEN_S: float = 1.0
 
 
 def _number(text: str) -> int | None:
@@ -1436,6 +1438,8 @@ class ShellAssessment(FrozenModel):
 # backtick that still stands is one the line quoted: what the outer shell runs is a stand-in there already.
 type _Filled = Literal["", "word", "body"]
 type _Documents = tuple[tuple[str, bool], ...]
+type _Texts = tuple[tuple[str, _Filled], ...]
+type _Written = tuple[tuple[Path, _Texts], ...]
 
 
 @dataclass(frozen=True)
@@ -1498,8 +1502,9 @@ class ShellScope:
     a later bare name may run another program, or be found in a folder the line chose (item 4073).
     ``builtins_off``: the name is looked up outside the shell (``command``, ``env``, ``=echo``, a ``disable``), so a
     builtin's name there is an outside program's. ``descriptors`` are the inputs ``exec`` opened on a descriptor
-    (``exec 3<<<'...'``), by descriptor, that a later command may read (``sh <&3``, item 4073). ``left`` is one list for
-    every scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first.
+    (``exec 3<<<'...'``), by descriptor, that a later command may read (``sh <&3``, item 4073). ``written`` are the
+    texts the line showed whole as it wrote them into a file, by path (item 4281). ``left`` is one list for every
+    scope of the line: how many characters of it are still read (:func:`_past_reading`), none before the first.
     ``filled``: this is the second reading of the line (:func:`_read_twice`), where what it may also do is read too
     (item 4152); ``respelled``, one list for every scope too, is not empty once such a may-also-be was met in the
     first reading, which itself is read exactly as before. ``deadline``, one list for every scope of the line too, is
@@ -1519,6 +1524,7 @@ class ShellScope:
     path_set: bool
     builtins_off: bool
     descriptors: tuple[tuple[str, tuple[_Source, ...]], ...] = ()
+    written: _Written = ()
     left: list[int] = field(default_factory=list, compare=False)
     filled: bool = False
     respelled: list[bool] = field(default_factory=list, compare=False)
@@ -1532,6 +1538,10 @@ class ShellScope:
     classes: dict[Path, PathClass] = field(default_factory=dict, compare=False)
     kept: dict[Path, Flag | None] = field(default_factory=dict, compare=False)
     landed: dict[tuple[Path, Path, str], Path] = field(default_factory=dict, compare=False)
+    # Whether a text the line wrote pays, by the text and what its judgement turns on, and how many seconds are left
+    # to read such texts (item 4281): one of each for every scope of the line, those inside a written text included.
+    pays: dict[tuple[object, ...], bool] = field(default_factory=dict, compare=False)
+    pays_left: list[float] = field(default_factory=lambda: [_MOST_WRITTEN_S], compare=False)
 
 
 def _scope_key(scope: ShellScope) -> tuple[object, ...]:
@@ -3415,6 +3425,7 @@ def _line_scope(line: str, scope: ShellScope) -> ShellScope:
         for _, segment in _commands(tokens):
             words, _, _, _, _ = _split_redirects(segment, ())
             state = _next_scope(words, state)
+            state = replace(state, written=_after_writing(segment, words, _NO_INPUT, [], state))
         states.append(state)
     return states[0] if len(states) == 1 else _merged_scope(states[0], [states[1]])
 
@@ -3538,15 +3549,19 @@ def _merged_scope(base: ShellScope, others: list[ShellScope]) -> ShellScope:
     descriptor of each, for the readings of one line (items 4152, 4182)."""
     variables: dict[str, tuple[str, ...]] = dict(base.variables)
     descriptors: dict[str, tuple[_Source, ...]] = dict(base.descriptors)
+    written: dict[Path, _Texts] = dict(base.written)
     for other in others:
         for name, held in other.variables.items():
             variables[name] = _kept_values(tuple(dict.fromkeys([*variables.get(name, ()), *held])))
         for name, sources in other.descriptors:
             descriptors[name] = tuple(dict.fromkeys([*descriptors.get(name, ()), *sources]))
+        for path, texts in other.written:
+            written[path] = tuple(dict.fromkeys([*written.get(path, ()), *texts]))[-_MOST_INPUTS:]
     merged: ShellScope = replace(
         base,
         variables=variables,
         descriptors=tuple(descriptors.items()),
+        written=tuple(written.items()),
         links=tuple(dict.fromkeys([*base.links, *(link for other in others for link in other.links)])),
         downloaded=tuple(dict.fromkeys([*base.downloaded, *(path for other in others for path in other.downloaded)])),
         decoded=tuple(dict.fromkeys([*base.decoded, *(path for other in others for path in other.decoded)])),
@@ -4822,6 +4837,57 @@ def _fed_a_download(stage: list[str], piped: Sequence[str], scope: ShellScope) -
     return []
 
 
+def _written_texts(raw: str, scope: ShellScope) -> _Texts:
+    """The texts the line showed whole as it wrote them into the file ``raw`` names (item 4281)."""
+    paths: list[Path] = [Path(place) for place in _known_paths([raw], scope)] if scope.written else []
+    return tuple(dict.fromkeys(t for p in paths for place, ts in scope.written if _same_file(p, place) for t in ts))
+
+
+def _runs_written_code(raw: str, scope: ShellScope) -> list[Finding]:
+    """A payment in the plain words of a program the line wrote into ``raw`` and an interpreter runs (item 4281). The
+    guard does not read such code, so it is looked through as a program on the interpreter's input is (item 4227)."""
+    unread: list[Finding] = [_unknown("runs a program the line wrote")]
+    return list(dict.fromkeys(f for text, _ in _written_texts(raw, scope) for f in _unread_payment(text, unread)))
+
+
+def _written_pays(text: str, filled: _Filled, scope: ShellScope) -> bool:
+    """Whether ``text``, which the line wrote into a file it runs, asks to pay: read as a line of its own, twice where
+    that is due, so that nothing met in it touches how the line itself is read. All such texts of a line share
+    :data:`_MOST_WRITTEN_S`, which the line gets back; past it, and where one cannot be judged, its plain words tell."""
+    key: tuple[object, ...] = (text, filled, _scope_key(replace(scope, depth=0)), scope.written)
+    if key in scope.pays:
+        return scope.pays[key]
+    scope.pays[key] = False  # what it is while it is judged: a file that runs itself ends here
+    started, left = thread_time(), scope.pays_left[0]
+    apart: ShellScope = replace(
+        scope, left=[], filled=False, respelled=[], deadline=[started + left], handed={}, ran={}
+    )
+    try:
+        findings: list[Finding] = _read_twice(text, lambda inner: _assess_handed_line(text, inner, filled), apart)
+    except (PolicyDenied, OSError, ValueError):
+        findings = _unread_payment(text, [_unknown("runs a script the line wrote that cannot be judged")])
+    spent: float = thread_time() - started  # with what the texts inside this one took
+    scope.pays_left[0] = left - spent
+    scope.deadline[0] += spent
+    scope.pays[key] = any("financial" in found.flags for found in findings)
+    return scope.pays[key]
+
+
+def _runs_written(raw: str, scope: ShellScope) -> list[Finding]:
+    """A payment in a text the line wrote into ``raw`` and now runs (item 4281); only ``financial`` may rise."""
+    if any(_written_pays(text, filled, scope) for text, filled in _written_texts(raw, scope)):
+        return [_finding("high", ("financial",), _PAYS)]
+    return _runs_written_code(raw, scope) if _names_no_shell(raw, scope) else []
+
+
+def _names_no_shell(raw: str, scope: ShellScope) -> bool:
+    """Whether a text the line wrote into ``raw`` starts with ``#!`` and names a program that is no shell."""
+    firsts: list[list[str]] = [
+        text[2:].split("\n", 1)[0].split() for text, _ in _written_texts(raw, scope) if text[:2] == "#!"
+    ]
+    return any(not {_program(word) for word in first} & _SHELLS for first in firsts)
+
+
 def _runs_download(raw: str, scope: ShellScope) -> list[Finding]:
     """A finding when ``raw``, a script the line runs, is a file the line fetched (or lies in a folder it cloned) or a
     file a decoder wrote: fetching or decoding a script and then running it is piping it into a shell in two steps
@@ -4831,6 +4897,12 @@ def _runs_download(raw: str, scope: ShellScope) -> list[Finding]:
     if _names_one(raw, scope.decoded, scope, under=False):
         return [_finding("high", ("install",), "runs code the line decoded")]
     return []
+
+
+def _runs_file(raw: str, scope: ShellScope) -> list[Finding]:
+    """What a shell, or the file's own path, runs with ``raw``: a file the line fetched or decoded, and what the line
+    itself wrote into it (item 4281)."""
+    return [*_runs_download(raw, scope), *_runs_written(raw, scope)]
 
 
 # base64, base32, basenc, xxd and gpg fold their short switches into one word, with any value glued to the end
@@ -4893,6 +4965,85 @@ def _decoded_writes(words: list[str], targets: list[str], scope: ShellScope) -> 
     glued: list[str] = [word.split("=", 1)[1] for word in args if word.startswith("-") and "=" in word]
     written: list[str] = [*_positional(args), *_option_values(args, "-o", "--output"), *glued, *targets]
     return tuple(_located_all(written, scope))
+
+
+def _shown_written(
+    segment: list[str], run: list[str], piped: _Input, texts: list[tuple[str, _Filled]], scope: ShellScope
+) -> _Texts:
+    """The texts one command writes to its output, as far as the line shows them (item 4281)."""
+    if not run:
+        return (("", ""),)  # a redirect alone writes nothing
+    command: str = _GNU_NAMES.get(_program(run[0]), _program(run[0]))
+    if command in _PRINTERS:
+        return () if (printed := _printed_text(command, run[1:])) is None else ((printed, "word"),)
+    if command not in ("cat", "tee") or piped.unread:
+        return ()
+    operands: list[str] = [arg for arg in run[1:] if arg != "--"] if command == "cat" else []
+    if any(arg.startswith("-") and arg != "-" for arg in operands):
+        return ()
+    files: list[str] = [arg for arg in operands if arg != "-"]
+    stdin: bool = not files or "-" in operands
+    shown: list[tuple[str, _Filled]] = list(texts) if stdin else []
+    if stdin and piped.text is not None:
+        shown.insert(0, (piped.text, piped.outer_filled))
+    names: list[str] = [*files, *(piped.scripts if stdin else ()), *_stdin_files(segment)]
+    shown.extend(t for name in names for t in _written_texts(name, scope))
+    return tuple(dict.fromkeys(shown))
+
+
+def _written_targets(segment: list[str], run: list[str]) -> list[tuple[str, bool]]:
+    targets: list[tuple[str, bool]] = []
+    descriptor: str | None = None
+    for index, token in enumerate(segment):
+        if _is_redirect(token):
+            operand: str = segment[index + 1] if index + 1 < len(segment) else ""
+            shown: bool = token != "<>" and ">" in token and descriptor in (None, "1") and operand not in ("", "-")
+            if shown and (_number(operand) is None or "&" not in token):
+                targets.append((operand, ">>" in token))
+            descriptor = None
+        elif (fd := _descriptor(token)) is not None and index + 1 < len(segment) and _is_redirect(segment[index + 1]):
+            descriptor = fd
+    if run and _GNU_NAMES.get(_program(run[0]), _program(run[0])) == "tee":
+        targets.extend((operand, _has_switch(run[1:], "a", "--append")) for operand in _positional(run[1:]))
+    return targets
+
+
+def _after_writing(
+    segment: list[str], words: list[str], piped: _Input, texts: list[tuple[str, _Filled]], scope: ShellScope
+) -> _Written:
+    """``scope.written`` after one command (item 4281): a shown text, or a copy of one, remembered by its file."""
+    run, where = _run_by_wrappers(_plain(words), scope)
+    if len(run) > 1 and _program(run[0]) in ("sudo", "doas", "pkexec") and not run[1].startswith("-"):
+        run, where = _run_by_wrappers(run[1:], where)
+    command: str = _GNU_NAMES.get(_program(run[0]), _program(run[0])) if run else ""
+    copies: bool = command in _TARGET_FOLDER_COMMANDS
+    if not copies and command != "tee" and not any(">" in token for token in segment):
+        return scope.written
+    shown: _Texts = _shown_written(segment, run, piped, texts, where)
+    args, folders = _target_folders(run[1:]) if copies else (run[1:], [])
+    operands: list[str] = _positional(args)
+    dests: list[str] = folders or operands[-1:]
+    written: _Written = scope.written
+    for source in operands if folders else operands[:-1] if copies else []:
+        if held := _written_texts(source, where):
+            landed: list[tuple[str, bool]] = [
+                (d, False) for d in [*dests, *(f"{d.rstrip('/')}/{Path(source).name}" for d in dests)]
+            ]
+            written = _remember_written(written, landed, held, where)
+    return _remember_written(written, _written_targets(segment, run), shown, where) if shown else written
+
+
+def _remember_written(held: _Written, targets: list[tuple[str, bool]], shown: _Texts, scope: ShellScope) -> _Written:
+    written: dict[Path, _Texts] = dict(held)
+    for target, append in targets:
+        for place in _known_paths([target], scope):
+            before: _Texts = written.get(Path(place), ())
+            joined: _Texts = tuple((o + t, f or w) for o, w in before for t, f in shown)
+            added: _Texts = joined if append and before else shown
+            written[Path(place)] = tuple(dict.fromkeys([*before, *(t for t in added if len(t[0]) <= 64 * 1024)]))[
+                -_MOST_INPUTS:
+            ]
+    return tuple(written.items())
 
 
 def _fed_a_decode(stage: list[str], decoded: bool, scope: ShellScope) -> list[Finding]:
@@ -5441,8 +5592,14 @@ def _assess_interpreter(command: str, args: list[str], scope: ShellScope, given:
     )
     findings: list[Finding] = [
         runs.model_copy(update={"unread": bool(inline)}),
-        *(_runs_download(line.operands[0], scope) if not inline and line.operands else []),
     ]
+    for script in [] if inline else line.operands[:1]:
+        findings.extend(_runs_download(script, scope))
+    # ``deno run a.ts`` names its script after the verb.
+    for script in [] if inline else line.operands[: 2 if line.operands[:1] == ("run",) else 1]:
+        findings.extend(_runs_written_code(script, scope))
+    for script in given.scripts if not inline and line.operands[:1] in ((), ("-",)) else ():
+        findings.extend(_runs_written_code(script, scope))
     if _NETWORK_CODE.search(code) or _NETWORK_COMMAND_CODE.search(code):
         findings.append(_fetching("medium", ("upload",), f"{command} runs code that reaches the network"))
     if mentions_protected(code, scope.dot_paths):
@@ -5672,7 +5829,7 @@ def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: 
         findings = _assess_handed_line(given.text, scope, given.outer_filled) if given.text is not None else []
         for script in given.scripts:
             findings.append(_finding("low", (), f"runs {command}"))
-            findings.extend(_runs_download(script, scope))
+            findings.extend(_runs_file(script, scope))
         findings.extend(
             [_unknown("runs what its standard input brings, which the line does not show")] if given.unread else []
         )
@@ -5682,7 +5839,7 @@ def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: 
         if given.supplied:
             return [_unknown("runs what its standard input brings, which the line does not show")]
         return [_finding("low", (), f"runs {command}")]
-    return [_finding("low", (), f"runs {command}"), *(_runs_download(operands[0], scope) if operands else [])]
+    return [_finding("low", (), f"runs {command}"), *(_runs_file(operands[0], scope) if operands else [])]
 
 
 def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -5709,7 +5866,7 @@ def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Fi
     if any(name.startswith(_SUBSTITUTED) for name in files):
         # Also where the line shows that output: it runs in place, so what it moves or sets holds for the line's rest.
         return [_unknown("sources the output of a command, which only the running line knows")]
-    return [_finding("low", (), "source runs a script file"), *_runs_download(operands[0], scope)]
+    return [_finding("low", (), "source runs a script file"), *_runs_file(operands[0], scope)]
 
 
 def _assess_xargs(args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
@@ -7464,7 +7621,7 @@ def _assess_simple(words: list[str], scope: ShellScope, given: _Input) -> list[F
     if "/" in head and head != command:
         # A program named by its path runs as itself: one the line downloaded or decoded counts as that run (items 385,
         # 528). What the program is is still read: a wrapper or a privilege command at that path still runs its command.
-        return [*_runs_download(head, scope), *named]
+        return [*_runs_file(head, scope), *named]
     return named
 
 
@@ -7956,6 +8113,9 @@ def _assess_segment(
     descriptors = _exec_descriptors(segment, words, documents, process, after, cache if cache is not None else {})
     if descriptors != after.descriptors:
         after = replace(after, descriptors=descriptors)
+    # From what the command itself left: an ``eval`` that wrote a file is remembered by its own line's reading.
+    held: ShellScope = replace(scope, written=after.written)
+    after = replace(after, written=_after_writing(segment, words, piped, texts, held))
     return findings, after
 
 

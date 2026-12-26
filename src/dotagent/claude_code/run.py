@@ -47,7 +47,7 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -159,12 +159,16 @@ from dotagent.claude_code.renew import (
     RENEWED_EVENT,
     Renewal,
     Teller,
+    held_keys,
     move_due,
     move_seed,
+    note_before_move,
+    note_due,
     renew,
     renewal_due,
     seeded,
     session_size,
+    shown_messages,
     teller,
     write_note_ahead,
 )
@@ -213,7 +217,7 @@ from dotagent.core.first_word import PROVIDER_FIRST_TOKEN, mark_run
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import claude_code_dir
-from dotagent.core.text import redact_known, truncate_middle
+from dotagent.core.text import mask_known, redact_known, truncate_middle
 from dotagent.core.types import JsonObject
 from dotagent.events import TOOL_PREPARATION_EVENT
 from dotagent.llm.calls import CALL_EVENT, ModelCall, call_event_data
@@ -922,6 +926,8 @@ class _Follow:
     # one whose seed alone is past it does not move again.
     ceiling: int
     grown: bool = False
+    # Told when a step begins near the ceiling (item 4290): :meth:`_Cuts.write_ahead`.
+    nearing: Callable[[], None] | None = None
     told: LimitReached | None = None
     since_told: int = 0
     over: LimitReached | None = None
@@ -1205,12 +1211,18 @@ class _Follow:
                 await self.reply(event)
         return self.over is not None
 
+    def weigh_session(self, tokens: int) -> None:
+        """Before the step that begins reading ``tokens`` writes a word: end the session when it is full, as every call
+        before the step ran to its end and the model read its result, or begin the note of its move when it is near."""
+        if move_due(tokens, self.ceiling, self.grown, self.quiet.working, self.ending):
+            raise _SessionFull(tokens, self.steps)
+        if self.nearing is not None and note_due(tokens, self.ceiling, self.grown, self.ending):
+            self.nearing()
+
     async def reply(self, event: StepBegan | BlockBegan | Delta | StepFinished | StepClosed) -> None:
         match event:
             case StepBegan():
-                if move_due(event.input_tokens, self.ceiling, self.grown, self.quiet.working, self.ending):
-                    # Before the step writes a word: every call before it ran to its end and the model read its result.
-                    raise _SessionFull(event.input_tokens, self.steps)
+                self.weigh_session(event.input_tokens)
                 self.taken_since_step = False
                 self.quiet.step_steered = self.quiet.steered
                 # The model read the results of the calls before this step: none of them is in flight now (item 1581).
@@ -1395,8 +1407,9 @@ class _Follow:
         self.told = reached
         log.info("claude_code_limit_reached", run_id=self.agent.run.id, spent=limit_spent(reached))
         await self.emit(LIMIT_EVENT, limit_event_data(reached), True)
-        await self.send(
-            _Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, own=False, chat=0)
+        # Through the hold's gate (item 4288): a limit reached while held starts no turn of its own.
+        await self.send_outgoing(
+            [_Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, own=False, chat=0)]
         )
 
     async def _next(self) -> _Item:
@@ -1436,12 +1449,14 @@ class _Follow:
         """The owner's message while the model works: kept in the chat and sent to the program, which reads it once
         its turn allows."""
         self.unstored = sent
+        was_held: bool = self.quiet.held_since is not None
         await self._mind_hold(sent)
-        # A note of Dot's waits while the run is held (item 4188), and so does everything while the program at
-        # work has been sent nothing yet: a second ✋ or a 👍 waits behind its first message (a brief, a seed, the
-        # whole chat), never out alone on a bare reaction. A program that has its context gets everything of the
-        # owner's at once — their word, the ✋ itself or taken back, a note about their reaction.
-        waits: bool = self.quiet.held_since is not None and (sent.of_dot or self.sent == 0)
+        # Under a hold, a note of Dot's (4188) and a note about any other reaction (4288) wait, kept and read
+        # when the work goes on; so does everything while the program has been sent nothing yet. The owner's
+        # word, the first hold and its taking back go at once.
+        waits: bool = self.quiet.held_since is not None and (
+            sent.of_dot or (was_held and sent.reaction is not None) or self.sent == 0
+        )
         # What comes after a finish (the owner's message, a note) goes on with the work: the run ends as the model's
         # next finish says, or with its last reply, not as the finish before it did (the pre-push review). A note
         # of Dot's that waits drops no finish and starts no turn; an asking reaction of the owner's (a 👎) that
@@ -2081,13 +2096,16 @@ _BRIEF_LINE: int = 200
 async def _what_was_done(runtime: Runtime, run_id: str, steers: Sequence[str]) -> str:
     """What the program that was cut had done, from Dot's record of the run, for the new session that goes on in its
     place when the cut one could not be resumed (item 1581): its first words, which are its plan, the last calls it made
-    and how each ended, its last words, and what the owner wrote while it worked."""
+    and how each ended, its last words, and what the owner wrote while it worked; without the keys Dot holds now, one
+    saved while the run worked among them (item 4287), each masked before it is cut."""
+    held: tuple[str, ...] = await held_keys()
     steps: list[EventRecord] = await runtime.store.events_of_kind(run_id, "assistant", _BRIEF_STEPS)
     if len(steps) == _BRIEF_STEPS:
         # Past the number read, the oldest are not among them, and the first words are the plan (the review).
         steps = await runtime.store.events_of_kind_after(run_id, "assistant", 0)
     calls: list[EventRecord] = await runtime.store.events_of_kind(run_id, "tool_result", _BRIEF_CALLS)
-    spoken: list[str] = [text for text in (str(event.data.get("text") or "").strip() for event in steps) if text]
+    said_words: Iterator[str] = (mask_known(str(event.data.get("text") or "").strip(), held) for event in steps)
+    spoken: list[str] = [text for text in said_words if text]
     parts: list[str] = [
         "What the cut session had done, from Dot's record of this run (its steps are not in your session):"
     ]
@@ -2096,16 +2114,23 @@ async def _what_was_done(runtime: Runtime, run_id: str, steers: Sequence[str]) -
     if calls:
         lines: list[str] = []
         for call in calls:
-            said: str = " ".join(str(call.data.get("summary") or call.data.get("text") or "").split())
+            said: str = " ".join(mask_known(str(call.data.get("summary") or call.data.get("text") or ""), held).split())
             ended: str = "worked" if call.data.get("ok") is True else "failed"
             lines.append(f"- {call.data.get('tool')}: {truncate_middle(said, _BRIEF_LINE)} ({ended})")
         parts.append(f"Its last {len(calls)} calls, oldest first:\n" + "\n".join(lines))
     if len(spoken) > 1:
         parts.append(f'Its last words: "{truncate_middle(spoken[-1], _BRIEF_WORDS)}"')
     if steers:
-        written: str = "\n".join(f"- {truncate_middle(steer.strip(), _BRIEF_WORDS)}" for steer in steers)
+        written: str = "\n".join(
+            f"- {truncate_middle(mask_known(steer.strip(), held), _BRIEF_WORDS)}" for steer in steers
+        )
         parts.append(f"What the owner wrote while it worked:\n{written}")
     return "\n\n".join(parts)
+
+
+def _log_note_end(run_id: str, writing: asyncio.Task[SessionSummary | None]) -> None:
+    if not writing.cancelled() and writing.exception() is not None:
+        log.error("claude_code_note_ahead_crashed", run_id=run_id, exc_info=writing.exception())
 
 
 @dataclass
@@ -2119,8 +2144,6 @@ class _Cuts:
     allowed: int
     earlier: list[Message]
     opening: str
-    # How a new session is told the chat before the run (:func:`teller`).
-    tell: Teller
     pictures: tuple[ImageData, ...]
     # The run's record, and the note the session at work carries on (item 2634: the chat's, then the one a move wrote).
     record: _Record
@@ -2129,6 +2152,8 @@ class _Cuts:
     continued: int = 0
     # Whether the program was cut after the model's finish: the run ends as the finish says, with nothing continued.
     at_finish: bool = False
+    # The note of the next move, written while the run works (item 4290); ``None`` while none was begun.
+    writing: asyncio.Task[SessionSummary | None] | None = None
 
     def carried(self) -> SessionSummary | None:
         """The note the chat's kept session carries on, counted in the chat's own messages. One a move wrote (item 2634)
@@ -2138,6 +2163,43 @@ class _Cuts:
             return None
         covers: int = min(self.summary.covers, len(self.earlier))
         return self.summary.model_copy(update={"covers": covers}) if covers > 0 else None
+
+    async def _whole(self) -> str:
+        """The run's opening after the chat before it, as a new session is told both now: without the keys Dot holds at
+        this moment, one saved since the run began among them (item 4287)."""
+        config: ClaudeCodeConfig = self.agent.runtime.config.providers.claude_code
+        tell: Teller = await teller(self.agent, config)
+        return tell(mask_known(self.opening, await held_keys()), await shown_messages(self.earlier))
+
+    def __post_init__(self) -> None:
+        self.follow.nearing = self.write_ahead
+
+    def write_ahead(self) -> None:
+        """Begin the note of the move the session is near (item 4290), of the run as it stands, once a session."""
+        if self.writing is None:
+            run: RunRecord = self.agent.run
+            messages: list[Message] = [*self.earlier, *self.record.history[1:]]
+            writing = note_before_move(
+                self.agent.runtime, run.id, run.thread_id, messages, self.summary, self.agent.gate.tainted
+            )
+            self.writing = asyncio.create_task(writing, name=f"note-before-move-{run.id}")
+            self.writing.add_done_callback(partial(_log_note_end, run.id))
+
+    async def _written_ahead(self) -> SessionSummary | None:
+        """The note begun for the move that comes now, once it is there; ``None`` when none was begun or it failed, and
+        the move writes it."""
+        writing: asyncio.Task[SessionSummary | None] | None = self.writing
+        if writing is None:
+            return None
+        await asyncio.wait({writing})
+        self.writing = None
+        return None if writing.exception() is not None else writing.result()
+
+    def drop_ahead(self) -> None:
+        """End the note being written for a move that does not come: the run ended, or its session was let go."""
+        if self.writing is not None:
+            self.writing.cancel()
+            self.writing = None
 
     async def after(self, error: ClaudeCodeError, current: _Program) -> tuple[_Program, list[_Pending]] | None:
         """What the run does when ``error`` ended the program ``current`` before its result: the program that goes on,
@@ -2225,6 +2287,7 @@ class _Cuts:
         log.warning("claude_code_resume_refused", run_id=agent.run.id, session=follow.session_id, said=said)
         await _retire(current)
         _drop_ended(self.launch.queue)
+        told: str = await self._whole()
         started: _Program = await self.launch.start(None, continuing=False)
         try:
             lost: list[_Pending] = await follow.restart(started.stdin)
@@ -2239,7 +2302,7 @@ class _Cuts:
         follow.heard = 0
         follow.grown = False
         whole: _Pending = _Pending(
-            text=self.tell(self.opening, self.earlier),
+            text=told,
             images=self.pictures,
             keep=True,
             own=False,
@@ -2266,12 +2329,13 @@ class _Cuts:
         await runtime.store.add_run_tokens(agent.run.id, full.tokens, 0)
         follow.last_input = full.tokens
         plan: PlanPayload = await current_plan(agent)
+        ahead: SessionSummary | None = await self._written_ahead()
         renewal: Renewal = await move_seed(
             runtime,
             agent.run.id,
             agent.run.thread_id,
             [*self.earlier, *self.record.history[1:]],
-            self.summary,
+            self.summary if ahead is None else ahead,
             agent.gate.tainted,
             full.tokens,
             plan_lines(plan) if plan.steps else "",
@@ -2315,6 +2379,7 @@ class _Cuts:
         self.continued += 1
         started: _Program = await self.launch.start(None if fresh else follow.session_id, continuing=True, fresh=fresh)
         if fresh:
+            self.drop_ahead()
             # A new session has heard nothing of the chat until it takes its brief in, which tells all of it.
             follow.begun_midrun = True
             follow.dropped = False
@@ -2351,7 +2416,7 @@ class _Cuts:
         sent: list[Message] = await runtime.store.load_messages(agent.run.thread_id, 0)
         steers: list[str] = [message.content for message in sent[len(self.earlier) + 2 :] if message.role == "user"]
         briefing: str = await _what_was_done(runtime, agent.run.id, steers)
-        text: str = f"{self.tell(self.opening, self.earlier)}\n\n{briefing}\n\n{note}"
+        text: str = f"{await self._whole()}\n\n{briefing}\n\n{note}"
         # The brief tells the whole chat as it is now: once taken in, the new session has heard all of it.
         return [_Pending(text=text, images=self.pictures, keep=False, own=False, chat=len(sent))]
 
@@ -2498,13 +2563,16 @@ async def _prepare_session(
     agent: AgentRun,
     config: ClaudeCodeConfig,
     earlier: list[Message],
-) -> tuple[ChatSession | None, ChatSession | None, Renewal | None, Teller]:
+) -> tuple[ChatSession | None, ChatSession | None, Renewal | None, Teller, list[Message]]:
     """Read the chat's kept session when ``agent``'s run shares it (not a helper, item 2475), renew it when it reached
     ``[providers.claude_code] renew_tokens`` (item 2474), and taint ``agent.gate`` when the session or the renewal
-    carries untrusted content. Also how a session is told what it has not heard."""
+    carries untrusted content. Also how a session is told what it has not heard, and the chat's messages ``earlier`` as
+    it is told them, without the keys Dot holds, one saved since among them (item 4287): what the kept session had heard
+    is looked up in the chat as it is stored."""
     runtime: Runtime = agent.runtime
     run: RunRecord = agent.run
     tell: Teller = await teller(agent, config)
+    shown: list[Message] = await shown_messages(earlier)
     shares: bool = run.parent_run_id is None
     if shares:
         await runtime.notes_ahead.settled(run.thread_id)
@@ -2516,7 +2584,7 @@ async def _prepare_session(
         log.info("claude_code_session_place_lost", run_id=run.id, session=chat.session_id, seen=chat.seen)
         if starts_tainted(chat, None, owners_words(run)):
             agent.gate.taint()
-        return chat, None, None, tell
+        return chat, None, None, tell, shown
     chat = found
     renewal: Renewal | None = None
     if chat is not None and renewal_due(chat, config.renew_tokens):
@@ -2526,7 +2594,7 @@ async def _prepare_session(
     resumed: ChatSession | None = chat if renewal is None else None
     if starts_tainted(resumed, renewal, owners_words(run)):
         agent.gate.taint()
-    return chat, resumed, renewal, tell
+    return chat, resumed, renewal, tell, shown
 
 
 async def _run_until_answer(
@@ -2567,6 +2635,7 @@ async def _run_until_answer(
                     await current.process.wait()
         return answer, clean
     finally:
+        cuts.drop_ahead()
         for task in (*pumps, *current.pumps):
             task.cancel()
         await asyncio.gather(*pumps, *current.pumps, return_exceptions=True)
@@ -2602,7 +2671,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # own, told the chat with its first message: it never resumes, keeps or lets go of the chat's session, which holds
     # the work of the runs before it (item 2475: a helper that resumed its agent's chat began at 332k).
     shares_session: bool = run.parent_run_id is None
-    chat, resumed, renewal, tell = await _prepare_session(agent, provider.config, earlier)
+    chat, resumed, renewal, tell, earlier = await _prepare_session(agent, provider.config, earlier)
     # The notes the session the run goes on in heard, read from the messages it took in whole, as Dot's own loop reads
     # what its context carries (``handed_note_ids``); what the chat said on other models since may come cut short
     # (``tell``), and a new session has heard none (the pre-push reviews of item 1055).
@@ -2690,7 +2759,6 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
                 earlier=earlier,
                 # What a new session is sent (a refused resume, a cut, a move) holds none of those steps either way.
                 opening=_told_again(opening, agent.opening.handed_from, not held_steps, tools.tools),
-                tell=tell,
                 pictures=pictures,
                 record=record,
                 summary=summary,

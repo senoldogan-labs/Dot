@@ -57,7 +57,10 @@ jobs:
       SHARDS: 4
       MARKS: browser and not live and not internet and not hosted and not desktop
     steps:
-      - uses: $/.github/actions/prepare
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare # zizmor: ignore[self-repository]
         with:
           ripgrep: true
           browsers: true

@@ -139,7 +139,7 @@ struct BubbleStamp: View {
     var body: some View {
         HStack(spacing: Space.xxs) {
             if let clock = stamp.clock {
-                Text(verbatim: clock).textRole(.micro).tabularNumbers()
+                Text(verbatim: clock).textRole(.micro).tabularNumbers().accessibilityIdentifier("message.time")
             }
             if let ticks = stamp.ticks {
                 mark(ticks)

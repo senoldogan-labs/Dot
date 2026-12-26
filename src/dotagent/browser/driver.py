@@ -677,25 +677,32 @@ def _host_of(address: str) -> str:
 
 
 async def _restless_drawn(page: Page, frame_navs: Mapping[int, Sequence[float]]) -> set[int]:
+    """The drawn frames that never rest, asked side by side under one cap for the whole asking (item 4292): however
+    many there are, the asking costs the cap once. A frame that cannot be asked in time counts as drawn, as before."""
     now: float = time.monotonic()
-    restless: set[int] = set()
-    for frame in page.frames:
-        if frame is page.main_frame or sum(at > now - 2.0 for at in frame_navs.get(id(frame), ())) < _RESTLESS_NAVS:
-            continue
-        try:  # a frame that cannot be asked counts as drawn: the snapshot waits the cap, not the whole limit
-            element: ElementHandle = await asyncio.wait_for(frame.frame_element(), _RESTLESS_CAP_MS / 1000)
-            box = await asyncio.wait_for(element.bounding_box(), _RESTLESS_CAP_MS / 1000)
-            drawn: bool = box is not None and (box["width"] > _UNDRAWN_PX or box["height"] > _UNDRAWN_PX)
+    asked: list[Frame] = [
+        frame
+        for frame in page.frames
+        if frame is not page.main_frame
+        and sum(at > now - 2.0 for at in frame_navs.get(id(frame), ())) >= _RESTLESS_NAVS
+    ]
+    until: float = now + _RESTLESS_CAP_MS / 1000
+
+    async def drawn(frame: Frame) -> bool:
+        try:
+            element: ElementHandle = await asyncio.wait_for(frame.frame_element(), max(0.0, until - time.monotonic()))
+            box = await asyncio.wait_for(element.bounding_box(), max(0.0, until - time.monotonic()))
         except (PlaywrightError, TimeoutError):
-            drawn = True
-        if drawn:
-            restless.add(id(frame))
-    return restless
+            return True
+        return box is not None and (box["width"] > _UNDRAWN_PX or box["height"] > _UNDRAWN_PX)
+
+    answers: list[bool] = await asyncio.gather(*(drawn(frame) for frame in asked))
+    return {id(frame) for frame, is_drawn in zip(asked, answers, strict=True) if is_drawn}
 
 
-async def _unread_frames(page: Page, lines: tuple[SnapshotLine, ...], restless: set[int]) -> tuple[str, ...]:
-    """A line for each drawn frame left without content (item 4265), named from its own ref."""
-    notes: list[str] = []
+def _left_unread(lines: tuple[SnapshotLine, ...]) -> list[SnapshotLine]:
+    """The drawn frame lines the snapshot holds no content for (item 4265)."""
+    found: list[SnapshotLine] = []
     for index, line in enumerate(lines):
         if line.role != "iframe" or line.ref is None or line.box is None:
             continue
@@ -705,19 +712,49 @@ async def _unread_frames(page: Page, lines: tuple[SnapshotLine, ...], restless: 
         children: tuple[SnapshotLine, ...] = lines[index + 1 : end]
         if (line.nests and children) or any(c.name or c.inline or c.role not in ("", "generic") for c in children):
             continue  # an empty frame, or one whose content the snapshot holds
+        found.append(line)
+    return found
+
+
+async def _unread_frames(
+    page: Page, lines: tuple[SnapshotLine, ...], restless: set[int], budget_s: float
+) -> tuple[str, ...]:
+    """A line for each drawn frame left without content (item 4265), named from its own ref. All are asked side by
+    side under ``budget_s`` for the whole naming (item 4292); one not asked in time is named from what is known."""
+    candidates: list[SnapshotLine] = _left_unread(lines)
+    until: float = time.monotonic() + budget_s
+
+    async def note_of(line: SnapshotLine) -> str | None:
+        left_ms: float = max(1.0, (until - time.monotonic()) * 1000)  # 0 would wait without an end
         try:
-            handle: ElementHandle | None = await page.locator(f"aria-ref={line.ref}").element_handle(
-                timeout=_RESTLESS_CAP_MS
-            )
+            handle: ElementHandle | None = await page.locator(f"aria-ref={line.ref}").element_handle(timeout=left_ms)
             frame: Frame | None = await handle.content_frame() if handle is not None else None
             src: str | None = None
             if handle is not None:
                 src = await handle.get_attribute("src") or await handle.get_attribute("srcdoc")
+        except PlaywrightTimeoutError:  # not asked in time: which frame it is is not known
+            return (
+                "a frame here keeps reloading: not read" if restless else "a frame here was not ready yet: look again"
+            )
         except PlaywrightError:
-            continue
+            return None
         if frame is None or (frame.url in ("", "about:blank", "about:srcdoc") and not src):
-            continue  # gone, or an empty frame with neither address nor source
-        note: str | None = await _frame_note(frame, src, id(frame) in restless)
+            return None  # gone, or an empty frame with neither address nor source
+        try:
+            return await asyncio.wait_for(
+                _frame_note(frame, src, id(frame) in restless), max(0.0, until - time.monotonic())
+            )
+        except TimeoutError:
+            host: str = _host_of(frame.url) or _host_of(src or "")
+            where: str = f"a frame at {host}" if host else "a frame here"
+            return (
+                f"{where} keeps reloading: not read"
+                if id(frame) in restless
+                else f"{where} was not ready yet: look again"
+            )
+
+    notes: list[str] = []
+    for note in await asyncio.gather(*(note_of(line) for line in candidates)):
         if note is not None and note not in notes:
             notes.append(note)
     return tuple(notes)
@@ -725,14 +762,23 @@ async def _unread_frames(page: Page, lines: tuple[SnapshotLine, ...], restless: 
 
 async def _frame_note(frame: Frame, src: str | None, restless: bool) -> str | None:
     """The line naming one drawn frame left without content, or ``None`` when its document is there and holds no
-    words (a canvas, empty boxes): that frame was read. A frame still on its way has no address yet; its ``src``
-    names where it is going."""
+    words (a canvas, empty boxes): that frame was read. A loaded frame whose words did not come is named (item
+    4292). A frame still on its way has no address yet; its ``src`` names where it is going."""
     if not restless:
         try:
             await frame.wait_for_load_state("domcontentloaded", timeout=50)
-            return None
         except PlaywrightError:
             pass  # still on its way: named below
+        else:
+            try:
+                words: object = await asyncio.wait_for(
+                    frame.evaluate("() => document.body ? document.body.innerText.trim() : ''"),
+                    _RESTLESS_CAP_MS / 1000,
+                )
+            except (PlaywrightError, TimeoutError):
+                words = "unread"  # its script is at work: the content did not come
+            if not (isinstance(words, str) and words):
+                return None
     host: str = _host_of(frame.url) or _host_of(src or "")
     where: str = f"a frame at {host}" if host else "a frame here"
     return f"{where} keeps reloading: not read" if restless else f"{where} was not ready yet: look again"
@@ -767,6 +813,25 @@ async def _partial_snapshot(page: Page, timeout_ms: int) -> tuple[str, str] | No
     return raw, note
 
 
+async def _capped_snapshot(page: Page) -> tuple[str | None, float]:
+    """The read beside frames that never rest (item 4265): at most a second, and once more when that ran out, since the
+    page has done most of the work by then (item 4292). ``None`` when neither gave one, which leaves it to the whole
+    read; and how long the answer took, the first try with it."""
+    started: float = time.monotonic()
+    for _ in range(2):
+        try:
+            return await page.aria_snapshot(mode="ai", boxes=True, timeout=_RESTLESS_CAP_MS), time.monotonic() - started
+        except PlaywrightError as error:
+            _log.warning(
+                "browser_capped_snapshot_failed",
+                url=page.url,
+                error=truncate_middle(str(error).splitlines()[0] if str(error) else "timeout", _ERROR_CHARS),
+            )
+            if not isinstance(error, PlaywrightTimeoutError):
+                break
+    return None, 0.0
+
+
 async def capture_page(
     page: Page,
     timeout_ms: int,
@@ -792,17 +857,9 @@ async def capture_page(
     named_from_s: float = _NAMING_SHARE * timeout_ms / 1000
     waited_s: float = 0.0
     if restless:
-        started: float = time.monotonic()
-        try:
-            raw = await page.aria_snapshot(mode="ai", boxes=True, timeout=_RESTLESS_CAP_MS)
-            named_from_s, waited_s = _NAMING_SHARE * _RESTLESS_CAP_MS / 1000, time.monotonic() - started
-        except PlaywrightError as error:  # a capped read that fails falls to today's whole read, once, and says so
-            named_from_s = 0.0
-            _log.warning(
-                "browser_capped_snapshot_failed",
-                url=page.url,
-                error=truncate_middle(str(error).splitlines()[0] if str(error) else "timeout", _ERROR_CHARS),
-            )
+        raw, waited_s = await _capped_snapshot(page)
+        # A capped read that fails falls to today's whole read, once, and its unread frames are named.
+        named_from_s = 0.0 if raw is None else _NAMING_SHARE * _RESTLESS_CAP_MS / 1000
     if raw is None:
         started = time.monotonic()
         try:
@@ -820,7 +877,7 @@ async def capture_page(
                 raise
             raw, partial = part
     if not partial and waited_s >= named_from_s:
-        unread = await _unread_frames(page, parse_snapshot(raw), restless)
+        unread = await _unread_frames(page, parse_snapshot(raw), restless, _RESTLESS_CAP_MS / 1000)
     lines: tuple[SnapshotLine, ...] = parse_snapshot(raw)
     if vault_filled and held:
         await remark_held(page, held)
@@ -2376,8 +2433,34 @@ async def _through_own_label(page: Page, locator: Locator, step: Step, ref: str,
     raise _failure(f"{step.action} failed", page, {"ref": ref}, last) from last
 
 
-# A ref of an element inside a frame (``f1e2``); one of the page itself has none before its ``e``.
+# A ref of an element inside a frame (``f1e2``); one of the page itself has none before its ``e``. A later tab's
+# own frame is numbered too, so its elements carry the prefix as well (item 4292): the prefix alone does not say
+# an element stands in a frame of the page.
 _IN_FRAME: re.Pattern[str] = re.compile(r"f\d+e")
+# The addresses a frame with no document of its own shows; it stands in its embedder's origin.
+_INHERITED: frozenset[str] = frozenset({"", "about:blank", "about:srcdoc"})
+
+
+async def _frame_of(page: Page, ref: str, timeout_ms: int) -> Frame | None:
+    """The frame the element ``ref`` stands in now, ``None`` when it cannot be asked within ``timeout_ms`` (never
+    handed on as no limit: 0 would mean that to Playwright)."""
+    if _REF_FORMAT.fullmatch(ref) is None:
+        return None
+    try:
+        async with asyncio.timeout(max(1, timeout_ms) / 1000):
+            handles: list[ElementHandle] = await page.locator(f"aria-ref={ref}").element_handles()
+            return await handles[0].owner_frame() if handles else None
+    except (TimeoutError, PlaywrightError):
+        return None
+
+
+async def document_address(page: Page, ref: str, timeout_ms: int) -> str | None:
+    """The address of the document the element ``ref`` stands in (item 4292), a frame with no document of its own
+    (``srcdoc``, blank) counting as its embedder's; ``None`` when it cannot be read."""
+    frame: Frame | None = await _frame_of(page, ref, timeout_ms)
+    while frame is not None and frame.url in _INHERITED and frame.parent_frame is not None:
+        frame = frame.parent_frame
+    return None if frame is None else frame.url
 
 
 async def _snapshot_beside(page: Page, timeout_ms: int) -> str:
@@ -2401,10 +2484,10 @@ async def element_now(
     itself does not wait for a drawn frame that never rests (item 4273, :func:`_snapshot_beside`); one inside a frame
     is read at the whole limit, as that frame may be the one the snapshot waits for."""
     beside: bool = bool(
-        not _IN_FRAME.match(ref)
-        and frame_navs
+        frame_navs
         and timeout_ms > _RESTLESS_CAP_MS
         and await _restless_drawn(page, frame_navs)
+        and (not _IN_FRAME.match(ref) or await _frame_of(page, ref, _RESTLESS_CAP_MS) is page.main_frame)
     )
     try:
         raw: str = (

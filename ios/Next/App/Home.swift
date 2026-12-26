@@ -1343,6 +1343,7 @@ struct HomeList: View {
                 .accessibilityIdentifier("home.search")
             Button(action: closeSearch) { AppLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"), systemImage: "xmark.circle.fill", textStyle: .body).frame(minWidth: Metric.hit, minHeight: Metric.hit).contentShape(Rectangle()) }
             .labelStyle(.iconOnly)
+            .accessibilityLabel(String(localized: "Close", comment: "Sheet toolbar: closes an inspector sheet"))
             .foregroundStyle(Tone.tertiary)
         }
         .padding(.leading, Space.m)
@@ -1676,8 +1677,13 @@ struct BotRowView: View {
     let muted: Bool
     let pinned: Bool
     let now: Date
+    @Environment(\.textFace) private var face: TextFace
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.listDensity) private var density: ListDensity
+
+    /// The name's and the line's styles follow the owner's text size (item 4268), measured in `AnswerBubbleTests`.
+    static func titleFont(_ face: TextFace) -> Font { .system(.callout, design: face.design, weight: .medium) }
+    static func lineFont(_ face: TextFace) -> Font { .system(.subheadline, design: face.design).scaled(by: 14.0 / 15.0) }
 
     var body: some View {
         let row: ListRowMetrics = density.metrics
@@ -1685,8 +1691,13 @@ struct BotRowView: View {
             LivingBotFace(id: bot.id, look: bot.record.look, size: 44, alive: stand.state.isLive)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(bot.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    Text(bot.record.name)
+                        .font(Self.titleFont(face))
+                        .lineSpacing(ResolvedTypeRole(.body, size: dynamicTypeSize, face: face).leading)
+                        .foregroundStyle(Tone.text)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                        .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 1 : 0)
                         .accessibilityIdentifier("home.botRowTitle")
                     if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
@@ -1696,16 +1707,23 @@ struct BotRowView: View {
                             .accessibilityIdentifier("home.bot.overloaded")
                     }
                     Spacer(minLength: Space.xs)
-                    if let shown = stand.chat.row {
+                    if !dynamicTypeSize.isAccessibilitySize, let shown = stand.chat.row {
                         RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                     }
                 }
                 HStack(alignment: .center, spacing: Space.xs) {
-                    RowStateLine(state: stand.state, preview: preview, lineLimit: dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    RowStateLine(state: stand.state, preview: preview, lineLimit: dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .accessibilityIdentifier("home.botRowLine")
+                        .font(Self.lineFont(face))
+                        .lineSpacing(ResolvedTypeRole(.footnote, size: dynamicTypeSize, face: face).leading)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                     Spacer(minLength: Space.xs)
                     if stand.marked {
                         UnreadMark(ended: endedUnread(state: stand.state, latest: stand.chat.row, unread: stand.unread))
                     }
+                }
+                if dynamicTypeSize.isAccessibilitySize, let shown = stand.chat.row {
+                    RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                 }
             }
         }
@@ -2279,21 +2297,28 @@ struct TeamRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     Text(group.team.record.name).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                        .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 1 : 0)
                         .accessibilityIdentifier("home.teamRowTitle")
                     if pinned { Image(systemName: "pin.fill").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     if muted { Image(systemName: "bell.slash").font(.system(.caption2, weight: .semibold)).foregroundStyle(Tone.tertiary) }
                     Spacer(minLength: Space.xs)
-                    if let shown = stand.chat.row {
+                    if !dynamicTypeSize.isAccessibilitySize, let shown = stand.chat.row {
                         RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                     }
                 }
                 HStack(alignment: .center, spacing: Space.xs) {
-                    RowStateLine(state: stand.state, preview: preview, lineLimit: dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    RowStateLine(state: stand.state, preview: preview, lineLimit: dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .textRole(.footnote)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                     Spacer(minLength: Space.xs)
                     if stand.marked {
                         UnreadMark(ended: endedUnread(state: stand.state, latest: stand.chat.row, unread: stand.unread))
                     }
+                }
+                if dynamicTypeSize.isAccessibilitySize, let shown = stand.chat.row {
+                    RowTrailing(time: rowTime(shown.summary.updatedAt, now: now))
                 }
             }
         }
