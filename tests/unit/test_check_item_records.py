@@ -89,6 +89,16 @@ def _commit(subject: str, files: list[str]) -> object:
     return records.Commit(subject, (), tuple(("A", path) for path in files))
 
 
+def test_a_new_record_does_not_say_that_it_has_not_landed() -> None:
+    texts: dict[str, str] = {
+        "roadmap/7.md": "### 7. A thing\n\n**Status: built (2026-12-26), not landed.** Tests alone.\n",
+        "roadmap/8.md": "### 8. A thing\n\n**Status:** built, not landed.\n",
+        "roadmap/9.md": "### 9. A thing\n\n**Status: built (2026-12-26).** Its router has not landed yet.\n",
+        "roadmap/10.md": "### 10. A thing\n\n**Status: built (2026-12-26).**\n\nItem 9 is not landed.\n",
+    }
+    assert [line.split(" ", 1)[0] for line in records.unlanded(texts)] == ["roadmap/7.md", "roadmap/8.md"]
+
+
 class TestMissingRoadmaps:
     def test_an_item_whose_record_the_head_holds_is_recorded(self) -> None:
         branch = [_commit("Item 2589: an item carries its record", ["scripts/x.py", "roadmap/2589.md"])]
