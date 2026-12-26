@@ -1037,6 +1037,10 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
     // The step each of Dot's words came from, by its row's id: the run's end names the steps its answer restates.
     var stepOf: [String: Int] = [:]
     let events: [EventRecord] = runEvents(timeline: timeline, shownEvents: inputs.shown)
+    // The answers of the finish calls, by call, until the run's end brings the answer itself (item 4300).
+    var finishing: [String: String] = [:]
+    let answerID: String = "r:\(run.id)"
+    let over: Bool = events.contains { $0.kind == "run_finished" }
     let holds = holdTransitions(events)
     let holdCompanions = holdCompanionIDs(events, transitions: holds)
     for event in events {
@@ -1058,14 +1062,18 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             }
             // Without a call's markup, as the answer is (item 4042): the end drops words that say the answer again.
             let text: String = withoutCallMarkup(event.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-            guard !text.isEmpty else { continue }
+            // Words said behind a finished answer close the turn; the run's end tells whether they stay.
+            guard !text.isEmpty, over || !items.contains(where: { $0.item.id == answerID }) else { continue }
             if let step: Int = event.data["step"]?.int { stepOf["a:\(event.id)"] = step }
             items.append(Built(item: .answer(id: "a:\(event.id)", text: text, writing: false, endedAt: nil), category: .answer(final: false), start: event.ts, end: event.ts))
         case "tool_call":
             guard let step: HelperStep = helperStep(of: event) else { continue }
+            // A call after a finished answer: the check sent the run back to its work, and that answer is not its last.
+            items = passedOver(items, answerID: answerID, at: event.id)
             // An ask and a plan stand as their own rows (the anchor, the checklist): their tool calls are not drawn twice.
             if silentTools.contains(step.tool) { continue }
             let call: String = event.data["call_id"]?.string ?? String(event.id)
+            if step.tool == finishTool, !over { finishing[call] = finishedAnswer(event.data["args"]) }
             calls[call] = items.count
             let entry: ToolEntry = ToolEntry(
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
@@ -1083,6 +1091,12 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
                 args: entry.args, output: output, state: state, images: images, startedAt: entry.startedAt, endedAt: event.ts, waitsAwayUpTo: nil
             ).saying(command: entry.command, title: entry.title)
             items[at] = Built(item: .tool(done), category: .tool(state), start: entry.startedAt, end: event.ts)
+            // Read at once, while the answer is still checked against the goal: it stood ready 6 s at the median, 10 s
+            // at p90, and was the answer shown in the end 86 times of 100 (item 4300).
+            if state == .done, let text: String = finishing[call], !items.contains(where: { says(text, $0) }) {
+                let answer: TranscriptItem = .answer(id: answerID, text: text, writing: false, endedAt: nil)
+                items.append(Built(item: answer, category: .answer(final: false), start: event.ts, end: event.ts))
+            }
         case "desktop_waiting_away", "desktop_away":
             // The desktop batch at work says on its row that it waits for the owner to step away (item 2659), until
             // `desktop_away`; a run has one at a time (desktop_act runs alone), the newest call with no result.
@@ -1307,6 +1321,35 @@ private func steerRow(_ event: EventRecord, timeline: RunTimeline?) -> Built? {
     return Built(item: owner, category: .owner, start: event.ts, end: seen ?? event.ts)
 }
 
+/// What the daemon puts in the middle of a text it cut as it stored a call (`truncate_middle`, its `core/text.py`).
+private let cutMark: String = #"\n\.\.\.\[\d+ chars omitted\]\.\.\.\n"#
+
+/// The answer a finish call brings, as the owner reads it (item 4300); `nil` for none and for one that was cut as it was
+/// stored, which waits for the run's end. Pure.
+private func finishedAnswer(_ args: JSONValue?) -> String? {
+    guard let text: String = args?.object?["answer"]?.string, text.range(of: cutMark, options: .regularExpression) == nil else { return nil }
+    let words: String = answerWords(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    return words.isEmpty ? nil : words
+}
+
+/// Whether `built` is Dot's own row with the words of `text`: the step before the finish often said them already.
+private func says(_ text: String, _ built: Built) -> Bool {
+    guard case .answer(_, let said, _, _) = built.item else { return false }
+    return sameWords(said, text)
+}
+
+/// `items` with a finished answer the run went on from as passing words, until the run's end takes them away. Pure.
+private func passedOver(_ items: [Built], answerID: String, at event: Int) -> [Built] {
+    guard let at: Int = items.lastIndex(where: { $0.item.id == answerID }), case .answer(_, let text, _, _) = items[at].item else {
+        return items
+    }
+    var kept: [Built] = items
+    kept[at].item = .answer(id: "\(passedAnswer)\(event)", text: text, writing: false, endedAt: nil)
+    return kept
+}
+
+private let passedAnswer: String = "f:"
+
 /// `items` updated for a `run_finished` event: interim answers that restate the final answer are removed (items 620
 /// and 1996), and the run's usage limit card or final answer and waiting/error end row are appended (items 1061, 2070,
 /// 2130 and 2981). Pure.
@@ -1321,6 +1364,7 @@ private func finishedRunItems(
     let restated: Set<Int> = Set((event.data["restated"]?.array ?? []).compactMap(\.int))
     var kept: [Built] = items.filter { built in
         guard case .answer(let id, let text, _, _) = built.item else { return true }
+        if id == "r:\(run.id)" || id.hasPrefix(passedAnswer) { return false }
         return !sameWords(text, result) && !(stepOf[id].map(restated.contains) ?? false)
     }
     func end(_ item: TranscriptItem) -> Built { Built(item: item, category: .runEnd, start: event.ts, end: event.ts) }
