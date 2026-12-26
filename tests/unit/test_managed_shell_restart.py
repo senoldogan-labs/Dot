@@ -98,7 +98,7 @@ async def test_live_locked_receipt_does_not_fence_another_runtime(monkeypatch):
     legacy = AsyncMock(return_value=1)
     order.attach_mock(legacy, "sweep")
     order.attach_mock(probe, "probe")
-    for name in ("prune_loop_states", "reclaim_space_at_start"):
+    for name in ("prune_loop_states", "reclaim_space_at_start", "forget_gone_chats"):
         monkeypatch.setattr(daemon, name, AsyncMock())
     runtime = Mock()
     runtime.store.seed_main_chats = runtime.store.seed_team_main_chats = AsyncMock(return_value={})

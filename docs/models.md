@@ -690,7 +690,9 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   command, the note is written as your message comes. A note
   that cannot be written after three tries fails the run's start, saying why, and the session stays for the next
   message: neither the long session nor one with less of the chat stands in for it. The note keeps the mark of what it
-  read: a renewed session that holds the words of a tainted run, or of any run of the chat that read such content,
+  read. Whatever a new session is told of the chat, the note, your own words and the newest messages, is masked with every
+  key Dot holds then, also one you saved since (item 4287). A renewed session that holds the words of a tainted
+  run, or of any run of the chat that read such content,
   starts a run that is not your own message tainted. `renew_tokens = 0` turns renewal off. A run whose session grows
   within it to `[providers.claude_code] run_ceiling_tokens` (250,000) goes on in a new session (item 2634): when a step
   begins reading that many tokens, with no call of Dot's tools at work, Dot ends the program before the step writes a

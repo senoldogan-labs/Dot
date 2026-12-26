@@ -18,6 +18,7 @@ from dotagent.claude_code.renew import (
     tail_text,
     tokens_of,
     transcript,
+    without_keys,
 )
 from dotagent.llm.types import Message, ToolCall, assistant_message, tool_message, user_message
 
@@ -43,6 +44,22 @@ def _chat() -> tuple[list[Message], list[str | None]]:
     ]
     owners: list[str | None] = [owners_texts(message, [OWNER_FIRST, OWNER_LAST]) for message in messages]
     return messages, owners
+
+
+def test_a_key_is_masked_before_a_message_or_a_call_is_cut_in_it() -> None:
+    """Item 4287: masked after the cut, half a key stood beside it."""
+    key: str = "tulip-orchard-4471-quay-" + "9" * 20
+    long: str = "x" * 700
+    call: ToolCall = ToolCall(id="c1", name="shell", arguments={"command": f"curl {long}{key}{'y' * 80}"})
+    messages: list[Message] = [
+        assistant_message("", None, (call,)),
+        tool_message(call, f"{long}{key}{'z' * 110}", ()),
+    ]
+    called, answered = tail_text(messages, [None, None], 0, 100).split("Tool result")
+    assert all(key not in text and "9999" in text for text in (called, answered)), "the cut leaves a piece of the key"
+    shown: list[Message] = without_keys(messages, (key,))
+    for text in (tail_text(shown, [None, None], 0, 100), transcript(shown, [None, None], 0, 2, None)):
+        assert "tulip" not in text and "9999" not in text, text
 
 
 def test_the_owners_messages_are_found_with_dots_notes_around_them_and_no_other_is() -> None:

@@ -4,7 +4,7 @@ A chat's Claude Code session that ended a run at ``[providers.claude_code] renew
 next run starts a new one from a note of the chat (:mod:`dotagent.claude_code.renew`). The note depends on nothing that
 run brings, so it is written as the long one ends (:func:`dotagent.claude_code.renew.write_note_ahead`) and not while
 the owner waits. This holds the writings at work, one for each chat, so that the chat's next run waits for one under way
-instead of asking for a second, a rewind ends the one of the chat it cuts, and none outlives the store."""
+instead of asking for a second, a rewind or a deletion ends the one of its chat, and none outlives the store."""
 
 import asyncio
 from collections.abc import Callable, Coroutine
@@ -35,6 +35,10 @@ class NotesAhead:
 
         task.add_done_callback(ended)
 
+    def chats(self) -> set[str]:
+        """The chats a writing is at work for."""
+        return set(self._at_work)
+
     async def settled(self, thread_id: str) -> None:
         """Wait for the writing at work for ``thread_id``, however it ends. A waiter that is cancelled leaves it be."""
         task: asyncio.Task[None] | None = self._at_work.get(thread_id)
@@ -42,7 +46,7 @@ class NotesAhead:
             await asyncio.wait({task})
 
     async def drop(self, thread_id: str) -> None:
-        """End the writing at work for ``thread_id``, whose chat is cut: it keeps nothing once this returns."""
+        """End the writing at work for ``thread_id``, whose chat is cut or gone: it keeps nothing once this returns."""
         task: asyncio.Task[None] | None = self._at_work.get(thread_id)
         if task is not None:
             task.cancel()

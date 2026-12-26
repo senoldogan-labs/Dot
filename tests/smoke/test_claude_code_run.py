@@ -18,6 +18,8 @@ import time
 from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import pytest_asyncio
@@ -37,7 +39,7 @@ from dotagent.claude_code.renew import write_note_ahead
 from dotagent.claude_code.run import chat_path
 from dotagent.config import load_config
 from dotagent.core.errors import FailSafeTriggered, InvalidValueError, ProviderError, RunConflict
-from dotagent.core.paths import claude_code_dir, failsafe_path
+from dotagent.core.paths import claude_code_dir, env_file_path, failsafe_path
 from dotagent.core.types import JsonObject
 from dotagent.evals.runner import SCRIPTED_MODEL
 from dotagent.evals.scripted import ScriptedProvider
@@ -52,6 +54,10 @@ from dotagent.scheduler.notices import said_nothing_new
 from dotagent.scheduler.plans import UNSET_OPTIONS, ScheduleRequest, create_schedule
 from dotagent.scheduler.runner import Scheduler
 from dotagent.server import CLI_SOURCE, UI_SOURCE
+from dotagent.server.context import ServerContext
+from dotagent.server.routes_threads import _delete_threads
+from dotagent.server.views import DeleteThreadsRequest
+from dotagent.store.db import Store
 from dotagent.store.endings import PARTIAL, PREFIX_EMERGENCY_STOP, classify_ending
 from dotagent.store.models import AgentRecord, EventRecord, RunPicks, RunRecord, ScheduleRecord, ThreadRecord
 from dotagent.tools import waits as waits_module
@@ -1591,6 +1597,43 @@ async def test_a_resume_the_api_refuses_is_met_with_a_new_session_that_is_told_w
     assert kept["session_id"] == starts[2]["session"] != starts[0]["session"]
 
 
+async def test_a_key_saved_while_the_run_worked_is_in_nothing_a_new_session_is_told_after_a_cut(
+    room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 4287: the chat, the run's goal and what the owner wrote meanwhile were told to the session that goes on from
+    a cut as they stood when the run began, so a key saved since stood in all three."""
+    await _continuing(room, monkeypatch, 2)
+    key: str = "tulip-orchard-4471-quay"
+    before: RunRecord = await _finished(room, await _start(room, f"Write a note in the workspace. The key is {key}."))
+    waiting, written, pause = asyncio.Event(), asyncio.Event(), run_module._pause
+
+    async def held(cancel: asyncio.Event, seconds: float, run_id: str) -> None:
+        waiting.set()
+        await written.wait()
+        await pause(cancel, seconds, run_id)
+
+    monkeypatch.setattr(run_module, "_pause", held)
+    goal: str = f"Please die by sigkill and refuse the resume. Use {key} for it."
+    started: RunRecord = await room.manager.start(
+        goal, "task", MODEL, before.thread_id, UI_SOURCE, None, None, "standard", None, "auto", False, ()
+    )
+    async with asyncio.timeout(30):
+        await waiting.wait()
+    room.manager.steer(started.id, f"{key} is for the second folder.", ())
+    await asyncio.to_thread(env_file_path().write_text, f"SHOP_KEY={key}\n", encoding="utf-8")
+    try:
+        written.set()
+        ended: RunRecord = await _finished(room, started)
+    finally:
+        await asyncio.to_thread(env_file_path().unlink)
+    assert ended.result == "Continued in a new session.", ended.result
+    fresh: dict[str, object] = await asyncio.to_thread(_json, room.record / "continued.json")
+    first: str = str(fresh["messages"][0])  # type: ignore[index]  # what the new session read
+    for words in ("Write a note in the workspace. The key is", "refuse the resume. Use", "is for the second folder."):
+        assert words in first, first
+    assert key not in first
+
+
 async def test_a_new_session_cut_before_it_took_in_its_brief_is_given_the_brief_again(
     room: Room, ends: EndedTogether, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1869,6 +1912,54 @@ async def test_a_message_waits_for_the_note_under_way_and_a_rewind_and_the_emerg
         assert writer.asked == 3
         kept: ChatSession | None = await asyncio.to_thread(read_chat, chat_path(third.thread_id))
         assert kept is not None and kept.summary is None
+
+
+async def test_a_deleted_chat_leaves_no_session_and_no_note_and_its_task_none(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Item 4287: a chat's kept session, with Dot's note of the chat in it, stood on the disk after the chat was
+    deleted, and a note being written then was kept after it. Both go with the chat, and its tasks' go too; a chat
+    that stands keeps its own."""
+    long_goal: str = "Write a note in the workspace, in a session of 160000 tokens. Keep it to one line, please."
+    writer: _HeldWriter = _HeldWriter("Dot wrote notes.txt.")
+    async with _renewing(tmp_path_factory, "claude-code-deleted", writer, "") as place:
+        store: Store = place.runtime.store
+        stands: RunRecord = await _owner_run(place, "Write a note in the workspace.", None)
+        long: RunRecord = await _owner_run(place, long_goal, None)
+        task: ThreadRecord = await store.create_thread("A task of the chat", UI_SOURCE)
+        await store._db.execute("UPDATE threads SET lane_of = ? WHERE id = ?", (long.thread_id, task.id))
+        await store._db.commit()
+        kept: ChatSession = ChatSession(session_id="ses-task", seen=1, stopped=False, tainted=False, tokens=1)
+        await asyncio.to_thread(write_chat, chat_path(task.id), kept)
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+            context = SimpleNamespace(manager=place.manager, runtime=place.runtime)
+            await _delete_threads(cast(ServerContext, context), store, DeleteThreadsRequest(ids=[long.thread_id]))
+        assert writer.cut_off == 1
+        writer.go.set()
+        await asyncio.sleep(0.1)
+        left: list[str] = await asyncio.to_thread(lambda: sorted(p.name for p in chat_path("any").parent.iterdir()))
+        assert left == [f"{stands.thread_id}.json"]
+
+
+async def test_a_key_saved_after_the_note_was_written_stands_in_none_of_the_new_session(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Item 4287: a note written ahead was masked with what Dot held then; a key the owner saved before the next
+    message went into the new session in the clear, in the note and in their own words."""
+    key: str = "tulip-orchard-4471-quay"
+    writer: ScriptedProvider = ScriptedProvider(_SCRIPTED, [ScriptedTurn(text=f"OWNER [1] gave {key}.", calls=())])
+    goal: str = f"The key is {key}. Write a note in the workspace, in a session of 160000 tokens."
+    async with _renewing(tmp_path_factory, "claude-code-late-key", writer, "") as place:
+        long: RunRecord = await _owner_run(place, goal, None)
+        await place.runtime.notes_ahead.settled(long.thread_id)
+        assert key in await asyncio.to_thread(chat_path(long.thread_id).read_text, encoding="utf-8")
+        await asyncio.to_thread(env_file_path().write_text, f"SHOP_KEY={key}\n", encoding="utf-8")
+        renewed: RunRecord = await _owner_run(place, "Write the note again.", long.thread_id)
+        assert renewed.status == "done", renewed.result
+        said: str = await asyncio.to_thread((place.record / "first.json").read_text, encoding="utf-8")
+        assert "OWNER [1] gave" in said and "[1] The key is" in said and key not in said
+        assert key not in await asyncio.to_thread(chat_path(long.thread_id).read_text, encoding="utf-8")
 
 
 class _DownWriter(ScriptedProvider):
