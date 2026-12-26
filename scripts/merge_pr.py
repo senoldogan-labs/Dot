@@ -296,7 +296,7 @@ def ui_refusal(workflow: str, runs: list[UiRun], head: str, reachable: bool, fai
 # Matched against the changed paths by the gate's `changes` job. A unit test holds these to the workflow.
 GATE_ENGINE_PATHS: str = (
     r"^(ios/DotEngine/|ios/DotLook/|docs/schemas/thread-sync\.schema\.json$|"
-    r"tests/fixtures/needs_owner\.json$|\.github/workflows/gate\.yml$)"
+    r"tests/fixtures/needs_owner\.json$|scripts/settled_times\.py$|\.github/workflows/gate\.yml$)"
 )
 
 

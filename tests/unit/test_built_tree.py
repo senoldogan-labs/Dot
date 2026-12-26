@@ -188,7 +188,31 @@ def test_the_gates_engine_job_tests_all_that_a_push_would() -> None:
     for step in both:
         assert runs["ios.yml"][step] == runs["gate.yml"][step], step
     # Dot Pair's tests run in the night's whole run alone (item 4110), never on a push.
-    assert set(runs["ios.yml"]) == {"Xcode", *both, "swift test (Dot Pair)"}
+    preparing: set[str] = {"Xcode", "The sources' times", "Name the kept build"}
+    assert set(runs["ios.yml"]) == {*preparing, *both, "swift test (Dot Pair)"}
+
+
+def test_the_engines_tests_go_on_from_a_build_that_only_main_can_keep() -> None:
+    """Item 4277: both workflows put back what main's last run built of the engine, after the sources got their times
+    and before `swift test`. The gate, which runs for pull requests, writes none, or a branch could hand its products to
+    every other; ios.yml does on main alone, and its whole run (the night's) builds from nothing first."""
+    kept: dict[str, dict[str, tuple[int, dict]]] = {}
+    for workflow in ("ios.yml", "gate.yml"):
+        steps = _workflow(workflow)["jobs"]["engine"]["steps"]
+        kept[workflow] = {step["name"]: (index, step) for index, step in enumerate(steps) if "name" in step}
+        order = ["The sources' times", "Main's last build of the engine", built_tree.ENGINE_STEP]
+        places = [kept[workflow][name][0] for name in order]
+        assert places == sorted(places), workflow
+        assert not [step for step in steps if "actions/cache@" in step.get("uses", "")], workflow
+    read, push = (kept[workflow]["Main's last build of the engine"][1] for workflow in ("gate.yml", "ios.yml"))
+    index, keep = kept["ios.yml"]["Keep the engine's build for the next ones"]
+    assert index > kept["ios.yml"][built_tree.ENGINE_STEP][0]
+    assert not [step for _, step in kept["gate.yml"].values() if "actions/cache/save@" in step.get("uses", "")]
+    assert keep["if"].startswith("${{ github.ref == 'refs/heads/main' && ") and "||" not in keep["if"]
+    assert push["if"] == "${{ env.FULL != 'true' }}"
+    assert read["with"]["path"] == push["with"]["path"] == keep["with"]["path"] == "ios/DotEngine/.build"
+    prefix = keep["with"]["key"].removesuffix("${{ steps.kept.outputs.hour }}")
+    assert read["with"]["restore-keys"].strip() == push["with"]["restore-keys"].strip() == prefix
 
 
 @pytest.mark.parametrize(
