@@ -44,7 +44,7 @@ _STRICTNESS: dict[Verdict, int] = {"allow": 0, "ask": 1, "handoff": 2, "deny": 3
 # changes nothing there, but for one that hands the step off, which the guard of messages and posts, the guard of a
 # login filled from the password manager (item 493) and a spend within its caps give way to.
 _BEFORE_RULES: frozenset[DecisionSource] = frozenset(
-    {"auto_review", "mode", "own_files", "hard_stop", "guard", "vault", "spend", "pace"}
+    {"auto_review", "mode", "page_script", "own_files", "hard_stop", "guard", "vault", "spend", "pace"}
 )
 _HANDOFF_FIRST: frozenset[DecisionSource] = frozenset({"guard", "vault", "spend"})
 

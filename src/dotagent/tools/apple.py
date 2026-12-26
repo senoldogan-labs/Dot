@@ -258,8 +258,9 @@ def build_apple_tool() -> RegisteredTool:
         name=APPLE_SCRIPT_TOOL,
         description=(
             "Run AppleScript or JXA via osascript and return its text. More reliable than UI automation for scriptable "
-            "apps (Finder, Mail, Calendar, Notes, Safari, Messages, System Events, Office); find_help or `sdef <app>` "
-            "shows dictionaries. First use may ask macOS for Automation permission; pass timeout_s (max "
+            "apps (Finder, Mail, Calendar, Notes, Messages, System Events, Office); find_help or `sdef <app>` "
+            "shows dictionaries. JavaScript sent into a browser's page is refused in every mode: the tools for pages "
+            "work there, or desktop_act. First use may ask macOS for Automation permission; pass timeout_s (max "
             f"{MAX_SCRIPT_TIMEOUT_S}) for slow scripts. A timed-out script may still run in its app; check before "
             "resending. Outside yolo the sandbox seals the script's files, not the app's own powers. Prefer "
             "desktop_act for UI controls."

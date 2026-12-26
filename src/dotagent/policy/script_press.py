@@ -4,12 +4,16 @@ script writes out for the control it presses through System Events, by the words
 
 Only the names of the pressed control count: those in the press itself, those a variable of it was given before, and
 those it is compared with where the comparison decides about the press. A text the script types, saves, shows or only
-checks for is none of them."""
+checks for is none of them.
+
+It also reads whether a script puts JavaScript into a browser's page (item 4051,
+:func:`puts_javascript_into_a_page`), by the verb each browser's dictionary gives it, never by the application's
+name: the words in a string or a comment are talk about the verb, not the verb."""
 
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -815,3 +819,310 @@ def presses_to_pay(script: str, language: PressLanguage) -> bool:
     read: _Read = _read_javascript(script) if language == "JavaScript" else _read_applescript(script)
     names: Iterable[str] = _names(read) if len({at for at, _ in read.presses}) <= _MOST_PRESSES else read.strings
     return any(label_asks_to_pay(name) for name in names)
+
+
+# --- JavaScript put into a browser's page (item 4051). The verb is read in the lexed code above, where a string is
+# its place in ``strings`` and a comment is gone, so a note about the verb is none of it and a verb split by a
+# continuation or a comment is one. AppleScript does not tell capitals from small letters; JavaScript does.
+
+# Safari's ``do JavaScript … in document 1``, Chrome's ``execute active tab of window 1 javascript "…"`` (the tab
+# stands between the verb and its parameter, in either order, on the one line the statement is, also in brackets or
+# held in a variable), and either verb by its raw Apple event, which says the same in code. After Chrome's parameter
+# stands its script, a text or what holds one: the two words as variables or a record's keys are not the verb.
+_AS_DO_JAVASCRIPT: re.Pattern[str] = re.compile(r"\bdo javascript\b")
+_AS_INTO_A_PAGE: re.Pattern[str] = re.compile(
+    r"\bexecute (?!:)[^\n:;]{0,200}?\bjavascript ?(?=\"\d+\"|\("
+    r"|(?!(?:to|is|then|and|or|not|as|of|in|contains|equals?)\b)[a-z_])"
+    r"|(?:«|<<) ?event (?:sfridojs|crsuexja)\b"
+)
+# A handler the script defines under the verb's words is its own: its first and last lines are not the verb.
+_AS_OWN_HANDLER: re.Pattern[str] = re.compile(
+    r"^(?:on|to|end) (?:do javascript|execute javascript)\b[^\n]*", re.MULTILINE
+)
+# Photoshop and Illustrator know ``do javascript`` too, and theirs runs in a document of their own, not in a page.
+_AS_APPLICATION: re.Pattern[str] = re.compile(r'\bapp(?:lication)? (?:id )?"(\d+)"')
+_ADOBE: tuple[str, ...] = ("adobe", "com.adobe.")
+
+# Safari's ``doc.doJavaScript("…")``, also taken as a value to call later, and Chrome's ``execute`` given a
+# ``javascript``, as the key of an object written in the call or held in a variable it names. A name in brackets
+# is the name its strings make: ``doc["do" + "JavaScript"]``. A ``doJavaScript`` the script defines itself, called bare,
+# is its own.
+_JS_MEMBER: re.Pattern[str] = re.compile(r'(?<=[\w$)\]])(?: ?\?\.)? ?\[ ?"\d+"(?: ?\+ ?"\d+")* ?\]')
+_JS_KEY: re.Pattern[str] = re.compile(r'(?<=[{,])\s*(?:"\d+"|\[ ?"\d+"(?: ?\+ ?"\d+")* ?\])(?= ?:)')
+_JS_DO_JAVASCRIPT: re.Pattern[str] = re.compile(r"\. ?doJavaScript\b")
+_JS_DO_JAVASCRIPT_BARE: re.Pattern[str] = re.compile(r"(?<![\w$.])doJavaScript ?\(")
+_JS_DO_JAVASCRIPT_OWN: re.Pattern[str] = re.compile(
+    r"\b(?:function|const|let|var) doJavaScript\b|(?<![\w$.])doJavaScript ?="
+    r"|\{[^}]{0,400}\bdoJavaScript\b[^}]{0,400}\} ?="
+    r"|\bfunction \w+ ?\([^)]{0,400}\bdoJavaScript\b"
+    r"|\([^)]{0,400}\bdoJavaScript\b[^)]{0,400}\) ?=>|(?<![\w$.])doJavaScript ?=>"
+)
+_JS_EXECUTE: re.Pattern[str] = re.compile(r"\. ?execute ?(?:\?\. ?)?\(")
+_JS_PARENTHESIS: re.Pattern[str] = re.compile(r"[()]")
+_JS_GIVEN_JAVASCRIPT: re.Pattern[str] = re.compile(r"[{,]\s*javascript\s*[:,}]")
+_JS_HOLDS_JAVASCRIPT: re.Pattern[str] = re.compile(
+    r"([\w$]+) ?= ?\{[^}]{0,400}?(?<=[{,\s])javascript\s*[:,}]|([\w$]+) ?\. ?javascript ?=(?!=)"
+)
+# Text given to be run as a script: one text and no more, or the name of a variable.
+_RUNS_TEXT: re.Pattern[str] = re.compile(r"(?:\b(?:run|load) script\b|\. ?runScript\b) ?\(? ?")
+_ONE_TEXT: re.Pattern[str] = re.compile(r'"(\d+)" ?\)?(?= ?(?:$|[\n;)]|in\b))')
+_ONE_NAME: re.Pattern[str] = re.compile(r"([\w$]+) ?\)?(?= ?(?:$|[\n;)]|in\b))")
+
+# Strings a script joins into one text (``"do Java" & "Script …"``, ``"tell …" & return & "do …"``).
+_AS_JOINED: re.Pattern[str] = re.compile(r'"\d+"(?: ?& ?(?:"\d+"|return\b|linefeed\b))+')
+_JS_JOINED: re.Pattern[str] = re.compile(r'"\d+"(?: ?\+ ?"\d+")+')
+_JOINED_PART: re.Pattern[str] = re.compile(r'"(\d+)"|return|linefeed')
+_ESCAPED: re.Pattern[str] = re.compile(r"\\(.)", re.DOTALL)
+_ESCAPES: dict[str, str] = {"n": "\n", "r": "\n", "t": "\t"}
+_LANGUAGES: tuple[PressLanguage, ...] = ("AppleScript", "JavaScript")
+# How deep text run as a script is read into: a script that runs a script that runs one is already past honest use.
+_MOST_RUN_DEPTH: int = 2
+# The letters some of which stand in every text that holds either verb or runs a text in its turn.
+_MAY_HOLD_A_VERB: re.Pattern[str] = re.compile(r"script|sfridojs|crsuexja", re.IGNORECASE)
+# How many such runs of one script are each followed to its own text; past it every text of the script is read.
+_MOST_RUNS: int = 50
+
+
+def _applescript_code(script: str) -> tuple[str, tuple[str, ...]]:
+    text: str = re.sub(r"¬[ \t]*\n?", " ", _as_without_comments(script.replace("\r\n", "\n").replace("\r", "\n")))
+    code, strings = _lexed(text, _AS_LEXED)
+    return code.lower(), strings
+
+
+def _javascript_code(script: str) -> tuple[str, tuple[str, ...]]:
+    code, strings = _lexed(script, _JS_LEXED)
+    return _JS_GOES_ON.sub(" ", code), strings
+
+
+def _texts(code: str, strings: tuple[str, ...], joined: re.Pattern[str]) -> list[tuple[int, str]]:
+    """The texts a script holds, each with where it stands: what it joins from strings, and each string alone."""
+    found: list[tuple[int, str]] = [
+        (
+            run.start(),
+            "".join(
+                strings[int(part.group(1))] if part.group(1) is not None else "\n"
+                for part in _JOINED_PART.finditer(run.group(0))
+            ),
+        )
+        for run in joined.finditer(code)
+    ]
+    found.extend((one.start(), strings[int(one.group(1))]) for one in _STRING.finditer(code))
+    return found
+
+
+def _run_texts(code: str, strings: tuple[str, ...]) -> set[str]:
+    """The texts the script runs as a script of their own: the one written whole after ``run script``, or those a
+    variable it names was given whole before it. Where a text is put together from parts, every text of the script is
+    read, each alone and all in a row, as which part comes from where is not followed."""
+    ran: set[str] = set()
+    runs: list[re.Match[str]] = list(_RUNS_TEXT.finditer(code))
+    if len(runs) > _MOST_RUNS:
+        runs = []
+        ran.update((*strings, "".join(strings)))
+    for run in runs:
+        whole: re.Match[str] | None = _ONE_TEXT.match(code, run.end())
+        if whole is not None:
+            ran.add(strings[int(whole.group(1))])
+            continue
+        name: re.Match[str] | None = _ONE_NAME.match(code, run.end())
+        given: list[str] | None = None if name is None else _given_whole(code[: run.start()], name.group(1), strings)
+        ran.update(given or (*strings, "".join(strings)))
+    return {
+        _ESCAPED.sub(lambda one: _ESCAPES.get(one.group(1), one.group(1)), text)
+        for text in ran
+        if _MAY_HOLD_A_VERB.search(text) is not None
+    }
+
+
+def _given_whole(code: str, name: str, strings: tuple[str, ...]) -> list[str] | None:
+    """The texts the variable ``name`` is given in ``code``, or None when one of them is no text written whole."""
+    word: str = re.escape(name)
+    gives: re.Pattern[str] = re.compile(rf"\bset {word} to ?|(?<![\w$.]){word} ?\+?= ?|\bcopy ([^\n]*?) to {word}\b")
+    texts: list[str] = []
+    for one in gives.finditer(code):
+        whole: re.Match[str] | None = _ONE_TEXT.match(code, one.end()) if one.group(1) is None else None
+        if whole is None or "+=" in one.group(0):
+            return None
+        texts.append(strings[int(whole.group(1))])
+    return texts
+
+
+def _arguments(code: str, start: int) -> str:
+    """What a call whose parenthesis opens right before ``start`` is given, over its lines, to the one that ends it."""
+    depth: int = 1
+    for one in _JS_PARENTHESIS.finditer(code, start, start + 1000):
+        depth += 1 if one.group(0) == "(" else -1
+        if depth == 0:
+            return code[start : one.start()]
+    return code[start : start + 1000]
+
+
+def _into_a_page(script: str, language: PressLanguage, depth: int) -> bool:
+    code, strings = _javascript_code(script) if language == "JavaScript" else _applescript_code(script)
+    if _javascript_verb(code, strings) if language == "JavaScript" else _applescript_verb(code, strings):
+        return True
+    if depth >= _MOST_RUN_DEPTH or _RUNS_TEXT.search(code) is None:
+        return False
+    return any(_into_a_page(text, one, depth + 1) for text in _run_texts(code, strings) for one in _LANGUAGES)
+
+
+def _applescript_verb(code: str, strings: tuple[str, ...]) -> bool:
+    code = _AS_OWN_HANDLER.sub("", code)
+    if _AS_INTO_A_PAGE.search(code) is not None:
+        return True
+    names: list[str] = [strings[int(one.group(1))].lower() for one in _AS_APPLICATION.finditer(code)]
+    adobes_alone: bool = bool(names) and all(name.startswith(_ADOBE) for name in names)
+    return _AS_DO_JAVASCRIPT.search(code) is not None and not adobes_alone
+
+
+def _javascript_verb(code: str, strings: tuple[str, ...]) -> bool:
+    def name(one: re.Match[str]) -> str:
+        return "".join(strings[int(part)] for part in _STRING.findall(one.group(0)))
+
+    # A member or a key named by strings, whole or joined, stands under its name.
+    code = _JS_KEY.sub(name, _JS_MEMBER.sub(lambda one: f".{name(one)} ", code))
+    if _JS_DO_JAVASCRIPT.search(code) is not None:
+        return True
+    if _JS_DO_JAVASCRIPT_BARE.search(code) is not None and _JS_DO_JAVASCRIPT_OWN.search(code) is None:
+        return True
+    holders: set[str] = {one.group(1) or one.group(2) for one in _JS_HOLDS_JAVASCRIPT.finditer(code)}
+    given: list[str] = [_arguments(code, call.end()) for call in _JS_EXECUTE.finditer(code)]
+    return any(
+        _JS_GIVEN_JAVASCRIPT.search(one) is not None or not holders.isdisjoint(re.findall(r"[\w$]+", one))
+        for one in given
+    )
+
+
+def puts_javascript_into_a_page(script: str, language: PressLanguage) -> bool:
+    """Whether ``script`` puts JavaScript into a browser's page by Apple events (item 4051): Safari's
+    ``do JavaScript`` and Chrome's ``execute … javascript`` in AppleScript, ``doJavaScript`` and ``execute`` given a
+    ``javascript`` in JavaScript, each by its verb and not by the application's name, so a browser Dot has never heard
+    of is read the same. A verb the script builds from its strings, names by its raw Apple event, or holds in text it
+    runs as a script counts as the verb it makes. Reading a page's name, its address or its tabs, and opening
+    one, are none of it."""
+    return _into_a_page(script, language, 0)
+
+
+# ``$(cat <<'EOF' … EOF)``: a here-document given as a value; what a shell line gives a variable, in quotes, bare or as
+# such a here-document; and a variable a script the shell puts together names.
+_SHELL_DOCUMENT: re.Pattern[str] = re.compile(
+    r"\"?\$\(\s*cat\s*<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2\s*\)\"?", re.DOTALL
+)
+_SHELL_READS: re.Pattern[str] = re.compile(
+    r"\bread\b[^\n;|&]*?(\w+)[ \t]*<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n(.*?)\n[ \t]*\3\b", re.DOTALL
+)
+_SHELL_GIVES: re.Pattern[str] = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)(\+?)=")
+# One part of a value; parts beside each other are one (``S='tell '"$APP"``).
+_SHELL_PART: re.Pattern[str] = re.compile(
+    r"\x00(\d+)\x00|\$'((?:[^'\\]|\\.)*)'|'([^']*)'|\"((?:[^\"\\]|\\.)*)\"|([^\s;&|'\"\x00]+)", re.DOTALL
+)
+_SHELL_NAMES: re.Pattern[str] = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
+_SHELL_ESCAPED: re.Pattern[str] = re.compile(r"\\([\"\\$`])")
+# How many values of a variable given again and again are each put into a script.
+_MOST_VALUES: int = 8
+
+
+def _shell_value(line: str, at: int, documents: Sequence[str], ansi_c: Callable[[str], str]) -> str:
+    """The value written at ``at`` in a shell line, its parts joined; ``documents`` are the here-documents set aside."""
+    parts: list[str] = []
+    while (part := _SHELL_PART.match(line, at)) is not None:
+        document, escaped, single, double, bare = part.groups()
+        if document is not None:
+            parts.append(documents[int(document)])
+        elif escaped is not None:
+            parts.append(ansi_c(escaped))
+        else:
+            parts.append(single or bare or _SHELL_ESCAPED.sub(r"\1", double or ""))
+        at = part.end()
+    return "".join(parts)
+
+
+def _shell_values(line: str, substituted: str, ansi_c: Callable[[str], str]) -> dict[str, list[str]]:
+    """What a shell line shows for each variable it gives a value, every value in its order; the here-documents of its
+    substituted commands under ``substituted``."""
+    documents: list[str] = []
+
+    def aside(found: re.Match[str]) -> str:
+        documents.append(found.group(3))
+        return f"\x00{len(documents) - 1}\x00"
+
+    values: dict[str, list[str]] = {}
+    shown: str = _SHELL_DOCUMENT.sub(aside, line)
+    for given in _SHELL_GIVES.finditer(shown):
+        held: list[str] = values.setdefault(given.group(1), [])
+        value: str = _shell_value(shown, given.end(), documents, ansi_c)
+        if given.group(2) and held:
+            held[-1] += value
+        else:
+            held.append(value)
+    values[substituted] = documents
+    for read in _SHELL_READS.finditer(line):
+        values.setdefault(read.group(1), []).append(read.group(4))
+    return values
+
+
+def filled_scripts(line: str, script: str, substituted: str, ansi_c: Callable[[str], str]) -> set[str]:
+    """``script``, which a shell line puts together, with what the line shows for its variables and here-documents put
+    in (``S='…'; osascript -e "$S"``, item 4051): once for each value where a variable is given several. A command
+    substituted into the script stands in it as the variable ``substituted``; ``ansi_c`` reads a ``$'…'``."""
+    values: dict[str, list[str]] = _shell_values(line, substituted, ansi_c)
+
+    def given(found: re.Match[str]) -> list[str]:
+        return values.get(found.group(1) or found.group(2)) or [""]
+
+    def filled(at: int) -> str:
+        return _SHELL_NAMES.sub(lambda found: given(found)[min(at, len(given(found)) - 1)], script)
+
+    most: int = max((len(given(found)) for found in _SHELL_NAMES.finditer(script)), default=1)
+    return {filled(at) for at in range(min(most, _MOST_VALUES))}
+
+
+# What gives an address to a page of a browser, before the address in its statement (item 4051). In a ``tell`` of a
+# tab, ``set URL to`` gives it one; elsewhere ``url`` is a variable. A bookmark holds an address and runs none.
+_GIVES_AN_ADDRESS: re.Pattern[str] = re.compile(
+    r"\bopen ?location\b"
+    r"|\bset (?:the )?url of (?![^\n]{0,400}\bbookmark)[^\n]{0,400}\bto\b"
+    r"|\bset location of (?:[^\n]{0,400} )?(?:window|document|tab)\b[^\n]{0,400}\bto\b"
+    r"|\bmake new (?:tab|document|window)\b[^\n]{0,400}\burl ?:"
+    r"|\b(?:tab|document|window) ?\( ?\{[^}]{0,400}\burl ?:"
+    r"|(?<![\w$])(?!\w*bookmark)[\w$]+(?: ?\(\)| ?\[[^\]\n]{0,80}\])*\. ?url ?=(?!=)",
+    re.IGNORECASE,
+)
+_SETS_ITS_ADDRESS: re.Pattern[str] = re.compile(r"\bset (?:the )?url to\b")
+_TELLS_A_PAGE: re.Pattern[str] = re.compile(r"\btell [^\n]{0,400}?\b(?:tab|document|window)\b")
+_HOLDS: re.Pattern[str] = re.compile(r"(?:\bset (\w+) to|([\w$]+) ?=) ?\(? ?$")
+
+
+def _javascript_address(text: str) -> bool:
+    """Whether ``text`` is a ``javascript:`` address: the scheme at its start, as a browser reads an address it is
+    given, with the blanks and tabs it takes out of one gone."""
+    return re.sub(r"[\t\r\n]", "", text).strip().lower().startswith("javascript:")
+
+
+def gives_a_javascript_address(script: str, language: PressLanguage) -> bool:
+    """Whether ``script`` gives a ``javascript:`` address to a page (item 4051): the address, written or joined from
+    strings, stands in the statement that sets where a tab goes (``set URL of … to``, ``open location``, a new tab's
+    ``URL:``, ``tab.url =``), or in a variable such a statement names, so it runs in the page as surely as the verb
+    does. An address the script only holds, in a note that explains such a link, is none of it."""
+    code, strings = _javascript_code(script) if language == "JavaScript" else _applescript_code(script)
+    ways: list[re.Pattern[str]] = [_GIVES_AN_ADDRESS]
+    if _TELLS_A_PAGE.search(code) is not None:
+        ways.append(_SETS_ITS_ADDRESS)
+    # The variables a statement that gives an address names after it does.
+    named: set[str] = {
+        word
+        for statement in re.split(r"[\n;]", code)
+        for way in ways
+        if (gives := way.search(statement)) is not None
+        for word in re.findall(r"[\w$]+", statement[gives.end() :])
+    }
+    for at, text in _texts(code, strings, _JS_JOINED if language == "JavaScript" else _AS_JOINED):
+        if not _javascript_address(text):
+            continue
+        before: str = code[max(code.rfind("\n", 0, at) + 1, code.rfind(";", 0, at) + 1, at - 600) : at]
+        holds: re.Match[str] | None = _HOLDS.search(before)
+        if any(way.search(before) is not None for way in ways) or (
+            holds is not None and (holds.group(1) or holds.group(2)) in named
+        ):
+            return True
+    return False

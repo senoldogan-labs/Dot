@@ -233,6 +233,26 @@ def payment_guard(info: ActionInfo) -> Decision | None:
     return Decision(verdict="ask", source="owner_asks", reason=PAYMENT_REASON, rule_id=None)
 
 
+# JavaScript put into a browser's page by Apple events (item 4051): the page's whole power in another browser,
+# where no guard of Dot's stops a script's press on a control that pays (item 2976 stops it in Dot's own browser),
+# so every payment would wait for nobody. It is a refusal, not a question: yolo and free mode waive questions, and
+# the owner's yes to a script is not a yes to each payment it may make inside the page.
+PAGE_SCRIPT_REASON: str = (
+    "Dot does not put JavaScript into a browser's page by Apple events: a script there can press Pay past the "
+    "owner's payment question. Write the browser's command plainly (its URL, title, tabs), or use browser_eval in "
+    "Dot's browser, safari_act for a page in Safari, or desktop_act for one in another browser"
+)
+
+
+def page_script_guard(info: ActionInfo) -> Decision | None:
+    """The refusal of a step that puts JavaScript into a browser's page by Apple events (item 4051), in every
+    approval mode and free mode, and in every run: never waived, never a question, and no rule of the owner's lets
+    it through. None for any other step."""
+    if "page_script" not in info.flags:
+        return None
+    return Decision(verdict="deny", source="page_script", reason=PAGE_SCRIPT_REASON, rule_id=None)
+
+
 def vault_guard(info: ActionInfo) -> Decision | None:
     """A login filled from the owner's password manager, or a saved key given to a chat (item 4079), waits for their yes
     in every mode that asks, and no rule of theirs lets it through (item 493): only a rule that hands it off is
@@ -427,7 +447,7 @@ def decide_past_review(
     owner's rules. ``weighed`` is the action as the run and the page wrote it, when a tool masked ``info`` (the values
     a login filled, item 621): the owner's rules are matched against it, so that a rule fits a step alike whether or
     not a word in it is the password, and every reason and record is of ``info``."""
-    gated: Decision | None = mode_gate(info, mode)
+    gated: Decision | None = mode_gate(info, mode) or page_script_guard(info)
     if gated is not None:
         return gated
     own: Decision | None = own_files(info)

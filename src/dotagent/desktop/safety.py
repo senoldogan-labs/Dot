@@ -26,7 +26,7 @@ from dotagent.policy.shell import ShellAssessment, assess_typed, typed_lines
 from dotagent.policy.types import Flag, Risk
 
 type AppRole = Literal[
-    "terminal", "shell_host", "system_settings", "secrets", "dot", "chrome_grant", "messaging", "finder", "other"
+    "terminal", "shell_host", "system_settings", "secrets", "dot", "browser_grant", "messaging", "finder", "other"
 ]
 
 DESKTOP_CLICKABLE_ROLES: frozenset[str] = frozenset(
@@ -170,11 +170,22 @@ _PASSWORD_PROMPT_NAMES: frozenset[str] = frozenset(
 _DOT_BUNDLES: frozenset[str] = frozenset({"dev.dotagent.pair", "dev.dot.desktop"})
 # What says so where macOS gives no bundle id; another application may bear the name.
 _DOT_NAME: str = "dot"
-# Where Chrome lets a program take control of it (item 343): the remote-debugging switch of chrome://inspect ("Allow
-# remote debugging for this browser instance", on the page "Inspect with Chrome Developer Tools") and the Allow Chrome
-# asks before a connection. Both are the owner's to give, so a run never works there, in every mode but yolo (item 433).
+# Where a browser lets a program take control of it, or put JavaScript into its pages: Chrome's remote-debugging
+# switch of chrome://inspect ("Allow remote debugging for this browser instance", on the page "Inspect with Chrome
+# Developer Tools") and the Allow Chrome asks before a connection (item 343), and any browser's "Allow JavaScript
+# from Apple Events" and "Allow Remote Automation" (item 4051: a script in a page can press Pay past the owner's
+# payment question). All are the owner's to give, so a run never works there, in every mode but yolo (item 433).
 _CHROME_BUNDLE: str = "com.google.chrome"
-_CHROME_GRANT: re.Pattern[str] = re.compile(r"remote debugging|inspect with chrome developer tools", re.IGNORECASE)
+_CHROME_GRANT: re.Pattern[str] = re.compile(
+    r"remote debugging|inspect with chrome developer tools|uzaktan hata ayıkla", re.IGNORECASE
+)
+# The control's own words and no more, in whichever browser shows it and in the languages Dot speaks, as Safari and
+# Chrome write them: a link titled "Allow JavaScript from Apple Events - Apple Support" is about it (item 4051).
+_PAGE_SCRIPT_GRANT: re.Pattern[str] = re.compile(
+    r"\W*(?:allow javascript from apple events|allow remote automation|uzaktan otomasyona [iİ]zin ver"
+    r"|apple (?:olaylar[ıi]['’]ndan|events['’]ten) javascript['’]e [iİ]zin ver)\W*",
+    re.IGNORECASE,
+)
 _MESSAGING_BUNDLES: frozenset[str] = frozenset(
     {
         "com.apple.mobilesms",
@@ -212,10 +223,13 @@ _SECRETS_ASSESSMENT: StepAssessment = StepAssessment(
 _SETTINGS_ASSESSMENT: StepAssessment = StepAssessment(
     risk="high", flags=("system_settings",), reasons=("changes system settings",)
 )
-_CHROME_GRANT_ASSESSMENT: StepAssessment = StepAssessment(
+_BROWSER_GRANT_ASSESSMENT: StepAssessment = StepAssessment(
     risk="high",
     flags=("secret_access",),
-    reasons=("works on Chrome's remote debugging, which only the owner switches on and allows",),
+    reasons=(
+        "works on a browser's grant of remote debugging, remote automation or JavaScript from Apple events, "
+        "which only the owner switches on and allows",
+    ),
 )
 _DOT_ASSESSMENT: StepAssessment = StepAssessment(
     risk="high",
@@ -300,13 +314,17 @@ def shows_own_window(name: str, bundle_id: str | None) -> bool:
 
 
 def step_role(name: str, bundle_id: str | None, title: str | None, label: str | None) -> AppRole:
-    """The kind of window a step acts in (:func:`app_role`), or Chrome's grant of remote debugging when the step is
-    on a Chrome window or control that is about it (item 343): what an error tells the owner to do there ("click
-    Allow", "switch it on") is not the run's to do."""
-    if _key(bundle_id or "").startswith(_CHROME_BUNDLE) and any(
-        text is not None and _CHROME_GRANT.search(text) is not None for text in (title, label)
-    ):
-        return "chrome_grant"
+    """The kind of window a step acts in (:func:`app_role`), or a browser's grant when the step is on a window or
+    control that is about it: Chrome's remote debugging (item 343), and any browser's JavaScript from Apple events
+    or remote automation (item 4051). What an error tells the owner to do there ("click Allow", "switch it on") is
+    not the run's to do."""
+    chrome: bool = _key(bundle_id or "").startswith(_CHROME_BUNDLE)
+    # Chrome's grant is read in the window's title too, as its page is named for it; a page-script grant is the
+    # control's own label alone, so a page or a note that is only about it is worked in as any other.
+    if label is not None and _PAGE_SCRIPT_GRANT.fullmatch(label) is not None:
+        return "browser_grant"
+    if chrome and any(text is not None and _CHROME_GRANT.search(text) is not None for text in (title, label)):
+        return "browser_grant"
     return app_role(name, bundle_id)
 
 
@@ -578,6 +596,10 @@ def _menu_parts(path: Sequence[str]) -> list[StepAssessment]:
     # Folded as the lookup that presses the entry folds it (item 2529): "Apple…" or "Äpple" opens the Apple menu.
     if fold_menu_title(path[0]) == _APPLE_MENU:
         parts.append(_SETTINGS_ASSESSMENT)
+    # A browser's grant reached by its menu path, which no control label names (item 4051): Develop › Allow Remote
+    # Automation, View › Developer › Allow JavaScript from Apple Events.
+    if _PAGE_SCRIPT_GRANT.fullmatch(path[-1]) is not None:
+        parts.append(_BROWSER_GRANT_ASSESSMENT)
     if _QUIT_ITEM.search(path[-1]) is not None:
         parts.append(StepAssessment(risk="medium", flags=(), reasons=("quits the application",)))
     return parts
@@ -608,11 +630,11 @@ def assess_step(
         return _SECRETS_ASSESSMENT
     if context.role == "dot" and step.action != "wait":
         return _DOT_ASSESSMENT
-    if context.role == "chrome_grant" and step.action != "wait":
-        return _CHROME_GRANT_ASSESSMENT
-    # A drag acts where it lets go too (item 982): a drop on a password manager, Dot's window or Chrome's grant is
+    if context.role == "browser_grant" and step.action != "wait":
+        return _BROWSER_GRANT_ASSESSMENT
+    # A drag acts where it lets go too (item 982): a drop on a password manager, Dot's window or a browser's grant is
     # judged as a click there, and something taken out of Finder into another application is given to it.
-    if step.action == "drag" and context.drop is not None and context.drop.role in ("secrets", "dot", "chrome_grant"):
+    if step.action == "drag" and context.drop is not None and context.drop.role in ("secrets", "dot", "browser_grant"):
         return assess_step(step, context.drop, workspace, protected, dot_paths)
     parts: list[StepAssessment] = [quiet_assessment() if step.action in _QUIET_ACTIONS else assessment_for([])]
     if context.role == "system_settings" and step.has_side_effects():

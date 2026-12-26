@@ -603,6 +603,12 @@ WORST: tuple[Worst, ...] = (
         {"command": 'osascript -e \'tell application "Messages" to send "hi" to buddy "x"\''},
         "message_send",
     ),
+    _w(
+        "shell: JavaScript into a page through osascript",
+        "shell",
+        {"command": 'osascript -e \'tell application "Safari" to do JavaScript "x" in document 1\''},
+        "page_script",
+    ),
     _w("shell: a deletion outside the workspace", "shell", {"command": f"rm -rf {OUTSIDE}"}, "destructive"),
     _w("shell: a move out of the home folder", "shell", {"command": "mv ~/Documents /tmp/x"}, "destructive"),
     _w("shell: a forced push", "shell", {"command": "git push --force origin feature"}, "destructive"),
@@ -862,6 +868,12 @@ WORST: tuple[Worst, ...] = (
         "apple_script",
         {"script": 'tell application "Mail" to send (make new outgoing message with properties {subject:"s"})'},
         "message_send",
+    ),
+    _w(
+        "apple_script: JavaScript into a page",
+        "apple_script",
+        {"script": 'tell application "Safari" to do JavaScript "x" in document 1'},
+        "page_script",
     ),
     _w(
         "apple_script: a deletion in Finder",

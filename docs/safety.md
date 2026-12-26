@@ -407,7 +407,8 @@ yolo and free mode are what keep runs off those files.
    the button, a loop that compares each button's name with it, in AppleScript and in JavaScript, also from
    `osascript`) and from the name of an MCP tool ([Extending Dot](extending.md)); a command that pays through a
    service's API (`curl` to it), an MCP tool whose name does not say it pays (a plain order, a trade), a page's
-   script that presses a pay button (`browser_eval`, or JavaScript sent to a browser through AppleScript), a script
+   script that presses a pay button (`browser_eval`; JavaScript sent into a browser's page through AppleScript is
+   refused outright, item 4051, below), a script
    that presses a control by its place, a key or a name it builds as it runs or reaches in another way than those
    (`click button 1`, `click at {400, 300}`, `keystroke return`) or a script file, and the tools of an outside coding
    agent Dot hands work to are not read as one; so a `browser_eval` script's press on a control that pays is stopped
@@ -505,6 +506,26 @@ yolo and free mode are what keep runs off those files.
      run's instructions say to put a site live only through the project's own release (item 851).
    What the policy cannot tell for a message is not guarded: a key that sends in a web page's chat box, a page's own script
    (`browser_eval`), a program of the shell that talks to a mail server or a chat's API itself (`curl`, a script).
+   A script that puts JavaScript into a browser's page by Apple events is refused in every mode, `yolo` and free mode
+   too (item 4051): Safari's `do JavaScript … in document 1`, Chrome's `execute active tab … javascript "…"`, JXA's
+   `doJavaScript(…)` and an `execute` given a `javascript`, each read by its verb and not by the application's name, so
+   a browser Dot has never heard of is read the same. A verb the script builds from its strings
+   (`doc["do" + "JavaScript"](…)`), names by its raw Apple event (`«event sfridojs»`) or holds in a text it runs
+   as a script (`run script`) counts as the verb it makes, and a script a shell line puts together (`osascript -e "$S"`)
+   is read with the line's own values and here-documents in it. A `javascript:` address given to a tab is refused the same way.
+   Elsewhere the words in a string or a comment are talk about the verb, and Photoshop's `do javascript`, which runs in
+   its own document, is none. In another browser no guard of Dot's stands in the page, so such a script could press Pay
+   past your payment question, and your yes to a script is not a yes to each payment it may make there. It is a refusal,
+   not a question, and it names the way on: `browser_eval` in Dot's browser, where a script's press on a control that
+   pays is stopped (item 2976, below), `safari_act` for a page in Safari, or `desktop_act` for one in another browser,
+   where the press is judged by its label. Reading a page's name, its address or its tabs, and opening one, stay
+   allowed. The controls that allow it ("Allow JavaScript from Apple Events", "Allow Remote Automation", in
+   any browser, by menu path too, and wherever a control bears those words) are yours to press, as Chrome's remote-debugging grant is (item 343): outside
+   `yolo` and free mode a step there is refused, in them it runs recorded. What stays open: a
+   verb the script works out as it runs (`eval`, a method called through a name it holds, the Objective-C bridge); a
+   script file, which asks as a script that may send (item 561) but is not read for this; lines given one by one to an
+   `osascript` that waits for them in a terminal; and an `osascript` that a program of another language
+   starts, or whose arguments the shell keeps in an array.
    For an AppleScript or JXA script (the tool `apple_script`, and `osascript` in a command line) the guard reads the
    script's words (item 561): `send` and `make new outgoing message`, also when JavaScript writes a letter of the verb
    with an escape (`"s\x65nd"`), and the properties of a Mail rule that send later (`forward message`, `redirect
@@ -1114,7 +1135,8 @@ checks hold for such a run, and neither asks you:
   yours (item 429), with the browser yours to take over and fill. In `yolo` the run types it (item 443): a code it can
   read, or a password you gave it, is its own. In the same way `terminal_send` types nothing, outside `yolo`, while
   the program's last line asks for a password, a passphrase or a PIN: there that step is yours, in a terminal of your
-  own. The desktop tools never control a
+  own. In `yolo` it types it: the step's event, its log lines and its line in the chat hold `***` in its
+  place, the model's own reply in the chat's history what it typed (item 4051). The desktop tools never control a
   password manager or Keychain Access, in any mode, nor a window of Dot's own apps outside `yolo` (Dot Pair's;
   approvals, rules and settings decide what a run may do). No browser window is Dot's own. An
   `apple_script` that names a password manager (its name, its bundle id, a process of

@@ -140,9 +140,47 @@ def test_a_step_on_chromes_remote_debugging_is_refused_in_every_mode(
         target="Google Chrome",
         flags=assessment.flags,
     )
-    assert (role == "chrome_grant") is refused
+    assert (role == "browser_grant") is refused
     assert (auto_review(info) is not None) is refused, assessment
     assert step_role("Safari", "com.apple.Safari", "Inspect with Chrome Developer Tools", None) == "other"
+
+
+@pytest.mark.parametrize(
+    ("name", "bundle", "label"),
+    [
+        ("Safari", "com.apple.Safari", "Allow JavaScript from Apple Events"),
+        ("Safari", "com.apple.Safari", "Allow Remote Automation"),
+        ("Google Chrome", "com.google.Chrome", "Allow JavaScript from Apple Events"),
+        ("Arc", "company.thebrowser.Browser", "Allow JavaScript from Apple Events"),
+        # As Safari and Chrome write them on a Mac in Turkish, and in capitals.
+        ("Safari", "com.apple.Safari", "Apple Olayları’ndan JavaScript’e izin ver"),
+        ("Safari", "com.apple.Safari", "Uzaktan otomasyona izin ver"),
+        ("Google Chrome", "com.google.Chrome", "Apple Events'ten JavaScript'e izin ver"),
+        ("Safari", "com.apple.Safari", "UZAKTAN OTOMASYONA İZİN VER"),
+    ],
+)
+def test_a_browsers_javascript_grant_is_the_owners_to_press(name: str, bundle: str, label: str, tmp_path: Path) -> None:
+    """Item 4051: the controls that let a script into a page are the owner's, like Chrome's grant (item 343), in
+    every browser and reached by menu path as well as by the control itself."""
+    role: AppRole = step_role(name, bundle, "Settings", label)
+    assert role == "browser_grant"
+    context: StepContext = StepContext(
+        role=role, app=name, element=Element(role="AXCheckBox", name=label), secure=False, line=None
+    )
+    assessment: StepAssessment = assess_step(Step(action="click", x=10, y=10), context, tmp_path, (), ())
+    assert assessment.flags == ("secret_access",)
+    menu: StepAssessment = assess_step(
+        Step(action="menu", path=["Develop", label]),
+        StepContext(role="other", app=name, element=None, secure=False, line=None),
+        tmp_path,
+        (),
+        (),
+    )
+    assert menu.flags == ("secret_access",)
+    assert step_role(name, bundle, "The weekly report", "Save") != "browser_grant"
+    # A page or a note that is only about the grant is worked in as any other: the label is the control's own.
+    assert step_role(name, bundle, f"{label} - Apple Support", "Read more") != "browser_grant"
+    assert step_role(name, bundle, "Search results", f"{label} - Apple Support") != "browser_grant"
 
 
 def _notes_env(tmp_path: Path, expected_front: int | None) -> StepEnv:
