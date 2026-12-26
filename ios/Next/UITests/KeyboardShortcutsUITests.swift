@@ -15,8 +15,7 @@ final class KeyboardShortcutsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["home.apps"].exists, "Connect apps is in Settings alone")
 
         // ⌘K focuses the search: its chips stand.
-        app.typeKey("k", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5), "⌘K opened the search")
+        XCTAssertTrue(searchedAfterLaunch(app), "⌘K opened the search")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5) || app.textFields["home.search"].value(forKey: "hasKeyboardFocus") as? Bool == true, "its field takes the keys")
         // Closed again, "/" on Home focuses it too.
         app.buttons["Close"].firstMatch.tap()
@@ -43,11 +42,23 @@ final class KeyboardShortcutsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.tab.settings"].isSelected, "the Settings root stands")
         XCTAssertTrue(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 5), "at Appearance")
         app.typeKey("k", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "⌘K returned to Chats")
         XCTAssertTrue(app.buttons["search.chip.all"].waitForExistence(timeout: 5), "⌘K focused the search again")
-        // ⇧⌘O from Home opens Dot's empty new chat; nothing is sent, so the fixture needs no Mac.
+        // The search covers the tab bar: which page it stands on shows once it is closed.
         app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.tab.chats"].waitForExistence(timeout: 5), "the search closed")
+        XCTAssertTrue(app.buttons["home.tab.chats"].isSelected, "⌘K returned to Chats")
+        // ⇧⌘O from Home opens Dot's empty new chat; nothing is sent, so the fixture needs no Mac.
         app.typeKey("o", modifierFlags: [.command, .shift])
         XCTAssertTrue(app.descendants(matching: .any)["botNewChat"].waitForExistence(timeout: 5), "⇧⌘O opened Dot's empty new chat")
+    }
+
+    /// The first ⌘K after a launch, pressed again while no search stands: the scene offers its commands a moment after
+    /// the shell is drawn (`PhoneCommands`), which nothing on the screen shows, and a key before that is nobody's.
+    private func searchedAfterLaunch(_ app: XCUIApplication) -> Bool {
+        for _ in 0..<3 {
+            app.typeKey("k", modifierFlags: .command)
+            if app.buttons["search.chip.all"].waitForExistence(timeout: 5) { return true }
+        }
+        return false
     }
 }
