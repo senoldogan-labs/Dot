@@ -262,7 +262,8 @@ max_concurrent = 4
 # (item 429).
 # "none" leaves both to the patterns and the goal checker; "gemini" asks Google's Gemini Decision 2 API, a paid
 # service: one request per judged click or claim, bounded by timeout_s. A missing key or a failed request leaves the
-# decisions to the patterns and the goal checker for [models] helper_cooldown_s, with a judge_unavailable event.
+# decisions to the patterns and the goal checker for [models] helper_cooldown_s, with a judge_unavailable event
+# (none when the model is not in your plan, item 4304).
 # The thresholds were set on gemini-decision-2's answers (item 3191), measured on Dot's own questions: 39 click
 # labels and 9 goal claims, each asked three times, with the same answer on every run. Clicks: at 0.19 every
 # positive label passes except LinkedIn's "Compartir", which scored 0.05 to 0.07 (a share button that only opens a
@@ -363,7 +364,8 @@ first_words = true
 # The live line beside Dot's face says what a task you start in a chat is doing in a few words of your language, written
 # by the main model from your message and the task's newest steps ("Gistsmith için kanal araştırıyor"),
 # never from what a page or a mail says (item 2555). One short call of the main model each time the task's step changes,
-# at most once every 6 seconds; the words are only shown, never read by a model. false: the line says the step's own
+# at most once every 6 seconds, and only while you look at the chat (item 4304); the words are only shown, never read
+# by a model. false: the line says the step's own
 # words ("Web'de arıyor: “…”").
 work_words = true
 # The first task of a new chat you start asks the main model for the chat's title: a few words of what it is about, in

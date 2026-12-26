@@ -220,10 +220,7 @@ def build_judge_items_tool() -> RegisteredTool:
                 "or ask again with a plainer question or plainer levels."
             )
         if found is None:
-            return fail(
-                "The service is unavailable for a while (a judge_unavailable note in the timeline says why). Judge the "
-                "items yourself."
-            )
+            return fail("The service is unavailable for a while. Judge the items yourself.")
         judged, requests = found
         return ok(render(args.question, judged, {item.id: item.text for item in args.items}, args.levels, requests))
 

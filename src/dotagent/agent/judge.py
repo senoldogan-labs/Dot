@@ -17,9 +17,10 @@ The judge never decides a step and never grants anything: it adds flags that mak
 goal checker would have examined, or puts numbers above a page the model reads anyway. What it sends has its secrets
 masked, and a page's address goes without its query and fragment. It asks through the :class:`JudgeService` of the
 runtime, which the judge_items tool shares: a missing key or an outage makes the service unavailable for the wait the
-provider named, else ``[models] helper_cooldown_s``, with a ``judge_unavailable`` event, and meanwhile the patterns and
-the goal checker decide alone; a request the service rejects is a ``judge_error`` of this code, logged with the request,
-and does not pause the service.
+provider named, else ``[models] helper_cooldown_s``, with a ``judge_unavailable`` event (none when the model is not
+in the owner's plan, item 4304: that note at every cooldown told the owner nothing new, and the log keeps it), and
+meanwhile the patterns and the goal checker decide alone; a request the service rejects is a ``judge_error`` of this
+code, logged with the request, and does not pause the service.
 
 With ``[judge] second_opinion`` each question is asked a second time, in a separate request with an independent
 phrasing (:data:`SECOND_CLICK_QUESTIONS`, :data:`SECOND_CLAIM_QUESTION`), and the judge acts on the two answers
@@ -66,6 +67,10 @@ from dotagent.secrets import require_secret
 log = get_logger(__name__)
 
 JUDGE_UNAVAILABLE_EVENT: str = "judge_unavailable"
+# The outage that leaves no timeline note (item 4304): the model is not in the owner's plan, so every cooldown's
+# fresh attempt failed the same way (73 notes in 14 days) and the line blamed the typed judge even when another
+# caller of the service made the request. The pause and the log's warning stay.
+_NOT_IN_THE_PLAN: str = "not in the plan"
 JUDGE_ERROR_EVENT: str = "judge_error"
 # The Gemini Decision 2 API answers a body it rejects, and a safety block, with HTTP 400 (item 3191).
 _REJECTED_STATUS: int = 400
@@ -463,9 +468,13 @@ class JudgeService:
             error=message,
             context=context,
         )
-        await self._bus.emit(
-            run_id, JUDGE_UNAVAILABLE_EVENT, {"reason": reason, "until": until, "error": message[:_ERROR_CHARS]}, True
-        )
+        if reason != _NOT_IN_THE_PLAN:
+            await self._bus.emit(
+                run_id,
+                JUDGE_UNAVAILABLE_EVENT,
+                {"reason": reason, "until": until, "error": message[:_ERROR_CHARS]},
+                True,
+            )
 
 
 def _pause_s(error: Exception, cooldown_s: float) -> float:

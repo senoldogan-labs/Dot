@@ -182,3 +182,12 @@ async def test_the_judge_pauses_for_the_wait_the_provider_named() -> None:
     await service._failed(classify_generic(429, None, 20.0, {}), "run", "state", 1)
     until: float = bus.emit.await_args.args[2]["until"]
     assert before + 20.0 <= until < before + 60.0 and service.unavailable()
+
+
+async def test_a_model_not_in_the_plan_pauses_the_judge_with_no_timeline_note() -> None:
+    bus: MagicMock = MagicMock()
+    bus.emit = AsyncMock()
+    service: JudgeService = JudgeService(load_default_config().judge, 600.0, bus)
+    await service._failed(classify_generic(402, None, None, {}), "run", "state", 1)
+    assert service.unavailable()
+    bus.emit.assert_not_awaited()
