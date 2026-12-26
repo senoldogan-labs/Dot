@@ -1,0 +1,38 @@
+[package]
+name = "dot-voice"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Speaks Turkish on the phone itself, with the weights of Pocket TTS Turkish."
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "pack"
+required-features = ["pack"]
+
+[[bin]]
+name = "try"
+required-features = ["pack"]
+
+[features]
+# What only the Mac needs: making the folder the phone reads, and trying it.
+pack = ["dep:sentencepiece"]
+
+[dependencies]
+# The network itself, by Gradium, through the fork Kyutai's own pocket-tts is pinned to.
+ptts = { git = "https://github.com/gabrieldemarmiesse/xn-ptts", rev = "7efa26973f81bba42cf2ace8da2c1eb9b605d54d", default-features = false, features = ["accelerate"] }
+xn = "0.2.11"
+safetensors = "0.7"
+sentencepiece = { version = "0.14", features = ["static"], optional = true }
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"

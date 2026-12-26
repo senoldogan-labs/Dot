@@ -4,42 +4,93 @@ import NaturalLanguage
 import Observation
 import SwiftUI
 import UIKit
+import os
 
-/// Reads a text aloud with the iPhone's own voice (web `readaloud.js`, item 574), in the language the owner chose or the
-/// one the text is written in (item 4134): one text at a time; nothing leaves the phone.
+/// Reads a text aloud with the iPhone's own voice (web `readaloud.js`, item 574) or one of Dot's (item 4311), in the
+/// language the owner chose or the one the text is written in (item 4134): one text at a time; nothing leaves the phone.
 @MainActor
 @Observable
 final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     static let shared: ReadAloud = ReadAloud()
     /// The id of the message being read, `nil` when nothing is.
     private(set) var reading: String?
+    /// Why the last sample of a voice was not heard, until the next one.
+    private(set) var failure: String?
+    /// One of Dot's voices holds the loudspeaker.
+    @ObservationIgnored private var sounding: Bool = false
     @ObservationIgnored private let synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()
+    @ObservationIgnored private let mouth: OwnMouth = OwnMouth()
+    @ObservationIgnored private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "read-aloud")
 
     override private init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    func toggle(_ text: String, id: String) {
+    /// Reads `text`, or stops it when it is being read; `failed` is told in the owner's words why nothing is heard.
+    func toggle(_ text: String, id: String, failed: @escaping @MainActor (String) -> Void) {
         if reading == id {
             stop()
             return
         }
-        synthesizer.stopSpeaking(at: .immediate)
+        stop()
+        reading = id
+        if let own = SpeechVoices.own(Self.language(toRead: text)) {
+            speak(text, own: own, failed: failed)
+            return
+        }
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(toRead: text)
-        reading = id
         synthesizer.speak(utterance)
     }
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
+        quiet()
+        failure = nil
+    }
+
+    /// Nothing is read any more: the loudspeaker, the voice's memory and other apps' sound are let go.
+    private func quiet() {
         reading = nil
+        guard sounding else { return }
+        sounding = false
+        mouth.close()
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            logger.error("the audio session stayed open error=\(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// With one of Dot's voices, over other apps' sound, which is only made quieter meanwhile.
+    private func speak(_ words: String, own: OwnVoice, failed: @escaping @MainActor (String) -> Void) {
+        let session: AVAudioSession = .sharedInstance()
+        sounding = true
+        do {
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            ended(own, failure: error, failed: failed)
+            return
+        }
+        mouth.speak(words, voice: own, rate: 1, began: {}) { [weak self] failure in self?.ended(own, failure: failure, failed: failed) }
+    }
+
+    private func ended(_ own: OwnVoice, failure: (any Error)?, failed: @MainActor (String) -> Void) {
+        quiet()
+        guard let failure else { return }
+        logger.error("reading aloud failed voice=\(own.rawValue, privacy: .public) error=\(String(describing: failure), privacy: .public)")
+        failed(String(localized: "The voice \(own.name) could not speak. Choose another one in Settings › Voice.", comment: "Read aloud, or a sample of a voice: one of Dot's own voices failed; the argument is its name"))
     }
 
     /// Says one sentence in the voice the owner is choosing; a message being read stops.
     func sample(_ words: String, voice: String) {
         stop()
+        if let own = OwnVoice(id: voice) {
+            speak(words, own: own) { [weak self] why in self?.failure = why }
+            return
+        }
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
         utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
         synthesizer.speak(utterance)
@@ -71,7 +122,8 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in if !self.synthesizer.isSpeaking { self.reading = nil } }
+        // Not while one of Dot's voices reads the next message already.
+        Task { @MainActor in if !self.synthesizer.isSpeaking, !self.sounding { self.reading = nil } }
     }
 }
 
@@ -150,7 +202,7 @@ struct OwnerMessageActions: ViewModifier {
             FocusAction(
                 title: String(localized: "Select text", comment: "Owner's message menu: opens the message's words to select a part"), systemImage: "selection.pin.in.out",
                 enabled: true, note: nil, run: { selecting = true }),
-            readAloudAction(text: text, item: item, speaker: speaker),
+            readAloudAction(text: text, item: item, speaker: speaker, tell: tell),
         ]
         if taskSheet == nil, let run, ownerMessageOffer(run: run, chatWorking: false).canRewind {
             rows.append(
@@ -189,13 +241,16 @@ struct OwnerMessageActions: ViewModifier {
 
 /// Read aloud, or Stop reading while the message `item` is read, for a held message's menu.
 @MainActor
-func readAloudAction(text: String, item: String, speaker: ReadAloud) -> FocusAction {
+func readAloudAction(text: String, item: String, speaker: ReadAloud, tell: @escaping (ToastMessage) -> Void) -> FocusAction {
     let reading: Bool = speaker.reading == item
     return FocusAction(
         title: reading
             ? String(localized: "Stop reading", comment: "Message menu: stops reading the message aloud")
             : String(localized: "Read aloud", comment: "Message menu: reads the message aloud"),
-        systemImage: reading ? "stop.circle" : "speaker.wave.2", enabled: true, note: nil, run: { speaker.toggle(text, id: item) })
+        systemImage: reading ? "stop.circle" : "speaker.wave.2", enabled: true, note: nil,
+        run: {
+            speaker.toggle(text, id: item) { why in tell(ToastMessage(id: UUID(), text: why, systemImage: "exclamationmark.triangle", actionTitle: nil)) }
+        })
 }
 
 /// Dot's answer's actions (web `messagesheet.js`, item 2449): held, the answer stands sharp over the dimmed chat
@@ -292,7 +347,7 @@ struct AnswerMessageActions: ViewModifier {
             FocusAction(
                 title: String(localized: "Select text", comment: "Owner's message menu: opens the message's words to select a part"), systemImage: "selection.pin.in.out",
                 enabled: true, note: nil, run: { selecting = true }),
-            readAloudAction(text: text, item: item, speaker: speaker),
+            readAloudAction(text: text, item: item, speaker: speaker, tell: tell),
         ]
     }
 }

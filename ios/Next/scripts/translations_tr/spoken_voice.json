@@ -1,8 +1,26 @@
 {
+  "%@ · %@ to download": "%1$@ · %2$@ indirilecek",
   "A better free Turkish voice can be downloaded in the iPhone's Settings › Accessibility › Read & Speak › Voices.": "Daha iyi, ücretsiz bir Türkçe ses iPhone'da Ayarlar › Erişilebilirlik › Oku ve Konuş › Sesler bölümünden indirilebilir.",
+  "Bright and lively": "Parlak ve canlı",
+  "Confident and clear": "Özgüvenli ve net",
+  "Deep and firm": "Tok ve kararlı",
   "Default quality": "Standart kalite",
+  "Delete the downloaded voices (%@)": "İndirilen sesleri sil (%@)",
+  "Download this voice": "Bu sesi indir",
+  "Downloading, %@": "İndiriliyor, %@",
   "Enhanced quality": "Geliştirilmiş kalite",
   "Hear this voice": "Bu sesi dinle",
+  "Natural and flowing": "Doğal ve akıcı",
   "Premium quality": "En yüksek kalite",
-  "Reading aloud": "Sesli okuma"
+  "Reading aloud": "Sesli okuma",
+  "Stop the download": "İndirmeyi durdur",
+  "Talk ended: the voice %@ could not speak. Choose another one under Reading aloud.": "Konuşma bitti: %@ sesi konuşamadı. Sesli okuma altından başka bir ses seç.",
+  "The voice %@ could not speak. Choose another one in Settings › Voice.": "%@ sesi konuşamadı. Ayarlar › Ses bölümünden başka bir ses seç.",
+  "The voice arrived damaged and was not kept. Try again.": "Ses bozuk geldi ve saklanmadı. Yeniden dene.",
+  "The voice could not be downloaded: %@": "Ses indirilemedi: %@",
+  "The voice could not be downloaded: the server answered %lld. Try again in a while.": "Ses indirilemedi: sunucu %lld yanıtını verdi. Biraz sonra yeniden dene.",
+  "The voices could not be deleted: %@": "Sesler silinemedi: %@",
+  "Voices on this iPhone": "Bu iPhone'daki sesler",
+  "Warm and friendly": "Sıcak ve dostça",
+  "Young and lively": "Genç ve canlı"
 }

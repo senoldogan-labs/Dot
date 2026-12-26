@@ -1,0 +1,4 @@
+module CDotVoice {
+    header "dot_voice.h"
+    export *
+}

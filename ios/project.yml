@@ -26,6 +26,8 @@ packages:
     path: DotEngine
   DotLook:
     path: DotLook
+  DotVoice:
+    path: DotVoice
 
 # CI-only scheme (item 3485): builds DotNext, DotNextTests and DotNextUITests without compiling DotEngineTests or
 # DotLookTests, which gate.yml's `engine` job already tests with `swift test`.
@@ -124,6 +126,7 @@ targets:
     dependencies:
       - package: DotEngine
       - package: DotLook
+      - package: DotVoice
       - target: DotNextLiveActivity
       - target: DotNextNotificationService
       - target: DotNextShare
