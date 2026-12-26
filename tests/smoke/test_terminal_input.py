@@ -27,7 +27,11 @@ _HEARTBEAT_S: float = 0.01
 # as the program did not read (1.5 s here); a write that does not block still leaves the loop waiting at times for the
 # runner, up to 0.3 s on GitHub's macOS runners.
 _LONGEST_GAP_S: float = 0.5
-_SEND_CALL_S: float = 0.05
+# The work one send may do on this thread. Wall time also counts the runner not scheduling this process at all: under
+# load one send measured 0.058 s of wall for 0.003 s of work, and failed for the machine, not the write. A write that
+# waits for the program instead is caught by the heartbeat above, primed before the sends so its longest gap covers
+# them: it stops while the loop is held.
+_SEND_WORK_S: float = 0.05
 
 
 class Heartbeat:
@@ -73,11 +77,12 @@ async def test_typing_into_a_program_that_does_not_read_returns_at_once(terminal
     session: TerminalSession = await _open(terminals, "deaf", "sleep 30", tmp_path)
     heartbeat: Heartbeat = Heartbeat()
     heartbeat.start()
+    await asyncio.sleep(0)
     try:
         for _ in range(4):
-            started: float = time.monotonic()
+            started: float = time.thread_time()
             session.send(_SEND)
-            assert time.monotonic() - started < _SEND_CALL_S
+            assert time.thread_time() - started < _SEND_WORK_S
         await asyncio.sleep(1.0)
         assert await heartbeat.stop() < _LONGEST_GAP_S
     finally:
