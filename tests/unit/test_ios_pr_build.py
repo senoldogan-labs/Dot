@@ -179,3 +179,26 @@ def test_batch_and_night_require_their_own_jobs() -> None:
         for job in required:
             missing = subprocess.run(["/bin/bash", "-ec", verdict], env={**env, job: "skipped"}, check=False)
             assert missing.returncode != 0, (event, job)
+
+
+def test_the_build_goes_on_from_one_that_only_main_can_keep() -> None:
+    """Item 4276: the app's build goes on from what main's last one left. A pull request only reads it, or a branch
+    could hand its products to every other; the whole run (the night's) builds from nothing and keeps the day's first.
+    The sources get their times before the kept build is put back, whose own must stay, and before Xcode reads them."""
+    steps = _workflow()["jobs"]["build"]["steps"]
+    named = {step["name"]: (index, step) for index, step in enumerate(steps) if "name" in step}
+    order = ["XcodeGen", "The sources' times", "Main's last build", "Build DotNext and its tests", "String Catalog"]
+    order.append("Keep the build for the next ones")
+    places = [named[name][0] for name in order]
+    assert places == sorted(places)
+    read, keep = named["Main's last build"][1], named["Keep the build for the next ones"][1]
+    assert "actions/cache/restore@" in read["uses"] and "actions/cache/save@" in keep["uses"]
+    assert not [step for step in steps if "actions/cache@" in step.get("uses", "")]
+    assert "env.FULL != 'true'" in read["if"] and "runner.environment == 'github-hosted'" in read["if"]
+    kept_if = " ".join(keep["if"].split())
+    assert "github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&" in kept_if
+    assert "||" not in kept_if
+    assert read["with"]["path"] == keep["with"]["path"] and read["with"]["key"] == keep["with"]["key"]
+    assert keep["with"]["key"].startswith(read["with"]["restore-keys"].strip())
+    # Its name is another on some Macs, and the driver then takes nothing of the kept build.
+    assert "SDK_STAT_CACHE_ENABLE=NO" in named["Build DotNext and its tests"][1]["run"]

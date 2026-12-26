@@ -21,7 +21,8 @@ A guard that fails says what to do; its message is the rule. What no check holds
   `scripts/ui_ci.py` (main's copy) which of their parts the changed files can affect, and only those run on macOS: for the
   iPhone, the `DotNextCI` compile check (`build`, skipping `DotEngineTests` and `DotLookTests`, which the gate's
   `engine` job tests) for any native change (item 3485, the owner's decision of 2026-12-19 for a ten-minute merge
-  target; `build` skips uploading `products.tgz` on pull requests). The external queue service counts merged PRs
+  target; `build` skips uploading `products.tgz` on pull requests, and on GitHub's Macs it goes on from main's last
+  build, item 4276). The external queue service counts merged PRs
   and sends a repository dispatch with `event_type=ios-ten-merges` and a unique `client_payload.batch` for
   each ten. This repository provides the receiver. A checkout without that service has no automatic batches. It tests the current main with `chat1`, `settings`
   and two Settings navigation checks. Item 4206 runs the whole ChatSettingsUITests class in `chat1`, not `settings`,
