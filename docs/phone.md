@@ -884,7 +884,8 @@ item 3853, change that sign alone.
 The fifteen clips follow the connection,
 live microphone, approvals, scheduled work and current task. Typing keeps an idle mascot at rest. Saving a memory,
 finishing a run, reaching a goal or getting blocked plays a reaction once. Opening an old chat does not replay its
-history. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
+history. With nothing going on, the header's mascot moves for one round as the chat opens and at each message, then rests
+(item 4305); the empty chat's, the profile's and the call's go on moving. Reduce Motion and Low Power Mode show a still. VoiceOver reads the mascot's state in the empty chat and the
 name and state in the header. While a task works, a word under the name says what it does ("🔎 Searching",
 "✍️ Writing"); while a question of its waits for you, no word there says so, as the question or the task's own line
 does in the chat (item 4236), and nor does the live line or a line where the question was asked (item 4269). When the live line says what the task is doing, Dot Next leaves out the typing bubble

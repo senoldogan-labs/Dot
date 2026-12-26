@@ -12,6 +12,23 @@ struct MascotPlay: Equatable, Sendable {
     let playID: String
 }
 
+/// Where a looping clip is in its round, in seconds; a clip that has not said its length yet is taken as 8 s long, as
+/// every one is.
+struct MascotRound: Equatable, Sendable {
+    let length: Double
+    let at: Double
+
+    init(length: Double, at: Double) {
+        self.length = length.isFinite && length > 0 ? length : 8
+        self.at = at.isFinite ? at.truncatingRemainder(dividingBy: self.length) : 0
+    }
+
+    /// Until this round ends, or the next when the end is at hand, so a chat that opens always shows some movement.
+    var untilRest: Double { length - at < 1 ? 2 * length - at : length - at }
+
+    var isAtSeam: Bool { at < 0.5 || length - at < 0.5 }
+}
+
 /// Plays one state's clip: looped for continuous states, once for reactions.
 @MainActor
 final class MascotClipPlayer {
@@ -55,6 +72,10 @@ final class MascotClipPlayer {
                 MainActor.assumeIsolated { self?.hasEnded = true }
             }
         }
+    }
+
+    var round: MascotRound {
+        MascotRound(length: player.currentItem?.duration.seconds ?? 0, at: player.currentTime().seconds)
     }
 
     /// The end observer goes with the player, so a reaction's dropped player leaves nothing in the notification centre.
@@ -129,6 +150,12 @@ final class MascotClipPlayers {
         loops[state] = Entry(state: state, clip: entry.clip, viewers: entry.viewers + 1)
         entry.clip.player.play()
         return entry.clip
+    }
+
+    /// Whether a looping clip is shown in one place alone, which may then pause it.
+    func hasOneViewer(_ clip: MascotClipPlayer, state: MascotClip) -> Bool {
+        guard let entry = loops[state], entry.clip === clip else { return false }
+        return entry.viewers == 1
     }
 
     /// One view stopped showing this play's clip.
