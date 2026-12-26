@@ -35,6 +35,10 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 PHONE: str = "+358401234567"
 _WAIT_S: float = 30.0
 _CUT: str = "Dot restarted and the work was cut off. Messages waiting: 1. Open Dot to continue."
+_WAITING: str = (
+    "Dot restarted and a message of yours is waiting, held until you resume it. Messages waiting: 1. "
+    "Open Dot to continue."
+)
 _LOST: str = "A message of yours may not have started before Dot restarted. Send it again if you still want it."
 
 
@@ -259,7 +263,8 @@ async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, 
     answer = RESULT_SHUTDOWN if cut else "Already completed."
     status: RunStatus = "cancelled" if cut else "done"
     reason: Ending = "daemon_shutdown" if cut else "finished"
-    expected = _CUT if cut else answer
+    # A finished answer with a message held behind it gets the answer first, then the waiting line (item 4286).
+    expected: list[str] = [_CUT] if cut else [answer, _WAITING]
     await asyncio.to_thread(
         keep_end,
         run_ends_dir(),
@@ -276,14 +281,16 @@ async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, 
     try:
         await second.start()
         assert (await runtime.store.get_run(run.id)).result == answer
-        # The marker follows the recovered ends in the watcher; also wait for the independent cut notice, if any.
+        # The marker follows the recovered ends in the watcher; also wait for the restart line.
         await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
         async with asyncio.timeout(3):
             await _until(
-                lambda: expected in second.said and any("Marker." in text for text in second.said),
-                "the answer and watcher barrier",
+                lambda: (
+                    all(text in second.said for text in expected) and any("Marker." in text for text in second.said)
+                ),
+                "the answer, the waiting line and watcher barrier",
             )
-        assert [text for text in second.said if "Marker." not in text] == [expected]
+        assert [text for text in second.said if "Marker." not in text] == expected
         assert {handle for handle, _ in second.osascript.sent} == {PHONE}
         assert await runtime.store.queue_held(thread.id)
         assert len(await runtime.store.events_of_kind(run.id, "run_finished", 5)) == 1
@@ -296,7 +303,84 @@ async def test_a_kept_channel_answer_is_told_after_start_once(runtime: Runtime, 
         await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
         async with asyncio.timeout(3):
             await _until(lambda: any("Marker." in text for text in third.said), "the watcher barrier")
-        assert len(third.said) == 1 and answer not in third.said[0]
+        # Neither the answer nor the waiting line is told a second time.
+        assert [text for text in third.said if "Marker." not in text] == []
         assert len(await runtime.store.events_of_kind(run.id, "run_finished", 5)) == 1
     finally:
         await third.stop()
+
+
+async def _channel_run(runtime: Runtime, thread_id: str, goal: str) -> RunRecord:
+    return await runtime.store.create_run(
+        thread_id, goal, "task", SCRIPTED_MODEL, None, "imessage", None, "standard", None, "yolo", False, None, None
+    )
+
+
+async def _queue_channel(runtime: Runtime, thread_id: str, text: str) -> None:
+    await runtime.store.add_queued(
+        thread_id, text, (), "task", SCRIPTED_MODEL, None, "standard", None, NO_PICKS, "yolo", False, None, "imessage"
+    )
+    await runtime.store.hold_queue(thread_id, "owner")
+
+
+async def test_a_held_waiting_message_is_told_once_across_the_chats_of_a_channel(
+    runtime: Runtime, tmp_path: Path
+) -> None:
+    messages = MessagesDb(tmp_path / "chat.db")
+    messages.chat(PHONE)
+    thread: ThreadRecord = await runtime.store.create_thread("Channel chat", "imessage")
+    await runtime.store.kv_set(f"{THREAD_KEY}imessage", thread.id)
+    run: RunRecord = await _channel_run(runtime, thread.id, "Done work")
+    await runtime.store.finish_run(run.id, "done", "Done.")
+    await _queue_channel(runtime, thread.id, "Next in line")
+    lane: ThreadRecord | None = await runtime.store.create_lane(thread.id, "Beside it", 4)
+    assert lane is not None
+    await _queue_channel(runtime, lane.id, "Also waiting")
+
+    second = Daemon(runtime, messages, tmp_path, Osascript())
+    await second.start()
+    await _until(lambda: bool(second.said), "the line of the waiting messages")
+    await asyncio.sleep(0.2)
+    await second.stop()
+    assert len(second.said) == 1
+    assert "waiting" in second.said[0] and "Messages waiting: 2." in second.said[0]
+
+    third = Daemon(runtime, messages, tmp_path, Osascript())
+    await third.start()
+    await asyncio.sleep(0.2)
+    await third.stop()
+    assert third.said == []
+
+
+async def test_a_stopped_end_resumed_since_is_not_told(runtime: Runtime, tmp_path: Path) -> None:
+    messages = MessagesDb(tmp_path / "chat.db")
+    messages.chat(PHONE)
+    thread: ThreadRecord = await runtime.store.create_thread("Channel chat", "imessage")
+    await runtime.store.kv_set(f"{THREAD_KEY}imessage", thread.id)
+    old: RunRecord = await _channel_run(runtime, thread.id, "Stopped work")
+    await runtime.store.set_run_status(old.id, "running")
+    # The same work went on: the newer run was resumed from the old one.
+    newer: RunRecord = await _channel_run(runtime, thread.id, "Work that went on")
+    await runtime.store.add_event(
+        newer.id, "resumed", {"from_run_id": old.id, "cut_off": "stopped", "automatic": False}
+    )
+    await runtime.store.finish_run(newer.id, "done", "Went on.")
+    await asyncio.to_thread(
+        keep_end,
+        run_ends_dir(),
+        KeptEnd(
+            run_id=old.id,
+            status="cancelled",
+            result="The run was stopped.",
+            data={"status": "cancelled", "result": "The run was stopped.", "needs": "", "end_reason": "stopped"},
+            reason="stopped",
+            finished_at=time.time(),
+        ),
+    )
+    daemon = Daemon(runtime, messages, tmp_path, Osascript())
+    await daemon.start()
+    await tell_owner(runtime.bus, "Barrier", "Marker.", "#/activity", "system", "")
+    async with asyncio.timeout(3):
+        await _until(lambda: any("Marker." in text for text in daemon.said), "the watcher barrier")
+    await daemon.stop()
+    assert [text for text in daemon.said if "Marker." not in text] == []

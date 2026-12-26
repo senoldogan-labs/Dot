@@ -42,6 +42,23 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    /// Item 4255: a compressed stream reaches the phone in many small pieces, so one burst of the Mac's frames (a link
+    /// that stalled) is hundreds of them: a reader that is behind still gets every one.
+    func testABurstOfManySmallPiecesDoesNotEndTheStream() async throws {
+        let stream: AsyncThrowingStream<ThreadWireChunk, any Error> = daemon.api().openStream(path: "/api/threads/stream", query: [], headers: [:])
+        var chunks: AsyncThrowingStream<ThreadWireChunk, any Error>.Iterator = stream.makeAsyncIterator()
+        _ = try await chunks.next()
+        try await daemonState(daemon, "the stream is registered") { $0.openStreams == 1 }
+        // Written apart, so that URLSession hands each over on its own; nothing is read until all are written.
+        for _ in 0..<600 {
+            daemon.pushRaw(": keepalive\n\n", thread: nil)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        var bytes: Int = 0
+        while bytes < 600 * 13, case .data(let data)? = try await chunks.next() { bytes += data.count }
+        XCTAssertEqual(bytes, 600 * 13)
+    }
+
     /// Item 1849: the chat a new chat's first message started is kept by its outbox key for the session, and its words
     /// stay the chat's overlay even when the list already holds its row as the daemon's answer comes (that dropped them,
     /// and the chat opened on "Syncing…" until its picture was read).
@@ -541,6 +558,56 @@ final class SyncTests: XCTestCase {
         try await rig.clock.advancePastSleep(of: 0.5, count: 2, since: sleeps)
         try await daemonState(daemon, "opened again") { $0.count("GET", "/api/threads/thr_1/stream") > opens }
         _ = try await snapshot(of: rig.store, "live again") { $0.chats["thr_1"]?.freshness == .live }
+    }
+
+    /// Item 4258: a Mac that restarted is back within seconds. While tries open nothing the wait is 2 s at most, and two
+    /// minutes later it is 15 s again. A link whose stream opens and then dies waits longer each time, as before.
+    func testAMacNotReachedIsTriedEveryTwoSecondsForTwoMinutesAndNoLonger() async throws {
+        await rig.supervisor.start()
+        for wait in [0.5, 1, 2, 4] {
+            _ = try await snapshot(of: rig.store, "up") { $0.transport == .up }
+            try await daemonState(daemon, "its stream registered") { $0.openStreams(of: "/api/threads/stream") == 1 }
+            let sleeps: Int = rig.clock.askedCount
+            daemon.dropStreams()
+            try await rig.clock.advancePastSleep(of: wait, count: 1, since: sleeps)
+        }
+        _ = try await snapshot(of: rig.store, "up") { $0.transport == .up }
+        try await daemonState(daemon, "its stream registered") { $0.openStreams(of: "/api/threads/stream") == 1 }
+        let sleeps: Int = rig.clock.askedCount
+        daemon.offline = true
+        daemon.dropStreams()
+        try await rig.clock.advancePastSleep(of: 8, count: 1, since: sleeps)
+        try await rig.clock.waitForSleep(of: 2, count: 1, since: sleeps)
+        rig.clock.advance(120)
+        try await rig.clock.waitForSleep(of: 15, count: 1, since: sleeps)
+    }
+
+    /// Item 4258: the tries made while the Mac was away leave reads of the chat waiting; none of them reads it again after
+    /// the return, which the new stream has done.
+    func testAChatIsReadOnceAfterTheMacIsBackFromManyTries() async throws {
+        _ = try await openLive()
+        let views: Int = daemon.count("GET", "/api/threads/thr_1/view")
+        daemon.offline = true
+        daemon.dropStreams()
+        // The clock moves until the list has counted eight tries: none of these reaches the daemon past the proof.
+        for _ in 0..<500 {
+            if case .reconnecting(let attempt) = await rig.store.snapshot.transport, attempt >= 8 { break }
+            rig.clock.advance(2)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        daemon.offline = false
+        for _ in 0..<500 {
+            let now: EngineSnapshot = await rig.store.snapshot
+            if now.transport == .up, now.chats["thr_1"]?.freshness == .live { break }
+            rig.clock.advance(2)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await bothStreamsRegistered()
+        // Under the silence limit, so the streams stay; past the end of the reads that wait.
+        rig.clock.advance(9)
+        // A read they would make ends on the engine's own actors: it is on the wire well within this.
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(daemon.count("GET", "/api/threads/thr_1/view"), views + 1)
     }
 
     func testTheBackoffStartsAgainOnlyAfterAConnectionStayedUpThirtySeconds() async throws {

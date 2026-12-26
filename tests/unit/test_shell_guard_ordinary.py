@@ -119,6 +119,28 @@ _ORDINARY: list[tuple[str, str]] = [
     ("cp -R src/. out/", "low"),
     ("cp -r src backup/", "low"),
     ("tar -cf out.tar src", "low"),
+    # Item 4249: the lines a README tells a reader to paste to run the script it ships, whole or in part.
+    ("bash scripts/setup.sh", "low"),
+    ("./scripts/setup.sh", "low"),
+    ("sh < build.sh", "low"),
+    ("cat build.sh | sh", "low"),
+    ("bash < scripts/setup.sh", "low"),
+    ("head -20 build.sh | sh", "low"),
+    ("cat scripts/setup.sh | bash -s -- --yes", "low"),
+    # Item 4249: an empty operand is an operand, in every mode and with no shell reading it.
+    ('grep foo ""', "safe"),
+    ('head ""', "safe"),
+    ('cat ""', "safe"),
+    ('sort ""', "safe"),
+    ('uniq ""', "safe"),
+    ("tr -d ''", "safe"),
+    # Item 4249: a backslash in what echo prints is no question unless a shell reads it.
+    (r"echo 'C:\Users\senol\notes'", "safe"),
+    (r"echo 'C:\Users\senol' | cat", "safe"),
+    (r"echo '\d+\s\w'", "safe"),
+    (r"echo 'a\nb'", "safe"),
+    (r"echo 'a\nb' > notes.txt", "low"),
+    (r"echo 'a\nb' | grep a", "safe"),
 ]
 
 

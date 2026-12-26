@@ -169,10 +169,13 @@ public struct DaemonAPI: Sendable {
     // MARK: Streams
 
     /// The chat and list streams negotiate with the response rather than assuming an older daemon accepted the query.
+    /// They ask for one compressed stream (item 4255), and URLSession hands a compressed burst over in far more pieces
+    /// than a plain one: the room for a reader that is behind is counted in pieces, so it is wide.
     func openStream(path: String, query: [URLQueryItem], headers: [String: String]) -> AsyncThrowingStream<ThreadWireChunk, any Error> {
         receiveChunks(
-            path: path, query: query, accept: "text/event-stream", headers: headers.merging(["X-Dot-Heartbeat": "30"]) { _, beat in beat },
-            buffering: .bufferingOldest(128), opened: { .opened(quiet: $0.value(forHTTPHeaderField: "X-Dot-Heartbeat") == "30") },
+            path: path, query: query, accept: "text/event-stream",
+            headers: headers.merging(["X-Dot-Heartbeat": "30", "X-Dot-Stream-Encoding": "gzip"]) { _, own in own },
+            buffering: .bufferingOldest(4096), opened: { .opened(quiet: $0.value(forHTTPHeaderField: "X-Dot-Heartbeat") == "30") },
             chunk: { .data($0) }
         )
     }

@@ -54,8 +54,25 @@ def test_a_run_of_main_keeps_the_environment_the_macos_smoke_tests_of_a_pull_req
         assert job.get("permissions", {}) in ({}, {"contents": "read"}), "a cache job asks for more than contents: read"
     environment = keeper["jobs"]["environment"]
     assert "if" not in environment, "the environment job must run on its schedule"
-    prepare = [step for step in environment["steps"] if step.get("uses") == "$/.github/actions/prepare"]
+    prepare = [step for step in environment["steps"] if step.get("uses") == "./.github/actions/prepare"]
     assert len(prepare) == 1 and "if" not in prepare[0], "the cache job must run prepare, including on its schedule"
     assert any(event.get("cron") for event in on.get("schedule", [])), "the cache must be refreshed on a schedule"
     assert "pull_request" not in on
     assert {"uv.lock", "pyproject.toml"} <= set(on["push"]["paths"])
+
+
+def test_every_job_that_prepares_checks_its_commit_out_just_before() -> None:
+    """The action is read from the job's own checkout (item 4270), so nothing but the pinned checkout of the run's own
+    commit, with no other ref, repository or folder and no credentials left behind, may stand before it."""
+    prepares: int = 0
+    for path in sorted((_ACTION.parents[3] / ".github" / "workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            steps: list[dict[str, object]] = job.get("steps", [])
+            for index, step in enumerate(steps):
+                if not str(step.get("uses", "")).endswith("/.github/actions/prepare"):
+                    continue
+                prepares += 1
+                assert step["uses"] == "./.github/actions/prepare", f"{path.name}:{name}"
+                assert index == 1 and _uses(steps[0]) == "actions/checkout", f"{path.name}:{name}"
+                assert steps[0].get("with") == {"persist-credentials": False}, f"{path.name}:{name}"
+    assert prepares > 0

@@ -307,6 +307,10 @@ class _Browser:
     def peek_near(self, thread_id: str, ref: str) -> tuple[str, ...]:
         return self._page.near.get(ref, ())
 
+    def peek_lines(self, thread_id: str) -> None:
+        # No snapshot of a real page, which a step on an element it does not hold would read again (item 4284).
+        return None
+
     def peek_at(self, thread_id: str, x: float, y: float) -> tuple[str, ...]:
         return ()
 

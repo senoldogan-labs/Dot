@@ -78,6 +78,25 @@ async def test_a_page_that_does_not_come_leaves_the_rest_of_the_batch_out_and_th
     assert await _done(page, [_KEY], hold) == [f"key {_TWO}"] and not hold.left_out
 
 
+async def test_a_page_that_stays_where_it_is_leaves_the_rest_of_the_batch_out() -> None:
+    """The earlier page answers with nothing to show (item 4285): the key goes nowhere, not to the page being left."""
+
+    def stays(page: _Page, entry: int) -> None:
+        def answer() -> None:
+            page.answered(page.main_frame, 204)
+            page.cdp.history["currentIndex"] = 2  # Chrome stands where it stood
+            page.failed(page.main_frame)
+
+        asyncio.get_running_loop().call_soon(answer)
+
+    page = _Page(_TWO, _MAIN, _history(2, _BLANK, _MAIN, _TWO), stays)
+    hold = ScreenHold(True)
+    with capture_logs() as logs:
+        assert await _done(page, [_BACK, _KEY], hold) == []
+    assert [(line["event"], line["why"]) for line in logs] == [("browser_owner_back_stayed", "no content")]
+    assert hold.left_out
+
+
 async def test_a_hold_that_ends_while_back_waits_passes_no_key_to_the_run() -> None:
     hold = ScreenHold(True)
 

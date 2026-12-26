@@ -7,7 +7,8 @@ import os
 ///
 /// - Each stream (the list's, each open chat's) is opened with the view read beside it, from the cursors held.
 /// - A broken stream is opened again after a jittered wait from 0.5 s up to 15 s; the count starts again only after a
-///   connection stayed up 30 s, so a link that passes one keepalive and dies does not hammer the Mac.
+///   connection stayed up 30 s, so a link that passes one keepalive and dies does not hammer the Mac. While the app is
+///   on the screen and tries open nothing, the wait is 2 s at most for the first two minutes of that (item 4258).
 /// - A stream silent past its negotiated limit is replaced: 12 s for older daemons or 45 s for a 30 s heartbeat.
 /// - In the background nothing streams: every stream is ended at once (a socket left open while iOS suspends the app
 ///   still wakes the phone's radio for every keepalive and word), and back in front each is opened again from its
@@ -25,8 +26,8 @@ public actor Supervisor {
     }
 
     private enum Ending: Sendable {
-        /// The connection ended; it had been up this long.
-        case ended(upFor: Double)
+        /// The connection ended; it had been up this long, `nil` when it never opened.
+        case ended(upFor: Double?)
         /// The chat is gone: its stream is not opened again.
         case gone
         /// Nothing streams until the Mac is asked again (key refused, daemon too old).
@@ -296,6 +297,8 @@ public actor Supervisor {
 
     private func loop(_ key: Key) async {
         var attempt: Int = 0
+        // Since when no try opened a stream, `nil` after one that did (item 4258).
+        var unreachedSince: Double?
         while !Task.isCancelled {
             // Save the wake generation before deciding to wait: the link can return while the offline state is published.
             let seen: Int = await waker.current
@@ -318,17 +321,27 @@ public actor Supervisor {
                 await waker.wait(seconds: reconnectWait(attempt: attempt, jitter: jitter()), clock: clock, seen: seen)
                 continue
             case .ended(let upFor):
-                if upFor >= StreamRules.stableAfter { attempt = 0 }
+                if let upFor, upFor >= StreamRules.stableAfter { attempt = 0 }
+                unreachedSince = upFor == nil ? unreachedSince ?? clock.now() : nil
             }
             if Task.isCancelled { return }
             if immediate.remove(key) != nil {
                 attempt = 0
+                unreachedSince = nil
                 continue
             }
             attempt += 1
             if key == .list, link.state.online { await store.set(transport: .reconnecting(attempt: attempt)) }
-            await waker.wait(seconds: reconnectWait(attempt: attempt, jitter: jitter()), clock: clock, seen: seen)
+            await waker.wait(seconds: streamWait(attempt: attempt, unreachedSince: unreachedSince), clock: clock, seen: seen)
         }
+    }
+
+    /// The wait before a stream's next try: the streams' backoff, held to `soonWait` while the app is on the screen and
+    /// the Mac was lost less than `soonFor` ago (item 4258).
+    private func streamWait(attempt: Int, unreachedSince: Double?) -> Double {
+        let grown: Double = reconnectWait(attempt: attempt, jitter: jitter())
+        guard let unreachedSince, !offScreen, clock.now() - unreachedSince < StreamRules.soonFor else { return grown }
+        return min(grown, StreamRules.soonWait)
     }
 
     /// One connection of a stream, from opening to its end.
@@ -361,7 +374,7 @@ public actor Supervisor {
                 // Stopped while the status was on the wire: its failure halts nothing (item 3968).
                 guard !Task.isCancelled else { return .ended(upFor: 0) }
                 if let ending: Ending = await halt(on: error) { return ending }
-                return .ended(upFor: 0)
+                return .ended(upFor: nil)
             }
             let (opened, effects): (Int, [ListEffect]) = await store.listOpening()
             connection = opened
@@ -422,7 +435,7 @@ public actor Supervisor {
             }
         }
         if case .chat(let thread) = key, await store.chat(thread)?.freshness == .deleted { return .gone }
-        return .ended(upFor: beat.began.map { clock.now() - $0 } ?? 0)
+        return .ended(upFor: beat.began.map { clock.now() - $0 })
     }
 
     private func opened(_ key: Key, connection: Int, beat: Heartbeat, quiet: Bool) async {
@@ -748,6 +761,9 @@ public actor Supervisor {
             viewFailures[thread] = failures
             let seen: Int = await waker.current
             await waker.wait(seconds: reconnectWait(attempt: failures, jitter: jitter()), clock: clock, seen: seen)
+            // A stream opened since has read the view itself (`ChatReducer.opening`), so this read is not made again: the
+            // tries made while the Mac was away would each read it once more after the return (item 4258).
+            guard await store.chat(thread)?.marks.connection == connection else { return }
             guard !isStopped, !Task.isCancelled, loops[.chat(thread)] != nil, beats[.chat(thread)] != nil else { return }
             await readView(thread)
         }

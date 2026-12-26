@@ -108,7 +108,7 @@ struct GroupProfile: View {
 
     private func loadSchedules() async {
         guard let fresh: Loadable<[ScheduleView]> = await $reads.newest({
-            await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+            await model.read { api throws(DaemonRequestError) in try await api.schedules(team: team.record.id) }
         }) else { return }
         schedules = fresh
     }

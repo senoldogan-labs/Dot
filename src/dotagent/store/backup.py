@@ -233,7 +233,17 @@ def _unpack_frame(path: Path, out: IO[bytes]) -> None:
 
 
 def unpack_backup(path: Path, output: Path) -> None:
-    """Unpack to a new file, never over the owner's database or under its final name before the copy is whole."""
+    """Unpack to a new file, never over the owner's database or under its final name before the copy is whole, and never
+    beside the log of another database under that name, which SQLite would play into the copy (item 4289)."""
+    if os.path.lexists(output):  # said first: the logs beside a database that is there are its own
+        raise StoreError("the output already exists; choose a new file", {"output": str(output)})
+    logs: list[str] = [str(log) for log in _logs_of(output) if os.path.lexists(log)]
+    if logs:
+        raise StoreError(
+            f"another database's log is beside the output and would change the copy: move {' and '.join(logs)} away "
+            "first, or choose a file in another folder",
+            {"output": str(output), "logs": [*logs]},
+        )
     try:
         with NamedTemporaryFile(dir=output.parent, prefix=".dot-unpack-", suffix=".partial") as out:
             if path.name.endswith(BACKUP_SUFFIX):
@@ -253,6 +263,11 @@ def unpack_backup(path: Path, output: Path) -> None:
         raise StoreError(
             "could not unpack the database copy", {"copy": str(path), "output": str(output), "error": str(error)}
         ) from error
+
+
+def _logs_of(database: Path) -> tuple[Path, ...]:
+    """What SQLite reads beside ``database`` when it opens it: its write-ahead log, that log's index and its journal."""
+    return tuple(database.with_name(f"{database.name}{end}") for end in ("-wal", "-shm", "-journal"))
 
 
 def copy_reservation(main_size: int, wal_size: int) -> int:

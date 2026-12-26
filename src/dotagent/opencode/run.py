@@ -107,7 +107,7 @@ from dotagent.agent.resume import steps_not_held_note
 from dotagent.agent.streammask import STREAM_WINDOW_S, StreamMask, delta_event, said_in_harness
 from dotagent.browser.safety import UrlVerdict, browser_host, check_url, host_matches, url_flags
 from dotagent.browser.snapshot import fence_untrusted
-from dotagent.claude_code.renew import Teller, teller
+from dotagent.claude_code.renew import Teller, shown_messages, teller
 from dotagent.core.cancel import uncancelled
 from dotagent.core.errors import (
     ApprovalRejected,
@@ -1401,7 +1401,7 @@ async def _first_text(
     if handed_from is not None and chat.run_id != handed_from:
         opening = f"{opening}\n\n{steps_not_held_note(tools)}"
     tell: Teller = await teller(agent, agent.runtime.config.providers.claude_code)
-    return tell(after_stop(opening, chat), earlier[chat.seen :])
+    return tell(after_stop(opening, chat), await shown_messages(earlier[chat.seen :]))
 
 
 def _outcome(follow: _Follow, answer: str, run: RunRecord) -> RunOutcome:

@@ -216,6 +216,49 @@ async def test_a_run_a_shutdown_cut_off_while_it_asked_goes_on_by_itself_with_it
     ) in note
 
 
+async def test_a_run_the_owner_held_waits_for_the_owner_after_a_restart(login_env: dict[str, str]) -> None:
+    """Item 4288: a ✋ the shutdown cut off is still the owner's hold when the daemon starts again, so the run does
+    not go on by itself; the owner's Continue takes it up, as an unheld cut run goes on by itself above."""
+    read: ScriptedCall = ScriptedCall(tool="read_file", arguments={"path": "."})
+    config: AppConfig = _config()
+    with scratch_home() as home, eval_environment(home, {}):
+        runtime: Runtime = await open_runtime(config, login_env)
+        try:
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_turn((read,)), _turn((FINISH,))]))
+            manager: RunManager = RunManager(runtime)
+            try:
+                async with runtime.bus.subscribe(None) as subscription:
+                    run: RunRecord = await manager.start(
+                        GOAL, "task", SCRIPTED_MODEL, None, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
+                    )
+                    async with asyncio.timeout(_TIME_LIMIT_S):
+                        manager.tell(run.id, "The owner reacted ✋: hold on.", "hold")
+                        await _until(subscription, run.id, "reaction_hold")
+                    assert manager.holding(run.id)
+            finally:
+                await manager.shutdown()
+            cut: RunRecord = await runtime.store.get_run(run.id)
+        finally:
+            await close_runtime(runtime)
+        runtime = await open_runtime(config, login_env)
+        try:
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_turn((FINISH,))]))
+            manager = RunManager(runtime)
+            try:
+                assert await manager.recover() == 0
+                assert await manager.resume_safe() == ()
+                assert (await runtime.store.get_run(run.id)).status == cut.status
+                continued: RunRecord = await manager.resume(run.id)
+                async with asyncio.timeout(_TIME_LIMIT_S):
+                    done: RunRecord = await manager.wait(continued.id)
+            finally:
+                await manager.shutdown()
+        finally:
+            await close_runtime(runtime)
+    assert (cut.status, cut.result) == ("cancelled", RESULT_SHUTDOWN)
+    assert (done.thread_id, done.source, done.status) == (cut.thread_id, RESUME_SOURCE, "done")
+
+
 async def test_a_daemon_that_starts_leaves_the_run_of_a_process_that_lives(login_env: dict[str, str]) -> None:
     """Item 144: ``dotx run`` drives its run in a process of its own. A daemon that starts meanwhile leaves the run, and
     the approval it waits on, to that process; once the process is gone, the next start closes both."""

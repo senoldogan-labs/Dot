@@ -19,6 +19,8 @@ from typing import Literal
 from dotagent.agent.manager import RunManager
 from dotagent.agent.reaction_words import (
     ANSWER,
+    HOLD_ENDED_EVENT,
+    HOLD_EVENT,
     QUOTE_CHARS,
     REACTION_ADDED_EVENT,
     REACTION_REMOVED_EVENT,
@@ -30,6 +32,7 @@ from dotagent.agent.reaction_words import (
     quote_of,
     steer_note,
 )
+from dotagent.agent.resume import held_by_owner
 from dotagent.config import AfterRun, ReactionsConfig
 from dotagent.core.errors import DotError, InvalidValueError, NotFoundError, RunConflict
 from dotagent.core.logs import get_logger
@@ -298,6 +301,12 @@ class Reactions:
         if not told:
             return
         try:
+            # A hold in a burst goes alone first (4288): the rest then waits under it.
+            holds = tuple(item for item in told if item.reaction == "hold" and not item.taken_back)
+            rest = tuple(item for item in told if item not in holds)
+            if holds and rest:
+                self._manager.tell(run_id, steer_note(holds), act_of(holds))
+                told = rest
             self._manager.tell(run_id, steer_note(told), act_of(told))
         except RunConflict:
             await self._missed(run_id, told)
@@ -398,6 +407,11 @@ class Reactions:
                 return _Acted("taken_back")
             quote: str = quote_of(text, QUOTE_CHARS)
             self._gather(run.id, Told(reaction=taken.reaction, message=taken.message, quote=quote, taken_back=True))
+        elif taken.reaction == "hold" and await held_by_owner(self._runtime.store, run.id):
+            # Taken back after the run ended (4288): record the release.
+            held = await self._runtime.store.last_event(run.id, HOLD_EVENT)
+            held_s: float = 0.0 if held is None else round(max(time.time() - held.ts, 0.0), 1)
+            await self._runtime.bus.emit(run.id, HOLD_ENDED_EVENT, {"reason": "released", "held_s": held_s}, True)
         return _Acted("taken_back")
 
     async def _forget_note(self, run: RunRecord, taken: ReactionRecord) -> _Acted:

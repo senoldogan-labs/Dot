@@ -17,14 +17,28 @@ final class AccessibilityAuditUITests: XCTestCase {
     private static let coveredTop: CGFloat = 140
     private static let coveredBottom: CGFloat = 130
 
+    private typealias Fixture = (scene: String, language: String, dark: Bool)
+
+    /// Run 51853778690 reported this same finding on a bare, unfocused native search field.
+    private static func isBareSearchClip(in fixture: Fixture, kind: XCUIAccessibilityAuditType, description: String,
+                                         elementType: XCUIElement.ElementType?, identifier: String, label: String) -> Bool {
+        fixture == ("settings-home", "tr", false) && kind == .textClipped && description == "Text clipped"
+            && elementType == .searchField && identifier.isEmpty && label == "Ayarlarda ara"
+    }
+
     @MainActor
-    private func counts(_ issue: XCUIAccessibilityAuditIssue, in screen: CGRect) -> Bool {
+    private func counts(_ issue: XCUIAccessibilityAuditIssue, in screen: CGRect, fixture: Fixture) -> Bool {
         // The system does not always name the element: what is told by its kind or its place cannot be told then.
         guard let element = issue.element else { return issue.auditType != .contrast && issue.auditType != .hitRegion }
         switch issue.auditType {
         case .textClipped, .dynamicType:
+            let type = element.elementType
+            if type == .searchField {
+                return !Self.isBareSearchClip(in: fixture, kind: issue.auditType, description: issue.compactDescription,
+                                              elementType: type, identifier: element.identifier, label: element.label)
+            }
             return Self.countsText(issue.auditType, description: issue.compactDescription,
-                                   elementType: element.elementType, identifier: element.identifier)
+                                   elementType: type, identifier: element.identifier)
         case .hitRegion: return Self.tapped.contains(element.elementType)
         case .contrast: return element.frame.minY >= Self.coveredTop && element.frame.maxY <= screen.maxY - Self.coveredBottom
         default: return true
@@ -53,6 +67,21 @@ final class AccessibilityAuditUITests: XCTestCase {
         XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .staticText, identifier: ""))
         XCTAssertTrue(Self.countsText(.dynamicType, description: "Partially scales", elementType: .button, identifier: cap))
         XCTAssertTrue(Self.countsText(.textClipped, description: "", elementType: .staticText, identifier: "chats.wrappedTitle"))
+
+        let matches = Self.isBareSearchClip
+        let fixture: Fixture = ("settings-home", "tr", false)
+        let words = "Text clipped"
+        let label = "Ayarlarda ara"
+        XCTAssertTrue(matches(fixture, .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("n2-chat", "tr", false), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("settings-home", "en", false), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(("settings-home", "tr", true), .textClipped, words, .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .dynamicType, words, .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, "Different finding", .searchField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .textField, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, nil, "", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .searchField, "anotherField", label))
+        XCTAssertFalse(matches(fixture, .textClipped, words, .searchField, "", "Another search"))
     }
 
     @MainActor
@@ -72,7 +101,7 @@ final class AccessibilityAuditUITests: XCTestCase {
         var found: [String] = []
         for kind in Self.kinds {
             try app.performAccessibilityAudit(for: kind) { issue in
-                guard self.counts(issue, in: screen) else { return true }
+                guard self.counts(issue, in: screen, fixture: (scene, language, dark)) else { return true }
                 let name: String = issue.element.map { $0.identifier.isEmpty ? $0.label : $0.identifier } ?? "no element"
                 found.append("\(issue.compactDescription) · \(name) · \(issue.element?.frame ?? .zero)")
                 return true

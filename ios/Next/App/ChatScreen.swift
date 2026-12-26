@@ -639,7 +639,9 @@ struct ChatScreen: View {
 
     /// How the chat stands on the screen: what it draws, its bar, and what lies over it.
     private func face(_ drawn: ChatDrawn, placeholder: EmptyState?, work: ActiveWork?, drawings: Int) -> some View {
-        content(drawn, placeholder: placeholder, work: work)
+        let hero = mascotHero(items: drawn.items, placeholder: placeholder != nil)
+        let placement: ChatPillPlacement = wearsMascotHead || talk.isOn ? .navigation : .ordinary(at: dynamicTypeSize)
+        return content(drawn, placeholder: placeholder, work: work)
             .textArea(.chat)
             .background(Tone.chatGround)
             .navigationTitle(title)
@@ -658,7 +660,7 @@ struct ChatScreen: View {
                 }
             }
             .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
-            .toolbar { chrome(work, hero: mascotHero(items: drawn.items, placeholder: placeholder != nil)) }
+            .toolbar { chrome(work, hero: hero, placement: placement) }
             // No bar of its own colour over the chat, scrolled or not (items 3273 and 3504): only the header
             // icons sit in their own glass, and the mascot stands on the chat itself. What separates the title
             // from text scrolled under it is the transcript's scroll-edge effect (item 3570), not a bar.
@@ -685,6 +687,11 @@ struct ChatScreen: View {
                     watchesMac = watchesMac || macAfterLive
                     macAfterLive = false
                 })
+            // Reserve the pill's space outside the live follow, whose mini player overlays its own top edge.
+            .modifier(ChatHeaderBar(placement: placement) {
+                if let botChat { botHeader(botChat, work: work, hero: hero, placement: placement).pill }
+                else { taskHeader(placement).pill }
+            })
             .sheet(item: $panel) { panel in sheet(panel) }
             .fullScreenCover(isPresented: $watchesMac) { WatchMacScreen(close: { watchesMac = false }) }
     }
@@ -2112,22 +2119,28 @@ struct ChatScreen: View {
     // MARK: Header
 
     /// A bot's header in a bot's chat, the plain chat's otherwise.
-    @ToolbarContentBuilder private func chrome(_ work: ActiveWork?, hero: Bool) -> some ToolbarContent {
-        if let botChat {
-            BotHeader(
-                chat: botChat,
-                alive: atWork,
-                find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult, mascot: mascotHead(work, hero: hero),
-                atWork: mascotAtWork(work),
-                stopTask: stops ? { stop() } : nil)
-        } else {
-            let who: String = view?.thread.agentId ?? dotAgentId
-            TaskHeader(
-                title: title, line: subtitle, faceId: who, look: model.look(of: who),
-                alive: atWork,
-                find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
-                stopTask: stops ? { stop() } : nil)
-        }
+    @ToolbarContentBuilder private func chrome(
+        _ work: ActiveWork?, hero: Bool, placement: ChatPillPlacement
+    ) -> some ToolbarContent {
+        if let botChat { botHeader(botChat, work: work, hero: hero, placement: placement) }
+        else { taskHeader(placement) }
+    }
+
+    private func botHeader(
+        _ chat: BotChat, work: ActiveWork?, hero: Bool, placement: ChatPillPlacement
+    ) -> BotHeader {
+        BotHeader(
+            chat: chat, alive: atWork, find: { startFinding() }, panels: headerPanels, call: call,
+            sendResult: sendResult, mascot: mascotHead(work, hero: hero), atWork: mascotAtWork(work),
+            stopTask: stops ? { stop() } : nil, pillPlacement: placement)
+    }
+
+    private func taskHeader(_ placement: ChatPillPlacement) -> TaskHeader {
+        let who: String = view?.thread.agentId ?? dotAgentId
+        return TaskHeader(
+            title: title, line: subtitle, faceId: who, look: model.look(of: who), alive: atWork,
+            find: { startFinding() }, panels: headerPanels, call: call, sendResult: sendResult,
+            stopTask: stops ? { stop() } : nil, pillPlacement: placement)
     }
 
     /// The sheets the ⋯ menu opens, the same in every kind of chat (item 3909).
