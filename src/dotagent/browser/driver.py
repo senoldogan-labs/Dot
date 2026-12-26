@@ -2433,8 +2433,34 @@ async def _through_own_label(page: Page, locator: Locator, step: Step, ref: str,
     raise _failure(f"{step.action} failed", page, {"ref": ref}, last) from last
 
 
-# A ref of an element inside a frame (``f1e2``); one of the page itself has none before its ``e``.
+# A ref of an element inside a frame (``f1e2``); one of the page itself has none before its ``e``. A later tab's
+# own frame is numbered too, so its elements carry the prefix as well (item 4292): the prefix alone does not say
+# an element stands in a frame of the page.
 _IN_FRAME: re.Pattern[str] = re.compile(r"f\d+e")
+# The addresses a frame with no document of its own shows; it stands in its embedder's origin.
+_INHERITED: frozenset[str] = frozenset({"", "about:blank", "about:srcdoc"})
+
+
+async def _frame_of(page: Page, ref: str, timeout_ms: int) -> Frame | None:
+    """The frame the element ``ref`` stands in now, ``None`` when it cannot be asked within ``timeout_ms`` (never
+    handed on as no limit: 0 would mean that to Playwright)."""
+    if _REF_FORMAT.fullmatch(ref) is None:
+        return None
+    try:
+        async with asyncio.timeout(max(1, timeout_ms) / 1000):
+            handles: list[ElementHandle] = await page.locator(f"aria-ref={ref}").element_handles()
+            return await handles[0].owner_frame() if handles else None
+    except (TimeoutError, PlaywrightError):
+        return None
+
+
+async def document_address(page: Page, ref: str, timeout_ms: int) -> str | None:
+    """The address of the document the element ``ref`` stands in (item 4292), a frame with no document of its own
+    (``srcdoc``, blank) counting as its embedder's; ``None`` when it cannot be read."""
+    frame: Frame | None = await _frame_of(page, ref, timeout_ms)
+    while frame is not None and frame.url in _INHERITED and frame.parent_frame is not None:
+        frame = frame.parent_frame
+    return None if frame is None else frame.url
 
 
 async def _snapshot_beside(page: Page, timeout_ms: int) -> str:
@@ -2458,10 +2484,10 @@ async def element_now(
     itself does not wait for a drawn frame that never rests (item 4273, :func:`_snapshot_beside`); one inside a frame
     is read at the whole limit, as that frame may be the one the snapshot waits for."""
     beside: bool = bool(
-        not _IN_FRAME.match(ref)
-        and frame_navs
+        frame_navs
         and timeout_ms > _RESTLESS_CAP_MS
         and await _restless_drawn(page, frame_navs)
+        and (not _IN_FRAME.match(ref) or await _frame_of(page, ref, _RESTLESS_CAP_MS) is page.main_frame)
     )
     try:
         raw: str = (

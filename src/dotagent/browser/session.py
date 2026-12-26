@@ -77,6 +77,7 @@ from dotagent.browser.driver import (
     capture_page,
     cookie_secrets,
     cut_masked,
+    document_address,
     document_of,
     draws_within,
     element_now,
@@ -195,6 +196,7 @@ from dotagent.browser.snapshot import (
 from dotagent.browser.types import (
     PAGE_UNCHANGED,
     ActOutcome,
+    Approved,
     Attachment,
     FindResult,
     Frame,
@@ -345,6 +347,8 @@ _CAST_MAX_EDGE: int = 1280
 _CAST_POLL_S: float = 1.0
 # The longest a step waits for the tabs Chrome made for its page to be taken in by its thread (item 342).
 _POPUP_WAIT_S: float = 1.0
+# How long asking which document an element a card names stands in may take (item 4292).
+_CARD_ADDRESS_MS: int = 2000
 # A page that shows fewer elements than this right after loading is probably still rendering.
 _MIN_REFS_AFTER_LOAD: int = 3
 _LATE_QUIET_MS: int = 300
@@ -4753,24 +4757,34 @@ class BrowserSession:
                         await session.send("Page.stopScreencast")
                         await session.detach()
 
-    async def _still_as_approved(self, tab: Tab, step: Step, approved: Mapping[str, Element], thread_id: str) -> None:
+    async def _still_as_approved(self, tab: Tab, step: Step, approved: Mapping[str, Approved], thread_id: str) -> None:
         """Raise :class:`StepNotSent` when an element ``step`` acts on (its ref, the one it drops onto) was named on
-        the card the step was approved on and now reads another role or name, or is gone (item 2647). Nothing is read
-        for a step none of whose refs the card named: a batch no card showed, a step at a pixel, a key that goes where
-        the focus is."""
+        the card the step was approved on and now reads another role or name, is gone (item 2647), or stands in a
+        document of another origin than the one it stood in when the card was made (item 4292: a route change of
+        its own site, or its frame reloaded there, keeps the yes). Nothing is read for a step none of whose refs
+        the card named: a batch no card showed, a step at a pixel, a key that goes where the focus is."""
         for ref in (step.ref, step.to_ref):
             if ref is None or ref not in approved:
                 continue
-            was: Element = approved[ref]
+            was: Approved = approved[ref]
             now: Element | None = await element_now(tab.page, ref, _ms(self._config.action_timeout_s), tab.frame_navs)
-            if now == was:
+            reads: str | None = None
+            if now != was.element:
+                reads = "is gone from the page" if now is None else f"reads {now.role} {now.name!r} now"
+            else:
+                # Read after the snapshot, whose ref table names the element as it stands now.
+                address: str | None = await document_address(tab.page, ref, _ms(self._config.action_timeout_s))
+                if was.address is None or address is None:
+                    reads = "could not be read again before the step"
+                elif not same_page_origin(was.address, address):
+                    reads = "stands on another site now"
+            if reads is None:
                 continue
-            reads: str = "is gone from the page" if now is None else f"reads {now.role} {now.name!r} now"
             raise StepNotSent(
                 self.held_back(
                     thread_id,
-                    f"{ref} was approved as {was.role} {was.name!r} and {reads}, so the step was not sent: the page "
-                    "changed since the approval; look at the page and ask again for what it shows now",
+                    f"{ref} was approved as {was.element.role} {was.element.name!r} and {reads}, so the step was not "
+                    "sent: the page changed since the approval; look at the page and ask again for what it shows now",
                 ),
                 {"ref": ref, "url": tab.page.url},
             )
@@ -4781,7 +4795,7 @@ class BrowserSession:
         tab: Tab,
         steps: Sequence[Step],
         secret_field: SecretFieldCheck,
-        approved: Mapping[str, Element],
+        approved: Mapping[str, Approved],
         thread_id: str,
     ) -> tuple[list[StepReport], str | None]:
         """Run ``steps`` in order, each with whether it went out and what was checked of it (item 1145). The batch
@@ -4853,7 +4867,7 @@ class BrowserSession:
         sends: _Sends,
         left: _Waits,
         written: Sequence[str],
-        approved: Mapping[str, Element],
+        approved: Mapping[str, Approved],
         thread_id: str,
     ) -> _StepMade:
         """Run one step of a batch: its report, why the batch stops after it, whether a check of its own is not
@@ -5520,7 +5534,7 @@ class BrowserSession:
         accept_confirms: bool,
         secret_field: SecretFieldCheck,
         hide_secrets: bool,
-        approved: Mapping[str, Element],
+        approved: Mapping[str, Approved],
     ) -> ActOutcome:
         """:meth:`act` for a batch the owner or the main model said yes to on a card that named its elements (item
         2647): right before a step acts on a ref of ``approved``, the page is read again, and a step whose element no
@@ -6185,6 +6199,15 @@ class BrowserSession:
         found: str | None = None if capture.partial else redrawn_ref(shown, capture.lines, ref)
         _log.info("browser_ref_redrawn", ref=ref, found=found, url=tab.page.url)
         return found
+
+    async def document_addresses(self, thread_id: str, refs: Sequence[str]) -> dict[str, str | None]:
+        """The address of the document each of ``refs`` stands in, read as an approval card is made (item 4292);
+        ``None`` for one that cannot be read, which its step is then not sent for."""
+        async with self._locked(thread_id) as thread:
+            if not thread.tabs:
+                return dict.fromkeys(refs)
+            page: Page = thread.tabs[thread.active].page
+            return {ref: await document_address(page, ref, _CARD_ADDRESS_MS) for ref in refs}
 
     async def under_press(self, thread_id: str, where: str | tuple[float, float]) -> UnderPress | None:
         """What a press of the ref or at the pixel ``where`` lands on in a frame the chat's last view left out
