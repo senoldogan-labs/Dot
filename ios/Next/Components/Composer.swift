@@ -150,9 +150,9 @@ private struct ComposerNotice: View {
 
 /// The composer, as a messenger's (item 3802): a round +, the box, and one round button beside it, all on glass. The
 /// button is the microphone while there is nothing to send and nothing to stop (`composerDictates`), else what a press
-/// does (`ComposerButton`), and the microphone then stands inside the box, in the camera's place. The box is one row
-/// at rest; once the owner writes more than a line the model chip and the microphone stand under the words. The camera,
-/// photos, files and a document scan go on the + menu in that order; `/` offers commands and skills, `@` agents.
+/// does (`ComposerButton`), and the microphone then stands inside the box. The box is one row at rest; once the owner
+/// writes more than a line the model chip and the microphone stand under the words. The camera, photos, files and a
+/// document scan are on the + menu, the camera nearest to the finger; `/` offers commands and skills, `@` agents.
 /// The model chip (the model's provider mark and a chevron, never its name) is in both shapes and opens the chat's
 /// settings (PLAN §24), the one grouped model picker; the microphone turns the pill into the recorder (`VoiceRecorderBar`),
 /// whose ✓ puts the words in the field.
@@ -195,10 +195,6 @@ struct ComposerView: View {
     @State private var keyboardSuggestion: String?
     @State private var dismissedSuggestionsFor: String?
     @State private var trimming: ComposerAttachment?
-    /// The + menu of glass rows (item 4127); closed by a pick or a tap outside.
-    @State private var attachMenuOpen: Bool = false
-    /// The + menu and its button: a tap anywhere else closes the menu.
-    @State private var menuGround: SparedViews = SparedViews()
 
     private var blocksSending: Bool {
         buttons.primary != .stop && (preparing != nil || attachments.contains { $0.outgoing == nil })
@@ -216,16 +212,6 @@ struct ComposerView: View {
         let compact: Bool = layout == .compact
         VStack(alignment: .leading, spacing: Space.xs) {
             suggestionList
-            // The + menu stands over the row, in the composer, so every action stays in sight (item 4127).
-            if attachMenuOpen {
-                ComposerAttachMenu(actions: attachActions) { action in
-                    attachMenuOpen = false
-                    take(action)
-                }
-                .background { SparedGround(spared: menuGround) }
-                .background { TapOutside(spared: menuGround) { attachMenuOpen = false } }
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
-            }
             // A card of its own over the row (item 3863): the box keeps its size.
             if buttons.primary != .confirmEdit, let quoted = quote {
                 QuoteCard(quote: quoted, author: quoteAuthor, remove: { quote = nil })
@@ -265,7 +251,6 @@ struct ComposerView: View {
         }
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: layout)
         .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: quote)
-        .animation(motionAnimation(.enter, reduceMotion: reduceMotion), value: attachMenuOpen)
         .photosPicker(isPresented: shown(.photos), selection: $photoItems, maxSelectionCount: OutgoingAttachment.maximumCount, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -392,14 +377,14 @@ struct ComposerView: View {
                         .padding(.top, compact ? 0 : Space.m)
                     if compact {
                         modelChip(.markOnly)
-                        if dictates { cameraButton } else { micButton }
+                        if !dictates { micButton }
                     }
                 }
                 if !compact {
                     HStack(spacing: 0) {
                         modelChip(.named)
                         Spacer(minLength: 0)
-                        if dictates { cameraButton } else { micButton }
+                        if !dictates { micButton }
                     }
                 }
             }
@@ -518,19 +503,20 @@ extension ComposerView {
             paste: UIPasteboard.general.hasImages)
     }
 
+    /// The + opens the system's own menu, which draws its glass and grows out of the button (item 4310). It opens
+    /// upwards, and the system then puts the first action nearest to the button, as it did before.
     private var plusMenu: some View {
-        Button {
-            attachMenuOpen.toggle()
+        Menu {
+            ForEach(attachActions) { action in
+                Button { take(action) } label: { AppMenuLabel(action.title, systemImage: action.systemImage) }
+            }
         } label: {
             Symbol(name: "plus", context: .toolbar).foregroundStyle(Tone.text).frame(width: Metric.hit, height: Metric.hit)
                 .composerGlass(in: Circle()).contentShape(Circle())
-                .background { SparedGround(spared: menuGround) }
         }
-        .buttonStyle(.plain)
         .disabled(preparing != nil)
         .accessibilityIdentifier("composer.attach")
         .accessibilityLabel(String(localized: "Attach", comment: "VoiceOver: the composer's button that adds a photo or file"))
-        .accessibilityAddTraits(attachMenuOpen ? .isSelected : [])
     }
 
     private func take(_ action: ComposerAttachAction) {
@@ -601,14 +587,6 @@ extension ComposerView {
     /// chat's settings then offer none of them.
     private func shownChipDetail(_ choice: ModelChoice) -> String? {
         app.developerMode ? chipDetail(mode: choice.mode, effort: choice.effort, once: choice.once, fast: choice.fast) : nil
-    }
-
-    /// The camera in the empty box, one tap away as in a messenger; nothing on a device without one.
-    @ViewBuilder fileprivate var cameraButton: some View {
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            ComposerIconButton(systemImage: "camera", label: String(localized: "Camera", comment: "Composer + menu: takes a photo or records a video")) { picking = .camera }
-                .accessibilityIdentifier("composer.camera")
-        }
     }
 
     /// The microphone: the composer becomes the recorder; ✓ adds the words after what was typed.
@@ -986,7 +964,7 @@ struct FloatingWorkingControl: View {
     }
 }
 
-/// One action of the composer's + sheet (item 4116).
+/// One action of the composer's + menu (item 4116).
 enum ComposerAttachKind: String, Equatable, Sendable {
     case camera, photos, files, scan, paste
 }
@@ -998,7 +976,7 @@ struct ComposerAttachAction: Identifiable, Equatable, Sendable {
     var id: String { kind.rawValue }
 }
 
-/// The + sheet's actions, in the order the menu had: camera when the phone has one, photos, files, a scan when it is
+/// The + menu's actions: camera when the phone has one, photos, files, a scan when it is
 /// supported, paste when the clipboard holds an image. Pure.
 func composerAttachActions(camera: Bool, scan: Bool, paste: Bool) -> [ComposerAttachAction] {
     var actions: [ComposerAttachAction] = []
