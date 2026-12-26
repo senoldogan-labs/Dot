@@ -163,17 +163,27 @@ struct DotMascot: View {
     let session: MascotSession
     let feed: MascotFeed
     let size: CGFloat
+    /// The chat header's small mascot rests its idle clip after one round and wakes on the next feed
+    /// change (a message, a step, work starting or ending); the large hero, profile and call loop (item 4305).
+    var restsWhenIdle: Bool = false
+    @State private var wake: Int = 0
     /// Settings › Chat › Moving faces (item 3548): off holds the mascot still, as Reduce Motion does.
     @AppStorage(PrefKey.movingFaces) private var movingFaces: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     var body: some View {
-        DotLook.MascotView(state: mascotClip(for: session.state), playID: session.playId, size: size) { ended in
+        DotLook.MascotView(
+            state: mascotClip(for: session.state), playID: session.playId, size: size, safeInset: 0,
+            restKey: restsWhenIdle ? wake : nil
+        ) { ended in
             // The player's end callback carries no isolation; the session is the main actor's.
             Task { @MainActor in session.clipEnded(ended, now: Date()) }
         }
         .environment(\.mascotStill, !facesMove(movingFaces: movingFaces, reduceMotion: reduceMotion))
-        .onChange(of: feed, initial: true) { _, next in session.apply(next, now: Date()) }
+        .onChange(of: feed, initial: true) { _, next in
+            session.apply(next, now: Date())
+            if restsWhenIdle { wake += 1 }
+        }
         .task(id: session.holdUntil) {
             guard let deadline = session.holdUntil else { return }
             let wait: TimeInterval = deadline.timeIntervalSinceNow
@@ -326,7 +336,7 @@ struct MascotHead: View {
         VStack(spacing: 0) {
             if showsPlayer {
                 // No circle, no material: the character stands on the chat itself (item 3504).
-                DotMascot(session: session, feed: feed, size: size.head)
+                DotMascot(session: session, feed: feed, size: size.head, restsWhenIdle: true)
             }
             // The name and the status word on a capsule of their own, with the composer's fill in its glass: bare
             // (item 3629), and on clear glass (item 3699), they could not be read over text scrolled under the header.

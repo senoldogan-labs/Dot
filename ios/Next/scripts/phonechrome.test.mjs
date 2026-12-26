@@ -39,7 +39,7 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   // text scrolled under them (item 3699); the face itself wears no glass or background.
   assert.equal((head.match(/composerGlass|interactiveGlass|glassEffect|\.background\(/g) ?? []).length, 1);
   assert.match(head, /\.composerGlass\(in: Capsule\(\)\)/);
-  assert.match(head, /DotMascot\(session: session, feed: feed, size: size\.head\)/);
+  assert.match(head, /DotMascot\(session: session, feed: feed, size: size\.head, restsWhenIdle: true\)/);
   assert.match(head, /\.frame\(minWidth: Metric\.hit, minHeight: Metric\.hit\)/);
   // Settings › Chat › Size (item 4064): Medium, the size before the setting, is 64 pt and stands 28 pt lower.
   const sizes = source("Settings/SettingsPrefs").split("enum MascotSize")[1].split("var hero")[0];

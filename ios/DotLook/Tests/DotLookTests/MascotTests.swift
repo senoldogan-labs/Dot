@@ -91,6 +91,25 @@ struct MascotTests {
         #expect(next.player.rate == 0)
     }
 
+    /// The header's loop rests at the end of a round, never under a second surface that shows it too (item 4305).
+    @MainActor
+    @Test func aLoopRestsAtItsSeamAndWithOneViewer() throws {
+        #expect(MascotRound(length: 8, at: 3).untilRest == 5)
+        #expect(MascotRound(length: 8, at: 7.5).untilRest == 8.5)
+        #expect(MascotRound(length: .nan, at: .nan) == MascotRound(length: 8, at: 0))
+        #expect(MascotRound(length: 8, at: 8.1).isAtSeam)
+        #expect(!MascotRound(length: 8, at: 3).isAtSeam)
+
+        let players = MascotClipPlayers()
+        let head = try #require(players.acquire(.idle, playID: "idle-1"))
+        #expect(players.hasOneViewer(head, state: .idle))
+        _ = players.acquire(.idle, playID: "idle-2")
+        #expect(!players.hasOneViewer(head, state: .idle))
+        players.release(head, state: .idle, playID: "idle-2")
+        #expect(players.hasOneViewer(head, state: .idle))
+        players.release(head, state: .idle, playID: "idle-1")
+    }
+
     /// One surface taking the same play twice counts one viewer, so it cannot leak a viewer and keep the loop
     /// playing after it goes; taking another play hands the held one back.
     @MainActor

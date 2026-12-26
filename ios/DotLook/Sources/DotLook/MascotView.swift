@@ -43,6 +43,9 @@ public struct MascotView: View {
     private let playID: String
     private let size: CGFloat
     private let safeInset: CGFloat
+    /// When set, the idle clip rests after one round and a new value wakes it for another: the chat header's, whose
+    /// loop took 2.55 s of processor time in 20 s of a chat at rest (item 4305). `nil` loops it for as long as it shows.
+    private let restKey: Int?
     private let onClipEnd: (String) -> Void
 
     @State private var playback = MascotPlayback()
@@ -55,19 +58,20 @@ public struct MascotView: View {
     @Environment(\.mascotStill) private var heldStill
 
     public init(state: MascotClip, playID: String, size: CGFloat, onClipEnd: @escaping (String) -> Void) {
-        self.init(state: state, playID: playID, size: size, safeInset: 0, onClipEnd: onClipEnd)
+        self.init(state: state, playID: playID, size: size, safeInset: 0, restKey: nil, onClipEnd: onClipEnd)
     }
 
     /// `safeInset` keeps the top of the square clear of the resting character, for the Mac window buttons; the
     /// character is 80 % of what is left under it and centered there.
     public init(
-        state: MascotClip, playID: String, size: CGFloat, safeInset: CGFloat,
+        state: MascotClip, playID: String, size: CGFloat, safeInset: CGFloat, restKey: Int?,
         onClipEnd: @escaping (String) -> Void
     ) {
         self.state = state
         self.playID = playID
         self.size = size
         self.safeInset = safeInset
+        self.restKey = restKey
         self.onClipEnd = onClipEnd
     }
 
@@ -159,6 +163,7 @@ public struct MascotView: View {
         MascotClipView(
             state: clipPlay.state,
             playID: clipPlay.playID,
+            restKey: clipPlay == play ? restKey : nil,
             onFinished: { finish($0) },
             onReady: { playback.markReady($0, current: play) },
             onFailed: { playback.markFailed($0, current: play) }
@@ -297,6 +302,8 @@ private struct ClipWait: Equatable {
 private struct MascotClipView: View {
     let state: MascotClip
     let playID: String
+    /// See `MascotView.restKey`: set only on the current play, so the outgoing clip never rests or wakes.
+    let restKey: Int?
     /// This play's clip played to its end.
     let onFinished: (String) -> Void
     /// This play's clip has a frame on screen.
@@ -326,9 +333,29 @@ private struct MascotClipView: View {
                 }
             }
         }
+        .task(id: "\(restKey.map(String.init) ?? "-")/\(state.rawValue)/\(playID)") { await restWhenIdle() }
         .onAppear { start() }
         .onChange(of: MascotPlay(state: state, playID: playID)) { _, _ in start() }
         .onDisappear { holding.release(players: .shared) }
+    }
+
+    /// The idle clip rests at the end of a round, on the still's pose, so nothing jumps or fades. It is shared: while
+    /// another surface shows it too (a profile over the chat) it plays on, and rests at the end of a later round.
+    @MainActor
+    private func restWhenIdle() async {
+        guard restKey != nil, state == .idle else { return }
+        // `onAppear` takes the clip, and may run a moment after this.
+        for _ in 0..<50 where holding.clip == nil && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let clip = holding.clip, !Task.isCancelled else { return }
+        clip.player.play()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(clip.round.untilRest))
+            if !Task.isCancelled, clip.round.isAtSeam, MascotClipPlayers.shared.hasOneViewer(clip, state: state) {
+                clip.player.pause()
+            }
+        }
     }
 
     /// Taking the clip is idempotent, so a second `onAppear` for the same play counts no second viewer. A
