@@ -76,11 +76,13 @@ jobs:
           echo "shard $SHARD of $SHARDS: $(wc -l < "$RUNNER_TEMP/files.txt") files"
       # One run of each test, as the suite ran on one runner: a failure fails the shard and the run. Each test's time
       # and result go to a JUnit file, which the summary job names the failures from and the times are recorded from.
+      # A test that hangs ends the shard after pytest's five minutes, and is the last one the log names.
       - name: Browser tests
         run: |
           files=()
           while IFS= read -r file; do files+=("$file"); done < "$RUNNER_TEMP/files.txt"
-          uv run pytest -q -p no:cacheprovider --durations=20 -m "$MARKS" -o junit_family=xunit1 \
+          uv run pytest -v -p no:cacheprovider --durations=20 -m "$MARKS" -o junit_family=xunit1 \
+            -o faulthandler_exit_on_timeout=true \
             --junitxml="$RUNNER_TEMP/junit/shard-$SHARD.xml" "${files[@]}"
       - name: The tests' times and results
         if: always()
