@@ -361,6 +361,17 @@ public struct ChatProjection: Codable, Sendable, Equatable {
     public var newestEventId: Int {
         runs.values.compactMap { $0.events.map(\.id).max() }.max() ?? 0
     }
+
+    /// Whether the copy kept of this chat would hold the same as the copy kept of `other` (item 4305): the view,
+    /// the runs, how much could not be read and the newest revision told — what a copy read back is restored
+    /// from. The marks belong to a connection and the words being written and the rest of the live signs are
+    /// cleared on the way back (`ChatReducer.restored`), and the earlier pages are never kept, so a change in
+    /// those alone is no reason to write the copy again. The whole of it is compared, at a save and nowhere
+    /// else: a counter standing for "changed" could miss a way of changing the picture, and the line it lost
+    /// would be lost across a restart, which is worse than any write.
+    public func sameCachedCopy(as other: ChatProjection) -> Bool {
+        view == other.view && runs == other.runs && unreadable == other.unreadable && toldRevision == other.toldRevision
+    }
 }
 
 /// The reducer of a chat: pure functions from a projection and what happened to the next projection and the effects.
