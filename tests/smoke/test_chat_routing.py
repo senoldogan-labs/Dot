@@ -563,13 +563,16 @@ async def test_a_verdict_never_vouches_and_a_quoted_stop_of_a_task_at_rest_stops
         gates["XCOM"].set()
 
         async def started() -> bool:
-            return (await _newest(runtime, x_thread)).goal == "Also fix the avatar."
+            # The run's record stands a moment before its first event does.
+            newest: RunRecord = await _newest(runtime, x_thread)
+            opening = await runtime.store.events_of_kind(newest.id, "run_queued", 1)
+            return newest.goal == "Also fix the avatar." and opening != []
 
         await _until(started, "the x.com task's next run")
         after: RunRecord = await _newest(runtime, x_thread)
-        opened = [event for event in await runtime.store.list_events(after.id, 0, 100) if event.kind == "run_queued"]
+        (opened,) = await runtime.store.events_of_kind(after.id, "run_queued", 1)
         # Carried words start the run marked and leave the thread's mark: an owner's message would clear both.
-        assert opened[0].data["tainted"] is True
+        assert opened.data["tainted"] is True
         assert await runtime.store.thread_tainted(x_thread)
         await _ended(runtime, after.id)
         # A quoted "dur" of the x.com task, now at rest, stops nothing; the report works on.
