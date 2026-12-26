@@ -1681,6 +1681,10 @@ struct BotRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @Environment(\.listDensity) private var density: ListDensity
 
+    /// The name's and the line's styles follow the owner's text size (item 4268), measured in `AnswerBubbleTests`.
+    static func titleFont(_ face: TextFace) -> Font { .system(.callout, design: face.design, weight: .medium) }
+    static func lineFont(_ face: TextFace) -> Font { .system(.subheadline, design: face.design).scaled(by: 14.0 / 15.0) }
+
     var body: some View {
         let row: ListRowMetrics = density.metrics
         HStack(alignment: .center, spacing: Space.m) {
@@ -1688,7 +1692,7 @@ struct BotRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     Text(bot.record.name)
-                        .font(.system(.callout, design: face.design, weight: .medium))
+                        .font(Self.titleFont(face))
                         .lineSpacing(ResolvedTypeRole(.body, size: dynamicTypeSize, face: face).leading)
                         .foregroundStyle(Tone.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -1709,7 +1713,8 @@ struct BotRowView: View {
                 }
                 HStack(alignment: .center, spacing: Space.xs) {
                     RowStateLine(state: stand.state, preview: preview, lineLimit: dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .font(.system(.subheadline, design: face.design).scaled(by: 14.0 / 15.0))
+                        .accessibilityIdentifier("home.botRowLine")
+                        .font(Self.lineFont(face))
                         .lineSpacing(ResolvedTypeRole(.footnote, size: dynamicTypeSize, face: face).leading)
                         .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                     Spacer(minLength: Space.xs)
