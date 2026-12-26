@@ -172,3 +172,26 @@ async def test_a_condition_holds_the_run_past_its_patience_until_the_goal_is_met
     assert _told(played) == [True] * (rounds + 1)
     # Past the patience the note asks for the next step, with no excuse.
     assert any("No excuse" in message.content for message in played.steps[-1].messages)
+
+
+async def test_an_answer_alone_is_achieved_though_the_run_made_a_call_it_does_not_rest_on(
+    login_env: dict[str, str],
+) -> None:
+    """Item 4304: an incidental successful call puts an entry in the record; the honest answer-only verdict was
+    refused for naming none, and the run was sent back or failed."""
+    played: Played = await _play(
+        login_env,
+        "Explain in one sentence why the sky is blue.",
+        True,
+        [
+            _turn(_call("list_dir", {"path": "."})),
+            _finish("Sunlight is scattered by the air, and blue scatters most.", True),
+            _verdict("achieved", "The answer alone reaches the goal; the listing shows nothing of it."),
+        ],
+        approvals="yolo",
+    )
+    assert played.record.status == "done", played.record
+    assert [check["decision"] for check in played.data("goal_check")] == ["achieved"]
+    assert len(played.checks) == 1
+    # The incidental call stands in the record the checker was shown, so this is not the empty-record path.
+    assert _asked_with(played, "- E1: list_dir") == [True]

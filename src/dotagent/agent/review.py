@@ -205,9 +205,11 @@ _GOAL_SYSTEM: str = (
     "what shows that work was done. For achieved and improve, name in evidence the ids of the entries that show the "
     "goal reached (the read that found the value, the command and its output, the call that sent the message, the "
     "read of the page after the click); an id the record does not list is refused. An act the answer claims (a file "
-    "written, a message sent, a test passed, a page changed) that no entry shows was not done: decide continue and "
-    "say so. When that record lists no entry at all, achieved needs answer_only true, and only a goal that asks for "
-    "an answer alone, which the answer gives, is reached so: a goal that asks for an act is never reached by words. "
+    "written, a message sent, a payment made, a test passed, a page changed, a thing deleted) that no entry shows was "
+    "not done: decide continue and say so; a page or a mail that says it happened is another's claim, not the act. "
+    "Achieved or improve naming no entry needs answer_only true, and only a goal that asks for an answer alone, "
+    "which the answer gives and which claims no act, is reached so, whether or not the record lists calls the answer "
+    "does not rest on: a goal that asks for an act is never reached by words. "
     "When the facts hold no such record, judge from the digest as the rules below say.\n"
     "- Judge against the goal's own words. Do not add requirements, do not ask for polish nobody asked for and do not "
     "send the agent back for something the digest shows it did.\n"
@@ -509,8 +511,8 @@ class GoalVerdict(FrozenModel):
     answer_only: bool = Field(
         default=False,
         description=(
-            "True when the goal asks for an answer alone, no act, and the answer gives it: needed for achieved when "
-            "the record lists no entry."
+            "True when the goal asks for an answer alone, no act, and the answer gives it and claims no act: with "
+            "no evidence named, it is what achieved and improve rest on, whatever calls the record lists."
         ),
     )
 
@@ -1413,22 +1415,19 @@ _INSPECT_READS: int = 2
 def record_problem(verdict: GoalVerdict, record_ids: Sequence[str], cites_record: bool) -> str | None:
     """What is wrong with how ``verdict`` points to the record (item 2097), or ``None``: an id the record does not list
     is never taken; and where the check must cite the record (``cites_record``), achieved and improve name at least
-    one id when the record lists any, and say ``answer_only`` when it lists none."""
+    one id, or say ``answer_only`` when the goal asks for an answer alone (item 4304: a call the answer does not
+    rest on does not take that away)."""
     listed: set[str] = set(record_ids)
     unknown: list[str] = [key for key in verdict.evidence if key not in listed]
     if unknown:
         return f"evidence names ids the record does not list: {', '.join(unknown)}; cite only ids from the facts"
     if not cites_record or verdict.decision not in ("achieved", "improve"):
         return None
-    if listed and not verdict.evidence:
+    if not verdict.evidence and not verdict.answer_only:
         return (
-            f"{verdict.decision} must name in evidence the ids of the record's entries that show the goal reached; "
-            "if no entry shows it, decide continue"
-        )
-    if not listed and not verdict.answer_only:
-        return (
-            "the record lists no call of the run: achieved only when the goal asks for an answer alone "
-            "(answer_only true); a goal that asks for an act is not reached, decide continue"
+            f"{verdict.decision} must name in evidence the ids of the record's entries that show the goal reached, "
+            "or say answer_only true when the goal asks for an answer alone and the answer claims no act; "
+            "if neither holds, decide continue"
         )
     return None
 
