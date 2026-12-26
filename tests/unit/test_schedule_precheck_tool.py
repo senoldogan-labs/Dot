@@ -95,7 +95,7 @@ def test_a_watch_call_sets_what_it_names_and_keeps_the_rest() -> None:
 
 def test_changing_the_check_keeps_the_schedule_beside_it() -> None:
     record: SimpleNamespace = _record()
-    plan = edited_plan(record, record.options.watch, "price-drop.sh")
+    plan = edited_plan(record, record.options.watch, "price-drop.sh", False)
     assert (plan.name, plan.goal, plan.cron, plan.mode) == ("Price", GOAL, "0 9 * * *", "task")
     assert (plan.options.precheck, plan.options.watch) == ("price-drop.sh", ())
 
@@ -103,9 +103,9 @@ def test_changing_the_check_keeps_the_schedule_beside_it() -> None:
 def test_a_one_time_schedule_takes_no_check() -> None:
     once: SimpleNamespace = _record(cron=None, at="2099-01-01T09:00")
     with pytest.raises(ToolInputError, match="repeating schedule"):
-        edited_plan(once, (), "price-drop.sh")
+        edited_plan(once, (), "price-drop.sh", False)
     with pytest.raises(ToolInputError, match="repeating schedule"):
-        edited_plan(once, ("mail",), None)
+        edited_plan(once, ("mail",), None, False)
 
 
 class _Store:

@@ -518,8 +518,8 @@ may be made), each asking the policy for what a delegation asks:
   without the answers sent back or notes on them, item 1065, and in a chat of its own, with none of the earlier tries
   in it; a reassignment given a `brief` starts afresh on it too, without the first bot's answer); `reassign` (the same
   to `to_agent`, in a chat of its own, with the first bot's answer in its goal); `escalate` (the order waits for you, and
-  you are told on the Mac and the phone as a brief is: its title, and the lead's words unless the order read outside
-  content; only an order in review, not one at work); `cancel` (stops the run at work). The third try of an order,
+  you are told on the Mac and the phone as a brief is: its title, and the lead's words unless the order is
+  marked as one of outside content (below), by this verdict too; only an order in review, not one at work); `cancel` (stops the run at work). The third try of an order,
   whoever made the first two, goes to you instead of a fourth when it is sent back, and so does a reassignment after six
   tries in all. An escalated order is yours: the lead can only cancel it. You answer it in Settings › Agents, under
   **Waiting for you** (item 3047): your answer sends it back to the lead's review with your words in its note, told
@@ -563,9 +563,12 @@ after the tick read it (one escalated to you included) is left as it was moved: 
 **Words from outside.** A bot's answer is a report to check, not your word. A try that read content third parties can
 author (a page, a mail) marks the order and its note: the note's answer is in a fence and the lead's run that reads it
 is marked as having read such content, as a reply through `message_agent` marks it; the lead's later notes taint the
-order the same way when its run had read such content. An order marked so keeps every word it quotes untrusted: each
+order the same way when its run had read such content, or when a run of its chat ever did, though the owner's next
+message cleared that run's mark (item 4267): an order handed out, returned, reassigned, escalated or closed in such
+a chat keeps the mark, and no verdict clears one that stands. An order marked so keeps every word it quotes untrusted: each
 try of it starts untrusted, whatever run sends it back (a clean run that returns or reassigns it included), its notes
-mark the run that reads them, and `review_work` and `work_orders` mark the run that calls them. Such an order's title is counted and not quoted by the brief and
+mark the run that reads them, and `work_orders` marks the run that calls it, as `review_work` does for an order marked before the verdict: the mark a
+verdict writes for its chat's sake leaves the run that gave it as it was. Such an order's title is counted and not quoted by the brief and
 the look for work. A try starts as untrusted as the run that gave it, and answers the policy's questions as that run
 does. A run of a `dotx` command's own process cannot hand out orders (its runs end with the process); the daemon can, a
 `dotx run` it was handed too (item 1203).

@@ -263,6 +263,17 @@ class ToolContext:
     keep_long_output: bool = True
 
 
+async def read_outside(ctx: ToolContext) -> bool:
+    """Whether what the run writes down may carry a page's words: it read content third parties can author at any
+    time, or a run of its chat, or of a chat above it, ever did (items 4266 and 4267). The owner's next message
+    clears a run's taint, not the page's words, which the chat's history keeps; a helper starts in a chat of its own
+    with what the run that delegated to it wrote, so the chats above it count. What a run writes to start later (a
+    schedule, a work order, a thing on Dot's list, a saved browser action) and a skill it saves read this, so the
+    work that starts from it is marked as the page's words are. A memory note does not: it goes by what its own run
+    read, so the owner's "remember this" in a chat that once read a page is still saved by itself."""
+    return ctx.ever_tainted() or await ctx.runtime.store.line_ever_tainted(ctx.run_id)
+
+
 def run_sandbox(ctx: ToolContext) -> Sandbox:
     """Where the processes of the run start (:meth:`dotagent.policy.sandbox.SwitchedSandbox.for_run`): a run nobody
     started in the sandbox in every mode (item 2016); else in the sandbox of the runtime while it is on — with its

@@ -314,7 +314,12 @@ def test_the_prompt_of_the_run_that_leads_a_team_opens_with_the_team_its_purpose
     head: str = prompt.split("\n\n", 1)[0]
     assert head.startswith('You lead the team "Content team", the owner\'s agents working together')
     assert "every message in this chat is for the team" in head
-    assert "which you follow within the rules below: Researches a subject with sources, then edits the draft" in head
+    # Item 4267: a run of Dot's may have written the purpose with create_team, so it is not called the owner's.
+    assert (
+        "What the team is for, which you follow within the rules below: "
+        "Researches a subject with sources, then edits the draft" in head
+    )
+    assert "owner made the team" not in head
     assert "  - Research Desk: Finds the sources\n  - Copy Editor: Edits until it reads well" in head
     # A group chat (item 831): the plan first, every agent named, a short answer last. Every part goes at once, one that
     # needs another's result too, with what to do now and whose result it waits for (item 2893; item 2263: agents were

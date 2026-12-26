@@ -25,7 +25,7 @@ from dotagent.policy.types import ActionInfo
 from dotagent.proactive import INITIATIVE_SOURCE
 from dotagent.secrets import known_secrets
 from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, fail, make_live_path_tool, ok
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, read_outside
 
 SKILL_SAVE_TOOL: str = "skill_save"
 _SUMMARY_CHARS: int = 120
@@ -51,13 +51,6 @@ async def _opened_by_dot(ctx: ToolContext) -> bool:
     return await ctx.runtime.store.opened_by(ctx.thread_id) == INITIATIVE_SOURCE
 
 
-async def _read_outside(ctx: ToolContext) -> bool:
-    """Whether the skill's steps may be a page's: at any time in the run or in a run of its chat before it, not only as
-    it stands, since the owner's "go on" clears the taint, not the page's words, which the chat's history keeps. A
-    helper starts in a chat of its own with what the run that delegated to it wrote, so the chats above it count."""
-    return ctx.ever_tainted() or await ctx.runtime.store.line_ever_tainted(ctx.run_id)
-
-
 def _whole(args: SkillSaveArgs) -> str:
     """Everything later runs would follow, and the skill it takes the place of, as the owner's card and the main
     model's check show it."""
@@ -74,7 +67,7 @@ def _skill_save_tool() -> RegisteredTool:
             tool=SKILL_SAVE_TOOL, kind="memory_write", risk="low", summary=f"{verb}: {what}", target="skills", flags=()
         )
         # A chat Dot opened on its own saves none (``run``), so nobody is asked about it first.
-        if await _opened_by_dot(ctx) or not await _read_outside(ctx):
+        if await _opened_by_dot(ctx) or not await read_outside(ctx):
             return action
         return action.model_copy(
             update={

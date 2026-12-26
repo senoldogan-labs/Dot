@@ -309,6 +309,14 @@ async def _edit_schedule(
 ) -> ScheduleRecord:
     """The change :func:`edit_schedule` makes, alone."""
     record: ScheduleRecord = await store.get_schedule(schedule_id)
+    # An edit never clears the mark a schedule stands with (item 4267), whatever record the writer read.
+    request = request.model_copy(
+        update={
+            "options": request.options.model_copy(
+                update={"from_outside": request.options.from_outside or record.options.from_outside}
+            )
+        }
+    )
     if request.written_over is not None and request.written_over != schedule_revision(record):
         raise RunConflict(
             "this schedule was changed meanwhile; read it again before you change it", {"schedule_id": schedule_id}

@@ -168,7 +168,13 @@ or free run deny something it allowed is a regression too.
   refusal stands (`[policy] yolo_taint_check`, on by default, item 525; `false` turns it off). Nobody is asked. A skill
   saved in a chat that read outside content, or by a helper of such a chat, is checked with the switch off too, also
   once the owner's next message cleared the mark (item 4266): it is an instruction to every later run. Before that item
-  every mode refused to save one in such a chat, and let a helper of it save one unasked. A run
+  every mode refused to save one in such a chat, and let a helper of it save one unasked. Work a run writes down in
+  such a chat to start later (a schedule made or changed, a work order, a thing on Dot's own list, a saved browser
+  action) keeps the mark the same way (item 4267), so what starts from it is judged as the page's words are: in
+  yolo and free mode nobody is asked anything new, and the main model may refuse such a step it would have let go
+  before, as it may a step of a run that read the page, a yolo step that would send a secret Dot holds among them.
+  That narrowing is the owner's yes of 2026-12-26 (item 4267). A memory note still goes by what its own run read,
+  so the owner's "remember this" there is saved by itself. A run
   that is not the owner's own message counts as having read it when what it starts with holds such content: a Claude
   Code session it resumes whose last run was marked (item 2434), or a long session started anew from a note of a chat
   that ever read some (item 2474), or a lane given the words of a chat that ever read some (item 2608). The owner's own

@@ -29,7 +29,7 @@ from dotagent.proactive.todos import (
 )
 from dotagent.store.models import TodoRecord
 from dotagent.tools.base import ALL_MODES, RegisteredTool, ToolArgs, ToolResult, fail, make_tool, ok
-from dotagent.tools.context import ToolContext
+from dotagent.tools.context import ToolContext, read_outside
 
 TODO_ADD_TOOL: str = "todo_add"
 TODO_DROP_TOOL: str = "todo_drop"
@@ -89,7 +89,7 @@ def _todo_tool() -> RegisteredTool:
                 return fail(await alike_refusal(ctx.runtime.store, alike))
         why: str = args.why if len(again) < _AGAIN_CHARS else f"{args.why} Again because: {again}"
         added: TodoRecord | str = await add_todo(
-            ctx.runtime.store, args.title, why, "run", ctx.run_id, ctx.ever_tainted()
+            ctx.runtime.store, args.title, why, "run", ctx.run_id, await read_outside(ctx)
         )
         if isinstance(added, str):
             return fail(added)
