@@ -86,6 +86,21 @@ _STEP_GAP_S: float = 0.06
 # the owner was asked about the batch, which takes longer.
 _LISTING_KEPT_S: float = 1.0
 _WINDOW_WAIT_S: float = 3.0
+# An application that was only just started: 7 of 20 of macOS's own had no window yet after 3 s on a slow Mac (item
+# 4315), and a run told so opened a second one.
+_FIRST_WINDOW_WAIT_S: float = 10.0
+# What waiting for the window of an application came to, and what is said when there is nothing to show of it.
+type _FirstWindow = Literal["readable", "unreadable", "none"]
+_NO_VIEW: Mapping[_FirstWindow, str] = {
+    "unreadable": (
+        "its window is on the screen and could not be read yet: look again with desktop_snapshot, and with "
+        "desktop_screenshot if that fails too"
+    ),
+    "none": (
+        "it is running and has no window: look again with desktop_snapshot first, since a slow one may show it now; "
+        "then desktop_act with the key cmd+n or the menu File > New, or its menu bar with scope menu_bar"
+    ),
+}
 _WINDOW_POLL_S: float = 0.1
 _AWAKE_MARGIN_S: float = 120.0
 _DISPLAY_WAKE_S: float = 0.6
@@ -253,6 +268,17 @@ def _root_of(memory_of_app: AppMemory, request: ViewRequest, app: AppInfo) -> AX
             {"ref": f"a{request.ref}", "app": app.name},
         )
     return element
+
+
+def _windowless(nodes: Sequence[Node]) -> bool:
+    """Whether a view shows an application that has no window (item 4315): the Dock's list or signs in the menu bar are
+    all there is of it, so there is nothing to wake and no window to capture."""
+    tops: set[str] = {node.role for node in nodes if node.indent == 0}
+    return bool(tops) and tops <= {"AXList", "AXMenuBar"}
+
+
+def _readable_job(config: DesktopConfig, pid: int) -> bool:
+    return ax.can_be_read(ax.app_element(pid, config.ax_timeout_s), pid)
 
 
 def _walk_job(
@@ -924,6 +950,7 @@ class DesktopSession:
             request.ref is None
             and request.scope != "menu_bar"
             and len(walk.snapshot.nodes) <= _WAKE_THRESHOLD
+            and not _windowless(walk.snapshot.nodes)
             and app.pid not in self._wake_tried
         ):
             woken: _Walk | None = await self._wake(app, probe)
@@ -1047,14 +1074,15 @@ class DesktopSession:
 
     # -- opening ---------------------------------------------------------------------------------------------------
 
-    async def _wait_for_window(self, pid: int) -> bool:
+    async def _wait_for_window(self, pid: int, wait_s: float) -> _FirstWindow:
         loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
-        deadline: float = loop.time() + _WINDOW_WAIT_S
+        deadline: float = loop.time() + wait_s
         while True:
-            if views.has_window(pid, await self._call(screen.windows_everywhere)):
-                return True
+            shown: bool = views.has_window(pid, await self._call(screen.windows_everywhere))
+            if shown and await self._call(partial(_readable_job, self._config, pid)):
+                return "readable"
             if loop.time() >= deadline:
-                return False
+                return "unreadable" if shown else "none"
             await asyncio.sleep(_WINDOW_POLL_S)
 
     async def open_app(self, thread_id: str, query: str, max_chars: int, bundle: str | None) -> OpenedApp:
@@ -1074,15 +1102,13 @@ class DesktopSession:
             _refuse_secrets(opened)
             _log.info("app_opened", app=opened.name, pid=opened.pid, fresh=fresh)
             state: ThreadDesktop = memory.targeting(self._thread(thread_id), opened.pid)
-            if not await self._wait_for_window(opened.pid):
+            window: _FirstWindow = await self._wait_for_window(
+                opened.pid, _FIRST_WINDOW_WAIT_S if fresh else _WINDOW_WAIT_S
+            )
+            if window != "readable":
                 self._remember(thread_id, state)
                 return OpenedApp(
-                    app=await self._call(partial(_app_view_job, self._config, opened)),
-                    view=None,
-                    note=(
-                        "it is running but has no window yet; try desktop_act with the key cmd+n or the menu "
-                        "File > New, or look at its menu bar with scope menu_bar"
-                    ),
+                    app=await self._call(partial(_app_view_job, self._config, opened)), view=None, note=_NO_VIEW[window]
                 )
             view, updated = await self._look(state, opened, _window_view(max_chars))
             self._remember(thread_id, updated)

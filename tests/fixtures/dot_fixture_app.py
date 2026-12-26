@@ -34,6 +34,7 @@ from AppKit import (
     NSScrollerStyleOverlay,
     NSScrollView,
     NSSecureTextField,
+    NSSlider,
     NSString,
     NSTextField,
     NSTrackingActiveAlways,
@@ -330,6 +331,12 @@ def build_window(delegate: FixtureDelegate) -> NSWindow:
     checkbox.setTarget_(delegate)
     checkbox.setAction_("checkboxToggled:")
     content.addSubview_(checkbox)
+    level = NSSlider.alloc().initWithFrame_(NSMakeRect(480, 316, 140, 24))
+    level.setMinValue_(0.0)
+    level.setMaxValue_(10.0)
+    level.setDoubleValue_(2.0)
+    level.setAccessibilityLabel_("Level")
+    content.addSubview_(level)
 
     name_field = NSTextField.alloc().initWithFrame_(NSMakeRect(20, 400, 300, 24))
     name_field.setPlaceholderString_("Name")

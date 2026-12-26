@@ -280,6 +280,22 @@ async def test_set_value_replaces_the_value_and_read_returns_it(session: Desktop
     assert "değer AX ile" in read.text
 
 
+async def test_a_slider_takes_a_number_or_a_share_of_its_range(session: DesktopSession, app: FixtureApp) -> None:
+    """Item 4315: a slider was given the text of the number, which it does not take."""
+    for asked, shown in (("7", "=7"), ("30%", "=3"), ("2,5", "=2.5")):
+        level: str = _ref_of(await _body(session, app), r'slider "Level"')
+        outcome: ActOutcome = await _act(session, app, [Step(action="set_value", ref=level, text=asked)])
+        assert outcome.steps[0].outcome == "done", outcome
+        assert shown in _line_of(await _body(session, app), r'slider "Level"')
+    refused: ActOutcome = await _act(session, app, [Step(action="set_value", ref=level, text="11")])
+    assert refused.steps[0].outcome == "failed" and "takes 0 to 10" in refused.steps[0].detail, refused
+
+
+async def test_the_dock_is_read_though_it_has_no_window(session: DesktopSession) -> None:
+    view: SnapshotView = await session.snapshot("dock", "com.apple.dock", _FULL_WINDOW)
+    assert re.search(r'dockitem "Finder"', view.body), view.body[:400]
+
+
 async def test_paste_inserts_unicode_through_the_clipboard(session: DesktopSession, app: FixtureApp) -> None:
     name: str = _ref_of(await _body(session, app), r'textfield "Name"')
     mark: int = _mark(app)

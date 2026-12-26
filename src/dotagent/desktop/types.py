@@ -476,9 +476,9 @@ class Step(BaseModel):
     action: StepAction = Field(
         description=(
             "click | double_click | right_click | hover | press (a button or menu item) | focus | "
-            "set_value (replace a field's value, no keys: a form that checks or saves wants type) | type (key by key "
-            "into the focused field) | paste (long text) | key | scroll | drag | menu (by path) | wait | activate "
-            "(bring an app forward)."
+            "set_value (replace a field's value, no keys: a form that checks or saves wants type; a slider: 0.7 "
+            "or 70%) | type (key by key into the focused field) | paste (long text) | key | scroll | drag | menu (by "
+            "path) | wait | activate (bring an app forward)."
         )
     )
     ref: str | None = None
