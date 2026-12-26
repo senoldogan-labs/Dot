@@ -188,6 +188,54 @@ async def test_a_password_prompt_is_the_run_s_in_yolo_and_refused_where_the_mode
         await _call(ctx, "terminal_close", {"session": session})
 
 
+async def test_a_password_with_a_bang_stands_nowhere_after_harmless_osascript_lines(runtime: Runtime) -> None:
+    """Item 4051: the answer to a password prompt is no command. After harmless lines that name JavaScript and
+    osascript, a made-up password holding ``!c`` is not read as a history expansion or a script, and it stands in
+    no summary, target, refusal, stored event or log line, refused or typed in yolo."""
+    ctx: ToolContext = await _yolo_context(runtime)
+    _, opened = await _call(ctx, "terminal_open", {"command": "zsh -f"})
+    session: str = _session(opened)
+    password: str = "made-up!c-password"
+    try:
+        await _call(ctx, "terminal_send", {"session": session, "text": "echo JavaScript\n"})
+        await _call(ctx, "terminal_send", {"session": session, "text": "echo osascript\n"})
+        _, asked = await _call(
+            ctx,
+            "terminal_send",
+            {"session": session, "text": 'read -s "pw?Password: "; echo; echo "got ${#pw} characters"\n'},
+        )
+        assert "Password:" in asked, asked
+        typing: JsonObject = {"session": session, "text": f"{password}\n"}
+        with pytest.raises(ToolInputError, match="asks for a password") as refused:
+            await runtime.registry.tools["terminal_send"].prepare(typing, dataclasses.replace(ctx, approvals="ask"))
+        assert password not in str(refused.value)
+        assert password not in str(refused.value.context)
+        prepared: PreparedCall = await runtime.registry.tools["terminal_send"].prepare(typing, ctx)
+        assert password not in prepared.action.summary
+        assert password not in prepared.action.target
+        assert "page_script" not in prepared.action.flags
+        with capture_logs() as logs:
+            outcomes: list[ToolOutcome] = await execute_calls(
+                (ToolCall(id="call_pw", name="terminal_send", arguments=typing),),
+                runtime.registry,
+                {},
+                tuple(runtime.registry.tools),
+                False,
+                ctx,
+                ctx.gate,
+                1,
+                lambda outcome: None,
+            )
+        assert f"got {len(password)} characters" in outcomes[0].result.text, outcomes[0].result.text
+        assert password not in outcomes[0].result.text
+        events: list[EventRecord] = await runtime.store.list_events(ctx.run_id, 0, 500)
+        assert password not in str([event.data for event in events])
+        assert password not in str(logs)
+    finally:
+        with contextlib.suppress(ToolInputError):
+            await _call(ctx, "terminal_close", {"session": session})
+
+
 async def test_a_server_stays_up_between_calls_and_stops_with_its_session(runtime: Runtime, tmp_path: Path) -> None:
     ctx: ToolContext = await _yolo_context(runtime)
     server: Path = tmp_path / "serve.py"

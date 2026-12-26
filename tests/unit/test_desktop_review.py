@@ -79,12 +79,12 @@ def _under_the_point(
     [
         # The click is in Chrome's page that lets a program take control of it, which is behind the focused window: the
         # focused window's title says nothing of it.
-        (_GRANT, "Weekly report", "chrome_grant"),
-        (f"{_GRANT} - Google Chrome", "Weekly report", "chrome_grant"),
+        (_GRANT, "Weekly report", "browser_grant"),
+        (f"{_GRANT} - Google Chrome", "Weekly report", "browser_grant"),
         ("Weekly report", _GRANT, "other"),
         ("Weekly report", "Weekly report", "other"),
         # A control that is in no window (a menu): the focused window is all there is to go by.
-        (None, _GRANT, "chrome_grant"),
+        (None, _GRANT, "browser_grant"),
         (None, "Weekly report", "other"),
         # A page titled as Dot's web page was is a page like any other (item 3992).
         ("(2) Plan the trip · Dot - Google Chrome", "Weekly report", "other"),
@@ -102,7 +102,7 @@ def test_a_click_is_judged_by_the_title_of_the_window_under_it_whatever_macos_sh
         auto_review(_info(assess_step(Step(action="click", x=300, y=200), inspection.context, tmp_path, (), ())))
         is not None
     )
-    assert refused is (role == "chrome_grant")
+    assert refused is (role == "browser_grant")
 
 
 def _info(assessment: object) -> ActionInfo:
@@ -119,7 +119,7 @@ def test_the_title_the_window_server_gives_stands_when_accessibility_names_no_wi
     _under_the_point(monkeypatch, button="Approve", window_title=None, front_title="Weekly report")
     monkeypatch.setattr(screen, "windows_on_screen", lambda: (_window(title=_GRANT),))
     inspection: Inspection = actions.inspect_step(_env(tmp_path), Step(action="click", x=300, y=200), {})
-    assert inspection.context.role == "chrome_grant"
+    assert inspection.context.role == "browser_grant"
 
 
 def test_a_click_where_the_application_will_not_say_what_is_there_does_not_go_as_a_click_on_nothing(

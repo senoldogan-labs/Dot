@@ -313,8 +313,33 @@ async def _run_open(args: OpenArgs, ctx: ToolContext) -> ToolResult:
     return mark_untrusted(ok(f"{head}\n{await _read(session, _OPEN_WAIT_S, ctx)}"))
 
 
+def send_arguments_as_recorded(ctx: ToolContext, arguments: JsonObject) -> JsonObject:
+    """``terminal_send``'s arguments as a record of the call may hold them (item 4051): while the session asks for
+    a password, the text typed is the password itself, an ordinary one no masking of known secrets catches, so it
+    is masked whole before any event, log or checkpoint is written from the arguments. Decided from the session
+    alone, before the text is read as anything: the answer to a password prompt is no command, and no history
+    expansion, script or other reading is taken out of it. Any other call's arguments stand as they are."""
+    session_id: object = arguments.get("session")
+    if "text" not in arguments:
+        return arguments
+    if not isinstance(session_id, str):
+        return {**arguments, "text": "***"}
+    try:
+        session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, session_id)
+    except ToolInputError:
+        # No such session to ask: the text may still be the password the call meant for one, and the record is
+        # written before the call is refused for its session.
+        return {**arguments, "text": "***"}
+    if not session.awaiting_secret:
+        return arguments
+    return {**arguments, "text": "***"}
+
+
 async def _classify_send(args: SendArgs, ctx: ToolContext) -> ActionInfo:
     session: TerminalSession = ctx.runtime.terminals.get(ctx.thread_id, args.session)
+    # A password prompt is decided first, before the typed text is read as a line of anything (item 4051): what
+    # was typed at it never enters a summary, a target, an error or a log, refused or typed, and nothing in it
+    # (a ``!`` a shell would expand, a script's words) makes it a command to classify.
     lines, rest = typed_lines(session.pending_line, args.text)
     if session.awaiting_secret:
         return _classify_secret_send(session, lines, rest, ctx)

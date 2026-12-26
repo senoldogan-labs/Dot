@@ -43,7 +43,13 @@ from dotagent.policy.paths import (
     mentions_protected,
     within,
 )
-from dotagent.policy.script_press import PressLanguage, presses_to_pay
+from dotagent.policy.script_press import (
+    PressLanguage,
+    filled_scripts,
+    gives_a_javascript_address,
+    presses_to_pay,
+    puts_javascript_into_a_page,
+)
 from dotagent.policy.types import Flag, Risk
 
 _RISK_ORDER: dict[Risk, int] = {"safe": 0, "low": 1, "medium": 2, "high": 3}
@@ -1554,6 +1560,9 @@ class ShellScope:
     # holds the texts inside it.
     read_script: Callable[[Path], str | None] | None = field(default=None, compare=False)
     read_texts: dict[Path, str | None] = field(default_factory=dict, compare=False)
+    # The scripts given to ``osascript`` that the shell puts together as the line runs, each with its language: they are
+    # read once more with the line's own values in them (item 4051).
+    put_together: dict[tuple[str, PressLanguage], None] = field(default_factory=dict, compare=False)
     in_written: bool = False
     # Whether the command judged now runs whatever happens before it (no condition, no compound around it), and the
     # files such commands wrote over with a text the line shows: what stood there before runs no more.
@@ -6725,6 +6734,40 @@ def _payment_findings(script: str, language: PressLanguage) -> list[Finding]:
     return [_finding("high", ("financial",), _PAYS)] if presses_to_pay(script, language) else []
 
 
+def _page_script_findings(text: str, language: PressLanguage) -> list[Finding]:
+    """JavaScript put into a browser's page by Apple events (item 4051): refused in every mode, with the way on
+    named, as a script there can press Pay past the owner's payment question. ``text`` is the script with the
+    escapes of its JavaScript read. Only what really runs JavaScript in a page is refused: the verb itself
+    (:func:`puts_javascript_into_a_page`) and a ``javascript:`` address given to a tab
+    (:func:`gives_a_javascript_address`). A construction the guard cannot read, even in a script that can reach a
+    browser, is not this refusal, and a line that merely mentions the words never is."""
+    if not puts_javascript_into_a_page(text, language) and not gives_a_javascript_address(text, language):
+        return []
+    return [_into_a_page()]
+
+
+def _page_scripts_put_together(line: str, scope: ShellScope) -> list[Finding]:
+    """The page scripts among those the shell puts together for ``osascript``, read with the values and here-documents
+    of the whole ``line`` in them (item 4051)."""
+    if any(
+        _page_script_findings(filled, language)
+        for script, language in scope.put_together
+        for filled in filled_scripts(line, script, _SUBSTITUTED.removeprefix("$"), ansi_c_text)
+    ):
+        return [_into_a_page()]
+    return []
+
+
+def _into_a_page() -> Finding:
+    return _finding(
+        "high",
+        ("page_script",),
+        "puts JavaScript into a browser's page by Apple events, which can press Pay past the owner's payment "
+        "question; write the browser's command plainly (its URL, title, tabs), or use browser_eval in Dot's "
+        "browser, safari_act for a page in Safari, or desktop_act for one in another browser",
+    )
+
+
 def _login_item_findings(script: str, unescaped: str) -> list[Finding]:
     if _MAKES_LOGIN_ITEM.search(script) is None and _MAKES_LOGIN_ITEM.search(unescaped) is None:
         return []
@@ -6761,6 +6804,7 @@ def _applescript_findings(script: str, scope: ShellScope, language: PressLanguag
     findings: list[Finding] = [
         _finding(risk, tuple(dict.fromkeys(flags)), reason),
         *_payment_findings(unescaped, language),
+        *_page_script_findings(unescaped, language),
     ]
     for statement in _shell_statements(script):
         findings.extend(_shell_statement_findings(statement, scope))
@@ -6869,6 +6913,7 @@ def _assess_osascript(args: list[str], scope: ShellScope, given: _Input) -> list
         # As the apple_script tool's answer is: a mail, an event or a page others wrote (item 3896).
         findings.append(_fetching("medium", (), "reads what an application holds"))
     if _SHELL_FILLS_IN.search(source):
+        scope.put_together[source, _osascript_language(args)] = None
         return [*_unreadable_script("runs a script the shell puts together as the line runs"), *findings]
     if _osascript_may_run_a_file(args):
         # The -e may be the argument of a file, or of the script on the standard input (``osascript - -e x``): no
@@ -8375,7 +8420,7 @@ def _read_twice(text: str, judge: Callable[[ShellScope], list[Finding]], scope: 
     if scope.respelled:
         findings = [*findings, *judge(replace(scope, filled=True, left=[]))]
         _check_reading_time(scope)
-    return [*findings, *_unread_payment(text, findings)]
+    return [*findings, *_unread_payment(text, findings), *_page_scripts_put_together(text, scope)]
 
 
 def _merge(findings: list[Finding]) -> ShellAssessment:

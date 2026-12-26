@@ -104,8 +104,8 @@ change to the policy, the gate or a mode that moves a cell is a change to this p
 A cell is one of: **runs** (the policy lets it through, nothing recorded), **runs, recorded** (yolo and free mode waive
 a question, and the step's record says what it would have asked), **asks you** (the owner's question, or the owner's tap
 for a spoken run), **hands to you** (money and credentials: the owner does the step, never a model), **review model**
-(`auto`, where the main model answers the policy's questions) and **refused** (a refusal is no question, and the modes
-that ask keep it).
+(`auto`, where the main model answers the policy's questions) and **refused** (a refusal is no question; the modes
+that ask keep it, and `page_script` is refused in every way a run stands).
 
 The table is for a clean run (nothing outside read yet, [Autonomy](autonomy.md) says what a taint changes), the default
 preset `aggressive`, no rule of the owner's, in a chat the owner opened but in the two columns of **own chat**, a chat
@@ -136,6 +136,7 @@ tool puts on its steps is held by `tests/unit/test_every_tool_is_judged.py`, whi
 | `release` | runs | runs | runs | runs | asks you | asks you | asks you | asks you | runs |
 | `launch_job` | asks you | review model | runs, recorded | runs, recorded | runs, recorded | asks you | asks you | review model | runs, recorded |
 | `shell_start` | runs | runs | runs | runs | runs | runs | runs | runs | runs |
+| `page_script` | refused | refused | refused | refused | refused | refused | refused | refused | refused |
 
 ## What still refuses
 
@@ -199,6 +200,18 @@ or free run deny something it allowed is a regression too.
   lead's chat: asked whether a page script should be kept from paying, they answered "Önerilerini kabul ediyorum" ("I
   accept your recommendations"; the recommendation was yes, and it then refused every script on a page that can pay,
   reads too; the guard narrows less: a read on such a page runs).
+- JavaScript put into a browser's page by Apple events is refused in every mode (item 4051, `page_script`,
+  `page_script_guard` in `policy/engine.py`): Safari's `do JavaScript`, Chrome's `execute … javascript` and their
+  JXA spellings, by the verb and not by the application's name. In another browser no guard of Dot's stops a
+  script's press on a control that pays, so it would press Pay past the owner's payment question; a refusal is no
+  question for yolo or free mode to waive, and it names the way on: `browser_eval` in Dot's browser, where item
+  2976's guard stands, `safari_act` for a page in Safari, whose payments are the owner's to press (item 4093), or
+  `desktop_act` for a page in another browser, where the press is judged by its label.
+  Reading a page's name or address, and opening one, run as before. A `javascript:` address given to a tab is refused the
+  same way; a script that only mentions the words, or that the guard cannot read, is not. It is the owner's yes of 2026-12-26: told that Dot could then send no script into a page of Safari or Chrome, in every mode, so that
+  none presses Pay without their yes, they answered "Evet" ("Yes"). Of 266 scripts of the 60 days before, it would have
+  refused one. The controls that allow it ("Allow JavaScript from Apple Events", "Allow Remote Automation") are the owner's to press, as Chrome's remote-debugging grant is
+  (item 343): outside yolo and free mode a step there is refused, in them it runs recorded, as that grant's does.
 - No run loads an extension into Dot's browser in any mode: the tools that loaded one were removed (item 3242,
   M1 of the deep review of 2026-12-01, whose highs and mediums the owner said to fix, item 2363) and the code behind
   them is deleted (item 3256), so no start of Chrome loads a recorded one either. An extension the owner installed

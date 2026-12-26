@@ -57,6 +57,7 @@ from dotagent.tools.channels import channel_of
 from dotagent.tools.context import Gate, ToolContext
 from dotagent.tools.meta import FINISH_TOOL
 from dotagent.tools.registry import ToolRegistry
+from dotagent.tools.terminal import send_arguments_as_recorded
 from dotagent.tools.write_turn import WriteCutShort
 
 log = get_logger(__name__)
@@ -1036,13 +1037,18 @@ async def _execute_one(
     # The call's own limit goes with it (item 925): the watchdog reads a run inside a call that may take hours (a
     # helper, a wait) as busy until that limit, not as stuck.
     via: JsonObject = {} if parent is None else {"via": via_kind, "parent_call_id": parent}
+    # What a record of the call may hold: text typed at a terminal's password prompt is masked whole (item 4051),
+    # before the event below and the narration after it are written from the arguments.
+    recorded: JsonObject = (
+        send_arguments_as_recorded(ctx, call.arguments) if call.name == "terminal_send" else call.arguments
+    )
     await ctx.runtime.bus.emit(
         ctx.run_id,
         "tool_call",
         {
             "call_id": call.id,
             "tool": call.name,
-            "args": _safe_json(call.arguments, known),
+            "args": _safe_json(recorded, known),
             "timeout_s": call_limit(tool, call.arguments) if tool is not None else 0.0,
             **via,
         },
@@ -1067,7 +1073,7 @@ async def _execute_one(
         if parent is None:
             # The call told as a line of the conversation when it turns the run to other work (item 1976), once it is
             # one that can run (a refused, unknown or broken call is not); a call a code makes is part of the code's.
-            await tell_call(ctx.runtime.bus, ctx.runtime.store, ctx.run_id, call.id, call.name, call.arguments, known)
+            await tell_call(ctx.runtime.bus, ctx.runtime.store, ctx.run_id, call.id, call.name, recorded, known)
         # A call a code makes has no nesting to give: code cannot start code, whatever the list of the tools it cannot
         # call says (item 1501).
         nesting = None if parent is not None else _nesting_for(tool, call, registry, ctx, gate)

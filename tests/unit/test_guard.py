@@ -553,7 +553,7 @@ def test_a_drag_is_judged_where_it_lets_go_as_well_as_where_it_takes() -> None:
     to_page: StepContext = finder.model_copy(update={"drop": at("other", "Google Chrome")})
     given = assess_step(drag, to_page, _HOME, (), ())
     assert "upload" in given.flags and given.risk == "medium"
-    refused: tuple[AppRole, ...] = ("secrets", "dot", "chrome_grant")
+    refused: tuple[AppRole, ...] = ("secrets", "dot", "browser_grant")
     for role in refused:
         onto = assess_step(drag, finder.model_copy(update={"drop": at(role, "x")}), _HOME, (), ())
         assert onto.risk == "high" and "secret_access" in onto.flags, role

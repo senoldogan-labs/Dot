@@ -468,6 +468,47 @@ def test_the_forms_the_review_found_are_asked_about_at_least_in_ask_and_auto(com
     assert [route_for(question, mode) for mode in ("ask", "auto")] == ["user", "reviewer"]
 
 
+def test_osascript_that_puts_javascript_into_a_page_is_refused(tmp_path: Path) -> None:
+    # Item 4051: the shell's osascript is judged by the script it is given, as the apple_script tool is.
+    line: str = (
+        'osascript -e \'tell application "Safari" to do JavaScript "document.forms[0].requestSubmit()" in document 1\''
+    )
+    assert "page_script" in assess_shell(line, tmp_path, tmp_path, (), ()).flags
+    jxa: str = 'osascript -l JavaScript -e \'Application("Safari").documents[0].doJavaScript("x")\''
+    assert "page_script" in assess_shell(jxa, tmp_path, tmp_path, (), ()).flags
+    # A script the shell puts together shows its verb in the line alone; one that names none is not refused for it.
+    held: str = """S='tell application "Safari" to do JavaScript "x" in document 1'; osascript -e "$S\""""
+    assert "page_script" in assess_shell(held, tmp_path, tmp_path, (), ()).flags
+    read: str = 'osascript -e "$(cat <<\'EOF\'\ntell application "Safari" to do JavaScript js in document 1\nEOF\n)"'
+    assert "page_script" in assess_shell(read, tmp_path, tmp_path, (), ()).flags
+    # Among other lines of the script, inside one of them, and from a here-document given to a variable.
+    for put in (
+        """S='do JavaScript "x" in document 1'; osascript -e 'tell application "Safari"' -e "$S" -e 'end tell'""",
+        """S='do JavaScript "x" in document 1'; osascript -e "tell application \\"Safari\\" to ${S}\"""",
+        'S="$(cat <<\'EOF\'\ntell application "Safari" to do JavaScript js in document 1\nEOF\n)"; osascript -e "$S"',
+        "read -r -d '' S <<'EOF'\ntell app \"Safari\" to do JavaScript js in document 1\nEOF\nosascript -e \"$S\"",
+        """S=$'tell application "Safari"\\ndo JavaScript "x" in document 1\\nend tell'; osascript -e "$S\"""",
+        """S=$'tell app \\'Safari\\' to do\\x20JavaScript js in document 1'; osascript -e "$S\"""",
+        """osascript -e $'tell application "Safari"\\ndo JavaScript "x" in document 1\\nend tell'""",
+        """S='tell application "Safari"'; S+=' to do JavaScript "x" in document 1'; osascript -e "$S\"""",
+        "S=''; " + "S+='-- a line\n'; " * 12 + """S+='tell app "Safari" to do JavaScript js'; osascript -e "$S\"""",
+        """export S='tell app "Safari" to do '"JavaScript js"' in document 1'; osascript -e "$S\"""",
+        """J='Application("Safari").documents[0].doJavaScript("x")'; osascript -l JavaScript -e "$J\"""",
+    ):
+        assert "page_script" in assess_shell(put, tmp_path, tmp_path, (), ()).flags, put
+    harmless: str = """S='tell application "Safari" to get URL of document 1'; osascript -e "$S\""""
+    assert "page_script" not in assess_shell(harmless, tmp_path, tmp_path, (), ()).flags
+    # Talk of the verb beside a script that takes a value in is no page script, nor is such a value shown by it.
+    for talk in (
+        "grep -rn 'do JavaScript' src; osascript -e 'beep'",
+        """echo "execute the JavaScript tests"; osascript -e "display notification \\"$msg\\"\"""",
+        """msg='next: do JavaScript tests'; osascript -e "display notification \\"$msg\\"\"""",
+        "git commit -m 'do JavaScript in a page is refused'; osascript -e \"$S\"",
+        """msg='do JavaScript tests'; S='beep'; osascript -e "$S\"""",
+    ):
+        assert "page_script" not in assess_shell(talk, tmp_path, tmp_path, (), ()).flags, talk
+
+
 def test_a_jxa_script_that_drives_a_terminal_is_judged_by_the_line_it_types(tmp_path: Path) -> None:
     script: str = 'Application("Terminal").doScript("rm -rf ~/Documents")'
     assessment: ShellAssessment = assess_applescript(script, "JavaScript", tmp_path, tmp_path, (), ())

@@ -18,7 +18,12 @@ from dotagent.terminal.session import asks_for_secret
 from dotagent.tools.base import RegisteredTool
 from dotagent.tools.context import ToolContext
 from dotagent.tools.shell import BACKGROUND_HINT, build_shell_tool
-from dotagent.tools.terminal import build_terminal_tools, chatless_specs, terminal_specs_for_run
+from dotagent.tools.terminal import (
+    build_terminal_tools,
+    chatless_specs,
+    send_arguments_as_recorded,
+    terminal_specs_for_run,
+)
 
 
 def test_escape_sequences_leave_the_output_and_line_ends_become_newlines() -> None:
@@ -190,3 +195,29 @@ async def test_a_session_takes_no_line_from_a_run_in_a_more_closed_sandbox_profi
         yolo: ToolContext = replace(_send_context(tmp_path, session, free=False, unattended=False), approvals="yolo")
         typed = await send.prepare({"session": "t1", "text": "echo hi"}, yolo)
         assert typed.action.tool == "terminal_send"
+
+
+async def test_a_password_with_a_bang_is_no_command_and_stands_in_no_record(tmp_path: Path) -> None:
+    """Item 4051: after harmless lines naming JavaScript and osascript, the answer to a password prompt is decided
+    before any other classification. A made-up password holding ``!c`` is not read as a history expansion or a
+    script, and it stands in no summary, target, refusal or recorded argument, refused or typed in yolo."""
+    send: RegisteredTool = {tool.spec.name: tool for tool in build_terminal_tools()}["terminal_send"]
+    session: _ProfileSession = _ProfileSession((), tmp_path)
+    session.awaiting_secret = True
+    password: str = "made-up!c-password"
+    typing: dict[str, str] = {"session": "t1", "text": f"{password}\n"}
+    ask: ToolContext = _send_context(tmp_path, session, free=False, unattended=False)
+    with pytest.raises(ToolInputError, match="asks for a password") as refused:
+        await send.prepare(typing, ask)
+    assert password not in str(refused.value)
+    assert password not in str(refused.value.context)
+    yolo: ToolContext = replace(ask, approvals="yolo")
+    prepared = await send.prepare(typing, yolo)
+    assert prepared.action.summary == "Type into t1: a password"
+    assert password not in prepared.action.target
+    assert prepared.action.flags == ("credential",)
+    recorded: dict[str, object] = dict(send_arguments_as_recorded(yolo, typing))
+    assert recorded == {"session": "t1", "text": "***"}
+    # A line at an ordinary prompt is recorded as it stands.
+    session.awaiting_secret = False
+    assert dict(send_arguments_as_recorded(yolo, typing)) == typing

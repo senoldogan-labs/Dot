@@ -73,6 +73,12 @@ Flag = Literal[
     # read outside content asks in the modes that ask even under an allow rule. A yolo run and free mode waive the
     # question, and the silent review of a tainted yolo run does not check it, as a launchd job's is not checked.
     "shell_start",
+    # The action puts JavaScript into a browser's page by Apple events (item 4051): the page's own power, which can
+    # press Pay past the owner's payment question, so it is refused in every mode, yolo and free mode included, and
+    # no rule of the owner's lets it through (``policy.engine.page_script_guard``). A page of Dot's own browser is
+    # worked with ``browser_eval``, where a script's press on a control that pays is stopped (item 2976), and a page
+    # in another browser with the desktop tools, where the press is judged by its label.
+    "page_script",
 ]
 
 # The flags of an action that pays, sends a message or mail for the owner or posts in their name: what reaches other
@@ -109,6 +115,8 @@ DecisionSource = Literal[
     "voice",
     # The question a payment step already handed to the owner asks when they wrote their yes to it (item 2965).
     "payment_yes",
+    # JavaScript put into a browser's page by Apple events, refused in every mode (item 4051).
+    "page_script",
 ]
 
 # Who answers a question the policy raised, strictest first: ``supervised`` the user, who is also asked before every
