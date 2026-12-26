@@ -24,8 +24,9 @@ from dotagent.scheduler.runner import Scheduler
 from dotagent.server.app import create_app
 from dotagent.server.context import ServerContext
 from dotagent.server.daemon import DotServer, bind_listener, serving_config
+from dotagent.server.views import ScheduleView
 from dotagent.store.endings import RESULT_SHUTDOWN
-from dotagent.store.models import AgentRecord, RunRecord, ScheduleRecord, ThreadRecord
+from dotagent.store.models import AgentRecord, RunRecord, ScheduleOptions, ScheduleRecord, TeamRecord, ThreadRecord
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
 
@@ -272,3 +273,60 @@ async def test_a_cut_off_run_of_an_agent_goes_on_as_it(runtime: Runtime, manager
     async with asyncio.timeout(_WAIT_S):
         ended: RunRecord = await manager.wait(resumed.id)
     assert (ended.agent_id, ended.status) == (agent.id, "done")
+
+
+async def _stored(runtime: Runtime, name: str, agent_id: str | None, thread_id: str | None) -> str:
+    """A schedule as the store keeps it, switched off, which the routes cannot put in a chat of their choosing."""
+    options: ScheduleOptions = ScheduleOptions(
+        model=None,
+        effort=None,
+        speed=None,
+        approvals=None,
+        goal_mode=None,
+        timezone=None,
+        history_runs=None,
+        same_chat=None,
+        stop_after_failures=None,
+        notify=None,
+        agent_id=agent_id,
+        made_by_run=None,
+    )
+    made: ScheduleRecord = await runtime.store.add_schedule(
+        name, "0 9 * * *", None, "Look.", "task", None, options, thread_id, False
+    )
+    return made.id
+
+
+async def test_a_bots_page_and_a_teams_page_get_the_rows_they_would_have_picked_from_all(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """Item 4259: the filter is the phone's own rule, over every row of the whole list."""
+    bot: AgentRecord = await _agent(client, "İpek 🕘", None)
+    team: TeamRecord = await runtime.store.create_team("Desk", "", (bot.id,), None)
+    chat: ThreadRecord = await runtime.store.create_thread("Desk", "user", team_id=team.id)
+    lone: ThreadRecord = await runtime.store.create_thread("Alone", "user")
+    await _stored(runtime, "the bot's, in the team's chat", bot.id, chat.id)
+    await _stored(runtime, "Dot's, in the team's chat", None, chat.id)
+    await _stored(runtime, "a gone bot's", "agt_gone", lone.id)
+    listed: list[JsonObject] = (await client.get("/api/schedules")).json()
+    everything: list[tuple[JsonObject, ScheduleView]] = [(row, ScheduleView.model_validate(row)) for row in listed]
+    # A profile counts a row for the bot the row names; one that names none is Dot's (`BotProfile.routinesWords`).
+    for owner in (bot.id, "dot", "agt_gone", ""):
+        asked: httpx.Response = await client.get("/api/schedules", params={"agent": owner})
+        assert asked.json() == [row for row, view in everything if (view.agent.id if view.agent else "dot") == owner]
+    # A team's page holds the rows that go on in one of its chats (`ScheduleScope.chats`).
+    for team_id, chats in ((team.id, {chat.id}), ("team_gone", set[str]())):
+        asked = await client.get("/api/schedules", params={"team": team_id})
+        assert asked.json() == [row for row, view in everything if view.record.thread_id in chats], team_id
+
+
+async def test_the_schedules_read_without_a_filter_it_knows_still_answers_every_schedule(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    """The list of Scheduled tasks, and a phone that sends more than this Mac reads, get the whole list."""
+    await _stored(runtime, "one more", None, None)
+    stored: set[str] = {record.id for record in await runtime.store.list_schedules()}
+    for query in ({}, {"later": "word"}):
+        answer: httpx.Response = await client.get("/api/schedules", params=query)
+        assert answer.status_code == 200, answer.text
+        assert {row["record"]["id"] for row in answer.json()} == stored

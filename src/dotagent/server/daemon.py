@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import stat
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
 from contextlib import AsyncExitStack
 from functools import partial
 from pathlib import Path
@@ -19,6 +19,7 @@ import uvicorn
 from starlette.types import ASGIApp
 
 from dotagent import STARTED_AT
+from dotagent.agent.kept_sessions import forget_gone_chats
 from dotagent.agent.loop import warm_help_vectors
 from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
@@ -426,6 +427,11 @@ class _DaemonStop:
     def __init__(self) -> None:
         self.event: asyncio.Event = asyncio.Event()
         self.restart_wanted: bool = False
+        # Whether the server stands yet: before it does, a stop ends the start itself (item 4291); after, the
+        # server is told to end and ends in its own way.
+        self.serving: bool = False
+        # Whether a stop cut the start: the cancel that ends it is then the stop's own, answered in `_until_stopped`.
+        self.start_cut: bool = False
 
     def restart(self) -> None:
         self.restart_wanted = True
@@ -435,6 +441,49 @@ class _DaemonStop:
 def _daemon_exit_code(restart_wanted: bool) -> int:
     """``RESTART_CODE`` when a restart was asked so launchd starts the daemon again (item 409); 0 otherwise."""
     return RESTART_CODE if restart_wanted else 0
+
+
+def _restart_without_mcp(stop: _DaemonStop, start: asyncio.Task[None]) -> None:
+    """The daemon serves before its MCP servers stand (item 4260). A start of them that fails as a whole, past what one
+    server's failure is, is still a failed start: Dot starts again, as no run could work."""
+    if start.cancelled() or start.exception() is None:
+        return
+    log.error("mcp_start_ended_daemon", error=repr(start.exception()))
+    # A stop already asked for is not turned into a restart by the servers failing on the way out.
+    if not stop.event.is_set():
+        stop.restart()
+
+
+async def _stop_startup(stop: _DaemonStop, starting: asyncio.Task[int]) -> None:
+    """End the daemon's start as soon as a stop is asked, before the server stands to be told (item 4291): a start
+    held by a connected server that never answers is not left for launchd to kill."""
+    await stop.event.wait()
+    if not stop.serving:
+        log.info("stop_requested")
+        stop.start_cut = True
+        starting.cancel()
+
+
+@contextlib.asynccontextmanager
+async def _until_stopped(stop: _DaemonStop) -> AsyncIterator[AsyncExitStack]:
+    """What the daemon opens, closed at its end, with the stop signals held until the last of it is closed. A stop
+    asked while the daemon still starts ends the start (:func:`_stop_startup`), and that is a clean end. Once the start
+    is over, however it ended, a stop cuts nothing more: not the closing, nor the error the start failed with."""
+    starting: asyncio.Task[int] | None = asyncio.current_task()
+    assert starting is not None
+    try:
+        async with AsyncExitStack() as cleanup:
+            _hold_stop_signals(asyncio.get_running_loop(), stop.event, cleanup)
+            watcher: asyncio.Task[None] = asyncio.create_task(_stop_startup(stop, starting), name="stop-startup")
+            try:
+                yield cleanup
+            finally:
+                watcher.cancel()
+    except asyncio.CancelledError:
+        if not stop.start_cut:
+            raise
+        starting.uncancel()
+        log.info("daemon_stopping")
 
 
 def _hold_stop_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event, cleanup: AsyncExitStack) -> None:
@@ -498,6 +547,7 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
     await prune_loop_states(runtime.store)
     await reclaim_space_at_start(runtime.store)
     await asyncio.to_thread(kept.drop_old)
+    await forget_gone_chats(runtime)
     seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, same_chat)
     if seeded:
         log.info("main_chats_seeded", bots=sorted(seeded))
@@ -624,17 +674,18 @@ async def run_daemon(config: AppConfig) -> int:
     # docs/phone.md says, not after it resumed runs, opened iMessage and started the scheduler, all cut off again.
     phones: PairedPhones = await asyncio.to_thread(PairedPhones.load, phones_path())
     preview_keys: PreviewKeys = PreviewKeys()
-    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
     stop: _DaemonStop = _DaemonStop()
 
     with instance_lock(pid_path()), running_mark(running_mark_path()) as unclean:
-        async with AsyncExitStack() as cleanup:
-            _hold_stop_signals(loop, stop.event, cleanup)
+        async with _until_stopped(stop) as cleanup:
             listener: socket.socket = bind_listener(host, config.server.port)
             cleanup.callback(listener.close)
             port: int = listener.getsockname()[1]
             runtime: Runtime = await build_runtime(config, shell_startup="daemon")
             cleanup.push_async_callback(close_runtime, runtime)
+            mcp_start: asyncio.Task[None] = asyncio.create_task(runtime.mcp.ready(), name="mcp-ready")
+            mcp_start.add_done_callback(functools.partial(_restart_without_mcp, stop))
+            cleanup.push_async_callback(_cancelled, mcp_start)
             # A phone reaches the Mac away from home while it is kept awake on power (item 271).
             if config.server.keep_awake:
                 await runtime.awake.start()
@@ -733,6 +784,7 @@ async def run_daemon(config: AppConfig) -> int:
                 resumed=[run.id for run in resumed],
                 helper_reports_untold=untold,
             )
+            stop.serving = True
             if not stop.event.is_set():
                 await server.serve(sockets=[listener])
             log.info("daemon_stopping")

@@ -1295,8 +1295,9 @@ final class OutboxTests: XCTestCase {
         try await outbox.enqueue(.resumeQueue(thread: "thr_1"), id: newMessageKey(), images: [])
         try await outbox.enqueue(.resumeQueue(thread: "thr_2"), id: other, images: [])
         try await outbox.enqueue(.stop(run: "run_1", thread: "thr_1"), id: newMessageKey(), images: [])
-        try await items(outbox, "the Stop left; only another chat's word still waits") {
-            $0.filter { $0.phase == .waiting }.map(\.id) == [other]
+        // The other chat's word may be gone already: it waits for nothing once the Stop took this chat's.
+        try await items(outbox, "the Stop took every word of its chat") {
+            !$0.contains { $0.phase == .waiting && $0.id != other }
         }
         daemon.releaseParked()
         try await items(outbox, "the other chat's went") { $0.count == 1 && $0[0].isMessage }

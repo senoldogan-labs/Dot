@@ -392,6 +392,13 @@ def submits_unnamed(step: Step) -> bool:
     return step.action in ("type", "insert") and step.text is not None and ("\n" in step.text or "\r" in step.text)
 
 
+def may_press(step: Step) -> bool:
+    """Whether ``step`` may press a control: any step but a look and one that only writes (item 4284)."""
+    if step.action in _TYPING_ACTIONS:
+        return _activates(step) or submits_unnamed(step)
+    return step.action not in _QUIET_ACTIONS
+
+
 def submits_field(step: Step, element: Element | None) -> bool:
     """Whether ``step`` sends what a text field holds: Enter (with or without a modifier) pressed in it, or a line
     break typed into it, which a page takes as the press of its form's button or of the Send beside a composer (item

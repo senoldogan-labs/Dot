@@ -73,6 +73,30 @@ async def test_unpacking_never_replaces_a_file_that_is_there(home: Path) -> None
     assert not [name for name in os.listdir(home) if name.startswith(".dot-unpack-")]
 
 
+async def test_a_copy_is_not_unpacked_beside_the_log_of_the_database_it_replaces(home: Path) -> None:
+    """SQLite plays a log it finds into the database beside it, so what was written after the copy came back (item
+    4289)."""
+    database = home / "dot.sqlite3"
+    with closing(sqlite3.connect(database)) as writing:
+        writing.execute("PRAGMA journal_mode = WAL")
+        copy = home / "whole.sqlite3.gz"
+        copy.write_bytes(gzip.compress(database.read_bytes()))
+        writing.execute("INSERT INTO notes VALUES ('written after the copy')")
+        writing.commit()
+        log: bytes = (home / "dot.sqlite3-wal").read_bytes()
+    database.unlink()
+    left = home / "dot.sqlite3-wal"
+    left.write_bytes(log)
+    command = parse_command(build_parser(), ["backup", "unpack", str(copy), str(database)])
+    with pytest.raises(StoreError, match="log is beside the output") as refused:
+        await dispatch(command)
+    assert str(left) in refused.value.message and not database.exists() and left.read_bytes() == log
+    left.rename(home / "aside")
+    assert await dispatch(command) == 0
+    with closing(sqlite3.connect(database)) as restored:
+        assert restored.execute("SELECT count(*) FROM notes").fetchone() == (3,)
+
+
 async def test_cut_copy_never_publishes_a_database(home: Path) -> None:
     copy = home / "cut.sqlite3.zst"
     copy.write_bytes(zstandard.ZstdCompressor(write_checksum=True).compress((home / "dot.sqlite3").read_bytes())[:-1])

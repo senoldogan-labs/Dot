@@ -259,6 +259,14 @@ def _known(ctx: ServerContext) -> frozenset[str]:
     return frozenset(ctx.runtime.registry.tools)
 
 
+async def _known_for(ctx: ServerContext, named: Sequence[str]) -> frozenset[str]:
+    """What a save of a bot that names ``named`` is judged by: the apps of the daemon's start are waited for (item
+    4260) only when a name is not here yet, so that such a save is not refused."""
+    if set(current_tool_names(named)) - _known(ctx) - set(ACTION_GRANTS):
+        await ctx.runtime.mcp.ready()
+    return _known(ctx)
+
+
 async def _team_view(store: Store) -> TeamView:
     """Today's messages between agents, oldest first."""
     return TeamView(messages=await team_messages(store, await store.team_runs(local_day_start(time.time(), 0))))
@@ -326,6 +334,7 @@ def _add_team_routes(router: APIRouter, ctx: ServerContext) -> None:
     @router.get("/tools")
     async def list_tools() -> list[str]:
         """The names of the tools an agent may be given, in alphabetical order."""
+        await ctx.runtime.mcp.ready()  # a list to pick from without the apps would mislead (item 4260)
         return _tool_names(ctx)
 
     @router.get("/agents")
@@ -463,11 +472,12 @@ async def _created_agent(ctx: ServerContext, request: AgentRequest) -> AgentReco
     refusal: str | None = name_refusal(request.name, [agent.name for agent in await store.list_agents()])
     if refusal is not None:
         raise InvalidValueError(refusal, {"name": request.name})
-    return await _saved_agent(store, _checked(request, _known(ctx)))
+    return await _saved_agent(store, _checked(request, await _known_for(ctx, request.tools or ())))
 
 
 async def _written_instructions(ctx: ServerContext, request: BotInstructionsRequest) -> WrittenInstructions:
     """A new bot's instructions written from the owner's brief, nothing saved (item 3388, slice 2)."""
+    await ctx.runtime.mcp.ready()  # the writer is told what each action does (item 4260)
     known_tools: frozenset[str] = _known(ctx)
     unknown: list[str] = sorted(set(request.tools or ()) - known_tools)
     if unknown:
@@ -570,7 +580,8 @@ async def _used_team(ctx: ServerContext, team_id: str) -> TeamUse:
     for template in (find_template(member) for member in chosen.members):
         have: AgentRecord | None = find_agent(agents, template.name)
         if have is None:
-            to_make.append(_checked(_template_request(template), _known(ctx)))
+            wanted: AgentRequest = _template_request(template)
+            to_make.append(_checked(wanted, await _known_for(ctx, wanted.tools or ())))
         else:
             have_them.append(have)
     made: list[AgentRecord] = [await _saved_agent(store, request) for request in to_make]
@@ -725,7 +736,7 @@ def agents_router(ctx: ServerContext) -> APIRouter:
     async def update_agent(agent_id: str, request: AgentRequest) -> AgentRecord:
         if agent_id == DOT_AGENT_ID:
             raise InvalidValueError("Dot is not an agent to change", {"agent_id": agent_id})
-        checked: AgentRequest = _checked(request, _known(ctx))
+        checked: AgentRequest = _checked(request, await _known_for(ctx, request.tools or ()))
         saved: AgentRecord = await store.get_agent(agent_id)
         # A name that is taken is refused, a bot's own name (in any case) and the name of a duplicate kept from before
         # item 2717 are not: such a bot loads and is changed as any, and is told to take another name when it renames.

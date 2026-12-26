@@ -135,11 +135,17 @@ struct BubbleStamp: View {
     let seen: Color
     /// The ticks grow with the smallest role's text style.
     @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+    @Environment(\.textFace) private var face: TextFace
+
+    /// The micro role is 11 pt at Large, the system's caption2 size. Keep the area's face and let the style scale.
+    static func clockFont(face: TextFace) -> Font {
+        .system(.caption2, design: typeRoleDesign(.micro, face: face))
+    }
 
     var body: some View {
         HStack(spacing: Space.xxs) {
             if let clock = stamp.clock {
-                Text(verbatim: clock).textRole(.micro).tabularNumbers()
+                Text(verbatim: clock).font(Self.clockFont(face: face)).tabularNumbers()
             }
             if let ticks = stamp.ticks {
                 mark(ticks)

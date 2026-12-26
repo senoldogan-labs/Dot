@@ -684,15 +684,22 @@ already said how it ended, which is then kept. A whole event with bad JSON is a 
   6,000; the older ones counted, not paraphrased) and the newest messages whole, a call with its results, within
   `seed_tail_tokens` (25,000): about 80,000 tokens with Claude Code's own part, against the 774,000 a session reached
   on 2026-12-03. The note is written again only once the messages after it pass `summary_rewrite_tokens` (40,000), so a
-  renewal until then begins as the last one did; Dot writes a `claude_code_session_renewed` event. A note
+  renewal until then begins as the last one did; Dot writes a `claude_code_session_renewed` event. The note is written
+  in the background once the run that made the session that long has answered, so your next message finds it ready (item
+  4275). A message that comes sooner waits for the one being written; after a run that was stopped, or one of a `dotx`
+  command, the note is written as your message comes. A note
   that cannot be written after three tries fails the run's start, saying why, and the session stays for the next
   message: neither the long session nor one with less of the chat stands in for it. The note keeps the mark of what it
-  read: a renewed session that holds the words of a tainted run, or of any run of the chat that read such content,
+  read. Whatever a new session is told of the chat, the note, your own words and the newest messages, is masked with every
+  key Dot holds then, also one you saved since (item 4287). A renewed session that holds the words of a tainted
+  run, or of any run of the chat that read such content,
   starts a run that is not your own message tainted. `renew_tokens = 0` turns renewal off. A run whose session grows
   within it to `[providers.claude_code] run_ceiling_tokens` (250,000) goes on in a new session (item 2634): when a step
   begins reading that many tokens, with no call of Dot's tools at work, Dot ends the program before the step writes a
   word and starts it again, told the same kind of note (of the chat before the run and the run's own calls and results
-  so far), your own words, the newest messages, the run's plan, the acts no call has shown held yet and the run's first
+  so far; it is begun 20,000 tokens before that step, while the run works on, so that the run seldom stands still for
+  it, and it ends with a run that needs none, item 4290), your own words, the newest messages (all that came after a
+  note begun before, up to `summary_rewrite_tokens`, whole), the run's plan, the acts no call has shown held yet and the run's first
   message whole. The dropped step's input counts to the run's tokens. The run's plan, its record of calls (what its
   finish is checked against) and its trust stay the run's own: a move neither marks it untrusted nor clears a mark,
   and the note keeps the mark as above. The chat keeps that note for its next renewal, as covering the chat up to the

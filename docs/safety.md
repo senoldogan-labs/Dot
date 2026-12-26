@@ -435,7 +435,8 @@ yolo and free mode are what keep runs off those files.
    modifier) or a line break typed in a text field (a number field too, and Enter on a checkbox or a radio button of a
    form) by the field's name and by the buttons near it that it may press (item 682): those of every level up to the
    form it is in, else up to three levels up, as a chat's Send sits beside its box and a form's Pay a level above a
-   button beside the field. Enter or a line break that names no field goes where the batch last put the focus (a fill, a
+   button beside the field. A step in a frame the last view left out is
+   judged by that frame, read for it (item 4284). Enter or a line break that names no field goes where the batch last put the focus (a fill, a
    click) and is judged there; where the batch named none, or a Tab moved the focus since, it sends what is not known
    and asks as a send. A field whose surroundings show no button is judged by its name alone. In a Mac app a
    heading, a group, a picture and a text, which no click presses by nature, count as paying when their words read as a
@@ -697,10 +698,11 @@ them, and a step whose element no longer has the role and name the card showed, 
 there, saying what the element was approved as and what it reads now, so a page that swapped "Cancel" for "Delete
 account" while the card waited takes no click. The element a drag drops onto is checked the same; a step at a pixel
 (`click_at`, `drag_at`) names no element and is not, nor a key that goes where the focus is. This holds in `supervised`,
-`ask` and `auto`. A batch the policy let through without a card, every batch of a `yolo` run and every batch while free
-mode is on (a payment you said yes to there too) act as before, on whatever the element says by then, so a page whose
-label changes by itself ("Add to cart" to "Added") drops no step there. A page too heavy to be read again within the
-browser's action time stops such a step the same way.
+`ask` and `auto`, and for a payment you said yes to in every mode. A batch the policy let through without a card, every
+other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by
+then, so a page whose label changes by itself ("Add to cart" to "Added") drops no step there. A page too heavy to be
+read again within the browser's action time stops such a step the same way. Beside a frame that keeps reloading the
+page is read in a second, and one too heavy for that may take twice the action time (item 4273).
 
 A process ended is destructive (item 2193), so no preset but the aggressive one lets a `kill` of one pid go unasked;
 `killall` and `pkill` name their targets and reach every process of that name, no work of the run's among them (Dot's
@@ -1941,7 +1943,8 @@ event and approval.
   schedule, which has no next time, waits and fires once the stop is released); a run that a schedule was starting
   when the file appeared ends as an
   emergency stop as soon as it exists; the scheduled look for plugins (one under way ends at its next plugin and stores nothing, items 711 and 712), nor the daily look at Dot's own record (one under way is cancelled; [Problems](repair.md), item 921), nor the hourly pass over the
-  notes without a kind (one under way is cancelled, and what it recorded stays; item 1975)
+  notes without a kind (one under way is cancelled, and what it recorded stays; item 1975), nor a long chat's note ahead
+  of its next message (one being written is ended by **Stop everything**; item 4275)
 - while the `STOP` file exists, no watcher looks (a stop engaged while one looks keeps the next from looking and the
   one at work from starting a run, item 683), and **a message on a channel** (iMessage, [Channels](channels.md),
   item 611) starts no run and is not queued either: a message queued starts its run when the one at work ends, stop or
@@ -1983,10 +1986,11 @@ event and approval.
 > case and without the version a shell or an interpreter carries in its name (`RM -rf`, `SUDO` and `CURL … | SH` run the
 > commands of the lower-case names on this Mac's file system, item 538; `perl5.34` is `perl`), and treats what it cannot
 > read (a command named by a substitution or a pattern, `eval` of one, a setting of git it does not know, a line it
-> cannot parse, a C shell's line, `csh` and `tcsh`) as a destructive step outside the workspace, which every preset asks
-> about. How it reads is checked against zsh itself: a test runs the lines that fooled it before in a real zsh whose
-> only programs are recorders, and every recorded delete outside the workspace or read of a protected file must be a
-> line a preset asks about (items 1250, 4073).
+> cannot parse, a C shell's line, `csh` and `tcsh`, what a shell is given on its standard input that the line does
+> not show and does not name as a file, such as another program's output, item 4249) as a destructive step outside the
+> workspace, which every preset asks about. How it reads is checked against zsh itself: a test runs the lines that
+> fooled it before in a real zsh whose only programs are recorders, and every recorded delete outside the workspace
+> or read of a protected file must be a line a preset asks about (items 1250, 4073).
 > A line longer than 16,384 characters is not read outside yolo and free mode (item 2648): the guard's time grows
 > faster than a line's length on some shapes, so `shell`, `terminal_open`, a `terminal_send` whose submitted line is
 > longer (with what earlier calls typed on it), `wait_until`, a command schedule and `applescript` (whose shell lines

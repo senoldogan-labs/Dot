@@ -2,7 +2,8 @@
 A server added on Settings › Connect apps joins while Dot runs, and one removed there leaves (item 279)."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,9 @@ from dotagent.tools.schema import flatten_json_schema
 log = get_logger(__name__)
 
 _SHOWN_TOOL_NAMES: int = 60
+# The most Dot's end waits for its connected servers together before it stops without them (item 4291): longer than one
+# may take (``_STOP_GRACE_S`` and ``_GIVE_UP_S`` of :mod:`dotagent.mcp.connection`), well inside launchd's 30 s.
+_CLOSE_S: float = 15.0
 
 
 @dataclass(frozen=True)
@@ -209,7 +213,8 @@ class McpHub:
     server connected or removed while Dot runs (:meth:`connect`, :meth:`disconnect`) changes the tools of the runs
     that start after; a run keeps those it started with. What each server said of itself when it connected is kept
     (``instructions``), so that the instructions of a run can say what a server is for without reaching it
-    (:meth:`purposes`, item 659)."""
+    (:meth:`purposes`, item 659). The daemon hands its hub out before the servers are reached
+    (:func:`opening_hub`, item 4260): what needs them waits in :meth:`ready`."""
 
     def __init__(
         self,
@@ -233,6 +238,46 @@ class McpHub:
         # confined profile while [shell] sandbox is on, else none; a run's call names its own.
         self._sandbox: Sandbox = sandbox if sandbox is not None else UNSANDBOXED
         self._changing: asyncio.Lock = asyncio.Lock()
+        # The connecting of the start's servers (:meth:`open_behind`); ``None`` for a hub made whole.
+        self._opening: asyncio.Task[None] | None = None
+        self._closed: bool = False
+        # When they were taken in: 0 for a hub made whole, which no run was asked of before.
+        self.stood_at: float = 0.0
+
+    def open_behind(self, configs: Sequence[McpServerConfig], joined: Callable[["McpHub"], None]) -> None:
+        """Start the enabled servers of ``configs`` in a task of its own, as :func:`open_hub` does, and take them in
+        all at once, in their order, so that a run's tools never depend on which answered first; ``joined`` is then
+        called with the hub, before anyone who waits in :meth:`ready` goes on."""
+
+        async def take() -> None:
+            try:
+                opened: McpHub = await open_hub(configs, self._login_env, sandbox=self._sandbox)
+                self._connections = opened._connections
+                self._instructions = opened._instructions
+                self.tools, self.failures, self.omitted = opened.tools, opened.failures, opened.omitted
+                joined(self)
+                self.stood_at = time.time()
+            except BaseException as error:
+                if not self._closed:
+                    log.error("mcp_start_failed", error=repr(error))
+                raise
+
+        self._opening = asyncio.create_task(take(), name="mcp-start")
+
+    async def ready(self) -> None:
+        """Wait until every server of the start is connected or left out; at once, with no turn of the loop, once they
+        are. A waiter that is cancelled (a run stopped) leaves the servers connecting. ``McpError`` when the start as a
+        whole failed: nothing then works without their tools in silence."""
+        if self._opening is None:
+            return
+        if not self._opening.done():
+            await asyncio.wait({self._opening})
+        if self._opening.cancelled() or self._opening.exception() is not None:
+            raise McpError("the MCP servers did not start; Dot starts again", {"servers": list(self._configs)})
+
+    def starting(self) -> tuple[str, ...]:
+        """The names of the servers of the start that are still connecting."""
+        return () if self._opening is None or self._opening.done() else tuple(self._configs)
 
     @property
     def sandbox(self) -> Sandbox:
@@ -252,6 +297,7 @@ class McpHub:
     async def get_prompt(self, server: str, name: str, arguments: dict[str, str]) -> GetPromptResult:
         """A prompt the server lists, filled with ``arguments``, from the session of :attr:`sandbox`: the owner asks for
         it to edit in the composer, outside any run."""
+        await self.ready()
         connection: McpConnection | None = self._connections.get(server)
         if connection is None:
             raise McpError("the MCP server is not connected", {"server": server})
@@ -330,7 +376,8 @@ class McpHub:
     async def connect(self, config: McpServerConfig) -> tuple[McpTool, ...]:
         """Connect ``config`` as runs connect to it, in the place of a server of the same name, and return the tools the
         model gets from it, its first session in :attr:`sandbox`. One that cannot be connected raises, and the hub stays
-        as it was."""
+        as it was. A change waits for the servers of the start, which would otherwise be taken in over it."""
+        await self.ready()
         async with self._changing:
             done: _Connected = await _connect_kept(config, self._login_env, self._sandbox)
             previous: McpConnection | None = self._connections.pop(config.name, None)
@@ -348,7 +395,9 @@ class McpHub:
         return done.tools
 
     async def disconnect(self, server: str) -> None:
-        """Take the server ``server`` out, with its tools; nothing happens for one that is not here."""
+        """Take the server ``server`` out, with its tools; nothing happens for one that is not here. It waits for the
+        servers of the start, as :meth:`connect` does."""
+        await self.ready()
         async with self._changing:
             connection: McpConnection | None = self._connections.pop(server, None)
             self._configs.pop(server, None)
@@ -360,7 +409,22 @@ class McpHub:
             await connection.close()
 
     async def close(self) -> None:
-        await asyncio.gather(*(connection.close() for connection in self._connections.values()))
+        """End every connected server, and the connecting of the start; one that hangs is given up on within a few
+        seconds, so that what closes after the servers still closes (item 4291). Never raises."""
+        self._closed = True
+        closing: asyncio.Task[None] = asyncio.create_task(self._close_all())
+        await asyncio.wait({closing}, timeout=_CLOSE_S)
+        if not closing.done():
+            # Waited, not timed out: a server that ignores being cancelled would hold a timeout open too.
+            log.warning("mcp_close_given_up", servers=list(self._connections))
+            closing.cancel()
+
+    async def _close_all(self) -> None:
+        if self._opening is not None:
+            # Still connecting: every server of the start is stopped (:func:`open_hub`).
+            self._opening.cancel()
+            await asyncio.wait({self._opening})
+        await asyncio.gather(*(connection.close() for connection in self._connections.values()), return_exceptions=True)
 
 
 def _failure(config: McpServerConfig, error: Exception) -> McpFailure:
@@ -376,6 +440,17 @@ def _failure(config: McpServerConfig, error: Exception) -> McpFailure:
     log.error("mcp_server_crashed", server=config.name, exc_info=error)
     words: str = redact_known(f"{type(error).__name__}: {error}", known_secrets(filled=True))
     return McpFailure(server=config.name, error=words, detail={}, log=log_file)
+
+
+async def _close_all(done: Sequence[_Connected]) -> None:
+    """Close the servers that had connected, giving up on any that hangs (item 4291)."""
+    closing: asyncio.Future[list[BaseException | None]] = asyncio.gather(
+        *(item.connection.close() for item in done), return_exceptions=True
+    )
+    await asyncio.wait({closing}, timeout=_CLOSE_S)
+    if not closing.done():
+        log.warning("mcp_close_given_up", servers=[item.connection.name for item in done])
+        closing.cancel()
 
 
 async def open_hub(
@@ -398,7 +473,7 @@ async def open_hub(
         finished: list[_Connected] = [
             task.result() for task in tasks if task.done() and not task.cancelled() and task.exception() is None
         ]
-        await asyncio.gather(*(done.connection.close() for done in finished), return_exceptions=True)
+        await _close_all(finished)
         raise
     connected: dict[str, _Connected] = {
         config.name: outcome
@@ -409,7 +484,7 @@ async def open_hub(
         outcome for outcome in outcomes if isinstance(outcome, BaseException) and not isinstance(outcome, Exception)
     ]
     if interrupted:
-        await asyncio.gather(*(done.connection.close() for done in connected.values()))
+        await _close_all(list(connected.values()))
         raise interrupted[0]
     failures: tuple[McpFailure, ...] = tuple(
         _failure(config, outcome)
@@ -428,6 +503,20 @@ async def open_hub(
         omitted,
         sandbox=active,
     )
+
+
+def opening_hub(
+    configs: Sequence[McpServerConfig],
+    login_env: Mapping[str, str],
+    sandbox: Sandbox,
+    joined: Callable[[McpHub], None],
+) -> McpHub:
+    """A hub that already knows the enabled servers of ``configs`` and connects them behind the caller
+    (:meth:`McpHub.open_behind`), so that the daemon serves meanwhile (item 4260)."""
+    enabled: dict[str, McpServerConfig] = {config.name: config for config in configs if config.enabled}
+    hub: McpHub = McpHub({}, (), (), enabled, login_env, {}, sandbox=sandbox)
+    hub.open_behind(configs, joined)
+    return hub
 
 
 async def _inspect(config: McpServerConfig, login_env: Mapping[str, str], sandbox: Sandbox) -> ServerReport:

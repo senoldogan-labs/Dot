@@ -229,10 +229,10 @@ payment (item 2140, below), so a call of one named otherwise would stop for you 
 it acts. The try that adds a server
 started on this Mac gives it five minutes to start (`FIRST_START_S`), as `npx` and `uvx` fetch its package then, which
 took from 52 seconds to more than five minutes on a cold cache; the server kept starts within its own
-`startup_timeout_s`, as a start of the daemon waits for every server, and finds the package in the cache. `uv run pytest
-tests/smoke/test_catalogue_reachable.py -m internet` checks the whole catalogue again by read-only requests: a server
-that signs in answers 401 and its authorization server registers a client without a secret with PKCE, one open to all
-answers, and a package is on its registry, not deprecated.
+`startup_timeout_s`, as after a start of the daemon no run works before every server is ready or left out, and finds
+the package in the cache. `uv run pytest tests/smoke/test_catalogue_reachable.py -m internet` checks the whole
+catalogue again by read-only requests: a server that signs in answers 401 and its authorization server registers a
+client without a secret with PKCE, one open to all answers, and a package is on its registry, not deprecated.
 
 **The version of a server started on this Mac is pinned** (item 695). `npx` and `uvx` run the newest release of a
 package at each start, with your rights and the keys the server is given, so a release that is compromised or broken
@@ -348,8 +348,8 @@ The ways a service connects:
   when its server answers the first request without a token and asks for one only when a tool is called, as Clerk's
   does (item 3490: the answer is taken as the 401 the MCP library signs in on; a server added by its address is signed in
   to when it asks), and Heroku's sign-in page is sent without the `prompt=consent` it refuses. A service's button says
-  **Connect**, **Connecting** while Dot adds or tries the server, and **Authorize** once the server's sign-in ran out
-  and it was left out (item 2460).
+  **Connect**, **Connecting** while Dot adds or tries the server or still reaches it after a start (item 4260), and
+  **Authorize** once the server's sign-in ran out and it was left out (item 2460).
 
   <a id="connect-from-the-phone"></a>
   From the phone (items 2459 and 4010), from Connect apps, a service of the list reached at its address is added too,

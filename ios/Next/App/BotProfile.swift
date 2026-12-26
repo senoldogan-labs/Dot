@@ -292,7 +292,7 @@ struct BotProfile: View {
 
     private func loadSchedules() async {
         guard let fresh: Loadable<[ScheduleView]> = await $scheduleReads.newest({
-            await model.read { api throws(DaemonRequestError) in try await api.schedules() }
+            await model.read { api throws(DaemonRequestError) in try await api.schedules(agent: botId) }
         }) else { return }
         schedules = fresh
     }

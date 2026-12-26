@@ -1033,6 +1033,10 @@ struct ChatRow: View {
         Circle().fill(Tone.action).frame(width: 12, height: 12).accessibilityHidden(true)
     }
 
+    /// At the accessibility sizes a row of Home shows its words whole (item 4268), one of a list two lines of them.
+    private var growsWhole: Bool { onHome && dynamicTypeSize.isAccessibilitySize }
+    private var rowLineLimit: Int? { growsWhole ? nil : dynamicTypeSize.isAccessibilitySize ? 2 : 1 }
+
     var body: some View {
         let row: ListRowMetrics = density.metrics
         // The one quiet sign of words waiting in the chat (item 3578), recovered ones among them.
@@ -1055,7 +1059,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: onHome ? 2 : Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
                         .accessibilityIdentifier(dynamicTypeSize.isAccessibilitySize ? "chats.wrappedTitle" : "chats.oneLineTitle")
                     Spacer(minLength: Space.xs)
                     if !dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
@@ -1063,21 +1067,22 @@ struct ChatRow: View {
                 if let waitingWords {
                     HStack(spacing: Space.xs) {
                         Text(waitingWords).textRole(.footnote).foregroundStyle(Tone.warn)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
                         Spacer(minLength: Space.xs)
                         waitingDot
                     }
                 } else if let draftLine {
+                    // The owner's own unsent words, which may be pages: the row shows how they begin.
                     Text(draftLine).textRole(.footnote).foregroundStyle(Tone.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 } else if let outcome = chat.outcome {
                     (Text(outcome.word).fontWeight(.semibold).foregroundStyle(outcome.tone.color)
                         + Text(chat.preview.isEmpty ? "" : " · " + chat.preview).foregroundStyle(Tone.secondary))
-                        .textRole(.footnote).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .textRole(.footnote).lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
                 } else if chat.state != .rest || !chat.preview.isEmpty {
-                    RowStateLine(
-                        state: chat.state, preview: chat.preview,
-                        lineLimit: dynamicTypeSize.isAccessibilitySize ? (onHome ? 3 : 2) : 1)
+                    RowStateLine(state: chat.state, preview: chat.preview, lineLimit: rowLineLimit)
+                        .textRole(.footnote)
+                        .fixedSize(horizontal: false, vertical: growsWhole)
                 }
                 if dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
             }
@@ -1296,7 +1301,7 @@ struct BotNewChat: View {
         .background(Tone.ground)
         .navigationTitle(team?.record.name ?? (botChat == nil ? bot?.record.name ?? "" : ""))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if let botChat { BotHeader(chat: botChat, alive: false, find: nil, panels: nil, call: nil, sendResult: nil, mascot: mascotHead, atWork: nil) } }
+        .modifier(EmptyBotHeader(chat: botChat, mascot: mascotHead))
         .toolbarBackground(.hidden, for: .navigationBar)
         .task { await model.loadModels() }
         .task { await model.loadPalette() }

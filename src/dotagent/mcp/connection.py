@@ -83,7 +83,11 @@ else:
 log = get_logger(__name__)
 
 _MAX_LIST_PAGES: int = 20
+# How long a server is given to end when asked, and then, cancelled, to finish ending, before Dot gives up on it and
+# stops without it (item 4291). A process that ignores its closed input and a term signal is killed after some 4.3 s,
+# by the client that started it; cancelled again before that, the client leaves it running and waits for it for good.
 _STOP_GRACE_S: float = 8.0
+_GIVE_UP_S: float = 6.0
 _LOG_ROTATE_BYTES: int = 2_000_000
 _TAIL_BYTES: int = 1500
 _SHOWN_CAUSE_CHARS: int = 300
@@ -254,14 +258,26 @@ def _report_teardown(owner: asyncio.Task[None], config: McpServerConfig) -> None
         log.warning("mcp_server_teardown_failed", server=config.name, error=truncate_middle(words, _SHOWN_CAUSE_CHARS))
 
 
+async def _cut(owner: asyncio.Task[None], config: McpServerConfig) -> None:
+    """Cancel ``owner`` and wait a little for it to end; a server still not ended is given up on and left, so that
+    Dot's own end is never held by one that hangs (item 4291)."""
+    owner.cancel()
+    await asyncio.wait({owner}, timeout=_GIVE_UP_S)
+    if owner.done():
+        _report_teardown(owner, config)
+        return
+    log.warning("mcp_server_given_up", server=config.name)
+    owner.add_done_callback(lambda done: _report_teardown(done, config))
+
+
 async def _release(live: _Live, config: McpServerConfig) -> None:
-    """Ask the owner task to leave the session, which ends the server; cancel the task if it does not finish."""
+    """Ask the owner task to leave the session, which ends the server; cancel it if it does not finish."""
     live.stop.set()
     await asyncio.wait({live.owner}, timeout=_STOP_GRACE_S)
-    if not live.owner.done():
-        live.owner.cancel()
-        await asyncio.wait({live.owner})
-    _report_teardown(live.owner, config)
+    if live.owner.done():
+        _report_teardown(live.owner, config)
+        return
+    await _cut(live.owner, config)
 
 
 def _declared_hints(tool: Tool) -> ToolHints:
@@ -470,16 +486,13 @@ class McpConnection:
         except BaseException:
             # A call cancelled while its server starts (a stop, a tool's time) takes the server down with it: kept
             # nowhere, it would run until the daemon ends (the review of every module).
-            owner.cancel()
-            await asyncio.wait({owner})
+            await _cut(owner, self._config)
             raise
         if slot.client is not None:
             log.info("mcp_server_started", server=self.name, protocol=slot.client.protocol_version)
             return _Live(client=slot.client, owner=owner, stop=slot.stop, broken=False, answered_at=time.monotonic())
         if not owner.done():
-            owner.cancel()
-            await asyncio.wait({owner})
-            _report_teardown(owner, self._config)
+            await _cut(owner, self._config)
             raise McpError(
                 "the MCP server did not answer in time",
                 {
@@ -763,5 +776,4 @@ class McpConnection:
             lives: list[_Live] = list(self._lives.values())
             self._lives.clear()
             self._instructions = None
-        for live in lives:
-            await _release(live, self._config)
+        await asyncio.gather(*(_release(live, self._config) for live in lives))

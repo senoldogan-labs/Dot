@@ -19,18 +19,18 @@ func rowStateWords(_ state: RowState) -> String? {
 struct RowStateLine: View {
     let state: RowState
     let preview: String
-    let lineLimit: Int
+    let lineLimit: Int?
 
     var body: some View {
         switch state {
         case .needsYou:
-            Text(rowStateWords(state) ?? "").textRole(.footnote).fontWeight(.semibold).foregroundStyle(Tone.action).lineLimit(lineLimit)
+            Text(rowStateWords(state) ?? "").fontWeight(.semibold).foregroundStyle(Tone.action).lineLimit(lineLimit)
         case .working, .waitingOnHelpers:
-            Text((rowStateWords(state) ?? "") + "…").textRole(.footnote).lineLimit(lineLimit).modifier(Shimmer())
+            Text((rowStateWords(state) ?? "") + "…").lineLimit(lineLimit).modifier(Shimmer())
         case .waiting:
-            Text(rowStateWords(state) ?? "").textRole(.footnote).foregroundStyle(Tone.tertiary).lineLimit(lineLimit)
+            Text(rowStateWords(state) ?? "").foregroundStyle(Tone.tertiary).lineLimit(lineLimit)
         case .rest:
-            Text(preview).textRole(.footnote).foregroundStyle(Tone.secondary).lineLimit(lineLimit)
+            Text(preview).foregroundStyle(Tone.secondary).lineLimit(lineLimit)
         }
     }
 }

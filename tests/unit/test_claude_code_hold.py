@@ -66,18 +66,17 @@ async def test_waiting_notes_are_not_heard_and_do_not_drop_the_finish() -> None:
 
 
 async def test_the_owners_word_goes_at_once_and_takes_the_waiting_notes_with_it_in_order() -> None:
-    """A second ✋ is the owner's and goes at once too, the notes still waiting; their word flushes them first."""
+    """A second ✋ waits with the notes (item 4288); the owner's word flushes them first, in order."""
     follow = _follow()
     await _held(follow, "helper one")
     await follow.steer(_input("hold on again", reaction="hold"))
-    assert len(follow.stdin.lines) == 2 and "hold on again" in follow.stdin.lines[1]
-    assert [one.text for one in follow.waiting] == ["helper one"] and follow.quiet.held_since is not None
-    # The program took the second ✋ in: heard stays short of the waiting note all the same.
+    assert len(follow.stdin.lines) == 1 and follow.quiet.held_since is not None
+    assert [one.text for one in follow.waiting] == ["helper one", "hold on again"]
     follow.heard = follow.length
     assert follow.heard_now == 5
     await follow.steer(_input("go on", vouches=True, said="go on"))
     sent: str = "".join(follow.stdin.lines)
-    assert sent.index("helper one") < sent.index("go on") and follow.waiting == []
+    assert sent.index("helper one") < sent.index("hold on again") < sent.index("go on") and follow.waiting == []
     assert follow.quiet.held_since is None and follow.quiet.finished is None and follow.quiet.steered == 1
 
     unheld = _follow()
@@ -169,3 +168,18 @@ async def test_an_asking_reaction_waiting_behind_the_brief_still_reopens_the_wor
     sent: str = "".join(follow.stdin.lines)
     assert sent.index("the brief") < sent.index("do it again") < sent.index("go on as you were")
     assert follow.quiet.finished is None
+
+
+async def test_a_reaction_while_held_waits_and_is_read_when_the_work_goes_on() -> None:
+    """Item 4288: a 👍 or a 👎 under a ✋ starts no turn; it waits with a note of Dot's and goes, in order,
+    when the owner lets the work go on."""
+    follow = _follow()
+    await _held(follow, "helper one")
+    await follow.steer(_input("👍 keep going", reaction="quiet"))
+    await follow.steer(_input("👎 not right", reaction="note"))
+    assert len(follow.stdin.lines) == 1 and follow.quiet.held_since is not None
+    assert [one.text for one in follow.waiting] == ["helper one", "👍 keep going", "👎 not right"]
+    await follow.steer(_input("go on as you were", reaction="release"))
+    sent: str = "".join(follow.stdin.lines)
+    assert sent.index("helper one") < sent.index("keep going") < sent.index("not right")
+    assert sent.index("not right") < sent.index("go on as you were") and follow.waiting == []

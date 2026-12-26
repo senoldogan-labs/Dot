@@ -99,7 +99,7 @@ from dotagent.agent.parking import (
     send_parking,
 )
 from dotagent.agent.phases import hold_reason_for_cutoff, shown_status
-from dotagent.agent.picks import picked_groups, picks_problems
+from dotagent.agent.picks import picked_groups, picks_problems, plugin_group
 from dotagent.agent.plan import EMPTY_PLAN, PLAN_EVENT, PlanPayload, open_steps, plan_event_data, plan_from_event
 from dotagent.agent.playbooks import (
     PlaybookEntry,
@@ -157,10 +157,12 @@ from dotagent.agent.resume import (
     cut_off_by,
     handoff_of,
     held_back,
+    held_by_owner,
     helper_not_resumed,
     helpers_cut_calls,
     identities_of,
     interrupted_calls,
+    interrupted_calls_now,
     origin_short_of_the_owner,
     origin_source,
     read_interrupted_calls,
@@ -2692,7 +2694,8 @@ class RunManager:
         """Whether the chat's newest run holds the helpers' wake (items 1351, 1669, 4066)."""
         store: Store = self._runtime.store
         return (
-            newest.parent_run_id is not None
+            await held_by_owner(store, newest.id)
+            or newest.parent_run_id is not None
             or await plan_limit_resumes.entry_of(store, newest.id) is not None
             or (newest.status != "done" and not await self._wakes_after(newest))
         )
@@ -2954,6 +2957,10 @@ class RunManager:
                 time.time(),
                 self._runtime.config.agent.resume_within_s,
             )
+            if why_not is None and (
+                await held_by_owner(store, old.id) or await held_by_owner(store, entry.parent_run_id)
+            ):
+                why_not = "the owner held it with a ✋, so it waits for them alone (item 4288)"
             if why_not is not None:
                 log.info("helper_not_resumed", run_id=old.id, thread_id=entry.thread_id, why=why_not)
                 return why_not
@@ -5047,7 +5054,7 @@ class RunManager:
         unless :meth:`resumable` allows it; any source may be resumed this way."""
         old: RunRecord = await self._to_resume_by_hand(run_id)
         async with self._taken_plan_resume(old):
-            return await self._resume(old, await interrupted_calls(self._runtime, old), False)
+            return await self._resume(old, await interrupted_calls_now(self._runtime, old), False)
 
     @_enters
     async def resume_on(self, run_id: str, model: str) -> RunRecord:
@@ -5070,7 +5077,7 @@ class RunManager:
                 old.id, plan_limit_resumes.MOVED_TO_MODEL_EVENT, {"model": model, "from_run_id": old.id}, True
             )
             try:
-                return await self._go_on(old, await interrupted_calls(self._runtime, old), False, chosen)
+                return await self._go_on(old, await interrupted_calls_now(self._runtime, old), False, chosen)
             except DotError:
                 # Refused, so nothing moved: the mark is taken back.
                 await self._runtime.bus.emit(
@@ -5139,6 +5146,8 @@ class RunManager:
             return None
         if not resumes_on_start(cut.run, cut.newest_run_id, cut.calls):
             return None
+        if await held_by_owner(self._runtime.store, cut.run.id):
+            return None  # The owner's ✋ stands (item 4288): what they do takes it up, not a start of Dot's.
         return await self._resume(cut.run, cut.calls, True)
 
     async def _read_cut_run(self, run_id: str) -> _CutRun | None:
@@ -5259,6 +5268,8 @@ class RunManager:
             limited, resets_at = plan_limit_of(await store.last_event(run.id, "run_finished"))
             if not limited or resets_at is None or run.parent_run_id is not None:
                 return
+            if await held_by_owner(store, run.id):
+                return  # Held by the owner's hold (item 4288): no going on by itself is promised.
             if await self._moved_to_model(run):
                 return
             count: int | None = await self._plan_resume_count(run)
@@ -5346,6 +5357,8 @@ class RunManager:
             return "the owner stopped the chat"
         if not can_resume(old, await self._newest_run_id(entry.thread_id)):
             return "it is no longer the chat's newest run"
+        if await held_by_owner(self._runtime.store, old.id):
+            return "the owner held it with a ✋ (item 4288)"
         kept = await plan_limit_resumes.entry_of(self._runtime.store, entry.run_id)
         return "the owner cancelled it" if kept is None or kept.dropped else None
 
@@ -5670,14 +5683,15 @@ class RunManager:
     async def emergency_stop(self) -> list[str]:
         """Stop every active run as the owner's emergency stop: each ends with :data:`RESULT_EMERGENCY_STOPPED`; a
         run being stored meanwhile ends so once it is registered (:meth:`_register_run`), one still in its checks does
-        not start, and every queued message is held for the owner (item 3722). The runs of this process end at
-        once; those of the ``dotx`` commands that drive runs in other processes (:meth:`elsewhere_run_ids`) are asked to
-        end so, and their process does within ``ASK_CHECK_S`` (:meth:`_answer_asks`, item 553). Returns the ids of the
-        runs stopped or asked to stop."""
+        not start, every queued message is held for the owner (item 3722), and a chat's note being written ends
+        (item 4275). The runs of this process end at once; those of the ``dotx`` commands that drive runs in other
+        processes (:meth:`elsewhere_run_ids`) are asked to end so, and their process does within ``ASK_CHECK_S``
+        (:meth:`_answer_asks`, item 553). Returns the ids of the runs stopped or asked to stop."""
         self._stops += 1
         active: list[str] = self.active_run_ids()
         for run_id in active:
             self.end_by_emergency_stop(run_id)
+        self._runtime.notes_ahead.stop_all()
         # What a run typed into a terminal and the program has not read yet would be typed after the stop, and what a
         # run left running there would go on (item 683).
         # The runs of other processes are stopped even when closing a terminal fails; that failure is raised after
@@ -6603,7 +6617,7 @@ class RunManager:
         if reason == "stopped":
             return await self._stopped_note(old), None, old.id
         resumption: Resumption = await self._resumption(
-            old, "continued", await interrupted_calls(self._runtime, old), False
+            old, "continued", await interrupted_calls_now(self._runtime, old), False
         )
         return resume_note(old.goal, resumption), resumption, old.id
 
@@ -6611,7 +6625,7 @@ class RunManager:
         """The note in front of the owner's next message for ``old``, a run they stopped: how many steps it took and
         how the calls it was in ended (:func:`dotagent.agent.resume.after_stop_note`), in Dot's own words
         alone."""
-        return after_stop_note(old.steps, await interrupted_calls(self._runtime, old))
+        return after_stop_note(old.steps, await interrupted_calls_now(self._runtime, old))
 
     async def _said_after_end(
         self, thread_id: str | None, source: str, parent_run_id: str | None
@@ -6633,7 +6647,7 @@ class RunManager:
             return None
         if reason == "stopped":
             return await self._stopped_note(old), None, old.id
-        calls: tuple[InterruptedCall, ...] = await interrupted_calls(self._runtime, old)
+        calls: tuple[InterruptedCall, ...] = await interrupted_calls_now(self._runtime, old)
         event: EventRecord | None = await self._runtime.store.last_event(old.id, PLAN_EVENT)
         plan: PlanPayload = EMPTY_PLAN if event is None else plan_from_event(event)
         # Its steps alone: the targets of the old task would be what the goal check holds an answer to another one to.
@@ -7185,11 +7199,14 @@ class RunManager:
             load_skills, runtime.config.skills, runtime.plugins.plugins, playbooks_dir()
         )
         offered: tuple[Skill, ...] = await offered_to_run(runtime.config, catalog, agent_id)
+        # A server still connecting after the daemon's start counts as connected, so that the message is taken; its
+        # run judges the picks again once the servers stand (item 4260).
+        starting: tuple[str, ...] = runtime.mcp.starting()
         problems: list[str] = picks_problems(
             picks,
             mode,
-            frozenset(groups_of(names)),
-            runtime.mcp.connected(),
+            frozenset(groups_of(names)) | frozenset(plugin_group(server) for server in starting),
+            (*runtime.mcp.connected(), *starting),
             [account.address for account in await runtime.accounts.accounts()],
             [skill.name for skill in offered],
             can_ask_user(source, None, approvals),
@@ -7848,6 +7865,14 @@ class RunManager:
     ) -> _DriveEnd:
         """Start ``run`` once it holds a concurrency place, run its harness, and assess the outcomes its end owes."""
         runtime: Runtime = self._runtime
+        # No run works before the MCP servers of the daemon's start stand (item 4260), so that its tools and prompt do
+        # not change under it. Every run passes here; it stays queued meanwhile, and a stop ends the wait at once.
+        await runtime.mcp.ready()
+        if opening.picks.plugins and run.created_at <= runtime.mcp.stood_at:
+            # Its message was taken while they connected: what it picked is judged again, now that they stand.
+            await self._check_picks(
+                opening.picks, run.mode, parse_model_ref(run.model), run.agent_id, run.approvals, run.source
+            )
         if not await runtime.store.set_run_status(run.id, "running"):
             raise RunAlreadyEnded("the run ended before it started", {"run_id": run.id})
         await runtime.bus.emit(
@@ -8279,6 +8304,8 @@ class RunManager:
                 len(await store.open_calls(run.id)),
             ):
                 return False
+            if await held_by_owner(store, run.id):
+                return False  # Held by the owner's ✋ when it ended (item 4288): no try of its own.
             retried: RunRecord = await self._resume(ended_run, await interrupted_calls(self._runtime, ended_run), True)
         except DotError as exc:
             log.warning("transient_retry_not_started", run_id=run.id, error=exc.message, context=exc.context)
@@ -8692,6 +8719,15 @@ class RunManager:
             raise ValueError(f"the command of session {session.id} has not ended")
         await self._tell_ended_commands(thread_id)
 
+    async def _wake_guarded(self, thread_id: str, newest: RunRecord) -> bool:
+        """Whether a wake in ``thread_id`` waits: its queue holds or waits, or its newest run is held (4288)."""
+        store: Store = self._runtime.store
+        return (
+            await store.queue_held(thread_id)
+            or bool(await store.list_queued(thread_id))
+            or await held_by_owner(store, newest.id)
+        )
+
     @_enters
     async def _tell_ended_commands(self, thread_id: str) -> None:
         """Start the run that tells a chat that its commands in the background ended, with the chat's choices and agent
@@ -8724,7 +8760,7 @@ class RunManager:
             # not this news.
             if newest.status != "done":
                 return
-            if await store.queue_held(thread_id) or await store.list_queued(thread_id):
+            if await self._wake_guarded(thread_id, newest):
                 return
             choices: ChatChoices = await self._choices_of(thread_id, newest)
             # A kept level the model does not offer is not asked for, as the composer does not ask it (item 116).
@@ -8790,7 +8826,7 @@ class RunManager:
             newest: RunRecord = runs[0]
             if newest.status != "done" or newest.parent_run_id is not None:
                 return None
-            if await store.queue_held(thread_id) or await store.list_queued(thread_id):
+            if await self._wake_guarded(thread_id, newest):
                 return None
             choices: ChatChoices = await self._choices_of(thread_id, newest)
             info: ModelInfo = await self._runtime.router.model_info(

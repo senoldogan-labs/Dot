@@ -27,7 +27,7 @@ holds a run back, any other is told in the note (item 1854). The calls are read 
 import asyncio
 import re
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Literal
 
 from pydantic import JsonValue
@@ -38,6 +38,7 @@ from dotagent.agent.human_checks import CheckToPass, LeftCheck
 from dotagent.agent.owner_words import said_text
 from dotagent.agent.plan import PlanPayload, plan_lines
 from dotagent.agent.progress import can_ask_user, question_mode
+from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT
 from dotagent.agent.verify import new_facts
 from dotagent.config import ResumeMode
 from dotagent.core.errors import DotError, FailureKind, NotFoundError, PolicyDenied, StoreError
@@ -47,6 +48,7 @@ from dotagent.core.text import truncate_tail
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.desktop.types import DESKTOP_ACT_TOOL
 from dotagent.llm.types import ToolCall
+from dotagent.mcp.naming import PREFIX
 from dotagent.policy.types import READ_ONLY_KINDS, ActionInfo, ActionKind, Flag
 from dotagent.process_groups import GroupKind, GroupRecord
 from dotagent.runtime import Runtime
@@ -362,6 +364,13 @@ def helper_not_resumed(
     if held:
         return f"an interrupted call may already have acted outside Dot ({', '.join(held)}); retrying could repeat it"
     return None
+
+
+async def held_by_owner(store: Store, run_id: str) -> bool:
+    """Whether the owner's ✋ on ``run_id`` still stands (4288): its newest hold event is the hold, not its
+    end. Kept only as events, so a run cut off while held reads as held still."""
+    events: list[EventRecord] = await store.events_of_kinds(run_id, (HOLD_EVENT, HOLD_ENDED_EVENT), 1)
+    return bool(events) and events[0].kind == HOLD_EVENT
 
 
 def can_resume(run: RunRecord, newest_run_id: str | None) -> bool:
@@ -738,7 +747,31 @@ async def interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[Interrupt
     return calls
 
 
+async def interrupted_calls_now(runtime: Runtime, run: RunRecord) -> tuple[InterruptedCall, ...]:
+    """:func:`interrupted_calls` for what the owner starts, a message or a resume by hand, which is taken at once: a
+    call of an MCP server that still connects after the daemon's start (item 4260) has no known kind, so the note in
+    front of the run tells of it as one that may have acted."""
+
+    async def as_they_stand() -> None:
+        return None
+
+    calls, _ = await _read_calls(runtime, run, as_they_stand)
+    return calls
+
+
 async def read_interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[tuple[InterruptedCall, ...], bool]:
+    """:func:`_read_calls` for the choice whether ``run`` goes on by itself, which its calls' kinds decide: a call of an
+    MCP server waits until those of the daemon's start stand (item 4260)."""
+
+    async def servers_stand() -> None:
+        await runtime.mcp.ready()
+
+    return await _read_calls(runtime, run, servers_stand)
+
+
+async def _read_calls(
+    runtime: Runtime, run: RunRecord, servers_stand: Callable[[], Awaitable[None]]
+) -> tuple[tuple[InterruptedCall, ...], bool]:
     """The calls ``run`` was in when it was cut off, and whether a previous restart already held it.
     Each call is told with how it ended and its policy kind; empty when it was in none.
     First the calls of its last step without a result at the end of the thread: those that had not ended when a stop
@@ -769,6 +802,9 @@ async def read_interrupted_calls(runtime: Runtime, run: RunRecord) -> tuple[tupl
     in_step: set[str] = {call.id for call in calls} & started
     context: ToolContext = _judging(runtime, run)
     opened: list[EventRecord] = await store.open_calls(run.id)
+    cut_tools: list[str] = [call.name for call in calls] + [str(event.data.get("tool")) for event in opened]
+    if any(name.startswith(PREFIX) for name in cut_tools):
+        await servers_stand()
     helper_calls: list[InterruptedCall] = []
     held = False
     if cut_off_by(run) is not None:

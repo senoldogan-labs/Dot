@@ -24,6 +24,23 @@ final class AnswerBubbleTests: XCTestCase {
         }
     }
 
+    func testTheClockKeepsTheMicroRoleSizeAndFace() throws {
+        let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: nil)
+        let word: String = try XCTUnwrap(stamp.clock)
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3] {
+            for face in TextFace.allCases {
+                let old: CGSize = measured(
+                    Text(verbatim: word).textRole(.micro).tabularNumbers().fixedSize()
+                        .environment(\.textFace, face), width: rowWidth, size: size)
+                let clock: CGSize = measured(
+                    BubbleStamp(stamp: stamp, quiet: .primary, seen: .primary).environment(\.textFace, face),
+                    width: rowWidth, size: size)
+                XCTAssertEqual(clock.width, old.width, accuracy: 1, "\(size), \(face): clock width")
+                XCTAssertEqual(clock.height, old.height, accuracy: 1, "\(size), \(face): clock height")
+            }
+        }
+    }
+
     func testYourTicksShareTheLastLineWhileThereIsRoomAndNeverCoverTheWords() {
         let stamp: MessageStamp = MessageStamp(time: 1_796_229_800, ticks: .seen)
         let line: CGFloat = TypeRole.body.scaled(at: .large).lineHeight

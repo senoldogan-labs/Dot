@@ -11,11 +11,14 @@ import re
 import secrets
 import shutil
 import stat
+import sys
 import threading
+from collections import OrderedDict
 from collections.abc import Iterator
+from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, TextIO, cast
 from weakref import WeakValueDictionary
 
 from pydantic import AliasChoices, Field, JsonValue
@@ -56,6 +59,7 @@ from dotagent.tools.context import ToolContext, run_sandbox
 from dotagent.tools.third_party import holds_third_party, lists_third_party, matches_third_party
 from dotagent.tools.write_turn import WriteStopped, WriteTurn, in_write_turn
 from dotagent.undo.journal import JournalTarget, note_change, run_journal
+from dotagent.web.pdf import PdfDocumentLike
 
 _IMAGE_SUFFIXES: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".heic", ".heif"}
@@ -178,7 +182,27 @@ def write_action(
     return ActionInfo(tool=tool, kind="write", risk=risk, summary=summary, target=str(path), flags=flags)
 
 
-def _pdf_text(path: Path, data: bytes) -> str:
+# PDF text kept for the next part of the same file (item 4280), keyed by path, size, mtime in ns and inode.
+_PDF_KEPT_BYTES: int = 32 * 1024 * 1024
+_BREAK_ENDS: str = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+@dataclass(frozen=True)
+class _PdfKept:
+    """The texts of a PDF's first ``read`` of ``pages`` pages, those that have any, with their lines and bytes."""
+
+    pages: int
+    read: int
+    texts: tuple[str, ...]
+    lines: int
+    size: int
+
+
+_PDF_KEPT: OrderedDict[tuple[str, int, int, int], _PdfKept] = OrderedDict()
+_PDF_LOCK: threading.Lock = threading.Lock()
+
+
+def _open_pdf(path: Path, data: bytes) -> PdfDocumentLike:
     # PDFKit is macOS's: loaded when a PDF is read, so the file tools load where it is not (item 1270).
     from Foundation import NSData
     from Quartz import PDFDocument
@@ -186,7 +210,67 @@ def _pdf_text(path: Path, data: bytes) -> str:
     document = PDFDocument.alloc().initWithData_(NSData.dataWithBytes_length_(data, len(data)))
     if document is None:
         raise ToolExecutionError("the PDF could not be opened", {"path": str(path)})
-    return str(document.string() or "")
+    return cast(PdfDocumentLike, document)
+
+
+def _pdf_pool() -> contextlib.AbstractContextManager[object]:
+    """What PDFKit makes while a part is read goes as the part ends: a worker thread has no pool of its own, and each
+    read of a long PDF left megabytes behind."""
+    if sys.platform != "darwin":
+        return contextlib.nullcontext()
+    import objc
+
+    return cast(contextlib.AbstractContextManager[object], objc.autorelease_pool())
+
+
+def _pdf_part(handle: BinaryIO, path: Path, offset: int, limit: int) -> tuple[str, bool]:
+    """The PDF's text from its first page to past the part asked for, and whether that is the whole of it: pages
+    are read one at a time and kept, so the next part reads none again (item 4280). Nothing is held while a file is
+    read, so a PDF on a dead disk holds up no other. Blocking."""
+    status: os.stat_result = os.fstat(handle.fileno())
+    key: tuple[str, int, int, int] = (str(path), status.st_size, status.st_mtime_ns, status.st_ino)
+    want: int = offset + limit + 1  # the line after the part is what says it goes on
+    with _PDF_LOCK:
+        kept: _PdfKept | None = _PDF_KEPT.get(key)
+        if kept is not None:
+            _PDF_KEPT.move_to_end(key)
+    if kept is None or (kept.lines < want and kept.read < kept.pages):
+        with _pdf_pool():
+            kept = _pdf_read_on(_open_pdf(path, _bounded_payload(handle, path)), kept, want)
+        _keep_pdf(key, kept)
+    return "\n".join(kept.texts), kept.read >= kept.pages
+
+
+def _pdf_read_on(document: PdfDocumentLike, kept: _PdfKept | None, want: int) -> _PdfKept:
+    """``kept`` with the pages of ``document`` after it read until it holds ``want`` lines or the document ends."""
+    texts: list[str] = [] if kept is None else list(kept.texts)
+    read, lines, size = (0, 0, 0) if kept is None else (kept.read, kept.lines, kept.size)
+    pages: int = document.pageCount()
+    while lines < want and read < pages:
+        page = document.pageAtIndex_(read)
+        text: str = "" if page is None else str(page.string() or "")  # not the NSString behind it
+        read += 1
+        if not text:
+            continue
+        # The join after a page that ends in a break is a blank line, but for a return, which makes one with it.
+        lines += 1 if texts and texts[-1][-1] in _BREAK_ENDS and texts[-1][-1] != "\r" else 0
+        lines += len(_EXTRACTED_BREAK.findall(text)) + (0 if text[-1] in _BREAK_ENDS else 1)
+        texts.append(text)
+        size += len(text.encode()) + 1
+    return _PdfKept(pages, read, tuple(texts), lines, size)
+
+
+def _keep_pdf(key: tuple[str, int, int, int], kept: _PdfKept) -> None:
+    """Keep ``kept`` for the next part, unless one read meanwhile holds more of the file: ``_PDF_KEPT_BYTES`` at most,
+    the newest kept; one file over that alone is not."""
+    with _PDF_LOCK:
+        there: _PdfKept | None = _PDF_KEPT.pop(key, None)
+        newest: _PdfKept = there if there is not None and there.read > kept.read else kept
+        if newest.size > _PDF_KEPT_BYTES:
+            return
+        _PDF_KEPT[key] = newest
+        while sum(one.size for one in _PDF_KEPT.values()) > _PDF_KEPT_BYTES:
+            _PDF_KEPT.popitem(last=False)
 
 
 def _not_opened(path: Path, error: OSError) -> ToolExecutionError:
@@ -232,9 +316,9 @@ def _opened(path: Path) -> int:
         os.close(folder)
 
 
-def _numbered(lines: Iterator[str], path: Path, offset: int, limit: int, budget: int) -> str:
+def _numbered(lines: Iterator[str], path: Path, offset: int, limit: int, budget: int, more_beyond: bool) -> str:
     """The lines of ``path`` from ``offset`` (1-based), numbered, cut by line count and by character budget, with the
-    offset to go on from."""
+    offset to go on from. ``more_beyond`` says lines follow the ones given, which were not read (item 4280)."""
     shown: list[str] = []
     used: int = 0
     more: bool = False
@@ -246,7 +330,7 @@ def _numbered(lines: Iterator[str], path: Path, offset: int, limit: int, budget:
         shown.append(rendered)
         used += len(rendered) + 1
     else:
-        more = next(lines, None) is not None
+        more = more_beyond or next(lines, None) is not None
     if not shown:
         return f"(empty file or offset {offset} is past the end) {path}"
     last: int = offset + len(shown) - 1
@@ -318,11 +402,11 @@ def _read_held(
         encoded: EncodedImage = encode_image(drawn, max_edge, quality)
         return ok_with_images(f"Image {path.name}: {encoded.source_width}x{encoded.source_height}px", (encoded.image,))
     if suffix == ".pdf":
-        # The text of a PDF is paged by its lines like a text file's, so no part of a long one is out of reach.
-        text: str = _pdf_text(path, _bounded_payload(handle, path))
+        # A PDF is paged by its lines like a text file's; only a part's pages are read (item 4280).
+        text, whole = _pdf_part(handle, path, offset, limit)
         if not text:
             return ok("(the PDF contains no extractable text)")
-        return ok(_numbered(_extracted_lines(text), path, offset, limit, budget))
+        return ok(_numbered(_extracted_lines(text), path, offset, limit, budget, not whole))
     if names_office_file(path.name):
         # A Word, Excel or PowerPoint file reads as its text (dotagent.office), paged by its lines like a PDF's.
         head: bytes = handle.read(8)
@@ -334,13 +418,13 @@ def _read_held(
             written: str = office_text(office, _bounded_payload(handle, path))
             if not written:
                 return ok("(the file holds no text)")
-            return ok(_numbered(_extracted_lines(written), path, offset, limit, budget))
+            return ok(_numbered(_extracted_lines(written), path, offset, limit, budget, False))
     handle.seek(0)
     if b"\0" in handle.read(8192):
         return ok(f"Binary file ({os.fstat(handle.fileno()).st_size} bytes): {path}")
     handle.seek(0)
     text_handle: io.TextIOWrapper = io.TextIOWrapper(handle, encoding="utf-8", errors="replace")
-    return ok(_numbered(_file_lines(text_handle), path, offset, limit, budget))
+    return ok(_numbered(_file_lines(text_handle), path, offset, limit, budget, False))
 
 
 class ReadFileArgs(ToolArgs):

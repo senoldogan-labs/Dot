@@ -474,6 +474,8 @@ first, under Dot's row and above the bot and group rows; **Needs you** keeps its
 ones first (`ios/Next/App/Home.swift`, unit-tested); `waitingCount` (`Sync/Bots.swift`) counts the **Needs you** word,
 the Chats badge and Needs-you section (`ListProjection.needsYou`) by one `needsOwner` rule; the **Unread**
 chip counts `unreadCount`. The rows read `ask` from the list response already read: no new route or launch request.
+At accessibility text sizes, Home's names, what a chat waits for, and its state or preview wrap in full, with the time
+on its own line; a draft of yours shows its first two lines. At other sizes each keeps its one line.
 
 Below Dot's row and the waiting rows, **All** shows the **First steps** card while Dot is fresh (item 3595):
 titles only, a check on a done step, the count done, and **Hide** to put it away for good on this phone. A step
@@ -579,10 +581,13 @@ the bot's header.
    using the time of the last successful contact. Home says it once under its head in every
    filter state (item 3593): the same unreachable words, then what still works and one next step — *Saved chats
    open, and what you write waits here. Check that your Mac is awake and Dot is running.* It waits the same five
-   seconds and goes at once when the link is back. While the link is offline or reconnecting and a read failed
-   because the Mac could not be reached (or something else answered at its address), the line takes Home's failure
-   banner's place at once, keeping one small **Try again**; Diagnose stays in Settings › Devices. Any other failure
-   (a refused key, a server error) keeps the banner and the line stands back, so the two never pile up. Messages and supported queue changes go into a durable outbox and
+   seconds and goes at once when the link is back. While the app is on the screen it waits at most 2 seconds between
+   tries for the first two minutes of an outage, so a Mac that restarted or woke is back within seconds; after that
+   the wait is about 15 seconds at most, as beside a Mac that is off (item 4258). While the link is offline or
+   reconnecting and a read failed because the Mac could not be reached (or something else answered at its address),
+   the line takes Home's failure banner's place at once, keeping one small **Try again**; Diagnose stays in
+   Settings › Devices. Any other failure (a refused key, a server error) keeps the banner and the line stands back, so
+   the two never pile up. Messages and supported queue changes go into a durable outbox and
    send in order when the link returns. A message keeps the same idempotency key across retries. If the Mac says it is
    already sending a message, the phone checks for a receipt instead of posting it again. When a message got no answer,
    one that could not be read or an error, its receipt is asked before it is called not sent; with none to be had, the
@@ -648,7 +653,7 @@ the bot's header.
    (`messageTicks`): a clock while it is on the phone, one tick once the Mac has it, two once the task at work was
    handed it, and two blue ones once the task has read it. A message that arrives after the chat has opened rises
    into the stream; Reduce Motion shows it at once (item 4127). Opening a chat and Load earlier do not animate the
-   rows already held.
+   rows already held. The time follows the chat's text size and face using the system's scalable caption style.
 
    **Icons** (items 3269, 3341 and 3500): Dot Next carries Dot's own solid-duotone monochrome SVG icon set in
    `ios/DotLook/Sources/DotLook/Resources/Icons.xcassets` as template images that preserve their vectors; `DotIcon`
@@ -715,6 +720,9 @@ while a finger is on it. While the chat follows its end, the end also stays put 
 (item 4129): that height is an estimate, which moved by some 20,000 pt seconds after a long chat opened. A long chat
 draws its newest messages and steps first; scrolling up to Load earlier activity draws the older ones the phone holds,
 then reads older turns from the Mac, and Find in chat looks through all of them.
+The phone holds the steps of a chat's newest 20 tasks and of the 40 before them that it has shown (item 4261): an
+older one leaves it as newer ones come, and Load earlier activity reads it from the Mac again, as your message and its
+answer, without its steps.
 Typing in a chat redraws the composer alone, never the conversation (item 2633). The first chat opened after the app
 starts opens as fast as the ones after it: half a second after launch the app makes the chat screen once, unseen (item
 2637).
@@ -837,9 +845,10 @@ say what it waits on; a generic line such as "Working" is ignored and what the w
 address or file, cut to 90 characters from the middle — or **Waiting for a condition** when it names none (item 3559).
 A tap on that line opens what the wait was asked under the line (its command, checks and window, as its row shows it);
 **Details** opens the run inspector, and the X ends a `wait_until` at work (item 2754). The mark, the words, Details and
-the X stand centred on one row (item 3559; the X floated above the line before, issue #2881). When the box opens, the
-chat scrolls its end above the composer and what floats over it, so the whole box stays clear of them at every text
-size (item 3569).
+the X stand centred on one row at usual text sizes (item 3559; the X floated above the line before, issue #2881).
+At accessibility text sizes the waiting words wrap in full, with Details and the X on a row beneath them. Changing
+the text size keeps the wait control's pending state and failure. When the box opens, the chat scrolls its end above
+the composer and what floats over it, so the whole box stays clear of them at every text size (item 3569).
 
 In the middle of Dot's header stands Dot's mascot (item 3009, [Runs](runs.md)): the character at
 64 pt, standing 28 pt lower so its whole animation shows clear of the status bar and the Dynamic Island (the **Size**
@@ -880,7 +889,8 @@ name and state in the header. While a task works, a word under the name says wha
 "✍️ Writing"); while a question of its waits for you, no word there says so, as the question or the task's own line
 does in the chat (item 4236), and nor does the live line or a line where the question was asked (item 4269). When the live line says what the task is doing, Dot Next leaves out the typing bubble
 and the header's “Thinking” caption (item 3139). Another bot's or a group chat's header is its face and name with one line under it: what
-it is at, in the same words, else the bot's role or the group's bots (item 3802). A task's chat and a helper's have the same header (item 3909): the
+it is at, in the same words, else the bot's role or the group's bots (item 3802). At an accessibility text size the face,
+the name and its line stand under the bar, two lines each (item 4268). A task's chat and a helper's have the same header (item 3909): the
 face of who works in it, the chat's title and one line, and a tap opens **This chat**. In every chat the call and ⋯
 follow, and ⋯ holds the task's **Plan** (item 3999), **Helpers**, **Gallery** and **Changes and files**. Opening the steps can replace the live line with **Hide steps**; then the dots can
 show again, but not while a call or a helper is at work, whose own row moves, nor in developer mode's telling, which
@@ -1164,9 +1174,11 @@ again**, which forgets the key, the address and the saved chats and opens the pa
 Mac answers. A pairing QR code scanned while the key is refused opens the pairing screen with its code, with no question
 first; with a key that works, Dot Next asks before it forgets it (item 2187).
 
-The daemon answers with gzip what a client asks for that way (item 381): the API's answers past 1 KiB; the event streams
-go as they are written. A request the daemon turns away is logged (`request_refused`, with its path, status, reason,
-Host and Origin, never the token).
+The daemon answers with gzip what a client asks for that way (item 381): the API's answers past 1 KiB, and an event
+stream asked for with `X-Dot-Stream-Encoding: gzip`, as Dot Next asks for a chat's and the list's (item 4255): one gzip
+stream for the whole connection, flushed after every write, so that no frame waits for the next. Every other event
+stream goes as it is written: a browser's, a screencast's, and that of an app build from before. A request the daemon turns away is logged
+(`request_refused`, with its path, status, reason, Host and Origin, never the token).
 
 A read that brings nothing new is not sent to the iPhone again (item 4256). Ten reads Dot Next makes each time it opens
 or a chat is opened (the chats, a chat's view, mentions, tasks run, schedules, memories, bots, teams, models and the
@@ -2062,7 +2074,8 @@ Dot Next shows the Mac's screen and a run's browser live, and lets the owner tak
   own, which is the chat's as any tab its pages open is. ⋯ has Back, Forward and Reload (`go` events:
   where there is nowhere to go nothing happens, and the answer of a form is reloaded by its address, never sent again),
   turning the screen and the chat's other runs. Back is one step from where the tab stands, and what is typed or
-  tapped behind it waits until the page gone back to has begun. When that has not come in 3 seconds it is left out: the
+  tapped behind it waits until the page gone back to has begun. When that has not come in 3 seconds, or the tab stays
+  where it is because the earlier page answers with nothing to show or a download (item 4285), it is left out: the
   answer says `"left_out": true`, and the phone drops what it still has waiting (item 4205). All of it goes as `POST /input` batches. Hand back is `POST /handback`; a
   Mac older than the phone refuses a `go` or a modifier with its 422. A
   correction of words is one `{"kind": "correct", "erased", "text"}` event, sent once the Mac's answers say

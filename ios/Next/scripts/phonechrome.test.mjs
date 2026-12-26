@@ -68,12 +68,25 @@ test("the chat header mascot stands on the chat, larger and lower, with no bar o
   assert.doesNotMatch(fade, /isAccessibilitySize|Tone\.|\.overlay/);
   // The head's room is a top safe-area bar, not an inset, so the hard edge's band extends under the mascot head where
   // it hangs below the navigation bar, instead of its line crossing the status word.
-  assert.match(chat, /\.safeAreaBar\(edge: \.top\) \{/);
+  const topBar = /\.safeAreaBar\s*\(\s*edge\s*:\s*\.top\s*[,)]/;
+  const topInset = /\.safeAreaInset\s*\(\s*edge\s*:\s*\.top\s*[,)]/;
+  assert.match(chat, topBar);
   assert.doesNotMatch(chat, /ChatSwitcherBar/, "no strip of the helpers' chats under the header (item 3954)");
-  assert.doesNotMatch(chat, /\.safeAreaInset\(edge: \.top\)/);
+  assert.doesNotMatch(chat, topInset, "the chat header uses a top bar, not a top inset");
   assert.match(chat, /headerClearance\(work, hero: mascotHero\(items: items, placeholder: false\)\)/);
   assert.match(source("Settings/SettingsKit"), /\.scrollEdgeEffectStyle\(\.hard, for: \.top\)/);
   const header = source("App/BotChat");
+  const sharedBar = header.split("struct ChatHeaderBar")[1]?.split("\n}")[0] ?? "";
+  assert.match(sharedBar, topBar, "the shared chat header uses a top bar");
+  assert.doesNotMatch(sharedBar, topInset, "the shared chat header does not add a top inset");
+  const usesChatHeaderBar = /\.modifier\s*\(\s*ChatHeaderBar\s*\(/;
+  assert.match(chat, usesChatHeaderBar, "the open chat uses the shared header bar");
+  const emptyHeader = header.split("struct EmptyBotHeader:")[1]?.split("\n}")[0] ?? "";
+  assert.match(emptyHeader, usesChatHeaderBar, "the empty chat uses the shared header bar too");
+  for (const [file, screen] of [["App/Live", "BotNewChat"], ["App/GroupChat", "TeamNewChat"]]) {
+    const body = source(file).split("struct " + screen + ":")[1]?.split("\n}")[0] ?? "";
+    assert.match(body, /\.modifier\s*\(\s*EmptyBotHeader\s*\(/, screen + " uses the shared empty chat header");
+  }
   assert.match(header, /\.accessibilityIdentifier\("botChat\.pill"\)/);
   assert.match(header, /\.accessibilityIdentifier\("botChat\.menu"\)/);
   // The pill and the controls, in a bot's header and in a task's (item 3909).

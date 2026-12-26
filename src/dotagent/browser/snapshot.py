@@ -571,6 +571,14 @@ def refs_at_point(lines: Sequence[SnapshotLine], x: float, y: float) -> tuple[st
     return tuple(sorted(found, key=lambda ref: found[ref]))
 
 
+def bare_frame_at(lines: Sequence[SnapshotLine], x: float, y: float) -> bool:
+    """Whether the viewport pixel (``x``, ``y``) stands in a frame the snapshot shows nothing of there (item 4284), also
+    one inside a button, whose name :func:`refs_at_point` gives for it."""
+    holding: list[int] = _holding_point(lines, x, y)
+    above: set[int] = _ancestors_of(holding, _parents(lines))
+    return any(lines[index].role == "iframe" for index in holding if index not in above)
+
+
 def line_for_ref(lines: Sequence[SnapshotLine], ref: str) -> str | None:
     for line in lines:
         if line.ref == ref:

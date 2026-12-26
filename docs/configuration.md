@@ -85,7 +85,8 @@ starts a new one, told a note of the chat's older part, your own messages from i
 written again only once the messages after it pass `summary_rewrite_tokens` (`40000`, 1 or more). `0` turns renewal
 off. `run_ceiling_tokens` (`250000`, 0 or more) is the size within a run (a step that begins reading that many tokens)
 at which the run goes on in a new session, told the same note, your words and the newest messages with the run's plan,
-its acts not yet checked and its first message (item 2634); `0` turns that off. See
+its acts not yet checked and its first message (item 2634); all that came after a note that still stands is told whole
+there, up to `summary_rewrite_tokens` (item 4290). `0` turns that off. See
 [Models and providers](models.md#models-and-providers).
 
 **Code mode** (items 1500 to 1507, [Code mode](code-mode.md)). `[code]` holds `enabled` (`true`: `code_run` is offered; read
@@ -100,7 +101,7 @@ any other.
 made still show either way.
 
 Deleting a chat deletes the screenshot files that only it named and the outputs saved from it (item 2858, [Runs](runs.md)), and the daemon thins its copies of the database
-(below). Its runs go with their words, but each leaves one row of numbers in the run ledger (item 1323): where it came
+(below). What Dot kept of its Claude Code and OpenCode sessions, with the note of a long one, goes too, its tasks' as well; one left behind goes at the daemon's next start (item 4287). Its runs go with their words, but each leaves one row of numbers in the run ledger (item 1323): where it came
 from, its model and effort, how it ended, its steps, tokens and times, its schedule and agent, its tool calls and how many failed or did not parse, its stalls and compactions, and when it was
 deleted; never its goal or answer. `dotx stats`
 counts those runs beside the others, so that tidying chats does not reset what is measured. The store's hourly
@@ -164,7 +165,7 @@ the database changed since, and says so when the folder cannot be read. A second
 first, and a copy named after now (a clock that was ahead, another Mac's) is left out of when the next is due. A copy
 that fails is logged (`backup_failed`) and tried again ten minutes later. To go back to a copy, stop the daemon (`dotx
 service uninstall`), move `dot.sqlite3` and its `dot.sqlite3-wal` and `dot.sqlite3-shm` aside (an old write-ahead log
-left beside the copy would be applied to it), then run `dotx backup unpack "<copy>" "<home>/dot.sqlite3"`.
+left beside the copy would be applied to it, so the command refuses to write beside one, item 4289), then run `dotx backup unpack "<copy>" "<home>/dot.sqlite3"`.
 It reads new Zstandard copies and earlier gzip copies, checks the end of the compressed data and writes a new file;
 choose a destination on the Mac that supports hard links. It never replaces an existing file.
 Once it succeeds, the daemon can be started again (`dotx service install`).

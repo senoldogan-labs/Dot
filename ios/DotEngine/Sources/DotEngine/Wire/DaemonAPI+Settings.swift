@@ -55,6 +55,16 @@ extension DaemonAPI {
 
     public func schedules() async throws(DaemonRequestError) -> [ScheduleView] { try await get("/api/schedules", query: []) }
 
+    /// One bot's schedules (Dot's by `dotAgentId`), or those of a team's chats, for the pages that show only these (item
+    /// 4259). A Mac before it answers with every schedule, so the page filters what comes all the same.
+    public func schedules(agent: String) async throws(DaemonRequestError) -> [ScheduleView] {
+        try await get("/api/schedules", query: [URLQueryItem(name: "agent", value: agent)])
+    }
+
+    public func schedules(team: String) async throws(DaemonRequestError) -> [ScheduleView] {
+        try await get("/api/schedules", query: [URLQueryItem(name: "team", value: team)])
+    }
+
     /// What Dot keeps for the owner that no time or event starts: its list and the objectives, read-only (item 2851).
     public func unscheduled() async throws(DaemonRequestError) -> [UnscheduledItem] { try await get("/api/standing-orders/unscheduled", query: []) }
 
