@@ -138,6 +138,9 @@ async def _send(client: httpx.AsyncClient, thread_id: str, text: str) -> JsonObj
 
 
 async def _start(manager: RunManager, goal: str, thread_id: str | None) -> RunRecord:
+    if thread_id is not None:
+        # The end of the chat's last run is stored a moment before the run lets go of the chat.
+        await _until(lambda: not manager.at_work_in(thread_id), "the chat's last run to let go of it")
     run: RunRecord = await manager.start(
         goal, "task", SCRIPTED_MODEL, thread_id, UI_SOURCE, None, None, "standard", None, "yolo", False, ()
     )
