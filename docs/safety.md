@@ -696,7 +696,10 @@ A `browser_act` batch you said yes to (item 2647; in `auto` the main model's yes
 the elements its steps act on (`click e12 'Cancel'`), reads the page again right before each step that acts on one of
 them, and a step whose element no longer has the role and name the card showed, or is gone, is not sent: the batch stops
 there, saying what the element was approved as and what it reads now, so a page that swapped "Cancel" for "Delete
-account" while the card waited takes no click. The element a drag drops onto is checked the same; a step at a pixel
+account" while the card waited takes no click. The yes also holds for the site the element stood on as the card was
+made (item 4292): when the page, or the frame the element is in, has gone to another site and shows a button of the same
+name there, the step is not sent either, nor when Dot cannot read which site it is; the page's own route changes and a
+frame loaded again on its own site keep the yes. The element a drag drops onto is checked the same; a step at a pixel
 (`click_at`, `drag_at`) names no element and is not, nor a key that goes where the focus is. This holds in `supervised`,
 `ask` and `auto`, and for a payment you said yes to in every mode. A batch the policy let through without a card, every
 other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by

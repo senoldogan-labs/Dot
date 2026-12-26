@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from dotagent.browser.safety import element_in
-from dotagent.browser.types import Step
+from dotagent.browser.types import Approved, Step
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import DotError
 from dotagent.desktop.remote_hold import RemoteHold
@@ -79,10 +79,15 @@ class _Browser:
     """A browser whose last snapshot shows one button, and that records how each batch was sent."""
 
     def __init__(self) -> None:
-        self.sent: list[dict[str, Element] | None] = []
+        self.sent: list[dict[str, Approved] | None] = []
+        self.sites_asked: int = 0
 
     def current_url(self, thread_id: str) -> str:
         return "https://example.com/account"
+
+    async def document_addresses(self, thread_id: str, refs: tuple[str, ...]) -> dict[str, str | None]:
+        self.sites_asked += 1
+        return dict.fromkeys(refs, "https://example.com/account")
 
     def held_back(self, thread_id: str, text: str) -> str:
         return text
@@ -113,7 +118,7 @@ class _Browser:
     async def act_as_approved(self, *args: object) -> None:
         approved: object = args[-1]
         assert isinstance(approved, dict)
-        self.sent.append(cast(dict[str, Element], approved))
+        self.sent.append(cast(dict[str, Approved], approved))
         raise _Sent("sent", {})
 
 
@@ -128,14 +133,14 @@ class _Sent(DotError):
 @pytest.mark.parametrize(
     ("approved", "approvals", "free", "sent"),
     [
-        (True, "ask", False, {"e2": _CANCEL}),
+        (True, "ask", False, {"e2": Approved(_CANCEL, "https://example.com/account")}),
         (False, "ask", False, None),
         (True, "yolo", False, None),
         (True, "auto", True, None),
     ],
 )
 async def test_the_names_the_card_showed_go_with_a_batch_said_yes_to(
-    tmp_path: Path, approved: bool, approvals: ApprovalMode, free: bool, sent: dict[str, Element] | None
+    tmp_path: Path, approved: bool, approvals: ApprovalMode, free: bool, sent: dict[str, Approved] | None
 ) -> None:
     browser: _Browser = _Browser()
     config: AppConfig = load_default_config()
@@ -166,3 +171,5 @@ async def test_the_names_the_card_showed_go_with_a_batch_said_yes_to(
     with pytest.raises(_Sent):
         await prepared.run(replace(ctx, approved=approved))
     assert browser.sent == [sent]
+    # Yolo and free mode show no card for a click that pays nothing: the page is not asked for its site (item 4292).
+    assert browser.sites_asked == (0 if free or approvals == "yolo" else 1)

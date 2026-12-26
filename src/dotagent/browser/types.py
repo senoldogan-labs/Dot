@@ -2,13 +2,14 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal, Self
+from typing import Literal, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from dotagent.core.outcomes import EXPECT_MAX_CHARS, EXPECT_MIN_CHARS
 from dotagent.core.outcomes import StepReport as StepReport
 from dotagent.core.types import FrozenModel
+from dotagent.policy.elements import Element
 
 type StepAction = Literal[
     "click",
@@ -57,6 +58,15 @@ _SIDE_EFFECT_ACTIONS: frozenset[str] = frozenset(
 _INDEPENDENT_ACTIONS: frozenset[str] = frozenset({"fill", "type", "insert", "hover", "scroll_into_view"})
 # How a step's report begins when the page stayed as it was (item 739), which the retry of a click reads (item 781).
 PAGE_UNCHANGED: str = "but the page did not change"
+
+
+class Approved(NamedTuple):
+    """An element an approval card named (item 2647) and the address of the document it stood in when the card was
+    made (item 4292): the yes holds for that document's origin, so the same role and name on another origin is not
+    what was approved. ``address`` is ``None`` when it could not be read then; such a step is not sent."""
+
+    element: Element
+    address: str | None
 
 
 def _check_input_fields(action: StepAction, *, ref: str | None, text: str | None, key: str | None) -> None:

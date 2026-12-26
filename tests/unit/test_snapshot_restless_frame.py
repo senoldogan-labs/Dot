@@ -105,15 +105,35 @@ class _RestlessFrame(_Frame):
 
 
 @dataclass
+class _ElementHandle:
+    owner: _Frame
+
+    async def owner_frame(self) -> _Frame:
+        return self.owner
+
+
+@dataclass
+class _Locator:
+    handle: _ElementHandle
+
+    async def element_handles(self) -> list[_ElementHandle]:
+        return [self.handle]
+
+
+@dataclass
 class _ApprovedPage(_Page):
     heavy: bool = False
+
+    def locator(self, selector: str) -> _Locator:
+        # ``f1e1`` stands in the page's own (numbered) frame, ``f1e3`` in the restless one (item 4292).
+        return _Locator(_ElementHandle(self.frames[0] if selector.endswith("f1e1") else self.frames[1]))
 
     async def aria_snapshot(self, mode: str, boxes: bool, **options: float) -> str:
         self.asked.append(options["timeout"])
         if self.heavy and options["timeout"] == 1000:
             raise PlaywrightError("Timeout 1000ms exceeded")
         return (
-            '- button "target" [ref=e1] [box=0,0,80,20]\n'
+            '- button "target" [ref=f1e1] [box=0,0,80,20]\n'
             "- iframe [ref=e2] [box=0,30,300,100]:\n"
             '  - button "ad" [ref=f1e3] [box=0,30,50,20]\n'
         )
@@ -123,7 +143,7 @@ async def test_an_approved_element_does_not_wait_for_a_restless_frame_and_one_in
     restless: _RestlessFrame = _RestlessFrame("about:srcdoc")
     page: _ApprovedPage = _ApprovedPage(frames=[_Frame("https://heavy.example/"), restless])
     navs: dict[int, list[float]] = {id(restless): [time.monotonic()] * 5}
-    now = await element_now(page, "e1", 8000, navs)  # type: ignore[arg-type]
+    now = await element_now(page, "f1e1", 8000, navs)  # type: ignore[arg-type]
     assert now is not None and (now.role, now.name) == ("button", "target")
     # A payment the owner said yes to may stand in that very frame: it is read at the whole limit, never refused for it.
     inside = await element_now(page, "f1e3", 8000, navs)  # type: ignore[arg-type]
@@ -135,6 +155,6 @@ async def test_a_page_too_heavy_for_the_second_is_read_whole_rather_than_the_app
     restless: _RestlessFrame = _RestlessFrame("about:srcdoc")
     page: _ApprovedPage = _ApprovedPage(frames=[_Frame("https://heavy.example/"), restless], heavy=True)
     navs: dict[int, list[float]] = {id(restless): [time.monotonic()] * 5}
-    now = await element_now(page, "e1", 8000, navs)  # type: ignore[arg-type]
+    now = await element_now(page, "f1e1", 8000, navs)  # type: ignore[arg-type]
     assert now is not None and (now.role, now.name) == ("button", "target")
     assert page.asked == [1000, 16000]

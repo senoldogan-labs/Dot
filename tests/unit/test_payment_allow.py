@@ -8,7 +8,7 @@ import pytest
 
 from dotagent.agent.approvals import ApprovalBroker
 from dotagent.agent.parking import kept_digest
-from dotagent.browser.types import Step, TextView
+from dotagent.browser.types import Approved, Step, TextView
 from dotagent.core.errors import ToolInputError
 from dotagent.policy.elements import Element
 from dotagent.policy.payment_allow import (
@@ -196,7 +196,7 @@ async def _tried(
         Step(action=action, ref=ref, text="1234") if action == "type" else Step(action=action, ref=ref)
         for _ in range(count)
     ]
-    named: dict[str, Element] = {"e9": Element(role="button", name="Buy credits 19.90 EUR")}
+    named: dict[str, Approved] = {"e9": Approved(Element(role="button", name="Buy credits 19.90 EUR"), _PAGE)}
     await _refuse_unpaid_click(ctx, steps, named, _click() if step is None else step)
 
 

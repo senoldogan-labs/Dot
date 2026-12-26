@@ -314,6 +314,9 @@ class _Browser:
     def peek_at(self, thread_id: str, x: float, y: float) -> tuple[str, ...]:
         return ()
 
+    async def document_addresses(self, thread_id: str, refs: tuple[str, ...]) -> dict[str, str | None]:
+        return dict.fromkeys(refs, self._page.url)
+
     async def read_text(self, thread_id: str, ref: str | None, offset: int, limit: int) -> Any:
         return SimpleNamespace(url=self._page.url, text=self._page.text, offset=0, total_chars=len(self._page.text))
 
