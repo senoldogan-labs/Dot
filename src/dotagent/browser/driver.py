@@ -2503,6 +2503,61 @@ async def element_now(
     return element_in(raw, ref)
 
 
+# The name of what a step on the control ``target`` presses, as the page stands now (item 4218), in one question to the
+# page: the control itself, or, for Enter or a line break in an input, the button the browser presses for it (the first
+# submit button of its form). Named as a snapshot names it: by what labels it, a button's own value, its text with the
+# alt of its images, its title. A field's value and its text are never read: it may hold a password. What holds more
+# than fifty elements is no button, and its text would take long to lay out.
+_PRESSED_NAME_SCRIPT: str = r"""(target, enters) => {
+  const buttons = ['button', 'submit', 'reset', 'image'];
+  const text = (one) => one ? one.innerText || one.textContent || '' : '';
+  const named = (control) => {
+    const root = control.getRootNode();
+    const ids = (control.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+    const field = control.matches('input, textarea, select') || control.isContentEditable;
+    const bare = field || control.querySelectorAll('*').length > 50;
+    const images = bare ? [] : Array.from(control.querySelectorAll('img'));
+    const names = [
+      ids.map((id) => text(root.getElementById && root.getElementById(id))).join(' '),
+      control.getAttribute('aria-label'),
+      Array.from(control.labels || []).map(text).join(' '),
+      control.tagName === 'INPUT' && buttons.includes(control.type) ? control.value || control.alt : '',
+      bare ? '' : [text(control), ...images.map((image) => image.alt)].join(' '),
+      control.title,
+    ];
+    return names.map((name) => String(name || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  };
+  let pressed = target;
+  if (enters && target.tagName === 'INPUT' && !buttons.includes(target.type)) {
+    const controls = target.form ? Array.from(target.getRootNode().querySelectorAll('button, input')) : [];
+    pressed = controls.find((one) => one.form === target.form && ['submit', 'image'].includes(one.type));
+  }
+  return pressed ? named(pressed).slice(0, 200) : '';
+}"""
+# How long that read may take before a press (item 4218): past it the press goes on, unread.
+_PRESSED_NAME_MS: int = 500
+
+
+async def pressed_name(page: Page, ref: str, enters: bool) -> str:
+    """The name of the control that a step on ``ref`` presses, as it stands now (item 4218): ``ref``'s own, or, when
+    the step ``enters`` (Enter or a line break) in an input, that of its form's button. Empty when there is none, and
+    when the read fails or takes over half a second: that is logged, and the press goes on, so an ordinary click is
+    never lost to this read."""
+    if _REF_FORMAT.fullmatch(ref) is None:
+        return ""
+    try:
+        async with asyncio.timeout(_PRESSED_NAME_MS / 1000):
+            name: object = await page.locator(f"aria-ref={ref}").evaluate(
+                _PRESSED_NAME_SCRIPT, enters, timeout=_PRESSED_NAME_MS
+            )
+    except (TimeoutError, PlaywrightError) as error:
+        _log.warning(
+            "browser_press_name_unread", ref=ref, url=page.url, error=truncate_middle(str(error), _ERROR_CHARS)
+        )
+        return ""
+    return name if isinstance(name, str) else ""
+
+
 _TEXT_STEPS: frozenset[str] = frozenset({"fill", "type", "insert", "select"})
 
 

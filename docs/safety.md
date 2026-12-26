@@ -713,7 +713,15 @@ frame loaded again on its own site keep the yes. The element a drag drops onto i
 (`click_at`, `drag_at`) names no element and is not, nor a key that goes where the focus is. This holds in `supervised`,
 `ask` and `auto`, and for a payment you said yes to in every mode. A batch the policy let through without a card, every
 other batch of a `yolo` run and every other batch while free mode is on act as before, on whatever the element says by
-then, so a page whose label changes by itself ("Add to cart" to "Added") drops no step there. A page too heavy to be
+then, so a page whose label changes by itself ("Add to cart" to "Added") drops no step there, with one exception
+(item 4218): right before a step that presses what its ref names (a click, a check, a drag's start, Enter or Space),
+the name of what it presses is read once more; for Enter or a line break in a field that is the button of its form. Where
+that name asks to pay and the page Dot last saw showed no such words there ("Pay now" drawn over "Continue" since), the
+step is not sent, and Dot asks for the payment the page shows now. A card that holds "Pay now" under a name of another
+kind is still pressed. A read that fails or takes over half a second is logged and stops nothing, and a click at a pixel, a
+key with no ref and a field in no form are not read.
+
+Where a card approved the step, a page too heavy to be
 read again within the browser's action time stops such a step the same way. Beside a frame that keeps reloading the
 page is read in a second, and one too heavy for that may take twice the action time (item 4273).
 

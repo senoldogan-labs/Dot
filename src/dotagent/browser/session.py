@@ -94,6 +94,7 @@ from dotagent.browser.driver import (
     no_dialog_open,
     page_pulse,
     page_title,
+    pressed_name,
     put_in_every_frame,
     run_script,
     run_step,
@@ -172,7 +173,15 @@ from dotagent.browser.remote_input import (
     with_modifier,
 )
 from dotagent.browser.render import describe_step
-from dotagent.browser.safety import UrlVerdict, check_browser_url, request_verdict
+from dotagent.browser.safety import (
+    UrlVerdict,
+    check_browser_url,
+    may_press,
+    parse_element,
+    request_verdict,
+    submits_field,
+    submits_unnamed,
+)
 from dotagent.browser.site_trail import PeekedLines, SiteTrail
 from dotagent.browser.snapshot import (
     HIDDEN_VALUE,
@@ -190,6 +199,7 @@ from dotagent.browser.snapshot import (
     refs_at_point,
     render_diff,
     render_lines,
+    shown_under,
     squeeze_text,
     viewport_filter,
 )
@@ -272,7 +282,7 @@ from dotagent.core.types import JsonObject
 from dotagent.desktop.call_stop import WorkerStop
 from dotagent.desktop.remote_hold import DesktopInputPaused, RemoteHold
 from dotagent.desktop.types import AppInfo
-from dotagent.policy.elements import Element
+from dotagent.policy.elements import Element, label_asks_to_pay
 from dotagent.secrets import FILLED_KEPT_S, known_secrets
 from dotagent.store.models import BrowserMode
 from dotagent.vault.hosts import SameOrigin
@@ -4789,6 +4799,34 @@ class BrowserSession:
                 {"ref": ref, "url": tab.page.url},
             )
 
+    async def _not_renamed_to_pay(self, tab: Tab, step: Step, approved: Mapping[str, Approved], thread_id: str) -> None:
+        """Raise :class:`StepNotSent` when a step no card approved would press a control that asks to pay now and did
+        not in the view the step was judged by (item 4218): a checkout that drew "Pay now" over "Continue" between the
+        look and the press took the press unasked. What the step presses is named as the page stands (its ref's
+        control, or the button Enter in a field presses: :func:`pressed_name`). Words that view already showed there
+        stop nothing: the policy judged them. A step a card approved is held by :meth:`_still_as_approved`."""
+        ref: str | None = step.ref
+        if ref is None or ref in approved or not may_press(step):
+            return
+        says: str = await pressed_name(tab.page, ref, submits_unnamed(step))
+        if not label_asks_to_pay(says):
+            return
+        line: str | None = line_for_ref(tab.lines, ref)
+        shown: list[str] = [shown_under(tab.lines, ref)]
+        if submits_field(step, parse_element(line) if line is not None else None):
+            near: list[Element | None] = [parse_element(button) for button in controls_near(tab.lines, ref)]
+            shown = [button.name for button in near if button is not None]
+        if any(label_asks_to_pay(words) for words in shown):
+            return
+        raise StepNotSent(
+            self.held_back(
+                thread_id,
+                f"this would press {says!r} as the page stands now, and no payment was approved for it, so it was not "
+                "sent; look at the page and ask the owner for the payment it shows now",
+            ),
+            {"ref": ref, "url": tab.page.url},
+        )
+
     async def _run_steps(
         self,
         thread: ThreadTabs,
@@ -4883,6 +4921,7 @@ class BrowserSession:
         try:
             named: _Sights = await self._sights_of(tab, step, written)
             await self._still_as_approved(tab, step, approved, thread_id)
+            await self._not_renamed_to_pay(tab, step, approved, thread_id)
             result: StepResult = await run_step(tab.page, step, _ms(self._config.action_timeout_s), secret_field)
             went_at: float = time.monotonic()
         except BrowserError as error:
