@@ -317,6 +317,38 @@ async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
     assert let_go.data["reason"] == "message"
 
 
+async def test_a_reaction_while_held_waits_for_the_owners_word(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 4288: a 👎 on a held run is kept and read when the owner lets the work go on; it starts no turn of the
+    program by itself, as a helper's report does not (item 4188)."""
+    rested: asyncio.Event = asyncio.Event()
+    wait_next = run_module._Follow._next
+
+    async def waiting(follow: run_module._Follow) -> object:
+        if follow.quiet.held_since is not None and follow.quiet.resting_since is not None:
+            rested.set()
+        return await wait_next(follow)
+
+    monkeypatch.setattr(run_module._Follow, "_next", waiting)
+    started: RunRecord = await room.manager.start(
+        "Please talk with me.", "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    await asyncio.sleep(0.3)
+    room.manager.tell(started.id, "The owner reacted ✋: hold on.", "hold")
+    async with asyncio.timeout(30):
+        await rested.wait()
+    replies: int = await _replies(room, started.id)
+    room.manager.tell(started.id, "The owner reacted 👎: that is not right.", "note")
+    await asyncio.sleep(1.0)
+    assert room.manager.holding(started.id) and await _replies(room, started.id) == replies
+    assert await room.runtime.store.events_of_kind(started.id, "reaction_hold_ended", 5) == []
+    room.manager.steer(started.id, "Go on now.", ())
+    async with asyncio.timeout(30):
+        ended: RunRecord = await room.manager.wait(started.id)
+    assert ended.status == "done", ended.result
+    messages: list[Message] = await room.runtime.store.load_messages(started.thread_id, 0)
+    assert any("that is not right" in message.content for message in messages)
+
+
 async def test_the_owners_message_ends_a_wait_of_dots_once_and_the_program_takes_it_in_after_it(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:

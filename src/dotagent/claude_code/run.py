@@ -1395,8 +1395,9 @@ class _Follow:
         self.told = reached
         log.info("claude_code_limit_reached", run_id=self.agent.run.id, spent=limit_spent(reached))
         await self.emit(LIMIT_EVENT, limit_event_data(reached), True)
-        await self.send(
-            _Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, own=False, chat=0)
+        # Through the hold's gate (item 4288): a limit reached while held starts no turn of its own.
+        await self.send_outgoing(
+            [_Pending(text=_LIMIT_NOTE.format(spent=limit_spent(reached)), images=(), keep=True, own=False, chat=0)]
         )
 
     async def _next(self) -> _Item:
@@ -1436,12 +1437,14 @@ class _Follow:
         """The owner's message while the model works: kept in the chat and sent to the program, which reads it once
         its turn allows."""
         self.unstored = sent
+        was_held: bool = self.quiet.held_since is not None
         await self._mind_hold(sent)
-        # A note of Dot's waits while the run is held (item 4188), and so does everything while the program at
-        # work has been sent nothing yet: a second ✋ or a 👍 waits behind its first message (a brief, a seed, the
-        # whole chat), never out alone on a bare reaction. A program that has its context gets everything of the
-        # owner's at once — their word, the ✋ itself or taken back, a note about their reaction.
-        waits: bool = self.quiet.held_since is not None and (sent.of_dot or self.sent == 0)
+        # Under a hold, a note of Dot's (4188) and a note about any other reaction (4288) wait, kept and read
+        # when the work goes on; so does everything while the program has been sent nothing yet. The owner's
+        # word, the first hold and its taking back go at once.
+        waits: bool = self.quiet.held_since is not None and (
+            sent.of_dot or (was_held and sent.reaction is not None) or self.sent == 0
+        )
         # What comes after a finish (the owner's message, a note) goes on with the work: the run ends as the model's
         # next finish says, or with its last reply, not as the finish before it did (the pre-push review). A note
         # of Dot's that waits drops no finish and starts no turn; an asking reaction of the owner's (a 👎) that
