@@ -732,6 +732,17 @@
         }
       }
     },
+    "%@ · %@ to download": {
+      "comment": "Voice settings: under a voice that is not on this iPhone yet; the arguments are how it sounds and its size",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ indirilecek"
+          }
+        }
+      }
+    },
     "%@ · %lld bytes": {
       "comment": "Ask dock: the key file picked; the arguments are its name and size",
       "localizations": {
@@ -4662,6 +4673,17 @@
         }
       }
     },
+    "Bright and lively": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parlak ve canlı"
+          }
+        }
+      }
+    },
     "Bring Chrome to the front while working": {
       "comment": "Browser: bring the window forward",
       "localizations": {
@@ -6128,6 +6150,17 @@
         }
       }
     },
+    "Confident and clear": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özgüvenli ve net"
+          }
+        }
+      }
+    },
     "Confirmations": {
       "comment": "General section: which actions ask first",
       "localizations": {
@@ -7081,6 +7114,17 @@
         }
       }
     },
+    "Deep and firm": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tok ve kararlı"
+          }
+        }
+      }
+    },
     "Default": {
       "comment": "Bot page: the configured reasoning level\nBrowser: the default profile\nChat settings: the badge of the daemon's main model\nNew schedule: the model or level left to the Mac",
       "localizations": {
@@ -7271,6 +7315,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zamanlamayı sil"
+          }
+        }
+      }
+    },
+    "Delete the downloaded voices (%@)": {
+      "comment": "Voice settings: takes Dot's own voices off this iPhone; the argument is the room they take",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirilen sesleri sil (%@)"
           }
         }
       }
@@ -9494,6 +9549,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tek tuş için basılı"
+          }
+        }
+      }
+    },
+    "Download this voice": {
+      "comment": "Voice settings: VoiceOver's name of the button that brings a voice to this iPhone",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sesi indir"
+          }
+        }
+      }
+    },
+    "Downloading, %@": {
+      "comment": "Voice settings: under a voice's name while it is brought to this iPhone; the argument is a percentage",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndiriliyor, %@"
           }
         }
       }
@@ -15230,6 +15307,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dar"
+          }
+        }
+      }
+    },
+    "Natural and flowing": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğal ve akıcı"
           }
         }
       }
@@ -24559,6 +24647,17 @@
         }
       }
     },
+    "Stop the download": {
+      "comment": "Voice settings: VoiceOver's name of the button that ends a voice's download",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirmeyi durdur"
+          }
+        }
+      }
+    },
     "Stop the task": {
       "comment": "Chat menu: stops the whole task at work, keeping the draft in the composer",
       "localizations": {
@@ -25238,6 +25337,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arama bitti: mikrofonun bağlantısı kesildi."
+          }
+        }
+      }
+    },
+    "Talk ended: the voice %@ could not speak. Choose another one under Reading aloud.": {
+      "comment": "Call without a voice service: one of Dot's own voices failed; the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konuşma bitti: %@ sesi konuşamadı. Sesli okuma altından başka bir ses seç."
           }
         }
       }
@@ -27368,6 +27478,28 @@
         }
       }
     },
+    "The voice %@ could not speak. Choose another one in Settings › Voice.": {
+      "comment": "Read aloud, or a sample of a voice: one of Dot's own voices failed; the argument is its name",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sesi konuşamadı. Ayarlar › Ses bölümünden başka bir ses seç."
+          }
+        }
+      }
+    },
+    "The voice arrived damaged and was not kept. Try again.": {
+      "comment": "Voice settings: a downloaded voice did not match what was published",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses bozuk geldi ve saklanmadı. Yeniden dene."
+          }
+        }
+      }
+    },
     "The voice connection closed. A task at work goes on; its answer will be in the chat.": {
       "comment": "Talk: the session's connection closed",
       "localizations": {
@@ -27390,6 +27522,28 @@
         }
       }
     },
+    "The voice could not be downloaded: %@": {
+      "comment": "Voice settings: a download failed; the argument is the system's reason",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses indirilemedi: %@"
+          }
+        }
+      }
+    },
+    "The voice could not be downloaded: the server answered %lld. Try again in a while.": {
+      "comment": "Voice settings: a download failed; the argument is an HTTP status",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses indirilemedi: sunucu %lld yanıtını verdi. Biraz sonra yeniden dene."
+          }
+        }
+      }
+    },
     "The voice service did not confirm the call. Check Talk to Dot in Dot Pair on your Mac and try again.": {
       "comment": "Talk: provider setup timed out",
       "localizations": {
@@ -27397,6 +27551,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ses hizmeti görüşmeyi onaylamadı. Mac'indeki Dot Pair'de Dot ile konuş'u kontrol edip yeniden dene."
+          }
+        }
+      }
+    },
+    "The voices could not be deleted: %@": {
+      "comment": "Voice settings: deleting the downloaded voices failed; the argument is the system's reason",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesler silinemedi: %@"
           }
         }
       }
@@ -29398,6 +29563,17 @@
         }
       }
     },
+    "Voices on this iPhone": {
+      "comment": "Licences section: whose work Dot's own Turkish voices are",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone'daki sesler"
+          }
+        }
+      }
+    },
     "Wait": {
       "comment": "Tool row of Dot's own tool: a wait until a condition holds",
       "localizations": {
@@ -29709,6 +29885,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onayını bekliyor"
+          }
+        }
+      }
+    },
+    "Warm and friendly": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıcak ve dostça"
           }
         }
       }
@@ -31151,6 +31338,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sen: %@"
+          }
+        }
+      }
+    },
+    "Young and lively": {
+      "comment": "Voice settings: how one of Dot's Turkish voices sounds",
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genç ve canlı"
           }
         }
       }

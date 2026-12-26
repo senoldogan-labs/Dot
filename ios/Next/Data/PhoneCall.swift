@@ -38,6 +38,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
     private let send: Send
     private let tell: (Event) -> Void
     private let synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()
+    /// Dot's own Turkish voices (item 4311), beside the iPhone's.
+    private let mouth: OwnMouth = OwnMouth()
     private let logger: Logger = Logger(subsystem: "dev.dotagent.phone.next", category: "talk")
 
     private var engine: AVAudioEngine?
@@ -114,6 +116,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         configuration = nil
         speaking = []
         synthesizer.stopSpeaking(at: .immediate)
+        mouth.close()
         stopListening()
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
@@ -144,13 +147,13 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         guard !speaking.isEmpty else { return }
         speaking = []
         nextSample = nil
-        synthesizer.stopSpeaking(at: .immediate)
+        hush()
         listen()
     }
 
     /// The ring's loudness, 0 to 1: the microphone's, or a swell with each word the voice speaks.
     func ringLevel() -> Double {
-        speaking.isEmpty ? Double(level) : max(0, 0.6 - (now - spokeAt))
+        speaking.isEmpty ? Double(level) : max(mouth.level, 0.6 - (now - spokeAt))
     }
 
     // MARK: The chat
@@ -267,13 +270,41 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
             return
         }
         stopListening()
+        let language: String = language ?? Locale.current.language.languageCode?.identifier ?? "en"
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
-        utterance.voice = SpeechVoices.voice(language ?? Locale.current.language.languageCode?.identifier ?? "en")
+        utterance.voice = SpeechVoices.voice(language)
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * phonePaceShare(pace()))
+        utter(utterance, own: SpeechVoices.own(language))
+    }
+
+    /// Speaks a line, with Dot's `own` voice or the iPhone's the utterance names. Either way the utterance is the line's
+    /// name in `speaking` until its last word was heard.
+    private func utter(_ utterance: AVSpeechUtterance, own: OwnVoice?) {
         speaking.insert(ObjectIdentifier(utterance))
         movedAt = now
-        synthesizer.speak(utterance)
+        if let own {
+            mouth.speak(
+                utterance.speechString, voice: own, rate: phonePaceShare(pace()),
+                began: { [weak self] in
+                    guard let self, !self.closed, self.speaking.contains(ObjectIdentifier(utterance)) else { return }
+                    self.tell(.said(utterance.speechString))
+                },
+                ended: { [weak self] failure in
+                    guard let self, !self.closed else { return }
+                    guard let failure else { return self.spoke(ObjectIdentifier(utterance)) }
+                    self.logger.error("the call's own voice failed voice=\(own.rawValue, privacy: .public) error=\(String(describing: failure), privacy: .public)")
+                    self.tell(.ended(String(localized: "Talk ended: the voice \(own.name) could not speak. Choose another one under Reading aloud.", comment: "Call without a voice service: one of Dot's own voices failed; the argument is its name")))
+                })
+        } else {
+            synthesizer.speak(utterance)
+        }
         show()
+    }
+
+    /// Cuts short whichever voice speaks.
+    private func hush() {
+        synthesizer.stopSpeaking(at: .immediate)
+        mouth.stop()
     }
 
     /// Says one sentence in the voice the owner is choosing during the call, through the call, so that its microphone
@@ -284,7 +315,7 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         guard !closed, held.isEmpty, !phoneAnswerWaits(words: transcript.text, loudAt: loudAt, heldAt: heldAt, now: now) else { return }
         if let sampled, speaking == [sampled] {
             speaking = []
-            synthesizer.stopSpeaking(at: .immediate)
+            hush()
         }
         guard speaking.isEmpty else {
             nextSample = (words, voice)
@@ -293,11 +324,8 @@ final class PhoneCall: NSObject, AVSpeechSynthesizerDelegate {
         stopListening()
         let utterance: AVSpeechUtterance = AVSpeechUtterance(string: words)
         utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
-        speaking.insert(ObjectIdentifier(utterance))
         sampled = ObjectIdentifier(utterance)
-        movedAt = now
-        synthesizer.speak(utterance)
-        show()
+        utter(utterance, own: OwnVoice(id: voice))
     }
 
     private func spoke(_ utterance: ObjectIdentifier) {

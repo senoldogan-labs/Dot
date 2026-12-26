@@ -17,8 +17,16 @@ To hear an answer read aloud, hold it and choose **Read aloud**.
 this iPhone. **Automatic** guesses it from each text. **Turkish** reads every sentence of an answer with a Turkish
 voice, English words too; until you choose, it is Turkish when the dictation language, the iPhone's first language or
 the app's is Turkish. With Turkish, the best installed voice reads (premium, then enhanced, then default) unless you
-pick another one there, after hearing it. A better free voice is downloaded in the iPhone's Settings › Accessibility ›
-Read & Speak › Voices.
+pick another one there, after hearing it.
+
+Dot brings six Turkish voices of its own (item 4311): **Ela**, **Defne**, **Lale**, **Mert**, **Kaan** and **Ema**. A tap
+on one downloads it once, then says a sentence with it and keeps it as your choice; Ema is 34 MB, the first of the other
+five about 180 MB and each of the rest 3 MB more. The files come from Dot's releases on GitHub, which sees only that
+this iPhone fetched them, and each is checked before it is kept. After that the voice is made on the iPhone itself: no
+network, no key, no cost, and nothing that is said leaves the phone. The voices are synthetic, nobody's recording;
+**Settings › Maintenance › Open source licences** says whose work they are. **Delete the downloaded voices**, under them,
+takes every downloaded file off the iPhone again, those of a download you stopped too; the iPhone's own voice reads from
+then on. The iPhone's own voices stay in the list, and a better one of those is downloaded in the iPhone's Settings › Accessibility › Read & Speak › Voices.
 
 The language the microphone listens in is a separate choice, **Language** on the same page.
 
@@ -44,7 +52,7 @@ no sound leaves the phone. The answer comes from the model the chat uses, as for
   rest is in the chat. A question or an approval is said, and is answered in the chat after the call.
 - A photo shown with **Show Dot** goes with the next thing you say.
 - After three minutes in which nobody speaks and nothing is awaited, the call ends.
-- The voice is the one **Reading aloud** gives, above; the gear of the call screen has the same choice. The dictation
+- The voice is the one **Reading aloud** gives, above, Dot's own among them; the gear of the call screen has the same choice. The dictation
   language in **Settings › Voice** is the language the call hears.
 - **Settings › Voice › Calls with Dot**, or the gear of the call screen, picks **This iPhone, free** or
   **Google Gemini Live**, which the rest of this page is about.

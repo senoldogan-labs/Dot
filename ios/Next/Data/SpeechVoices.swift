@@ -17,6 +17,14 @@ enum SpeechVoices {
         return picked.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) } ?? AVSpeechSynthesisVoice(language: language)
     }
 
+    /// Dot's own voice when the owner chose one, it is on this iPhone and `language` is Turkish (item 4311).
+    static func own(_ language: String) -> OwnVoice? {
+        guard languageCode(language) == "tr", let voice = OwnVoice(id: UserDefaults.standard.string(forKey: PrefKey.spokenVoice)),
+            OwnVoiceStore.found().contains(voice)
+        else { return nil }
+        return voice
+    }
+
     static func choice(_ defaults: UserDefaults) -> SpokenLanguage {
         choice(kept: defaults.string(forKey: PrefKey.spokenLanguage))
     }
