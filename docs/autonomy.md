@@ -167,9 +167,10 @@ a question actually left or answered, and an agent, a team or a scope made are i
 refused is not evidence that the owner was asked. A
 reminder is shown once, not again until the check sees it. Dot builds it from the calls'
 outcomes, never from the model's summary or its answer. An `achieved` or `improve` names in `evidence` the ids it rests
-on; when the record lists no call at all, it is taken only with `answer_only` true (the goal asks for an answer alone,
-and a goal that asks for an act is never reached by words). A verdict that names no id, or an id the record does not
-list, is not taken: the check is asked again, and one that still does not point to the record cannot answer, so the run
+on, or is taken with `answer_only` true and no id when the goal asks for an answer alone and the answer claims no
+act, whatever calls the record lists (item 4304; a goal that asks for an act is never reached by words). A verdict that
+names no id and does not say `answer_only`, or an id the record does not list, is not taken: the check is asked again,
+and one that still does not point to the record cannot answer, so the run
 ends as one whose check could not run, "not verified", never done. An act the answer claims that no entry shows was
 not done, the instructions say, and the decision is `continue`; that reading is the checker's, as Dot cannot tell which
 sentence of an answer claims an act. The `goal_check` event keeps the ids. A helper's final check (below) has no record in its facts and judges from the

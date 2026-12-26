@@ -51,8 +51,12 @@ def test_an_achieved_must_name_the_record_it_rests_on() -> None:
     assert record_problem(_verdict("improve", ("E1", "E2"), False), listed, True) is None
     missing: str | None = record_problem(_verdict("achieved", (), False), listed, True)
     assert missing is not None and "must name in evidence" in missing
-    # Saying the goal asks for an answer alone does not excuse a run that has a record from pointing to it.
-    assert record_problem(_verdict("achieved", (), True), listed, True) is not None
+    # A goal that asks for an answer alone is reached by the answer, though the run made a call it does not rest
+    # on (item 4304): no entry need be named, for achieved or improve.
+    assert record_problem(_verdict("achieved", (), True), listed, True) is None
+    assert record_problem(_verdict("improve", (), True), listed, True) is None
+    # Naming the entry the answer rests on, with answer_only, is taken too.
+    assert record_problem(_verdict("achieved", ("E1",), True), listed, True) is None
 
 
 def test_an_id_the_record_does_not_list_is_never_taken() -> None:

@@ -427,7 +427,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   redirect) is the command's own record, as before. A failed call proves
   nothing, and a step you did yourself when a rule handed it to you is none of the run's: it is no act, no file the
   run wrote and no evidence (item 2166). A
-  run that made no act at all (it read, searched, fetched and answered) needs no evidence.
+  run that made no act at all (it read, searched, fetched and answered) needs no evidence. A goal that asks for an
+  answer alone is reached by the answer, though the run made calls the answer does not rest on (item 4304); an act
+  the answer claims still needs the entry of the act itself, and a page or a mail saying it happened is not it.
 
   A `finish` with success that leaves such an act open is sent back once with the list (the `evidence_reminder`
   event): read the file back, look at the page or the screen. A second such finish, and any at the run's limit, ends
