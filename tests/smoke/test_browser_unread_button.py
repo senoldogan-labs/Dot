@@ -233,7 +233,8 @@ async def test_a_frame_inside_a_button_is_judged_by_what_it_holds(browser: Brows
 
 async def test_a_ref_that_is_gone_is_no_payment(browser: BrowserSession, shop: str) -> None:
     tab, refs, _, _ = await _left_out(browser, "gone", shop)
-    await tab.page.evaluate("document.querySelector('[name=pay]').remove()")
+    async with tab.page.expect_event("framedetached"):  # else the first press is judged while the frame is leaving
+        await tab.page.evaluate("document.querySelector('[name=pay]').remove()")
     for ref in (refs["Pay now"], "f9e99", "e99"):
         judged: ActionInfo = await _judged(browser, "gone", _click(ref), "ask")
         assert (judged.flags, judged.risk) == PLAIN

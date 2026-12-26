@@ -1630,6 +1630,10 @@ class BackStillLoading(BrowserError):
     """The step back was sent, once, and what it goes to has not come: sent again, it would go back twice."""
 
 
+# Chrome's words in place of an answer when the page left before it gave one, as a step back can make it (item 4324).
+_PAGE_LEFT: str = "Inspected target navigated or closed"
+
+
 def _sent_once(page: Page, waited_s: float) -> BackStillLoading:
     return BackStillLoading(
         "going back did not finish in time: the step back was sent once and the page is still loading; "
@@ -1665,6 +1669,28 @@ async def _await_back_commit(cdp: CDPSession, page: Page, watch: _BackWatch, lim
             await watch.page_committed.wait()
 
 
+async def _stands_earlier(cdp: CDPSession, page: Page, stood_id: int) -> bool:
+    """Whether the tab stands before the entry ``stood_id`` in its history, as only a step back leaves it: a page that
+    went on by itself stands after it, or in its place."""
+    try:
+        history: _History = await _history(cdp, page)
+    except (BrowserError, PlaywrightError):
+        return False
+    return any(entry.id == stood_id for entry in history.entries[history.currentIndex + 1 :])
+
+
+async def _await_unanswered(
+    cdp: CDPSession, page: Page, watch: _BackWatch, limit_s: float, error: PlaywrightError
+) -> None:
+    """Wait for the commit of a step whose answer went with the page it left (item 4324). ``error`` came in the
+    answer's place; it is raised when it says anything else, and when the tab does not stand earlier afterwards."""
+    if _PAGE_LEFT not in str(error) or page.is_closed():
+        raise error
+    await _await_back_commit(cdp, page, watch, limit_s)
+    if not await _stands_earlier(cdp, page, watch.stood_id):
+        raise error
+
+
 async def _send_back(cdp: CDPSession, page: Page, watch: _BackWatch, deadline: float, limit_s: float) -> None:
     """Send the one step back and wait for what it moves to commit, within ``deadline``. The step is relative --
     ``history.back()`` in a world of Dot's own, where nothing the page changed counts -- so it goes one entry back
@@ -1697,6 +1723,9 @@ async def _send_back(cdp: CDPSession, page: Page, watch: _BackWatch, deadline: f
                 )
             except ValidationError:
                 raise _sent_once(page, limit_s) from None
+            except PlaywrightError as error:
+                await _await_unanswered(cdp, page, watch, limit_s, error)
+                return
             if said.exceptionDetails is not None:
                 raise BrowserError("going back failed", {"url": page.url})
             await _await_back_commit(cdp, page, watch, limit_s)
