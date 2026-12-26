@@ -194,11 +194,12 @@ Both modes share what follows.
   say it is a partial view and which part. Its refs work; the next view is a whole one, not a change against it (item
   743). The whole read that timed out runs on in the page, so the part is named once the page answers again, after up
   to twice `action_timeout_s` (item 923). A page for which no part smaller than the page can be named, or that stays
-  busy longer, still fails with the timeout. Beside a drawn frame that keeps replacing its document, the snapshot
-  waits at most a second instead of the whole limit (a read that fails in that second is taken again, once, at the
-  whole limit), and the view's notes name each drawn frame it left unread
-  ("a frame at <host> keeps reloading: not read"); a slow frame alone is still waited for and read, and one that
-  never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
+  busy longer, still fails with the timeout. Beside drawn frames that keep replacing their documents, the snapshot
+  waits at most a second instead of the whole limit, however many such frames there are: they are asked side by side
+  (item 4292). A read that runs out of that second is tried once more for a second, and then, or when it failed for
+  another reason, taken again at the whole limit. The view's notes name each drawn frame it left unread
+  ("a frame at <host> keeps reloading: not read"), a loaded one whose content did not come included; a slow frame
+  alone is still waited for and read, and one that never comes within the limit is named as not ready yet. A frame whose document is there and holds no words gets
   no line, and a route a frame's own script writes is no new document (item 4265). The re-read of an element the
   owner approved, before its step is sent, waits a second beside such a frame too, and a page too heavy for that
   is read again for up to twice the limit; an element inside a frame is read at the whole limit (item 4273).
