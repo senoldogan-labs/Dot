@@ -32236,24 +32236,24 @@
         }
       }
     },
-    "macOS is asking for a password. Answer it on the Mac.": {
-      "comment": "Using the Mac: no key is typed while macOS asks for a password",
+    "macOS is asking for a password. Tap its window first.": {
+      "comment": "Using the Mac: no key is typed at macOS's password window before a tap on it",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS şifre soruyor. Mac'te yanıtla."
+            "value": "macOS şifre soruyor. Önce o pencereye dokun."
           }
         }
       }
     },
-    "macOS is asking something there. Answer it on the Mac.": {
-      "comment": "Using the Mac: a tap on a macOS permission window did nothing",
+    "macOS is asking something there. Look at it, then tap its answer.": {
+      "comment": "Using the Mac: macOS's own question came up under the finger, or a key was pressed before a tap on it",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS orada bir şey soruyor. Mac'te yanıtla."
+            "value": "macOS orada bir şey soruyor. Önce bak, sonra yanıtına dokun."
           }
         }
       }

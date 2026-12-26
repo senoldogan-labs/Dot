@@ -2146,10 +2146,15 @@ lets go of what waited to be typed and says where to click; what is typed behind
 phone's typing stops the same way. An older Mac may have typed the rest of a message it already had.
 
 **What is refused is what the event would reach**, not what stands somewhere on the screen: a click or a scroll goes
-by the window under it, a key by the application that has the keyboard. A password manager, Dot's own windows and the
-windows in which macOS asks for a permission, a password or Touch ID take nothing from a phone, and no key is typed at
-all while one that asks for a password is on the screen. These refusals keep you from an accident; they are no second
-lock, as whoever holds the Mac can use everything else on it. A drag that comes over such a window is given up. The
+by the window under it, a key by the application that has the keyboard. A password manager and Dot's own windows take
+nothing from a phone. These refusals keep you from an accident; they are no second lock, as whoever holds the Mac can use
+everything else on it. A drag that comes over such a window is given up.
+
+**What macOS asks is answered from the phone** (item 4298): a permission, an administrator's password, whether to open
+a downloaded program. Such a window comes up by itself, so it takes a press only once it has stood on the screen for half
+a second, and a key only after a press in it; before that the answer is `system_prompt` or `password_prompt`, and while a
+password is asked for no key goes to any other window either. Touch ID needs your finger at the Mac: tap the button
+for the password, where the window has one. Only a phone's signed hold answers these windows; a run's own desktop steps are judged as before. The
 hold ends when the Mac locks, the login window has the keyboard, the main display changes, the phone is removed or the
 failsafe is engaged; after five minutes without a press, a scroll or a key; and an hour after it began at the latest.
 The log keeps how many events of each kind there were, for how long, which phone and why it ended, never the input. A

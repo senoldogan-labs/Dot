@@ -311,6 +311,18 @@ def test_a_drag_given_up_presses_no_escape_into_a_password_prompt(monkeypatch: p
         assert desk.names() == ["move", "down", "up"]
 
 
+def test_a_drag_out_of_a_question_of_macos_presses_no_escape_into_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _desk(monkeypatch) as desk:
+        desk.windows[:0] = [
+            WindowInfo(2, 3, "UserNotificationCenter", "", Rect(0, 0, 400, 800), 8, 1.0, True),
+            WindowInfo(4, 5, "1Password", "", Rect(500, 0, 500, 800), 0, 1.0, True),
+        ]
+        desk.focused[0] = 3
+        desk.send(_pointer("down", 0.1))
+        desk.send(_move(0.8))
+        assert desk.names() == ["move", "down", "up"] and desk.refusals() == ["password_manager"]
+
+
 def test_an_old_message_is_old_on_a_new_connection_too(monkeypatch: pytest.MonkeyPatch) -> None:
     with _desk(monkeypatch) as desk:
         desk.send(_move(0.1), at_ms=100_000)

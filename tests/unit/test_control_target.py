@@ -31,8 +31,10 @@ BUNDLES: dict[int, str | None] = {
 }
 
 
-def _window(pid: int, owner: str, bounds: Rect, title: str = "", layer: int = 0, alpha: float = 1.0) -> WindowInfo:
-    return WindowInfo(pid * 10, pid, owner, title, bounds, layer, alpha, True)
+def _window(
+    pid: int, owner: str, bounds: Rect, title: str = "", layer: int = 0, alpha: float = 1.0, number: int = 0
+) -> WindowInfo:
+    return WindowInfo(number or pid * 10, pid, owner, title, bounds, layer, alpha, True)
 
 
 DOCK_OVER_ALL: WindowInfo = _window(DOCK, "Dock", FULL, layer=20)
@@ -76,7 +78,6 @@ UP: ControlUp = ControlUp(kind="up", x=0.05, y=0.05, button="left", clicks=1, mo
     [
         (_window(SECRETS, "1Password", CORNER), "password_manager"),
         (_window(SECRETS, "1Password", CORNER, layer=101), "password_manager"),  # its menu
-        (_window(ALERT, "UserNotificationCenter", CORNER, layer=8), "system_prompt"),
         (_window(PAIR, "Dot Pair", CORNER), "dot_window"),
     ],
 )
@@ -134,6 +135,76 @@ def test_a_lock_the_login_window_and_another_display_end_the_hold(event: Control
     refused = judge.refusal(event, dragging=False)
     assert refused is not None and refused.ends == "display_changed"
     assert (over := judge.over()) is not None and over.ends == "display_changed"
+
+
+ALERT_WINDOW: WindowInfo = _window(ALERT, "UserNotificationCenter", CORNER, layer=8)
+PASSWORD: WindowInfo = _window(9, "SecurityAgent", CORNER, layer=1000)
+
+
+@pytest.mark.parametrize("asked", [ALERT_WINDOW, PASSWORD])
+def test_what_macos_asks_takes_a_press_and_then_the_keys(asked: WindowInfo) -> None:
+    """Item 4298: the owner answers macOS's own question from the phone."""
+    behind = _window(8, "CoreServicesUIAgent", CORNER, layer=2000)
+    mac = _Mac(windows=(asked, behind, PAGE), focused=asked.pid)
+    judge = mac.judge()
+    assert judge.refusal(TEXT, dragging=False) is not None  # typed for what was in front before
+    assert judge.refusal(_down(0.05, 0.05), dragging=False) is None
+    assert judge.refusal(UP, dragging=True) is None
+    assert judge.refusal(TEXT, dragging=False) is None and judge.keeps_the_keyboard()
+    assert judge.refusal(_down(0.5, 0.5), dragging=False) is None  # a press elsewhere takes the keys along
+    assert judge.refusal(TEXT, dragging=False) is not None
+
+
+def test_a_window_in_front_of_a_question_is_judged_as_itself() -> None:
+    question = _window(8, "CoreServicesUIAgent", FULL, layer=3)
+    refused = _Mac(windows=(_window(SECRETS, "1Password", CORNER), question, PAGE)).judge()
+    down = refused.refusal(_down(0.05, 0.05), dragging=False)
+    assert down is not None and down.reason == "password_manager"
+    assert refused.refusal(_down(0.5, 0.5), dragging=False) is None  # beside it the question takes the press
+    covered = _Mac(windows=(PAGE, question)).judge()
+    assert covered.refusal(MOVE, dragging=True) is None  # a drag over the page that hides it goes on
+
+
+@pytest.mark.parametrize("second", [_window(ALERT, "UserNotificationCenter", FULL, layer=8, number=77), PASSWORD])
+def test_a_second_question_beside_the_one_pressed_takes_no_key(second: WindowInfo) -> None:
+    mac = _Mac(windows=(ALERT_WINDOW, PAGE), focused=ALERT)
+    judge = mac.judge()
+    assert judge.refusal(_down(0.05, 0.05), dragging=False) is None
+    assert judge.refusal(TEXT, dragging=False) is None
+    mac.windows = (second, ALERT_WINDOW, PAGE)
+    judge._read_at = float("-inf")
+    assert not judge.keeps_the_keyboard()
+    assert judge.refusal(KEY, dragging=False) is not None
+
+
+def test_a_password_prompt_that_stood_before_takes_no_key_meant_for_another_question() -> None:
+    aside = _window(9, "SecurityAgent", Rect(500, 0, 100, 100), layer=1000)
+    judge = _Mac(windows=(ALERT_WINDOW, aside, PAGE), focused=ALERT).judge()
+    assert judge.refusal(_down(0.05, 0.05), dragging=False) is None
+    refused = judge.refusal(KEY, dragging=False)
+    assert refused is not None and refused.reason == "password_prompt"
+
+
+def test_a_question_that_just_came_up_is_not_answered_by_a_finger_already_on_its_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now: list[float] = [100.0]
+    monkeypatch.setattr("dotagent.desktop.control_target.time.monotonic", lambda: now[0])
+    mac = _Mac()
+    judge = mac.judge()
+    judge.look()
+    mac.windows, mac.focused = (ALERT_WINDOW, PAGE), ALERT
+    now[0] += 0.3
+    refused = judge.refusal(_down(0.05, 0.05), dragging=False)
+    assert refused is not None and refused.reason == "system_prompt" and refused.ends is None
+    assert judge.refusal(KEY, dragging=False) is not None  # nor by the key behind it
+    now[0] += 0.5
+    assert judge.refusal(_down(0.05, 0.05), dragging=False) is None
+    # Its next question is another one, though the same program asks it.
+    mac.windows = (_window(ALERT, "UserNotificationCenter", CORNER, layer=8, number=77), PAGE)
+    now[0] += 0.3
+    assert judge.refusal(KEY, dragging=False) is not None
+    assert judge.refusal(_down(0.05, 0.05), dragging=False) is not None
 
 
 def test_the_login_window_with_the_keyboard_ends_the_hold() -> None:
