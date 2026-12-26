@@ -137,7 +137,7 @@ struct PictureStrip: View {
                         ForEach(names, id: \.self) { picture($0, size: .strip) }
                     }
                 }
-                .frame(height: ThumbSize.stripHeight)
+                .frame(height: ThumbSize.strip.height)
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.trailing)
@@ -153,15 +153,28 @@ struct PictureStrip: View {
     }
 }
 
-/// How large a picture stands in the chat: `strip` at the strip's height, a very wide or narrow one cut to a tile
-/// (`stripWidth`), `alone` whole and as wide as its place.
+/// How large a picture stands in the chat: `strip` and `made` at one height side by side, a very wide or narrow one cut
+/// to a tile (`width`), `alone` whole. What a run saw as it worked (`strip`, `alone`) is smaller than what it made
+/// (item 4316).
 enum ThumbSize: Equatable {
-    case strip, alone
+    case strip, alone, made
 
-    static let stripHeight: CGFloat = 148
-    /// So that two pictures of a page stand side by side on a phone and a phone's own screenshot stays easy to tap.
-    static let stripWidth: ClosedRange<CGFloat> = 72...212
-    static let aloneHeight: CGFloat = 240
+    var height: CGFloat {
+        switch self {
+        case .strip: 120
+        case .alone: 192
+        case .made: 148
+        }
+    }
+
+    /// How wide a picture of `size` stands: as its shape asks, and side by side within bounds, so that two pictures of a
+    /// page share a phone's width and a phone's own screenshot stays easy to tap. Pure.
+    func width(of size: CGSize) -> CGFloat {
+        let (least, most): (CGFloat, CGFloat) = (height * 0.5, height * 1.43)
+        guard size.height > 0 else { return least }
+        let asked: CGFloat = height * size.width / size.height
+        return self == .alone ? asked : min(max(asked, least), most)
+    }
 }
 
 /// The pictures of `entries` in the order they came, each once; a finished run's own made pictures are left out when

@@ -389,9 +389,10 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertNil(thoughtPreview("  \n\n", live: false))
         XCTAssertEqual(thoughtPreview("  \n**Only** this.\nMore.", live: false), "Only this.")
 
-        XCTAssertEqual(stripTileWidth(CGSize(width: 3000, height: 1000)), ThumbSize.stripWidth.upperBound)
-        XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 1000)), ThumbSize.stripWidth.lowerBound)
-        XCTAssertEqual(stripTileWidth(CGSize(width: 100, height: 100)), ThumbSize.stripHeight)
+        XCTAssertEqual(ThumbSize.made.width(of: CGSize(width: 3000, height: 1000)), 148 * 1.43, accuracy: 0.01)
+        XCTAssertEqual(ThumbSize.made.width(of: CGSize(width: 100, height: 1000)), 74)
+        XCTAssertEqual(ThumbSize.strip.width(of: CGSize(width: 100, height: 100)), ThumbSize.strip.height)
+        XCTAssertEqual(ThumbSize.alone.width(of: CGSize(width: 1600, height: 1000)), 192 * 1.6, accuracy: 0.01, "one alone keeps its shape")
     }
 
     /// Item 3999: a call goes by the few words its model gave it.
