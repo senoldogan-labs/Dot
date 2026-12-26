@@ -9,7 +9,7 @@ from dotagent.config import load_default_config
 from dotagent.core.errors import DesktopError, DesktopPermissionError
 from dotagent.desktop import ax, screen, session
 from dotagent.desktop.session import DesktopSession, no_browser_chrome
-from dotagent.desktop.types import AppInfo, Node, Rect, Snapshot, WindowInfo
+from dotagent.desktop.types import AppInfo, AppKind, Node, Rect, Snapshot, WindowInfo
 
 _PID: int = 77
 _NO_ANSWER: tuple[int, object | None] = (-25204, None)
@@ -37,16 +37,48 @@ def _session(tmp_path: Path) -> DesktopSession:
     return DesktopSession(load_default_config().desktop, tmp_path / "STOP", no_browser_chrome)
 
 
+def _app(kind: AppKind) -> AppInfo:
+    return AppInfo(pid=_PID, name="VPN", bundle_id="dev.vpn", bundle_path="/Applications/VPN.app", kind=kind,
+                   frontmost=False)  # fmt: skip
+
+
+async def test_an_application_of_the_menu_bar_alone_is_read_by_its_signs_once_no_window_came(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _on_the_screen(monkeypatch, [(0, "signs")])
+    monkeypatch.setattr(screen, "windows_everywhere", tuple)
+    monkeypatch.setattr(session, "_SIGNS_ENOUGH_S", 0.02)
+    assert await _session(tmp_path)._wait_for_window(_app("accessory"), 0.5) == "readable"
+    assert await _session(tmp_path)._wait_for_window(_app("regular"), 0.05) == "none"
+
+
+async def test_signs_are_not_taken_for_the_window_that_comes_a_moment_later(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _on_the_screen(monkeypatch, [(0, "window")])
+    window = screen.windows_everywhere()
+    looks: list[tuple[WindowInfo, ...]] = [(), (), window]
+    seen: list[int] = []
+
+    def windows() -> tuple[WindowInfo, ...]:
+        seen.append(len(seen))
+        return looks[min(len(seen), len(looks)) - 1]
+
+    monkeypatch.setattr(screen, "windows_everywhere", windows)
+    assert await _session(tmp_path)._wait_for_window(_app("accessory"), 5.0) == "readable"
+    assert len(seen) == 3
+
+
 async def test_a_window_that_does_not_answer_yet_is_waited_for(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _on_the_screen(monkeypatch, [_NO_ANSWER, (0, "window"), _NO_ANSWER, (0, "window")])
-    assert await _session(tmp_path)._wait_for_window(_PID, 5.0) == "readable"
+    assert await _session(tmp_path)._wait_for_window(_app("regular"), 5.0) == "readable"
 
 
 async def test_a_window_that_never_answers_is_not_called_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _on_the_screen(monkeypatch, [_NO_ANSWER])
-    assert await _session(tmp_path)._wait_for_window(_PID, 0.05) == "unreadable"
+    assert await _session(tmp_path)._wait_for_window(_app("regular"), 0.05) == "unreadable"
 
 
 @pytest.mark.parametrize(("code", "error"), [(-25211, DesktopPermissionError), (-25201, DesktopError)])
@@ -55,7 +87,7 @@ async def test_what_waiting_cannot_mend_is_told_at_once(
 ) -> None:
     _on_the_screen(monkeypatch, [(code, None)])
     with pytest.raises(error):
-        await _session(tmp_path)._wait_for_window(_PID, 60.0)
+        await _session(tmp_path)._wait_for_window(_app("regular"), 60.0)
 
 
 async def test_an_application_with_signs_in_the_menu_bar_alone_is_not_woken_nor_sent_to_a_window(
@@ -83,8 +115,6 @@ async def test_an_application_with_signs_in_the_menu_bar_alone_is_not_woken_nor_
     held: DesktopSession = _session(tmp_path)
     woken: AsyncMock = AsyncMock(return_value=None)
     monkeypatch.setattr(held, "_wake", woken)
-    app: AppInfo = AppInfo(pid=_PID, name="VPN", bundle_id="dev.vpn", bundle_path="/Applications/VPN.app",
-                           kind="accessory", frontmost=False)  # fmt: skip
-    view, _ = await held._look(held._thread("t"), app, session._window_view(2000))
+    view, _ = await held._look(held._thread("t"), _app("accessory"), session._window_view(2000))
     woken.assert_not_awaited()
     assert "desktop_screenshot" not in " ".join(view.notes)

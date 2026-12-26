@@ -340,7 +340,11 @@ async def test_right_click_opens_a_menu_whose_items_can_be_chosen(session: Deskt
         _THREAD, str(app.pid), ViewRequest(scope="window", ref=None, query="Alpha", full=False, max_chars=_MAX_CHARS)
     )
     await _act(session, app, [Step(action="click", ref=_ref_of(menu.body, r"Alpha"))])
-    assert [event.item for event in _since(app, mark, "context_pick")] == ["Alpha"]
+    # The menu blinks its item before it sends it on.
+    async with asyncio.timeout(3):
+        while not (picked := _since(app, mark, "context_pick")):  # noqa: ASYNC110  # another program's file
+            await asyncio.sleep(0.05)
+    assert [event.item for event in picked] == ["Alpha"]
 
 
 async def test_drag_hover_and_keys_reach_the_pad(session: DesktopSession, app: FixtureApp) -> None:

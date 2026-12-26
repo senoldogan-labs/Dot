@@ -89,6 +89,8 @@ _WINDOW_WAIT_S: float = 3.0
 # An application that was only just started: 7 of 20 of macOS's own had no window yet after 3 s on a slow Mac (item
 # 4315), and a run told so opened a second one.
 _FIRST_WINDOW_WAIT_S: float = 10.0
+# How long an application that may live in the menu bar alone is given to show a window before its signs are enough.
+_SIGNS_ENOUGH_S: float = 2.0
 # What waiting for the window of an application came to, and what is said when there is nothing to show of it.
 type _FirstWindow = Literal["readable", "unreadable", "none"]
 _NO_VIEW: Mapping[_FirstWindow, str] = {
@@ -1074,12 +1076,16 @@ class DesktopSession:
 
     # -- opening ---------------------------------------------------------------------------------------------------
 
-    async def _wait_for_window(self, pid: int, wait_s: float) -> _FirstWindow:
+    async def _wait_for_window(self, app: AppInfo, wait_s: float) -> _FirstWindow:
+        """What the first window of ``app`` came to within ``wait_s``. One that may live in the menu bar alone is read
+        by its signs once it showed no window for :data:`_SIGNS_ENOUGH_S` (item 4321)."""
         loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
-        deadline: float = loop.time() + wait_s
+        began: float = loop.time()
+        deadline: float = began + wait_s
         while True:
-            shown: bool = views.has_window(pid, await self._call(screen.windows_everywhere))
-            if shown and await self._call(partial(_readable_job, self._config, pid)):
+            shown: bool = views.has_window(app.pid, await self._call(screen.windows_everywhere))
+            asked: bool = shown or (app.kind == "accessory" and loop.time() - began >= _SIGNS_ENOUGH_S)
+            if asked and await self._call(partial(_readable_job, self._config, app.pid)):
                 return "readable"
             if loop.time() >= deadline:
                 return "unreadable" if shown else "none"
@@ -1103,7 +1109,7 @@ class DesktopSession:
             _log.info("app_opened", app=opened.name, pid=opened.pid, fresh=fresh)
             state: ThreadDesktop = memory.targeting(self._thread(thread_id), opened.pid)
             window: _FirstWindow = await self._wait_for_window(
-                opened.pid, _FIRST_WINDOW_WAIT_S if fresh else _WINDOW_WAIT_S
+                opened, _FIRST_WINDOW_WAIT_S if fresh else _WINDOW_WAIT_S
             )
             if window != "readable":
                 self._remember(thread_id, state)
