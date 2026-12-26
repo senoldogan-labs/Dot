@@ -204,7 +204,7 @@ final class ChatListTests: XCTestCase {
         let sections: ChatListSections = chatListSections([
             try chat("review", source: "review", status: "running", asks: 0), try chat("talk", source: "phone", status: "done", asks: 0),
             try chat("daily", source: "schedule", status: "done", asks: 0), try chat("asks", source: "schedule", status: "blocked", asks: 1),
-        ])
+        ], groups: [])
         XCTAssertEqual(sections.recent.map(\.summary.id), ["talk"])
         XCTAssertEqual(sections.working.map(\.summary.id), [], "a code review at work is not the owner's work in progress")
         XCTAssertEqual(sections.dotsWork.map(\.summary.id), ["review", "daily"])
@@ -216,7 +216,7 @@ final class ChatListTests: XCTestCase {
         let working: ThreadRow = try row("b", status: "running", asks: 0, pinned: false, actor: nil)
         let asking: ThreadRow = try row("c", status: "blocked", asks: 1, pinned: false, actor: nil)
         let done: ThreadRow = try row("d", status: "done", asks: 0, pinned: false, actor: nil)
-        let sections: ChatListSections = chatListSections([waiting, working, asking, done])
+        let sections: ChatListSections = chatListSections([waiting, working, asking, done], groups: [])
         XCTAssertEqual(sections.pinned.map(\.summary.id), ["a"], "pinned on top, though it waits on the owner")
         XCTAssertEqual(sections.needsYou.map(\.summary.id), ["c"])
         XCTAssertEqual(sections.working.map(\.summary.id), ["b"])
@@ -259,12 +259,45 @@ final class ChatListTests: XCTestCase {
         XCTAssertTrue(dotsAsTheHomeCounts.holds(newer, bots: later), "item 1965: a chat made after the page opened is there")
     }
 
-    /// Item 3519: a row wears its face only in the whole list; in a bot's or a group chat's own list it says nothing.
-    func testOnlyTheWholeListsRowsWearAFace() {
-        XCTAssertTrue(ChatListScope.all.showsFace)
-        XCTAssertFalse(ChatListScope.bot(agent: nil).showsFace)
-        XCTAssertFalse(ChatListScope.botChats(bot: "agt_1", agent: "agt_1").showsFace)
-        XCTAssertFalse(ChatListScope.groupChats(team: "team_1").showsFace)
+    /// Item 4323: every row wears a face, its bot's or group's own in their list; the whole list goes by the chat.
+    func testARowWearsTheFaceOfTheListItIsIn() throws {
+        let chat: ThreadRow = try row("a", status: "done", asks: 0, pinned: false, actor: "gone_1")
+        XCTAssertEqual(ChatListScope.bot(agent: nil).owner(of: chat, groups: []), dotAgentId)
+        XCTAssertEqual(ChatListScope.botChats(bot: dotAgentId, agent: nil).owner(of: chat, groups: []), dotAgentId, "a chat no known bot wears is Dot's")
+        XCTAssertEqual(ChatListScope.botChats(bot: "agt_1", agent: "agt_1").owner(of: chat, groups: []), "agt_1")
+        XCTAssertEqual(ChatListScope.groupChats(team: "team_1").owner(of: chat, groups: []), "team_1")
+        XCTAssertNil(ChatListScope.all.owner(of: chat, groups: []), "the whole list asks the chat's own actor")
+    }
+
+    /// Item 4323: what the mark on the way to the list counted stands first among the chats at rest and is marked on its
+    /// row, a task's unread and a group's own work among it; Dot's own work is neither.
+    func testUnreadChatsStandFirstAndAreMarked() throws {
+        func chat(_ id: String, source: String, unread: Bool, tasks: String, actor: String) throws -> ThreadRow {
+            let json: String = """
+                {"summary":{"id":"\(id)","title":"\(id)","source":"\(source)","created_at":1,"updated_at":1,"pinned_at":null,
+                "run_count":1,"latest_run_id":"run_\(id)","latest_status":"done","latest_created_at":1,"unread":\(unread),
+                "unread_tasks":\(tasks),"actor_id":\(actor),"last_message":"","last_role":"assistant"},"revision":1,"asks":0}
+                """
+            return try JSONDecoder().decode(ThreadRow.self, from: Data(json.utf8))
+        }
+        let rows: [ThreadRow] = [
+            try chat("read", source: "phone", unread: false, tasks: "[]", actor: "null"),
+            try chat("task", source: "phone", unread: false, tasks: "[\"thr_lane\"]", actor: "null"),
+            try chat("read2", source: "phone", unread: false, tasks: "[]", actor: "null"),
+            try chat("own", source: "cli", unread: true, tasks: "[]", actor: "null"),
+            try chat("daily", source: "schedule", unread: true, tasks: "[]", actor: "null"),
+            try chat("teams", source: "schedule", unread: true, tasks: "[]", actor: "\"team_1\""),
+        ]
+        let team: TeamSummary = TeamSummary(
+            record: try JSONDecoder().decode(NamedRecord.self, from: Data(#"{"id": "team_1", "name": "Crew"}"#.utf8)), members: nil, home: nil,
+            main: .unread)
+        let groups: [GroupChat] = [GroupChat(team: team, chats: [rows[5]], main: .unread, unread: 1, asks: 0)]
+        let sections: ChatListSections = chatListSections(rows, groups: ["team_1"])
+        XCTAssertEqual(sections.recent.map(\.summary.id), ["task", "own", "teams", "read", "read2"])
+        XCTAssertEqual(sections.dotsWork.map(\.summary.id), ["daily"], "a group's schedule is the owner's conversation")
+        XCTAssertEqual(
+            rows.filter { ChatRowModel(row: $0, now: .now, bots: [], groups: groups).unread }.map(\.summary.id), ["task", "own", "teams"],
+            "Dot's own work is not counted")
     }
 
     /// Item 2983: a group chat's chats list holds the chats the group leads, read from the groups as they stand.

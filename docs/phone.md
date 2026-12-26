@@ -428,11 +428,14 @@ check from the simulator with no Google key. Reaching Dot from the phone, by han
    clears them with the drafts. Each row says where it stands, strongest first: Needs you in the accent while
    an approval, a question or a secret waits, Working… shimmering while a run works, its time always shown (item 3519),
    Waiting for N helpers while the run waits on them, Waiting · what works in the background (a helper let go, a
-   background command, its loop), else its last line, with the unread
-   dot; a bot's face lives while a chat
-   of it works, in its row, its profile, its chat's header and the live line, and a chat row of the whole list wears its
-   face, Dot's, its bot's or a team's avatar, living while that chat works (items 2129 and 3519; Dot's portrait holds
-   still, item 4108; a bot's or a group's own list wears none) (a short bob, a glance to one side
+   background command, its loop), else its last line. A chat with
+   something unread, a task's among it, has a heavier title and the unread dot under its time, and stands before the read
+   ones at rest: what the mark on the way to the list counted is met first (item 4323). Dot's own work is not counted
+   and not marked; a group's chats are all its conversations, a schedule's among them, so they are marked and stand
+   together, none under **Dot's own work**. A bot's face lives while a chat
+   of it works, in its row, its profile, its chat's header and the live line, and every chat row wears its
+   face, Dot's, its bot's or a team's avatar, living while that chat works (items 2129, 3519 and 4323; Dot's portrait
+   holds still, item 4108) (a short bob, a glance to one side
    and back every few seconds, a blink, a flip about every 16 s, each face at its own moment; still at rest, waiting on
    the owner or failed; a slow glow instead under Reduce Motion; drawn only on screen and while the app is in front, all
    faces on one clock, at most 30 frames a second, which stops when no face moves); the home's search opens with chips over it (All, Messages, Bots, Files: the bots, and under their own heading

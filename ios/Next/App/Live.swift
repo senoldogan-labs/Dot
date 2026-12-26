@@ -277,9 +277,16 @@ enum ChatListScope: Equatable, Sendable {
         }
     }
 
-    /// Whether a row wears its chat's face (item 3519): only in the whole list, where the face says whose chat it
-    /// is; in a bot's or a group chat's own list every row is that bot's or that team's, so the face says nothing.
-    var showsFace: Bool { self == .all }
+    /// Whose face a row wears (item 4323): the bot's or the group's whose list it is, and in the whole list a group's
+    /// where its team leads the chat; `nil` there says that the chat's own actor does.
+    func owner(of row: ThreadRow, groups: [GroupChat]) -> String? {
+        switch self {
+        case .all: groups.first { $0.id == row.summary.actorId }?.id
+        case .bot(let agent): agent ?? dotAgentId
+        case .botChats(let bot, _): bot
+        case .groupChats(let team): team
+        }
+    }
 
     /// The agent whose chats the list holds (`nil`: Dot's, or every chat).
     var agent: String? {
@@ -506,7 +513,7 @@ struct ChatListView: View {
                 PendingChatRow(pending: pending, retry: model.retry, dismiss: model.release)
                     .listRowBackground(Tone.ground)
             }
-            let grouped: ChatListSections = chatListSections(rows)
+            let grouped: ChatListSections = chatListSections(rows, groups: Set(model.groups.map(\.id)))
             section(String(localized: "Pinned", comment: "Chat list section: the chats the owner pinned, on top"), grouped.pinned, key: "pinned", identifier: "chats.section.pinned")
             section(String(localized: "Needs you", comment: "Chat list section: chats that wait for the owner"), grouped.needsYou, key: "needsYou", identifier: "chats.section.needsYou")
             // What works and the rest flow together with no head (item 3519): a head stands only where it acts.
@@ -518,7 +525,7 @@ struct ChatListView: View {
                     hiddenQuery = query.trimmingCharacters(in: .whitespaces)
                     showsHidden = true
                 } label: {
-                    HiddenRowLabel(count: hidden, face: scope.showsFace ? 32 : 24, spacing: Space.s)
+                    HiddenRowLabel(count: hidden, face: 32, spacing: Space.s)
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Tone.ground)
@@ -659,7 +666,7 @@ struct ChatListView: View {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(.title3, weight: .regular))
                         .foregroundStyle(on ? Tone.text : Tone.tertiary)
                         .accessibilityHidden(true)
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
+                    ChatRow(chat: rowModel(row))
                 }
                 .contentShape(Rectangle())
             }
@@ -668,9 +675,11 @@ struct ChatListView: View {
             .accessibilityAddTraits(on ? [.isSelected] : [])
             .accessibilityIdentifier("chats.row." + row.summary.id)
         } else {
-            ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace).accessibilityIdentifier("chats.row." + row.summary.id)
+            ChatRow(chat: rowModel(row)).accessibilityIdentifier("chats.row." + row.summary.id)
         }
     }
+
+    private func rowModel(_ row: ThreadRow) -> ChatRowModel { listRowModel(row, scope: scope, model: model) }
 
     /// The list's own line when it is not live (transport apart from freshness).
     private var listLine: String? {
@@ -686,7 +695,7 @@ struct ChatListView: View {
             Section {
                 FoldedRows(
                     section: "chats." + key, items: rows, id: \.summary.id,
-                    kept: { row in rowState(row) != .rest || row.summary.unread || row.asks > 0 },
+                    kept: { row in rowState(row) != .rest || row.summary.hasUnread || row.asks > 0 },
                     current: { selection == $0.summary.id },
                     showsAll: selecting || !query.trimmingCharacters(in: .whitespaces).isEmpty
                 ) { row in
@@ -837,12 +846,12 @@ struct HiddenChatsList: View {
                 .listRowBackground(Tone.ground).listRowSeparator(.hidden)
             FoldedRows(
                 section: "chats.hidden", items: rows, id: \.summary.id,
-                kept: { row in rowState(row) != .rest || row.summary.unread || row.asks > 0 },
+                kept: { row in rowState(row) != .rest || row.summary.hasUnread || row.asks > 0 },
                 current: { _ in false },
                 showsAll: !query.trimmingCharacters(in: .whitespaces).isEmpty
             ) { row in
                 HStack(spacing: Space.s) {
-                    ChatRow(chat: ChatRowModel(row: row, now: .now, bots: model.bots, draft: model.draftMark(of: row.summary.id)), showsFace: scope.showsFace)
+                    ChatRow(chat: rowModel(row))
                     UnhideButton(name: row.summary.title) { unhide(row) }
                         .accessibilityIdentifier("hidden.unhide." + row.summary.id)
                 }
@@ -878,6 +887,8 @@ struct HiddenChatsList: View {
         .navigationTitle(String(localized: "Hidden", comment: "Title of the list of hidden chats or bots"))
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func rowModel(_ row: ThreadRow) -> ChatRowModel { listRowModel(row, scope: scope, model: model) }
 
     private func unhide(_ row: ThreadRow) {
         model.perform(.hide(thread: row.summary.id, hidden: false))
@@ -924,16 +935,22 @@ struct ChatListSections: Equatable {
     let dotsWork: [ThreadRow]
 }
 
-func chatListSections(_ rows: [ThreadRow]) -> ChatListSections {
+/// The rows of a chats list by section (pure). Among the chats at rest those with something unread stand first (item
+/// 4323), each part by its last move, as the chats sheet's own rows do (`botChatRows`): what the mark on the way here
+/// counted is met first, not under a screen of read chats. `groups` are the ids of the owner's group chats, whose chats
+/// are all their conversations, a schedule's among them (`ordinaryUnread`).
+func chatListSections(_ rows: [ThreadRow], groups: Set<String>) -> ChatListSections {
+    func isTalk(_ row: ThreadRow) -> Bool { isConversation(row.summary) || row.summary.actorId.map(groups.contains) == true }
     let pinned: [ThreadRow] = rows.filter { $0.summary.pinnedAt != nil }
     let rest: [ThreadRow] = rows.filter { $0.summary.pinnedAt == nil }
     let needsYou: [ThreadRow] = rest.filter { chatStatus(of: $0) == .waitingOnYou }
-    let talk: [ThreadRow] = rest.filter { isConversation($0.summary) && chatStatus(of: $0) != .waitingOnYou }
+    let talk: [ThreadRow] = rest.filter { isTalk($0) && chatStatus(of: $0) != .waitingOnYou }
+    let atRest: [ThreadRow] = talk.filter { ![.working, .starting].contains(chatStatus(of: $0)) }
     return ChatListSections(
         pinned: pinned, needsYou: needsYou,
         working: talk.filter { [.working, .starting].contains(chatStatus(of: $0)) },
-        recent: talk.filter { ![.working, .starting].contains(chatStatus(of: $0)) },
-        dotsWork: rest.filter { !isConversation($0.summary) && chatStatus(of: $0) != .waitingOnYou })
+        recent: atRest.filter { $0.summary.hasUnread } + atRest.filter { !$0.summary.hasUnread },
+        dotsWork: rest.filter { !isTalk($0) && chatStatus(of: $0) != .waitingOnYou })
 }
 
 /// What a chat row shows.
@@ -949,6 +966,9 @@ struct ChatRowModel: Equatable {
     let state: RowState
     /// The chat's unsent draft words, marked on its row (item 3578); empty when it holds none.
     let draftWords: String
+    /// It holds something the owner has not read, a task's among it, as the marks on the way to it count
+    /// (`ordinaryUnread`, item 4323): Dot's own work is none of it, a group's is.
+    let unread: Bool
 
     /// `owner` is whose chat it is on the home (a bot's or a group chat's id, item 3272): the row then wears that
     /// owner's face, as the home's own rows do. Without it the face is the chat's actor's, as a chat list reads it.
@@ -961,6 +981,7 @@ struct ChatRowModel: Equatable {
         face = owner.map { ownerFace(owner: $0, bots: bots, groups: groups) } ?? rowFace(actor: row.summary.actorId, bots: bots)
         state = rowState(row)
         draftWords = draft
+        unread = ordinaryUnread(row, group: groups.contains { $0.id == (owner ?? row.summary.actorId) })
     }
 
     /// The outcome word of a chat at rest whose run ended unseen ("Done", "Failed", "Partly done", "Not verified"); the
@@ -969,6 +990,13 @@ struct ChatRowModel: Equatable {
         state == .rest && (status == .done || status == .failed || status == .partlyDone || status == .notVerified) ? status : nil
     }
 
+}
+
+/// What a row of a chats list, or of its Hidden list, shows.
+@MainActor func listRowModel(_ row: ThreadRow, scope: ChatListScope, model: AppModel) -> ChatRowModel {
+    ChatRowModel(
+        row: row, now: .now, bots: model.bots, owner: scope.owner(of: row, groups: model.groups), groups: model.groups,
+        draft: model.draftMark(of: row.summary.id))
 }
 
 /// Whose face a chat row wears: Dot's, a bot's in its look, a team's bots, or the neutral avatar (item 2129).
@@ -1012,12 +1040,13 @@ private struct ChatListTitle: ViewModifier {
 }
 
 /// A chat in the list (item 3519): two plain lines — the title, and under it where the chat stands or its last line,
-/// with an unseen outcome folded into that line ("Done · …") — and its tabular time, always shown. The face stands
-/// only where it says whose chat it is (`showsFace`, the whole list and the home). VoiceOver reads one label. Every
-/// face lives while its chat works (item 2129), on the faces' one clock. At accessibility sizes the lines may wrap.
+/// with an unseen outcome folded into that line ("Done · …") — and its tabular time, always shown. Every row wears the
+/// face of its bot, Dot or group, and one with something unread a heavier title and an accent dot under its time, as the
+/// home's rows do (item 4323: in a bot's own list neither stood, and an unread chat looked like any other). VoiceOver
+/// reads one label. Every face lives while its chat works (item 2129), on the faces' one clock. At accessibility sizes
+/// the lines may wrap and the face goes.
 struct ChatRow: View {
     let chat: ChatRowModel
-    var showsFace: Bool = true
     /// On the home's filtered lists (Unread, Needs you, Working) the row is the home's own row (item 3272): the
     /// 44 pt face, `Space.m` to the words, one line each and the 72 pt pitch of a bot's or group chat's row, the
     /// page gutter inside it. In a chat list it keeps that list's smaller pitch.
@@ -1030,10 +1059,9 @@ struct ChatRow: View {
 
     private var faceSize: CGFloat { onHome ? 44 : 32 }
 
-    /// The dot of a chat that waits on the owner, under its time as the unread dot of a bot's row is (items 3624, 3967).
-    private var waitingDot: some View {
-        Circle().fill(Tone.action).frame(width: 12, height: 12).accessibilityHidden(true)
-    }
+    /// The dot of a chat that waits on the owner or holds something unread, under its time as a bot's row has it (items
+    /// 3624, 3967 and 4323).
+    private var dot: some View { UnreadMark(ended: false) }
 
     /// At the accessibility sizes a row of Home shows its words whole (item 4268), one of a list two lines of them.
     private var growsWhole: Bool { onHome && dynamicTypeSize.isAccessibilitySize }
@@ -1045,7 +1073,7 @@ struct ChatRow: View {
         let draftLine: String? = chat.draftWords.isEmpty ? nil
             : String(localized: "Draft · \(chat.draftWords)", comment: "Chat row: the chat holds an unsent draft; the argument is its words")
         HStack(alignment: onHome ? .center : .top, spacing: onHome ? Space.m : Space.s) {
-            if showsFace && (onHome || !dynamicTypeSize.isAccessibilitySize) {
+            if onHome || !dynamicTypeSize.isAccessibilitySize {
                 switch chat.face {
                 case .dot:
                     DotFace(size: faceSize)
@@ -1060,7 +1088,7 @@ struct ChatRow: View {
             }
             VStack(alignment: .leading, spacing: onHome ? 2 : Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text(chat.title).textRole(.body).fontWeight(.medium).foregroundStyle(Tone.text)
+                    Text(chat.title).textRole(.body).fontWeight(chat.unread ? .semibold : .medium).foregroundStyle(Tone.text)
                         .lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
                         .accessibilityIdentifier(dynamicTypeSize.isAccessibilitySize ? "chats.wrappedTitle" : "chats.oneLineTitle")
                     Spacer(minLength: Space.xs)
@@ -1071,20 +1099,16 @@ struct ChatRow: View {
                         Text(waitingWords).textRole(.footnote).foregroundStyle(Tone.warn)
                             .lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
                         Spacer(minLength: Space.xs)
-                        waitingDot
+                        dot
                     }
-                } else if let draftLine {
-                    // The owner's own unsent words, which may be pages: the row shows how they begin.
-                    Text(draftLine).textRole(.footnote).foregroundStyle(Tone.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                } else if let outcome = chat.outcome {
-                    (Text(outcome.word).fontWeight(.semibold).foregroundStyle(outcome.tone.color)
-                        + Text(chat.preview.isEmpty ? "" : " · " + chat.preview).foregroundStyle(Tone.secondary))
-                        .textRole(.footnote).lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
-                } else if chat.state != .rest || !chat.preview.isEmpty {
-                    RowStateLine(state: chat.state, preview: chat.preview, lineLimit: rowLineLimit)
-                        .textRole(.footnote)
-                        .fixedSize(horizontal: false, vertical: growsWhole)
+                } else if chat.unread {
+                    HStack(spacing: Space.xs) {
+                        secondLine(draftLine)
+                        Spacer(minLength: Space.xs)
+                        dot
+                    }
+                } else {
+                    secondLine(draftLine)
                 }
                 if dynamicTypeSize.isAccessibilitySize { RowTrailing(time: chat.time) }
             }
@@ -1095,8 +1119,28 @@ struct ChatRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             waitingWords.map { [chat.title, $0].joined(separator: ", ") }
-                ?? [chat.title, rowStateWords(chat.state) ?? chat.outcome?.word, draftLine, chat.preview, chat.time]
+                ?? [
+                    chat.title, chat.unread ? String(localized: "Unread", comment: "Chat list filter: chats with something unread") : nil,
+                    rowStateWords(chat.state) ?? chat.outcome?.word, draftLine, chat.preview, chat.time,
+                ]
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    /// The line under the title: unsent words, how its run ended unseen, else where it stands or what was said last.
+    @ViewBuilder private func secondLine(_ draftLine: String?) -> some View {
+        if let draftLine {
+            // The owner's own unsent words, which may be pages: the row shows how they begin.
+            Text(draftLine).textRole(.footnote).foregroundStyle(Tone.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+        } else if let outcome = chat.outcome {
+            (Text(outcome.word).fontWeight(.semibold).foregroundStyle(outcome.tone.color)
+                + Text(chat.preview.isEmpty ? "" : " · " + chat.preview).foregroundStyle(Tone.secondary))
+                .textRole(.footnote).lineLimit(rowLineLimit).fixedSize(horizontal: false, vertical: growsWhole)
+        } else if chat.state != .rest || !chat.preview.isEmpty {
+            RowStateLine(state: chat.state, preview: chat.preview, lineLimit: rowLineLimit)
+                .textRole(.footnote)
+                .fixedSize(horizontal: false, vertical: growsWhole)
+        }
     }
 }
 

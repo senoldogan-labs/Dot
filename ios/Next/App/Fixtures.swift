@@ -179,7 +179,7 @@
         case taskChats = "n2-task-chats"
         /// The chat list with a row of every section and state (item 3519): pinned, needs you, working, starting,
         /// waiting on helpers, waiting in the background, each unseen outcome, at rest, and Dot's own work; the whole
-        /// list, faces and all, and (`n2-chat-rows-bot`) a bot's own list, whose rows wear no face.
+        /// list, and (`n2-chat-rows-bot`) a bot's own list, every row in that bot's face (item 4323).
         case rows = "n2-chat-rows"
         case rowsBot = "n2-chat-rows-bot"
         /// The home over the same rows (item 3519 slice 2): its filter words with their counts — needs you,
