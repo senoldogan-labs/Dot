@@ -41,6 +41,7 @@ from dotagent.agent.approvals import QUESTION_LEFT_EVENT
 from dotagent.agent.attachments import StoredAttachment, store_attachment
 from dotagent.agent.manager import RunManager, message_words
 from dotagent.agent.mode_words import resolve_mode_with_reason
+from dotagent.agent.resume import RESUMED_EVENT, RESUMES_FOLLOWED
 from dotagent.agent.stop_record import record_stopped
 from dotagent.channels.inbox import Incoming
 from dotagent.channels.intake import FILES_ONLY_NOTE, UNREAD_NOTE
@@ -97,6 +98,8 @@ SEND_AGAIN: RetryPolicy = RetryPolicy(attempts=3, base_delay_s=10.0, max_delay_s
 _FOLDED_TITLE: str = "Dot"
 # How far up from a helper's run the run of the channel's chat is looked for.
 _ROOT_DEPTH: int = 8
+# How many of a chat's newest runs are read for one resumed from a run whose end arrived late (item 4286).
+_NEWER_LOOKED: int = RESUMES_FOLLOWED + 1
 _ASK_CHARS: int = 240
 _FIRST_LINE_CHARS: int = 300
 # The blank line between the text of an answer and the line that says what it names that was left out (item 617).
@@ -205,6 +208,10 @@ class ChannelRouter:
         # run's end on it: the end of a run that stop ended is told after that line, never before it (item 2964).
         self._stopping: dict[ChannelId, asyncio.Lock] = {}
         self._again: LaterTries = LaterTries(SEND_AGAIN)
+        # Whether the watcher runs, and when the ends it recovered at the start have been told: the restart line
+        # goes after a recovered answer, never before it (item 4286).
+        self._watching: bool = False
+        self._recovered_told: asyncio.Event = asyncio.Event()
 
     async def settled(self) -> None:
         """Wait until no send is left to try again."""
@@ -402,19 +409,24 @@ class ChannelRouter:
         what Dot tells on its own, until cancelled. The tells and the waits held for a channel's window go out when it
         ends, between two events. An event that cannot be told of (its run was deleted, the store failed) is logged and
         the next one still goes."""
+        self._watching = True
         # Recovery preceded the subscription. Tell only the newly restored ends, not the historical event stream.
         # Take them once before attempting delivery: an ambiguous send, or another restart, must not resend them.
-        for recovered in self._manager.take_recovered_ends():
-            if recovered.run_id == restart_cut:
-                continue  # The startup notice already covers this cut (item 4263).
-            try:
-                run = await self._store.get_run(recovered.run_id)
-                if run.parent_run_id is None:
-                    channel_id = await self._channel_of(run.thread_id)
-                    if channel_id is not None and self._reachable(channel_id):
-                        await self._tell_finished(channel_id, recovered, run)
-            except Exception:
-                log.exception("recovered_channel_answer_not_told", run_id=recovered.run_id)
+        try:
+            for recovered in self._manager.take_recovered_ends():
+                if recovered.run_id == restart_cut:
+                    continue  # The startup notice already covers this cut (item 4263).
+                try:
+                    run = await self._store.get_run(recovered.run_id)
+                    if run.parent_run_id is None:
+                        channel_id = await self._channel_of(run.thread_id)
+                        if channel_id is not None and self._reachable(channel_id):
+                            await self._tell_finished(channel_id, recovered, run)
+                except Exception:
+                    log.exception("recovered_channel_answer_not_told", run_id=recovered.run_id)
+        finally:
+            # The restart line waits for these answers (item 4286); a watcher that failed here must not hold it.
+            self._recovered_told.set()
         while True:
             try:
                 event: EventRecord = await asyncio.wait_for(feed.queue.get(), self._held_for())
@@ -456,8 +468,38 @@ class ChannelRouter:
         if channel_id in self._held_asks:
             log.info("channel_wait_held", channel=channel_id, run_id=root.id)
 
+    async def _went_on(self, run: RunRecord) -> bool:
+        """Whether the same work as ``run`` went on (item 4286): the run itself works again, or a newer run of its
+        chat was resumed from it, through a resume of a resume. A newer run that is a message of its own is not
+        this work going on."""
+        if run.status in WORKING_STATUSES:
+            return True
+        for newer in await self._store.list_runs(_NEWER_LOOKED, run.thread_id):
+            if newer.id == run.id:
+                break
+            seen: set[str] = set()
+            current: RunRecord = newer
+            for _ in range(RESUMES_FOLLOWED):
+                resumed: EventRecord | None = await self._store.last_event(current.id, RESUMED_EVENT)
+                origin: JsonValue = None if resumed is None else resumed.data.get("from_run_id")
+                if origin == run.id:
+                    return True
+                if not isinstance(origin, str) or origin in seen:
+                    break
+                seen.add(origin)
+                try:
+                    current = await self._store.get_run(origin)
+                except NotFoundError:
+                    break
+        return False
+
     async def _tell_finished(self, channel_id: ChannelId, event: EventRecord, run: RunRecord) -> None:
-        """The ends told on a channel go one at a time, after the stop notice of a run at work (item 2964)."""
+        """The ends told on a channel go one at a time, after the stop notice of a run at work (item 2964). An end
+        that is not an answer is dropped only when the same work went on (item 4286): a run resumed since tells its
+        own end, and a newer message of its own does not make an earlier failure old."""
+        if event.data.get("status") != "done" and await self._went_on(run):
+            log.info("channel_stale_end_not_told", channel=channel_id, run_id=run.id)
+            return
         async with self._stopping.setdefault(channel_id, asyncio.Lock()):
             await self._say_answer(
                 channel_id,
@@ -739,8 +781,11 @@ class ChannelRouter:
     ) -> None:
         """Send the line of what a restart cut off (item 3880). ``sending`` notes it as told before each try and
         ``not_sent`` takes that back when it surely did not go: a daemon that ends between the tries tells it again at
-        its next start, and one that ends during a send does not."""
+        its next start, and one that ends during a send does not. A recovered answer goes first (item 4286): the
+        watcher, started before this line is told, tells those ends before the line may go."""
         message, known = await self._worded(channel_id, text)
+        if self._watching:
+            await self._recovered_told.wait()
 
         async def once() -> None:
             await sending()
@@ -754,7 +799,8 @@ class ChannelRouter:
             if self._reachable(channel_id):
                 await once()
 
-        await self._try(channel_id, once, again, known)
+        async with self._stopping.setdefault(channel_id, asyncio.Lock()):
+            await self._try(channel_id, once, again, known)
 
     async def _say_answer(self, channel_id: ChannelId, text: str, run_id: str, pictures: bool) -> None:
         """Send the answer of the run ``run_id`` (item 617): as :meth:`_say` sends a text, then, as messages of their

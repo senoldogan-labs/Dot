@@ -202,6 +202,7 @@ class Channels:
         for channel_id, on in self._on.items():
             if on:
                 self._launch(channel_id)
+        # The watcher first: it tells the recovered ends, and the restart line waits for them (item 4286).
         watch = partial(self._router.watch, feed, None if notice is None else notice.run_id)
         self._watcher = asyncio.create_task(_kept_up("watch", watch), name="channels-watch")
         if notice is not None:
@@ -238,13 +239,13 @@ class Channels:
         before: str | None = await self._runtime.store.kv_get(store_key)
 
         async def sending() -> None:
-            if notice.run_id is not None:
-                await self._runtime.store.kv_set(store_key, notice.run_id)
+            if notice.told is not None:
+                await self._runtime.store.kv_set(store_key, notice.told)
             if notice.lost:
                 await self._imessage.forget_lost()
 
         async def not_sent() -> None:
-            if notice.run_id is not None:
+            if notice.told is not None:
                 await self._runtime.store.kv_set(store_key, before or "")
             if notice.lost and lost is not None:
                 await self._imessage.keep_lost(lost)
