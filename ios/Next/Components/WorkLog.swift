@@ -1065,16 +1065,25 @@ func helperInk(_ state: HelperState) -> Color {
 }
 
 /// A clock of a helper's time, ticking from its start while it works (`end` nil), fixed once it ended.
+/// Fixed, it has no timeline, which would draw the same words each second for as long as its row stands (item 4305).
 struct HelperClock: View {
     let start: Date
     let end: Date?
 
     var body: some View {
-        // Ticks counted from the start: a schedule from `.now` began again at every drawing.
-        TimelineView(.periodic(from: start, by: 1)) { context in
-            Text(elapsedWords(from: start, to: end ?? context.date)).textRole(.label).foregroundStyle(Tone.tertiary)
-                .tabularNumbers().lineLimit(1).fixedSize()
+        Group {
+            if let end {
+                words(to: end)
+            } else {
+                // Ticks counted from the start: a schedule from `.now` began again at every drawing.
+                TimelineView(.periodic(from: start, by: 1)) { context in words(to: context.date) }
+            }
         }
         .accessibilityHidden(true)
+    }
+
+    private func words(to date: Date) -> some View {
+        Text(elapsedWords(from: start, to: date)).textRole(.label).foregroundStyle(Tone.tertiary)
+            .tabularNumbers().lineLimit(1).fixedSize()
     }
 }
