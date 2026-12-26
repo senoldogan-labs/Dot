@@ -1781,7 +1781,8 @@ thresholds were set on answers of `gemini-decision-2`, the model `[judge] model`
 9 goal claims, each asked three times; at 0.19 every positive label passes except LinkedIn's "Compartir" at 0.05-0.07,
 and true claims scored at least 0.336 against false ones at most 0.008); move them together. A missing or refused key, a
 spent quota or a failed request turns it off for the wait Google names, else `[models] helper_cooldown_s`, with a note in
-the timeline, and meanwhile the patterns and the goal checker decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
+the timeline (none when the model is not in your plan, item 4304: that note at every cooldown said nothing new), and
+meanwhile the patterns and the goal checker decide alone; a key saved in Settings turns it on again at once. `dotx doctor` shows whether it is on and has its key.
 The click questions are asked in every mode, `yolo` too, where the payment, message or post they find is the run's
 (item 443) and the step's record keeps the flags they raised
 (item 429). Two more checks run before a model call when the judge is on. A `browser_act` that names what it expects to

@@ -116,7 +116,11 @@ words of your language what it is doing ("Gistsmith için kanal araştırıyor")
 `agent/work_words.py`, `[agent] work_words`): the main model writes them from your message, the first line of what the
 newest step said and its last four calls (each tool and the one argument that says what it is about, masked as a
 `narration` names it), never from a page or a mail, each time the step changes and at most once every 6 seconds, as a
-`work_words` event the task's model never reads. Its calls are the task's own, counted in its usage; a call that fails
+`work_words` event the task's model never reads. Only while the chat is open (item 4304): a step nobody saw is
+passed over with no call, and coming back to the chat mid-step gets a later step's words, the line saying the step's
+own words (or the last phrase told) until then. The chats list, the Live Activity, a push and a voice call never
+showed these words. Its calls are the task's
+own, counted in its usage; a call that fails
 or takes more than 15 s is logged and the line keeps the step's own words. Waiting to start, for you, for you to leave
 the Mac and for its stop are said as before. A schedule's, a helper's or a review's task has none. The daemon still
 records a `narration` event beside a call's `tool_call` (`agent/narration.py`), in every harness; no model is asked for

@@ -11,7 +11,10 @@ run.
 
 A phrase is asked only when the step changes (a call the line says), at most once every :data:`GAP_S` seconds per
 run, the calls of one step gathered for :data:`SETTLE_S` first; a step that came while a phrase was written is summed
-up next.
+up next. And only while somebody looks (item 4304): the chat page following the run is the sight, as a recap is
+written only when a page asks for one; a step nobody saw is passed over with no call, and a watcher who comes in the
+middle gets a later step's phrase, the line saying the step's own words (or the last phrase told) until then. The
+chats list, the Live Activity, a push and a voice call never show these words, so nobody else is left without them.
 It runs as a task of its own beside the run, which never waits on it, and its listener takes only the run's calls,
 steps and end, so the run's streamed words never crowd them out of its queue. A call that fails, takes longer than
 :data:`LINE_WAIT_S` or answers no phrase is logged, and the line keeps the step's own words (item 2472). Its calls are
@@ -259,6 +262,9 @@ async def _tell(runtime: Runtime, run: RunRecord) -> None:
             if following.ended:
                 return
             summed = following.steps
+            if not bus.watched_in_chat(run.id, WORK_WORDS_EVENT):
+                # Nobody looks at the line: no call for this step, and no gap owed to the next one.
+                continue
             last = loop.time()
             try:
                 phrase: str | None = await asyncio.wait_for(

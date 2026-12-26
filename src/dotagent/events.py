@@ -225,6 +225,16 @@ class EventBus:
         asked: EventRecord = EventRecord(id=0, run_id=run_id, ts=time.time(), kind=kind, data={})
         return any(subscription.wants(asked) for subscription in self._subscriptions)
 
+    def watched_in_chat(self, run_id: str, kind: str) -> bool:
+        """Whether a chat page follows the live events of ``kind`` of the run (:class:`ThreadSubscription`): the sight
+        of the chat's live line (item 4304). A voice call following the run to speak its steps, a run's own stream
+        and the lists' lifecycle stream are not looking at that line, and do not count."""
+        asked: EventRecord = EventRecord(id=0, run_id=run_id, ts=time.time(), kind=kind, data={})
+        return any(
+            isinstance(subscription, ThreadSubscription) and subscription.wants(asked)
+            for subscription in self._subscriptions
+        )
+
     def told(self, event_id: int) -> bool:
         """Whether this bus published the stored event ``event_id`` lately (one of the last ``_TOLD_KEPT``): a process
         that relays the events other processes store passes over those it told already."""
