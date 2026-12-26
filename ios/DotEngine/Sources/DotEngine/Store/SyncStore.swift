@@ -142,6 +142,14 @@ public actor SyncStore {
     /// not after a daemon change replaced its picture with a fresh one, nor after a chat closed and reopened from the
     /// cache, nor after `clear` (item 3968). It is not reset with the state it numbers.
     private var connectionsIssued: Int = 0
+    /// The copy of each chat last kept on disk, and the daemon version it was kept under (item 4305): a chat
+    /// whose copy has not changed since is not written again, so leaving a chat and the app going to the
+    /// background behind it write once between them, and a chat opened and left as it was writes nothing.
+    /// Held here, where every save is asked for, and forgotten wherever the copy on disk is.
+    private var keptChats: [String: (chat: ChatProjection, version: String, at: Double)] = [:]
+    /// How long a kept copy may stand unwritten though nothing changed: a quarter of the age at which a copy is no longer
+    /// shown, so that a chat the owner opens now and then keeps one.
+    private static let keptFor: Double = CacheRules.maxAge / 4
 
     public init(cache: SyncCache, clock: any EngineClock) {
         self.cache = cache
@@ -194,6 +202,7 @@ public actor SyncStore {
         }
         guard change != .same else { return }
         cache.dropPictures()
+        keptChats = [:]
         state.savedAt = [:]
         state.workingAt = [:]
         for id in state.chats.keys { state.chats[id] = ChatProjection(threadId: id) }
@@ -291,6 +300,7 @@ public actor SyncStore {
         }
         if case .threadChanged(let change) = frame, change.deleted {
             cache.removeChat(change.threadId)
+            keptChats[change.threadId] = nil
         }
         return effects
     }
@@ -341,9 +351,12 @@ public actor SyncStore {
             version == nil || copy.daemonVersion == version
         {
             state.chats[thread] = ChatReducer.restored(copy.content)
+            keptChats[thread] = (copy.content, copy.daemonVersion, copy.savedAt)
             state.savedAt[thread] = copy.savedAt
             state.workingAt[thread] = copy.workingAt
         } else {
+            // A copy too old to show was deleted as it was read: the next save writes one again.
+            keptChats[thread] = nil
             state.chats[thread] = ChatProjection(threadId: thread)
         }
         publish()
@@ -352,7 +365,7 @@ public actor SyncStore {
     /// A chat left: its picture is saved and let go.
     public func chatClosed(_ thread: String) {
         guard let chat: ChatProjection = state.chats.removeValue(forKey: thread) else { return }
-        if let version { cache.saveChat(chat, version: version, now: clock.now()) }
+        keep(chat)
         state.savedAt[thread] = nil
         state.workingAt[thread] = nil
         publish()
@@ -385,7 +398,10 @@ public actor SyncStore {
             pruneAccepted()
             publish()
         }
-        if next.freshness == .deleted { cache.removeChat(thread) }
+        if next.freshness == .deleted {
+            cache.removeChat(thread)
+            keptChats[thread] = nil
+        }
         return effects
     }
 
@@ -431,7 +447,10 @@ public actor SyncStore {
         guard let chat: ChatProjection = state.chats[thread], connection == chat.marks.connection else { return nil }
         let (next, effects): (ChatProjection, [SyncEffect]) = ChatReducer.viewFailed(chat, missing: missing, connection: connection)
         state.chats[thread] = next
-        if missing { cache.removeChat(thread) }
+        if missing {
+            cache.removeChat(thread)
+            keptChats[thread] = nil
+        }
         publish()
         return effects
     }
@@ -448,8 +467,24 @@ public actor SyncStore {
 
     /// Saves a chat's picture (a view came, the stream broke, the app went to the background).
     public func persist(_ thread: String) {
-        guard let version, let chat: ChatProjection = state.chats[thread] else { return }
-        cache.saveChat(chat, version: version, now: clock.now())
+        guard let chat: ChatProjection = state.chats[thread] else { return }
+        keep(chat)
+    }
+
+    /// Keeps a chat's copy, unless the copy already kept holds the same of it under the same daemon version
+    /// (item 4305): the whole picture is compared (`ChatProjection.sameCachedCopy`), a few times an opening
+    /// and never a frame, and what is held of the kept copy shares its storage until the chat changes. A save
+    /// that did not reach the disk is not counted as kept, so the next one tries again.
+    private func keep(_ chat: ChatProjection) {
+        guard let version else { return }
+        let now: Double = clock.now()
+        if let kept = keptChats[chat.threadId], kept.version == version, now - kept.at < Self.keptFor, chat.sameCachedCopy(as: kept.chat)
+        {
+            return
+        }
+        if cache.saveChat(chat, version: version, now: now) {
+            keptChats[chat.threadId] = (chat, version, now)
+        }
     }
 
     public func persistAll() {
@@ -587,6 +622,7 @@ public actor SyncStore {
     /// Forgets everything (the phone's key was forgotten).
     public func clear() {
         cache.clear()
+        keptChats = [:]
         state = .empty
         version = nil
         identity = nil

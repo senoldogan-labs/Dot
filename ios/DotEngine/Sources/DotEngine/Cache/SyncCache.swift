@@ -58,10 +58,25 @@ public struct SyncCache: Sendable {
         return chats.appending(path: "\(thread).json")
     }
 
-    public func saveChat(_ chat: ChatProjection, version: String, now: Double) {
-        guard let file: URL = chatFile(chat.threadId), chat.view != nil, chat.freshness != .deleted else { return }
+    /// Saves a chat's copy compressed (item 4305): a changed copy is still megabytes for one new line, and the JSON
+    /// of it goes to a quarter. The file keeps its name, so the plain copy an older build wrote is found
+    /// and replaced where it stands; `read` tells the two apart by their first bytes. Whether the copy reached
+    /// the disk, so a save that failed is tried again at the next one instead of counted as kept.
+    public func saveChat(_ chat: ChatProjection, version: String, now: Double) -> Bool {
+        guard let file: URL = chatFile(chat.threadId), chat.view != nil, chat.freshness != .deleted else { return false }
         let working: Bool = chat.view?.runs.contains(where: \.isActive) ?? false
-        write(CacheEnvelope(schema: CacheRules.schema, daemonVersion: version, savedAt: now, workingAt: working ? now : nil, content: chat), to: file)
+        let envelope: CacheEnvelope<ChatProjection> = CacheEnvelope(
+            schema: CacheRules.schema, daemonVersion: version, savedAt: now, workingAt: working ? now : nil, content: chat)
+        do {
+            beforeWrite?(file)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let plain: Data = try JSONEncoder().encode(envelope)
+            try (plain as NSData).compressed(using: .lzfse).write(to: file, options: [.atomic])
+            return true
+        } catch {
+            logger.error("cache write failed file=\(file.lastPathComponent, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            return false
+        }
     }
 
     public func loadChat(_ thread: String, now: Double) -> CacheEnvelope<ChatProjection>? {
@@ -139,9 +154,13 @@ public struct SyncCache: Sendable {
     }
 
     /// A copy that may be shown; one that may not (another schema, too old, unreadable) is deleted, never kept.
+    /// A chat's copy is compressed (item 4305) and the list's is plain, and a copy an older build wrote is plain:
+    /// the first byte tells them apart, a plain copy's JSON opening with `{` and a compressed one never doing so.
+    /// One that cannot be read either way is treated as it always was: deleted, and the chat read again.
     private func read<Content: Codable & Sendable>(_ file: URL, now: Double) -> CacheEnvelope<Content>? {
         guard let data: Data = try? Data(contentsOf: file) else { return nil }
-        guard let envelope: CacheEnvelope<Content> = try? JSONDecoder().decode(CacheEnvelope<Content>.self, from: data),
+        let plain: Data? = data.first == UInt8(ascii: "{") ? data : (try? (data as NSData).decompressed(using: .lzfse)) as Data?
+        guard let plain, let envelope: CacheEnvelope<Content> = try? JSONDecoder().decode(CacheEnvelope<Content>.self, from: plain),
             CacheRules.showable(schema: envelope.schema, savedAt: envelope.savedAt, now: now)
         else {
             try? FileManager.default.removeItem(at: file)
