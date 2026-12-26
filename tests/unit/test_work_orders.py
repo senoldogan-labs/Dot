@@ -28,14 +28,17 @@ from dotagent.agent.orders import (
     plan_verdict,
     reassign_verdict,
 )
+from dotagent.agent.reaction_words import HOLD_EVENT
+from dotagent.agent.reactions import Reactions
 from dotagent.agent.team_review import TeamProposal, TeamReview, TeamReviewState
 from dotagent.agent.work_report import WorkReport
+from dotagent.config import load_config
 from dotagent.core.errors import InvalidValueError, RunConflict, StoreError, ToolInputError
 from dotagent.events import EventBus, Subscription
 from dotagent.notify.owner import OWNER_TOLD_EVENT
 from dotagent.runtime import Runtime
 from dotagent.store.db import Store
-from dotagent.store.endings import PREFIX_EMERGENCY_STOP
+from dotagent.store.endings import PREFIX_EMERGENCY_STOP, RESULT_SHUTDOWN, RESULT_STOPPED
 from dotagent.store.models import (
     DOT_AGENT,
     OPEN_WORK_ORDERS,
@@ -648,6 +651,143 @@ async def test_the_follow_up_sends_to_review_what_lost_its_run_or_ran_past_its_t
     await _settle(desk, late)
     assert (await desk.store.get_work_order(late.id)).status == "in_review"
     assert any("Finished late." in note for _, note, _ in desk.runs.told)
+
+
+async def test_an_active_held_attempt_cannot_be_returned_just_for_missing_its_due_time(desk: _Desk) -> None:
+    agent = await _agent(desk.store)
+    order = await desk.desk.assign(desk.lead, "task", agent, "Due", "Check.", "Done.", 1.0, False)
+    await desk.store.add_event(order.run_ids[0], HOLD_EVENT, {})
+    assert order.due_at is not None
+    await desk.desk.follow_up(order.due_at + 1.0, 0)
+    assert await desk.store.get_work_order(order.id) == order and not desk.runs.told
+
+
+async def test_a_followed_held_attempt_cut_by_shutdown_stays_put_with_its_taint(desk: _Desk) -> None:
+    agent = await _agent(desk.store)
+    order = await _assign(desk, agent)
+    run_id = order.run_ids[0]
+    await desk.store.add_event(run_id, HOLD_EVENT, {})
+    await desk.runs.finish(run_id, "cancelled", RESULT_SHUTDOWN, tainted=True)
+    await _settle(desk, order)
+    kept = await desk.store.get_work_order(order.id)
+    assert (kept.status, kept.attempts, kept.run_ids, kept.tainted) == ("working", 1, (run_id,), True)
+    assert not desk.runs.told and not desk.runs.woken
+
+
+@pytest.mark.parametrize(("status", "result"), [("done", _EVIDENCED), ("cancelled", RESULT_STOPPED)])
+@pytest.mark.parametrize("followed", [True, False])
+async def test_a_hold_does_not_change_a_success_or_owners_stop(
+    desk: _Desk, status: RunStatus, result: str, followed: bool
+) -> None:
+    agent = await _agent(desk.store)
+    if followed:
+        order = await _assign(desk, agent)
+        run_id = order.run_ids[0]
+    else:
+        order = await desk.store.add_work_order(
+            agent.id, "Check", "Brief.", "Done.", None, desk.lead.id, desk.dot_thread, False
+        )
+        thread = await desk.store.create_thread("Old attempt", "team")
+        run = await desk.store.create_run(
+            thread.id,
+            "Check.",
+            "task",
+            _MODEL,
+            desk.lead.id,
+            "team",
+            "medium",
+            "standard",
+            None,
+            "ask",
+            False,
+            agent.id,
+            None,
+        )
+        run_id = run.id
+        assert await desk.store.move_work_order(order.id, "working", ("assigned",), new_run=run_id)
+    await desk.store.add_event(run_id, HOLD_EVENT, {})
+    if followed:
+        await desk.runs.finish(run_id, status, result)
+        await _settle(desk, order)
+    else:
+        await desk.store.finish_run(run_id, status, result)
+        await desk.desk.follow_up(order.updated_at + 10.0, 0)
+    ended = await desk.store.get_run(run_id)
+    assert ended.end_reason == ("stopped" if status == "cancelled" else "finished")
+    assert (await desk.store.get_work_order(order.id)).status == "in_review"
+    assert len(desk.runs.told) == 1
+
+
+async def test_a_restarted_work_order_waits_for_the_owner_to_take_back_the_hold(tmp_path: Path) -> None:
+    db = tmp_path / "dot.sqlite3"
+    shots = tmp_path / "screenshots"
+    store = await Store.open(db, shots)
+    try:
+        agent = await _agent(store)
+        team = await store.create_thread("Lead", "ui")
+        helper = await store.create_thread("Attempt", "team")
+        lead = await store.create_run(
+            team.id, "Lead.", "task", _MODEL, None, "ui", "medium", "standard", None, "ask", False, None, None
+        )
+        run = await store.create_run(
+            helper.id,
+            "Check.",
+            "task",
+            _MODEL,
+            lead.id,
+            "team",
+            "medium",
+            "standard",
+            None,
+            "ask",
+            False,
+            agent.id,
+            None,
+        )
+        order = await store.add_work_order(agent.id, "Check", "Brief.", "Done.", None, lead.id, team.id, False)
+        working = await store.move_work_order(order.id, "working", ("assigned",), new_run=run.id)
+        assert working is not None
+        await store.finish_run(lead.id, "done", "Assigned.")
+        await store.add_event(run.id, "assistant", {"step": 1, "text": "Checking."})
+        await store.put_reaction(run.id, "step-1", "hold", helper.id, run.created_at)
+        await store.add_event(run.id, HOLD_EVENT, {})
+    finally:
+        await store.close()
+
+    store = await Store.open(db, shots)
+    runs = _Runs(store)
+    manager = cast("RunManager", runs)
+    runtime = cast(
+        "Runtime", SimpleNamespace(store=store, bus=EventBus(store), config=load_config(tmp_path / "config.toml"))
+    )
+    work = WorkDesk(runtime, manager)
+    try:
+        assert await store.mark_interrupted_runs(()) == 1
+        assert (await store.get_run(run.id)).end_reason == "daemon_restarted"
+        # A lead is listening, so a false failure would actually send it a review note.
+        listener = await store.create_run(
+            team.id, "Review work.", "task", _MODEL, None, "ui", "medium", "standard", None, "ask", False, None, None
+        )
+        runs.thread_live[team.id] = listener.id
+        for offset in (10.0, 100.0):
+            await work.follow_up(working.updated_at + offset, 1.0)
+            assert await store.get_work_order(order.id) == working
+            assert not runs.told and not runs.woken and not runs.goals
+        with pytest.raises(ToolInputError):
+            await work.review(listener, "task", working, "return", "Try again.", "", None, False)
+
+        removed = await Reactions(runtime, manager).remove(run.id, "step-1", "hold")
+        assert removed.effect == "taken_back"
+        await work.follow_up(working.updated_at + 150.0, 1.0)
+        reviewable = await store.get_work_order(order.id)
+        assert reviewable.status == "in_review" and len(runs.told) == 1
+        await work.review(listener, "task", reviewable, "return", "Continue.", "", None, False)
+        retried = await store.get_work_order(order.id)
+        assert retried.attempts == 2 and retried.run_ids[0] == run.id and retried.run_ids[1] in runs.goals
+    finally:
+        await runs.end_all()
+        await work.close()
+        await store.close()
 
 
 async def test_a_stale_follow_up_does_not_take_back_an_order_the_lead_escalated(

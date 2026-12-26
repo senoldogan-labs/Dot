@@ -503,6 +503,11 @@ class WorkDesk:
                 last_run=run.id,
             )
             return
+        if await self._held_attempt(run):
+            # A shutdown can deliver the end to this process before it closes. Keep the attempt for the owner.
+            if outcome.tainted and not order.tainted:
+                await self._runtime.store.mark_work_order_tainted(order.id)
+            return
         moved: WorkOrderRecord | None = await self._runtime.store.move_work_order(
             order.id,
             "in_review",
@@ -760,6 +765,15 @@ class WorkDesk:
             raise
         return f"Work order {order.id}: attempt {started.attempts} started by {agent.name}."
 
+    async def _held_attempt(self, run: RunRecord) -> bool:
+        """A run still at work or cut off, whose owner's hold still stands."""
+        # Resume classifies tools, whose registry imports work orders.
+        from dotagent.agent.resume import cut_off_by, held_by_owner
+
+        return (run.status in WORKING_STATUSES or cut_off_by(run) is not None) and await held_by_owner(
+            self._runtime.store, run.id
+        )
+
     async def _last_run(self, order: WorkOrderRecord) -> RunRecord | None:
         """The run of the order's newest attempt, ``None`` when it has none or the run was deleted."""
         if not order.run_ids:
@@ -820,9 +834,9 @@ class WorkDesk:
             if run is None:
                 await self._to_review(order, "its run is not found", False, None)
             elif run.status in WORKING_STATUSES:
-                if order.due_at is not None and now > order.due_at:
+                if order.due_at is not None and now > order.due_at and not await self._held_attempt(run):
                     await self._to_review(order, "it is past its due time and its run still works", False, None)
-            elif not following:
+            elif not following and not await self._held_attempt(run):
                 tainted: bool = await self._manager.ended_tainted(run.id)
                 said: str = "" if tainted else f": {one_line(run.result, _NOTE_CHARS)}"
                 await self._to_review(order, f"its run {ended_as(run)}{said}", tainted, None)

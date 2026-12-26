@@ -31,7 +31,7 @@ from typing import Literal
 from dotagent.agent.chat_title import thread_title
 from dotagent.agent.manager import RunManager
 from dotagent.agent.question_cards import goes_on_from
-from dotagent.agent.resume import RESUME_SOURCE, cut_off_by
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, cut_off_by, held_by_owner
 from dotagent.config import InitiativeConfig
 from dotagent.core.errors import (
     ConfigError,
@@ -398,7 +398,10 @@ class Initiative:
                 # Its end is the thing's, as one of its own runs' (the fourth pre-push review of item 868: done, it
                 # is a try and the owner is told, as any done thing).
                 finished: RunRecord | None = next((run for run in chat.later if run.status == "done"), None)
-                await self._settle(listed.id, finished or chat.later[0])
+                successor = finished or chat.later[0]
+                await self._settle(listed.id, successor)
+                if successor.status != "done" and await held_by_owner(store, successor.id):
+                    continue
             # As the end of a run that went on from it left it (a counted try, a newer last run).
             todo: TodoRecord = await store.get_todo(listed.id)
             if todo.status != "open":
@@ -435,6 +438,31 @@ class Initiative:
             and run.created_at >= last.created_at
             and (run.source == RESUME_SOURCE or goes_on_from(run, last))
         )
+        if await held_by_owner(store, last.id):
+            # Only a Continue of this run can supersede its hold, not a resumption of other work in this chat. What
+            # goes on from a continued run (the run an answer started) is of the same decision.
+            family = {last.id}
+            continued: list[RunRecord] = []
+            for run in reversed(later):
+                if run.source != RESUME_SOURCE:
+                    if any(goes_on_from(run, before) for before in continued):
+                        family.add(run.id)
+                        continued.append(run)
+                    continue
+                event = await store.last_event(run.id, RESUMED_EVENT)
+                if event is None:
+                    continue
+                parent = event.data.get("from_run_id")
+                if (
+                    isinstance(parent, str)
+                    and parent in family
+                    and (parent != last.id or event.data.get("automatic") is False)
+                ):
+                    family.add(run.id)
+                    continued.append(run)
+            if not continued:
+                return _ThingsChat(later=(), working=False, waiting=True)
+            later = tuple(reversed(continued))
         return _ThingsChat(
             later=later,
             working=any(run.status in WORKING_STATUSES for run in runs),
@@ -473,8 +501,6 @@ class Initiative:
                 ended = await store.get_run(todo.run_id)
         if ended is None:
             await store.set_todo(todo.id, todo.status, "open", todo.attempts, todo.run_id, todo.note)
-        elif cut_off_by(ended) == "daemon_restarted":
-            await self._tried(todo, ended, "Dot stopped while it did this, without shutting down.")
         else:
             # Its run ended while the daemon was going down, before its end was written to the list: as any end.
             await self._settle(todo.id, ended)
@@ -765,6 +791,12 @@ class Initiative:
             return
         if ended.status == "cancelled":
             await store.set_todo(todo.id, todo.status, "dropped", todo.attempts + 1, ended.id, "You stopped it.")
+            return
+        if await held_by_owner(store, ended.id):
+            await store.set_todo(todo.id, todo.status, "open", todo.attempts, ended.id, todo.note)
+            return
+        if cut_off_by(ended) == "daemon_restarted":
+            await self._tried(todo, ended, "Dot stopped while it did this, without shutting down.")
             return
         await self._tried(todo, ended, note)
 

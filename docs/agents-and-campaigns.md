@@ -553,7 +553,8 @@ attempt you stop in its own chat ends its order in review, for the lead to judge
 
 **What the tick does.** Every scheduler tick, with no model, the orders `working` whose run failed, was cancelled or was
 lost with a daemon that stopped, the ones whose run never started and the ones past their due time (their run may still
-work) go to `in_review` with a note that says so, and the lead is told as above. One that then waits in review for
+work) go to `in_review` with a note that says so, and the lead is told as above. An attempt you put on hold (✋) stays
+`working` where you left it, across a restart and past its due time too, until you take the hand back (item 4308). One that then waits in review for
 `[agent] work_order_review_timeout_hours` (24 by default; 0 waits however long) goes to you instead, escalated as
 above, so it does not wait for a lead that never judges it (item 3047). An order that the lead or you moved or wrote to
 after the tick read it (one escalated to you included) is left as it was moved: a tick never takes an order back from you
