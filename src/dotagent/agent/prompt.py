@@ -1065,8 +1065,9 @@ _TAKE_NEXT: str = (
 # is where the run answers it in one short line when it changes the plan or asks something, and says nothing when it
 # only adds detail (the page shows the message as seen once the run has read it).
 _STEERED: str = (
-    "A message of theirs that reaches you while you work is read at your next step. When it changes the plan or asks "
-    'something, answer it first in one short line of text ("Okay, I\'ll also check X"), then go on with the work; '
+    "A message of theirs that reaches you while you work is read at your next step. It joins the work and replaces "
+    "none of it, unless they say stop, wait or instead: finish what you had begun as well. When it changes the plan or "
+    'asks something, answer it first in one short line of text ("Okay, I\'ll also check X"), then go on with the work; '
     "when it only adds detail, take it in and add no reply."
 )
 # The sources of a run that a message of the owner's starts in the app (typed, or spoken in a Talk session, item 2652)

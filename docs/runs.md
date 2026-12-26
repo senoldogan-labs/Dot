@@ -753,7 +753,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   error or its last reply was cut at the model's output limit: a stopped run and one cut at its limits keep it too (see
   [Models](models.md)).
 - A message sent to a running run (steering) reaches the model at once: a step whose model is still answering is cut
-  short and asked again with the message (item 509); a tool already at work finishes first (a `wait_until` ends at
+  short and asked again with the message (item 509), on the Claude plan too, where Claude Code is asked to end the reply
+  (item 4313; a version that does not offer it reads the message once the reply is written); it joins the work and
+  replaces none of it unless it says so; a tool already at work finishes first (a `wait_until` ends at
   its next check, item 1685), and a step past the run's limit ends with its finish. It also clears the run's
   untrusted mark (see [Safety](safety.md#safety)); a reaction on one of its messages reaches it the same way and
   clears nothing (see

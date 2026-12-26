@@ -323,6 +323,66 @@ async def test_a_hold_keeps_the_run_waiting_for_the_owners_next_message(
     assert let_go.data["reason"] == "message"
 
 
+async def _writes_at_length(room: Room, goal: str) -> RunRecord:
+    """A run whose model is in the middle of a reply that takes 12 s (item 4313)."""
+    for name in ("taken.json", "writing"):
+        await asyncio.to_thread((room.record / name).unlink, True)
+    started: RunRecord = await room.manager.start(
+        goal, "task", MODEL, None, "test", None, None, "standard", None, "yolo", False, ()
+    )
+    async with asyncio.timeout(15):
+        while not await asyncio.to_thread((room.record / "writing").exists):  # noqa: ASYNC110  # another program's file
+            await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)
+    return started
+
+
+async def _said_in(room: Room, run_id: str) -> list[object]:
+    return [step.data["text"] for step in await room.runtime.store.events_of_kind(run_id, "assistant", 50)]
+
+
+async def test_messages_sent_while_the_model_writes_are_read_at_once_and_the_work_goes_on(room: Room) -> None:
+    """Item 4313, the owner on 26 December: a second message waited until the model had written its reply, 7 s at the
+    median and 82 s at worst; and a second or third one must not make Dot drop its work. Each ends the reply at work,
+    whose half words are not kept, and is read next with the line that says the work goes on."""
+    started: RunRecord = await _writes_at_length(room, "Please write at length.")
+    sent: float = time.monotonic()
+    room.manager.steer(started.id, "Now write at length about the harbour.", ())
+    while not await asyncio.to_thread((room.record / "taken.json").exists):
+        assert time.monotonic() - sent < 4.0, "the first message was not read at once"
+        await asyncio.sleep(0.05)
+    room.manager.steer(started.id, "And say when the tide turns.", ())
+    async with asyncio.timeout(30):
+        ended: RunRecord = await room.manager.wait(started.id)
+    assert time.monotonic() - sent < 8.0
+    assert (ended.status, ended.result) == ("done", "Both done after 2.")
+    first, second = json.loads(await asyncio.to_thread((room.record / "taken.json").read_text))
+    assert first.startswith("Now write at length about the harbour.\n\n[system note] This came while you were at work.")
+    assert second.startswith("And say when the tide turns.\n\n[system note]")
+    assert await _said_in(room, started.id) == ["Both done after 2."]
+    stored: list[str] = [message.content for message in await room.runtime.store.load_messages(started.thread_id, 0)]
+    assert "And say when the tide turns." in stored  # the owner's words alone
+
+
+async def test_a_program_that_cannot_be_asked_reads_the_message_once_its_reply_is_written(room: Room) -> None:
+    started: RunRecord = await _writes_at_length(room, "Please write at length, older program.")
+    room.manager.steer(started.id, "And say when the tide turns.", ())
+    async with asyncio.timeout(40):
+        ended: RunRecord = await room.manager.wait(started.id)
+    assert (ended.status, ended.result) == ("done", "Both done after 1.")
+    written, answer = await _said_in(room, started.id)
+    assert str(written).endswith("word119 ") and answer == "Both done after 1."
+
+
+async def test_a_stop_right_after_a_message_stops_the_run(room: Room) -> None:
+    started: RunRecord = await _writes_at_length(room, "Please write at length.")
+    room.manager.steer(started.id, "Now write at length about the harbour.", ())
+    room.manager.cancel(started.id)
+    async with asyncio.timeout(10):
+        stopped: RunRecord = await room.manager.wait(started.id)
+    assert stopped.status == "cancelled"
+
+
 async def test_a_reaction_while_held_waits_for_the_owners_word(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
     """Item 4288: a 👎 on a held run is kept and read when the owner lets the work go on; it starts no turn of the
     program by itself, as a helper's report does not (item 4188)."""

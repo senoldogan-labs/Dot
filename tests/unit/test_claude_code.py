@@ -399,11 +399,16 @@ def test_a_result_is_read_with_its_answer_or_its_error() -> None:
     done: object = read_line(
         json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Done.", "session_id": "s"})
     )
-    assert done == Result(session_id="s", is_error=False, subtype="success", text="Done.", fast_off="")
+    assert done == Result("s", is_error=False, subtype="success", text="Done.", fast_off="", cut=False)
     failed: object = read_line(
         json.dumps({"type": "result", "subtype": "error_during_execution", "errors": ["boom"], "session_id": "s"})
     )
-    assert failed == Result(session_id="s", is_error=True, subtype="error_during_execution", text="boom", fast_off="")
+    assert failed == Result("s", is_error=True, subtype="error_during_execution", text="boom", fast_off="", cut=False)
+    # As 2.1.358 ends a turn it was asked to end (item 4313).
+    ended: object = read_line(
+        json.dumps({"type": "result", "subtype": "error_during_execution", "terminal_reason": "aborted_streaming"})
+    )
+    assert isinstance(ended, Result) and ended.cut
 
 
 def test_a_message_goes_to_the_program_as_a_line_with_its_pictures() -> None:
