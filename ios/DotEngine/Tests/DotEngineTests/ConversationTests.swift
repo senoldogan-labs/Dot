@@ -103,6 +103,48 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation(of: chat(status: "done", said, pageEvents: nil), pending: [], streaming: true, context: .none).map(\.id), ["u:run_a", "r:run_a"])
     }
 
+    private func finish(_ id: Int, _ answer: String, ok: Bool) -> [EventRecord] {
+        [
+            event(id, "tool_call", ["call_id": .string("f\(id)"), "tool": .string("finish"), "args": .object(["answer": .string(answer), "success": .bool(true)])]),
+            event(id + 1, "tool_result", ["call_id": .string("f\(id)"), "ok": .bool(ok), "text": .string("")]),
+        ]
+    }
+
+    private func answers(status: String, _ events: [EventRecord]) -> [String] {
+        transcript(of: chat(status: status, events, pageEvents: nil), pending: [], mode: .hideAll, streaming: false, context: .none).compactMap { item in
+            guard case .answer(let id, let text, _, let ended) = item else { return nil }
+            return "\(id) \(text)\(ended == nil ? "" : " · ended")"
+        }
+    }
+
+    /// Item 4300: the answer stood ready 6 s while it was checked against the goal, and the chat showed it after that.
+    func testAFinishedAnswerIsReadWhileItIsStillChecked() {
+        let ready: [EventRecord] = finish(5, "Tuesday at 14:00.", ok: true)
+        XCTAssertEqual(answers(status: "running", ready), ["r:run_a Tuesday at 14:00."])
+        // Words that close the turn come behind it; the end tells whether they stay. The row keeps its name.
+        let closed: [EventRecord] = ready + [step(8, "Told the owner.", [])]
+        XCTAssertEqual(answers(status: "running", closed), ["r:run_a Tuesday at 14:00."])
+        let end: EventRecord = event(9, "run_finished", ["status": .string("done"), "result": .string("Tuesday at 14:00."), "restated": .array([.int(8)])])
+        XCTAssertEqual(answers(status: "done", closed + [end]), ["r:run_a Tuesday at 14:00. · ended"])
+    }
+
+    func testAFinishTheCheckSentBackGivesWayToTheAnswerOfTheEnd() {
+        let back: [EventRecord] = finish(5, "Two slots are free.", ok: true) + [event(8, "tool_call", ["call_id": .string("c8"), "tool": .string("browser_open"), "args": .object([:])])]
+        XCTAssertEqual(answers(status: "running", back), ["f:8 Two slots are free."])
+        let again: [EventRecord] = back + finish(10, "Tuesday at 14:00 is booked.", ok: true)
+        XCTAssertEqual(answers(status: "running", again), ["f:8 Two slots are free.", "r:run_a Tuesday at 14:00 is booked."])
+        let end: EventRecord = event(14, "run_finished", ["status": .string("done"), "result": .string("Tuesday at 14:00 is booked.\n\n---\nGoal check: achieved.")])
+        XCTAssertEqual(answers(status: "done", again + [end]), ["r:run_a Tuesday at 14:00 is booked. · ended"])
+    }
+
+    func testAFinishThatIsRefusedCutOrSaidBeforeAddsNoRow() {
+        XCTAssertEqual(answers(status: "running", finish(5, "Done.", ok: false)), [])
+        // A text of 4,500 characters as the daemon stores it (`truncate_middle` at 4,000): 3,999 with its mark.
+        let cut: String = String(repeating: "a", count: 2648) + "\n...[528 chars omitted]...\n" + String(repeating: "b", count: 1324)
+        XCTAssertEqual(answers(status: "running", finish(5, cut, ok: true)), [], "stored cut: the end brings it whole")
+        XCTAssertEqual(answers(status: "running", [step(3, "Tuesday at 14:00.", [])] + finish(5, "Tuesday at 14:00.", ok: true)), ["a:3 Tuesday at 14:00."])
+    }
+
     func testShownPageStaysBetweenItsMessagesInEveryMode() throws {
         let id: String = "page_0123456789ABCDEFGHIJKLMN"
         let shown: EventRecord = event(11, "page_shown", ["page_id": .string(id), "title": .string("Sales")])

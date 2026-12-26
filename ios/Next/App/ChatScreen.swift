@@ -1439,11 +1439,13 @@ struct ChatScreen: View {
         case .answer(let id, let text, let writing, let endedAt):
             // A task's answer in its chat takes no reaction: that is its own screen's (item 4046).
             let ofTask: Bool = chat.map { isTaskRow(id, in: $0) } ?? false
+            // Nor does an answer that is still checked (item 4300): the Mac takes one once the run has ended.
+            let checked: Bool = endedAt == nil && runOfFinalAnswer(id) != nil
             VStack(alignment: .leading, spacing: Space.xxs) {
                 DotBubble(blank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     AnswerBody(markdown: text, writing: writing)
                 }
-                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing || ofTask ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
+                .modifier(AnswerMessageActions(item: id, text: text, thread: thread, reactions: writing || ofTask || checked ? nil : focusReactions(of: id), quote: quoteMessage, tell: { toast = $0 }, openChat: { openChat($0, elsewhere: String(localized: "New chat made. It is among the bot's chats.", comment: "Toast after New chat from here where the new chat cannot be opened in place")) }))
                 // The reactions that stand on the final answer, once the run ended (plan §24, item 2571): its copy,
                 // its reactions and its time are a long press and a drag away, not a row under it.
                 if endedAt != nil, !ofTask, let target = chat.flatMap({ reactionTarget(of: id, in: $0) }) {
