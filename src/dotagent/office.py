@@ -311,24 +311,41 @@ def _package_problem(kind: OfficeKind, data: bytes) -> str | None:
         return _unpacked_problem(package, parts)
 
 
+# What a file that is no package Office wrote raises as it is unpacked and read: no zip or a damaged one, packed data
+# that is broken (``zlib.error``) or cut short (``EOFError``), a name or a version ``zipfile`` cannot read
+# (``UnicodeDecodeError`` is a ``ValueError``), a missing part, broken XML (the errors of lxml and of ElementTree are
+# ``SyntaxError``s).
+_UNREADABLE: tuple[type[Exception], ...] = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    KeyError,
+    ValueError,
+    SyntaxError,
+    NotImplementedError,
+)
+
+
+def office_refusal(kind: OfficeKind, data: bytes) -> str | None:
+    """Why the Office file of ``kind`` whose bytes are ``data`` is refused before it is read or handed to another
+    program to read (item 4291), or ``None``: the words :func:`office_content` refuses its package with. Blocking: it
+    unpacks the parts in chunks, bounded, so call it off the event loop."""
+    try:
+        problem: str | None = _package_problem(kind, data)
+    except _UNREADABLE as error:
+        problem = str(error)
+    return None if problem is None else f"the {_NAMES[kind]} cannot be read: {problem}"
+
+
 def office_content(kind: OfficeKind, data: bytes, max_cells: int) -> OfficeContent:
     """What an Office file of ``kind`` whose bytes are ``data`` holds, a workbook read to at most ``max_cells`` cells.
     ``InvalidValueError`` when it cannot be read: a package that is no zip, lacks a part or has one packed in another
-    way or locked, a part whose packed data is damaged (``zlib.error``, or ``EOFError`` when it is cut short), or a part
-    whose XML is broken (the errors of lxml and of ElementTree are ``SyntaxError``s)."""
+    way or locked, a part whose packed data is damaged, or a part whose XML is broken (:data:`_UNREADABLE`)."""
     # The libraries that read the formats weigh about 60 MB and a tenth of a second, numpy's included: they are loaded
     # by the first Office file read, not by every start of the daemon (item 729).
     from dotagent import office_read
 
-    unreadable: tuple[type[Exception], ...] = (
-        zipfile.BadZipFile,
-        zlib.error,
-        EOFError,
-        KeyError,
-        ValueError,
-        SyntaxError,
-        *office_read.PACKAGE_ERRORS,
-    )
+    unreadable: tuple[type[Exception], ...] = (*_UNREADABLE, *office_read.PACKAGE_ERRORS)
     try:
         problem: str | None = _package_problem(kind, data)
         if problem is not None:
