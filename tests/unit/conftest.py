@@ -51,6 +51,7 @@ KERNEL_PATHS: tuple[str, ...] = (
     "test_third_party_roads.py",
     "test_unread_payment.py",
     "test_vault_shell.py",
+    "test_written_script_payment.py",
 )
 
 MACOS_ONLY: tuple[str, ...] = (

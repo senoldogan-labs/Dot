@@ -414,7 +414,10 @@ yolo and free mode are what keep runs off those files.
    in the page, in every mode, `yolo` and free mode too (item 2976, below), while a script that calls a page's
    payment API is still not read as a payment. A command line or a script with a part the guard knows
    it cannot read is looked through once more for such a press in its plain words, and is a payment when it shows one
-   (item 4227).
+   (item 4227). One kind of script file is read: a file the same command line writes with `echo`, `printf`, `cat` or
+   `tee` and then, it or a copy of it, gives to a shell or an interpreter or runs by its path (item 4281); not one
+   written in another way (`{ …; } > p.sh`, `exec > p.sh`, inside `sh -c`, by `sed` or `dd`), run by another program
+   (`find -exec`, `uv run`, `npx`, `python3 -m`) or written by an earlier command.
    A payment under the caps of its site (above) is a question to you instead of a hand-off, unless one of your rules hands that
    step to you (item 385); over them it is a hand-off. A
    click is about money when its control's label asks for it: at the start of the label or of a sentence in it, after a
