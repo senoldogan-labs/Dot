@@ -222,6 +222,8 @@ class ControlHand(threading.Thread):
             self._do_all(lease, seq, runs)
         elif self._fling is not None:
             self._fling_on(lease, self._fling)
+        else:
+            self._judge.look()
         if self._held is not None and time.monotonic() - self._heard_at > _SILENT_S:
             log.info("desktop_control_button_let_go", reason="the phone went silent")
             self._send(lease, "pointer", False, self._let_go)
@@ -335,9 +337,9 @@ class ControlHand(threading.Thread):
 
     def _drop_the_drag(self, lease: Lease) -> None:
         """Give up a drag that came over a place it may not reach: Escape first, so that the release drops nothing,
-        where a key may go now (a password prompt would be cancelled by it)."""
+        where a key may go now (a question of macOS would be cancelled by it)."""
         escape: ControlKey = ControlKey(kind="key", chord="escape")
-        if self._judge.refusal(escape, dragging=False) is None:
+        if not self._judge.answering and self._judge.refusal(escape, dragging=False) is None:
             self._press(lease, events.chord_events(self._source, escape.chord, {}))
         self._send(lease, "pointer", False, self._let_go)
 

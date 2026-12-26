@@ -695,10 +695,10 @@ final class MacControl: HandControl {
     static func words(_ refusal: MacRefusal) -> String? {
         switch refusal {
         case .late: String(localized: "The link was slow, so that touch was left out.", comment: "Using the Mac: a tap that came too late did nothing")
-        case .systemPrompt: String(localized: "macOS is asking something there. Answer it on the Mac.", comment: "Using the Mac: a tap on a macOS permission window did nothing")
+        case .systemPrompt: String(localized: "macOS is asking something there. Look at it, then tap its answer.", comment: "Using the Mac: macOS's own question came up under the finger, or a key was pressed before a tap on it")
         case .passwordManager: String(localized: "A password manager can only be used on the Mac itself.", comment: "Using the Mac: a tap on a password manager did nothing")
         case .dotWindow: String(localized: "That is Dot's own window. Use this app instead.", comment: "Using the Mac: a tap on Dot's own window did nothing")
-        case .passwordPrompt: String(localized: "macOS is asking for a password. Answer it on the Mac.", comment: "Using the Mac: no key is typed while macOS asks for a password")
+        case .passwordPrompt: String(localized: "macOS is asking for a password. Tap its window first.", comment: "Using the Mac: no key is typed at macOS's password window before a tap on it")
         case .noKeyboard: String(localized: "Click where the text should go first.", comment: "Using the Mac: no app has the keyboard")
         case .keyboardMoved: String(localized: "Another window took the keyboard. Click where the text should go.", comment: "Using the Mac: the keyboard focus moved while text was typed")
         case .noSuchKey: String(localized: "That key does not work with ⌘, ⌥ or ⌃.", comment: "Using the Mac: a letter such as ç typed with a modifier held")
