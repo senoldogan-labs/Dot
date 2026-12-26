@@ -351,7 +351,8 @@ rather than doing it again. A thing let go while its run worked, by that run or 
 stays let go however the run ends. A run you stopped lets it go at once; one the daemon's stop or the emergency stop
 ended (the stop of every run, or the STOP file the run saw as it worked, item 790) leaves it to do; one the daemon was
 doing when it shut down is to do again when it starts, and one it was doing when it stopped without shutting down (a
-crash) counts that try, so a thing that brings Dot down is let go after `attempts` tries. A start that fails is no try.
+crash) counts that try, so a thing that brings Dot down is let go after `attempts` tries. One whose run you put on hold
+(✋) waits for your word, uncounted, until you take the hand back or continue that run (item 4308). A start that fails is no try.
 When a thing's run cannot be started three times in a row for a fault of its own (a record it needs cannot be read, an
 error nothing foresaw), the thing is let go with why and you are told, so that it does not hold back the rest (item
 4083); a stop, a restart, a busy chat, a model or a setting that refuses every start, and a store or a disk that cannot

@@ -18,7 +18,8 @@ import pytest_asyncio
 from pydantic import ValidationError
 
 from dotagent.agent.manager import RunManager
-from dotagent.agent.resume import RESUME_SOURCE
+from dotagent.agent.reaction_words import HOLD_ENDED_EVENT, HOLD_EVENT
+from dotagent.agent.resume import RESUME_SOURCE, RESUMED_EVENT, held_by_owner
 from dotagent.config import AppConfig, load_default_config
 from dotagent.core.errors import (
     ConfigError,
@@ -1337,3 +1338,168 @@ async def test_every_so_many_days_it_counts_what_its_own_work_came_to(
         assert (await runtime.store.get_todo(review.id)).status == "done"
         await initiative.tick(now + 120)
         assert not [todo for todo in await runtime.store.list_todos(("open", "doing"), 10) if todo.source == "review"]
+
+
+@pytest.mark.parametrize("ending", ["shutdown", "crash"])
+async def test_an_owner_held_thing_waits_across_restart(login_env: dict[str, str], ending: str) -> None:
+    with scratch_home() as home, eval_environment(home, {}):
+        config = _config()
+        runtime = await open_runtime(config, login_env)
+        try:
+            todo = await add_todo(runtime.store, "[URGENT] Sort local notes", "Asked", OWNER_SOURCE, None, False)
+            assert isinstance(todo, TodoRecord)
+            thread = await runtime.store.create_thread(todo.title, INITIATIVE_SOURCE)
+            run = await runtime.store.create_run(
+                thread.id,
+                todo.title,
+                "task",
+                SCRIPTED_MODEL,
+                None,
+                INITIATIVE_SOURCE,
+                "medium",
+                "standard",
+                None,
+                "ask",
+                False,
+                None,
+                None,
+            )
+            await runtime.store.set_todo(todo.id, "open", "doing", 0, run.id, "Earlier progress")
+            await runtime.store.add_event(run.id, HOLD_EVENT, {"step": 1})
+            if ending == "shutdown":
+                await runtime.store.finish_run(run.id, "cancelled", RESULT_SHUTDOWN)
+            await set_initiative(runtime.store, True)
+            await note_look(runtime.store, 10_000.0)
+        finally:
+            await close_runtime(runtime)
+        runtime = await open_runtime(config, login_env)
+        manager = RunManager(runtime)
+        try:
+            await runtime.router.register(_PROVIDER, ScriptedProvider(_PROVIDER, [_finish("Sorted.")]))
+            assert await manager.recover() == (1 if ending == "crash" else 0)
+            assert await held_by_owner(runtime.store, run.id)
+            idle = [_BUSY]
+            initiative = Initiative(runtime, manager, lambda: idle[0])
+            for activity in (_BUSY, _IDLE, _IDLE):
+                idle[0] = activity
+                await initiative.tick(10_000.0)
+                await _settled(initiative)
+                linked = await runtime.store.get_todo(todo.id)
+                assert (linked.status, linked.attempts, linked.run_id, linked.note) == (
+                    "open",
+                    0,
+                    run.id,
+                    "Earlier progress",
+                )
+                assert [r.id for r in await runtime.store.list_runs(10, None)] == [run.id]
+            if ending == "shutdown":
+                resumed = await manager.resume(run.id)
+                async with asyncio.timeout(_LIMIT_S):
+                    assert (await manager.wait(resumed.id)).status == "done"
+                assert await held_by_owner(runtime.store, run.id)
+            else:
+                # The durable release written when the owner removes the reaction on an ended run.
+                await runtime.store.add_event(run.id, HOLD_ENDED_EVENT, {"reason": "released", "held_s": 1.0})
+            await initiative.tick(10_000.0)
+            await _settled(initiative)
+            await initiative.tick(10_000.0)
+            await _settled(initiative)
+            [done, original] = await runtime.store.list_runs(10, None)
+            assert original.id == run.id and done.id != run.id
+            assert (done.thread_id, done.source, done.status) == (
+                run.thread_id,
+                RESUME_SOURCE if ending == "shutdown" else INITIATIVE_SOURCE,
+                "done",
+            )
+            linked = await runtime.store.get_todo(todo.id)
+            assert (linked.status, linked.attempts, linked.run_id, linked.note) == ("done", 1, done.id, "Sorted.")
+        finally:
+            await manager.shutdown()
+            await close_runtime(runtime)
+
+
+@pytest.mark.parametrize("related", [False, True], ids=["other resume", "held successor"])
+async def test_only_the_owners_continuation_can_settle_a_held_thing(login_env: dict[str, str], related: bool) -> None:
+    async with _dot(login_env, [_finish("Unexpected retry.")]) as (runtime, manager):
+        todo = await add_todo(runtime.store, "Sort the local notes", "Asked", OWNER_SOURCE, None, False)
+        assert isinstance(todo, TodoRecord)
+        later = (
+            ((RESUME_SOURCE, "", "failed", RESULT_RESTARTED),)
+            if related
+            else (
+                ("ui", "", "failed", RESULT_RESTARTED),
+                (RESUME_SOURCE, "", "done", "Other work done."),
+            )
+        )
+        runs = await _a_things_chat(runtime, todo, 0, later)
+        first, successor = runs[0], runs[-1]
+        await runtime.store.add_event(first.id, HOLD_EVENT, {"step": 1})
+        await runtime.store.add_event(successor.id, RESUMED_EVENT, {"from_run_id": runs[-2].id, "automatic": False})
+        if related:
+            await runtime.store.add_event(successor.id, HOLD_EVENT, {"step": 2})
+        await set_initiative(runtime.store, True)
+        await note_look(runtime.store, 10_000.0)
+        initiative = Initiative(runtime, manager, lambda: _IDLE)
+        for _ in range(2):
+            await initiative.tick(10_000.0)
+            await _settled(initiative)
+            row = await runtime.store.get_todo(todo.id)
+            assert (row.status, row.attempts, row.run_id) == ("open", 0, successor.id if related else first.id)
+            assert {r.id for r in await runtime.store.list_runs(10, None)} == {r.id for r in runs}
+
+
+async def test_the_run_an_answer_started_after_a_continue_settles_a_held_thing(login_env: dict[str, str]) -> None:
+    """The hold stands on the first run; its Continue left a question, and the run the owner's answer started did it."""
+    async with _dot(login_env, [_finish("Unexpected retry.")]) as (runtime, manager):
+        todo = await add_todo(runtime.store, "Sort the local notes", "Asked", OWNER_SOURCE, None, False)
+        assert isinstance(todo, TodoRecord)
+        later = ((RESUME_SOURCE, "", "failed", "Which folder?"), ("ui", "\n\nThe blue one", "done", "Sorted."))
+        first, resumed, answered = await _a_things_chat(runtime, todo, 0, later)
+        await runtime.store.add_event(first.id, HOLD_EVENT, {"step": 1})
+        await runtime.store.add_event(resumed.id, RESUMED_EVENT, {"from_run_id": first.id, "automatic": False})
+        await set_initiative(runtime.store, True)
+        await note_look(runtime.store, 10_000.0)
+        initiative = Initiative(runtime, manager, lambda: _IDLE)
+        await initiative.tick(10_000.0)
+        await _settled(initiative)
+        row = await runtime.store.get_todo(todo.id)
+        assert (row.status, row.run_id) == ("done", answered.id)
+        assert len(await runtime.store.list_runs(10, None)) == 3
+
+
+@pytest.mark.parametrize(
+    ("status", "result", "expected"),
+    [("done", "Sorted.", "done"), ("cancelled", RESULT_STOPPED, "dropped")],
+)
+async def test_a_held_things_recorded_success_or_explicit_stop_is_not_retried(
+    login_env: dict[str, str], status: str, result: str, expected: str
+) -> None:
+    async with _dot(login_env, [_finish("Unexpected retry.")]) as (runtime, manager):
+        todo = await add_todo(runtime.store, "Sort the local notes", "Asked", OWNER_SOURCE, None, False)
+        assert isinstance(todo, TodoRecord)
+        thread = await runtime.store.create_thread(todo.title, INITIATIVE_SOURCE)
+        run = await runtime.store.create_run(
+            thread.id,
+            todo.title,
+            "task",
+            SCRIPTED_MODEL,
+            None,
+            INITIATIVE_SOURCE,
+            "medium",
+            "standard",
+            None,
+            "ask",
+            False,
+            None,
+            None,
+        )
+        await runtime.store.set_todo(todo.id, "open", "doing", 0, run.id, "Earlier progress")
+        await runtime.store.add_event(run.id, HOLD_EVENT, {"step": 1})
+        await runtime.store.finish_run(run.id, status, result)
+        initiative = Initiative(runtime, manager, lambda: _BUSY)
+        await initiative._recover()
+        await runtime.store.add_event(run.id, HOLD_ENDED_EVENT, {"reason": "released", "held_s": 1.0})
+        kept = await runtime.store.get_todo(todo.id)
+        assert (kept.status, kept.attempts, kept.run_id) == (expected, 1, run.id)
+        assert await initiative._next(2) is None
+        assert [r.id for r in await runtime.store.list_runs(10, None)] == [run.id]
