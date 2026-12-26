@@ -46,7 +46,8 @@ class _CDP:
     """Chrome's history as the tab keeps it: sending the step back drops the index at once, and ``land`` is what
     then commits (or never does). A step sent to a named entry lands on that entry however far back it now is; a
     relative step (``history.back()``) lands one entry back from wherever the tab stands when it runs. ``preparing``
-    is what the page does while the step is prepared, ``between`` what it does as the step is sent."""
+    is what the page does while the step is prepared, ``between`` what it does as the step is sent, and ``lost`` what
+    Chrome says in place of an answer once the step has run."""
 
     def __init__(self, page: "_Page", history: dict[str, Any], land: Callable[[int], None]) -> None:
         self._page = page
@@ -55,6 +56,7 @@ class _CDP:
         self.sent: list[tuple[str, dict[str, Any] | None]] = []
         self.detached = False
         self.refuse: PlaywrightError | None = None
+        self.lost: PlaywrightError | None = None
         self.between: Callable[[], None] | None = None
         self.preparing: Callable[[], None] | None = None
 
@@ -85,6 +87,8 @@ class _CDP:
         assert params == {"expression": "history.back()", "contextId": 7}, params
         self.history["currentIndex"] -= 1
         self._land(self.history["entries"][self.history["currentIndex"]]["id"])
+        if self.lost is not None:
+            raise self.lost
         return {"result": {"type": "undefined"}}
 
     async def detach(self) -> None:
@@ -123,6 +127,10 @@ class _Page:
             "requestfailed": [],
         }
         self.own_backs = 0
+        self.closed = False
+
+    def is_closed(self) -> bool:
+        return self.closed
 
     def on(self, event: str, handler: Callable[[Any], None]) -> None:
         self.listeners[event].append(handler)
@@ -267,6 +275,48 @@ async def test_chrome_refusing_the_step_is_going_back_failed() -> None:
 
     assert failed.value.message == "going back failed"
     assert page.listeners == {"framenavigated": [], "response": [], "requestfailed": []}
+
+
+_LEFT = "Protocol error (Runtime.evaluate): Inspected target navigated or closed"
+
+
+def _page_lands(page: _Page, entry_id: int) -> None:
+    page.url = _MAIN
+    page.answered(page.main_frame, 200)
+    page.navigated(page.main_frame)
+
+
+async def test_a_step_whose_answer_went_with_the_page_is_waited_for_at_its_commit() -> None:
+    """Chrome takes the page away before it answers for the step (item 4324): the commit says the step ran."""
+    page = _Page(_TWO, "about:blank", _history(2, "about:blank", _MAIN, _TWO), _page_lands)
+    page.cdp.lost = PlaywrightError(_LEFT)
+
+    step = await go_back(cast(Any, page), 5000)
+
+    assert (step.moved, step.status) == ("page", 200)
+    assert len(_steps(page)) == 1
+
+
+@pytest.mark.parametrize("case", ["went on by itself", "never ran", "closed"])
+async def test_a_lost_answer_is_no_step_back_unless_the_tab_stands_earlier(case: str) -> None:
+    """The page navigates by itself as the step is sent, so the step never runs and a commit comes all the same; or
+    the tab closes and none will. The run is not told that it went back, and hears it at once."""
+
+    def lands(page: _Page, entry_id: int) -> None:
+        page.cdp.history["currentIndex"] += 1  # the step did not run
+        page.closed = case == "closed"
+        if case != "closed":
+            page.cdp.history["currentIndex"] += 1
+            page.cdp.history["entries"].append({"id": 90, "url": _MAIN, "title": "t", "transitionType": "link"})
+            _page_lands(page, entry_id)
+
+    page = _Page(_TWO, "about:blank", _history(2, "about:blank", _MAIN, _TWO), lands)
+    page.cdp.lost = PlaywrightError("Cannot find context with specified id" if case == "never ran" else _LEFT)
+
+    async with asyncio.timeout(2):
+        with pytest.raises(BrowserError, match="read the page again to see where it stands"):
+            await go_back(cast(Any, page), 5000)
+    assert len(_steps(page)) == 1
 
 
 # What the run is told of the step (``BrowserSession.back``), on a session whose page work is stood in for: a
