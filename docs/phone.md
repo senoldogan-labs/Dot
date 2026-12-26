@@ -901,8 +901,9 @@ phone alone and never sent to the Mac) holds the mascot and every bot's face sti
 does; Reduce Motion holds them still whatever the switch says.
 
 An answer stands in the chat as soon as Dot has finished it, while the check of it against what you asked (goal mode)
-still goes on behind it (item 4300); its time comes, and a reaction can be put on it, when the task has ended. Where the check sends the
-task back to work, that answer stays until the new one takes its place.
+still goes on behind it (item 4300); its time comes, and a reaction can be put on it, when the task has ended. Where the
+check sends the task back to work, that answer stays until the new one takes its place. Where Dot's own words stand
+right before it, it waits for the task's end, which tells whether it only says them again (item 4312).
 
 A question card's whole life is on it in Dot Next too (item 2689): answered by writing in
 the chat, it folds to **Answered in the chat**; asked again by its run, to **Replaced by the same question below**;

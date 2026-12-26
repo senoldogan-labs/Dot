@@ -420,7 +420,7 @@ struct ToolCallRow: View {
                     line
                     Spacer(minLength: Space.xs)
                     if call.state == .failed {
-                        Symbol(name: "xmark", context: .status).foregroundStyle(Tone.failure)
+                        Symbol(name: "xmark", context: .status).foregroundStyle(Tone.secondary)
                     }
                     if call.detail != nil {
                         Symbol(name: "chevron.down", context: .status)

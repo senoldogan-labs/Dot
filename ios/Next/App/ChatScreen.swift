@@ -1558,7 +1558,7 @@ struct ChatScreen: View {
 
     private func deliveryStatus(key: String, delivery: Delivery) -> some View {
         HStack(spacing: Space.xs) {
-            Text(deliveryWords(delivery)).textRole(.label).foregroundStyle(isRejected(delivery) ? Tone.failure : Tone.tertiary)
+            Text(deliveryWords(delivery)).textRole(.label).foregroundStyle(isRejected(delivery) ? Tone.text : Tone.tertiary)
                 .accessibilityIdentifier("owner.delivery")
                 .modifier(OpensQueue(waits: waitsInQueue(delivery)) { panel = .queue })
             if case .rejected(let failure) = delivery {

@@ -1073,7 +1073,7 @@ func storedRows(_ inputs: StoredInputs, timeline: RunTimeline?, ended: [Built], 
             // An ask and a plan stand as their own rows (the anchor, the checklist): their tool calls are not drawn twice.
             if silentTools.contains(step.tool) { continue }
             let call: String = event.data["call_id"]?.string ?? String(event.id)
-            if step.tool == finishTool, !over { finishing[call] = finishedAnswer(event.data["args"]) }
+            if step.tool == finishTool, !over, !endsWithWords(items) { finishing[call] = finishedAnswer(event.data["args"]) }
             calls[call] = items.count
             let entry: ToolEntry = ToolEntry(
                 id: "t:\(call)", tool: step.tool, kind: ToolKind.of(step.tool), target: step.target, args: argumentLines(event.data["args"]),
@@ -1336,6 +1336,21 @@ private func finishedAnswer(_ args: JSONValue?) -> String? {
 private func says(_ text: String, _ built: Built) -> Bool {
     guard case .answer(_, let said, _, _) = built.item else { return false }
     return sameWords(said, text)
+}
+
+/// Whether Dot's own words are the last of `items`, with nothing done after them. A finish often says such words again,
+/// shorter or in another language, and only the run's end tells whether it did: the answer waits for it then, so that it
+/// never stands twice (item 4312). A thought, a finish that was refused and a notice of Dot's own do nothing in between.
+/// Pure.
+private func endsWithWords(_ items: [Built]) -> Bool {
+    let last: Built? = items.last { built in
+        switch built.item {
+        case .thought, .modelSwitched, .compacted, .condensed: false
+        case .tool(let entry): entry.tool != finishTool
+        default: true
+        }
+    }
+    return last?.category == .answer(final: false)
 }
 
 /// `items` with a finished answer the run went on from as passing words, until the run's end takes them away. Pure.
