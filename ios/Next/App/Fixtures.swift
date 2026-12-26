@@ -1360,9 +1360,10 @@
             "made-c.png": picture(CGSize(width: 640, height: 480), hue: 0.92),
         ]
 
-        /// The pictures `n2-live-work`'s steps gave back, by name: one wide, two tall.
+        /// The pictures `n2-live-work`'s steps gave back, by name: two wide, two tall, wider together than the phone.
         @MainActor static let liveWorkPictures: [String: UIImage] = [
             "live-sheet.png": picture(CGSize(width: 1200, height: 520), hue: 0.6),
+            "live-page.png": picture(CGSize(width: 1280, height: 800), hue: 0.4),
             "live-light.png": picture(CGSize(width: 390, height: 844), hue: 0.12),
             "live-dark.png": picture(CGSize(width: 390, height: 844), hue: 0.75),
         ]
@@ -1448,6 +1449,8 @@
         }
 
         fileprivate static func liveWorkEventsJSON(now: Double) -> String {
+            // `-DotNextFewPictures YES`: the row of pictures narrower than the phone (item 4317).
+            let few: Bool = UserDefaults.standard.bool(forKey: "DotNextFewPictures")
             let b: Double = now - 236
             let command: String = #"cat > apps/site/vite.config.ts <<'EOF'\nimport { createReadStream, existsSync } from \"node:fs\";\nimport { extname, join } from \"node:path\";\nexport default { server: { port: 4173 } };\nEOF\nnpx playwright install chromium && npm run build -- --mode=production"#
             let events: [String] = [
@@ -1460,7 +1463,7 @@
                 #"{"id":27,"run_id":"run_b","ts":\#(b + 60),"kind":"tool_result","data":{"call_id":"c3","ok":true,"text":"[exit 0 in 52.0s]\n42 passed"}}"#,
                 #"{"id":28,"run_id":"run_b","ts":\#(b + 62),"kind":"assistant","data":{"text":"The tests pass. Now the pictures: light, dark and the whole page side by side.","step":2}}"#,
                 #"{"id":29,"run_id":"run_b","ts":\#(b + 63),"kind":"tool_call","data":{"call_id":"c4","tool":"read_file","args":{"path":"~/Projects/site/shots/light.png"}}}"#,
-                #"{"id":30,"run_id":"run_b","ts":\#(b + 64),"kind":"tool_result","data":{"call_id":"c4","ok":true,"text":"picture","images":["live-light.png"]}}"#,
+                #"{"id":30,"run_id":"run_b","ts":\#(b + 64),"kind":"tool_result","data":{"call_id":"c4","ok":true,"text":"picture","images":[\#(few ? "" : #""live-page.png","#)"live-light.png"]}}"#,
                 #"{"id":31,"run_id":"run_b","ts":\#(b + 65),"kind":"tool_call","data":{"call_id":"c5","tool":"read_file","args":{"path":"~/Projects/site/shots/dark.png"}}}"#,
                 #"{"id":32,"run_id":"run_b","ts":\#(b + 66),"kind":"tool_result","data":{"call_id":"c5","ok":true,"text":"picture","images":["live-dark.png","live-sheet.png"]}}"#,
                 #"{"id":33,"run_id":"run_b","ts":\#(b + 70),"kind":"plan","data":{"steps":[{"text":"Build the page","status":"done"},{"text":"Look at it in light and dark","status":"in_progress"},{"text":"Publish it","status":"pending"}]}}"#,
