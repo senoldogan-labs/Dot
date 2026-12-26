@@ -112,11 +112,11 @@ class _Judge:
         return ClickJudgment(reasons=(), note="")
 
 
-async def _prepared(
-    browser: BrowserSession, thread: str, name: str, arguments: JsonObject, approvals: ApprovalMode
-) -> ActionInfo:
-    """How a call of the tool ``name`` is judged."""
-    tool: RegisteredTool = next(one for one in build_browser_tools() if one.spec.name == name)
+def _tool(name: str) -> RegisteredTool:
+    return next(one for one in build_browser_tools() if one.spec.name == name)
+
+
+def _context(browser: BrowserSession, thread: str, approvals: ApprovalMode) -> ToolContext:
     runtime = SimpleNamespace(
         config=load_default_config(),
         judge=_Judge(),
@@ -130,10 +130,21 @@ async def _prepared(
         thread_id=thread,
         run_id="run",
         approvals=approvals,
+        approved=True,
+        allowance=None,
+        counted=None,
+        output_chars=20_000,
         runtime=runtime,
         workspace=Path(__file__).parent,
     )
-    return (await tool.prepare(arguments, cast(ToolContext, ctx))).action
+    return cast(ToolContext, ctx)
+
+
+async def _prepared(
+    browser: BrowserSession, thread: str, name: str, arguments: JsonObject, approvals: ApprovalMode
+) -> ActionInfo:
+    """How a call of the tool ``name`` is judged."""
+    return (await _tool(name).prepare(arguments, _context(browser, thread, approvals))).action
 
 
 async def _judged(browser: BrowserSession, thread: str, step: JsonObject, approvals: ApprovalMode) -> ActionInfo:
@@ -256,3 +267,24 @@ async def test_a_frame_at_work_is_waited_for_and_one_that_does_not_say_asks(
     await frame.evaluate("1")
     paying: JsonObject = {**upload, "ref": refs["Pay now"]}
     assert "financial" in (await _prepared(browser, "busy", "browser_upload", paying, "yolo")).flags
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+async def test_a_yes_to_a_button_the_last_view_left_out_is_for_that_button_alone(
+    browser: BrowserSession, shop: str, renamed: bool
+) -> None:
+    """Item 4307: the card said "Next". While it waited for the owner the button became "Delete account"."""
+    thread: str = f"yes-{renamed}"
+    tab, refs, _, _ = await _left_out(browser, thread, shop)
+    ctx: ToolContext = _context(browser, thread, "ask")
+    call = await _tool("browser_act").prepare({"steps": [_click(refs["Next"])]}, ctx)
+    frame: Frame = next(one for one in tab.page.frames if one.url.endswith("/pay"))
+    await frame.evaluate(
+        """(renamed) => { const button = document.querySelectorAll('button')[1];
+          button.onclick = () => { document.title = 'pressed'; };
+          if (renamed) button.textContent = 'Delete account'; }""",
+        renamed,
+    )
+    result = await call.run(ctx)
+    assert (await frame.title() == "pressed") is not renamed, result
+    assert ("not sent" in str(result)) is renamed, result

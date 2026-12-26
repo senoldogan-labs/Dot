@@ -459,3 +459,91 @@ async def test_enter_in_a_field_is_held_when_its_forms_button_was_renamed_to_pay
     assert outcome.steps[0].dispatched == ("not_sent" if held else "sent"), outcome
     assert ("this would press 'Pay now'" in outcome.steps[0].detail) is held, outcome
     assert await _clicked(site, 1) == went
+
+
+@pytest.mark.parametrize("label", ["Continue", "Pay now"])
+@pytest.mark.parametrize("path", ["/form", "/with-frame"])
+async def test_a_key_with_no_ref_is_held_when_what_has_the_focus_asks_to_pay(
+    browser: BrowserSession, site: _Site, path: str, label: str
+) -> None:
+    """Item 4307: Space goes to the button that has the focus, which no step named; in a frame too."""
+    await browser.open_url("focus", _url(site, path), True)
+    page = browser._threads["focus"].tabs[0].page
+    frame = next((one for one in page.frames if one.url.endswith("/frame")), page.main_frame)
+    await frame.evaluate(
+        "label => { const one = document.getElementById('choice'); one.textContent = label; one.focus(); }", label
+    )
+    outcome: ActOutcome = await browser.act(
+        "focus", [Step(action="press", key="Space")], False, refuse_secret_field, True
+    )
+    held: bool = label == "Pay now"
+    assert outcome.steps[0].dispatched == ("not_sent" if held else "sent"), outcome
+    assert ("this would press 'Pay now'" in outcome.steps[0].detail) is held, outcome
+    assert await _clicked(site, 1) == ([] if held else ["Continue"])
+
+
+@pytest.mark.parametrize("shown", [False, True])
+async def test_enter_with_no_ref_after_a_filled_field_is_held_only_when_the_button_was_renamed(
+    browser: BrowserSession, site: _Site, shown: bool
+) -> None:
+    """Item 4307: where the view already showed "Pay now" by the field, the policy has judged the key by it."""
+    view: PageView = await browser.open_url("filled", _url(site, "/form"), True)
+    page = browser._threads["filled"].tabs[0].page
+    await page.evaluate("document.getElementById('choice').textContent = 'Pay now'")
+    if shown:
+        view = await browser.snapshot("filled", True)
+    steps: list[Step] = [
+        Step(action="fill", ref=_ref(view, 'textbox "Amount"'), text="5"),
+        Step(action="press", key="Enter"),
+    ]
+    outcome: ActOutcome = await browser.act("filled", steps, False, refuse_secret_field, True)
+    assert [step.dispatched for step in outcome.steps] == ["sent", "sent" if shown else "not_sent"], outcome
+    assert await _clicked(site, 1) == (["Pay now"] if shown else [])
+
+
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+async def test_a_key_goes_to_a_box_with_the_focus_that_only_speaks_of_a_purchase(
+    browser: BrowserSession, site: _Site, key: str
+) -> None:
+    """Item 4307: a dialog's own box has the focus, and the text in it is no button's label."""
+    await browser.open_url("box", _url(site, "/form"), True)
+    page = browser._threads["box"].tabs[0].page
+    await page.evaluate(
+        """() => { document.body.innerHTML = '<div role="dialog" tabindex="-1" onkeydown="fetch(`/clicked?what=key`)">'
+          + '<p>Thank you for your purchase!</p><button>Close</button></div>';
+          document.querySelector('[role=dialog]').focus(); }"""
+    )
+    outcome: ActOutcome = await browser.act("box", [Step(action="press", key=key)], False, refuse_secret_field, True)
+    assert outcome.steps[0].dispatched == "sent", outcome
+    assert await _clicked(site, 1) == ["key"]
+
+
+async def test_a_space_in_a_field_whose_label_speaks_of_a_purchase_is_typed(
+    browser: BrowserSession, site: _Site
+) -> None:
+    await browser.open_url("field", _url(site, "/form"), True)
+    page = browser._threads["field"].tabs[0].page
+    await page.evaluate(
+        "() => { const one = document.getElementById('amount'); one.ariaLabel = 'Purchase order number'; one.focus(); }"
+    )
+    outcome: ActOutcome = await browser.act(
+        "field", [Step(action="press", key="Space")], False, refuse_secret_field, True
+    )
+    assert outcome.steps[0].dispatched == "sent", outcome
+    assert await page.evaluate("document.getElementById('amount').value") == " "
+
+
+async def test_a_click_on_a_box_renamed_to_an_offer_with_its_price_is_not_sent(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """Item 4307: a page's own ``div`` that presses counts as the policy counts it, by any words that ask to pay."""
+    view: PageView = await browser.open_url("offer", _url(site), True)
+    found: re.Match[str] | None = re.search(r"\[ref=(\w+)\][^\n]*: Keep", view.body)
+    assert found is not None, view.body
+    page = browser._threads["offer"].tabs[0].page
+    await page.evaluate("document.getElementById('keep').textContent = 'Buy tickets \u2014 $40'")
+    outcome: ActOutcome = await browser.act(
+        "offer", [Step(action="click", ref=found.group(1))], False, refuse_secret_field, True
+    )
+    assert outcome.steps[0].dispatched == "not_sent", outcome
+    assert await _clicked(site, 1) == []

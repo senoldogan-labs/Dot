@@ -775,10 +775,11 @@ def _bare_pixel(x: float | None, y: float | None, ctx: ToolContext) -> list[tupl
 @dataclass(frozen=True, slots=True)
 class _Unseen:
     """What a step acts on in a frame the last view left out, as that frame reads now (item 4284): ``element``, what its
-    ref names, for the call's summary; ``assessed``, how each element it may land on is weighed; ``unknown``, whether
-    the frame could not be read."""
+    ref names, for the call's summary and its card; ``target``, what the ref a drag drops onto names; ``assessed``, how
+    each element it may land on is weighed; ``unknown``, whether the frame could not be read."""
 
     element: Element | None = None
+    target: Element | None = None
     assessed: tuple[StepAssessment, ...] = ()
     unknown: bool = False
 
@@ -799,6 +800,7 @@ async def _unseen(step: Step, ref: str | None, ctx: ToolContext) -> _Unseen:
         _bare_pixel(step.to_x, step.to_y, ctx) if at_pixel else new(step.to_ref)
     )
     element: Element | None = None
+    target: Element | None = None
     weighed: list[StepAssessment] = []
     try:
         for where in start:
@@ -809,11 +811,12 @@ async def _unseen(step: Step, ref: str | None, ctx: ToolContext) -> _Unseen:
         for where in end:
             found = await ctx.browser.under_press(ctx.thread_id, where)
             if found is not None:
+                target = None if at_pixel else next(iter(found.elements), None)
                 weighed += [assess_step(step, None, one) for one in found.elements]
     except PressUnknown as error:
         _log.warning("browser_press_unknown", action=step.action, error=str(error)[:_LABEL_CHARS])
-        return _Unseen(element=element, assessed=tuple(weighed), unknown=may_press(step))
-    return _Unseen(element=element, assessed=tuple(weighed))
+        return _Unseen(element=element, target=target, assessed=tuple(weighed), unknown=may_press(step))
+    return _Unseen(element=element, target=target, assessed=tuple(weighed))
 
 
 def _assessed(
@@ -1204,7 +1207,7 @@ def _act_tool() -> RegisteredTool:
         ]
         unseen: list[_Unseen] = [await _unseen(step, ref, ctx) for step, ref in zip(steps, refs, strict=True)]
         judged: list[tuple[Step, Element | None, Element | None]] = [
-            (step, element or asked.element, target)
+            (step, element or asked.element, target or asked.target)
             for step, element, target, asked in zip(steps, elements, targets, unseen, strict=True)
         ]
         # What could not be read may pay: it asks as a payment but in yolo and free mode, where a new question is the
@@ -1237,10 +1240,14 @@ def _act_tool() -> RegisteredTool:
             lambda: _page_text(ctx),
             ctx,
         )
-        # The card's names are the view's own, as they are read again before an approved step (item 2647). In yolo and
-        # free mode a payment alone gets a card.
+        # The card's names are the view's own, or, in a frame that view left out, those the frame was judged by (item
+        # 4307), as they are read again before an approved step (item 2647). In yolo and free mode a payment alone gets
+        # a card.
         if "financial" in info.flags or not _asks_payments_alone(ctx):
-            on_cards[id(args)] = await _with_their_sites(named_on_card(steps, elements, targets), ctx)
+            named: dict[str, Element] = named_on_card(
+                steps, [element for _, element, _ in judged], [target for _, _, target in judged]
+            )
+            on_cards[id(args)] = await _with_their_sites(named, ctx)
             weakref.finalize(args, on_cards.pop, id(args), None)
         return info
 
