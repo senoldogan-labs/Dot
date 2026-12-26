@@ -189,6 +189,7 @@ _KEYWORDS: frozenset[str] = frozenset(
     {"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "!", "time", "coproc", "always"}
 )
 _HEADERS: frozenset[str] = frozenset({"for", "select", "case", "foreach"})
+_MORE_HEADS: frozenset[str] = frozenset({"function", "repeat"})
 _DECLARERS: frozenset[str] = frozenset({"export", "local", "declare", "typeset", "readonly", "integer", "float"})
 # The builtins that evaluate a word of the form ``a[...]`` they are given, measured over zsh's builtins (item
 # 4073): a substitution inside the brackets of a quoted word runs when one of these takes the word, as in an
@@ -962,6 +963,8 @@ _SAFE_COMMANDS: frozenset[str] = frozenset(
 # filters that pass either on.
 _LISTERS: frozenset[str] = frozenset({"find", "fd", "ls", "git"})
 _PRINTERS: frozenset[str] = frozenset({"echo", "printf"})
+# The commands after which a name still opens the file it did, with what the line wrote there (item 4281).
+_LEAVE_NAMES: frozenset[str] = _PRINTERS | {"chmod", "cat", "tee", "true", ":", "ls"}
 _SEARCHERS: frozenset[str] = frozenset({"grep", "egrep", "fgrep", "rg"})
 _FILTERS: frozenset[str] = frozenset({"sort", "uniq", "head", "tail", "grep", "egrep", "fgrep", "rg"})
 # The filters a literal text may reach a script through: what they were given is kept and judged beside what they
@@ -1440,6 +1443,8 @@ type _Filled = Literal["", "word", "body"]
 type _Documents = tuple[tuple[str, bool], ...]
 type _Texts = tuple[tuple[str, _Filled], ...]
 type _Written = tuple[tuple[Path, _Texts], ...]
+# A file by its plain word, with the folders the command that names it may run in (:func:`_place`).
+type _Place = tuple[str, tuple[Path, ...]]
 
 
 @dataclass(frozen=True)
@@ -1542,6 +1547,18 @@ class ShellScope:
     # to read such texts (item 4281): one of each for every scope of the line, those inside a written text included.
     pays: dict[tuple[object, ...], bool] = field(default_factory=dict, compare=False)
     pays_left: list[float] = field(default_factory=lambda: [_MOST_WRITTEN_S], compare=False)
+    # How a script file the line names but did not write is read (item 4281, second patch): the caller that
+    # classifies the line hands the guard this reader and stays the one that touches the disk, so the guard itself
+    # stays pure; None reads no file. ``read_texts`` is its cache, one dict for every scope of the line, so each
+    # file is read once at classify. ``in_written``: this scope judges a written text, whose deadline already
+    # holds the texts inside it.
+    read_script: Callable[[Path], str | None] | None = field(default=None, compare=False)
+    read_texts: dict[Path, str | None] = field(default_factory=dict, compare=False)
+    in_written: bool = False
+    # Whether the command judged now runs whatever happens before it (no condition, no compound around it), and the
+    # files such commands wrote over with a text the line shows: what stood there before runs no more.
+    certain: bool = False
+    replaced: tuple[_Place, ...] = ()
 
 
 def _scope_key(scope: ShellScope) -> tuple[object, ...]:
@@ -3562,6 +3579,7 @@ def _merged_scope(base: ShellScope, others: list[ShellScope]) -> ShellScope:
         variables=variables,
         descriptors=tuple(descriptors.items()),
         written=tuple(written.items()),
+        replaced=tuple(gone for gone in base.replaced if all(gone in other.replaced for other in others)),
         links=tuple(dict.fromkeys([*base.links, *(link for other in others for link in other.links)])),
         downloaded=tuple(dict.fromkeys([*base.downloaded, *(path for other in others for path in other.downloaded)])),
         decoded=tuple(dict.fromkeys([*base.decoded, *(path for other in others for path in other.decoded)])),
@@ -4838,9 +4856,27 @@ def _fed_a_download(stage: list[str], piped: Sequence[str], scope: ShellScope) -
 
 
 def _written_texts(raw: str, scope: ShellScope) -> _Texts:
-    """The texts the line showed whole as it wrote them into the file ``raw`` names (item 4281)."""
-    paths: list[Path] = [Path(place) for place in _known_paths([raw], scope)] if scope.written else []
-    return tuple(dict.fromkeys(t for p in paths for place, ts in scope.written if _same_file(p, place) for t in ts))
+    """The texts the file ``raw`` names may hold as it runs (item 4281): what the line showed whole as it wrote them
+    into it, and what it holds now, read through the caller's reader, but where the line surely wrote over it under
+    this very name (:func:`_place`): a write behind a condition or in a function never called may not happen."""
+    if not scope.written and scope.read_script is None:
+        return ()
+    paths: list[Path] = [Path(place) for place in _known_paths([raw], scope)]
+    shown: list[tuple[str, _Filled]] = [t for p in paths for w, ts in scope.written if _same_file(p, w) for t in ts]
+    if _place(raw, scope) in scope.replaced:
+        return tuple(dict.fromkeys(shown))
+    held: list[tuple[str, _Filled]] = [text for path in paths if (text := _disk_text(path, scope)) is not None]
+    return tuple(dict.fromkeys([*shown, *held]))
+
+
+def _disk_text(path: Path, scope: ShellScope) -> tuple[str, _Filled] | None:
+    """The text ``path`` holds now, read once through the caller's reader (item 4281)."""
+    if scope.read_script is None:
+        return None
+    if path not in scope.read_texts:
+        scope.read_texts[path] = scope.read_script(path)
+    text: str | None = scope.read_texts[path]
+    return None if text is None else (text, "")
 
 
 def _runs_written_code(raw: str, scope: ShellScope) -> list[Finding]:
@@ -4854,13 +4890,18 @@ def _written_pays(text: str, filled: _Filled, scope: ShellScope) -> bool:
     """Whether ``text``, which the line wrote into a file it runs, asks to pay: read as a line of its own, twice where
     that is due, so that nothing met in it touches how the line itself is read. All such texts of a line share
     :data:`_MOST_WRITTEN_S`, which the line gets back; past it, and where one cannot be judged, its plain words tell."""
-    key: tuple[object, ...] = (text, filled, _scope_key(replace(scope, depth=0)), scope.written)
+    key: tuple[object, ...] = (text, filled, _scope_key(replace(scope, depth=0)), scope.written, scope.replaced)
     if key in scope.pays:
         return scope.pays[key]
     scope.pays[key] = False  # what it is while it is judged: a file that runs itself ends here
     started, left = thread_time(), scope.pays_left[0]
+    # A text inside a written text starts with no second of its own: its deadline is no later than the outer
+    # one's, so a chain of them shares the one second (item 4281).
+    until: float = started + left
+    if scope.in_written and scope.deadline:
+        until = min(until, scope.deadline[0])
     apart: ShellScope = replace(
-        scope, left=[], filled=False, respelled=[], deadline=[started + left], handed={}, ran={}
+        scope, left=[], filled=False, respelled=[], deadline=[until], handed={}, ran={}, in_written=True
     )
     try:
         findings: list[Finding] = _read_twice(text, lambda inner: _assess_handed_line(text, inner, filled), apart)
@@ -4868,7 +4909,8 @@ def _written_pays(text: str, filled: _Filled, scope: ShellScope) -> bool:
         findings = _unread_payment(text, [_unknown("runs a script the line wrote that cannot be judged")])
     spent: float = thread_time() - started  # with what the texts inside this one took
     scope.pays_left[0] = left - spent
-    scope.deadline[0] += spent
+    if not scope.in_written:
+        scope.deadline[0] += spent  # the line gets back what its written texts took; a written text does not
     scope.pays[key] = any("financial" in found.flags for found in findings)
     return scope.pays[key]
 
@@ -5033,11 +5075,41 @@ def _after_writing(
     return _remember_written(written, _written_targets(segment, run), shown, where) if shown else written
 
 
+def _after_replacing(
+    segment: list[str], words: list[str], piped: _Input, texts: list[tuple[str, _Filled]], scope: ShellScope
+) -> tuple[_Place, ...]:
+    """``scope.replaced`` after one command (item 4281): what it surely wrote over with a text the line shows, by a
+    redirect, ``tee`` or a plain copy (one with an option, such as ``-n``, may leave what stands there). Any command but
+    the few of :data:`_LEAVE_NAMES` may make a name another file (``cd``, ``popd``, ``ln``, a ``HOME=``) or put the old
+    text back, so nothing written before it stays sure."""
+    if scope.read_script is None:
+        return ()
+    run, where = _run_by_wrappers(_plain(words), scope)
+    command: str = _GNU_NAMES.get(_program(run[0]), _program(run[0])) if run else ""
+    kept: tuple[_Place, ...] = scope.replaced if command in _LEAVE_NAMES else ()
+    if not scope.certain:
+        return kept
+    over: list[str] = []
+    if _shown_written(segment, run, piped, texts, where):
+        over = [target for target, append in _written_targets(segment, run) if not append]
+    elif command in ("cp", "mv") and len(run) == 3 and not any(word.startswith("-") for word in run):
+        over = [run[2]] if _written_texts(run[1], where) else []
+    return tuple(dict.fromkeys([*kept, *(place for word in over if (place := _place(word, where)))]))
+
+
+def _place(word: str, scope: ShellScope) -> _Place | None:
+    """The file a plain ``word`` names for a command that runs in ``scope`` (``env -C`` moves one); ``None`` for a word
+    the running line fills in."""
+    return None if any(char in word for char in "$`*?[{") else (word.removeprefix("./"), scope.cwds)
+
+
 def _remember_written(held: _Written, targets: list[tuple[str, bool]], shown: _Texts, scope: ShellScope) -> _Written:
     written: dict[Path, _Texts] = dict(held)
     for target, append in targets:
         for place in _known_paths([target], scope):
             before: _Texts = written.get(Path(place), ())
+            if append and not before and (disk := _disk_text(Path(place), scope)) is not None:
+                before = (disk,)  # what is added runs behind what stands there
             joined: _Texts = tuple((o + t, f or w) for o, w in before for t, f in shown)
             added: _Texts = joined if append and before else shown
             written[Path(place)] = tuple(dict.fromkeys([*before, *(t for t in added if len(t[0]) <= 64 * 1024)]))[
@@ -5845,8 +5917,8 @@ def _assess_shell_call(command: str, args: list[str], scope: ShellScope, given: 
 def _assess_source(args: list[str], scope: ShellScope, given: _Input) -> list[Finding]:
     """``source`` and ``.`` run a file's commands in the line's own shell. Its standard input by name (``/dev/stdin``)
     holds the text a here-string, a here-document or a pipe gives it, judged as a line, or code the line does not
-    show; a command's output (``source <(...)``) is code only the running line knows. A file on disk is a script the
-    guard does not read, as when ``bash`` runs one; without a file nothing runs."""
+    show; a command's output (``source <(...)``) is code only the running line knows. A file on disk is read for a
+    payment alone, as when ``bash`` runs one (:func:`_runs_file`); without a file nothing runs."""
     operands: list[str] = args[1:] if args[:1] == ["--"] else args
     if not operands:
         return [_finding("low", (), "source names no file")]
@@ -8115,8 +8187,8 @@ def _assess_segment(
         after = replace(after, descriptors=descriptors)
     # From what the command itself left: an ``eval`` that wrote a file is remembered by its own line's reading.
     held: ShellScope = replace(scope, written=after.written)
-    after = replace(after, written=_after_writing(segment, words, piped, texts, held))
-    return findings, after
+    written: _Written = _after_writing(segment, words, piped, texts, held)
+    return findings, replace(after, written=written, replaced=_after_replacing(segment, words, piped, texts, held))
 
 
 def _universal_findings(command: str, scope: ShellScope) -> list[Finding]:
@@ -8258,11 +8330,16 @@ def _assess_all(command: str, scope: ShellScope) -> list[Finding]:
         plain_tokens, segments, reading.documents, reading.process, state, cache, descriptor_scopes
     )
     within: _Within = _Within()
+    certain, compound = True, False
     starting, fed_by = _frame_index(frames)
     for index, (operator, segment) in enumerate(segments):
         if not (operator.startswith("|") and not operator.startswith("||")):
             written, piped, decoded = _NO_INPUT, [], False
+            certain = operator in ("", ";")
+        # Where a compound or a function ends is not looked for: from its first word on nothing is certain.
+        compound = compound or "{" in operator or "(" in operator or segment[0] in _KEYWORDS | _HEADERS | _MORE_HEADS
         within = _within_at(index, within, starting.get(index, ()))
+        state = replace(state, certain=certain and not compound)
         inherited, consumer = _inherited_sources(segment, reading, state, cache, within)
         found, state = _assess_segment(segment, state, written, reading.documents, inherited, reading.process, cache)
         findings.extend(found)
@@ -8323,7 +8400,13 @@ def _merge(findings: list[Finding]) -> ShellAssessment:
     )
 
 
-def _scope(cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]) -> ShellScope:
+def _scope(
+    cwd: Path,
+    workspace: Path,
+    protected: tuple[Path, ...],
+    dot_paths: tuple[Path, ...],
+    read_script: Callable[[Path], str | None] | None = None,
+) -> ShellScope:
     return ShellScope(
         cwds=(cwd,),
         workspace=workspace,
@@ -8338,6 +8421,7 @@ def _scope(cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: t
         path_set=False,
         builtins_off=False,
         deadline=[thread_time() + _MOST_READ_S],
+        read_script=read_script,
     )
 
 
@@ -8358,14 +8442,21 @@ TANGLED_LINE_REASON: str = (
 
 
 def assess_shell(
-    command: str, cwd: Path, workspace: Path, protected: tuple[Path, ...], dot_paths: tuple[Path, ...]
+    command: str,
+    cwd: Path,
+    workspace: Path,
+    protected: tuple[Path, ...],
+    dot_paths: tuple[Path, ...],
+    read_script: Callable[[Path], str | None] | None = None,
 ) -> ShellAssessment:
     """Classify ``command`` (a full shell line) as it would run in ``cwd``. A line with a NUL character is refused for
     what it gave (item 727): no shell runs it, and no word of it is judged. A line whose reading runs past its limit
-    is refused too, in every mode (item 4251)."""
+    is refused too, in every mode (item 4251). ``read_script`` reads a script file the line names but did not
+    write, once, at classify (item 4281); without it no file is read and the guard stays pure."""
     if "\0" in command:
         raise NulCharacterError("a command line cannot hold a NUL character", {})
-    return _merge(_read_twice(command, partial(_assess_all, command), _scope(cwd, workspace, protected, dot_paths)))
+    scope: ShellScope = _scope(cwd, workspace, protected, dot_paths, read_script)
+    return _merge(_read_twice(command, partial(_assess_all, command), scope))
 
 
 def typed_lines(pending: str | None, text: str) -> tuple[tuple[str | None, ...], str | None]:
