@@ -15,12 +15,12 @@ struct MadeImagesStrip: View {
                 LazyHStack(spacing: Space.xs) {
                     ForEach(names, id: \.self) { name in
                         DaemonImageThumb(
-                            name: name, label: String(localized: "A picture Dot made", comment: "VoiceOver: a picture the run made, in the strip under its answer"), size: .strip)
+                            name: name, label: String(localized: "A picture Dot made", comment: "VoiceOver: a picture the run made, in the strip under its answer"), size: .made)
                             .modifier(GalleryBubbleMenu(source: .path, refs: [name]))
                     }
                 }
             }
-            .frame(height: ThumbSize.stripHeight)
+            .frame(height: ThumbSize.made.height)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
             .accessibilityElement(children: .contain)
