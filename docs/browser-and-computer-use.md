@@ -394,8 +394,8 @@ Both modes share what follows.
   by its pixel as by its ref. Where the snapshot drew nothing (a canvas), the step is judged by its pixel alone, as
   before, and so is one outside the part read of a heavy page. A step in a frame the last view left out, by a ref of an
   earlier view or at a pixel, reads that frame first and is judged as if the view had shown it (item 4284). A frame that
-  cannot be read within two seconds, at work or reloading, makes the step ask as a payment in `supervised`, `ask` and
-  `auto`; yolo and free mode press as before and log `browser_press_unknown`. `browser_upload`, which presses an element
+  cannot be read within two seconds, at work or reloading, makes the step ask as a payment in every mode, yolo and free
+  mode included, and logs `browser_press_unknown`. `browser_upload`, which presses an element
   that is no file field, is weighed by its label for money too.
   `browser_captcha`'s own presses are weighed too, one at a time, before the mouse moves, by the elements the
   snapshot shows under them and by the policy's own reading of those elements' names - not by the typed judge

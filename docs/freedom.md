@@ -78,6 +78,11 @@ caps, and a yolo run paid over them. A payment in Safari is always handed to the
 themselves: the caps' allowance, a typed yes and the one-click choice reach only a payment Dot can check at the
 click in its own Chrome, never `safari_act` (item 4093).
 
+A step in a part of a page (a frame) that Dot cannot read within two seconds is taken for a payment, as it may be one, and
+waits as one in every mode (item 4284). It is the owner's yes of 2026-12-26: asked whether Dot should ask "this may be a
+payment" there in yolo and free mode too, at the price of a needless question now and then, they answered "Evet" ("Yes").
+A frame that can be read is judged by what it holds, and asks nothing new.
+
 Before item 2069, item 860 asked a message or mail sent for the owner and a public post in their chats too, and had the
 main model judge such a step of a schedule's run there; item 850 asked a message, a post and a release in a chat Dot
 opened on its own initiative, in yolo as in every mode. In yolo all of these go now, unasked and recorded, **in a chat

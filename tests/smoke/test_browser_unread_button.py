@@ -253,17 +253,18 @@ async def test_a_frame_at_work_is_waited_for_and_one_that_does_not_say_asks(
     await at_work(200)
     judged: ActionInfo = await _judged(browser, "busy", _click(refs["Pay now"]), "yolo")
     assert (judged.flags, judged.risk) == PAYS
-    await at_work(2000)
-    judged = await _judged(browser, "busy", _click(refs["Next"]), "ask")
-    assert (judged.flags, judged.risk) == PAYS
-    assert "the frame it is in could not be read" in judged.summary
-    # An upload presses what is no file field, so it is judged so too; yolo asks nothing new.
+    # An upload presses what is no file field, so it is judged so too. In yolo as well: the owner's yes of 2026-12-26.
     upload: JsonObject = {"ref": refs["Next"], "paths": [Path(__file__).name]}
-    for approvals, asks in (("auto", True), ("yolo", False)):
+    for approvals in ("ask", "yolo"):
         await frame.evaluate("1")  # answers once the work before is over
         await at_work(2000)
+        judged = await _judged(browser, "busy", _click(refs["Next"]), cast(ApprovalMode, approvals))
+        assert (judged.flags, judged.risk) == PAYS
+        assert "the frame it is in could not be read" in judged.summary
+        await frame.evaluate("1")
+        await at_work(2000)
         flags = (await _prepared(browser, "busy", "browser_upload", upload, cast(ApprovalMode, approvals))).flags
-        assert ("financial" in flags) == asks
+        assert "financial" in flags
     await frame.evaluate("1")
     paying: JsonObject = {**upload, "ref": refs["Pay now"]}
     assert "financial" in (await _prepared(browser, "busy", "browser_upload", paying, "yolo")).flags

@@ -1210,16 +1210,15 @@ def _act_tool() -> RegisteredTool:
             (step, element or asked.element, target or asked.target)
             for step, element, target, asked in zip(steps, elements, targets, unseen, strict=True)
         ]
-        # What could not be read may pay: it asks as a payment but in yolo and free mode, where a new question is the
-        # owner's to allow (docs/freedom.md).
-        unknown: bool = any(asked.unknown for asked in unseen) and not _asks_payments_alone(ctx)
+        # What could not be read may pay: it asks as a payment in every mode (item 4284, docs/freedom.md).
+        unknown: bool = any(asked.unknown for asked in unseen)
         assessed: list[StepAssessment] = [
             combine_assessments(
                 [
                     _assessed(step, ref, element, target, ctx),
                     *(assess_step(step, other, None) for other in more),
                     *asked.assessed,
-                    *([assessment_for(["payment"])] if unknown and asked.unknown else []),
+                    *([assessment_for(["payment"])] if asked.unknown else []),
                 ]
             )
             for (step, element, target), ref, more, asked in zip(judged, refs, others, unseen, strict=True)
@@ -2204,11 +2203,11 @@ async def _give_copies(ref: str, resolved: Sequence[Path], target: Path, ctx: To
 
 async def _upload_pays(ref: str, ctx: ToolContext) -> bool:
     """Whether the element ``ref``, which an upload presses when it is no file field, says that it pays, or cannot
-    be read where that asks as a payment (item 4284)."""
+    be read and so may (item 4284)."""
     step: Step = Step(action="click", ref=ref)
     asked: _Unseen = await _unseen(step, ref, ctx)
     pressed: StepAssessment = combine_assessments([assess_step(step, _element_at(ref, ctx), None), *asked.assessed])
-    return "financial" in pressed.flags or (asked.unknown and not _asks_payments_alone(ctx))
+    return "financial" in pressed.flags or asked.unknown
 
 
 def _upload_tool() -> RegisteredTool:
