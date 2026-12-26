@@ -19,6 +19,7 @@ import uvicorn
 from starlette.types import ASGIApp
 
 from dotagent import STARTED_AT
+from dotagent.agent.kept_sessions import forget_gone_chats
 from dotagent.agent.loop import warm_help_vectors
 from dotagent.agent.manager import RunManager
 from dotagent.agent.reactions import Reactions
@@ -546,6 +547,7 @@ async def _recover_and_seed(runtime: Runtime, manager: RunManager, same_chat: bo
     await prune_loop_states(runtime.store)
     await reclaim_space_at_start(runtime.store)
     await asyncio.to_thread(kept.drop_old)
+    await forget_gone_chats(runtime)
     seeded: dict[str, str] = await runtime.store.seed_main_chats(MAIN_CHAT_RUNS, same_chat)
     if seeded:
         log.info("main_chats_seeded", bots=sorted(seeded))

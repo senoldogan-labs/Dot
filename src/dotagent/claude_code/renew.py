@@ -45,7 +45,7 @@ from dotagent.core.errors import ClaudeCodeRenewalFailed, MissingSecretError, Pr
 from dotagent.core.jsonutil import dumps_compact
 from dotagent.core.logs import get_logger
 from dotagent.core.paths import failsafe_path
-from dotagent.core.text import CHARS_PER_TOKEN, redact_known, truncate_middle
+from dotagent.core.text import CHARS_PER_TOKEN, mask_known, redact_json_by, redact_known, truncate_middle
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.llm.calls import CallOrigin
 from dotagent.llm.router import ModelRef, parse_model_ref
@@ -219,6 +219,35 @@ def _block(message: Message, said: str | None, label: str, cut: int) -> str:
     if message.role == "user":
         return f"Dot's note: {_inset(truncate_middle(message.content.strip(), cut))}"
     return ""
+
+
+def without_keys(messages: Sequence[Message], held: Sequence[str]) -> list[Message]:
+    """``messages`` with every value of ``held`` masked in their words and in what each call was given (item 4287).
+    Before anything of them is cut: a piece of a key is not told from other words."""
+    mask: Callable[[str], str] = partial(mask_known, known=held)
+    return [
+        message.model_copy(
+            update={
+                "content": mask(message.content),
+                "tool_calls": tuple(
+                    call.model_copy(update={"arguments": redact_json_by(call.arguments, mask)})
+                    for call in message.tool_calls
+                ),
+            }
+        )
+        for message in messages
+    ]
+
+
+async def held_keys() -> tuple[str, ...]:
+    """Every key Dot holds at this moment, which no new session of a chat is told (item 4287)."""
+    return await asyncio.to_thread(known_secrets, filled=True)
+
+
+async def shown_messages(messages: Sequence[Message]) -> list[Message]:
+    """``messages`` as a session is told them: :func:`without_keys` of what Dot holds now."""
+    held: tuple[str, ...] = await held_keys()
+    return await asyncio.to_thread(without_keys, messages, held)
 
 
 def tail_start(messages: Sequence[Message], owners: Sequence[str | None], budget_tokens: int) -> int:
@@ -411,12 +440,14 @@ def seeded(seed: str, opening: str) -> str:
 
 
 async def owners_said(runtime: Runtime, thread_id: str) -> list[str]:
-    """The owner's own words in the chat ``thread_id``: what the runs the owner's own words started
+    """The owner's own words in the chat ``thread_id``, masked as :func:`shown_messages` masks the messages that carry
+    them: what the runs the owner's own words started
     (:func:`owners_words`) recorded of them (item 2611: their message, never a goal a continuation goes on from) and
     their messages that reached a run at work (``Store.owners_steers``)."""
     runs: list[RunRecord] = await runtime.store.list_runs(_RUNS_READ, thread_id)
     goals: list[str] = [said for run in runs if owners_words(run) and (said := said_text(run.owner_words))]
-    return [*goals, *await runtime.store.owners_steers(thread_id)]
+    held: tuple[str, ...] = await held_keys()
+    return [mask_known(said, held) for said in [*goals, *await runtime.store.owners_steers(thread_id)]]
 
 
 async def _discard(delta: StreamDelta) -> None:
@@ -500,9 +531,13 @@ async def seed_parts(
     consequence: str,
 ) -> SeedParts:
     """The parts of the seed of a session started anew from ``messages`` (:func:`plan_seed`, :func:`write_note`), the
-    note ``kept`` carried on while the messages after it are short. A note written now is masked as everything Dot
-    keeps is, and marked ``tainted`` (:func:`seed_tainted`)."""
+    note ``kept`` carried on while the messages after it are short. A note written now is marked ``tainted``
+    (:func:`seed_tainted`). All of them are masked with what Dot holds as they are handed over, not as they were
+    written: a key saved since the note or since a message stands in none of them (item 4287)."""
     config: ClaudeCodeConfig = runtime.config.providers.claude_code
+    messages = await shown_messages(messages)
+    if kept is not None:
+        kept = kept.model_copy(update={"text": redact_known(kept.text, await held_keys())})
     said: list[str] = await owners_said(runtime, thread_id)
     owners: list[str | None] = [owners_texts(message, said) for message in messages]
     plan: SeedPlan = plan_seed(messages, owners, kept, config.seed_tail_tokens, config.summary_rewrite_tokens)
@@ -511,16 +546,19 @@ async def seed_parts(
         earlier: SessionSummary | None = None if plan.summarise_from == 0 else kept
         history: str = transcript(messages, owners, plan.summarise_from, plan.tail_start, earlier)
         text, model = await write_note(runtime, run_id, thread_id, history, consequence)
-        held: tuple[str, ...] = await asyncio.to_thread(known_secrets, filled=True)
         # What it read: the kept note's part and the messages after it, which the marks the caller weighed cover.
-        summary = SessionSummary(text=redact_known(text, held), covers=plan.tail_start, tainted=tainted, model=model)
+        summary = SessionSummary(text=text, covers=plan.tail_start, tainted=tainted, model=model)
     owner_lines, left_out = owner_part(owners, plan.tail_start, config.seed_owner_tokens)
+    # Read once more: a key may have been saved while the note was being written.
+    held: tuple[str, ...] = await held_keys()
+    if summary is not None:
+        summary = summary.model_copy(update={"text": redact_known(summary.text, held)})
     return SeedParts(
         summary=summary,
         written=plan.rewrite,
-        owner_lines=tuple(owner_lines),
+        owner_lines=tuple(mask_known(line, held) for line in owner_lines),
         left_out=left_out,
-        tail=tail_text(messages, owners, plan.tail_start, config.seed_tail_tokens),
+        tail=mask_known(tail_text(messages, owners, plan.tail_start, config.seed_tail_tokens), held),
         tail_messages=len(messages) - plan.tail_start,
     )
 
@@ -636,8 +674,11 @@ async def move_seed(
         "anew; send it once the main model answers, or choose another model.",
     )
     lead: str = _MOVE_LEAD.format(tokens=f"{tokens:,}")
-    seed: str = moved_text(
-        seed_text(lead, parts.summary, parts.owner_lines, parts.left_out, parts.tail), plan, open_acts, opening
+    seed: str = mask_known(
+        moved_text(
+            seed_text(lead, parts.summary, parts.owner_lines, parts.left_out, parts.tail), plan, open_acts, opening
+        ),
+        await held_keys(),
     )
     event: JsonObject = {
         **seed_event(tokens, parts, seed, tainted),

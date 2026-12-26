@@ -100,7 +100,7 @@ any other.
 made still show either way.
 
 Deleting a chat deletes the screenshot files that only it named and the outputs saved from it (item 2858, [Runs](runs.md)), and the daemon thins its copies of the database
-(below). Its runs go with their words, but each leaves one row of numbers in the run ledger (item 1323): where it came
+(below). What Dot kept of its Claude Code and OpenCode sessions, with the note of a long one, goes too, its tasks' as well; one left behind goes at the daemon's next start (item 4287). Its runs go with their words, but each leaves one row of numbers in the run ledger (item 1323): where it came
 from, its model and effort, how it ended, its steps, tokens and times, its schedule and agent, its tool calls and how many failed or did not parse, its stalls and compactions, and when it was
 deleted; never its goal or answer. `dotx stats`
 counts those runs beside the others, so that tidying chats does not reset what is measured. The store's hourly
