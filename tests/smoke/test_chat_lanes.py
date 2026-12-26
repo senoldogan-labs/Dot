@@ -445,6 +445,7 @@ async def test_a_failed_tasks_queue_waits_while_its_ends_tail_is_still_running(l
         )
         gates["FORM"].set()
         assert (await _ended(runtime, form.id)).status == "done"
+        await _followed(manager, (form.id,))  # its own freeing is over: the gates below hold a later one (item 4296)
         dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
         assert isinstance(dentist["beside_run_id"], str)
         await manager.hold_for_free_task(form.thread_id)
@@ -633,6 +634,7 @@ async def test_a_freeing_held_at_its_release_does_not_start_a_failed_tasks_queue
         )
         gates["FORM"].set()
         assert (await _ended(runtime, form.id)).status == "done"
+        await _followed(manager, (form.id,))  # its own freeing is over: the gates below hold a later one (item 4296)
         dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
         assert isinstance(dentist["beside_run_id"], str)
         await manager.hold_for_free_task(form.thread_id)
@@ -734,6 +736,7 @@ async def test_a_failed_end_whose_queue_cannot_be_followed_does_not_hold_it_for_
         )
         gates["FORM"].set()
         assert (await _ended(runtime, form.id)).status == "done"
+        await _followed(manager, (form.id,))  # its own freeing is over: the gates below hold a later one (item 4296)
         dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
         assert isinstance(dentist["beside_run_id"], str)
         await manager.hold_for_free_task(form.thread_id)
@@ -823,6 +826,7 @@ async def test_a_freeing_decided_before_the_chat_filled_again_does_not_release_i
         )
         gates["FORM"].set()
         assert (await _ended(runtime, form.id)).status == "done"
+        await _followed(manager, (form.id,))  # its own freeing is over: the gates below hold a later one (item 4296)
         dentist: JsonObject = await _send(client, report.thread_id, "Also find a DENTIST open on Saturday.")
         assert isinstance(dentist["beside_run_id"], str)
         await manager.hold_for_free_task(form.thread_id)

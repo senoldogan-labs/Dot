@@ -93,6 +93,9 @@ class _Browser:
     def current_url(self, thread_id: str) -> str:
         return URL
 
+    async def document_addresses(self, thread_id: str, refs: tuple[str, ...]) -> dict[str, str | None]:
+        return dict.fromkeys(refs, URL)
+
     async def read_text(self, thread_id: str, ref: None, offset: int, limit: int) -> TextView:
         return TextView(url=URL, text="Order total: $10.00", offset=0, total_chars=19)
 

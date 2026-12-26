@@ -16,7 +16,7 @@ import pytest_asyncio
 
 from dotagent.browser.safety import refuse_secret_field
 from dotagent.browser.session import BrowserSession, no_runs_at_work
-from dotagent.browser.types import ActOutcome, PageView, Step
+from dotagent.browser.types import ActOutcome, Approved, PageView, Step
 from dotagent.config import BrowserConfig, ServerConfig, load_config, load_default_config
 from dotagent.policy.elements import Element
 
@@ -50,7 +50,10 @@ class _Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path == "/clicked":
             self.server.clicked.append(parse_qs(parts.query)["what"][0])
-        body: bytes = _PAGE.encode() if parts.path == "/" else b"ok"
+        if parts.path == "/with-frame":
+            body = b'<iframe src="/frame" width="400" height="200"></iframe>'
+        else:
+            body = _PAGE.encode() if parts.path in ("/", "/route", "/frame") else b"ok"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -129,7 +132,7 @@ async def test_an_approved_click_whose_button_was_renamed_is_not_sent(browser: B
         False,
         refuse_secret_field,
         True,
-        {ref: Element(role="button", name="Cancel")},
+        {ref: Approved(Element(role="button", name="Cancel"), _url(site))},
     )
     assert outcome.stopped is not None, outcome
     step = outcome.steps[0]
@@ -162,7 +165,10 @@ async def test_an_approved_batch_whose_elements_kept_their_names_is_sent_whole(
         False,
         refuse_secret_field,
         True,
-        {keep: Element(role="generic", name="Keep"), button: Element(role="button", name="Cancel")},
+        {
+            keep: Approved(Element(role="generic", name="Keep"), _url(site)),
+            button: Approved(Element(role="button", name="Cancel"), _url(site)),
+        },
     )
     assert [step.dispatched for step in outcome.steps] == ["sent", "sent"], outcome
     assert await _clicked(site, 2) == ["keep-Keep", "Cancel"]
@@ -187,7 +193,7 @@ async def test_an_approved_click_renamed_to_pay_on_a_late_page_is_not_sent(
         False,
         refuse_secret_field,
         True,
-        {ref: Element(role="button", name="Cancel")},
+        {ref: Approved(Element(role="button", name="Cancel"), _url(site))},
     )
     assert outcome.stopped is not None, outcome
     step = outcome.steps[0]
@@ -195,3 +201,93 @@ async def test_an_approved_click_renamed_to_pay_on_a_late_page_is_not_sent(
     # The name check refused it, not another step's bound.
     assert "could not be read again" in step.detail, step
     assert await _clicked(site, 1) == []
+
+
+def _url(site: _Site, path: str = "/") -> str:
+    return f"http://127.0.0.1:{site.server_address[1]}{path}"
+
+
+async def test_an_approved_click_on_another_origin_is_not_sent(browser: BrowserSession, site: _Site) -> None:
+    """Item 4292 point 3: the approval holds for the origin the card named the element on; the same button on
+    another origin (the page went there while the card waited) takes no click."""
+    other: _Site = _Site()
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        view: PageView = await browser.open_url("other-origin", _url(site), True)
+        ref: str = _ref(view, 'button "Cancel"')
+        page = browser._threads["other-origin"].tabs[0].page
+        await page.goto(_url(other))
+        # The button as the other origin shows it, under the ref a fresh snapshot gives it: the same role and name
+        # the card approved, standing in another site's document.
+        ref = _ref(await browser.open_url("other-origin", _url(other), True), 'button "Cancel"')
+        outcome: ActOutcome = await browser.act_as_approved(
+            "other-origin",
+            [Step(action="click", ref=ref)],
+            False,
+            refuse_secret_field,
+            True,
+            {ref: Approved(Element(role="button", name="Cancel"), _url(site))},
+        )
+        assert (outcome.steps[0].outcome, outcome.steps[0].dispatched) == ("failed", "not_sent"), outcome
+        assert "another site" in outcome.steps[0].detail, outcome.steps[0]
+        assert await _clicked(other, 1) == []
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+async def test_an_approved_click_after_a_same_origin_route_change_is_sent(browser: BrowserSession, site: _Site) -> None:
+    view: PageView = await browser.open_url("same-origin", _url(site), True)
+    ref: str = _ref(view, 'button "Cancel"')
+    page = browser._threads["same-origin"].tabs[0].page
+    await page.evaluate("history.pushState({}, '', '/route')")
+    outcome: ActOutcome = await browser.act_as_approved(
+        "same-origin",
+        [Step(action="click", ref=ref)],
+        False,
+        refuse_secret_field,
+        True,
+        {ref: Approved(Element(role="button", name="Cancel"), _url(site))},
+    )
+    assert outcome.steps[0].dispatched == "sent", outcome
+    assert await _clicked(site, 1) == ["Cancel"]
+
+
+async def test_an_approved_click_in_a_frame_that_went_to_another_origin_is_not_sent(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """A frame reloaded on its own site keeps the approval; the same frame on another origin does not."""
+    other: _Site = _Site()
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        view: PageView = await browser.open_url("frame-origin", _url(site, "/with-frame"), True)
+        ref: str = _ref(view, 'button "Cancel"')
+        page = browser._threads["frame-origin"].tabs[0].page
+        assert await browser.document_addresses("frame-origin", (ref,)) == {ref: _url(site, "/frame")}
+        frame = next(f for f in page.frames if f.url.endswith("/frame"))
+        await frame.goto(_url(site, "/frame"))
+        outcome: ActOutcome = await browser.act_as_approved(
+            "frame-origin",
+            [Step(action="click", ref=ref)],
+            False,
+            refuse_secret_field,
+            True,
+            {ref: Approved(Element(role="button", name="Cancel"), _url(site, "/frame"))},
+        )
+        assert outcome.steps[0].dispatched == "sent", outcome
+        assert await _clicked(site, 1) == ["Cancel"]
+        frame = next(f for f in page.frames if f.url.endswith("/frame"))
+        await frame.goto(_url(other, "/frame"))
+        outcome = await browser.act_as_approved(
+            "frame-origin",
+            [Step(action="click", ref=ref)],
+            False,
+            refuse_secret_field,
+            True,
+            {ref: Approved(Element(role="button", name="Cancel"), _url(site, "/frame"))},
+        )
+        assert (outcome.steps[0].outcome, outcome.steps[0].dispatched) == ("failed", "not_sent"), outcome
+        assert await _clicked(other, 1) == []
+    finally:
+        other.shutdown()
+        other.server_close()

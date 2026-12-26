@@ -75,6 +75,7 @@ from dotagent.browser.types import (
     PAGE_UNCHANGED,
     WRITING_ACTIONS,
     ActOutcome,
+    Approved,
     FindResult,
     HandoffOutcome,
     HumanCheckOutcome,
@@ -1059,10 +1060,18 @@ def named_on_card(
     return named
 
 
+async def _with_their_sites(named: Mapping[str, Element], ctx: ToolContext) -> dict[str, Approved]:
+    """The elements a card names with the address of the document each stands in as the card is made (item 4292)."""
+    if not named:
+        return {}
+    addresses: dict[str, str | None] = await ctx.browser.document_addresses(ctx.thread_id, tuple(named))
+    return {ref: Approved(element, addresses[ref]) for ref, element in named.items()}
+
+
 async def _allowance_refusal(
     allowance: PaymentAllowance,
     steps: Sequence[Step],
-    named: Mapping[str, Element],
+    named: Mapping[str, Approved],
     authorized: ActionInfo,
     ctx: ToolContext,
 ) -> str | None:
@@ -1081,7 +1090,7 @@ async def _allowance_refusal(
     read: list[Amount | None] = (
         []
         if page.total_chars > _AMOUNT_PAGE_CHARS
-        else [amount_in_label(named[step.ref].name), total_on_page(page.text)]
+        else [amount_in_label(named[step.ref].element.name), total_on_page(page.text)]
     )
     amounts: list[Amount] = [amount for amount in read if amount is not None]
     url: str = ctx.browser.current_url(ctx.thread_id) or ""
@@ -1089,7 +1098,7 @@ async def _allowance_refusal(
 
 
 async def _refuse_unpaid_click(
-    ctx: ToolContext, steps: Sequence[Step], named: Mapping[str, Element], authorized: ActionInfo
+    ctx: ToolContext, steps: Sequence[Step], named: Mapping[str, Approved], authorized: ActionInfo
 ) -> None:
     """Refuse a payment the owner's yes does not cover (item 2965): a step that pays with no allowance, or one its
     allowance does not cover. Nothing is clicked, and the run is told. Nothing for a step that does not pay."""
@@ -1124,7 +1133,7 @@ async def _act_or_uncount(
     ctx: ToolContext,
     args: ActArgs,
     steps: list[Step],
-    approved: dict[str, Element],
+    approved: dict[str, Approved],
     authorized: ActionInfo,
     secret_field: SecretFieldCheck,
 ) -> ActOutcome:
@@ -1168,7 +1177,7 @@ def checks_approved(ctx: ToolContext) -> bool:
 def _act_tool() -> RegisteredTool:
     # What each batch's card names (:func:`named_on_card`), kept from its classification for its run by its arguments,
     # and let go with them.
-    on_cards: dict[int, dict[str, Element]] = {}
+    on_cards: dict[int, dict[str, Approved]] = {}
 
     async def classify(args: ActArgs, ctx: ToolContext) -> ActionInfo:
         steps: list[Step] = first_steps(args.steps, ctx.runtime.config.browser.max_batch_steps)
@@ -1193,9 +1202,6 @@ def _act_tool() -> RegisteredTool:
             else _element_at(step.to_ref, ctx)
             for step in steps
         ]
-        # The card's names are the view's own, as they are read again before an approved step (item 2647).
-        on_cards[id(args)] = named_on_card(steps, elements, targets)
-        weakref.finalize(args, on_cards.pop, id(args), None)
         unseen: list[_Unseen] = [await _unseen(step, ref, ctx) for step, ref in zip(steps, refs, strict=True)]
         judged: list[tuple[Step, Element | None, Element | None]] = [
             (step, element or asked.element, target)
@@ -1216,7 +1222,7 @@ def _act_tool() -> RegisteredTool:
             for (step, element, target), ref, more, asked in zip(judged, refs, others, unseen, strict=True)
         ]
         target: str = ctx.browser.current_url(ctx.thread_id) or ""
-        return await judge_batch(
+        info: ActionInfo = await judge_batch(
             BatchFacts(
                 tool="browser_act",
                 steps=steps,
@@ -1231,6 +1237,12 @@ def _act_tool() -> RegisteredTool:
             lambda: _page_text(ctx),
             ctx,
         )
+        # The card's names are the view's own, as they are read again before an approved step (item 2647). In yolo and
+        # free mode a payment alone gets a card.
+        if "financial" in info.flags or not _asks_payments_alone(ctx):
+            on_cards[id(args)] = await _with_their_sites(named_on_card(steps, elements, targets), ctx)
+            weakref.finalize(args, on_cards.pop, id(args), None)
+        return info
 
     async def run(args: ActArgs, ctx: ToolContext, authorized: ActionInfo) -> ToolResult:
         limit: int = ctx.runtime.config.browser.max_batch_steps
@@ -1249,7 +1261,7 @@ def _act_tool() -> RegisteredTool:
         # element still has that name (item 2647).
         # A payment the owner let Dot click is checked in every mode, yolo and free mode too (:func:`checks_approved`),
         # and accepts no dialog.
-        approved: dict[str, Element] = on_cards.get(id(args), {}) if checks_approved(ctx) else {}
+        approved: dict[str, Approved] = on_cards.get(id(args), {}) if checks_approved(ctx) else {}
         outcome: ActOutcome = await _act_or_uncount(ctx, args, steps, approved, authorized, noting)
         # A second, scripted click of a step that sends, posts, pays or removes would do it twice where the first one
         # acted slowly (the review of every module): such a batch is not retried; the page says where it stands.
