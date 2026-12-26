@@ -30,6 +30,9 @@ where parallel branches add files instead of racing for the same lines. An edit 
 link mended, as items 2490 and 2570 did) passes, and so does a release, whose entries go under its version's heading.
 A line is read as git's diff shows it, so an edit of an old item's heading or of an Unreleased entry counts as adding
 it again and fails too.
+
+It also fails when a record the branch adds says "not landed" in its status (item 4158): true on the branch, false
+from the moment it lands, and nobody rewrites it then.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -57,6 +61,7 @@ _FIELD = "\x1f"
 _ROADMAP_SECTION = re.compile(r"^### \d+\. ")
 # The changelog's section of what is not released yet, whose entries items write in `changes/<n>.md`.
 _UNRELEASED = "## Unreleased"
+_NOT_LANDED = re.compile(r"^\*\*Status:(?:\*\*)?[^*\n]*\bnot landed\b", re.MULTILINE)
 # A hunk's header in `git diff --unified=0`: where its lines start in the new file.
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -124,6 +129,16 @@ def taken_numbers(commits: list[Commit], held: set[str], base: str) -> list[str]
                     " free number with `uv run python scripts/next_item.py`"
                 )
     return found
+
+
+def unlanded(texts: Mapping[str, str]) -> list[str]:
+    """One line for each new record whose status says "not landed" (item 4158), ``texts`` being the records the branch
+    adds by their paths."""
+    return [
+        f"{path} says 'not landed', which is false once it lands: write '**Status: built (<date>).**'"
+        for path, text in texts.items()
+        if _NOT_LANDED.search(text) is not None
+    ]
 
 
 def says_no_docs(commit: Commit) -> bool:
@@ -366,7 +381,12 @@ def main(argv: list[str] | None = None) -> int:
     taken = taken_numbers(branch, tracked_roadmaps(args.base, None), args.base)
     for line in taken:
         print(f"error: item number already taken: {line}", file=sys.stderr)
-    undocumented_items = undocumented(branch, net_changes(args.base, args.head, None))
+    net = net_changes(args.base, args.head, None)
+    new = [path for status, path in net if status == "A" and path.startswith("roadmap/") and _RECORD.match(path)]
+    unlanded_records = unlanded(dict(zip(new, blobs(args.head, new, None), strict=True)))
+    for line in unlanded_records:
+        print(f"error: item record: {line}", file=sys.stderr)
+    undocumented_items = undocumented(branch, net)
     for line in undocumented_items:
         print(f"error: change without its docs: {line}", file=sys.stderr)
     unread = index_errors(args.head, None)
@@ -375,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     shared = shared_record_entries(args.base, args.head, None)
     for line in shared:
         print(f"error: item record in a shared file: {line}", file=sys.stderr)
-    return 1 if found or unrecorded or taken or undocumented_items or unread or shared else 0
+    return 1 if any((found, unrecorded, taken, unlanded_records, undocumented_items, unread, shared)) else 0
 
 
 if __name__ == "__main__":
