@@ -1221,7 +1221,7 @@ every mode but `yolo` (item 433).
   again, if the one the run left in front still is (item 702, `give_front_back`): not when you went to another
   application meanwhile, not when it quit, and not while another run acts on the desktop.
 - The Mac's own pointer and keyboard are yours while you are at the Mac (item 1890). You are away once nobody but
-  Dot has touched the keyboard, the mouse or the trackpad for `desktop.away_after_s` (10 minutes), read from macOS's
+  Dot has touched the keyboard, the mouse or the trackpad for `desktop.away_after_s` (10 seconds, item 4314), read from macOS's
   clock of the last input; Dot's own events reset that clock too, so the input that falls within a step Dot sent is
   taken as Dot's. While you are here, a step of `desktop_act` that moves the pointer or sends keys (a real click, a
   double or right click, hover, scroll, drag, type, paste, a key, `activate`) is not sent, and nor is the front taken
@@ -1230,9 +1230,8 @@ every mode but `yolo` (item 433).
   (up to 2 min)" as its line in Dot Next, in place of a bare spinner (item
   2659), and the batch goes on with that step once
   you are away, off the tool's time limit, at most for `desktop.away_wait_s` (2 minutes); past it the model reads
-  that the step waits for you and goes on with press, focus, set_value or menu, or tries again later. As you count as
-  away only after `away_after_s` (10 minutes), a step that finds you at the Mac goes in that batch only if your last
-  touch was about 8 minutes ago or more: otherwise it is, in practice, not sent, in every mode, yolo and free too. A message you
+  that the step waits for you and goes on with press, focus, set_value or menu, or tries again later. Dot looks twice a
+  second, so a batch goes on some 10 seconds after your last touch, in every mode, yolo and free too. A message you
   write to the run ends the wait so that the model reads it. A step you approve at the Mac still waits for you to step away, and then goes without
   being asked again, unless it now asks for more. Press, focus, set_value, menu and a click done as a press go at once, as they move no
   pointer. Your first touch while Dot works ends its use of them at the next step, and the run says that you came

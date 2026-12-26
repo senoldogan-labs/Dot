@@ -97,7 +97,7 @@ _FRONT_ACTIONS: frozenset[str] = frozenset({"click", "double_click", "right_clic
 # how long that wait has lasted before it counts as one (a policy check answers in milliseconds), item 555.
 _TURN_POLL_S: float = 0.5
 # How often a batch that waits for the owner to step away looks again (item 1890).
-_AWAY_POLL_S: float = 5.0
+_AWAY_POLL_S: float = 0.5
 _ASKING_GRACE_S: float = 2.0
 # How long a step waits for the words it was expected to show (item 1146), how often the window is read meanwhile, and
 # how long the steps of one batch may wait together, so that the waits cannot carry a batch past its tool's time.

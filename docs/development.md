@@ -265,8 +265,8 @@ follow it, so before you run them:
   open, and the harness does not stop that.
 - Keep your hands off the Mac while a window run goes. Pointer, key and activation steps take the real input, and
   without CuaDriver they are not sent until nobody but Dot has touched the keyboard, mouse or trackpad for
-  `[desktop] away_after_s` (10 minutes), and a batch waits for that at most `away_wait_s` (2 minutes): start the run, and
-  walk away for those 10 minutes, or the steps wait and the sample fails or is slow. That wait is in the sample's wall time
+  `[desktop] away_after_s` (10 seconds), and a batch waits for that at most `away_wait_s` (2 minutes): start the run and
+  let go of the Mac, or the steps wait and the sample fails or is slow. That wait is in the sample's wall time
   (its run's `desktop_waiting_away` and `desktop_away` events hold its seconds), so a table of such runs is a table of
   your waiting. [CuaDriver](browser-and-computer-use.md) is recommended (`dotx doctor` says whether it is there and the
   one command that installs it): with it a step goes to the fixture window itself, whether or not it is in front, with

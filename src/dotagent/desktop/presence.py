@@ -1,6 +1,6 @@
 """Whether the owner is at the Mac (item 1890): the owner's rule is that Dot takes the real pointer and keyboard only
-while nobody has touched them for ``[desktop] away_after_s`` (10 minutes), and lets go of them at the owner's first
-input, at the next step's boundary.
+while nobody has touched them for ``[desktop] away_after_s`` (10 seconds, item 4314), and lets go of them at the
+owner's first input, at the next step's boundary.
 
 macOS keeps one clock of the last input, the HID system's idle time, and the events Dot's own steps post to the HID
 tap reset it as the owner's do (measured on the owner's Mac on 2026-11-25: a pointer move posted there read 0.3 s

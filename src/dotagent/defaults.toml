@@ -893,11 +893,12 @@ show_pointer = true
 # the pointer or sends keys (a real click, a drag, a scroll, typing, a key, bringing an application to the front) runs
 # only once nobody but Dot has touched the keyboard, the mouse or the trackpad for away_after_s, and waits for that
 # meanwhile, at most away_wait_s; press, focus, set_value and menu go on through accessibility without the pointer.
-# Your first touch while Dot works ends its use of them at the next step, and the batch waits again. false: the steps
+# Your first touch while Dot works ends its use of them at the next step, and the batch waits again. Ten seconds with no
+# touch are enough, looked at twice a second (item 4314; they were ten minutes, so a touched batch never went on). false: the steps
 # go at once, as before. away_wait_s is short (item 2222): a run held for minutes on one step read as one that hung;
 # past it the model is told that the step waits for you, and goes on with what needs no pointer or tries again later.
 input_only_when_away = true
-away_after_s = 600
+away_after_s = 10
 away_wait_s = 120
 # The background driver (items 2007 and 2489): the clicks, typing, keys and scrolls of desktop_act go to the
 # application's own window in the background through cua-driver (https://github.com/trycua/cua), which Dot starts as its

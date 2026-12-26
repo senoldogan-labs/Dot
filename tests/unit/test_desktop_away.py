@@ -398,7 +398,7 @@ async def test_a_batch_that_waited_goes_on_with_its_rest_and_the_run_shows_the_w
     assert desktop.calls == [("Mail", 2, 1), (None, 1, 2)]
     assert [(report.index, report.outcome) for report in outcome.steps] == [(1, "done"), (2, "done")]
     assert [kind for kind, _ in events] == [DESKTOP_WAITING_EVENT, DESKTOP_AWAY_EVENT]
-    assert events[0][1]["step"] == 2 and events[0][1]["away_after_s"] == 600
+    assert events[0][1]["step"] == 2 and events[0][1]["away_after_s"] == 10
     assert events[1][1]["end"] == "away"
     assert len(notes) == 1 and "waited" in notes[0]
 
