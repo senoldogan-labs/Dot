@@ -122,8 +122,9 @@ func colouredCommand(_ command: String) -> AttributedString {
     return out
 }
 
-/// The pictures of steps in the chat (item 3999): one alone as large as the words beside it allow, several side by side,
-/// the newest in sight and the others running out under the screen's edge. A tap shows a picture whole.
+/// The pictures of steps in the chat (item 3999): one alone as large as the words beside it allow, several side by side
+/// from where the messages stand, the newest in sight and the others running out under the screen's edge. A tap shows a
+/// picture whole.
 struct PictureStrip: View {
     let names: [String]
 
@@ -132,15 +133,21 @@ struct PictureStrip: View {
             if names.count == 1, let name = names.first {
                 picture(name, size: .alone).frame(maxWidth: .infinity, alignment: .leading)
             } else {
+                // Laid from the right, the newest first (item 4317): the row begins at the newest and draws, and loads, the
+                // older ones as they come in sight. Laid from the left it began at its end, which a lazy row has to guess
+                // from the widths of pictures it has not loaded, and it stood past it.
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: Space.xs) {
-                        ForEach(names, id: \.self) { picture($0, size: .strip) }
+                        ForEach(names.reversed(), id: \.self) {
+                            picture($0, size: .strip).environment(\.layoutDirection, .leftToRight)
+                        }
                     }
                 }
                 .frame(height: ThumbSize.strip.height)
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
-                .defaultScrollAnchor(.trailing)
+                .defaultScrollAnchor(.trailing, for: .alignment)
+                .environment(\.layoutDirection, .rightToLeft)
             }
         }
         .accessibilityElement(children: .contain)
