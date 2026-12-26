@@ -173,6 +173,13 @@ async def _ended(runtime: Runtime, run_id: str) -> RunRecord:
     return await runtime.store.get_run(run_id)
 
 
+async def _followed(manager: RunManager, run_id: str) -> None:
+    """The stored end is not yet a released handle or a followed queue."""
+    async with asyncio.timeout(WAIT_S):
+        await manager.wait(run_id)
+        await manager.finish_ended()
+
+
 async def _tasks_of(runtime: Runtime, chat_id: str) -> list[str]:
     """What each task of the chat ``chat_id`` stands as: its runs' goals and statuses, its queue and its hold, for the
     message of a wait that timed out."""
@@ -207,6 +214,7 @@ async def test_a_new_request_starts_beside_a_task_that_waits_and_the_answer_goes
     model: _Model = _Model(gates, {"FORM": FORM_ASKS})
     async with _served(login_env, model, 5) as (runtime, manager, client):
         form: RunRecord = await _form_that_asks(runtime, manager)
+        await _followed(manager, form.id)
         # The x.com request, while the form waits on the owner: the router says it is a task of its own.
         model.route = 0
         started: JsonObject = _routed(await _send(client, form.thread_id, X_GOAL))
@@ -252,6 +260,7 @@ async def test_an_answer_to_a_task_of_another_thread_starts_its_next_run_as_carr
         x_thread: str = str(_routed(await _send(client, chat.thread_id, X_GOAL))["thread_id"])
         x_run: RunRecord = await _ended(runtime, (await _newest(runtime, x_thread)).id)
         assert x_run.result == X_ASKS
+        await _followed(manager, x_run.id)
         # The owner's answer, sent to the chat while its report works: the router names the x.com task (2: after
         # the chat's own), which ended asking. Its next run starts with the words carried, as tainted as it ended.
         model.route = 2
@@ -1016,6 +1025,7 @@ async def test_a_stop_said_again_stops_what_a_failed_one_left_and_nothing_starte
         assert (await _newest(runtime, first.thread_id)).status not in ("done", "failed", "cancelled")
         assert (await _keyed(client, first.thread_id, "dur", "stop-failed-000001", False)).status_code == 201
         assert (await _ended(runtime, first.id)).status == "cancelled"
+        await _followed(manager, first.id)
 
         second: RunRecord = await report(first.thread_id)
         settle: Callable[[SentClaim, str], Awaitable[None]] = runtime.store.settle_sent
@@ -1029,6 +1039,7 @@ async def test_a_stop_said_again_stops_what_a_failed_one_left_and_nothing_starte
             failing.setattr(runtime.store, "settle_sent", fails_at_the_end)
             assert (await _keyed(client, first.thread_id, "dur", "stop-lost-00000001", False)).status_code >= 500
         assert (await _ended(runtime, second.id)).status == "cancelled"
+        await _followed(manager, second.id)
         third: RunRecord = await report(first.thread_id)
         assert (await _keyed(client, first.thread_id, "dur", "stop-lost-00000001", False)).status_code == 201
         gates["REPORT"].set()
