@@ -785,6 +785,15 @@ def controls_near(lines: Sequence[SnapshotLine], ref: str) -> tuple[str, ...]:
     return tuple(found)
 
 
+def shown_under(lines: Sequence[SnapshotLine], ref: str) -> str:
+    """Every name and text the view shows on the element ``ref`` and within it, as one text (item 4218); empty when the
+    view holds no such element."""
+    index: int | None = next((number for number, line in enumerate(lines) if line.ref == ref), None)
+    if index is None:
+        return ""
+    return " ".join(word for line in _subtree(lines, index) for word in (line.name, line.inline) if word)
+
+
 def _buttons(block: Sequence[SnapshotLine]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(line.text.strip() for line in block if line.role in _PRESSED_ROLES))
 

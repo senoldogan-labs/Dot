@@ -31,10 +31,32 @@ _PAGE: str = """<!doctype html><title>Account</title>
   onclick="fetch('/clicked?what=' + encodeURIComponent(this.textContent))">Cancel</button>
 <div id="keep" style="cursor:pointer" onclick="fetch('/clicked?what=keep-' + this.textContent)">Keep</div>
 <script>
+if (location.search.includes('pay')) {
+  document.getElementById('choice').textContent = 'Pay now';
+}
 if (location.search.includes('swap')) {
   setTimeout(() => { document.getElementById('choice').textContent = 'Delete account'; }, SWAP_MS);
 }
 </script>""".replace("SWAP_MS", str(_SWAP_MS))
+
+# A batch whose first step renames the second step's button to "Pay now" (item 4218).
+_BATCH_PAGE: str = """<!doctype html><title>Checkout</title>
+<button type="button" onclick="document.getElementById('choice').textContent = 'Pay now';
+  fetch('/clicked?what=start')">Start</button>
+<button type="button" id="choice"
+  onclick="fetch('/clicked?what=' + encodeURIComponent(this.textContent))">Continue</button>"""
+
+# A card whose name is another kind and that holds "Pay now" inside it (item 4218).
+_CARD_PAGE: str = """<!doctype html><title>Order</title>
+<div role="button" aria-label="Order summary" style="cursor:pointer"
+  onclick="fetch('/clicked?what=card')">Pay now</div>"""
+
+# A form whose button Enter in the field presses (item 4218): a second button of another form stands before it.
+_FORM_PAGE: str = """<!doctype html><title>Amount</title>
+<form onsubmit="return false"><button>Search</button></form>
+<form onsubmit="fetch('/clicked?what=' + encodeURIComponent(document.getElementById('choice').textContent));
+  return false"><label>Amount <input id="amount"></label><button type="button">Help</button>
+<button id="choice">Continue</button></form>"""
 
 
 class _Site(ThreadingHTTPServer):
@@ -52,6 +74,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.clicked.append(parse_qs(parts.query)["what"][0])
         if parts.path == "/with-frame":
             body = b'<iframe src="/frame" width="400" height="200"></iframe>'
+        elif parts.path == "/batch":
+            body = _BATCH_PAGE.encode()
+        elif parts.path == "/form":
+            body = _FORM_PAGE.encode()
+        elif parts.path == "/card":
+            body = _CARD_PAGE.encode()
         else:
             body = _PAGE.encode() if parts.path in ("/", "/route", "/frame") else b"ok"
         self.send_response(200)
@@ -291,3 +319,143 @@ async def test_an_approved_click_in_a_frame_that_went_to_another_origin_is_not_s
     finally:
         other.shutdown()
         other.server_close()
+
+
+async def _renamed_to_pay(browser: BrowserSession, thread: str, site: _Site, path: str = "/") -> str:
+    """The ref of the button as the last view judged it, "Cancel", after the page renamed it to "Pay now"."""
+    view: PageView = await browser.open_url(thread, _url(site, path), True)
+    ref: str = _ref(view, 'button "Cancel"')
+    page = browser._threads[thread].tabs[0].page
+    frame = next((f for f in page.frames if f.url.endswith("/frame")), page.main_frame)
+    await frame.evaluate("document.getElementById('choice').textContent = 'Pay now'")
+    return ref
+
+
+async def test_a_click_no_card_showed_on_a_button_renamed_to_pay_now_is_not_sent(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """Item 4218: the hole 2734's shape was too much for. A checkout draws "Pay now" over the button the last view
+    judged "Cancel" between the look and the press; no card approved a payment, so the press is not sent."""
+    ref: str = await _renamed_to_pay(browser, "renamed-to-pay", site)
+    outcome: ActOutcome = await browser.act(
+        "renamed-to-pay", [Step(action="click", ref=ref)], False, refuse_secret_field, True
+    )
+    step = outcome.steps[0]
+    assert (step.outcome, step.dispatched) == ("failed", "not_sent"), step
+    assert "this would press 'Pay now' as the page stands now, and no payment was approved for it" in step.detail, step
+    assert await _clicked(site, 1) == []
+
+
+async def test_a_click_on_a_button_renamed_to_pay_now_in_a_frame_is_not_sent(
+    browser: BrowserSession, site: _Site
+) -> None:
+    ref: str = await _renamed_to_pay(browser, "renamed-to-pay-frame", site, "/with-frame")
+    outcome: ActOutcome = await browser.act(
+        "renamed-to-pay-frame", [Step(action="click", ref=ref)], False, refuse_secret_field, True
+    )
+    step = outcome.steps[0]
+    assert (step.outcome, step.dispatched) == ("failed", "not_sent"), step
+    assert "no payment was approved for it" in step.detail, step
+    assert await _clicked(site, 1) == []
+
+
+async def test_a_batch_step_that_renames_the_next_button_to_pay_now_stops_the_press(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """Item 4218: the rename is an earlier step of the same batch, so the judged name is the one before the batch."""
+    view: PageView = await browser.open_url("batch-rename", _url(site, "/batch"), True)
+    outcome: ActOutcome = await browser.act(
+        "batch-rename",
+        [
+            Step(action="click", ref=_ref(view, 'button "Start"')),
+            Step(action="click", ref=_ref(view, 'button "Continue"')),
+        ],
+        False,
+        refuse_secret_field,
+        True,
+    )
+    assert [step.dispatched for step in outcome.steps] == ["sent", "not_sent"], outcome
+    assert "no payment was approved for it" in outcome.steps[1].detail, outcome.steps[1]
+    assert await _clicked(site, 2) == ["start"]
+
+
+async def test_a_button_drawn_anew_as_pay_now_in_the_same_place_fails_as_a_gone_ref(
+    browser: BrowserSession, site: _Site
+) -> None:
+    """Item 4218, unchanged from main: the same place drawn anew as another element leaves the ref naming nothing,
+    the cheap read gets no words, and the press fails as a gone ref rather than landing on the new button."""
+    view: PageView = await browser.open_url("drawn-anew", _url(site), True)
+    ref: str = _ref(view, 'button "Cancel"')
+    page = browser._threads["drawn-anew"].tabs[0].page
+    await page.evaluate(
+        """() => { const fresh = document.createElement('button'); fresh.type = 'button';
+          fresh.textContent = 'Pay now';
+          fresh.onclick = () => fetch('/clicked?what=Pay%20now');
+          document.getElementById('choice').replaceWith(fresh); }"""
+    )
+    outcome: ActOutcome = await browser.act(
+        "drawn-anew", [Step(action="click", ref=ref)], False, refuse_secret_field, True
+    )
+    step = outcome.steps[0]
+    assert step.outcome == "failed" and step.dispatched == "not_sent", step
+    assert "ref is not in the latest snapshot" in step.detail, step
+    assert await _clicked(site, 1) == []
+
+
+async def test_an_approved_payment_press_still_lands(browser: BrowserSession, site: _Site) -> None:
+    """Item 4218, what must not break: a payment the owner approved on a card naming it lands as it did."""
+    view: PageView = await browser.open_url("approved-pay", _url(site, "/?pay=1"), True)
+    ref: str = _ref(view, 'button "Pay now"')
+    outcome: ActOutcome = await browser.act_as_approved(
+        "approved-pay",
+        [Step(action="click", ref=ref)],
+        False,
+        refuse_secret_field,
+        True,
+        {ref: Approved(Element(role="button", name="Pay now"), _url(site))},
+    )
+    assert outcome.steps[0].dispatched == "sent", outcome
+    assert await _clicked(site, 1) == ["Pay now"]
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+async def test_a_card_holding_pay_now_inside_a_name_of_another_kind_is_pressed(
+    browser: BrowserSession, site: _Site, renamed: bool
+) -> None:
+    """Item 4218: the card's own name decides, "Order summary", also when that name changed since the look."""
+    thread: str = f"card-{renamed}"
+    view: PageView = await browser.open_url(thread, _url(site, "/card"), True)
+    if renamed:
+        page = browser._threads[thread].tabs[0].page
+        await page.evaluate("document.querySelector('[role=button]').ariaLabel = 'Order summary (2)'")
+    outcome: ActOutcome = await browser.act(
+        thread, [Step(action="click", ref=_ref(view, 'button "Order summary"'))], False, refuse_secret_field, True
+    )
+    assert outcome.steps[0].dispatched == "sent", outcome
+    assert await _clicked(site, 1) == ["card"]
+
+
+@pytest.mark.parametrize(
+    ("step", "label", "went"),
+    [
+        (Step(action="press", ref="e1", key="Enter"), "Continue", ["Continue"]),
+        (Step(action="press", ref="e1", key="Enter"), "Pay now", []),
+        (Step(action="type", ref="e1", text="5\n"), "Pay now", []),
+        (Step(action="press", ref="e1", key="Tab"), "Pay now", []),
+    ],
+    ids=["enter", "enter-pays", "line-break-pays", "tab"],
+)
+async def test_enter_in_a_field_is_held_when_its_forms_button_was_renamed_to_pay_now(
+    browser: BrowserSession, site: _Site, step: Step, label: str, went: list[str]
+) -> None:
+    """Item 4218: Enter in a field presses its form's button, so that button's name is the one read; a key that presses
+    nothing goes as before."""
+    view: PageView = await browser.open_url("form", _url(site, "/form"), True)
+    page = browser._threads["form"].tabs[0].page
+    await page.evaluate("label => { document.getElementById('choice').textContent = label; }", label)
+    asked: Step = step.model_copy(update={"ref": _ref(view, 'textbox "Amount"')})
+    outcome: ActOutcome = await browser.act("form", [asked], False, refuse_secret_field, True)
+    held: bool = label == "Pay now" and step.key != "Tab"
+    assert outcome.steps[0].dispatched == ("not_sent" if held else "sent"), outcome
+    assert ("this would press 'Pay now'" in outcome.steps[0].detail) is held, outcome
+    assert await _clicked(site, 1) == went
