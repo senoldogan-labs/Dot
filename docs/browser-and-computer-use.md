@@ -1042,7 +1042,8 @@ for the missing ones and opens their Settings panes; **Dot Pair** on the Mac say
 opens its pane (`/api/desktop/permissions`, item 409). A permission holds after the daemon restarts.
 
 - `desktop_apps` lists the running applications and `desktop_open_app` brings one to the front, starting it when it is
-not running: by name (Terminal), bundle id (com.apple.Terminal) or bundle path (/Applications/Terminal.app). A path to
+not running: by name (Terminal), bundle id (com.apple.Terminal) or bundle path (/Applications/Terminal.app). One that was
+not running gets up to 10 s until its window can be read (item 4315). A path to
 anything else (a binary) is refused at once with those three forms, instead of being retried against Launch Services.
 A bundle that is not on the sealed system volume (`/System`, and not the data volume mounted at
 `/System/Volumes/Data`, the letters of the path read without case as the Mac's file systems read them) may be one a run
@@ -1067,7 +1068,8 @@ every mode but `yolo` (item 433).
   sent to Chrome with AppleScript reaches whichever Chrome window macOS picks; `browser_eval` runs in the run's tab.
 - `desktop_snapshot` lists an application's window as elements with a role, a name, a value, a state, a position and a
   ref (`a12`). A second view lists only what changed; `query` finds elements anywhere in the application and
-  `scope = menu_bar` lists the menu bar. `skeleton` is a dense window's map (item 862): its regions down to three
+  `scope = menu_bar` lists the menu bar, with the signs the application has at the right end of the Mac's; the Dock and
+  an application that lives in the menu bar alone are read without a window (item 4315). `skeleton` is a dense window's map (item 862): its regions down to three
   levels (a list, a table, a toolbar, a pane), each with how many elements it holds and how many can be acted on, and a
   ref to read one of them with `ref` (Mail's window: 692 characters instead of 10,115). `desktop_read` reads one
   element's full text. `desktop_clipboard_read` reads the text on the clipboard, which can hold a password you just copied from your password manager, so it asks in every
@@ -1108,7 +1110,10 @@ every mode but `yolo` (item 433).
   uncertain or failed, or one not checked left no change in it (item 1960: one run took a screenshot or a snapshot
   after nearly every act, 22 of its 53 calls).
 - A step's line says whether it was sent and what Dot checked of it, as a browser step's does (item 1146): done says
-  that it was sent, and verified, uncertain or not checked stands beside it. What `set_value` set is read back as
+  that it was sent, and verified, uncertain or not checked stands beside it. A control that holds a number, such as a
+  slider, takes one from `set_value`: `0.7`, `0,7`, or `70%` as that share of its range; what is no number or out of its
+  range is refused before anything is set, and one with marks goes to the mark near the number, which the step says
+  (item 4315). What `set_value` set is read back as
   before: uncertain when the field shows it, since a value set through accessibility reaches no key handler and the
   application's own checks and saves may not see it (the step says to click the field and type where the application
   must take it, item 1222), or the step fails as sent and not kept. What `type` and `paste` put in is read

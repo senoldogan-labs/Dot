@@ -34,6 +34,7 @@ _log = get_logger("dotagent.desktop.ax")
 _FAILURE: int = -25200
 _API_DISABLED: int = -25211
 _ABSENT_CODES: frozenset[int] = frozenset({-25205, -25212})  # attribute unsupported / no value: an ordinary answer
+_NOT_YET_CODES: frozenset[int] = frozenset({-25202, -25204})  # the window was replaced / no answer: an app starting
 _ERRORS: dict[int, str] = {
     -25200: "the call failed",
     -25201: "the call was malformed",
@@ -541,19 +542,53 @@ def _open_menus(app: AXElement, pid: int) -> tuple[Root, ...]:
     return tuple(menus)
 
 
+def _menu_bars(app: AXElement, pid: int) -> tuple[Root, ...]:
+    """The application's menu bar, and its signs at the right end of the Mac's (a VPN's, Control Centre's)."""
+    bars = (read_optional(app, attribute, pid) for attribute in ("AXMenuBar", "AXExtrasMenuBar"))
+    return tuple(Root(bar, None) for bar in bars if bar is not None)
+
+
+def _without_a_window(app: AXElement, pid: int) -> tuple[Root, ...]:
+    """What an application that has no window shows all the same (item 4315): the Dock's list, or the signs of one that
+    lives in the menu bar alone."""
+    lists: tuple[Root, ...] = tuple(
+        Root(child, frame_of(child, pid))
+        for child in _elements_of(read_optional(app, "AXChildren", pid))
+        if read_optional(child, "AXRole", pid) == "AXList"
+    )
+    signs: object | None = read_optional(app, "AXExtrasMenuBar", pid)
+    return lists or (() if signs is None else (Root(signs, None),))
+
+
+def can_be_read(app: AXElement, pid: int) -> bool:
+    """Whether a snapshot of the application's window would find something: one that is starting has its window on the
+    screen some moments before it answers for it (item 4315)."""
+    try:
+        window: AXElement | None = focused_window(app, pid)
+        if window is None:
+            return bool(_without_a_window(app, pid))
+        return read_optional(window, "AXRole", pid) is not None
+    except DesktopError as error:
+        if error.context.get("code") in _NOT_YET_CODES:
+            return False
+        raise
+
+
 def roots_for(app: AXElement, pid: int, scope: SnapshotScope) -> tuple[Root, ...]:
     """The trees a snapshot of ``scope`` walks."""
     if scope == "menu_bar":
-        bar: object | None = read_optional(app, "AXMenuBar", pid)
-        if bar is None:
+        bars: tuple[Root, ...] = _menu_bars(app, pid)
+        if not bars:
             raise DesktopError("the application has no menu bar", {"pid": pid})
-        return (Root(bar, None),)
+        return bars
     windows: tuple[AXElement, ...]
     if scope == "window":
         window: AXElement | None = focused_window(app, pid)
         windows = () if window is None else (window,)
     else:
         windows = windows_of(app, pid)
+    if not windows and (shown := _without_a_window(app, pid)):
+        return (*shown, *_open_menus(app, pid))
     if not windows:
         raise DesktopError(
             "the application has no open window; use scope menu_bar, or open a window first",
@@ -589,6 +624,26 @@ def read_text(element: AXElement, pid: int) -> tuple[str, str, int]:
     return state.label, text, len(text)
 
 
+@dataclass(frozen=True, slots=True)
+class NumberHeld:
+    """The number a control holds (a slider's, a level's), and the least and the most it takes when it says them."""
+
+    value: float
+    least: float | None
+    most: float | None
+
+
+def number_held(element: AXElement, role: str, pid: int) -> NumberHeld | None:
+    """The number a control of ``role`` holds; ``None`` for one whose value is a text or on and off."""
+    if role not in _NUMBER_ROLES:
+        return None
+    raw: object | None = read_optional(element, "AXValue", pid)
+    value: float | None = None if isinstance(raw, bool) else _number(raw)
+    least: float | None = _number(read_optional(element, "AXMinValue", pid))
+    most: float | None = _number(read_optional(element, "AXMaxValue", pid))
+    return None if value is None or (least is None and most is None) else NumberHeld(value, least, most)
+
+
 def read_value(element: AXElement, pid: int) -> str | None:
     """The text a field holds, for the check of a step that wrote into it (item 1146): its ``AXValue`` when that is a
     string. ``None`` for a secure field, whose content is never read; for an element whose value is no string (its
@@ -610,7 +665,7 @@ def perform(element: AXElement, action: str, pid: int) -> None:
         raise failure(code, f"{action} failed", pid, action, acting=True)
 
 
-def set_attribute(element: AXElement, attribute: str, value: str | bool, pid: int) -> None:
+def set_attribute(element: AXElement, attribute: str, value: str | bool | float, pid: int) -> None:
     check_call_stop()
     code: int = int(AS.AXUIElementSetAttributeValue(element, attribute, value))
     if code != 0:

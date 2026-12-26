@@ -6,6 +6,8 @@ minutes between the two, refuses a step whose target is no longer the one that w
 that moves the pointer or presses keys.
 """
 
+import math
+import re
 import tempfile
 import time
 from collections.abc import Callable, Mapping
@@ -116,6 +118,8 @@ class Inspection:
     pid: int = 0
     # The application a drag lets go on (item 982), 0 for none.
     drop_pid: int = 0
+    # The kind of the element it touches, as macOS names it, empty for none (item 4315).
+    role: str = ""
 
 
 # What a step does at a secure text field, on the worker thread: called with the step's inspection and what the step
@@ -477,7 +481,12 @@ def _context(target: Target, lines: Mapping[str, str]) -> StepContext:
 
 
 def _inspection(env: StepEnv, lines: Mapping[str, str], target: Target) -> Inspection:
-    return Inspection(context=_context(target, lines), target=_where(target, env.scale), pid=target.owner.pid)
+    return Inspection(
+        context=_context(target, lines),
+        target=_where(target, env.scale),
+        pid=target.owner.pid,
+        role="" if target.state is None else target.state.role,
+    )
 
 
 def _keyboard_target(env: StepEnv, presses_return: bool = False) -> Target:
@@ -884,11 +893,76 @@ def _normalised(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# A number as it is said, with one decimal mark, and a percentage; "1,000" may be a thousand or one, so three digits
+# behind a comma are none.
+_NUMBER_SAID: re.Pattern[str] = re.compile(r"([-+]?\d+(?:\.\d+|,\d{1,2}|,\d{4,})?)\s*(%?)")
+# How far from the number asked a control may come to rest, as a share of its range: a slider with marks goes to one.
+_NUMBER_NEAR: float = 0.05
+
+
+def number_wanted(text: str, held: ax.NumberHeld) -> float:
+    """The number ``text`` asks of a control that holds one (item 4315): "0.7" and "0,7" as they stand, and "70%" as
+    that share of its range. Pure."""
+    said: re.Match[str] | None = _NUMBER_SAID.fullmatch(text.strip())
+    if said is None:
+        raise DesktopError("this control holds a number: give one such as 0.7, or a percentage such as 70%", {})
+    wanted: float = float(said[1].replace(",", "."))
+    if said[2]:
+        if held.least is None or held.most is None:
+            raise DesktopError("this control does not say its range, so a percentage says nothing: give a number", {})
+        wanted = held.least + (held.most - held.least) * wanted / 100
+    if (held.least is not None and wanted < held.least) or (held.most is not None and wanted > held.most):
+        raise DesktopError(
+            f"this control takes {_told(held.least)} to {_told(held.most)}, and {wanted:g} was asked; nothing was set",
+            {},
+        )
+    return wanted
+
+
+def _told(bound: float | None) -> str:
+    return "any number" if bound is None else f"{bound:g}"
+
+
+def number_taken(wanted: float, before: ax.NumberHeld, now: ax.NumberHeld) -> bool:
+    """Whether a control asked for ``wanted`` took it: it stands there, or it moved and came to rest on a mark near it.
+    One that did not move took nothing, however near it stood. Pure."""
+    if math.isclose(now.value, wanted, rel_tol=1e-4, abs_tol=1e-4):
+        return True
+    span: float = (now.most or 0.0) - (now.least or 0.0) or abs(wanted) or 1.0
+    return now.value != before.value and abs(now.value - wanted) <= _NUMBER_NEAR * abs(span)
+
+
+def _set_number(
+    env: StepEnv,
+    inspection: Inspection,
+    control: tuple[int, AXElement, ax.NumberHeld],
+    wanted: float,
+    aim: Point | None,
+) -> Effect:
+    """Set a control that holds a number, and read it back (:func:`number_taken`)."""
+    number, element, before = control
+    ax.set_attribute(element, "AXValue", wanted, env.app.pid)
+    now: ax.NumberHeld | None = ax.number_held(element, inspection.role, env.app.pid)
+    if now is None or not number_taken(wanted, before, now):
+        told: str = "it cannot be read any more" if now is None else f"it stands at {now.value:g}"
+        raise ValueNotKept(
+            f"a{number} did not take {wanted:g}: {told}. Drag its handle, or click it and use the arrow keys",
+            {"ref": f"a{number}", "wanted": wanted},
+        )
+    kept: Effect = _effect(f"set {inspection.target} to {now.value:g}", None, False, aim)
+    return replace(kept, checks=(_VALUE_KEPT,))
+
+
 def _set_value(env: StepEnv, step: Step, inspection: Inspection) -> Effect:
     _check_secure(env, inspection, "setting a value")
     number, element = _element_for(env, _required(step.ref, "ref"))
     wanted: str = _required(step.text, "text")
     aim: Point | None = _aim_at(env, number, element)
+    held: ax.NumberHeld | None = (
+        None if inspection.context.secure else ax.number_held(element, inspection.role, env.app.pid)
+    )
+    if held is not None:
+        return _set_number(env, inspection, (number, element, held), number_wanted(wanted, held), aim)
     ax.set_attribute(element, "AXValue", wanted, env.app.pid)
     if inspection.context.secure:
         # A secure field is never read, so what it kept cannot be checked.
