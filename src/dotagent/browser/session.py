@@ -176,6 +176,7 @@ from dotagent.browser.site_trail import PeekedLines, SiteTrail
 from dotagent.browser.snapshot import (
     HIDDEN_VALUE,
     SnapshotLine,
+    bare_frame_at,
     controls_near,
     count_refs,
     diff_views,
@@ -215,6 +216,7 @@ from dotagent.browser.types import (
     Viewport,
     first_matches,
 )
+from dotagent.browser.under_press import UnderPress, under_press
 from dotagent.browser.upstream import ignore_repeated_frame_detach
 from dotagent.browser.window import (
     FocusPermit,
@@ -6184,6 +6186,13 @@ class BrowserSession:
         _log.info("browser_ref_redrawn", ref=ref, found=found, url=tab.page.url)
         return found
 
+    async def under_press(self, thread_id: str, where: str | tuple[float, float]) -> UnderPress | None:
+        """What a press of the ref or at the pixel ``where`` lands on in a frame the chat's last view left out
+        (:func:`dotagent.browser.under_press.under_press`, item 4284)."""
+        async with self._locked(thread_id) as thread:
+            tab: Tab = await self._current_tab(thread)
+            return await self._read_held(tab, lambda: under_press(tab.page, where))
+
     # ------------------------------------------------------------------ reads without browser access
 
     def peek_line(self, thread_id: str, ref: str) -> str | None:
@@ -6211,6 +6220,12 @@ class BrowserSession:
         if thread is None or not thread.tabs:
             return ()
         return refs_at_point(thread.tabs[thread.active].lines, x, y)
+
+    def peek_bare_frame(self, thread_id: str, x: float, y: float) -> bool:
+        """Whether the viewport pixel (``x``, ``y``) stands in a frame the last snapshot of the thread's current tab
+        shows nothing of (:func:`dotagent.browser.snapshot.bare_frame_at`, item 4284)."""
+        thread: ThreadTabs | None = self._threads.get(thread_id)
+        return bool(thread and thread.tabs and bare_frame_at(thread.tabs[thread.active].lines, x, y))
 
     def peek_near(self, thread_id: str, ref: str) -> tuple[str, ...]:
         """The snapshot lines of the buttons near the field ``ref`` in the thread's current tab, which Enter in it may

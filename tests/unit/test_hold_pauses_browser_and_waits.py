@@ -65,6 +65,7 @@ _UNPAUSED: frozenset[str] = frozenset(
         "read_text",
         "screenshot",
         "snapshot",
+        "under_press",  # reads a frame before a step in it is judged (item 4284)
         "wait_text",
     }
 )
