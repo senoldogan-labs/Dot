@@ -54,6 +54,10 @@ class McpServer:
     status: str
 
 
+# What the init line of a program that takes :func:`interrupt_line` lists among its ``capabilities``.
+_INTERRUPTS: str = "interrupt_receipt_v1"
+
+
 @dataclass(frozen=True)
 class Init:
     """The ``system``/``init`` line: the session, and what the model was given."""
@@ -64,6 +68,8 @@ class Init:
     slash_commands: tuple[str, ...]
     skills: tuple[str, ...]
     plugins: tuple[str, ...]
+    # Whether a reply can be ended while it is written (:func:`interrupt_line`, item 4313).
+    interrupts: bool
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,8 @@ class Result:
     # Why the program ran without fast mode when it was asked for (``extra_usage_disabled``), "" when it ran it or was
     # not asked (item 1014).
     fast_off: str
+    # Whether the turn was ended from outside (:func:`interrupt_line`): the program calls that an error too.
+    cut: bool
 
 
 @dataclass(frozen=True)
@@ -283,6 +291,7 @@ def read_line(line: str) -> ClaudeEvent | None:
                 slash_commands=_names(item.get("slash_commands")),
                 skills=_names(item.get("skills")),
                 plugins=_added_plugins(item.get("plugins")),
+                interrupts=_INTERRUPTS in _names(item.get("capabilities")),
             )
         case "stream_event":
             event: object = item.get("event")
@@ -302,6 +311,7 @@ def read_line(line: str) -> ClaudeEvent | None:
                 subtype=_str(item.get("subtype")),
                 text=result_text(item),
                 fast_off=_str(item.get("fast_mode_disabled_reason")) if item.get("fast_mode_state") == "off" else "",
+                cut=_str(item.get("terminal_reason")).startswith("aborted"),
             )
     return None
 
@@ -395,6 +405,16 @@ def limit_message(window: LimitWindow | None, resets_at: float | None) -> str:
         f"{PREFIX_PLAN_LIMIT}{kind}; {when}. Dot does not move the task to another model on its own: continue it after "
         "the reset, or on another model"
     )
+
+
+def interrupt_line() -> str:
+    """The line of Claude Code's input that ends the reply it is at (item 4313). Measured on 2.1.358 against a stand-in
+    for the model's server, while it thought, wrote words and wrote a call: the reply closes with no stop reason, the
+    turn ends in a :class:`Result` that is ``cut``, and the next message on the input is read 0.02 s later. The program
+    keeps the words written so far and tells its model "[Request interrupted by user]". A call at work is cut too, its
+    result thrown away; a program that rests answers and does nothing."""
+    line: JsonObject = {"type": "control_request", "request_id": "dot", "request": {"subtype": "interrupt"}}
+    return dumps_compact(line) + "\n"
 
 
 def user_line(text: str, images: tuple[ImageData, ...]) -> str:

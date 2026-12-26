@@ -122,7 +122,7 @@ async def test_a_flush_that_fails_gives_back_what_it_did_not_attempt() -> None:
     with pytest.raises(Exception, match="stopped reading"):
         await follow.steer(_input("go on", vouches=True, said="go on"))
     assert [one.text for one in follow.pending if one.keep][-1] == "helper one"
-    assert [one.text for one in follow.waiting] == ["helper two", "go on"]
+    assert [one.text.partition("\n\n[system note]")[0] for one in follow.waiting] == ["helper two", "go on"]
     assert follow.heard_now < follow.length
     session = kept_session(follow, shares_session=True, resumed=None, summary=None, tainted=False, stopped=False,
                            answered=False, run_id="run_1")  # fmt: skip

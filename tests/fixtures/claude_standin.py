@@ -24,6 +24,10 @@ first message on its input, and answers as the message says:
   the answer in both languages);
 - ``talk with me``: an init line, a second's pause, an answer and a ``result``; then the same for each message that
   comes on its input, taken in first (item 1076: a run the owner holds waits for their next message);
+- ``write at length``: a reply that writes a word each tenth of a second for 12 s, unless the program is asked to end it
+  (``interrupt``, item 4313), which it does as 2.1.358 did; each message after it that says ``write at length`` too is
+  answered in the same way, any other with its own words; the messages it took in are kept in ``taken.json``. An
+  ``older program`` does not say that it can be asked, and a message then waits for the 12 s;
 - ``make a short plan``: a call of ``finish`` that succeeded with a numbered plan as text and showed no page, then the
   same finish again when Dot's note says to call it again (item 2581: the run ends partly done);
 - ``needs a code``: an init line, then a call of ``finish`` that did not succeed and needs a code from the owner, and
@@ -107,6 +111,9 @@ FLOOR: int = 53_000
 
 # How long a step waits after it says what it reads (``Grow a session``, item 2634).
 PAUSE_S: float = 0.0
+
+# What the program says it can be asked for (``write at length``, item 4313).
+CAPABILITIES: list[str] = []
 
 # The answer of the last result the stand-in said, which a note of Dot's telling it to finish is answered with.
 LAST_ANSWER: str = ""
@@ -244,6 +251,66 @@ def _step(blocks: list[tuple[str, str]], stop: str) -> None:
     _event({"type": "message_stop"})
 
 
+async def _at_length(more: "asyncio.Queue[str]") -> bool:
+    """A reply that takes 12 s to write; whether it was ended before that. A message that comes meanwhile waits."""
+    _event({"type": "message_start", "message": {"usage": {"input_tokens": 100}}})
+    _event({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    (RECORD / "writing").touch()
+    waiting: list[str] = []
+    cut: bool = False
+    for number in range(120):
+        _event({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": f"word{number} "}})
+        await asyncio.sleep(0.1)
+        while not more.empty():
+            line: str = more.get_nowait()
+            cut = cut or '"interrupt"' in line
+            if '"interrupt"' not in line:
+                waiting.append(line)
+        if cut:
+            break
+    for line in waiting:
+        more.put_nowait(line)
+    _event({"type": "content_block_stop", "index": 0})
+    _event({"type": "message_delta", "delta": {"stop_reason": None if cut else "end_turn"}, "usage": {}})
+    _event({"type": "message_stop"})
+    ended: dict[str, object] = {"type": "result", "session_id": SESSION, "result": "" if cut else "Written."}
+    if cut:
+        ended |= {"subtype": "error_during_execution", "is_error": True, "terminal_reason": "aborted_streaming"}
+    else:
+        ended |= {"subtype": "success", "is_error": False, "terminal_reason": "completed"}
+    _say(ended)
+    return cut
+
+
+async def _write_at_length() -> None:
+    """The scene ``write at length``: until Dot closes the input."""
+    loop = asyncio.get_running_loop()
+    more: asyncio.Queue[str] = asyncio.Queue()
+
+    def read() -> None:
+        for line in sys.stdin:
+            loop.call_soon_threadsafe(more.put_nowait, line)
+        loop.call_soon_threadsafe(more.put_nowait, "")
+
+    threading.Thread(target=read, daemon=True).start()
+    taken: list[str] = []
+    await _at_length(more)
+    while line := await more.get():
+        if '"interrupt"' in line:
+            continue
+        message: dict[str, object] = json.loads(line)["message"]
+        _say({"type": "user", "isReplay": True, "message": message, "session_id": SESSION})
+        content: list[dict[str, str]] = message["content"]  # type: ignore[assignment]  # Dot's user line
+        taken.append(content[0]["text"])
+        (RECORD / "taken.json").write_text(json.dumps(taken), encoding="utf-8")
+        if "write at length" in content[0]["text"]:
+            await _at_length(more)
+            continue
+        _step([("text", f"Both done after {len(taken)}.")], "end_turn")
+        said: str = f"Both done after {len(taken)}."
+        _say({"type": "result", "subtype": "success", "is_error": False, "result": said, "session_id": SESSION})
+
+
 def _flag(args: list[str], name: str) -> str:
     return args[args.index(name) + 1]
 
@@ -256,6 +323,7 @@ def _init(door: str, tools: list[str]) -> None:
             "session_id": SESSION,
             "tools": tools,
             "mcp_servers": [{"name": door, "status": "connected"}],
+            "capabilities": CAPABILITIES,
             "slash_commands": [],
             "skills": [],
             # As the real program lists them (2.1.318): the plugins it comes with, which a run lets be.
@@ -462,6 +530,9 @@ async def _work(
         await client.call_tool(
             "finish", {"answer": "The bank asks for a code.", "success": False, "needs_from_user": "The code."}
         )
+    if "write at length" in said:
+        await _write_at_length()
+        return
     if "talk with me" in said or "finish then talk" in said:
         await asyncio.sleep(1.0)
         _step([("text", "Heard you.")], "end_turn")
@@ -684,6 +755,8 @@ def main() -> None:
     said: str = re.sub(r"\[system note\] How this run was started.*?(?:\\n\\n|$)", "", json.dumps(message["content"]))
     resumed: str | None = _flag(args, "--resume") if "--resume" in args else None
     global SIZE, REWORD, DROP_LINE, TWO_TONGUES
+    if "write at length" in said and "older program" not in said:
+        CAPABILITIES.append("interrupt_receipt_v1")
     TWO_TONGUES = "bir not yaz" in said
     REWORD = "finish in other words" in said
     DROP_LINE = "finish dropping a line" in said
