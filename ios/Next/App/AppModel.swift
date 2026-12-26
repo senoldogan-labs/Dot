@@ -306,6 +306,9 @@ final class AppModel {
             }
         }
 
+        /// The fixture's Mac stops answering, so that a scene out of reach keeps its Try again (item 4319).
+        func loseFixtureMac() { fixtureAPI = SettingsFixture.offline.api() }
+
         /// Draws `n2-steps-fold` (item 4019): the run at work, ended after a while, then a second run at work, so
         /// the UI test can open the steps from the live line and see them fold back as each run changes. The waits
         /// leave the test room to tap before the run ends, however slow the simulator.

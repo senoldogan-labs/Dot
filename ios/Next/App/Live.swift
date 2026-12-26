@@ -856,6 +856,8 @@ struct HiddenChatsList: View {
                 .contextMenu {
                     Button { unhide(row) } label: { AppMenuLabel(String(localized: "Unhide", comment: "Swipe, menu and button: brings a hidden chat or bot back into the list"), systemImage: "eye") }
                 }
+                // A container of its own, or the row's name would take the place of the button's.
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("hidden.row." + row.summary.id)
             }
             let end: ChatListFooter = chatListFooter(
