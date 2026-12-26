@@ -467,6 +467,9 @@ async def test_a_stuck_stop_notice_releases_the_channel(
         await _until(lambda: bool(manager.active_run_ids()), "the run is at work")
         async with asyncio.timeout(5):
             await wired.router.inbound("imessage", "/stop")
+        # A stop while the run is still ending stops that run once more, and says so (item 4322).
+        await _until(lambda: not manager.active_run_ids(), "the run has ended")
+        async with asyncio.timeout(5):
             await wired.router.inbound("imessage", "/stop")
         assert ended.is_set() and not stuck.is_set()
         assert "No run is at work in this chat." in wired.channel.sent
