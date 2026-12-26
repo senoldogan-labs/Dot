@@ -1043,7 +1043,8 @@ opens its pane (`/api/desktop/permissions`, item 409). A permission holds after 
 
 - `desktop_apps` lists the running applications and `desktop_open_app` brings one to the front, starting it when it is
 not running: by name (Terminal), bundle id (com.apple.Terminal) or bundle path (/Applications/Terminal.app). One that was
-not running gets up to 10 s until its window can be read (item 4315). A path to
+not running gets up to 10 s until its window can be read (item 4315); one that shows no window for 2 s and has signs in
+the menu bar is read by those (item 4321). A path to
 anything else (a binary) is refused at once with those three forms, instead of being retried against Launch Services.
 A bundle that is not on the sealed system volume (`/System`, and not the data volume mounted at
 `/System/Volumes/Data`, the letters of the path read without case as the Mac's file systems read them) may be one a run

@@ -33,6 +33,12 @@ from dotagent.desktop.types import (
 
 _MIN_DELTA_NODES: int = 12
 _SEARCH_LIMIT: int = 60
+# Under a search that finds nothing (item 4321): a list holds only the rows in sight, and one of 320 files looked as if
+# the 300th were not there.
+_NOTHING_FOUND: str = (
+    "nothing in sight matches. A row that is scrolled away is not in the view: scroll its list, or click in the list "
+    "and type the first letters of the name, then look again"
+)
 _TITLE_CHARS: int = 80
 
 
@@ -146,9 +152,17 @@ def app_views(apps: Sequence[AppInfo], windows: Sequence[WindowInfo], scale: flo
 
 
 def _search_view(
-    app: AppView, heading: str, snapshot: Snapshot, query: str, scale: float, notes: tuple[str, ...]
+    app: AppView,
+    heading: str,
+    snapshot: Snapshot,
+    query: str,
+    scope: SnapshotScope,
+    scale: float,
+    notes: tuple[str, ...],
 ) -> SnapshotView:
     hits, total = search_lines(snapshot.nodes, scale, query, _SEARCH_LIMIT)
+    # The menu bar has no list to scroll.
+    told: tuple[str, ...] = notes if hits or scope == "menu_bar" else (*notes, _NOTHING_FOUND)
     return SnapshotView(
         app=app,
         heading=f'{heading} · matches for "{_clip(query, _TITLE_CHARS)}"',
@@ -159,7 +173,7 @@ def _search_view(
         omitted=total - len(hits),
         removed=0,
         truncated=snapshot.truncated,
-        notes=notes,
+        notes=told,
     )
 
 
@@ -227,7 +241,7 @@ def build_view(
     """Turn a walk of the tree into what the model reads: matches of a query, the changes since the stored baseline,
     or the whole view fitted to the request's ``max_chars``."""
     if request.query is not None:
-        return ViewResult(_search_view(app, heading, snapshot, request.query, scale, notes), None)
+        return ViewResult(_search_view(app, heading, snapshot, request.query, request.scope, scale, notes), None)
     if request.skeleton:
         return ViewResult(_skeleton_view(app, heading, snapshot, request, scale, notes), None)
     lines: tuple[Line, ...] = render_lines(snapshot.nodes, scale)
