@@ -4,7 +4,7 @@ A server added on Settings › Connect apps joins while Dot runs, and one remove
 import asyncio
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from dotagent.core.text import redact_known
 from dotagent.core.types import FrozenModel, JsonObject
 from dotagent.mcp.answer import McpAnswer
 from dotagent.mcp.catalogue import on_this_install
-from dotagent.mcp.connection import McpConnection
+from dotagent.mcp.connection import McpConnection, wait_ending
 from dotagent.mcp.launch import resolve_server_secrets, server_environment, server_headers
 from dotagent.mcp.masking import masked_error
 from dotagent.mcp.naming import PREFIX, require_distinct_names
@@ -34,9 +34,10 @@ from dotagent.tools.schema import flatten_json_schema
 log = get_logger(__name__)
 
 _SHOWN_TOOL_NAMES: int = 60
-# The most Dot's end waits for its connected servers together before it stops without them (item 4291): longer than one
-# may take (``_STOP_GRACE_S`` and ``_GIVE_UP_S`` of :mod:`dotagent.mcp.connection`), well inside launchd's 30 s.
-_CLOSE_S: float = 15.0
+# The one deadline of Dot's end for its servers together, the opening and the connected side by side, before it
+# stops without the ones that hang (items 4291, 4309): a server gets its one ending at the start of it, early
+# enough for the client's own escalation (some 4 s) to finish inside it, and no second one.
+_CLOSE_S: float = 9.0
 
 
 @dataclass(frozen=True)
@@ -409,22 +410,23 @@ class McpHub:
             await connection.close()
 
     async def close(self) -> None:
-        """End every connected server, and the connecting of the start; one that hangs is given up on within a few
-        seconds, so that what closes after the servers still closes (item 4291). Never raises."""
+        """End every server by one deadline, the opening and the connected side by side; one that hangs is given
+        up on at the deadline and named with the seconds, so that what closes after the servers still closes
+        (items 4291, 4309). Never raises."""
         self._closed = True
-        closing: asyncio.Task[None] = asyncio.create_task(self._close_all())
-        await asyncio.wait({closing}, timeout=_CLOSE_S)
-        if not closing.done():
-            # Waited, not timed out: a server that ignores being cancelled would hold a timeout open too.
-            log.warning("mcp_close_given_up", servers=list(self._connections))
-            closing.cancel()
-
-    async def _close_all(self) -> None:
-        if self._opening is not None:
-            # Still connecting: every server of the start is stopped (:func:`open_hub`).
-            self._opening.cancel()
-            await asyncio.wait({self._opening})
-        await asyncio.gather(*(connection.close() for connection in self._connections.values()), return_exceptions=True)
+        deadline: float = time.monotonic() + _CLOSE_S
+        closing: asyncio.Task[None] = asyncio.create_task(_close_all(list(self._connections.values()), deadline))
+        with suppress(asyncio.CancelledError):  # Waited for all the same; the close itself never raises.
+            if self._opening is not None:
+                # Still connecting: :func:`open_hub` ends the servers of the start.
+                self._opening.cancel()
+                await wait_ending([self._opening], deadline)
+        with suppress(asyncio.CancelledError):  # It ends by itself at the deadline, and names what hangs.
+            await wait_ending([closing], deadline + 1.0)
+        if self._opening is not None and not self._opening.done():
+            # Which of them hangs is not known here.
+            starting: list[str] = [name for name in self._configs if name not in self._connections]
+            log.warning("mcp_close_given_up", starting=starting, seconds=_CLOSE_S)
 
 
 def _failure(config: McpServerConfig, error: Exception) -> McpFailure:
@@ -442,15 +444,29 @@ def _failure(config: McpServerConfig, error: Exception) -> McpFailure:
     return McpFailure(server=config.name, error=words, detail={}, log=log_file)
 
 
-async def _close_all(done: Sequence[_Connected]) -> None:
-    """Close the servers that had connected, giving up on any that hangs (item 4291)."""
-    closing: asyncio.Future[list[BaseException | None]] = asyncio.gather(
-        *(item.connection.close() for item in done), return_exceptions=True
-    )
-    await asyncio.wait({closing}, timeout=_CLOSE_S)
-    if not closing.done():
-        log.warning("mcp_close_given_up", servers=[item.connection.name for item in done])
-        closing.cancel()
+async def _close_all(connections: Sequence[McpConnection], deadline: float) -> None:
+    """Close ``connections`` side by side by ``deadline``; those that hang are given up on and named."""
+    closing: dict[str, asyncio.Task[None]] = {one.name: asyncio.create_task(one.close()) for one in connections}
+    with suppress(asyncio.CancelledError):  # Waited for all the same (item 4309); what called goes on ending.
+        await wait_ending(closing.values(), deadline)
+    hung: list[str] = [name for name, task in closing.items() if not task.done()]
+    if hung:
+        log.warning("mcp_close_given_up", servers=hung, seconds=_CLOSE_S)
+
+
+def _outcome(started: asyncio.Task[_Connected]) -> _Connected | BaseException:
+    """What a start that is over came to."""
+    if started.cancelled():
+        return asyncio.CancelledError()
+    return started.exception() or started.result()
+
+
+async def _end_start(starting: asyncio.Task[_Connected], deadline: float) -> None:
+    """End a server of a start that was cut: its connecting, else the connection it came to."""
+    starting.cancel()
+    await wait_ending([starting], deadline)
+    if starting.done() and not starting.cancelled() and starting.exception() is None:
+        await _close_all([starting.result().connection], deadline)
 
 
 async def open_hub(
@@ -464,17 +480,18 @@ async def open_hub(
         asyncio.create_task(_connect_kept(config, login_env, active)) for config in enabled
     ]
     try:
-        outcomes: list[_Connected | BaseException] = list(await asyncio.gather(*tasks, return_exceptions=True))
+        # Not gathered: a gathering that is cut ends every start before it says so, and the servers that had connected
+        # would wait for the one that hangs.
+        if tasks:
+            await asyncio.wait(tasks)
     except BaseException:
         # Cancelled while they start (the daemon stopping): the servers that had connected are stopped too, as the
-        # others are by the cancellation (the review of 2026-11-01).
-        for task in tasks:
-            task.cancel()
-        finished: list[_Connected] = [
-            task.result() for task in tasks if task.done() and not task.cancelled() and task.exception() is None
-        ]
-        await _close_all(finished)
+        # others are by the cancellation (the review of 2026-11-01), side by side by one deadline (item 4309).
+        deadline: float = time.monotonic() + _CLOSE_S
+        with suppress(asyncio.CancelledError):
+            await wait_ending([asyncio.create_task(_end_start(task, deadline)) for task in tasks], deadline)
         raise
+    outcomes: list[_Connected | BaseException] = [_outcome(task) for task in tasks]
     connected: dict[str, _Connected] = {
         config.name: outcome
         for config, outcome in zip(enabled, outcomes, strict=True)
@@ -484,7 +501,7 @@ async def open_hub(
         outcome for outcome in outcomes if isinstance(outcome, BaseException) and not isinstance(outcome, Exception)
     ]
     if interrupted:
-        await _close_all(list(connected.values()))
+        await _close_all([one.connection for one in connected.values()], time.monotonic() + _CLOSE_S)
         raise interrupted[0]
     failures: tuple[McpFailure, ...] = tuple(
         _failure(config, outcome)

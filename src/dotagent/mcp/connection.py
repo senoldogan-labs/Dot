@@ -10,7 +10,7 @@ import asyncio
 import os
 import time
 import warnings
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, TextIO
@@ -84,8 +84,9 @@ log = get_logger(__name__)
 
 _MAX_LIST_PAGES: int = 20
 # How long a server is given to end when asked, and then, cancelled, to finish ending, before Dot gives up on it and
-# stops without it (item 4291). A process that ignores its closed input and a term signal is killed after some 4.3 s,
-# by the client that started it; cancelled again before that, the client leaves it running and waits for it for good.
+# stops without it (item 4291). A process that ignores its closed input and a term signal is killed after some 4 s,
+# by the client that started it; interrupted again while that ending runs, the client leaves it running and waits
+# for it for good, so an ending is waited for once, without another cancel (item 4309).
 _STOP_GRACE_S: float = 8.0
 _GIVE_UP_S: float = 6.0
 _LOG_ROTATE_BYTES: int = 2_000_000
@@ -258,22 +259,42 @@ def _report_teardown(owner: asyncio.Task[None], config: McpServerConfig) -> None
         log.warning("mcp_server_teardown_failed", server=config.name, error=truncate_middle(words, _SHOWN_CAUSE_CHARS))
 
 
+async def wait_ending[T](parts: Collection[asyncio.Task[T]], deadline: float) -> None:
+    """Wait for ``parts`` to end by ``deadline`` (monotonic seconds). A cancel of the waiter does not cut the wait
+    short: it is remembered and raised once the ending is done or given up on, because interrupting an ending
+    leaves its server running (item 4309)."""
+    cancelled: bool = False
+    while not all(part.done() for part in parts):
+        remaining: float = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            await asyncio.wait(set(parts), timeout=remaining)
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+
+
 async def _cut(owner: asyncio.Task[None], config: McpServerConfig) -> None:
-    """Cancel ``owner`` and wait a little for it to end; a server still not ended is given up on and left, so that
-    Dot's own end is never held by one that hangs (item 4291)."""
-    owner.cancel()
-    await asyncio.wait({owner}, timeout=_GIVE_UP_S)
+    """Cancel ``owner`` once, unless its ending already runs, and wait a little for it to end; a server still not
+    ended is given up on and named with the seconds, so that Dot's own end is never held by one that hangs
+    (items 4291, 4309)."""
+    began: float = time.monotonic()
+    if owner.cancelling() == 0:
+        owner.cancel()
+    await wait_ending([owner], began + _GIVE_UP_S)
     if owner.done():
         _report_teardown(owner, config)
         return
-    log.warning("mcp_server_given_up", server=config.name)
+    log.warning("mcp_server_given_up", server=config.name, seconds=round(time.monotonic() - began, 1))
     owner.add_done_callback(lambda done: _report_teardown(done, config))
 
 
 async def _release(live: _Live, config: McpServerConfig) -> None:
     """Ask the owner task to leave the session, which ends the server; cancel it if it does not finish."""
     live.stop.set()
-    await asyncio.wait({live.owner}, timeout=_STOP_GRACE_S)
+    await wait_ending([live.owner], time.monotonic() + _STOP_GRACE_S)
     if live.owner.done():
         _report_teardown(live.owner, config)
         return
