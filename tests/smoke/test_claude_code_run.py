@@ -2099,6 +2099,86 @@ async def test_a_run_whose_session_grows_past_the_ceiling_goes_on_in_a_new_sessi
         assert not await place.runtime.store.run_ever_tainted(ended.id)
 
 
+async def test_the_note_of_a_move_is_written_while_the_run_works_and_the_move_asks_for_none(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Item 4290: a run that reached the ceiling stood still, 22 to 25 s at the median, while the note of its move was
+    written. The note is begun at the step that comes within 20,000 tokens of the ceiling; the run works on, the move
+    waits for that one when it is not there yet, and what was done since stands whole after it."""
+    note: str = "Dot wrote step-1.txt to step-4.txt, as OWNER [1] asked."
+    writer: _HeldWriter = _HeldWriter(note)
+    async with _renewing(tmp_path_factory, "claude-code-note-before-move", writer, "") as place:
+        # 135,000 tokens, then 170,000, 205,000, 240,000 (the note is begun) and 275,000 (the move).
+        started: RunRecord = await place.manager.start(
+            "Grow a session from 135000 tokens by 35000 a step, 6 steps.",
+            *("task", MODEL, None, UI_SOURCE, None, None, "standard", None, "auto", False, ()),
+        )
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+            while not await asyncio.to_thread((place.runtime.workspace / "step-4.txt").exists):  # noqa: ASYNC110  # a file
+                await asyncio.sleep(0.02)
+        assert len(await _programs_started(place.record)) == 1, "the run works on while the note is being written"
+        await asyncio.sleep(0.5)
+        assert not await place.runtime.store.events_of_kind(started.id, "claude_code_session_renewed", 1)
+        writer.go.set()
+        ended: RunRecord = await place.manager.wait(started.id)
+        assert ended.status == "done", ended.result
+        assert writer.asked == 1 and len(await _programs_started(place.record)) == 2
+        moved: JsonObject = (await place.runtime.store.events_of_kind(ended.id, "claude_code_session_renewed", 5))[
+            0
+        ].data
+        assert (moved["at_step"], moved["note"], moved["tainted"]) == (4, "kept", False)
+        first: str = await asyncio.to_thread((place.record / "first.json").read_text, encoding="utf-8")
+        older, newest = json.loads(first)[0]["text"].split("## The newest messages of this conversation")
+        assert note in older and 'Dot called write_file: {"path":"step-4.txt"' in newest
+
+
+async def test_a_note_that_breaks_leaves_the_move_to_write_its_own(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def breaks(*_: object) -> None:
+        raise RuntimeError("the store is busy")
+
+    monkeypatch.setattr(run_module, "note_before_move", breaks)
+    writer: ScriptedProvider = ScriptedProvider(_SCRIPTED, [ScriptedTurn(text="Dot wrote files.", calls=())])
+    async with _renewing(tmp_path_factory, "claude-code-note-breaks", writer, "") as place:
+        with capture_logs() as logs:
+            ended: RunRecord = await _owner_run(
+                place, "Grow a session from 135000 tokens by 35000 a step, 6 steps.", None
+            )
+        assert ended.status == "done", ended.result
+        moved = await place.runtime.store.events_of_kind(ended.id, "claude_code_session_renewed", 5)
+        assert [event.data["note"] for event in moved] == ["written"]
+        assert [line["run_id"] for line in logs if line["event"] == "claude_code_note_ahead_crashed"] == [ended.id]
+
+
+@pytest.mark.parametrize("end", ["stop", "emergency stop", "answer"])
+async def test_the_note_of_a_move_that_does_not_come_ends_with_the_run(
+    tmp_path_factory: pytest.TempPathFactory, end: str
+) -> None:
+    """Item 4290: a note begun for a move is no work of its own: a run that is stopped, or that answers below the
+    ceiling, ends it. The answered one's chat then has its own note written, for its next message (item 4275)."""
+    grows: str = (
+        "215000 tokens by 15000 a step, 2 steps" if end == "answer" else "235000 tokens by 10 a step, 400 steps"
+    )
+    writer: _HeldWriter = _HeldWriter("Dot wrote two files.")
+    async with _renewing(tmp_path_factory, "claude-code-note-dropped", writer, "") as place:
+        started: RunRecord = await place.manager.start(
+            f"Grow a session from {grows}.",
+            *("task", MODEL, None, UI_SOURCE, None, None, "standard", None, "auto", False, ()),
+        )
+        async with asyncio.timeout(30):
+            await writer.began.wait()
+            if end == "stop":
+                await place.manager.stop(started.id)
+            elif end == "emergency stop":
+                await place.manager.emergency_stop()
+            ended: RunRecord = await place.manager.wait(started.id)
+        await asyncio.sleep(0.2)
+        assert ended.status == ("done" if end == "answer" else "cancelled"), ended.result
+        assert (writer.cut_off, writer.asked) == (1, 2 if end == "answer" else 1)
+
+
 async def test_work_handed_to_an_agent_runs_in_a_session_of_its_own_and_leaves_the_chats_be(room: Room) -> None:
     """Item 2475: work handed to an agent goes on in the agent's one chat (item 952), and on the plan it resumed the
     chat's Claude Code session, so a research helper began at the 332k tokens the work before it had left there and
