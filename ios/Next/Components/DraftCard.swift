@@ -98,7 +98,7 @@ struct DraftCard: View {
                 Text(mail ? String(localized: "Email draft", comment: "Draft card eyebrow: an email Dot wrote") : String(localized: "Message draft", comment: "Draft card eyebrow: a message Dot wrote"))
                     .textRole(.footnote).foregroundStyle(Tone.secondary)
                 Spacer(minLength: 0)
-                Text(stateWord).textRole(.label).foregroundStyle(status == "failed" ? Tone.failure : Tone.warn)
+                Text(stateWord).textRole(.label).foregroundStyle(status == "failed" ? Tone.text : Tone.secondary)
             }
             if let draft {
                 let shown: DraftWords = words(of: draft)

@@ -145,6 +145,25 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(answers(status: "running", [step(3, "Tuesday at 14:00.", [])] + finish(5, "Tuesday at 14:00.", ok: true)), ["a:3 Tuesday at 14:00."])
     }
 
+    /// Item 4312: of 219 finished runs 50 had words of Dot's right before the finish, and 23 of those were the same answer
+    /// in other words, which the end alone tells: the two never stand together meanwhile.
+    func testAFinishRightAfterDotsWordsWaitsForTheEnd() {
+        let said: [EventRecord] = [step(3, "The two slots are Tuesday and Thursday.", [])]
+        let ready: [EventRecord] = said + finish(5, "Salı ve perşembe boş.", ok: true)
+        XCTAssertEqual(answers(status: "running", ready), ["a:3 The two slots are Tuesday and Thursday."])
+        let end: EventRecord = event(8, "run_finished", ["status": .string("done"), "result": .string("Salı ve perşembe boş."), "restated": .array([.int(3)])])
+        XCTAssertEqual(answers(status: "done", ready + [end]), ["r:run_a Salı ve perşembe boş. · ended"])
+        // A finish that was refused is no step of its own, nor is a notice that the model changed.
+        let refused: [EventRecord] = said + finish(5, "Salı ve perşembe boş.", ok: false)
+            + [event(7, "model_switched", ["from": .string("a"), "to": .string("b")])] + finish(8, "Salı ve perşembe boş.", ok: true)
+        XCTAssertEqual(answers(status: "running", refused), ["a:3 The two slots are Tuesday and Thursday."])
+        // A step after the words: the answer is new, and is read at once.
+        let worked: [EventRecord] = said + [event(4, "tool_call", ["call_id": .string("c4"), "tool": .string("calendar_events"), "args": .object([:])])]
+        XCTAssertEqual(
+            answers(status: "running", worked + finish(5, "Tuesday at 14:00.", ok: true)),
+            ["a:3 The two slots are Tuesday and Thursday.", "r:run_a Tuesday at 14:00."])
+    }
+
     func testShownPageStaysBetweenItsMessagesInEveryMode() throws {
         let id: String = "page_0123456789ABCDEFGHIJKLMN"
         let shown: EventRecord = event(11, "page_shown", ["page_id": .string(id), "title": .string("Sales")])

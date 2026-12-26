@@ -116,7 +116,7 @@ private struct StretchRow: View {
             if let entry = onlyCall, isExperimentalTool(entry.tool) { ExperimentalBadge() }
             Spacer(minLength: Space.xs)
             // Beside a call at work a ✕ would read as that call's: the line wears it once the call is done.
-            if failed, said == nil { Symbol(name: "xmark", context: .status).foregroundStyle(Tone.failure) }
+            if failed, said == nil { Symbol(name: "xmark", context: .status).foregroundStyle(Tone.secondary) }
             if opens {
                 Symbol(name: "chevron.down", context: .status).foregroundStyle(Tone.glyph).rotationEffect(.degrees(open ? 180 : 0))
             }

@@ -44,6 +44,7 @@ struct SystemCheckRows: View {
                 ListRow(systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle",
                         title: check.name, description: nil, accessory: .detail(checkWords(check)))
             }
+            .disclosureGroupStyle(DetailFoldStyle())
         }
     }
 

@@ -257,7 +257,8 @@ struct WorkToolRow: View {
                             Spacer(minLength: Space.xs)
                         }
                         if entry.state == .failed {
-                            Symbol(name: "xmark", context: .status).foregroundStyle(Tone.failure)
+                            // In ink, as every notice of a chat (items 3806 and 4312): a failed step is not the task's end.
+                            Symbol(name: "xmark", context: .status).foregroundStyle(Tone.secondary)
                         } else if entry.state == .steered {
                             // Dot's rule sent the call another way (item 2452): no failure, so no red mark.
                             Symbol(name: "arrow.turn.up.right", context: .status).foregroundStyle(Tone.tertiary)

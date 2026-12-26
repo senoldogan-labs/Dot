@@ -227,7 +227,7 @@ struct HomeTabBar<Compose: View>: View {
     private func place(title: String, systemImage: String, chosen: Bool, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 22, weight: .medium))
+                .font(.system(size: WriteButton.icon, weight: .medium))
                 .symbolVariant(chosen ? .fill : .none)
                 .foregroundStyle(chosen ? Tone.text : Tone.secondary)
                 .frame(maxWidth: .infinity, minHeight: Metric.hit)

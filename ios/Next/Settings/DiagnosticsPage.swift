@@ -152,6 +152,7 @@ private struct DiagnosticPausesPage: View {
                                     description: pause.ongoing ? String(localized: "Still paused", comment: "Diagnostics: a pause is ongoing") : nil,
                                     accessory: .detail(Duration.seconds(pause.seconds).formatted()))
                         }
+                        .disclosureGroupStyle(DetailFoldStyle())
                     }
                 }
             }

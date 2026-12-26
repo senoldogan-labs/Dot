@@ -723,6 +723,8 @@ struct WriteButton: View {
     @State private var pressedAt: Date?
     /// The bar's own height (item 3948): its 44 pt roots and the inset round them, so the two stand level.
     private static let side: CGFloat = Metric.hit + 2 * Space.xxs
+    /// The one size of the bar's icons and of this one beside them.
+    static let icon: CGFloat = 22
 
     var body: some View {
         Button {
@@ -730,8 +732,8 @@ struct WriteButton: View {
             openPicker()
         } label: {
             Image(systemName: "square.and.pencil")
-                // The bar's icons' own size and weight (item 3948); as theirs, it does not grow with the text.
-                .font(.system(size: 20, weight: .medium))
+                // The bar's icons' own size and weight (items 3948 and 4312); as theirs, it does not grow with the text.
+                .font(.system(size: Self.icon, weight: .medium))
                 .foregroundStyle(Tone.text)
                 .frame(width: Self.side, height: Self.side)
                 .interactiveGlass(in: Circle())
