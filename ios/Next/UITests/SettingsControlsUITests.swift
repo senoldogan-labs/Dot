@@ -156,9 +156,9 @@ final class SettingsControlsUITests: XCTestCase {
 
     func testEveryRowOfSettingsOpensItsPage() {
         // Connect apps opens a sheet of its own over the settings, and the Mac's screen (item 4028) a full screen cover:
-        // neither is a page of the stack. Both are checked below.
+        // neither is a page of the stack. Stop everything (item 4131) is a button that asks. All three are checked below.
         let mac: String = "See and use the Mac"
-        let rows: [String] = controls(skipping: ["Connect apps", mac])
+        let rows: [String] = controls(skipping: ["Connect apps", mac, "Stop everything"])
         XCTAssertGreaterThan(rows.count, 14, "the rows of Settings: \(rows)")
         for row in rows {
             // The row itself: a section header is named General too, and a tap on it opened the row under it.
@@ -182,6 +182,12 @@ final class SettingsControlsUITests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 10), "\(mac) opens the Mac's screen")
         close.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Close gives Settings back")
+        let stop: XCUIElement = app.buttons["stopEverything"]
+        for _ in 0..<8 where !stop.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        stop.tap()
+        XCTAssertTrue(app.staticTexts["Stop everything?"].waitForExistence(timeout: 5), "it asks before anything stops")
+        restore(to: "Settings")
+        XCTAssertTrue(app.staticTexts["Stop everything?"].waitForNonExistence(timeout: 5))
     }
 
     func testProfileAndGeneralOpenDifferentPages() {

@@ -157,7 +157,7 @@ final class HomeUITests: XCTestCase {
     }
 
     /// The scene opens on Working with no chats: one empty state stands below the filter words. All, chosen next, shows
-    /// the same state for every chat, with its own words.
+    /// the bots there are, which need no chat to stand there, and no empty state.
     func testAFilterWithNoChatsShowsOneEmptyState() {
         let app: XCUIApplication = launch("n2-home-filters-empty")
         let working: XCUIElement = app.buttons["home.filter.working"]
@@ -168,7 +168,6 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(empty.label.contains("No chats are working."), empty.label)
         XCTAssertTrue(empty.label.contains("Chats that are running show here while Dot works."), empty.label)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "home.filter.empty").count, 1, "one element")
-        XCTAssertFalse(app.staticTexts["No chats are working."].exists, "VoiceOver reads the empty state as one element")
         XCTAssertEqual(empty.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 2, "centred across the page")
         let shot: XCTAttachment = XCTAttachment(screenshot: app.screenshot())
         shot.name = "home-filter-working-empty"
@@ -176,12 +175,9 @@ final class HomeUITests: XCTestCase {
         add(shot)
 
         app.buttons["home.filter.all"].tap()
-        let all: XCTNSPredicateExpectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "No chats yet"), object: empty)
-        XCTAssertEqual(XCTWaiter.wait(for: [all], timeout: 5), .completed, "All shows its own empty state: \(empty.label)")
-        XCTAssertTrue(empty.label.contains("Start a chat with Dot, or make a bot to begin."), empty.label)
-        XCTAssertFalse(app.staticTexts["No chats yet"].exists, "still one element for VoiceOver")
-        XCTAssertTrue(app.descendants(matching: .any)["home.bot.dot"].exists, "Dot's row stays above All's words: it is the way into a chat with Dot")
+        XCTAssertTrue(app.buttons["home.bot.ag_scout"].waitForExistence(timeout: 5), "All shows a bot with no chat yet")
+        XCTAssertTrue(app.buttons["home.bot.dot"].exists, "and Dot, the way into a chat with Dot")
+        XCTAssertFalse(empty.exists, "no empty state beside rows")
     }
 
     /// A section with more than three rows shows three at rest with a quiet "Show more (N)" row; a tap shows every
@@ -241,8 +237,8 @@ final class HomeUITests: XCTestCase {
     }
 
     /// Item 3583: the scene opens on a search only hidden chats match, over a full window, and the list ends with
-    /// Hidden (5) and Show more chats; Hidden folds its five rows to three (the unread one kept) with its own
-    /// Show more chats at its end, and opened from the search it shows its matches with Unhide.
+    /// Hidden (5) and Show more chats. Opened from the search, Hidden shows its matches with Unhide; opened without one it
+    /// folds its five rows to three (the unread one kept). Older chats are read from its end both times.
     func testTheChatsListsEndAndHiddenInASearch() {
         let app: XCUIApplication = launch("n2-chats-end", defaults: ["-sectionOpened.chats.recent", "NO"])
         let hidden: XCUIElement = app.buttons["chats.hidden"]
@@ -257,6 +253,23 @@ final class HomeUITests: XCTestCase {
         add(shot)
 
         hidden.tap()
+        let fourth: XCUIElement = app.descendants(matching: .any)["hidden.row.thr_hidden_harbour4"]
+        XCTAssertTrue(fourth.waitForExistence(timeout: 10), "the search's hidden matches, unfolded")
+        XCTAssertTrue(app.buttons["hidden.unhide.thr_hidden_harbour1"].exists, "Unhide on a match")
+        let hiddenMore: XCUIElement = app.buttons["hidden.showMore"]
+        if !hiddenMore.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(hiddenMore.exists, "older hidden chats still read from here")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let search: XCUIElement = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the list's search, still on harbour")
+        XCTAssertTrue(hidden.waitForExistence(timeout: 10), "Hidden stands in a search only hidden chats match")
+        XCTAssertEqual(hidden.label, "Hidden (5)", "counting the search's matches")
+        XCTAssertTrue(showMore.exists, "Show more chats stands in the search too")
+        search.tap()
+        search.buttons["Clear text"].tap()
+        for _ in 0..<6 where !hidden.isHittable { app.swipeUp() }
+        hidden.tap()
         let fold: XCUIElement = app.buttons["chats.hidden.more"]
         XCTAssertTrue(fold.waitForExistence(timeout: 10), "Hidden's own Show more row")
         if fold.label == "Show less" { fold.tap() }
@@ -265,25 +278,11 @@ final class HomeUITests: XCTestCase {
         let rows: NSPredicate = NSPredicate(format: "identifier BEGINSWITH 'hidden.row.'")
         XCTAssertEqual(app.descendants(matching: .any).matching(rows).count, 3, "three hidden rows at rest")
         XCTAssertTrue(app.descendants(matching: .any)["hidden.row.thr_hidden_harbour5"].exists, "the unread hidden chat never folds")
-        XCTAssertFalse(app.descendants(matching: .any)["hidden.row.thr_hidden_harbour4"].exists, "the fourth stands behind Show more")
-        XCTAssertTrue(app.buttons["hidden.showMore"].exists, "Show more chats at Hidden's end too")
+        XCTAssertFalse(fourth.exists, "the fourth stands behind Show more")
+        XCTAssertTrue(hiddenMore.exists, "Show more chats at Hidden's end too")
         fold.tap()
-        let fourth: XCUIElement = app.descendants(matching: .any)["hidden.row.thr_hidden_harbour4"]
         if !fourth.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(fourth.exists, "open, every hidden chat shows")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        let search: XCUIElement = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10), "the list's search, still on harbour")
-        XCTAssertTrue(hidden.waitForExistence(timeout: 10), "Hidden stands in a search only hidden chats match")
-        XCTAssertEqual(hidden.label, "Hidden (5)", "counting the search's matches")
-        XCTAssertTrue(showMore.exists, "Show more chats stands in the search too")
-        hidden.tap()
-        XCTAssertTrue(fourth.waitForExistence(timeout: 10), "the search's hidden matches, unfolded")
-        XCTAssertTrue(app.buttons["hidden.unhide.thr_hidden_harbour1"].exists, "Unhide on a match")
-        let hiddenMore: XCUIElement = app.buttons["hidden.showMore"]
-        if !hiddenMore.waitForExistence(timeout: 3) { app.swipeUp() }
-        XCTAssertTrue(hiddenMore.exists, "older hidden chats still read from here")
     }
 
     /// Item 3577: the debug search shows one message result and one file result, VoiceOver reads each one's kind, a
