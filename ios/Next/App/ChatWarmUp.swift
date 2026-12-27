@@ -11,7 +11,8 @@ import SwiftUI
 /// The warm-up draws `WarmChat` from a model of its own (`AppModel.drawing(_:)`: no engine, nothing kept), in a navigation
 /// stack the size of the screen, transparent, untouchable and out of the accessibility tree, then lets it go. It waits
 /// for the launch's first frame and half a second more, so it never delays what the owner first sees, and draws the chat
-/// in three stages a fifth of a second apart, so that the list stays smooth meanwhile.
+/// in three stages a fifth of a second apart, so that the list stays smooth meanwhile. A chat that opens before it is
+/// through ends it (item 4335): that screen made everything itself.
 struct ChatWarmUp: View {
     /// Whether this launch warms the chat screen up (`wanted(_:)`).
     let wanted: Bool
@@ -42,6 +43,8 @@ struct ChatWarmUp: View {
                 ChatWarmUp.state = .done
                 return
             }
+            // A chat opened meanwhile: the launch's last chat, a notification's or a tap's.
+            guard ChatWarmUp.state == .warming else { return }
             // The open check (`-DotNextOpenMeter N`) measures the warm-up as it measures an open, from the unseen chat's
             // making to the main thread's rest after it was let go.
             let metered: Bool = OpenMeter.rounds > 0
@@ -49,6 +52,7 @@ struct ChatWarmUp: View {
             // In stages, each drawn on a frame of its own, so that no stage holds the main thread for long: the screen with its
             // composer, then an answer, then every kind of row. A cancelled sleep (the root went away) lets the chat go at once.
             for stage in WarmChat.stages(now: Date().timeIntervalSince1970) {
+                guard ChatWarmUp.state == .warming else { break }
                 model = AppModel.drawing(stage)
                 do { try await Task.sleep(for: Self.stage) } catch { break }
             }
@@ -72,9 +76,14 @@ struct ChatWarmUp: View {
     /// Where the warm-up is; the open check waits for `done` before its first open (`OpenMeterRoot`).
     @MainActor static var state: WarmUpState = .waiting
 
+    /// A chat screen of `thread` appeared: any but the warm-up's own has made what the warm-up would, so it is done.
+    @MainActor static func chatAppeared(_ thread: String) {
+        if thread != WarmChat.thread { state = .done }
+    }
+
     /// Whether a launch warms the chat screen up: one that starts on the home, where a chat is a tap away, and the open
-    /// check's root. A launch that opens a chat at once has made the screen already. Debug builds skip it with
-    /// `-DotNextWarmUp NO`, to measure an open without it.
+    /// check's root. A chat that opens before the warm-up is through ends it (`chatAppeared(_:)`). Debug builds skip it
+    /// with `-DotNextWarmUp NO`, to measure an open without it.
     static func wanted(_ launch: LaunchOptions, _ defaults: UserDefaults) -> Bool {
         #if DEBUG
             if defaults.object(forKey: "DotNextWarmUp") != nil, !defaults.bool(forKey: "DotNextWarmUp") { return false }

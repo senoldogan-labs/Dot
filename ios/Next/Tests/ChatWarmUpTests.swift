@@ -20,4 +20,15 @@ final class ChatWarmUpTests: XCTestCase {
         XCTAssertGreaterThan(rows[2].count, rows[1].count, "the last stage draws every kind of row")
         XCTAssertNotNil(stages[2].view?.helpers.first, "the helper the capsule counts")
     }
+
+    /// Item 4335: a chat the owner opened ends the warm-up, and the warm-up's own screen does not.
+    func testAChatThatAppearsEndsTheWarmUpAndItsOwnDoesNot() {
+        let before: ChatWarmUp.WarmUpState = ChatWarmUp.state
+        defer { ChatWarmUp.state = before }
+        ChatWarmUp.state = .warming
+        ChatWarmUp.chatAppeared(WarmChat.thread)
+        XCTAssertEqual(ChatWarmUp.state, .warming)
+        ChatWarmUp.chatAppeared("thr_1")
+        XCTAssertEqual(ChatWarmUp.state, .done)
+    }
 }

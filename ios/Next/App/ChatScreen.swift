@@ -746,6 +746,7 @@ struct ChatScreen: View {
             .onChange(of: streaming, initial: true) { _, draws in Task { await model.engine?.supervisor.drawWords(draws) } }
             .onAppear {
                 PhaseMeter.enter("chat")
+                ChatWarmUp.chatAppeared(thread)
                 #if DEBUG
                     AutoScroller.start()
                     EndProbe.start()
