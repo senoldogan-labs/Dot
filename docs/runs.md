@@ -946,7 +946,9 @@ reminder, a resumed run) and, in goal mode, to the goal check.
   chat's next run instead of holding the queue, the rest of the queue after it; with no run at work it starts at once,
   a hold of a stop or a crash let go for it (a hold for a free task stays). It starts once, whether the stop or the
   run's own end gets there first; a run a `dotx` command drives is not stopped from there (409). **Add to task** in the
-  queue sheet sends a queued message into the run at work instead (steered, `POST /api/queue/{id}/steer`). A message
+  queue sheet sends a queued message into the run at work instead (steered, `POST /api/queue/{id}/steer`); Dot keeps
+  it until the run has read it, so that after a restart or crash before that it is back in the queue, held (item 4326;
+  not the answer to a question or a kept step, nor a message to the run of a delegated task). A message
   starts once, and only after the run at work on the chat has ended, in whichever process that run worked: the daemon
   moves the queue of a chat whose run a `dotx` command drove once it sees that run end, and holds it when it starts
   after such an end. While a message's run is starting, editing it, taking it out or steering it is refused (409).
