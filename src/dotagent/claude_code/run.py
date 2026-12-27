@@ -47,7 +47,7 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Coroutine, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -2105,6 +2105,42 @@ class _Launch:
         )
 
 
+@asynccontextmanager
+async def _storing(run_id: str, work: Coroutine[None, None, Message]) -> AsyncIterator[asyncio.Task[Message]]:
+    """``work``, which finds a run's notes and stores them with the owner's message, beside the block that starts the
+    program (item 4337): neither waits for the other. A block that fails still leaves the message in the chat; one that
+    is stopped stops the work too."""
+    stored: asyncio.Task[Message] = asyncio.create_task(work, name="claude-code-notes")
+    try:
+        yield stored
+    except asyncio.CancelledError:
+        stored.cancel()
+        raise
+    finally:
+        (kept,) = await asyncio.gather(stored, return_exceptions=True)
+        if isinstance(kept, Exception):
+            # The block's own error, if it failed first, is the one that goes on.
+            log.error("claude_code_message_not_stored", run_id=run_id, error_type=type(kept).__name__, error=str(kept))
+
+
+async def _lacking(
+    agent: AgentRun, bounds: frozenset[str] | None, lacking: tuple[str, ...], storing: Coroutine[None, None, Message]
+) -> ClaudeCodeError:
+    """The error of a run that lacks the tools ``lacking``; the owner's message stands in the chat all the same."""
+    await storing
+    run: RunRecord = agent.run
+    return tools_not_given(lacking, run.mode, await _agent_leaving_out(agent, bounds, lacking), {"run_id": run.id})
+
+
+async def _noted(stored: asyncio.Task[Message], program: _Program) -> Message:
+    """What ``stored`` gives; when it fails or is stopped, ``program``, which was sent nothing yet, is let go."""
+    try:
+        return await stored
+    except BaseException:
+        await _retire(program)
+        raise
+
+
 async def _retire(program: _Program) -> None:
     """Let go of a program that was cut (item 1581): its pumps, its input, whose pipe is broken, and what is left of its
     group. Its error stream was read already (:func:`_cut_of`)."""
@@ -2758,13 +2794,12 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # reads them as the owner's (a group chat's members read the lead's chat); the program gets both in one message.
     facts: PromptFacts = await prompt_facts(agent, ref, frozenset(tools.tools))
     inputs: PromptInputs = await run_prompt_inputs(agent, facts, door.specs)
-    noted: Message = await store_start(agent, goal, carried, inputs, turn_skills(facts))
     prompt: str = await _prompt_of(agent, door, inputs)
     # Before the program starts (item 1400): what Dot itself left out of the run's tools is known already. Outside the
     # try below, whose end lets the chat's session go: the program never touched it.
     lacking: tuple[str, ...] = missing_tools(needed, tools.tools)
     if lacking:
-        raise tools_not_given(lacking, run.mode, await _agent_leaving_out(agent, bounds, lacking), {"run_id": run.id})
+        raise await _lacking(agent, bounds, lacking, store_start(agent, goal, carried, inputs, turn_skills(facts)))
     # Which ends keep the chat's session for its next run, with what it heard of the chat (``seen``, item 2434):
     # - an end with an answer (clean, cut at the run's limits, a program cut after the model's finish) keeps it;
     # - a stop (the owner's, the emergency stop, the daemon's, a hold that lapsed) keeps it too, marked ``stopped``:
@@ -2784,7 +2819,11 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
     # And its cuts and moves, which hold the note the session at work carries on once a move wrote one (item 3753).
     moving: _Cuts | None = None
     try:
-        async with provider.bridge.opened(door) as url, _private_folder() as folder:
+        async with (
+            _storing(run.id, store_start(agent, goal, carried, inputs, turn_skills(facts))) as stored,
+            provider.bridge.opened(door) as url,
+            _private_folder() as folder,
+        ):
             config_file: Path = await asyncio.to_thread(write_mcp_config, folder, mcp_config(door, url))
             prompt_file: Path = await asyncio.to_thread(write_prompt, folder, prompt)
             launch: _Launch = _Launch(
@@ -2803,6 +2842,7 @@ async def run_in_claude_code(agent: AgentRun) -> RunOutcome:
             )
             pictures: tuple[ImageData, ...] = await asyncio.to_thread(_images, agent.opening.files, info.vision)
             current: _Program = await launch.start(None if resumed is None else resumed.session_id, continuing=False)
+            noted: Message = await _noted(stored, current)
             follow: _Follow = _Follow(
                 agent=agent,
                 stdin=current.stdin,

@@ -106,6 +106,35 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(told([(finished, .here)], from: .newChat).map(\.count), [1])
     }
 
+    /// Item 4337: a call waited for the check of an answer (2.8 s) before it said it.
+    func testACallSaysAnAnswerAsItStandsReadyAndAgainOnlyWhenTheCheckChangedIt() {
+        func at(_ ready: [String: String], _ ended: [FinishedAnswer]) -> ChatPicture {
+            ChatPicture(current: true, answers: ended, asks: [], newest: 5, ready: ready, atWork: [])
+        }
+        let early = callAnswers([:], picture: at(["b": "The **13:22**."], []), answers: [], opened: true)
+        XCTAssertEqual(early.markdown, ["The **13:22**."])
+        XCTAssertEqual(callAnswers(early.said, picture: at(["b": "The **13:22**."], []), answers: [], opened: true).markdown, [], "said once")
+        let same: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 13:22.", ended: 9)]
+        XCTAssertEqual(callAnswers(early.said, picture: at([:], same), answers: same, opened: true).markdown, [], "the end brings the same words")
+        let other: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 14:05.", ended: 9)]
+        XCTAssertEqual(callAnswers(early.said, picture: at([:], other), answers: other, opened: true).markdown, ["The 14:05."])
+        let longer: [FinishedAnswer] = [FinishedAnswer(key: "b", markdown: "The 13:22.\n\nFast mode was off.", ended: 9)]
+        XCTAssertEqual(callAnswers(early.said, picture: at([:], longer), answers: longer, opened: true).markdown, ["Fast mode was off."], "only what was added")
+        XCTAssertEqual(callAnswers([:], picture: at(["b": "The 13:22."], []), answers: [], opened: false).markdown, [], "the chat is not read yet")
+    }
+
+    /// Item 4337: a silent call goes on for an answer still checked, and ends beside a card or another task.
+    func testOnlyASaidAnswerWhoseRunIsAtWorkIsStillChecked() {
+        let said: [String: String] = ["b": "The 13:22."]
+        XCTAssertTrue(answerChecked(said, picture: picture(chat([first, working], asks: [], freshness: .live))))
+        XCTAssertFalse(answerChecked([:], picture: picture(chat([first, working], asks: [], freshness: .live))), "another task's work")
+        let waits: RunRecord = run("b", status: "blocked", at: 20, said: "")
+        XCTAssertFalse(
+            answerChecked(said, picture: picture(chat([first, waits], asks: [approval("ap", run: "b")], freshness: .live))),
+            "it waits for the owner, who may have walked away")
+        XCTAssertFalse(answerChecked(said, picture: picture(chat([first, done], asks: [], freshness: .live))), "checked")
+    }
+
     func testALongAnswerIsCutAtAWord() {
         let start: String = spokenStart(String(repeating: "word ", count: 200)) ?? ""
         XCTAssertLessThanOrEqual(start.count, spokenLimit + 1)

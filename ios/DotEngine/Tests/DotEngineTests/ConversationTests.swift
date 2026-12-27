@@ -128,6 +128,23 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(answers(status: "done", closed + [end]), ["r:run_a Tuesday at 14:00. · ended"])
     }
 
+    /// Item 4337: what a call may say before the check of the answer is over.
+    func testAnAnswerStandsReadyOnceTheModelDidNothingMore() {
+        func reply(_ id: Int, _ text: String, _ finish: String) -> EventRecord {
+            event(id, "assistant", ["text": .string(text), "finish": .string(finish), "step": .int(1)])
+        }
+        XCTAssertEqual(readyAnswer([reply(3, "It is nine.", "stop"), event(4, "goal_check", [:])]), "It is nine.")
+        XCTAssertNil(readyAnswer([reply(3, "Let me look.", "tool_calls")]), "the work goes on")
+        XCTAssertNil(readyAnswer([reply(3, "It is nine.", "stop"), event(4, "steer", ["text": .string("And in Oulu?")])]), "the owner said more")
+        let finished: [EventRecord] = finish(5, "Tuesday at 14:00.", ok: true)
+        XCTAssertEqual(readyAnswer(finished), "Tuesday at 14:00.")
+        XCTAssertEqual(readyAnswer(finished + [reply(9, "Told the owner.", "stop")]), "Tuesday at 14:00.", "the finish holds the answer")
+        XCTAssertNil(readyAnswer(finish(5, "Done.", ok: false)))
+        let cut: String = "It is\n...[528 chars omitted]...\nnine."
+        XCTAssertNil(readyAnswer(finish(5, cut, ok: true) + [reply(9, "Told the owner.", "stop")]), "stored cut: the end brings it whole")
+        XCTAssertNil(readyAnswer([]))
+    }
+
     func testAFinishTheCheckSentBackGivesWayToTheAnswerOfTheEnd() {
         let back: [EventRecord] = finish(5, "Two slots are free.", ok: true) + [event(8, "tool_call", ["call_id": .string("c8"), "tool": .string("browser_open"), "args": .object([:])])]
         XCTAssertEqual(answers(status: "running", back), ["f:8 Two slots are free."])

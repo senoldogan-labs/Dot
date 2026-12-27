@@ -21,7 +21,10 @@ func talkChangeReachesMac(isPhoneCall: Bool, live: Bool, switching: Bool, spoken
 }
 
 /// How long the owner is quiet before their turn is over: a breath within a sentence is shorter.
-let phoneTurnPause: Double = 1.3
+let phoneTurnPause: Double = 1.1
+/// The same after words that end a sentence, as the recognizer writes them down: nothing is left open, so the turn is over
+/// sooner. What is said after it goes to the work at hand, so a turn taken early loses no word.
+let phoneSentencePause: Double = 0.7
 /// How loud the microphone must be, on `micLevel`'s 0 to 1 scale, to count as the owner beginning to speak before the
 /// recognizer has written any word: 0.2 is -40 dB, 10 dB above that scale's -50 dB silence floor and well under speech
 /// close to the phone. Loud is not the owner, though — a cough, a television or another person counts too — and quiet
@@ -46,9 +49,17 @@ let phoneQuietEnd: Double = 180
 /// The most of an answer that is read aloud; the rest is read in the chat.
 let phoneSpokenLimit: Int = 600
 
-/// Whether the owner's turn is over: words were heard, and none came for `phoneTurnPause`. Pure.
+/// Whether the owner's turn is over: words were heard, and none came for `phoneTurnPause`, or for `phoneSentencePause` when
+/// they end a sentence. Pure.
 func phoneTurnEnded(words: String, changedAt: Double, now: Double) -> Bool {
-    !words.isEmpty && now - changedAt >= phoneTurnPause
+    guard let last: Character = words.last(where: { !$0.isWhitespace }) else { return false }
+    return now - changedAt >= (".!?".contains(last) ? phoneSentencePause : phoneTurnPause)
+}
+
+/// Whether nobody spoke for so long that the call ends: never while an answer is `awaited`, or was said but its run is still
+/// at work and may change it (item 4337). Pure.
+func phoneForgotten(awaited: Bool, movedAt: Double, now: Double) -> Bool {
+    !awaited && now - movedAt >= phoneQuietEnd
 }
 
 /// Whether a line to say waits: the owner has words in flight, or the microphone was loud a moment ago and the words it

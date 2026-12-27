@@ -1332,6 +1332,32 @@ private func finishedAnswer(_ args: JSONValue?) -> String? {
     return words.isEmpty ? nil : words
 }
 
+/// The answer of a run still being checked against its goal, from its `events`: the words of a finish the Mac took, or of a
+/// reply after which the model did nothing more. `nil` while the run works, and once it went on after them. Pure.
+public func readyAnswer(_ events: [EventRecord]) -> String? {
+    guard let at: Int = events.lastIndex(where: { ["assistant", "tool_call", "tool_result", "steer"].contains($0.kind) }) else { return nil }
+    let last: EventRecord = events[at]
+    switch last.kind {
+    case "assistant" where last.data["finish"]?.string == "stop":
+        // The model's turn after a finish adds nothing: the finish holds the answer, or, stored cut, leaves it to the end.
+        if let finish: EventRecord = finishTaken(events[..<at]) { return finishedAnswer(finish.data["args"]) }
+        let words: String = withoutCallMarkup(last.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        return words.isEmpty ? nil : words
+    case "tool_result": return finishedAnswer(finishTaken(events[...at])?.data["args"])
+    default: return nil
+    }
+}
+
+/// The call of the finish that `events` end with, when the Mac took it.
+private func finishTaken(_ events: ArraySlice<EventRecord>) -> EventRecord? {
+    guard let result: EventRecord = events.last(where: { ["assistant", "tool_call", "tool_result", "steer"].contains($0.kind) }),
+        result.kind == "tool_result", result.data["ok"]?.bool != false, let call: String = result.data["call_id"]?.string,
+        let asked: EventRecord = events.last(where: { $0.kind == "tool_call" && $0.data["call_id"]?.string == call }),
+        asked.data["tool"]?.string == finishTool
+    else { return nil }
+    return asked
+}
+
 /// Whether `built` is Dot's own row with the words of `text`: the step before the finish often said them already.
 private func says(_ text: String, _ built: Built) -> Bool {
     guard case .answer(_, let said, _, _) = built.item else { return false }

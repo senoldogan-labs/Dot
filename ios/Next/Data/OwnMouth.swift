@@ -34,6 +34,11 @@ final class OwnMouth {
         }
     }
 
+    /// Reads `voice`'s files into memory ahead of the first line, which then need not wait for them.
+    func warm(_ voice: OwnVoice) {
+        Task { [speaker] in try? await speaker.open(voice) }
+    }
+
     /// Cuts the line short, and with it every line behind it: the next one waits for none of them.
     func stop() {
         turn += 1
@@ -68,13 +73,17 @@ actor OwnSpeaker {
     private var network: OpaquePointer?
     private var voice: OwnVoice?
 
+    /// Has `voice` in memory; at once when it is there already.
+    func open(_ voice: OwnVoice) throws {
+        guard network == nil || voice != self.voice else { return }
+        close()
+        network = try Self.attempt { dot_voice_open(OwnVoiceStore.folder.path, voice.rawValue, 1, &$0) }
+        self.voice = voice
+    }
+
     /// Hands over the sound as soon as it is made, until `take` has enough.
     func say(_ text: String, as voice: OwnVoice, take: @escaping @Sendable (UnsafeBufferPointer<Float>) -> Bool) throws {
-        if network == nil || voice != self.voice {
-            close()
-            network = try Self.attempt { dot_voice_open(OwnVoiceStore.folder.path, voice.rawValue, 1, &$0) }
-            self.voice = voice
-        }
+        try open(voice)
         let network: OpaquePointer? = network
         try withUnsafePointer(to: take) { take in
             _ = try Self.attempt { why in
