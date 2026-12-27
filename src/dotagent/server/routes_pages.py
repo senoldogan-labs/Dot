@@ -51,6 +51,7 @@ figcaption{margin-top:var(--space-1);color:var(--muted-foreground);font-size:var
 img,svg,video,canvas{max-width:100%;height:auto}
 table{display:block;max-width:100%;overflow-x:auto;width:100%;border-collapse:collapse;font-size:var(--text-sm);
 line-height:var(--leading-sm);font-variant-numeric:tabular-nums}
+table:where([data-dot-spread]){display:table}
 caption{caption-side:top;padding:0 0 var(--space-2);color:var(--muted-foreground);font-size:var(--text-xs);
 text-align:start}
 th,td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border);text-align:start;vertical-align:top;

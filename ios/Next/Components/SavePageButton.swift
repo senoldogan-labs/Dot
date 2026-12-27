@@ -49,7 +49,6 @@ struct SavePageButton: View {
             Image(systemName: save == .saved || save == .removing ? "bookmark.fill" : "bookmark")
                 .font(.body)
                 .frame(width: Metric.hit, height: Metric.hit)
-                .background(Tone.nested, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

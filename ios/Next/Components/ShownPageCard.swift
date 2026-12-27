@@ -188,7 +188,7 @@ private struct PageWebView: UIViewRepresentable {
         web.stopLoading()
     }
 
-    /// Keeps a page's words off the screen's edges (item 4346): a page written for the chat's own column has no margin of
+    /// Lays a page out for the phone: its tables over the full width (item 4360), and its words off the screen's edges (item 4346): a page written for the chat's own column has no margin of
     /// its own. Where its words begin is read from the layout, so a row that slides in is not taken for one at the edge,
     /// and a page with a margin is left as it is. Words placed by hand (`absolute`, `fixed`: a hover's box, a chart's
     /// label) would not move with the margin and do not count. Read again once the page's scripts have drawn.
@@ -219,8 +219,22 @@ private struct PageWebView: UIViewRepresentable {
                 for (const [side, has] of [["padding-left", own.paddingLeft], ["padding-right", own.paddingRight]])
                     body.style.setProperty(side, `${parseFloat(has) + edge - nearest}px`, "important");
             };
-            keep();
-            window.addEventListener("load", keep);
+            // A table is a block of its own, so that a wide one scrolls (`routes_pages.py`); one with room to spare stood in
+            // a corner of that block with its columns side by side. Such a one is marked, and the same style sheet draws a
+            // marked one as the table it is, over the full width: a rule, which any rule of the page's own beats. Measured
+            // without the mark each time a size changes, so a table that is filled later or loses its room scrolls again.
+            const lay = () => {
+                const tables = document.querySelectorAll("table");
+                for (const table of tables) table.removeAttribute("data-dot-spread");
+                const roomy = [...tables].filter((table) => table.clientWidth > 0 && table.scrollWidth <= table.clientWidth);
+                for (const table of roomy) table.setAttribute("data-dot-spread", "");
+                for (const table of tables) sizes.observe(table);
+            };
+            const sizes = new ResizeObserver(lay);
+            const settle = () => { keep(); lay(); };
+            settle();
+            sizes.observe(document.body);
+            window.addEventListener("load", settle);
         })();
         """
 }

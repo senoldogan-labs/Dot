@@ -52,7 +52,8 @@ struct PluginPage: View {
         if plugin.installed {
             GroupedSection(header: nil, footer: nil) {
                 if plugin.revertible { actionRow("arrow.uturn.backward", String(localized: "Revert", comment: "Plugins: restores the earlier version"), "plugins.page.revert") { store.pending = .revert(plugin) } }
-                actionRow("trash", String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), "plugins.page.remove") { store.pending = .remove(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false)) }
+                SectionActionRow(title: String(localized: "Remove", comment: "Plugins: sends the installed plugin to the Mac's Trash"), systemImage: "trash", destructive: true) { store.pending = .remove(PluginRemoval(name: plugin.id, label: plugin.name, connectedApps: false)) }
+                    .accessibilityIdentifier("plugins.page.remove")
             }
         } else if plugin.state == .available, let source = plugin.installSource {
             GroupedSection(header: nil, footer: nil) { actionRow("square.and.arrow.down", String(localized: "Install", comment: "Plugin proposal: installs it"), "plugins.page.install") { store.pending = .install(plugin, source: source) } }

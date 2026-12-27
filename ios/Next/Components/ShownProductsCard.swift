@@ -37,6 +37,8 @@ struct ShownProductsCard: View {
         }
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        // The next card is seen to the screen's edge, as the strip of pictures is.
+        .scrollClipDisabled()
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(products.title)

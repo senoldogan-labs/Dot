@@ -115,7 +115,7 @@ struct RulesPage: View {
             GroupedSection(
                 header: String(localized: "Safety", comment: "Rules section: the sandbox of Dot's commands and the extra checker"),
                 footer: String(
-                    localized: "The safe box works from the next command on, but not in “Ask only to pay” mode. So that a lost phone cannot loosen it, it is switched off only on your Mac, in config.toml ([shell] sandbox).",
+                    localized: "The safe box works from the next command on, but not in “Ask only to pay” mode. Only your Mac can switch it off, so that a lost phone cannot.",
                     comment: "Rules: the safe box goes off only on the Mac, the extra checker both ways here")
             ) {
                 if let sandbox = picture.sandbox {

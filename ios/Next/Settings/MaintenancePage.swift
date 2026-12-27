@@ -187,7 +187,7 @@ struct MaintenancePage: View {
                                       description: nil, detail: nil) { DiagnosticsPage() }
                     }
                     if model.developerMode {
-                        PageRow(page: .speed, systemImage: "timer", title: String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), description: nil, detail: nil)
+                        PageRow(page: .speed, systemImage: "gauge.with.dots.needle.100percent", title: String(localized: "Speed", comment: "Settings: how long Dot's work takes (item 2214)"), description: nil, detail: nil)
                     }
                     PageRow(page: .licences, systemImage: "doc.text", title: String(localized: "Open source licences", comment: "Settings: the licences of what Dot uses (item 2214)"), description: nil, detail: nil)
                 }

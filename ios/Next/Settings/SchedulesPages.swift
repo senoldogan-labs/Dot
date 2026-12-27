@@ -143,15 +143,19 @@ func scheduleFailureWords(_ record: ScheduleRecord) -> String? {
         : String(localized: "Last attempt failed", comment: "Schedule: its last run failed")
 }
 
-/// The second line of a schedule (PLAN §13 N2 nit: next/last run, paused, failed).
+/// The lines under a schedule's name: when it runs, then how it stands (its next start, paused, failed). When it ran last
+/// is told only of one with no next start, as the History has every run (item 4360).
 func scheduleLine(_ schedule: ScheduleView, now: Date, locale: Locale) -> String {
     let record: ScheduleRecord = schedule.record
     let rhythm: String = rhythmWords(cron: record.cron, runAt: record.cron == nil ? record.runAt : nil, locale: locale) ?? schedule.when
-    let last: String? = scheduleFailureWords(record) ?? record.lastRunAt.map {
+    let standing: String? = scheduleStanding(schedule, now: now, locale: locale)
+    let waits: Bool = record.enabled && schedule.ranOnce != true && schedule.agent?.pausedAt == nil && record.nextRunAt != nil
+    let last: String? = scheduleFailureWords(record) ?? (waits ? nil : record.lastRunAt).map {
         String(localized: "Last attempt: \(scheduleTime($0, now: now, locale: locale))", comment: "Schedule: when it ran last (relative)")
     }
     let stopped: String? = record.enabled ? scheduleStoppedWords(record.lastStatus) : nil
-    return [rhythm, scheduleStanding(schedule, now: now, locale: locale), stopped, last].compactMap(\.self).joined(separator: " · ")
+    let state: String = [standing, stopped, last].compactMap(\.self).joined(separator: " · ")
+    return state.isEmpty ? rhythm : rhythm + "\n" + state
 }
 
 /// What a verified result cost (item 2139), as the web's `perResult` says it: the dollars of `cost` (every run's,

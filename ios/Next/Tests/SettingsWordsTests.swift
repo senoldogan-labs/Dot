@@ -62,7 +62,8 @@ final class SettingsWordsTests: XCTestCase {
         let next: String = scheduleLine(schedule(enabled: true, status: "done", failed: 0, ranOnce: false), now: now, locale: english)
         let once: String = scheduleLine(schedule(enabled: false, status: "done", failed: 0, ranOnce: true), now: now, locale: english)
         XCTAssertTrue(once.contains(word("Ran once")) && !once.contains(word("Paused")), "nobody paused it: \(once)")
-        XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + " · ") && next.contains("in 1 hour"), next)
+        XCTAssertTrue(next.hasPrefix(word("Every day at \("08:00")") + "\n") && next.contains("in 1 hour"), next)
+        XCTAssertFalse(next.contains("1 hour ago"), "the last run stands in the History: \(next)")
     }
 
     /// Item 3662: a save refused because the schedule changed meanwhile says so in the owner's language, by the Mac's words.

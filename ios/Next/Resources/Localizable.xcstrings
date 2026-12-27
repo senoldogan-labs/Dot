@@ -27347,13 +27347,13 @@
         }
       }
     },
-    "The safe box works from the next command on, but not in “Ask only to pay” mode. So that a lost phone cannot loosen it, it is switched off only on your Mac, in config.toml ([shell] sandbox).": {
+    "The safe box works from the next command on, but not in “Ask only to pay” mode. Only your Mac can switch it off, so that a lost phone cannot.": {
       "comment": "Rules: the safe box goes off only on the Mac, the extra checker both ways here",
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Güvenli kutu bir sonraki komuttan itibaren çalışır, “Yalnızca ödemede sor” modunda çalışmaz. Kaybolan bir telefon onu gevşetemesin diye yalnızca Mac'inde kapatılır: config.toml ([shell] sandbox)."
+            "value": "Güvenli kutu bir sonraki komuttan itibaren çalışır, “Yalnızca ödemede sor” modunda çalışmaz. Kaybolan bir telefon kapatamasın diye yalnızca Mac'inden kapatılır."
           }
         }
       }

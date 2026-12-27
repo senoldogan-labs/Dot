@@ -31,6 +31,8 @@ struct ShownPostsCard: View {
         }
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        // The next card is seen to the screen's edge, as the strip of pictures is.
+        .scrollClipDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Posts", comment: "VoiceOver: a row of social post cards in the chat"))
         .accessibilityIdentifier("shownPosts")
