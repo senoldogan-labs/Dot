@@ -627,9 +627,10 @@ counts a run by hand among its earlier runs.
   `retrying at …` meanwhile. The try is kept before anything else is written of the task's end, so a failure or a
   restart there does not lose it (item 3685). At a start Dot finds the task a crash or restart cut by the run the
   schedule kept of it, so runs made in its chat since do not hide it; one you resumed by hand goes on as that run, which
-  the schedule counts as its own, and is not tried as well (item 3731). The try is a new task of the schedule, started as a firing is, with its own choices, in
-  the chat a firing goes in (one made for it is titled `… · retry`, which its **History** lists); its first message says
-  what it tries again and why. It starts from the beginning
+  the schedule counts as its own, and is not tried as well (item 3731), nor is one you resume while its try waits, also
+  when that run has ended before the try is due (item 4327). The try is a new task of the schedule, started as a firing
+  is, with its own choices, in the chat a firing goes in (one made for it is titled `… · retry`, which its **History**
+  lists); its first message says what it tries again and why. It starts from the beginning
   rather than going on from the cut task's last step, which a half-done call would invite it to repeat.
   A task is never tried again when it, or a helper it delegated, already sent something out or handed work on: a step
   whose action the policy flagged as a message or mail, a post, an upload, a payment or a release (whether or

@@ -581,6 +581,20 @@ async def test_a_cut_firing_the_owner_resumed_is_not_tried(login_env: dict[str, 
         assert (await runtime.store.get_schedule(schedule.id)).last_status == "interrupted"
 
 
+async def test_a_task_the_owner_resumed_while_its_try_waited_is_not_tried(login_env: dict[str, str]) -> None:
+    """Item 4327: the try kept for a cut task started all the same, after the owner had continued it to its end."""
+    async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, _, sched):
+        schedule, cut = await _crashed_firing(runtime, ())
+        await sched.start()
+        assert (await retries_stored(runtime.store)).pending[schedule.id].from_run_id == cut.id
+        resumed: RunRecord = await _run_in(runtime, cut.thread_id, RESUME_SOURCE)
+        await runtime.store.add_event(resumed.id, RESUMED_EVENT, {"from_run_id": cut.id})
+        await runtime.store.finish_run(resumed.id, "done", "Done.")
+        await sched.tick(time.time() + RETRY_AFTER_S + 1)
+        assert [run.id for run in await _schedule_runs(runtime, schedule)] == [cut.id]
+        assert (await retries_stored(runtime.store)).pending == {}
+
+
 async def test_a_one_time_firing_under_a_newer_run_of_the_owners_is_not_due_again(login_env: dict[str, str]) -> None:
     async with _scheduling(login_env, ScriptedProvider(_PROVIDER, [_FINISH])) as (runtime, _, sched):
         store = runtime.store

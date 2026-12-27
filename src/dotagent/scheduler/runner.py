@@ -1760,6 +1760,14 @@ class Scheduler:
             record, digest, now, zone, thread_title(f"{record.name} · {format_local(now, zone)}")
         )
         thread_id, made = await self._firing_chat(record, same_chat, f"{title} · retry")
+        # Read here, last before the claim: the owner may have gone on with the task by hand, even to its end, since
+        # the try was kept (item 4327).
+        if await store.run_was_resumed(pending.from_run_id):
+            log.info("schedule_retry_dropped_resumed", schedule_id=record.id, run_id=pending.from_run_id)
+            await drop_stored(store, record.id, pending.from_run_id)
+            if made:
+                await self._drop_chat(record.id, thread_id)
+            return
         if not await claim_stored(store, record.id, pending.from_run_id, thread_id, now):
             # Claimed elsewhere, or superseded by a firing, since it was read due.
             log.info("schedule_retry_claim_dropped", schedule_id=record.id, run_id=pending.from_run_id)
