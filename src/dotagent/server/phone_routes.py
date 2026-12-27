@@ -426,6 +426,7 @@ PUT /api/team-review
 PUT /api/teams/{team_id}
 PUT /api/threads/{thread_id}/queue
 PUT /api/vault/items/{item_id}
+PUT /api/web/search/exa-free
 PUT /api/web/search/order
 WS /api/desktop/control
 WS /api/voice/live

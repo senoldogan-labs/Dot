@@ -67,7 +67,7 @@ from dotagent.policy.chat_permits import NOT_REMEMBERED_SOURCES
 from dotagent.policy.engine import PAYMENT_REASON, decide
 from dotagent.policy.sandbox import NO_SEAL, UNSANDBOXED, Seal, SwitchedSandbox
 from dotagent.policy.types import ActionInfo, ApprovalMode, Decision, Preset
-from dotagent.runtime import Runtime, _tool_groups, close_runtime, open_runtime
+from dotagent.runtime import Runtime, SearchKeys, _tool_groups, close_runtime, open_runtime
 from dotagent.safari.desk import SafariDesk
 from dotagent.safari.types import NearButton, PageElement, PageRead, TabPin
 from dotagent.scheduler.plans import UNSET_OPTIONS
@@ -425,7 +425,7 @@ class World:
             ),
             memory=SimpleNamespace(store=SimpleNamespace(get_memory=_memory)),
             schedule_zone=ZoneInfo("UTC"),
-            search_keys=SimpleNamespace(order=(), keyed={}),
+            search_keys=SearchKeys(ollama=False, anthropic=False),
             builtin_names=frozenset(),
             search_key_present=lambda *_args: True,
             anthropic_key_present=lambda *_args: True,

@@ -51,7 +51,8 @@ and nowhere else. What leaves the Mac is what a run needs, sent where the config
   hosted search when `OLLAMA_API_KEY` is saved, then DuckDuckGo and Brave Search, then DuckDuckGo in Dot's own Chrome;
   Anthropic's search (relayed by `[models] search`) joins when `ANTHROPIC_API_KEY` is saved, and `[web] anthropic_search
   = "off"` leaves it out. Settings › Web search (item 655) adds the search APIs whose keys the owner saves there
-  (Brave's Search API, Tavily, Exa, Serper: the query goes to that company, the key in a header and nowhere else) and
+  (Brave's Search API, Tavily, Exa, Serper: the query goes to that company, the key in a header and nowhere else), Exa
+  without a key once the owner turns that on (the query alone, off until then, item 4349), and
   the web-research server's search, and orders them all; the order is `[web] search_order`.
 - **To the sites a run visits: its requests.** The web tools fetch public addresses only, unless
   `[web] allow_private_hosts` allows more (the owner's SearXNG instance is configuration and is reached wherever it

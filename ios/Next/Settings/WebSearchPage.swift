@@ -39,6 +39,17 @@ struct WebSearchPage: View {
                         ForEach(off) { engine in engineMenu(engine, order: order) }
                     }
                 }
+                if let free = view.exaFree {
+                    GroupedSection(header: nil, footer: nil) {
+                        ToggleRow(
+                            systemImage: "magnifyingglass", title: freeSearchName, description: freeSearchLine,
+                            isOn: Binding(
+                                get: { free },
+                                set: { on in Task { await write(told: nil) { api throws(DaemonRequestError) in try await api.setExaFree(on) } } }),
+                            footnote: nil)
+                    }
+                    .accessibilityIdentifier("webSearch.exaFree")
+                }
                 let keyed: [SearchEngineView] = view.engines.filter { $0.keyName != nil }
                 if !keyed.isEmpty {
                     GroupedSection(

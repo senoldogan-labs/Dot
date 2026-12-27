@@ -41,10 +41,18 @@ public struct ImessageSummary: Codable, Sendable, Hashable {
 public struct WebSearchView: Codable, Sendable, Hashable {
     public let saved: Bool
     public let engines: [SearchEngineView]
+    /// Whether Exa is asked without a key (item 4349); `nil` from a Mac older than that.
+    public let exaFree: Bool?
 
-    public init(saved: Bool, engines: [SearchEngineView]) {
+    public init(saved: Bool, engines: [SearchEngineView], exaFree: Bool?) {
         self.saved = saved
         self.engines = engines
+        self.exaFree = exaFree
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case saved, engines
+        case exaFree = "exa_free"
     }
 }
 

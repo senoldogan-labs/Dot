@@ -913,6 +913,8 @@
                 ])
             case .shownPage:
                 events.append(#"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"page_shown","data":{"page_id":"page_0123456789ABCDEFGHIJKLMN","title":"Sales by month"}}"#)
+                // The card of the free search, which Dot shows once under a search (item 4349).
+                events.append(#"{"id":31,"run_id":"run_b","ts":\#(b + 51),"kind":"cards_shown","data":{"version":1,"cards":[{"kind":"action","action":"turn_on","target":"exa_free"}]}}"#)
             case .charts:
                 events.append(contentsOf: [
                     #"{"id":30,"run_id":"run_b","ts":\#(b + 50),"kind":"assistant","data":{"text":"Here is how the clinic's bookings went this year, by month and by kind of visit.","step":5,"tool_calls":["show_cards"]}}"#,

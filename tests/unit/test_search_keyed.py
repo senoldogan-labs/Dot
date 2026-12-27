@@ -5,13 +5,21 @@ ladder; the auto ladder puts the APIs whose keys are set and the web-research se
 engines."""
 
 import json
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from dotagent.config import load_default_config
 from dotagent.core.errors import WebError, WebThrottledError
+from dotagent.core.types import JsonObject
 from dotagent.doctor import _search_row
+from dotagent.runtime import SearchKeys
+from dotagent.store.db import Store
+from dotagent.tools.context import ToolContext
+from dotagent.tools.web import _offer_free_exa
+from dotagent.web.exa_free import search_exa_free
 from dotagent.web.keyed import (
     SEARCH_KEYS,
     search_brave_api,
@@ -252,3 +260,82 @@ async def test_searxng_browser_and_running_web_research_helpers_keep_their_contr
     assert await attempts["web_research"]("dot", 3) == (
         SearchHit(title="R", url="https://r.example/", snippet="dot:3"),
     )
+
+
+# ---------------------------------------------------------------------------------------- Exa without a key (item 4349)
+
+
+_FREE_TEXT: str = (
+    "Title: Central Library\nURL: https://example.com/saari\nPublished: 2026-08-28T00:00:00.000Z\nAuthor: N/A\n"
+    "Highlights:\nOpen 8-20.\n\nTitle: not a page, only a word in one\n\n"
+    "Title: Library | City\nURL: https://example.com/library\nPublished: N/A\nAuthor: N/A\nHighlights:\n"
+    "16.12.2026 closed"
+)
+
+
+def _told(result: dict[str, object]) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": 1, "result": result}
+
+
+async def test_exa_without_a_key_gives_each_page_and_sends_the_query_alone() -> None:
+    api: _Api = _Api(_told({"content": [{"type": "text", "text": _FREE_TEXT}]}))
+    api.answer = b"event: message\ndata: " + api.answer + b"\n\n"
+    hits = await search_exa_free(api, "opening hours", 5)  # type: ignore[arg-type]
+    assert [(hit.title, hit.url, hit.snippet) for hit in hits] == [
+        (
+            "Central Library",
+            "https://example.com/saari",
+            "2026-08-28: Open 8-20. Title: not a page, only a word in one",
+        ),
+        ("Library | City", "https://example.com/library", "16.12.2026 closed"),
+    ]
+    (_, url, headers, body) = api.asked[0]
+    assert url == "https://mcp.exa.ai/mcp" and set(headers) == {"Accept"}
+    assert body is not None
+    assert json.loads(body)["params"]["arguments"] == {"query": "opening hours", "numResults": 5}
+
+
+async def test_exa_without_a_key_sits_out_once_its_free_searches_are_used_up() -> None:
+    limited: _Api = _Api(_told({"_meta": {"ai.exa/rateLimited": True}, "isError": True, "content": []}))
+    with pytest.raises(WebThrottledError):
+        await search_exa_free(limited, "opening hours", 5)  # type: ignore[arg-type]
+    refused: _Api = _Api(_told({"isError": True, "content": [{"type": "text", "text": "bad query"}]}))
+    with pytest.raises(WebError) as told:
+        await search_exa_free(refused, "opening hours", 5)  # type: ignore[arg-type]
+    assert not isinstance(told.value, WebThrottledError)
+
+
+def test_exa_is_asked_without_a_key_only_once_the_owner_turned_it_on() -> None:
+    keys: SearchKeys = SearchKeys(ollama=False, anthropic=False)
+    assert "exa" not in keys.answering
+    keys.exa_free = True
+    assert "exa" in search_ladder("auto", False, None, False, False, (), keys.answering)
+
+
+async def test_the_card_of_the_free_search_is_shown_once_in_a_chat_of_the_owners(tmp_path: Path) -> None:
+    store: Store = await Store.open(tmp_path / "dot.db", tmp_path / "images")
+    shown: list[tuple[str, JsonObject]] = []
+
+    async def emit(run_id: str, kind: str, data: JsonObject, persist: bool) -> None:
+        shown.append((run_id, data))
+
+    async def context(source: str) -> ToolContext:
+        thread = await store.create_thread("a chat", source)
+        run = await store.create_run(
+            thread.id, "a goal", "task", "m:1", None, source, "medium", "standard", None, "yolo", False, None, None
+        )
+        runtime = SimpleNamespace(store=store, search_keys=keys, bus=SimpleNamespace(emit=emit))
+        return SimpleNamespace(runtime=runtime, run_id=run.id)  # type: ignore[return-value]  # what the offer reads
+
+    keys: SearchKeys = SearchKeys(ollama=False, anthropic=False)
+    try:
+        await _offer_free_exa(await context("schedule"))
+        assert shown == [], "nobody watches a schedule"
+        chat: ToolContext = await context("ui")
+        await _offer_free_exa(chat)
+        await _offer_free_exa(await context("ui"))
+    finally:
+        await store.close()
+    assert shown == [
+        (chat.run_id, {"version": 1, "cards": [{"kind": "action", "action": "turn_on", "target": "exa_free"}]})
+    ]

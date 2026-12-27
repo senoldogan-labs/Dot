@@ -1105,7 +1105,7 @@ async def _service_checks(config: AppConfig) -> list[CheckResult]:
             config,
             ollama_present,
             anthropic_present,
-            await keyed_engines(),
+            await keyed_engines() | ({"exa"} if config.web.exa_free else frozenset()),
             config.builtin_mcp.web_research and web_research_installed(),
         ),
     ]

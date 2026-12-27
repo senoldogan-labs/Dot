@@ -35,6 +35,11 @@ extension DaemonAPI {
         try await send("PUT", "/api/web/search/order", body: Self.json(OrderBody(order: order)))
     }
 
+    /// `PUT /api/web/search/exa-free`: ask Exa without a key, or stop (item 4349).
+    public func setExaFree(_ on: Bool) async throws(DaemonRequestError) -> WebSearchView {
+        try await send("PUT", "/api/web/search/exa-free", body: Self.json(OnBody(on: on)))
+    }
+
     /// `POST /api/web/search/keys/{engine}`: the key of a search API, saved in Dot's file on the Mac.
     public func saveSearchKey(_ engine: String, value: String) async throws(DaemonRequestError) -> WebSearchView {
         try await send("POST", "/api/web/search/keys/\(engine)", body: Self.json(ValueBody(value: value)))

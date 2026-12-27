@@ -41,7 +41,7 @@ struct ShownActionCard: View {
         // The reads hang on a view that is always there: an app's card has no face until its app is read, and the read
         // is what gives it one (a card that hung them on its face never read and never showed).
         Group {
-            if let face { card(face) } else { Color.clear.frame(height: 0).accessibilityHidden(true) }
+            if action.kind == .turnOn { FreeSearchCard() } else if let face { card(face) } else { Color.clear.frame(height: 0).accessibilityHidden(true) }
         }
         .sheet(item: $opened, onDismiss: { Task { await read() } }) { place in sheet(place) }
         .task { await read() }
@@ -120,7 +120,7 @@ struct ShownActionCard: View {
     }
 
     private func read() async {
-        guard action.kind != .openSetting else { return }
+        guard action.kind == .connectConnector || action.kind == .chooseScope else { return }
         if case .loaded(let sources) = await model.read({ api throws(DaemonRequestError) in try await api.connectSources() }) { apps = connectApps(sources, words: macWords) }
     }
 
@@ -180,5 +180,66 @@ struct ActionSetting: Equatable {
         default:
             nil
         }
+    }
+}
+
+/// Exa's search without a key, by name and in one line: the card in the chat and its switch in Settings › Web search.
+let freeSearchName: String = String(localized: "Free Exa search", comment: "Web search: Exa's search without an account or a key")
+let freeSearchLine: String = String(
+    localized: "No account needed. What Dot searches for goes to Exa.", comment: "Web search: what turning on Exa's free search means")
+
+/// The card Dot shows once, under the first search of a chat (item 4349): one tap turns on Exa's search without a key. It
+/// asks the Mac how the switch stands, so a card read again later says so.
+private struct FreeSearchCard: View {
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    @State private var on: Bool?
+    @State private var working: Bool = false
+    @State private var problem: SettingsFailure?
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.m)) : AnyLayout(HStackLayout(spacing: Space.m))
+        VStack(alignment: .leading, spacing: Space.xs) {
+            layout {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(freeSearchName).textRole(.body).foregroundStyle(Tone.text)
+                    Text(freeSearchLine).textRole(.footnote).foregroundStyle(Tone.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let on {
+                    if on {
+                        Text(String(localized: "On", comment: "A switch's on state")).textRole(.footnote).foregroundStyle(Tone.secondary)
+                    } else {
+                        ConnectPill(
+                            title: String(localized: "Turn on", comment: "Web search: asks this engine, last"), style: working ? .working : .accent,
+                            action: { Task { await turnOn() } }
+                        )
+                        .disabled(working)
+                        .accessibilityIdentifier("freeSearch.turnOn")
+                    }
+                }
+            }
+            if let problem { Text(failureWords(problem)).textRole(.footnote).foregroundStyle(Tone.failure) }
+        }
+        .padding(Space.l)
+        .background(Tone.chatCard, in: rounded(Radius.section - 4))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shownAction")
+        .task { await read() }
+    }
+
+    private func read() async {
+        if case .loaded(let view) = await model.read({ api throws(DaemonRequestError) in try await api.webSearch() }) { on = view.exaFree }
+    }
+
+    private func turnOn() async {
+        working = true
+        switch await model.write({ api throws(DaemonRequestError) in try await api.setExaFree(true) }) {
+        case .success(let view):
+            on = view.exaFree
+            problem = nil
+        case .failure(let box): problem = box.failure
+        }
+        working = false
     }
 }

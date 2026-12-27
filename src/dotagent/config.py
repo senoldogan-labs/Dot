@@ -888,6 +888,8 @@ class WebConfig(FrozenModel):
     # The base address of the owner's SearXNG instance (https://docs.searxng.org), whose own engines answer a search
     # without a key; empty: no such rung.
     searxng_url: str
+    # Exa asked without a key (item 4349): only once the owner turned it on, as the query goes to Exa.
+    exa_free: bool
     # Where the Anthropic rung stands on the auto ladder when ANTHROPIC_API_KEY is set: after Ollama's free search
     # (auto), before it (first), or not at all (off).
     anthropic_search: Literal["auto", "first", "off"]

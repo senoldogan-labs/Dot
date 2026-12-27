@@ -537,14 +537,14 @@ final class ConversationTests: XCTestCase {
         ])
         let cards: [JSONValue] = [
             card("connect_connector", "github"), card("open_url", "github"), card("choose_scope", nil), card("open_setting", "vault"), chart,
-            card("choose_scope", "github"), card("open_setting", "schedules"),
+            card("choose_scope", "github"), card("open_setting", "schedules"), card("turn_on", "github"), card("turn_on", "exa_free"),
         ]
         let shown: EventRecord = event(11, "cards_shown", ["version": .int(1), "cards": .array(cards)])
         XCTAssertEqual(
             ShownAction.cards(of: shown),
             [
                 ShownAction(kind: .connectConnector, target: "github"), ShownAction(kind: .chooseScope, target: "github"),
-                ShownAction(kind: .openSetting, target: "schedules"),
+                ShownAction(kind: .openSetting, target: "schedules"), ShownAction(kind: .turnOn, target: ShownAction.freeSearch),
             ])
         let live: ChatProjection = chat(status: "done", [
             step(10, "Connect GitHub first, then choose the repositories.", []), shown,
@@ -552,11 +552,11 @@ final class ConversationTests: XCTestCase {
         ], pageEvents: nil)
         XCTAssertEqual(
             conversation(of: live, pending: [], streaming: true, context: .none).map(\.id),
-            ["u:run_a", "a:10", "action:11:0", "chart:11:0", "action:11:1", "action:11:2", "r:run_a"])
+            ["u:run_a", "a:10", "action:11:0", "chart:11:0", "action:11:1", "action:11:2", "action:11:3", "r:run_a"])
         let cold: ChatProjection = chat(status: "done", [], pageEvents: [shown])
         XCTAssertEqual(
             conversation(of: cold, pending: [], streaming: true, context: .none).map(\.id),
-            ["u:run_a", "action:11:0", "chart:11:0", "action:11:1", "action:11:2", "r:run_a"])
+            ["u:run_a", "action:11:0", "chart:11:0", "action:11:1", "action:11:2", "action:11:3", "r:run_a"])
     }
 
     /// Social posts (`show_cards`, kind `post`, item 2188) next to each other stand as one row where they were shown,

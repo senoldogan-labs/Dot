@@ -12,6 +12,8 @@ public struct ShownAction: Sendable, Equatable {
         case chooseScope = "choose_scope"
         /// Open one of `settings`.
         case openSetting = "open_setting"
+        /// Turn on something Dot offers once (item 4349): Exa's search without a key, `freeSearch`.
+        case turnOn = "turn_on"
     }
 
     public let kind: Kind
@@ -21,10 +23,13 @@ public struct ShownAction: Sendable, Equatable {
     /// The settings a card may open, by the id of the web's page (the daemon's `SETTING_IDS`).
     public static let settings: [String] = ["access", "browser", "connectors", "keys", "schedules"]
 
+    /// What a `turnOn` card turns on.
+    public static let freeSearch: String = "exa_free"
+
     public init?(card: JSONValue) {
         guard card["kind"]?.string == "action", let word: String = card["action"]?.string, let kind: Kind = Kind(rawValue: word),
             let target: String = card["target"]?.string, !target.isEmpty,
-            kind != .openSetting || Self.settings.contains(target)
+            kind != .openSetting || Self.settings.contains(target), kind != .turnOn || target == Self.freeSearch
         else { return nil }
         self.kind = kind
         self.target = target

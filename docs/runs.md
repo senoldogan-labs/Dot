@@ -1270,7 +1270,10 @@ more than five seconds past its limit, cut or not, is logged as `tool_overran`. 
 to be, the browser rung only with Dot's own browser and the web-research rung only while that server runs; its Try asks
 one engine one search. The search APIs that take a key of their own are Brave's Search API (`BRAVE_SEARCH_API_KEY`),
 Tavily (`TAVILY_API_KEY`), Exa (`EXA_API_KEY`) and Serper (`SERPER_API_KEY`), each key saved on that page in Dot's
-`.env`; a limited key benches its rung for a minute, a refused one is said to be. The web-research rung asks the search
+`.env`; a limited key benches its rung for a minute, a refused one is said to be. Exa also answers without a key, a few
+searches at a time (item 4349): off until you turn it on (`[web] exa_free`), with **Turn on** on the card Dot shows
+once, under the first search of a chat, or in Settings › Web search. No model turns it on, in no mode, and nothing waits
+for it; once its free searches are used up for a while, the next engine answers. The web-research rung asks the search
 of the server that comes with Dot (DuckDuckGo, Google read in Camoufox, Yahoo, each result with its date), which a run
 is no longer offered as a tool of its own. With no order, `[web] search_backend` (default `auto`; `dotx doctor` shows
 the ladder) is: the owner's SearXNG instance when `[web] searxng_url` is set (its own engines compose the answer, no
