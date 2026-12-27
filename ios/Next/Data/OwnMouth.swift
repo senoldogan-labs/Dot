@@ -3,29 +3,39 @@ import DotVoice
 import Synchronization
 
 /// Speaks with Dot's own Turkish voices (`OwnVoice`, item 4311), one line after the other: the network makes the sound on
-/// this iPhone and it is played while the rest is still being made. What iOS's synthesizer is to the iPhone's voices.
+/// this iPhone and it is played while the rest is still being made. A line's sound is made while the one before it is
+/// still heard, so that an answer said sentence by sentence has no gaps (item 4345). What iOS's synthesizer is to the
+/// iPhone's voices.
 @MainActor
 final class OwnMouth {
     private let speaker: OwnSpeaker = OwnSpeaker()
     private let player: SoundPlayer = SoundPlayer()
     /// The line being said, and those behind it.
     private var last: Task<Void, Never>?
+    /// The same for the sound being made: when the last word of the line will have been heard.
+    private var lastMade: Task<ContinuousClock.Instant, any Error>?
     /// Goes up when what is said is cut short, so that the lines behind it are not said either.
     private var turn: Int = 0
 
     /// Says `words` after what is being said, `rate` times its usual speed. `began` as the line starts, `ended` once its
     /// last word was heard, with the reason when it could not be said; neither after a `stop`.
     func speak(_ words: String, voice: OwnVoice, rate: Float, began: @escaping @MainActor () -> Void, ended: @escaping @MainActor ((any Error)?) -> Void) {
-        let (before, turn): (Task<Void, Never>?, Int) = (last, turn)
-        last = Task { [speaker, player] in
+        let (before, madeBefore, turn): (Task<Void, Never>?, Task<ContinuousClock.Instant, any Error>?, Int) = (last, lastMade, turn)
+        let made: Task<ContinuousClock.Instant, any Error> = Task { [speaker, player] in
+            _ = await madeBefore?.result
+            guard self.turn == turn else { throw CancellationError() }
+            try player.begin(rate: rate)
+            try await speaker.say(TurkishWords.ready(words), as: voice) { player.play($0) }
+            return player.end
+        }
+        lastMade = made
+        last = Task { [player] in
             await withTaskCancellationHandler { await before?.value } onCancel: { before?.cancel() }
             guard self.turn == turn else { return }
             began()
             var failure: (any Error)?
             do {
-                try player.begin(rate: rate)
-                try await speaker.say(TurkishWords.ready(words), as: voice) { player.play($0) }
-                try await player.drain()
+                try await player.heard(until: made.value)
             } catch {
                 failure = error
             }
@@ -43,6 +53,7 @@ final class OwnMouth {
     func stop() {
         turn += 1
         last?.cancel()
+        lastMade?.cancel()
         player.hush()
     }
 
@@ -151,12 +162,16 @@ private final class SoundPlayer: @unchecked Sendable {
         return unit
     }
 
-    /// Something is about to be said.
+    /// Something is about to be said, after what is still being played.
     func begin(rate: Float) throws {
         pace.rate = rate
         // It stops by itself when the microphone or headphones come or go.
-        if !engine.isRunning { try engine.start() }
-        state.withLock { $0 = State(wanted: true, end: .now, rate: Double(rate)) }
+        let stopped: Bool = !engine.isRunning
+        if stopped { try engine.start() }
+        state.withLock { state in
+            if stopped || !state.wanted { state = State(wanted: true) }
+            state.rate = Double(rate)
+        }
         node.play()
     }
 
@@ -176,9 +191,12 @@ private final class SoundPlayer: @unchecked Sendable {
         return true
     }
 
-    /// Returns when the last word has been heard.
-    func drain() async throws {
-        try await Task.sleep(until: state.withLock { $0.end } + .seconds(AVAudioSession.sharedInstance().outputLatency))
+    /// When everything handed over so far will have been heard.
+    var end: ContinuousClock.Instant { state.withLock { $0.end } }
+
+    /// Returns when what ends at `end` has been heard.
+    func heard(until end: ContinuousClock.Instant) async throws {
+        try await Task.sleep(until: end + .seconds(AVAudioSession.sharedInstance().outputLatency))
     }
 
     var level: Double {

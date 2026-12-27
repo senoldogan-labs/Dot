@@ -1354,6 +1354,64 @@ public func readyAnswer(_ events: [EventRecord]) -> String? {
     }
 }
 
+/// One reply of a run at work, as far as it is written (item 4345): `step` is its place among the run's replies.
+public struct SpokenReply: Sendable, Equatable {
+    public let step: Int
+    public let markdown: String
+
+    public init(step: Int, markdown: String) {
+        self.step = step
+        self.markdown = markdown
+    }
+}
+
+/// What a run has said in words up to now, from its `events` and the words being `written` by the model: each reply that
+/// holds words, the last one to the end of its last whole sentence. What the model writes after a finish the Mac took is
+/// no reply: the finish holds the answer. Pure.
+public func spokenReplies(_ events: [EventRecord], written: String?) -> [SpokenReply] {
+    let shown: [EventRecord] = events.filter { ["assistant", "tool_call", "tool_result", "steer"].contains($0.kind) }
+    let finish: Int? = shown.indices.first { finishTaken(shown[...$0]) != nil }
+    let replies: [EventRecord] = shown[..<(finish ?? shown.endIndex)].filter { $0.kind == "assistant" }
+    var said: [SpokenReply] = replies.enumerated().compactMap { step, event in
+        let words: String = withoutCallMarkup(event.data["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        return words.isEmpty ? nil : SpokenReply(step: step, markdown: words)
+    }
+    if finish == nil, let written {
+        let whole: String = wholeSentences(written)
+        if !whole.isEmpty { said.append(SpokenReply(step: replies.count, markdown: whole)) }
+    }
+    return said
+}
+
+/// The start of `text`, markdown still being written, that will not change its meaning any more: up to the end of its last
+/// whole sentence or line, without a table or a code block that is still open. A full stop after a digit ends no sentence
+/// ("3. gün"), nor one with no space after it yet ("13.22"). Pure.
+func wholeSentences(_ text: String) -> String {
+    var end: String.Index = text.startIndex
+    var last: Character?
+    var closes: Bool = false
+    for index in text.indices {
+        let character: Character = text[index]
+        if character.isNewline || (closes && character.isWhitespace) { end = index }
+        if ".!?…".contains(character) {
+            closes = character != "." || last?.isNumber != true
+        } else if !"\"'”’)*_".contains(character) {
+            closes = false
+        }
+        last = character
+    }
+    var kept: [Substring] = []
+    var fenced: Int?
+    for line in text[..<end].split(separator: "\n", omittingEmptySubsequences: false) {
+        let bare: Substring = line.drop { $0 == " " }
+        if bare.hasPrefix("|"), fenced == nil { break }
+        if bare.hasPrefix("```") { fenced = fenced == nil ? kept.count : nil }
+        kept.append(line)
+    }
+    if let fenced { kept.removeSubrange(fenced...) }
+    return kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
 /// The call of the finish that `events` end with, when the Mac took it.
 private func finishTaken(_ events: ArraySlice<EventRecord>) -> EventRecord? {
     guard let result: EventRecord = events.last(where: { ["assistant", "tool_call", "tool_result", "steer"].contains($0.kind) }),

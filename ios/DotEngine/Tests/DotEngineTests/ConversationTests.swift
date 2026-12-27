@@ -704,3 +704,34 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(dotSays(conversation(of: failed, pending: [], streaming: true, context: .none)), ["fw:run_a"], "nothing of its own: the first words stay")
     }
 }
+
+/// What a call reads aloud of a run at work (item 4345).
+final class SpokenRepliesTests: XCTestCase {
+    private func event(_ id: Int, _ kind: String, _ data: [String: JSONValue]) -> EventRecord {
+        EventRecord(id: id, runId: "r", ts: Double(id), kind: kind, data: data)
+    }
+
+    func testWordsBeingWrittenAreSaidToTheEndOfASentence() {
+        XCTAssertEqual(wholeSentences("Yarın güneş"), "")
+        XCTAssertEqual(wholeSentences("Yarın güneşli."), "", "more may come before a space: 13.22")
+        XCTAssertEqual(wholeSentences("Yarın güneşli. Akşam ya"), "Yarın güneşli.")
+        XCTAssertEqual(wholeSentences("Ayın 3. günü saat 13.22 treni"), "")
+        XCTAssertEqual(wholeSentences("**Evet.** Son"), "**Evet.**")
+        XCTAssertEqual(wholeSentences("İki dosya:\n- bir\n- ik"), "İki dosya:\n- bir")
+        XCTAssertEqual(wholeSentences("Şöyle yap.\n```sh\nls -la\n"), "Şöyle yap.", "a block still open")
+        XCTAssertEqual(wholeSentences("Fiyatlar:\n| a | b |\n"), "Fiyatlar:")
+    }
+
+    func testRepliesAreToldInOrderAndNoneAfterTheFinish() {
+        let looking = event(1, "assistant", ["text": .string("Bakıyorum."), "finish": .string("tool_calls")])
+        XCTAssertEqual(spokenReplies([looking], written: "Saat 13. Peron"), [SpokenReply(step: 0, markdown: "Bakıyorum.")])
+        XCTAssertEqual(
+            spokenReplies([looking], written: "Tren hazır. Peron"),
+            [SpokenReply(step: 0, markdown: "Bakıyorum."), SpokenReply(step: 1, markdown: "Tren hazır.")])
+        let finish: [EventRecord] = [
+            event(2, "tool_call", ["call_id": .string("c"), "tool": .string("finish"), "args": .object(["answer": .string("Tren 13:22'de.")])]),
+            event(3, "tool_result", ["call_id": .string("c"), "ok": .bool(true)]),
+        ]
+        XCTAssertEqual(spokenReplies([looking] + finish, written: "Söylediğim gibi. Tren"), [SpokenReply(step: 0, markdown: "Bakıyorum.")])
+    }
+}

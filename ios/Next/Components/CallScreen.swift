@@ -18,15 +18,15 @@ struct CallPeer {
 }
 
 /// The call screen (item 2744; the web's `.call-screen`): while Talk is on it covers the chat, as a phone call covers
-/// the app it was started from. The bot's face stands large in rings that swell with the sound (the microphone's while
-/// the owner talks, the voice's while it speaks) and breathe while it listens, an arc runs round it while it thinks;
-/// over it the name, the voice's state and the call's clock; under it what Dot heard and what it says; at the foot Mute
-/// and End. Under Reduce Motion nothing moves: the rings stand still and the state is said in words.
+/// the app it was started from. The mascot stands large on the background itself and moves with what the call does
+/// (`CallStage`); over it the name, the voice's state and the call's clock; at the foot Mute and End. What is said is not
+/// written here: the chat holds it when the call ends (item 4345). Under Reduce Motion nothing moves, and the state is said
+/// in words.
 ///
 /// The screen has its own settings (item 2767): a gear at the top right opens `CallSettingsSheet` (the voice, how fast it
 /// speaks, the background). A living background moves softly and slowly behind everything, stands still under Reduce
 /// Motion and is paused while the app is not on the screen; every background but Plain is dark, and the screen takes the
-/// dark colours over it, so that the words and the state ring keep their contrast.
+/// dark colours over it, so that the words keep their contrast.
 struct CallScreen: View {
     let talk: TalkSession
     let peer: CallPeer
@@ -69,9 +69,9 @@ struct CallScreen: View {
             head
                 .padding(.top, Space.xxl)
             Spacer(minLength: Space.m)
-            CallStage(talk: talk, peer: peer, mood: mood, moving: !reduceMotion && scenePhase == .active, dark: background.isDark)
-                .frame(width: 260, height: 260)
-                .contentShape(Circle())
+            CallStage(talk: talk, peer: peer, mood: mood, moving: !reduceMotion && scenePhase == .active)
+                .frame(width: 300, height: 300)
+                .contentShape(Rectangle())
                 .onTapGesture { talk.interrupt() }
                 .accessibilityElement()
                 .accessibilityAddTraits(.isButton)
@@ -80,7 +80,10 @@ struct CallScreen: View {
                 .accessibilityIdentifier("call.interrupt")
                 .accessibilityHidden(!interruptible)
             Spacer(minLength: Space.m)
-            captions
+            if let line = showLine {
+                Text(line).textRole(.label).foregroundStyle(secondary).lineLimit(3).multilineTextAlignment(.center).frame(maxWidth: 440)
+                    .accessibilityIdentifier("call.showdot.line")
+            }
             controls
                 .padding(.bottom, Space.xl)
         }
@@ -133,7 +136,9 @@ struct CallScreen: View {
     }
 
     private var moodWords: String {
-        switch mood {
+        // In a call of this iPhone's own that the voice can be cut short is said while it speaks, in place of its state.
+        if interruptible { return interruptWords }
+        return switch mood {
         case .connecting: String(localized: "Connecting…", comment: "Settings: the link to the Mac is being opened")
         case .listening: String(localized: "Listening", comment: "Talk: the voice listens")
         case .thinking: String(localized: "Thinking", comment: "Capsule: the run's model is thinking")
@@ -145,31 +150,7 @@ struct CallScreen: View {
     private var interruptible: Bool { talk.isPhoneCall && mood == .speaking }
     private var interruptWords: String { String(localized: "Tap to interrupt", comment: "Call without a voice service: a tap on the face stops the voice and listens") }
 
-    private var captions: some View {
-        VStack(spacing: Space.xs) {
-            if !talk.heard.isEmpty {
-                Text(talk.heard).textRole(.body).foregroundStyle(secondary).lineLimit(2).truncationMode(.head)
-                    .accessibilityIdentifier("call.heard")
-            }
-            if !talk.said.isEmpty {
-                Text(talk.said).textRole(.headline).foregroundStyle(text).lineLimit(4).truncationMode(.head)
-                    .accessibilityIdentifier("call.said")
-            }
-            if interruptible {
-                Text(interruptWords).textRole(.label).foregroundStyle(tertiary).accessibilityHidden(true)
-            }
-            if let line = showLine {
-                Text(line).textRole(.label).foregroundStyle(secondary).lineLimit(3)
-                    .accessibilityIdentifier("call.showdot.line")
-            }
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 440, minHeight: 96, alignment: .bottom)
-        .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: talk.heard)
-        .animation(motionAnimation(.message, reduceMotion: reduceMotion), value: talk.said)
-    }
-
-    /// What Show Dot says under the words: the photo on its way to the Mac, or why nothing was shown.
+    /// What Show Dot says over the buttons: the photo on its way to the Mac, or why nothing was shown.
     private var showLine: String? {
         if talk.showDot.phase == .sending {
             return String(localized: "Sending the photo to your Mac…", comment: "Call screen: the photo for Show Dot is being sent to the Mac")
@@ -242,75 +223,40 @@ private struct CallButton: View {
     }
 }
 
-/// The face in its rings, drawn each frame while it moves: the ring nearest the face follows the sound's level, eased as
-/// a meter is; two rings breathe out from it while Dot listens or the call connects (slower); an arc runs round it
-/// while Dot thinks.
+/// Who the call is with, on the call's own background with nothing behind it (item 4345): Dot's mascot, which looks at the
+/// owner while it listens, thinks, and talks with its mouth and its hands while it speaks; a bot's living face, or a
+/// team's. It swells a little with the sound, the owner's or the voice's, eased as a meter is.
 private struct CallStage: View {
     let talk: TalkSession
     let peer: CallPeer
     let mood: TalkCallMood
     let moving: Bool
-    /// Over a dark background the rings are drawn in the call's light ink, stronger, so that they keep their contrast there
-    /// (3 to 1 at least over the brightest spot of every background: `TalkSettingsTests`).
-    var dark: Bool = false
     @State private var meter: CallMeter = CallMeter()
     /// Dot's mascot session for the call (item 3067); a team's faces stand as before.
     @State private var mascot: MascotSession = MascotSession()
     @AppStorage(PrefKey.showMascot) private var showsMascot: Bool = true
 
     var body: some View {
-        let own: Color = peer.team.isEmpty ? botLook(id: peer.botId, look: peer.look).1.color : Tone.secondary
-        let tint: Color = dark ? Color(hex: CallInk.text) : own
-        let strength: Double = dark ? 1.6 : 1
-        TimelineView(.animation(paused: !moving)) { context in
-            let time: Double = context.date.timeIntervalSinceReferenceDate
+        TimelineView(.animation(paused: !moving)) { _ in
             let level: Double = moving ? meter.next(talk.ringLevel()) : 0
-            ZStack {
-                if mood == .listening || mood == .connecting {
-                    let period: Double = mood == .connecting ? 2.4 : 1.8
-                    ForEach(0..<2, id: \.self) { index in
-                        let phase: Double = moving ? ((time / period) + Double(index) / 2).truncatingRemainder(dividingBy: 1) : 0.5
-                        Circle()
-                            .stroke(tint.opacity(min(1, 0.35 * strength) * (1 - phase)), lineWidth: 2)
-                            .scaleEffect(0.62 + 0.38 * phase)
-                    }
-                }
-                Circle()
-                    .fill(tint.opacity(0.14 * strength + 0.22 * level))
-                    .scaleEffect(0.6 + 0.22 * level)
-                if mood == .thinking {
-                    Circle()
-                        .trim(from: 0, to: 0.22)
-                        .stroke(tint.opacity(min(1, 0.7 * strength)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .scaleEffect(0.66)
-                        .rotationEffect(.degrees(moving ? (time * 220).truncatingRemainder(dividingBy: 360) : 0))
-                }
-                face(alive: mood == .speaking)
-            }
+            face.scaleEffect(x: 1 + 0.05 * level, y: 1 + 0.1 * level, anchor: .bottom)
         }
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder private func face(alive: Bool) -> some View {
+    @ViewBuilder private var face: some View {
         if peer.team.isEmpty && peer.botId == dotAgentId && showsMascot {
-            // The mascot is the stage face for Dot (item 3067): voice_live only while Talk is live and the
-            // microphone is really open, thinking while the voice thinks, idle otherwise. An owner who only types
-            // never sees the microphone as active: no Talk, no voice_live.
             DotMascot(
-                session: mascot,
-                feed: MascotFeed(
-                    voiceActive: talk.phase == .live && !talk.muted,
-                    work: mood == .thinking ? .thinking : nil),
-                size: 132)
+                session: mascot, feed: MascotFeed(voiceActive: mood == .speaking, work: mood == .thinking ? .thinking : nil), size: 250)
         } else if peer.team.isEmpty {
-            LivingBotFace(id: peer.botId, look: peer.look, size: 132, alive: alive)
+            LivingBotFace(id: peer.botId, look: peer.look, size: 190, alive: mood == .speaking)
         } else {
-            TeamFaces(members: peer.team, size: 96, most: 3)
+            TeamFaces(members: peer.team, size: 110, most: 3)
         }
     }
 }
 
-/// The ring's shown level between frames: a reference, so a frame's easing does not draw the view again.
+/// The shown level between frames: a reference, so a frame's easing does not draw the view again.
 @MainActor
 private final class CallMeter {
     private var shown: Double = 0

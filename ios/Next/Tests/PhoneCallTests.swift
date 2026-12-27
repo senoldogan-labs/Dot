@@ -7,11 +7,35 @@ import XCTest
 /// answer is read aloud, with which voice, and whether a voice or pace pick reaches the Mac.
 final class PhoneCallTests: XCTestCase {
     func testATurnEndsWithAPauseAfterWords() {
-        XCTAssertFalse(phoneTurnEnded(words: "", changedAt: 0, now: 60), "a silence is no turn")
-        XCTAssertFalse(phoneTurnEnded(words: "Yarın", changedAt: 10, now: 10.9), "a breath within a sentence")
-        XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl? ", changedAt: 10, now: 10.8), "the sentence is over (item 4337)")
-        XCTAssertFalse(phoneTurnEnded(words: "Yarın hava nasıl?", changedAt: 10, now: 10.5))
-        XCTAssertTrue(phoneTurnEnded(words: "Yarın hava nasıl", changedAt: 10, now: 11.4))
+        func ended(_ words: String, _ now: Double, loudAt: Double = -.infinity) -> Bool { phoneTurnEnded(words: words, changedAt: 10, loudAt: loudAt, now: now) }
+        XCTAssertFalse(ended("", 60), "a silence is no turn")
+        XCTAssertFalse(ended("Yarın", 10.9), "a breath within a sentence")
+        XCTAssertTrue(ended("Yarın hava nasıl? ", 10.8), "the sentence is over (item 4337)")
+        XCTAssertFalse(ended("Yarın hava nasıl?", 10.5))
+        XCTAssertTrue(ended("Yarın hava nasıl", 11.4))
+    }
+
+    /// Item 4345: the words are written down later than they are said, and the pause waited for both.
+    func testThePauseCountsFromTheOwnersLastSound() {
+        func ended(_ now: Double, loudAt: Double) -> Bool { phoneTurnEnded(words: "Yarın hava nasıl?", changedAt: 10, loudAt: loudAt, now: now) }
+        XCTAssertTrue(ended(10.4, loudAt: 9.6), "quiet for 0.8 s, though the words came 0.4 s ago")
+        XCTAssertFalse(ended(10.2, loudAt: 9.4), "the words may still change")
+        XCTAssertFalse(ended(10.4, loudAt: 10.3), "still speaking")
+        XCTAssertFalse(ended(10.4, loudAt: 5), "a voice too soft for the microphone's measure")
+        XCTAssertTrue(ended(10.8, loudAt: 10.8), "a room that is never quiet")
+    }
+
+    /// Item 4345: an answer is heard while it is still being written, and a tap silences the rest of it.
+    @MainActor func testAnAnswerIsSaidAsItIsWritten() async throws {
+        let call: Rig = try Rig(hears: "Yarın hava nasıl?")
+        defer { call.end() }
+        try await call.until("the turn is sent") { $0.sent.count == 1 }
+        call.writes("Yarın güneşli olacak.")
+        try await call.until("the first sentence is said") { $0.said == ["Yarın güneşli olacak."] }
+        call.call.interrupt()
+        call.writes("Yarın güneşli olacak. Akşam yağmur var.")
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(call.said, ["Yarın güneşli olacak."])
     }
 
     func testACallWhoseAnswerIsStillCheckedIsNotForgotten() {
@@ -152,6 +176,12 @@ final class PhoneCallTests: XCTestCase {
     }
 
     func end() { call.close() }
+
+    func writes(_ words: String) {
+        call.chatChanged(
+            ChatPicture(current: true, answers: [], asks: [], newest: 0, ready: [:], atWork: ["r"], replies: ["r": [SpokenReply(step: 0, markdown: words)]]),
+            working: true)
+    }
 
     func until(_ what: String, _ holds: (Rig) -> Bool) async throws {
         for _ in 0..<100 {
