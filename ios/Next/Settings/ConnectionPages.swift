@@ -125,6 +125,8 @@ struct MacPage: View {
     @Environment(AppModel.self) private var model: AppModel
     @Environment(\.locale) private var locale: Locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    /// Where the middle of a row's first line stands over its baseline: the mark of a check is centred on it.
+    @ScaledMetric(relativeTo: .body) private var firstLineMiddle: CGFloat = 6
     @AppStorage(PrefKey.timestampFormat) private var timestampFormatRaw: String = TimestampFormat.system.rawValue
     @State private var run: DiagnosisRun?
     @State private var diagnosing: Bool = false
@@ -153,7 +155,7 @@ struct MacPage: View {
                     header: String(localized: "This Mac", comment: "Settings row: the paired Mac"),
                     footer: String(localized: "Manages pairing and device access.", comment: "Devices: what the Mac can manage")
                 ) {
-                    ListRow(systemImage: "dot.radiowaves.left.and.right", title: String(localized: "Status", comment: "This Mac: the link's state"), description: nil, accessory: .detail(transportWord(model.transport)))
+                    ListRow(systemImage: "link", title: String(localized: "Status", comment: "This Mac: the link's state"), description: nil, accessory: .detail(transportWord(model.transport)))
                         .accessibilityIdentifier("devices.macStatus")
                     if let at = model.lastContact {
                         ListRow(systemImage: "clock", title: String(localized: "Last connected", comment: "Devices: last successful connection to the Mac"), description: nil, accessory: .detail(Date(timeIntervalSince1970: at).formatted()))
@@ -178,10 +180,10 @@ struct MacPage: View {
                 ListRow(systemImage: "iphone", title: String(localized: "Phones paired with Dot", comment: "Access: the line under Devices"), description: nil, accessory: .detail(pairedWords))
                     .accessibilityIdentifier("devices.pairedCount")
                 ListRow(systemImage: "key", title: String(localized: "Phone access", comment: "Devices: the phone's access level"), description: String(localized: "Can use Dot when connected. Only the Mac manages paired phones.", comment: "Devices: scope of a paired phone"), accessory: .none)
-                Button { forgetAsked = true } label: {
-                    ListRow(systemImage: "iphone.slash", title: String(localized: "Disconnect this iPhone", comment: "Devices: forget this phone’s local pairing"), description: nil, accessory: .none)
-                }
-                .buttonStyle(RowPressStyle())
+                SectionActionRow(
+                    title: String(localized: "Disconnect this iPhone", comment: "Devices: forget this phone’s local pairing"), systemImage: "iphone.slash",
+                    destructive: true
+                ) { forgetAsked = true }
                 .accessibilityIdentifier("devices.disconnect")
                 .confirmationDialog(String(localized: "Disconnect this iPhone? It forgets the address and key. To revoke access, remove it in Dot Pair on your Mac.", comment: "Devices: confirmation of local disconnect, not revocation"), isPresented: $forgetAsked, titleVisibility: .visible) {
                     Button(String(localized: "Disconnect", comment: "Devices: confirm forgetting this phone’s local key"), role: .destructive) { Task { await model.forget() } }
@@ -339,6 +341,7 @@ struct MacPage: View {
             : String(localized: "Warning", comment: "This Mac: an optional setup check warned")
         return HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Symbol(name: symbol, context: .feedback).foregroundStyle(tone).frame(minWidth: Metric.iconSlot)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + firstLineMiddle }
             VStack(alignment: .leading, spacing: Space.xxs) {
                 if dynamicTypeSize.isAccessibilitySize {
                     Text(verbatim: check.name).textRole(.body).foregroundStyle(Tone.text)
@@ -370,6 +373,7 @@ struct MacPage: View {
             }
         return HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Symbol(name: symbol, context: .feedback).foregroundStyle(tone).frame(minWidth: Metric.iconSlot)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + firstLineMiddle }
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(hopTitle(hop)).textRole(.body).foregroundStyle(Tone.text)
                 if let words { Text(words).textRole(.footnote).foregroundStyle(result == .unknown ? Tone.tertiary : Tone.text) }

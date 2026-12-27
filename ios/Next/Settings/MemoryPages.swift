@@ -56,7 +56,10 @@ struct MemoryPage: View {
             GroupedSection(header: nil, footer: nil) {
                 HStack(spacing: Space.s) {
                     Symbol(name: "magnifyingglass", context: .row).foregroundStyle(Tone.secondary)
-                    TextField(String(localized: "Search what Dot remembers", comment: "Memory: the search field"), text: $query)
+                    TextField(
+                        text: $query,
+                        prompt: Text(String(localized: "Search what Dot remembers", comment: "Memory: the search field")).foregroundStyle(Tone.secondary)
+                    ) { Text(String(localized: "Search what Dot remembers", comment: "Memory: the search field")) }
                         .submitLabel(.search).textRole(.body)
                         .onSubmit { Task { await search() } }
                         .onChange(of: query) { if query.isEmpty { clearSearch() } }
