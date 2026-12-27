@@ -11,8 +11,8 @@ import os
 /// ⋯ menu (items 2744 and 3802) asks the Mac whether Talk can start and says why not in the web's words; then it asks for
 /// the chat's ticket, opens the socket, sends the ticket and its hello, and while the session lasts the microphone
 /// goes to the Mac as 16 kHz samples and the voice comes back as 24 kHz samples, played on the speaker. While it lasts a call screen covers the chat
-/// (`CallScreen`): the bot's face in rings that swell with the sound, the voice's state, the call's clock, what Dot
-/// heard and what it says, Mute and End; its gear opens the screen's own settings (item 2767): the voice, how fast it
+/// (`CallScreen`): the moving mascot, or the bot's face, which swells with the sound, the voice's state, the call's clock,
+/// Mute and End; its gear opens the screen's own settings (item 2767): the voice, how fast it
 /// speaks and the background (`TalkSettings`, `CallSettingsSheet`). The voice and the speed go with the session's start,
 /// in the socket's address (`?voice=Kore:fast`); a change during the call opens a second socket in the new voice, with a
 /// ticket that may join the call, and the first one closes once the second's session stands.

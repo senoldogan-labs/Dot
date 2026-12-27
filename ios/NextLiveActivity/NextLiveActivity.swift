@@ -25,7 +25,7 @@ struct NextLiveActivity: Widget {
             } compactLeading: {
                 LiveMascot(card: card, stale: context.isStale, size: LiveMascot.small)
             } compactTrailing: {
-                LiveCompact(card: card)
+                LiveCompact(card: card, stale: context.isStale)
             } minimal: {
                 if card.mood == .waiting {
                     LiveSign(card: card, stale: context.isStale, tone: tone, clock: 0).dynamicTypeSize(...liveCompactMost)

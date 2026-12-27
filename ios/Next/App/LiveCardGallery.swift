@@ -46,7 +46,7 @@ struct LiveCardGallery: View {
                 HStack {
                     LiveMascot(card: card, stale: false, size: LiveMascot.small)
                     Spacer()
-                    LiveCompact(card: card).font(.body)
+                    LiveCompact(card: card, stale: false).font(.body)
                 }
                 .padding(.horizontal, 10).frame(width: 230, height: 37).background(.black, in: Capsule()).environment(\.colorScheme, .dark)
                 VStack(spacing: 6) {
